@@ -14,8 +14,10 @@ langue ni rien d'autre : un client qui lui demanderait autre chose n'obtient rie
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
+import logging
 import re
 import threading
 import unicodedata
@@ -24,7 +26,11 @@ from typing import Callable
 from noyau.typographie import sans_artefacts
 
 from . import gabarits, regles
+from .propositions import Propositions
 from .regles import Refus
+
+log = logging.getLogger("megga.atelier")
+COMPOSIO_MAX = 40  # Config.composio.outils (noyau/composio.py)
 
 # Ce que l'agent note, et comment la présentation le range (en anglais : elle part dans les consignes de l'agent).
 SUJETS = {
@@ -52,6 +58,12 @@ CONSIGNES = [
     "When you understand the business, call `chercher_modele` with a few words about it, propose the best match in one"
     " sentence, and call `choisir_modele` only after the person agrees. Then ask for the agent's first name and call"
     " `nommer_agent`. If you set the model or the name in the same step as `preparer_agent`, pass them to it too.",
+    "Once the first name is set, call `proposer_voix`: the screen lets the person listen to each voice. Call"
+    " `choisir_voix` when they pick one. Then call `proposer_outils`; if it returns tools, propose only those that match"
+    " what their customers ask (a calendar for appointments, for instance). The person connects each account with the"
+    " button on the screen, on the service's own page, never by giving you a password; call `choisir_outil` for each"
+    " tool they want, and `retirer_outil` if they change their mind. If it returns no tool, do not mention tools.",
+    "Call your tools one at a time, and wait for each result before the next.",
     "When you have the business, at least one more topic, a model and a first name, call `preparer_agent`. Then tell"
     " the person their agent is ready to try, and invite them to write to it as one of their customers would.",
     "You never answer as the business's agent, never promise what the agent will do beyond what was noted, and never"
@@ -66,7 +78,7 @@ def cle(ident: str) -> str:
 
 
 def vide() -> dict:
-    return {"notes": {}, "modele": None, "prenom": None, "version": None}
+    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "outils": [], "version": None}
 
 
 def presentation(notes: dict) -> str:
@@ -113,10 +125,30 @@ def chercher(recherche: str, zone: str | None) -> list[dict]:
             for i in choisis]
 
 
+def sans_fuite(f: Callable) -> Callable:
+    """Un outil dont une panne (base, réseau) ne montre jamais son message : il part au journal, le client lit une phrase
+    simple. Le résultat d'un outil va au modèle et à l'écran (relecture du 21.11.2026)."""
+
+    @functools.wraps(f)
+    def outil(*a, **k):
+        try:
+            return f(*a, **k)
+        except Exception:
+            log.exception("accueil : l'outil %s a échoué", f.__name__)
+            return json.dumps({"erreur": "un souci technique : réessayez dans un instant"}, ensure_ascii=False)
+
+    return outil
+
+
 def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str | None,
-           preparer: Callable[[dict], dict], verrou: threading.Lock) -> list[Callable]:
+           preparer: Callable[[dict], dict], verrou: threading.Lock, offre: Propositions | None = None,
+           branchees: frozenset[str] | None = frozenset()) -> list[Callable]:
     """Les outils de l'agent d'accueil, sur l'état d'un client (`lire`, `ecrire`). `preparer` écrit le brouillon.
-    `verrou` : celui du client, le même pour tous ses tours (deux onglets, MEGGA et le client en même temps)."""
+    `verrou` : celui du client, le même pour tous ses tours (deux onglets, MEGGA et le client en même temps).
+    `offre` : les voix et les outils que MEGGA propose ; `branchees` : les boîtes de Composio où ce client a déjà
+    connecté un compte (lues au début du tour ; None : Composio n'a pas répondu)."""
+    offre = offre or Propositions()
+    connues = branchees or frozenset()
 
     def repondre(d: dict) -> str:
         return json.dumps(d, ensure_ascii=False)
@@ -163,6 +195,42 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
         changer(lambda e: e.__setitem__("prenom", p))
         return repondre({"prenom": p})
 
+    def proposer_voix() -> str:
+        """Show the person the voices their agent can speak with: the screen plays a short sample of each. Returns the
+        voices, with their id, name and description."""
+        return repondre({"voix": [v.model_dump() for v in offre.voix]})
+
+    def choisir_voix(voix: str) -> str:
+        """Choose the agent's voice, by its id from `proposer_voix`, once the person has picked it."""
+        v = offre.une_voix(voix if isinstance(voix, str) else "")
+        if v is None:
+            return repondre({"erreur": "voix inconnue : prendre un id rendu par proposer_voix"})
+        changer(lambda e: e.__setitem__("voix", v.id))
+        return repondre({"voix": v.id, "nom": v.nom})
+
+    def proposer_outils() -> str:
+        """Show the person the tools their agent can use in their own accounts (a calendar, for instance), each with a
+        button on the screen to connect the account. Returns the tools and whether each is already connected; an empty
+        list when none is offered."""
+        return repondre({"outils": [{"id": o.id, "titre": o.titre, "description": o.description,
+                                     "branche": o.boite in connues} for o in offre.outils]})
+
+    def choisir_outil(outil: str) -> str:
+        """Add a tool to the agent, by its id from `proposer_outils`, once the person wants it. The agent can use it
+        only once the person has connected the account with the button on the screen."""
+        o = offre.un_outil(outil if isinstance(outil, str) else "")
+        if o is None:
+            return repondre({"erreur": "outil inconnu : prendre un id rendu par proposer_outils"})
+        changer(lambda e: e.__setitem__("outils", sorted(set(e.get("outils") or []) | {o.id})))
+        return repondre({"outil": o.id, "titre": o.titre, "branche": o.boite in connues})
+
+    def retirer_outil(outil: str) -> str:
+        """Remove a tool the person no longer wants, by its id. The next `preparer_agent` writes the agent without it."""
+        if not isinstance(outil, str) or outil not in (lire().get("outils") or []):
+            return repondre({"erreur": "cet outil n'a pas été choisi"})
+        changer(lambda e: e.__setitem__("outils", [i for i in e.get("outils") or [] if i != outil]))
+        return repondre({"retire": outil})
+
     def preparer_agent(modele: str = "", prenom: str = "") -> str:
         """Write the agent from everything noted: the chosen model, the first name, the tone and the business
         presentation. Call it once the person has described their business and agreed on a model and a first name;
@@ -191,11 +259,23 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
             ecrire(etat)
         return repondre(v)
 
-    return [noter, chercher_modele, choisir_modele, nommer_agent, preparer_agent]
+    return [sans_fuite(f) for f in (noter, chercher_modele, choisir_modele, nommer_agent, proposer_voix, choisir_voix,
+                                    proposer_outils, choisir_outil, retirer_outil, preparer_agent)]
 
 
-def changements(etat: dict, base: dict, role: str) -> dict:
-    """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation."""
+def outils_choisis(etat: dict, offre: Propositions, branchees: frozenset[str] | None) -> tuple[list[str], list[str]]:
+    """Les outils choisis par le client, rangés en (branchés, encore à brancher) ; un outil retiré de l'offre est oublié."""
+    branchees = branchees or frozenset()
+    choisis = [o for i in etat.get("outils") or [] if (o := offre.un_outil(i)) is not None]
+    return [o.id for o in choisis if o.boite in branchees], [o.id for o in choisis if o.boite not in branchees]
+
+
+def changements(etat: dict, base: dict, role: str, offre: Propositions | None = None,
+                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None) -> tuple[dict, list[str]]:
+    """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
+    la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement). Rend aussi les
+    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base)."""
+    offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
         ch.pop("consignes", None)  # celles que MEGGA a écrites sur mesure restent (comme POST /gabarit)
@@ -203,4 +283,18 @@ def changements(etat: dict, base: dict, role: str) -> dict:
     if etat["notes"].get(TON):
         ch["ton"] = etat["notes"][TON]
     ch["presentation"] = presentation(etat["notes"])
-    return ch
+    if etat.get("voix") and offre.une_voix(etat["voix"]) is not None:
+        ch["voix"] = {"voix": etat["voix"]}  # la voix choisie seulement : les voix par langue restent un réglage de MEGGA
+    # Les outils de Composio : ceux que MEGGA a donnés (la base, moins ce que l'accueil y avait mis la fois d'avant),
+    # puis ceux de l'offre pour les comptes branchés. Un outil retiré de l'offre ou par le client part donc aussi.
+    branches, _ = outils_choisis(etat, offre, branchees)
+    deja_mis = set(precedents or [])
+    de_megga = [s for s in (base.get("composio") or {}).get("outils") or [] if s not in deja_mis]
+    ajoutes = [s for s in dict.fromkeys(s for i in branches for s in offre.un_outil(i).outils) if s not in de_megga]
+    tous = de_megga + ajoutes
+    if len(tous) > COMPOSIO_MAX:
+        raise Refus(400, f"{COMPOSIO_MAX} outils au plus pour un agent : retirez-en un")
+    ch["composio"] = {"outils": tous} if tous else None
+    outils_agent = set(ch.get("outils", base.get("outils") or []))
+    ch["outils"] = sorted(outils_agent | {"connecteurs"} if tous else outils_agent - {"connecteurs"})
+    return ch, ajoutes

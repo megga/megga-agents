@@ -21,11 +21,18 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 
-from . import accueil, regles
+import asyncio
+
+import httpx
+
+from noyau import composio
+
+from . import accueil, propositions, regles, routes_propositions
 from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
 TOURS_PAR_JOUR = 200
+COMPOSIO_DELAI = 8.0  # secondes pour lire les comptes branchés, au début d'un tour
 MODELE = "claude-sonnet-5-5"
 MESSAGE_MAX = 4000  # comme l'essai
 CORPS_MAX = 5_000_000  # ce que la console envoie d'un tour : tout l'historique AG-UI, résultats d'outils compris ;
@@ -49,24 +56,50 @@ def texte_du_tour(corps: dict) -> str:
 
 
 def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en_service, cles: dict, db_agno,
-           principal=None) -> None:
+           principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
         return {**accueil.vide(), **(reglages.lire(accueil.cle(ident)) or {})}
 
-    def preparer(qui, ident: str, etat: dict) -> dict:
+    async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str] | None:
+        """Les boîtes de Composio où ce client a branché un compte, lues au début du tour ; rien si l'offre n'a pas
+        d'outil ; None si Composio n'est pas réglé ou ne répond pas à temps (la préparation est alors refusée plutôt que de retirer à
+        l'agent des outils qu'il a)."""
+        if not offre.outils:
+            return frozenset()
+        if not cle_composio:
+            log.warning("Composio non réglé (COMPOSIO_API_KEY) : comptes branchés illisibles")
+            return None
+        try:
+            lus = await asyncio.wait_for(composio.comptes(cle_composio, ident, transport=transport_composio), COMPOSIO_DELAI)
+            return frozenset(routes_propositions.branchees(lus))
+        except (composio.ComposioErreur, httpx.HTTPError, TimeoutError) as e:
+            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, str(e)[:200])
+            return None
+
+    def preparer(qui, ident: str, etat: dict, offre: propositions.Propositions | None = None,
+                 branchees: frozenset[str] | None = frozenset()) -> dict:
         """Le brouillon tiré de l'état : une nouvelle version, d'après la dernière, aux règles de POST /gabarit."""
         base = versions.derniere(ident)
         if base is None:
             raise Refus(404, "aucune version de base")
         if base["config"].get("zone") not in regles.ZONES_PORTE:
             raise Refus(409, "l'accueil prépare seulement les agents servis par Cloudflare (Europe, États-Unis) pour l'instant")
-        conf = regles.valider(regles.fusionner(base["config"], accueil.changements(etat, base["config"], qui.role)))
+        offre = offre or propositions.Propositions()
+        if branchees is None and (etat.get("outils") or base.get("accueil")):
+            raise Refus(503, "les comptes branchés ne répondent pas pour l'instant : réessayez dans un instant")
+        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"))
+        conf = regles.valider(regles.fusionner(base["config"], ch))
         regles.verifier_zone(conf, zone_en_service(ident))
-        v = versions.ajouter(conf, qui.role, base["version"])
-        return {"version": v["version"], "manques": regles.manques(conf)}
+        # Qui le met en service (le client lui-même, ou MEGGA quand la version change un réglage de MEGGA) : calculé avant
+        # d'écrire la version, qui porte avec elle les outils que l'accueil y ajoute (atelier/versions.py).
+        raison = refus_client(ident, conf.model_dump(mode="json"), versions.courante(ident)) if refus_client else None
+        v = versions.ajouter(conf, qui.role, base["version"], accueil=ajoutes)
+        branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
+        return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher,
+                "mise_en_service": "megga" if raison else "client"}
 
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):
@@ -97,17 +130,25 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             raise Refus(429, f"{TOURS_PAR_JOUR} messages par jour au plus avec l'accueil : la suite demain")
         tours_du_jour[(ident, jour)] = n + 1
         zone = await bd(zone_en_service, ident) or ((await bd(versions.derniere, ident) or {}).get("config") or {}).get("zone")
+        offre = await bd(propositions.lire, reglages)
+        branchees = await branchees_de(ident, offre)
         outils = accueil.outils(lambda: etat_de(ident), lambda e: reglages.ecrire(accueil.cle(ident), e), zone,
-                                lambda e: preparer(qui, ident, e), verrous[ident])
+                                lambda e: preparer(qui, ident, e, offre, branchees), verrous[ident], offre, branchees)
         entreprise = c.get("description") or ident
         # Le fil d'un client ne peut jamais être celui d'un autre : son identifiant le préfixe, quoi qu'envoie la console.
         # Rien d'autre que le texte ne passe (texte_du_tour).
         entree = RunAgentInput(thread_id=f"{ident}:{recu.thread_id}"[:200], run_id=recu.run_id, state=None, tools=[],
                                context=[], forwarded_props={},
                                messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=texte)])
+        if principal is None:
+            m = modele(MODELE, cles, cache=True)
+            # Un outil à la fois : deux outils du même pas partent ensemble, et la préparation pourrait passer avant une
+            # note (relecture du 21.11.2026). Claude n'en demande alors qu'un par réponse.
+            m.request_params = {**(getattr(m, "request_params", None) or {}),
+                                "tool_choice": {"type": "auto", "disable_parallel_tool_use": True}}
         agent = Agent(
             name="Accueil MEGGA",
-            model=principal if principal is not None else modele(MODELE, cles, cache=True),
+            model=principal if principal is not None else m,
             instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}."],
             tools=outils,
             db=db_agno,

@@ -22,6 +22,8 @@ dependencies = [
   "ag-ui-protocol==1.0.0",
   # L'état partagé d'AG-UI (les écarts d'un tour à l'autre) : sans lui, Agno le dit à chaque tour.
   "jsonpatch==1.33",
+  # Config.presentation n'est pas écrite vide (exclude_if de pydantic) : une version qui le connaît.
+  "pydantic==2.14.4",
 ]
 
 [project.optional-dependencies]
