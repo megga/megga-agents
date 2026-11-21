@@ -153,9 +153,11 @@ def voix_du_client(voix: str | None, offre: Propositions, *deja: str | None) -> 
     return voix is None or voix == VOIX_PAR_DEFAUT or voix in deja or offre.une_voix(voix) is not None
 
 
-def voix_de_megga(voix: str | None, offre: Propositions) -> bool:
-    """Une voix que MEGGA a posée hors de son offre : un modèle appliqué par le client ne la remplace pas."""
-    return not voix_du_client(voix, offre)
+def voix_sans_choix(base: str | None, reference: str | None, offre: Propositions) -> str | None:
+    """La voix d'un brouillon où le client n'en choisit pas (un modèle appliqué, l'accueil sans choix) : un tel geste ne
+    change pas sa voix. Celle de la base si sa mise en service l'accepte, sinon celle de la référence (en service, sinon
+    à la création), toujours acceptée."""
+    return base if voix_du_client(base, offre, reference) else reference
 
 
 def phrase(prenom: str, entreprise: str, langue: str) -> str:
