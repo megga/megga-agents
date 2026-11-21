@@ -51,7 +51,12 @@ async function appel<T>(client: string, chemin: string, methode: "GET" | "POST",
       cache: "no-store",
     });
     if (!r.ok) {
-      const refus = lireErreur(r.status, await r.json().catch(() => null));
+      const lu: unknown = await r.json().catch(() => null);
+      // Au nom du client, un 403 est un refus de ses droits de client (« sa mise en service passe par MEGGA ») : il dit sa
+      // raison. Seul un 401 (le jeton de la console refusé) est une panne du branchement (lireErreur en fait un 502).
+      const raison = lu && typeof lu === "object" ? (lu as { erreur?: unknown }).erreur : null;
+      if (r.status === 403 && typeof raison === "string" && raison) throw new RefusChamps(403, raison);
+      const refus = lireErreur(r.status, lu);
       // Une panne de MEGGA (porte, base, modèle) reste technique : le client lit une phrase simple, le journal du serveur
       // garde la vraie. Un refus (400, 403, 404, 409) dit ce qui ne va pas : il passe tel quel.
       if (refus.statut >= 500) {

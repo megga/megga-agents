@@ -14,24 +14,42 @@ export function CarteVoix({ voix, client, active, onDire }: { voix: VoixVue[]; c
   const [joue, setJoue] = useState<string | null>(null);
   const [souci, setSouci] = useState(false);
   const lecteur = useRef<HTMLAudioElement | null>(null);
+  const adresses = useRef<Map<string, string>>(new Map()); // un extrait déjà reçu se rejoue sans le redemander
 
-  useEffect(() => () => lecteur.current?.pause(), []);
+  useEffect(() => {
+    const liste = adresses.current;
+    return () => {
+      lecteur.current?.pause();
+      for (const u of liste.values()) URL.revokeObjectURL(u);
+    };
+  }, []);
 
-  function ecouter(id: string) {
+  async function ecouter(id: string) {
     lecteur.current?.pause();
     setSouci(false);
-    const a = new Audio(`/api/accueil/${encodeURIComponent(client)}/voix/${encodeURIComponent(id)}`);
-    lecteur.current = a;
     setJoue(id);
-    a.onended = () => setJoue(null);
-    a.onerror = () => {
+    let adresse = adresses.current.get(id);
+    if (!adresse) {
+      // Un POST, gardé comme les autres gestes (origine, droits), puis un blob : le lecteur ne redemande rien à la console.
+      const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/voix/${encodeURIComponent(id)}`, { method: "POST" }).catch(() => null);
+      if (!r?.ok) {
+        setJoue((j) => (j === id ? null : j));
+        setSouci(true);
+        return;
+      }
+      adresse = URL.createObjectURL(await r.blob());
+      adresses.current.set(id, adresse);
+    }
+    const a = new Audio(adresse);
+    lecteur.current = a;
+    const fin = (erreur: boolean) => {
+      if (lecteur.current !== a) return; // remplacée par une autre écoute : ni fin ni erreur à montrer
       setJoue(null);
-      setSouci(true);
+      if (erreur) setSouci(true);
     };
-    a.play().catch(() => {
-      setJoue(null);
-      setSouci(true);
-    });
+    a.onended = () => fin(false);
+    a.onerror = () => fin(true);
+    a.play().catch((e: unknown) => fin(!(e instanceof DOMException && e.name === "AbortError")));
   }
 
   return (
@@ -42,7 +60,7 @@ export function CarteVoix({ voix, client, active, onDire }: { voix: VoixVue[]; c
             <b>{v.nom}</b>
             {v.description && <span className="text-[14px] text-muted-ink">{v.description}</span>}
           </div>
-          <button type="button" onClick={() => ecouter(v.id)} disabled={joue === v.id} className={bouton}>
+          <button type="button" onClick={() => void ecouter(v.id)} disabled={joue === v.id} className={bouton}>
             {T.ecouter}
           </button>
           {active && (
@@ -88,6 +106,7 @@ export function CarteOutils({ outils, client, active, onDire }: { outils: OutilV
     setSouci(null);
     // La fenêtre s'ouvre dans le geste du clic (sinon le navigateur la bloque), puis reçoit l'adresse du lien.
     const fenetre = window.open("", "_blank");
+    if (fenetre) fenetre.opener = null; // la page du service ne peut pas toucher à la console
     try {
       const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/outils/${encodeURIComponent(id)}`, { method: "POST" });
       const lu = await r.json().catch(() => ({}));

@@ -71,18 +71,22 @@ export function CarteAccueil({ carte, client, prenom, active, onDire }: {
           : T.outilAjoute(carte.titre);
     return <div className="pl-14 text-[14px] font-semibold text-muted-ink max-[760px]:pl-0">{texte}</div>;
   }
-  return <Essai client={client} version={carte.version} prenom={prenom} manques={carte.manques} aBrancher={carte.aBrancher} active={active} />;
+  return (
+    <Essai client={client} version={carte.version} prenom={prenom} manques={carte.manques} aBrancher={carte.aBrancher}
+      parMegga={carte.parMegga} active={active} />
+  );
 }
 
 type Echange = { id: string; role: "user" | "assistant"; texte: string };
 
 /** L'agent préparé : on lui écrit comme un client (l'essai de l'atelier), puis on le met en service. */
-function Essai({ client, version, prenom, manques, aBrancher, active }: {
+function Essai({ client, version, prenom, manques, aBrancher, parMegga, active }: {
   client: string;
   version: number;
   prenom: string;
   manques: string[];
   aBrancher: string[];
+  parMegga: boolean;
   active: boolean;
 }) {
   const [echanges, setEchanges] = useState<Echange[]>([]);
@@ -139,6 +143,7 @@ function Essai({ client, version, prenom, manques, aBrancher, active }: {
       <b>{T.agentPret(prenom)}</b>
       {manques.length > 0 && <span className="text-[14px] text-muted-ink">{T.manqueMegga}</span>}
       {aBrancher.length > 0 && <span className="text-[14px] text-muted-ink">{T.resteABrancher}</span>}
+      {parMegga && <span className="text-[14px] text-muted-ink">{T.miseEnServiceMegga}</span>}
       {echanges.map((e) => (
         <div
           key={e.id}
@@ -175,7 +180,7 @@ function Essai({ client, version, prenom, manques, aBrancher, active }: {
       {enService ? (
         <b>{T.enService(prenom)}</b>
       ) : (
-        active && pret && (
+        active && pret && !parMegga && (
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={activer} disabled={!essaye || occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-40">
               {occupe && essaye ? T.miseEnServiceEnCours : T.mettreEnService}

@@ -5,8 +5,8 @@ import { POST as essai } from "@/app/api/accueil/[client]/essai/route";
 import { POST as brancher } from "@/app/api/accueil/[client]/outils/[outil]/route";
 import { GET as lireOutils } from "@/app/api/accueil/[client]/outils/route";
 import { GET as lireEtat } from "@/app/api/accueil/[client]/route";
-import { GET as extrait } from "@/app/api/accueil/[client]/voix/[voix]/route";
-import { carteDe, derniereVersion, elements } from "@/lib/accueil-fil";
+import { POST as extrait } from "@/app/api/accueil/[client]/voix/[voix]/route";
+import { actives, carteDe, derniereVersion, elements } from "@/lib/accueil-fil";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre } from "./admin/aides";
 
@@ -54,7 +54,24 @@ describe("le fil de l'accueil", () => {
     expect(carteDe("choisir_voix", JSON.stringify({ voix: "EST9Ui6982FZPSi7gCHi", nom: "Elise" }))).toEqual({ genre: "voixChoisie", nom: "Elise" });
     expect(carteDe("choisir_outil", JSON.stringify({ outil: "agenda", titre: "Google Agenda", branche: false }))).toEqual({ genre: "outilChoisi", titre: "Google Agenda" });
     expect(carteDe("preparer_agent", JSON.stringify({ version: 3, manques: [], outils_branches: [], a_brancher: ["agenda"] })))
-      .toEqual({ genre: "pret", version: 3, manques: [], aBrancher: ["agenda"] });
+      .toEqual({ genre: "pret", version: 3, manques: [], aBrancher: ["agenda"], parMegga: false });
+    expect(carteDe("preparer_agent", JSON.stringify({ version: 4, mise_en_service: "megga" }))).toMatchObject({ parMegga: true });
+  });
+
+  it("n'active que la dernière carte de voix ou d'outils, et l'agent prêt de la version que l'atelier dit la dernière", () => {
+    const appelOutil = (id: string, nom: string) => ({ id, type: "function", function: { name: nom, arguments: "{}" } });
+    const voix = JSON.stringify({ voix: [{ id: "EST9Ui6982FZPSi7gCHi", nom: "Elise" }] });
+    const fil = [
+      { id: "a", role: "assistant", content: "", toolCalls: [appelOutil("v1", "proposer_voix"), appelOutil("p1", "preparer_agent")] },
+      { id: "t1", role: "tool", toolCallId: "v1", content: voix },
+      { id: "t2", role: "tool", toolCallId: "p1", content: JSON.stringify({ version: 2 }) },
+      { id: "b", role: "assistant", content: "", toolCalls: [appelOutil("v2", "proposer_voix"), appelOutil("p2", "preparer_agent")] },
+      { id: "t3", role: "tool", toolCallId: "v2", content: voix },
+      { id: "t4", role: "tool", toolCallId: "p2", content: JSON.stringify({ version: 3 }) },
+    ];
+    expect([...actives(elements(fil), 3)].sort()).toEqual(["t3", "t4"]);
+    expect([...actives(elements(fil), 5)].sort()).toEqual(["t3"]); // une version plus récente, préparée ailleurs
+    expect([...actives(elements(fil), null)].sort()).toEqual(["t3", "t4"]);
   });
 
   it("ignore un résultat illisible ou d'un autre outil", () => {
@@ -129,7 +146,7 @@ describe("les routes de l'accueil", () => {
 
   it("seulement la dernière version préparée par l'accueil ; un membre de MEGGA met en service avec clients.piloter", async () => {
     const r = await activer(requete("client", { version: 1 }), params());
-    expect([r.status, (await r.json()).erreur]).toEqual([409, "Une version plus récente a été préparée. Rechargez la page."]);
+    expect([r.status, (await r.json()).erreur]).toEqual([409, "Une version plus récente a été préparée. Demandez à l'agent de la préparer à nouveau."]);
     expect((await essai(requete("client", { version: 3, message: "x" }), params())).status).toBe(409);
     expect((await activer(requete("preparateur", { version: 2 }), params())).status).toBe(403);
     expect(appels.filter((a) => a.methode === "POST")).toEqual([]);
@@ -137,25 +154,38 @@ describe("les routes de l'accueil", () => {
 
   it("les voix et les outils, au nom du client", async () => {
     const voix = { params: Promise.resolve({ client: "boulangerie", voix: "EST9Ui6982FZPSi7gCHi" }) };
-    const r = await extrait(requete("client", undefined, "GET"), voix);
+    const r = await extrait(requete("client"), voix);
     expect([r.status, r.headers.get("content-type"), [...new Uint8Array(await r.arrayBuffer())]]).toEqual([200, "audio/mpeg", [73, 68, 51, 0]]);
     expect((await lireOutils(requete("client", undefined, "GET"), params())).status).toBe(200);
     const outil = { params: Promise.resolve({ client: "boulangerie", outil: "agenda" }) };
     const lien = await brancher(requete("client", {}), outil);
     expect([lien.status, (await lien.json()).lien]).toEqual([200, "https://connect.composio.dev/l/abc"]);
-    expect(appels.map((a) => `${a.methode} ${a.url}`)).toEqual([
+    expect(appels.slice(0, 3).map((a) => `${a.methode} ${a.url}`)).toEqual([
       "POST http://atelier.test/atelier/clients/boulangerie/voix/EST9Ui6982FZPSi7gCHi/extrait",
       "GET http://atelier.test/atelier/clients/boulangerie/outils",
       "POST http://atelier.test/atelier/clients/boulangerie/outils/agenda/lien",
     ]);
-    expect(appels[2].corps).toEqual({}); // la console locale est en http : pas d'adresse de retour
+    expect(appels[2].corps).toEqual({}); // une console en http : pas d'adresse de retour
+    vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+    await brancher(requete("client", {}), outil);
+    expect(appels[3].corps).toEqual({ retour: "https://console.megga.ai/accueil/boulangerie" });
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": "boulangerie" });
     appels.length = 0;
     const piege = { params: Promise.resolve({ client: "boulangerie", voix: "../../jetons" }) };
-    expect((await extrait(requete("client", undefined, "GET"), piege)).status).toBe(404);
+    expect((await extrait(requete("client"), piege)).status).toBe(404);
     expect((await brancher(requete("client", {}), { params: Promise.resolve({ client: "boulangerie", outil: "A/../b" }) })).status).toBe(404);
-    expect((await extrait(requete("client", undefined, "GET"), { params: Promise.resolve({ client: "autre-client", voix: "EST9Ui6982FZPSi7gCHi" }) })).status).toBe(404);
+    expect((await extrait(requete("client"), { params: Promise.resolve({ client: "autre-client", voix: "EST9Ui6982FZPSi7gCHi" }) })).status).toBe(404);
+    const ailleurs = new Request("http://localhost/api/accueil/boulangerie", { method: "POST", headers: { "x-essai-qui": "client", origin: "https://ailleurs.test" } });
+    expect((await extrait(ailleurs, voix)).status).toBe(403); // un extrait coûte : seulement depuis la console
     expect(appels).toEqual([]);
+  });
+
+  it("un refus des droits du client dit sa raison", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("/accueil")
+      ? Response.json({ notes: {}, version: 2 })
+      : Response.json({ erreur: "cette version a été préparée par MEGGA : sa mise en service passe par MEGGA" }, { status: 403 })));
+    const r = await activer(requete("client", { version: 2 }), params());
+    expect([r.status, (await r.json()).erreur]).toEqual([403, "cette version a été préparée par MEGGA : sa mise en service passe par MEGGA"]);
   });
 
   it("une panne de MEGGA reste technique côté serveur : le client lit une phrase simple", async () => {
