@@ -60,11 +60,14 @@ describe("les routes de l'accueil", () => {
     vi.stubEnv("ATELIER_JETON", "jeton-megga");
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       appels.push({ url, methode: String(init.method), entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
-      return Response.json(url.endsWith("/essai") ? { reponse: "Bonjour, ici Rose." } : url.endsWith("/activer") ? { version_en_service: 2 } : { notes: {} });
+      return Response.json(url.endsWith("/essai") ? { reponse: "Bonjour, ici Rose." } : url.endsWith("/activer") ? { version_en_service: 2 }
+        : { notes: {}, modele: "generaliste", prenom: "Rose", version: 2, presentation: "" });
     }));
     etat.db = await baseEssai();
     await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: ["boulangerie"] });
     await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
+    await membre(etat.db, { utilisateur: "preparateur", role: "administration" });
+    await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'administration'", JSON.stringify(["clients.voir", "versions.preparer"]));
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -86,7 +89,9 @@ describe("les routes de l'accueil", () => {
     expect((await activer(requete("client", { version: 2 }), params())).status).toBe(200);
     expect((await lireEtat(requete("client", undefined, "GET"), params())).status).toBe(200);
     expect(appels.map((a) => `${a.methode} ${a.url}`)).toEqual([
+      "GET http://atelier.test/atelier/clients/boulangerie/accueil",
       "POST http://atelier.test/atelier/clients/boulangerie/versions/2/essai",
+      "GET http://atelier.test/atelier/clients/boulangerie/accueil",
       "POST http://atelier.test/atelier/clients/boulangerie/versions/2/activer",
       "GET http://atelier.test/atelier/clients/boulangerie/accueil",
     ]);
@@ -102,6 +107,14 @@ describe("les routes de l'accueil", () => {
     expect((await copilotkit(requete("lecteur", {}), params())).status).toBe(404);
     expect((await copilotkit(requete(null, {}), params())).status).toBe(401);
     expect(appels).toEqual([]);
+  });
+
+  it("seulement la dernière version préparée par l'accueil ; un membre de MEGGA met en service avec clients.piloter", async () => {
+    const r = await activer(requete("client", { version: 1 }), params());
+    expect([r.status, (await r.json()).erreur]).toEqual([409, "Une version plus récente a été préparée. Rechargez la page."]);
+    expect((await essai(requete("client", { version: 3, message: "x" }), params())).status).toBe(409);
+    expect((await activer(requete("preparateur", { version: 2 }), params())).status).toBe(403);
+    expect(appels.filter((a) => a.methode === "POST")).toEqual([]);
   });
 
   it("une panne de MEGGA reste technique côté serveur : le client lit une phrase simple", async () => {

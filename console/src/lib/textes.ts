@@ -107,4 +107,5 @@ export const T = {
   enService: (prenom: string) => `${prenom} est en service.`,
   essayerDabord: "Écrivez-lui d'abord un message, puis mettez-le en service.",
   manqueMegga: "Il manque encore un réglage que MEGGA fait pour vous. Nous nous en occupons.",
+  versionPerimee: "Une version plus récente a été préparée. Rechargez la page.",
 } as const;

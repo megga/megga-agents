@@ -95,8 +95,19 @@ function FilAccueil({ client, entreprise, etatInitial, memoire }: {
     fond.current?.scrollIntoView({ block: "end" });
   }, [els.length, dernier, attend]);
 
+  const envoi = useRef(false); // deux appuis avant le rendu suivant : un seul tour
+
   async function envoyer(t = texte.trim()) {
-    if (!t || enCours || !isReady) return;
+    if (!t || enCours || !isReady || envoi.current) return;
+    envoi.current = true;
+    try {
+      await tour(t);
+    } finally {
+      envoi.current = false;
+    }
+  }
+
+  async function tour(t: string) {
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setSouci(false);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Carte } from "@/lib/accueil-fil";
 import { T } from "@/lib/textes";
 import { Fleche } from "./icones";
@@ -81,8 +81,12 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
   const [souci, setSouci] = useState<string | null>(null);
   const [enService, setEnService] = useState(false);
   const [conversation] = useState(() => "accueil-" + crypto.randomUUID().slice(0, 8));
+  const occupeMaintenant = useRef(false); // deux clics avant le rendu suivant : un seul envoi
+  const pret = manques.length === 0; // sinon l'atelier refuse l'essai : MEGGA doit d'abord finir son réglage
 
   async function poster(chemin: string, corps: object): Promise<Record<string, unknown> | null> {
+    if (occupeMaintenant.current) return null;
+    occupeMaintenant.current = true;
     setOccupe(true);
     setSouci(null);
     try {
@@ -101,6 +105,7 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
       setSouci(T.serviceIndisponible);
       return null;
     } finally {
+      occupeMaintenant.current = false;
       setOccupe(false);
     }
   }
@@ -134,7 +139,7 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
           {e.texte}
         </div>
       ))}
-      {active && !enService && (
+      {active && pret && !enService && (
         <form
           className="trait flex items-end gap-1.5 rounded-[24px] bg-bg py-[5px] pr-[5px] pl-4"
           onSubmit={(e) => {
@@ -159,7 +164,7 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
       {enService ? (
         <b>{T.enService(prenom)}</b>
       ) : (
-        active && (
+        active && pret && (
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={activer} disabled={!essaye || occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-40">
               {occupe && essaye ? T.miseEnServiceEnCours : T.mettreEnService}
