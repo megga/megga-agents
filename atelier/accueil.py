@@ -253,7 +253,7 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
         ch["ton"] = etat["notes"][TON]
     ch["presentation"] = presentation(etat["notes"])
     if etat.get("voix") and offre.une_voix(etat["voix"]) is not None:
-        ch["voix"] = {"voix": etat["voix"], "par_langue": {}}
+        ch["voix"] = {"voix": etat["voix"]}  # la voix choisie seulement : les voix par langue restent un réglage de MEGGA
     branches, _ = outils_choisis(etat, offre, branchees)
     if branches:
         # Ceux que MEGGA avait déjà donnés restent ; s'y ajoutent ceux de l'offre, pour les comptes branchés.
