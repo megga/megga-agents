@@ -334,3 +334,124 @@ def test_sans_cle_composio_la_preparation_est_refusee_plutot_que_de_retirer(atel
     flux = tour(sans, "Prépare-le.")
     assert "comptes branchés ne répondent pas" in flux
     assert sans.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()["version"] == avant
+
+
+HORS_OFFRE = "HorsOffre1234567890x"
+
+
+def _essayer_activer(t, v):
+    assert t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/essai", headers=t.client, json={"message": "Bonjour"}).status_code == 200
+    return t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/activer", headers=t.client)
+
+
+def test_un_client_ne_regle_qu_une_voix_de_l_offre(atelier):
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    url = f"/atelier/clients/{IDENTITE['id']}/versions"
+    r = t.post(url, headers=t.client, json={"changements": {"voix": HORS_OFFRE}})
+    assert r.status_code == 400 and "voix" in r.text
+    assert t.post(f"/atelier/clients/{IDENTITE['id']}/valider", headers=t.client, json={"changements": {"voix": HORS_OFFRE}}).status_code == 400
+    autre = OFFRE["voix"][1]["id"]
+    r = t.post(url, headers=t.client, json={"changements": {"voix": autre}})
+    assert r.status_code == 201, r.text
+    assert _essayer_activer(t, r.json()["version"]).status_code == 200
+    r = t.post(url, headers=t.client, json={"changements": {"voix": None}})  # sans voix : il répond par écrit
+    assert r.status_code == 201
+
+
+def test_une_voix_posee_par_megga_reste_et_ne_passe_pas_par_un_brouillon(atelier):
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    url = f"/atelier/clients/{IDENTITE['id']}/versions"
+    # MEGGA donne une voix hors de l'offre : un brouillon de MEGGA que le client ne met pas en service lui-même.
+    r = t.post(url, headers=MEGGA, json={"changements": {"voix": {"voix": HORS_OFFRE}}})
+    assert r.status_code == 201, r.text
+    brouillon = r.json()["version"]
+    assert _essayer_activer(t, brouillon).status_code == 403
+    # Ni par une version que le client en dérive (la voix de la base passe au brouillon, pas à la mise en service).
+    r = t.post(url, headers=t.client, json={"changements": {"ton": "direct"}, "base": brouillon})
+    assert r.status_code == 201, r.text
+    r = _essayer_activer(t, r.json()["version"])
+    assert r.status_code == 403 and "voix" in r.text
+    r = t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{brouillon}/activer", headers=MEGGA)
+    assert r.status_code == 200, r.text
+    # En service : le client garde cette voix en changeant autre chose, puis passe à une voix de l'offre.
+    r = t.post(url, headers=t.client, json={"changements": {"ton": "direct"}})
+    assert r.status_code == 201 and _essayer_activer(t, r.json()["version"]).status_code == 200
+    r = t.post(url, headers=t.client, json={"changements": {"voix": ELISE}})
+    assert r.status_code == 201 and _essayer_activer(t, r.json()["version"]).status_code == 200
+    # Revenir à la voix de MEGGA, qui n'est plus en service : par MEGGA.
+    r = t.post(url, headers=t.client, json={"changements": {"voix": HORS_OFFRE}})
+    assert r.status_code == 400
+
+
+def test_une_version_sans_changements_n_est_pas_refusee_pour_la_voix(atelier):
+    r = atelier.post(f"/atelier/clients/{IDENTITE['id']}/versions", headers=atelier.client, json={})
+    assert r.status_code == 201, r.text
+
+
+def test_la_voix_de_megga_reste_au_modele_et_le_retour_passe_par_megga(atelier):
+    """Relecture du 21.11.2026 : le brouillon accepte ce que la mise en service accepte ; un modèle appliqué, ou l'accueil
+    sans choix de voix, garde la voix que MEGGA a posée hors de son offre ; revenir à elle, une fois quittée, passe par MEGGA."""
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    url = f"/atelier/clients/{IDENTITE['id']}/versions"
+    de_megga = t.post(url, headers=MEGGA, json={"changements": {"voix": {"voix": HORS_OFFRE}}}).json()["version"]
+    assert t.post(f"{url}/{de_megga}/essai", headers=MEGGA, json={"message": "Bonjour"}).status_code == 200
+    assert t.post(f"{url}/{de_megga}/activer", headers=MEGGA).status_code == 200
+    # Un brouillon avec Elise, laissé là : la voix en service se reprend quand même.
+    assert t.post(url, headers=t.client, json={"changements": {"voix": ELISE}}).status_code == 201
+    assert t.post(url, headers=t.client, json={"changements": {"voix": HORS_OFFRE}}).status_code == 201
+    # Un modèle appliqué par le client garde la voix de MEGGA, et il le met en service lui-même.
+    r = t.post(f"/atelier/clients/{IDENTITE['id']}/gabarit", headers=t.client, json={"gabarit": "generaliste"})
+    assert r.status_code == 201, r.text
+    v_modele = r.json()["version"]
+    assert t.get(f"{url}/{v_modele}", headers=t.client).json()["config"]["voix"]["voix"] == HORS_OFFRE
+    assert _essayer_activer(t, v_modele).status_code == 200
+    # L'accueil, sans choix de voix, la garde aussi.
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    config, _, _ = preparer(t)
+    assert config["voix"]["voix"] == HORS_OFFRE
+    # Le client passe à Elise et la met en service : revenir à la version de MEGGA passe alors par MEGGA.
+    r = t.post(url, headers=t.client, json={"changements": {"voix": ELISE}, "base": v_modele})
+    assert _essayer_activer(t, r.json()["version"]).status_code == 200
+    r = t.post(f"{url}/{de_megga}/activer", headers=t.client)
+    assert r.status_code == 403 and "voix" in r.text
+
+
+def test_sans_elise_dans_l_offre_un_modele_se_met_encore_en_service(atelier):
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "voix": [OFFRE["voix"][1]]})
+    r = t.post(f"/atelier/clients/{IDENTITE['id']}/gabarit", headers=t.client, json={"gabarit": "generaliste"})
+    assert r.status_code == 201, r.text
+    assert _essayer_activer(t, r.json()["version"]).status_code == 200
+
+
+def test_une_voix_de_megga_a_la_creation_se_reprend_et_une_autre_cede_au_modele(atelier):
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    # Une voix posée par MEGGA à la création, rien en service, puis un brouillon de MEGGA avec Elise : le client la reprend.
+    config = t.get(f"/atelier/clients/{IDENTITE['id']}/versions/1", headers=MEGGA).json()["config"]
+    autre = {**config, "id": "fournil-b2", "voix": {**config["voix"], "voix": HORS_OFFRE}}
+    assert t.post("/atelier/clients", headers=MEGGA, json={"config": autre}).status_code == 201
+    assert t.post("/atelier/clients/fournil-b2/versions", headers=MEGGA, json={"changements": {"voix": {"voix": ELISE}}}).status_code == 201
+    client = jeton_client(t, "fournil-b2")
+    r = t.post("/atelier/clients/fournil-b2/versions", headers=client, json={"changements": {"voix": HORS_OFFRE}})
+    assert r.status_code == 201, r.text
+    v = r.json()["version"]
+    assert t.post(f"/atelier/clients/fournil-b2/versions/{v}/essai", headers=client, json={"message": "Bonjour"}).status_code == 200
+    assert t.post(f"/atelier/clients/fournil-b2/versions/{v}/activer", headers=client).status_code == 200
+    # Une voix qui n'est pas celle en service (un brouillon de MEGGA, une voix sortie de l'offre) cède au modèle.
+    url = f"/atelier/clients/{IDENTITE['id']}/versions"
+    assert t.post(url, headers=MEGGA, json={"changements": {"voix": {"voix": HORS_OFFRE}}}).status_code == 201
+    r = t.post(f"/atelier/clients/{IDENTITE['id']}/gabarit", headers=t.client, json={"gabarit": "generaliste"})
+    assert t.get(f"{url}/{r.json()['version']}", headers=t.client).json()["config"]["voix"]["voix"] == ELISE
+    assert _essayer_activer(t, r.json()["version"]).status_code == 200
+    hugo = OFFRE["voix"][1]["id"]
+    assert t.post(url, headers=t.client, json={"changements": {"voix": hugo}}).status_code == 201
+    t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "voix": [OFFRE["voix"][0]]})  # MEGGA retire Hugo
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    config, v, flux = preparer(t)
+    assert config["voix"]["voix"] == ELISE and '"mise_en_service": "client"' in flux.replace('\\"', '"')

@@ -56,7 +56,8 @@ def texte_du_tour(corps: dict) -> str:
 
 
 def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en_service, cles: dict, db_agno,
-           principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None) -> None:
+           principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None,
+           garder_voix=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
@@ -90,7 +91,8 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         offre = offre or propositions.Propositions()
         if branchees is None and (etat.get("outils") or base.get("accueil")):
             raise Refus(503, "les comptes branchés ne répondent pas pour l'instant : réessayez dans un instant")
-        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"))
+        garder = bool(garder_voix) and qui.role == "client" and garder_voix(ident, base["config"])
+        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"), garder)
         conf = regles.valider(regles.fusionner(base["config"], ch))
         regles.verifier_zone(conf, zone_en_service(ident))
         # Qui le met en service (le client lui-même, ou MEGGA quand la version change un réglage de MEGGA) : calculé avant

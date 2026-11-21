@@ -271,10 +271,12 @@ def outils_choisis(etat: dict, offre: Propositions, branchees: frozenset[str] | 
 
 
 def changements(etat: dict, base: dict, role: str, offre: Propositions | None = None,
-                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None) -> tuple[dict, list[str]]:
+                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None,
+                garder_voix: bool = False) -> tuple[dict, list[str]]:
     """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
     la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement). Rend aussi les
-    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base)."""
+    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base).
+    `garder_voix` : sans choix du client, la voix de la base reste (celle que MEGGA a posée hors de son offre)."""
     offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
@@ -285,6 +287,8 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
     ch["presentation"] = presentation(etat["notes"])
     if etat.get("voix") and offre.une_voix(etat["voix"]) is not None:
         ch["voix"] = {"voix": etat["voix"]}  # la voix choisie seulement : les voix par langue restent un réglage de MEGGA
+    elif garder_voix:
+        ch.pop("voix", None)  # sans choix du client, la voix de MEGGA reste (comme POST /gabarit)
     # Les outils de Composio : ceux que MEGGA a donnés (la base, moins ce que l'accueil y avait mis la fois d'avant),
     # puis ceux de l'offre pour les comptes branchés. Un outil retiré de l'offre ou par le client part donc aussi.
     branches, _ = outils_choisis(etat, offre, branchees)

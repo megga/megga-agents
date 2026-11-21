@@ -142,6 +142,22 @@ def valider(corps: Any) -> Propositions:
                                                    for err in e.errors()]) from e
 
 
+def voix_de(config: dict | None) -> str | None:
+    """La voix choisie d'une configuration (pas ses voix par langue, un réglage de MEGGA)."""
+    return ((config or {}).get("voix") or {}).get("voix")
+
+
+def voix_du_client(voix: str | None, offre: Propositions, *deja: str | None) -> bool:
+    """Une voix qu'un client règle lui-même : aucune, celle des modèles, une de l'offre, ou une qu'il a déjà (`deja`).
+    Une autre passe par MEGGA : sinon n'importe quel identifiant d'ElevenLabs du compte de MEGGA, hors de son offre."""
+    return voix is None or voix == VOIX_PAR_DEFAUT or voix in deja or offre.une_voix(voix) is not None
+
+
+def voix_de_megga(voix: str | None, offre: Propositions) -> bool:
+    """Une voix que MEGGA a posée hors de son offre : un modèle appliqué par le client ne la remplace pas."""
+    return not voix_du_client(voix, offre)
+
+
 def phrase(prenom: str, entreprise: str, langue: str) -> str:
     return PHRASES.get(langue, PHRASES["fr"]).format(prenom=prenom, entreprise=entreprise)
 
