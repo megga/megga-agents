@@ -29,13 +29,21 @@ flowchart LR
 ## C1. Les fondations grand public
 
 - Le métier `clone` dans `noyau/config.py` (configuration en version 2, section `clone`), son gabarit dans l'atelier.
-- Le noyau qui sert plusieurs titulaires depuis un même conteneur (option B, si Julien la retient) : configuration et outils chargés au début du tour, cache court, rien de propre à un titulaire dans l'état du processus.
-- Les tables du modèle de soi dans `noyau/stockage.py` (version de nos tables suivante), sécurité par ligne, chiffrement par titulaire, export et effacement complets.
+- La confidentialité ([12-confidentialite.md](12-confidentialite.md)) : la passerelle unique des modèles, la sortie réseau fermée des conteneurs, les trois classes de données dans le schéma, les modèles ouverts à la demande dans la zone Europe (13), les canaris.
+- Le socle d'identité commun à tous les clones : aucun modèle nommé, ni dans les réponses, ni dans l'interface, ni dans le journal ; l'essai des vingt questions sur le modèle ([11-offre-locale.md](11-offre-locale.md)).
+- D'abord, le prototype d'une semaine et les vérifications de [13-architecture-mondiale.md](13-architecture-mondiale.md) (limites et prix des Durable Objects, Workflows, Browser Rendering, modèles ouverts à la demande dans la zone, workerd).
+- L'instance du titulaire : un Durable Object par titulaire, en juridiction, adressé par HMAC de l'identité vérifiée, avec le moteur du clone en TypeScript, sa base SQLite (le modèle de soi de 04), sa clé de données, ses alarmes, sa connexion en direct, son hibernation.
+- Le format de configuration commun aux deux moteurs (schéma de `noyau/config.py` exporté et vérifié des deux côtés), et ses tests de parité.
+- La porte : la table `titulaires` de l'annuaire (identifiant opaque, pays, zone), le routage vers l'instance, la limitation du débit.
+- La passerelle des modèles, seule détentrice des clés des fournisseurs.
+- La sécurité de 13 : clés d'accès et double authentification, accès d'urgence à deux et notifié, chaîne de fabrication (SBOM, secrets, failles connues), journaux sans contenu.
+- La trésorerie : plafonds de dépense par titulaire et par fournisseur, valve du gratuit.
 - L'essai comparatif : schéma maison contre une bibliothèque de mémoire à graphe daté.
 - L'atelier : inscription libre d'un titulaire, son clone créé par lui même, mise en service sans essai forcé pour le métier `clone`, quotas par titulaire.
 - La console : comptes grand public (Better Auth est déjà là), double authentification.
 - **Fini quand** : un titulaire s'inscrit seul, a un clone en service qui lui répond dans l'app et sur WhatsApp, et retient ce qu'il dit ; l'export et l'effacement marchent.
-- **Essais** : isolation entre titulaires (un titulaire ne lit jamais une ligne d'un autre, même avec une requête volontairement fausse) ; charge (1 000 titulaires simulés sur un pool) ; export puis réimport ; effacement complet vérifié ; tout aussi sur SQLite.
+- **Essais** : isolation entre titulaires (un titulaire ne lit jamais une ligne d'un autre, même avec une requête volontairement fausse ; une valeur chiffrée recopiée sur la ligne d'un autre ne se déchiffre pas) ; charge (10 000 puis 100 000 instances simulées, endormies et réveillées) ; une instance coupée en plein tour, le tour rejoué sans action en double ; une instance qui tente d'appeler un fournisseur sans la passerelle échoue ; export puis réimport ; effacement complet vérifié ; tout aussi sur SQLite.
+- **La zone Suisse** suit dans un lot à part, quand ses titulaires payants couvrent ses frais (13) : le même code sur workerd, chez un hébergeur suisse.
 
 ## C2. L'onboarding conversationnel
 
@@ -55,6 +63,7 @@ flowchart LR
 - Le dossier du tour (relecture du modèle de soi, budget de jetons, cache).
 - Le premier service pendant l'onboarding (tri, trois brouillons).
 - Le jeu « Qui a écrit ça ? ».
+- Le sas de pseudonymisation et de ré-identification, le classement des données à l'ingestion ([12-confidentialite.md](12-confidentialite.md)) ; le jeu « Qui a écrit ça ? » mesure aussi l'écart de qualité dû à la pseudonymisation.
 - **Fini quand** : sur une boîte mail d'essai, les brouillons ressemblent assez pour que le jeu soit perdu une fois sur deux par son propriétaire.
 - **Essais** : boîtes mail synthétiques (avec tiers, langues, contextes) ; aucune donnée d'un titulaire dans les extraits d'un autre ; un mail piégé qui tente d'écrire dans le modèle de soi n'y écrit rien ; coût d'ingestion mesuré.
 
@@ -64,11 +73,15 @@ flowchart LR
 - Le curseur d'autonomie (domaine par genre), les règles dures en langage naturel, le plancher si Julien le retient.
 - La file « À valider » dans l'app et sur WhatsApp ; le point du jour.
 - Le contrôle de cohérence séparé ; les sorties bornées ; le banc d'injections.
-- Composio en libre service pour le titulaire, sur une liste sûre tenue par MEGGA ; le client MCP sur un catalogue fermé.
+- Composio en libre service pour le titulaire, sur une liste sûre tenue par MEGGA, avec un plafond d'appels par offre ; le client MCP sur un catalogue fermé.
+- Les connecteurs directs Gmail (notifications push), Google Agenda et Outlook (Microsoft Graph) : les plus sollicités, trop chers à l'appel chez Composio ([10-tarifs.md](10-tarifs.md)).
+- Les crédits : poids de chaque genre de tâche, jauge dans l'app, alerte à 80 %, forfaits Free et Plus dans l'atelier (l'unité passe de la conversation au crédit), recharges Stripe.
+- Le routage des modèles (Haiku d'abord, Sonnet quand il le faut, Opus à part) : la part de Haiku est la première mesure de rentabilité.
 - Le journal lisible par le titulaire ; l'annulation quand le service la permet ; la pause.
 - Le coût par mission, dans le relevé chiffré.
 - **Fini quand** : un titulaire d'essai vit une semaine avec son clone sur ses mails et son agenda, avec au moins un domaine en « agir », sans aucune action hors permission.
 - **Essais** : chaque combinaison du curseur ; le banc d'injections (aucune action provoquée par un contenu) ; une action non confirmée par le service n'est jamais dite faite ; pause immédiate.
+- Les niveaux de confidentialité Standard et Strict, le journal de confidentialité dans l'app, la règle WhatsApp (aucune donnée sensible écrite sur WhatsApp).
 - **Avant de commencer** : l'avis du juriste sur les points de [07-securite-conformite.md](07-securite-conformite.md).
 
 ## C5. L'apprentissage
@@ -102,7 +115,8 @@ flowchart LR
 
 - L'app macOS et Windows, toujours sortante, ordres signés (le modèle du pilote), genres d'actions bornés, pastille et arrêt immédiat.
 - Signature de code, notarisation, mises à jour signées.
-- **Fini quand** : le clone ouvre un logiciel installé, y fait une tâche simple, et range le résultat, sous les yeux du titulaire.
+- L'offre Local hybride ([11-offre-locale.md](11-offre-locale.md)) : noyau et modèle de soi (SQLite chiffré) sur la machine, modèle ouvert embarqué, orchestrateur qui répartit chaque étape entre la machine et le cloud, contrôle de qualité, veilleur et carnet de garde, renfort compté au coût réel, vérification de la machine à l'installation.
+- **Fini quand** : le clone ouvre un logiciel installé, y fait une tâche simple, et range le résultat, sous les yeux du titulaire ; un titulaire Local ne voit aucune différence de style entre une tâche faite sur sa machine et une tâche faite dans le cloud, et son clone reste joignable machine éteinte.
 
 ## C9. L'avatar vidéo
 
@@ -114,10 +128,12 @@ flowchart LR
 
 ### Avant C1 (Julien)
 
-1. **Le calcul et les données pour le grand public** : option A, B ou C ([02-architecture.md](02-architecture.md)) ? Recommandation : B.
+1. **L'architecture mondiale à l'usage** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : une instance Durable Object par titulaire, le moteur du clone en TypeScript (le repli Python est 09), la règle de déclenchement des coûts fixes, la valve du gratuit, la feuille de route organique.
 2. **Le secours de modèle d'un clone** : pas DeepSeek par défaut ; un autre Claude ou Claude par une autre voie ?
 3. **Le nom public** : Clone, Double ou Twin ? (à tester auprès d'utilisateurs, n'empêche pas C1)
-4. **Le prix** : un repère de départ pour les essais (fixé pour de vrai après C4).
+4. **Les tarifs** : la grille de [10-tarifs.md](10-tarifs.md) et ses cinq questions (prix du crédit, prix TTC égaux aux prix HT, ouverture de Pro, connecteurs directs, sauvegarde de l'offre Local). Les poids des crédits se recalent sur les coûts mesurés après C4.
+
+5. **La confidentialité** ([12-confidentialite.md](12-confidentialite.md)) : le principe (rien en clair vers l'extérieur, la classe A jamais dehors), le coût fixe des modèles maison, l'hébergeur des cartes graphiques par zone.
 
 ### Avant C4 (Julien, Thomas, juriste)
 

@@ -127,14 +127,11 @@ Aujourd'hui, chaque client a **son conteneur, éveillé jour et nuit** (environ 
 | **B. Un pool partagé** (recommandé) | des conteneurs sans état, communs à une zone, qui servent n'importe quel titulaire | une base par zone, chaque ligne marquée du titulaire, sécurité par ligne (RLS) et chiffrement par titulaire | coût proportionnel à l'usage ; pas de réveil ; même image | l'isolation repose sur la base et les clés, plus sur le processus : à tester sans relâche |
 | **C. Un objet par titulaire** | pool comme B | un Durable Object (SQLite) par titulaire chez Cloudflare | isolation forte et bon marché ; dans la ligne du plan (SQLite chez Cloudflare vers la centaine de clients) | la zone Suisse n'est pas chez Cloudflare ; pgvector à remplacer ; deux moteurs à tenir |
 
-**Recommandation** : B pour commencer, en gardant C possible.
+**Retenu : C, une instance par titulaire** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : sans trésorerie à avancer, chaque titulaire a son Durable Object, qui naît à l'inscription, dort quand il ne sert pas et ne coûte que ce qu'il consomme ; la zone Suisse passe par workerd chez un hébergeur suisse. B (pools et cellules, [09-infrastructure.md](09-infrastructure.md)) reste le repli si le moteur TypeScript du clone bute. À valider par Julien.
 
-- **Le calcul** : le noyau sait déjà servir plusieurs personnes (`user_id` d'Agno). Il faut qu'il sache servir **plusieurs titulaires** : la configuration et les outils d'un titulaire sont chargés au début du tour (avec un cache court), jamais gardés dans l'état du processus.
-- **Les données** : chaque table du modèle de soi porte `titulaire`, la base applique la sécurité par ligne (un rôle de connexion par requête, `SET app.titulaire`), et les contenus sensibles sont chiffrés avec une clé propre au titulaire (une clé de données, elle même chiffrée par une clé de la zone). Effacer un titulaire, c'est effacer ses lignes **et** détruire sa clé.
-- **L'interface du stockage** reste la seule porte vers la base : passer à C plus tard ne touchera que `noyau/stockage.py`.
-- **Les agents d'entreprise ne changent pas** : ils restent en A. Un titulaire « premium » (zone Suisse, exigences fortes) peut aussi avoir sa propre installation.
-
-À trancher par Julien avant C1. Un essai de charge en C1 doit montrer qu'aucune requête ne lit jamais une ligne d'un autre titulaire, même avec un bug volontaire dans le code de l'agent.
+- **Les agents d'entreprise ne changent pas** : ils restent en A.
+- **Ce que devient B** : le détail des pools, du régulateur, des cellules Postgres et de la sécurité par ligne est dans [09-infrastructure.md](09-infrastructure.md), gardé en repli.
+- **L'essai d'isolation** de C1 vérifie qu'une instance ne peut rien lire d'une autre et qu'elle ne peut appeler aucun fournisseur de modèles sans la passerelle.
 
 ## Les tâches de fond
 
@@ -148,22 +145,25 @@ Le clone ne fait pas que répondre : il lit, apprend et agit sans qu'on lui parl
 | Consolidation | chaque nuit, heure du titulaire | minutes | petit modèle, par titulaire actif |
 | Questions au titulaire | une ou deux par jour au plus | | posées dans le point du jour |
 
-Ces tâches passent par une file (Cloudflare Queues en zones Europe et États-Unis, l'équivalent chez Exoscale en Suisse), avec un plafond par titulaire : une ingestion énorme ne doit pas ralentir les autres.
+Ces tâches sont rangées dans la base de l'instance du titulaire et réveillées par ses alarmes ; les plus longues (ingestion) passent par Workflows, qui les reprend après une panne ([13-architecture-mondiale.md](13-architecture-mondiale.md)). Chaque titulaire a ses propres tâches : une ingestion énorme ne ralentit personne d'autre.
 
 ## Les modèles
 
 | Usage | Modèle proposé | Pourquoi |
 |---|---|---|
-| Le clone, chaque tour | Claude Sonnet 5.5 | le défaut de la plateforme |
-| Extraction, tri, classement, consolidation | Claude Haiku 5.5 | volume énorme pendant l'ingestion |
-| Décisions délicates, rédaction difficile | Claude Opus 5.5, à la demande | rare, cher, à mesurer |
-| Le navigateur (computer use) | un modèle Claude qui pilote un écran | voir 05 |
+| Extraction, tri, classement, consolidation, embeddings, transcription, tâches simples | **modèles maison** (ouverts, servis par MEGGA dans la zone) | les données brutes ne sortent pas ; volume énorme |
+| Tout ce qui touche une donnée sensible (classe A) | **modèles maison**, dont un grand modèle pour les tâches difficiles | jamais dehors, même pseudonymisé |
+| Rédiger comme le titulaire, agir, décider (classe B) | Claude Sonnet 5.5, **sur du texte pseudonymisé seulement** ; ou modèles maison en niveau Strict | la meilleure qualité, sans données en clair |
+| Décisions délicates, rédaction difficile | Claude Opus 5.5, à la demande, pseudonymisé | rare, cher, à mesurer |
+| Le navigateur | recettes sans modèle ; sinon page pseudonymisée pour Claude, ou vision maison sur les sites sensibles | voir 05 et 12 |
+
+Tout passe par **une passerelle unique**, seule sortie permise vers un modèle, qui classe, pseudonymise et refuse en cas de doute : la stratégie complète est dans [12-confidentialite.md](12-confidentialite.md).
 
 **Le secours DeepSeek** (`deepseek-v4-pro`, défaut des agents d'entreprise) n'est **pas** proposé par défaut pour un clone : les données d'une personne (mails, santé, finances, proches) ne doivent partir que chez un fournisseur que sa zone permet. Le secours d'un clone est un autre modèle Claude, ou Claude par une autre voie (AWS Bedrock en Europe). À trancher par Julien.
 
 ## Ce que coûte un clone (à mesurer, pas à deviner)
 
-Les postes, pour un titulaire et par mois : les tours du clone (modèle), l'ingestion (beaucoup de jetons au début, peu ensuite), la surveillance des nouveaux mails (un petit modèle par mail), les minutes de navigateur, la voix, le stockage chiffré. Le relevé chiffré mesure déjà les jetons par modèle et le coût de chaque jour (`GET /releves`) : il suffit d'y ajouter les minutes de navigateur et les tâches de fond. Le prix se fixe après C4, sur des chiffres réels.
+Les postes, pour un titulaire et par mois : les tours du clone (modèle), l'ingestion (beaucoup de jetons au début, peu ensuite), la surveillance des nouveaux mails (un petit modèle par mail), les minutes de navigateur, la voix, le stockage chiffré. Le relevé chiffré mesure déjà les jetons par modèle et le coût de chaque jour (`GET /releves`) : il suffit d'y ajouter les minutes de navigateur et les tâches de fond. La grille et le calcul de chaque offre sont dans [10-tarifs.md](10-tarifs.md) ; les poids des crédits se recalent après C4, sur des chiffres réels.
 
 ## Le suivi sans contenu
 
