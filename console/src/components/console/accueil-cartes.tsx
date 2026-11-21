@@ -62,7 +62,7 @@ export function CarteAccueil({ carte, client, prenom, active, onDire }: {
       </div>
     );
   }
-  if (carte.genre === "voix") return <CarteVoix voix={carte.voix} client={client} active={active} onDire={onDire} />;
+  if (carte.genre === "voix") return <CarteVoix voix={carte.voix} client={client} prenom={prenom} active={active} onDire={onDire} />;
   if (carte.genre === "outils") return <CarteOutils outils={carte.outils} client={client} active={active} onDire={onDire} />;
   if (carte.genre !== "pret") {
     const texte = carte.genre === "choisi" ? T.modeleChoisi(carte.titre)

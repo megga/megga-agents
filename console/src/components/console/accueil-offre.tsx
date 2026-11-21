@@ -8,47 +8,69 @@ import { T } from "@/lib/textes";
 // l'agent d'accueil (onDire) : c'est lui qui le note, comme le reste de la conversation.
 
 const bouton = "flex-none rounded-full bg-side px-4 py-2 text-[14px] font-bold hover:bg-hover disabled:opacity-40";
+// Un son muet, joué dans le clic : Safari (iPhone) n'autorise ensuite ce lecteur à jouer l'extrait reçu plus tard.
+const MUET = "data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA";
 
 /** Les voix : un extrait de chacune, dit avec le prénom et l'entreprise du client, puis « Choisir ». */
-export function CarteVoix({ voix, client, active, onDire }: { voix: VoixVue[]; client: string; active: boolean; onDire: (t: string) => void }) {
+export function CarteVoix({ voix, client, prenom, active, onDire }: {
+  voix: VoixVue[];
+  client: string;
+  prenom: string;
+  active: boolean;
+  onDire: (t: string) => void;
+}) {
   const [joue, setJoue] = useState<string | null>(null);
   const [souci, setSouci] = useState(false);
   const lecteur = useRef<HTMLAudioElement | null>(null);
-  const adresses = useRef<Map<string, string>>(new Map()); // un extrait déjà reçu se rejoue sans le redemander
+  // Un extrait déjà reçu se rejoue sans le redemander, pour cette voix et ce prénom (un prénom changé se redit).
+  const adresses = useRef<Map<string, string>>(new Map());
+  const demande = useRef(0); // la dernière écoute demandée : une plus ancienne qui finit après elle ne fait plus rien
 
   useEffect(() => {
     const liste = adresses.current;
     return () => {
+      demande.current += 1;
       lecteur.current?.pause();
+      lecteur.current = null;
       for (const u of liste.values()) URL.revokeObjectURL(u);
+      liste.clear(); // la page peut revenir (Activity) : jamais une adresse révoquée rejouée
     };
   }, []);
 
   async function ecouter(id: string) {
+    const n = ++demande.current;
     lecteur.current?.pause();
+    // Créé et lancé dans le clic, sur un son muet : Safari laisse ensuite ce lecteur jouer l'extrait arrivé plus tard.
+    const a = new Audio(MUET);
+    lecteur.current = a;
+    a.play().catch(() => {});
     setSouci(false);
     setJoue(id);
-    let adresse = adresses.current.get(id);
-    if (!adresse) {
-      // Un POST, gardé comme les autres gestes (origine, droits), puis un blob : le lecteur ne redemande rien à la console.
-      const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/voix/${encodeURIComponent(id)}`, { method: "POST" }).catch(() => null);
-      if (!r?.ok) {
-        setJoue((j) => (j === id ? null : j));
-        setSouci(true);
-        return;
-      }
-      adresse = URL.createObjectURL(await r.blob());
-      adresses.current.set(id, adresse);
-    }
-    const a = new Audio(adresse);
-    lecteur.current = a;
     const fin = (erreur: boolean) => {
-      if (lecteur.current !== a) return; // remplacée par une autre écoute : ni fin ni erreur à montrer
+      if (n !== demande.current) return; // remplacée par une autre écoute : ni fin ni erreur à montrer
       setJoue(null);
       if (erreur) setSouci(true);
     };
+    const cle = `${id}|${prenom}`;
+    let adresse = adresses.current.get(cle);
+    if (!adresse) {
+      try {
+        // Un POST, gardé comme les autres gestes (origine, droits), puis un blob : le lecteur ne redemande rien.
+        const r = await fetch(`/api/accueil/${encodeURIComponent(client)}/voix/${encodeURIComponent(id)}`, { method: "POST" });
+        if (!r.ok) throw new Error("extrait refusé");
+        const son = await r.blob();
+        if (n !== demande.current) return;
+        adresse = URL.createObjectURL(son);
+        adresses.current.set(cle, adresse);
+      } catch {
+        fin(true);
+        return;
+      }
+    }
+    if (n !== demande.current) return;
     a.onended = () => fin(false);
     a.onerror = () => fin(true);
+    a.src = adresse;
     a.play().catch((e: unknown) => fin(!(e instanceof DOMException && e.name === "AbortError")));
   }
 
