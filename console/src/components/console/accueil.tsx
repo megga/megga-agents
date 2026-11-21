@@ -2,7 +2,7 @@
 
 import { CopilotKitProvider, useAgent, useCopilotKit } from "@copilotkit/react-core/v2";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { derniereVersion, elements } from "@/lib/accueil-fil";
+import { actives, elements } from "@/lib/accueil-fil";
 import { T } from "@/lib/textes";
 import { CarteAccueil, Notes, type EtatVu } from "./accueil-cartes";
 import { Fleche } from "./icones";
@@ -85,7 +85,7 @@ function FilAccueil({ client, entreprise, etatInitial, memoire }: {
   }, [client]);
 
   const els = elements(messages);
-  const derniere = derniereVersion(els);
+  const actif = actives(els, etat?.version ?? null);
   const enCours = agent.isRunning;
   const attend = enCours && els.at(-1)?.genre === "bulle" && (els.at(-1) as { role: string }).role === "user";
   const prenom = etat?.prenom ?? "";
@@ -144,7 +144,7 @@ function FilAccueil({ client, entreprise, etatInitial, memoire }: {
                   carte={e.carte}
                   client={client}
                   prenom={prenom}
-                  active={!enCours && (e.carte.genre !== "pret" || e.carte.version === derniere)}
+                  active={!enCours && actif.has(e.id)}
                   onDire={(t) => void envoyer(t)}
                 />
               ),

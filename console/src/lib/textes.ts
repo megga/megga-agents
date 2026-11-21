@@ -107,5 +107,18 @@ export const T = {
   enService: (prenom: string) => `${prenom} est en service.`,
   essayerDabord: "Écrivez-lui d'abord un message, puis mettez-le en service.",
   manqueMegga: "Il manque encore un réglage que MEGGA fait pour vous. Nous nous en occupons.",
-  versionPerimee: "Une version plus récente a été préparée. Rechargez la page.",
+  versionPerimee: "Une version plus récente a été préparée. Demandez à l'agent de la préparer à nouveau.",
+
+  // Les voix et les outils de l'accueil (lot E3, nouveau)
+  ecouter: "Écouter",
+  extraitIndisponible: "Cet extrait ne peut pas être joué pour l'instant.",
+  jeChoisisVoix: (nom: string) => `Je choisis la voix ${nom}.`,
+  voixChoisie: (nom: string) => `Voix choisie : ${nom}`,
+  brancher: "Brancher",
+  branche: "Branché",
+  ajouter: "Ajouter",
+  jeVeuxOutil: (titre: string) => `Je veux ${titre}.`,
+  outilAjoute: (titre: string) => `Outil ajouté : ${titre}`,
+  resteABrancher: "Un compte reste à brancher. Votre agent s'en servira dès qu'il le sera.",
+  miseEnServiceMegga: "Cette version change un réglage que MEGGA fait pour vous : MEGGA la mettra en service.",
 } as const;

@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import type { Carte } from "@/lib/accueil-fil";
 import { T } from "@/lib/textes";
+import { CarteOutils, CarteVoix } from "./accueil-offre";
 import { Fleche } from "./icones";
 
-// Les cartes que l'agent d'accueil fait apparaître dans le fil (lot E2) et ce qu'il a noté, sur le côté.
+// Les cartes que l'agent d'accueil fait apparaître dans le fil (lots E2 et E3) et ce qu'il a noté, sur le côté.
 
 export type EtatVu = { notes: Record<string, string>; modele: string | null; prenom: string | null; version: number | null };
 
@@ -61,20 +62,33 @@ export function CarteAccueil({ carte, client, prenom, active, onDire }: {
       </div>
     );
   }
-  if (carte.genre === "choisi" || carte.genre === "prenom") {
-    return (
-      <div className="pl-14 text-[14px] font-semibold text-muted-ink max-[760px]:pl-0">
-        {carte.genre === "choisi" ? T.modeleChoisi(carte.titre) : T.prenomNote(carte.prenom)}
-      </div>
-    );
+  if (carte.genre === "voix") return <CarteVoix voix={carte.voix} client={client} prenom={prenom} active={active} onDire={onDire} />;
+  if (carte.genre === "outils") return <CarteOutils outils={carte.outils} client={client} active={active} onDire={onDire} />;
+  if (carte.genre !== "pret") {
+    const texte = carte.genre === "choisi" ? T.modeleChoisi(carte.titre)
+      : carte.genre === "prenom" ? T.prenomNote(carte.prenom)
+        : carte.genre === "voixChoisie" ? T.voixChoisie(carte.nom)
+          : T.outilAjoute(carte.titre);
+    return <div className="pl-14 text-[14px] font-semibold text-muted-ink max-[760px]:pl-0">{texte}</div>;
   }
-  return <Essai client={client} version={carte.version} prenom={prenom} manques={carte.manques} active={active} />;
+  return (
+    <Essai client={client} version={carte.version} prenom={prenom} manques={carte.manques} aBrancher={carte.aBrancher}
+      parMegga={carte.parMegga} active={active} />
+  );
 }
 
 type Echange = { id: string; role: "user" | "assistant"; texte: string };
 
 /** L'agent préparé : on lui écrit comme un client (l'essai de l'atelier), puis on le met en service. */
-function Essai({ client, version, prenom, manques, active }: { client: string; version: number; prenom: string; manques: string[]; active: boolean }) {
+function Essai({ client, version, prenom, manques, aBrancher, parMegga, active }: {
+  client: string;
+  version: number;
+  prenom: string;
+  manques: string[];
+  aBrancher: string[];
+  parMegga: boolean;
+  active: boolean;
+}) {
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [texte, setTexte] = useState("");
   const [occupe, setOccupe] = useState(false);
@@ -128,6 +142,8 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
     <div className="trait flex flex-col gap-3 rounded-[22px] bg-bg p-4 max-[760px]:p-3">
       <b>{T.agentPret(prenom)}</b>
       {manques.length > 0 && <span className="text-[14px] text-muted-ink">{T.manqueMegga}</span>}
+      {aBrancher.length > 0 && <span className="text-[14px] text-muted-ink">{T.resteABrancher}</span>}
+      {parMegga && <span className="text-[14px] text-muted-ink">{T.miseEnServiceMegga}</span>}
       {echanges.map((e) => (
         <div
           key={e.id}
@@ -164,7 +180,7 @@ function Essai({ client, version, prenom, manques, active }: { client: string; v
       {enService ? (
         <b>{T.enService(prenom)}</b>
       ) : (
-        active && pret && (
+        active && pret && !parMegga && (
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={activer} disabled={!essaye || occupe} className="rounded-full bg-marque px-5 py-2.5 text-[14.5px] font-bold text-on-marque disabled:opacity-40">
               {occupe && essaye ? T.miseEnServiceEnCours : T.mettreEnService}

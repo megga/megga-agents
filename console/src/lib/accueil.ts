@@ -51,7 +51,12 @@ async function appel<T>(client: string, chemin: string, methode: "GET" | "POST",
       cache: "no-store",
     });
     if (!r.ok) {
-      const refus = lireErreur(r.status, await r.json().catch(() => null));
+      const lu: unknown = await r.json().catch(() => null);
+      // Au nom du client, un 403 est un refus de ses droits de client (« sa mise en service passe par MEGGA ») : il dit sa
+      // raison. Seul un 401 (le jeton de la console refusé) est une panne du branchement (lireErreur en fait un 502).
+      const raison = lu && typeof lu === "object" ? (lu as { erreur?: unknown }).erreur : null;
+      if (r.status === 403 && typeof raison === "string" && raison) throw new RefusChamps(403, raison);
+      const refus = lireErreur(r.status, lu);
       // Une panne de MEGGA (porte, base, modèle) reste technique : le client lit une phrase simple, le journal du serveur
       // garde la vraie. Un refus (400, 403, 404, 409) dit ce qui ne va pas : il passe tel quel.
       if (refus.statut >= 500) {
@@ -72,11 +77,42 @@ async function appel<T>(client: string, chemin: string, methode: "GET" | "POST",
   }
 }
 
+/** Un extrait de voix (audio/mpeg), lu au nom du client ; une panne de MEGGA reste une phrase simple. */
+async function extrait(client: string, voix: string): Promise<ArrayBuffer> {
+  const arret = new AbortController();
+  const minuterie = setTimeout(() => arret.abort(), ATTENTE_ESSAI_MS);
+  try {
+    const r = await fetch(`${racine()}/clients/${encodeURIComponent(client)}/voix/${encodeURIComponent(voix)}/extrait`, {
+      method: "POST",
+      headers: entetesClient(client),
+      signal: arret.signal,
+      cache: "no-store",
+    });
+    if (!r.ok) {
+      const refus = lireErreur(r.status, await r.json().catch(() => null));
+      if (refus.statut >= 500) throw new RefusChamps(refus.statut, T.extraitIndisponible);
+      throw refus;
+    }
+    if (!(r.headers.get("content-type") ?? "").startsWith("audio/")) throw new RefusChamps(502, T.extraitIndisponible);
+    return await r.arrayBuffer();
+  } catch (e) {
+    if (e instanceof RefusChamps) throw e;
+    console.error("accueil : extrait", arret.signal.aborted ? "pas de réponse à temps" : "atelier injoignable");
+    throw new RefusChamps(arret.signal.aborted ? 504 : 502, T.extraitIndisponible);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 export const accueil = {
   client: (client: string) => appel<{ id: string; entreprise: string | null; nom_agent: string | null; version_en_service: number | null }>(client, "", "GET"),
   etat: (client: string) => appel<EtatAccueil>(client, "/accueil", "GET"),
   essai: (client: string, version: number, message: string, conversation: string) =>
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
+  extrait,
+  outils: (client: string) => appel<{ outils: { id: string; titre: string; description: string; branche: boolean }[] }>(client, "/outils", "GET"),
+  lienOutil: (client: string, outil: string, retour: string | null) =>
+    appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
   activer: (client: string, version: number) => appel<{ version_en_service: number }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
 };
 
