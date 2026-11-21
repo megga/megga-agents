@@ -1,0 +1,51 @@
+// Les essais tournent dans le vrai moteur des Workers (workerd), avec trois Workers à côté de la porte :
+// la passerelle des modèles (construite d'avance dans .essai/), le faux fournisseur de modèles, et une garde qui
+// reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
+
+export default defineConfig(async () => ({
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        bindings: {
+          MODE: "essai",
+          PLACES_GRATUITES: "50",
+          CLE_SESSION: "cle-de-session-essai",
+          CLE_ANNUAIRE: "cle-annuaire-essai",
+          // 32 octets en base64url.
+          CLE_ZONE_EUROPE: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          CLE_ZONE_ETATS_UNIS: "HxwdHhsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA",
+          STRIPE_SIGNATURE: "whsec_essai",
+          CLE_ADMIN: "admin-essai",
+          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+        },
+        serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },
+        outboundService: "garde-sortie",
+        workers: [
+          {
+            name: "megga-clone-passerelle",
+            modules: true,
+            scriptPath: "./.essai/passerelle/index.js",
+            ...COMPAT,
+            bindings: {
+              ANTHROPIC_API_KEY: "cle-anthropic-essai",
+              MODELE_STANDARD: "claude-sonnet-5-5",
+              MODELE_DIFFICILE: "claude-opus-5-5",
+              MAISON_URL: "https://maison.exemple/maison/v1",
+              MAISON_MODELE_PETIT: "petit",
+              MAISON_MODELE_GRAND: "grand",
+            },
+            outboundService: "faux-modeles",
+          },
+          { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },
+          { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie" } },
+        ],
+      },
+    }),
+  ],
+  test: { setupFiles: ["./test/preparer.ts"] },
+}));

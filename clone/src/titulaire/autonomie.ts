@@ -1,0 +1,87 @@
+// Le curseur d'autonomie et la décision avant chaque action (docs/clone-agent/05-actions.md).
+//
+// Le titulaire règle, domaine par domaine et genre par genre : observer, proposer, agir. La décision passe, dans
+// l'ordre : la pause, ses règles dures, le plancher de MEGGA (engager reste à valider), son curseur, puis le contrôle
+// de cohérence, qui fait repasser en « proposer » une action venue d'un contenu, vers un destinataire jamais vu, ou
+// faite pour la première fois.
+
+export const DOMAINES = ["mails", "agenda", "memoire", "administratif"] as const;
+export const GENRES = ["lire", "preparer", "agir", "envoyer", "engager"] as const;
+export const NIVEAUX = ["observer", "proposer", "agir"] as const;
+
+export type Domaine = (typeof DOMAINES)[number];
+export type Genre = (typeof GENRES)[number];
+export type NiveauAutonomie = (typeof NIVEAUX)[number];
+export type Autonomie = Record<Domaine, Record<Genre, NiveauAutonomie>>;
+
+/** Le départ prudent proposé à l'onboarding : tout ce qui part vers un tiers est d'abord proposé. */
+export function autonomieDeDepart(): Autonomie {
+  const parDomaine = (): Record<Genre, NiveauAutonomie> => ({ lire: "agir", preparer: "agir", agir: "agir", envoyer: "proposer", engager: "proposer" });
+  return Object.fromEntries(DOMAINES.map((d) => [d, parDomaine()])) as Autonomie;
+}
+
+export interface Action {
+  domaine: Domaine;
+  genre: Genre;
+  /** D'où vient la tâche : le titulaire lui-même, une mission qu'il a confiée, ou un contenu reçu (un mail). */
+  origine: "titulaire" | "mission" | "contenu";
+  /** Les destinataires que le titulaire n'a jamais contactés ni nommés. */
+  inconnus: string[];
+  /** Le clone a-t-il déjà fait, pour ce titulaire, ce genre d'action dans ce domaine ? */
+  dejaFait: boolean;
+  /** Le texte de l'action, pour les règles dures. */
+  texte: string;
+}
+
+export interface RegleDure {
+  id: number;
+  domaine: string | null;
+  motif: string | null;
+}
+
+export type Decision =
+  | { decision: "agir"; raison: string }
+  | { decision: "proposer"; raison: string; renforcee?: boolean }
+  | { decision: "observer"; raison: string }
+  | { decision: "refuser"; raison: string };
+
+export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
+  if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
+
+  for (const r of regles) {
+    if (r.domaine && r.domaine !== a.domaine) continue;
+    if (r.motif && new RegExp(r.motif, "iu").test(a.texte)) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+  }
+
+  // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
+  if (a.genre === "engager") return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+
+  const niveau = autonomie[a.domaine]?.[a.genre] ?? "proposer";
+  if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+  if (niveau === "proposer") return { decision: "proposer", raison: "Vous m'avez demandé de vous proposer ce genre d'action." };
+
+  if (a.genre === "envoyer") {
+    if (a.origine === "contenu") return { decision: "proposer", raison: "Cette demande vient d'un message reçu, pas de vous." };
+    if (a.inconnus.length) return { decision: "proposer", raison: "Un destinataire est nouveau pour moi." };
+  }
+  if (!a.dejaFait && a.genre === "envoyer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
+  return { decision: "agir", raison: "Dans ce que vous m'avez permis." };
+}
+
+/** Une distance simple entre deux textes (0 : identiques, 1 : tout a changé), pour mesurer les retouches. */
+export function distance(a: string, b: string): number {
+  if (a === b) return 0;
+  const x = a.split(/\s+/);
+  const y = b.split(/\s+/);
+  const prec = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    let diag = prec[0];
+    prec[0] = i;
+    for (let j = 1; j <= y.length; j++) {
+      const haut = prec[j];
+      prec[j] = Math.min(prec[j] + 1, prec[j - 1] + 1, diag + (x[i - 1] === y[j - 1] ? 0 : 1));
+      diag = haut;
+    }
+  }
+  return Math.min(1, prec[y.length] / Math.max(x.length, y.length));
+}

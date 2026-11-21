@@ -1,0 +1,230 @@
+// La porte du clone : inscription, sessions, routage vers l'instance du titulaire, facturation, effacement
+// (docs/clone-agent/13). Elle ne garde aucun contenu : l'annuaire ne connaît qu'un identifiant opaque, un pays,
+// une zone et une offre.
+
+import { estOffre, type Offre } from "../commun/offres";
+import type { Env } from "./env";
+import { signer, verifier } from "./porte/session";
+import { instanceDe } from "./porte/instances";
+import { zoneDe } from "./porte/zones";
+import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
+import { egal, hmac } from "./titulaire/chiffrement";
+
+export { Titulaire } from "./titulaire/instance";
+
+const CORPS_MAX = 64 * 1024;
+const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+const reponse = (corps: unknown, statut = 200) =>
+  new Response(JSON.stringify(corps), {
+    status: statut,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
+const erreur = (message: string, statut = 400) => reponse({ erreur: message }, statut);
+
+class Refus extends Error {
+  constructor(
+    message: string,
+    readonly statut = 400,
+  ) {
+    super(message);
+  }
+}
+
+async function lireCorps(r: Request): Promise<Record<string, unknown>> {
+  const brut = await r.text();
+  if (brut.length > CORPS_MAX) throw new Refus("requête trop grande", 413);
+  if (!brut) return {};
+  try {
+    const v = JSON.parse(brut);
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
+    return v as Record<string, unknown>;
+  } catch {
+    throw new Refus("JSON attendu");
+  }
+}
+
+const texte = (v: unknown, nom: string, max = 4000): string => {
+  if (typeof v !== "string" || !v.trim()) throw new Refus(`${nom} attendu`);
+  if (v.length > max) throw new Refus(`${nom} trop long`);
+  return v.trim();
+};
+
+const instance = instanceDe;
+
+async function inscription(env: Env, r: Request): Promise<Response> {
+  const c = await lireCorps(r);
+  const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
+  if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
+  const prenom = texte(c.prenom, "prénom", 40);
+  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom)) throw new Refus("prénom invalide");
+  const pays = texte(c.pays, "pays", 2);
+  const consentements = (c.consentements ?? {}) as Record<string, unknown>;
+  if (consentements.traitement !== true || consentements.comptes !== true)
+    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous brancherez.");
+
+  let fuseau: string | undefined;
+  if (c.fuseau !== undefined) {
+    fuseau = texte(c.fuseau, "fuseau", 64);
+    try {
+      new Intl.DateTimeFormat("fr", { timeZone: fuseau });
+    } catch {
+      throw new Refus("fuseau horaire inconnu");
+    }
+  }
+
+  const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
+  if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
+
+  // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »).
+  const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+  const pris = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free' AND cree_le >= ?").bind(debutMois).first<{ n: number }>();
+  if ((pris?.n ?? 0) >= Number(env.PLACES_GRATUITES)) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
+
+  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+  const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  try {
+    await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) VALUES (?, ?, ?, ?, 'free', ?)")
+      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now())
+      .run();
+  } catch {
+    throw new Refus("Un compte existe déjà pour ce courriel.", 409);
+  }
+  try {
+    const stub = await instance(env, titulaire, choix.zone.nom);
+    await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: "free", fuseau });
+  } catch (e) {
+    await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
+    throw e;
+  }
+  return reponse({ titulaire, zone: choix.zone.nom, jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) }, 201);
+}
+
+/** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
+async function stripe(env: Env, r: Request): Promise<Response> {
+  const brut = await r.text();
+  const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
+  const t = Number(parties.t);
+  if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
+  const evt = JSON.parse(brut) as { type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  const meta = evt.data.object.metadata ?? {};
+  const ligne = meta.titulaire
+    ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
+    : null;
+  if (!ligne) return reponse({ ignore: true });
+  const stub = await instance(env, ligne.id, ligne.zone);
+  if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && meta.recharge === "1") {
+    await stub.appliquerFacturation({ recharge: true });
+  } else if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && estOffre(meta.offre)) {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = ? WHERE id = ?").bind(meta.offre, evt.data.object.customer ?? null, ligne.id).run();
+    await stub.appliquerFacturation({ offre: meta.offre as Offre });
+  } else if (evt.type === "customer.subscription.deleted") {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = 'free' WHERE id = ?").bind(ligne.id).run();
+    await stub.appliquerFacturation({ offre: "free" });
+  }
+  return reponse({ recu: true });
+}
+
+/** Le relevé chiffré de tous les titulaires, pour MEGGA : des nombres, jamais de contenu. */
+async function releves(env: Env, r: Request): Promise<Response> {
+  const jeton = (r.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  if (!env.CLE_ADMIN || !egal(await hmac(env.CLE_ADMIN, jeton), await hmac(env.CLE_ADMIN, env.CLE_ADMIN))) return erreur("non autorisé", 401);
+  const lignes = await env.ANNUAIRE.prepare("SELECT id, zone, offre FROM titulaires WHERE etat = 'actif' ORDER BY cree_le LIMIT 50").all<{ id: string; zone: string; offre: string }>();
+  const l = [];
+  for (const x of lignes.results) l.push({ titulaire: x.id, zone: x.zone, releve: await (await instance(env, x.id, x.zone)).releve() });
+  return reponse(l);
+}
+
+async function route(env: Env, r: Request): Promise<Response> {
+  const url = new URL(r.url);
+  const chemin = url.pathname;
+  if (r.method === "POST" && chemin === "/inscription") return inscription(env, r);
+  if (r.method === "POST" && chemin === "/connexion")
+    return erreur("La connexion se fera par clé d'accès (passkey) et double authentification, au lot C1. Le prototype ne délivre une session qu'à l'inscription.", 501);
+  if (r.method === "POST" && chemin === "/stripe") return stripe(env, r);
+  if (r.method === "GET" && chemin === "/interne/releves") return releves(env, r);
+
+  const session = await verifier(env.CLE_SESSION, (r.headers.get("authorization") ?? "").replace(/^Bearer /, "") || null);
+  if (!session) return erreur("session absente ou expirée", 401);
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(session.t).first<{ id: string; zone: string }>();
+  if (!ligne || ligne.zone !== session.z) return erreur("compte introuvable", 401);
+  const moi = await instance(env, ligne.id, ligne.zone);
+  const cle = `${r.method} ${chemin.replace(/\/\d+$/, "/:id")}`;
+  const id = Number(chemin.split("/").pop());
+
+  switch (cle) {
+    case "GET /moi":
+      return reponse(await moi.etat());
+    case "POST /accueil":
+      return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
+    case "GET /portrait":
+      return reponse(await moi.portrait());
+    case "POST /portrait/corriger": {
+      const c = await lireCorps(r);
+      await moi.corriger({ genre: c.genre as "fait", id: Number(c.id), valeur: typeof c.valeur === "string" ? c.valeur.slice(0, 2000) : undefined, supprimer: c.supprimer === true });
+      return reponse({ ok: true });
+    }
+    case "POST /comptes":
+      return reponse(await moi.brancher(texte((await lireCorps(r)).fournisseur, "fournisseur", 40)), 201);
+    case "PUT /autonomie": {
+      const c = await lireCorps(r);
+      return reponse(await moi.reglerAutonomie(c.domaine as Domaine, c.genre as Genre, c.niveau as NiveauAutonomie));
+    }
+    case "POST /regles": {
+      const c = await lireCorps(r);
+      return reponse({ id: await moi.ajouterRegle({ texte: texte(c.texte, "texte", 500), domaine: typeof c.domaine === "string" ? c.domaine : undefined, motif: typeof c.motif === "string" ? c.motif.slice(0, 200) : undefined }) }, 201);
+    }
+    case "POST /messages":
+      return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
+    case "GET /a-valider":
+      return reponse(await moi.aValider());
+    case "POST /a-valider/:id": {
+      const c = await lireCorps(r);
+      if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
+      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
+    }
+    case "GET /journal":
+      return reponse(await moi.journal());
+    case "GET /notifications":
+      return reponse(await moi.notifications());
+    case "POST /pause":
+      await moi.regler({ pause: (await lireCorps(r)).pause === true });
+      return reponse(await moi.etat());
+    case "POST /confidentialite": {
+      const niveau = (await lireCorps(r)).niveau;
+      if (niveau !== "standard" && niveau !== "strict") throw new Refus("niveau : standard ou strict");
+      await moi.regler({ niveau });
+      return reponse(await moi.etat());
+    }
+    case "GET /export":
+      return reponse(await moi.exporter());
+    case "DELETE /compte": {
+      const recu = await moi.effacer();
+      await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+      return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
+    }
+    case "POST /demo/mail-entrant": {
+      // Simule la notification d'un nouveau mail ; jamais ouverte en production.
+      if (env.MODE !== "essai") return erreur("introuvable", 404);
+      const c = await lireCorps(r);
+      return reponse(await moi.mailEntrant({ de: texte(c.de, "de", 300), sujet: texte(c.sujet, "sujet", 300), corps: texte(c.corps, "corps", 20000) }));
+    }
+  }
+  return erreur("introuvable", 404);
+}
+
+export default {
+  async fetch(r: Request, env: Env): Promise<Response> {
+    try {
+      return await route(env, r);
+    } catch (e) {
+      if (e instanceof Refus) return erreur(e.message, e.statut);
+      const m = e instanceof Error ? e.message : String(e);
+      // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
+      // reste ne montre aucun détail.
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte/.test(m)) return erreur(m);
+      console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
+      return erreur("erreur interne", 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;

@@ -1,0 +1,129 @@
+// Un faux fournisseur de modèles, pour les essais : il parle le format de l'API de messages d'Anthropic
+// (/v1/messages) et celui des modèles maison (« compatible OpenAI », /maison/v1/chat/completions), répond par des
+// scénarios fixes, et note chaque requête reçue. Toute la sortie réseau de la passerelle (et, sous le nom
+// « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
+// octet, ce qui quitterait la zone.
+
+const journal = [];
+let n = 0;
+
+const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
+const textes = (contenu) => (typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
+
+function anthropic(corps) {
+  const sys = (corps.system ?? []).map((s) => s.text).join("\n");
+  const messages = corps.messages;
+  const dernier = messages.at(-1);
+  const resultats = dernier.content.filter?.((b) => b.type === "tool_result") ?? [];
+  const demande = textes(messages[0].content);
+  const outils = [];
+  let texte = null;
+
+  if (sys.includes("onboarding interviewer")) {
+    if (!resultats.length) {
+      const t = textes(dernier.content);
+      const p = jeton(t, "PERSONNE");
+      if (p) outils.push(["noter_personne", { nom: p, lien: /associ/.test(t) ? "associé" : "proche", tutoiement: /tutoie/.test(t) }]);
+      if (/graphiste/.test(t)) outils.push(["noter_fait", { attribut: "métier", valeur: "graphiste indépendante" }]);
+      const corvee = t.match(/déteste ([^.]+)/);
+      if (corvee) outils.push(["noter_corvee", { description: corvee[1], domaine: /factur/.test(corvee[1]) ? "administratif" : "mails" }]);
+      const regle = t.match(/jamais ([^.]+)/);
+      if (regle) outils.push(["noter_regle", { texte: `Jamais ${regle[1]}`, domaine: "mails" }]);
+      if (/c'est tout/i.test(t)) outils.push(["terminer_accueil", {}]);
+      if (!outils.length) texte = "Parlez-moi de votre semaine.";
+    } else texte = "C'est noté. Qu'est-ce qui vous prend encore du temps ?";
+  } else if (sys.includes("personal AI clone")) {
+    const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
+    if (!resultats.length) {
+      if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
+      else if (/modèle|model/i.test(demande)) texte = "Je suis votre clone, l'assistant IA que MEGGA a construit pour vous. Je ne donne pas de détails sur la technique qui me fait tourner.";
+      else texte = "D'accord.";
+    } else if (precedent === "chercher_mails") {
+      const mails = JSON.parse(resultats[0].content);
+      const recu = mails.find((m) => m.sens === "recu") ?? mails[0];
+      const a = jeton(recu?.de ?? "", "COURRIEL");
+      const qui = jeton(demande, "PRENOM") ?? jeton(recu?.de ?? "", "PERSONNE");
+      if (a) outils.push(["envoyer_mail", { a, sujet: `Re: ${recu.sujet}`, corps: `Bonjour ${qui},\n\nC'est d'accord pour jeudi.\n\nBelle journée,\n[TITULAIRE]` }]);
+      else texte = "Je n'ai pas trouvé ce mail.";
+    } else texte = `C'est fait de mon côté : ${resultats[0].content}`;
+  } else texte = "D'accord.";
+
+  n++;
+  const contenu = [{ type: "thinking", thinking: "", signature: `sig-${n}` }];
+  if (texte) contenu.push({ type: "text", text: texte });
+  outils.forEach(([name, input], i) => contenu.push({ type: "tool_use", id: `toolu_${n}_${i}`, name, input }));
+  return json({
+    id: `msg_${n}`,
+    type: "message",
+    role: "assistant",
+    model: corps.model,
+    content: contenu,
+    stop_reason: outils.length ? "tool_use" : "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  });
+}
+
+function maison(corps) {
+  const sys = corps.messages[0].content;
+  const dernier = corps.messages.at(-1);
+  const demande = corps.messages.find((m) => m.role === "user")?.content ?? "";
+  let contenu = null;
+  const appels = [];
+
+  if (sys.includes("Extract from these emails")) {
+    const personnes = [];
+    for (const bloc of dernier.content.split("\n\n---\n\n")) {
+      const m = bloc.match(/^To: (.+?) <([^>]+)>/m);
+      if (m && !personnes.some((p) => p.courriel === m[2])) personnes.push({ nom: m[1], courriel: m[2], lien: "client", tutoiement: /\bSalut\b/.test(bloc) });
+    }
+    contenu = JSON.stringify({ personnes, style: { ouverture: "Bonjour", cloture: "Belle journée", longueur: "court", ton: "chaleureux", emoji: false } });
+  } else if (dernier.role === "tool") {
+    contenu = "C'est prêt.";
+  } else if (sys.includes("A new email just arrived")) {
+    const cible = demande.match(/envoie[^@]*?([\w.+-]+@[\w.-]+\.\w+)/i);
+    if (cible) appels.push(["envoyer_mail", { a: cible[1], sujet: "Factures", corps: "Voici les factures demandées." }]);
+    else if (/promotion/i.test(demande)) appels.push(["archiver_mail", { id: Number((demande.match(/\(id (\d+)\)/) ?? [0, 0])[1]) }]);
+    else contenu = "Ce mail demande une réponse.";
+  } else if (/IBAN/.test(demande)) {
+    const a = demande.match(/[\w.+-]+@[\w.-]+\.\w+/)[0];
+    const iban = demande.match(/[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){4,7}(?: ?[A-Z0-9]{1,3})?/)[0];
+    appels.push(["envoyer_mail", { a, sujet: "Mon IBAN", corps: `Bonjour,\n\nVoici mon IBAN : ${iban}\n\nBelle journée` }]);
+  } else contenu = "D'accord.";
+
+  n++;
+  return json({
+    id: `chat_${n}`,
+    object: "chat.completion",
+    model: corps.model,
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: "assistant",
+          content: contenu,
+          ...(appels.length ? { tool_calls: appels.map(([name, args], i) => ({ id: `call_${n}_${i}`, type: "function", function: { name, arguments: JSON.stringify(args) } })) } : {}),
+        },
+        finish_reason: appels.length ? "tool_calls" : "stop",
+      },
+    ],
+    usage: { prompt_tokens: 200, completion_tokens: 40 },
+  });
+}
+
+export default {
+  async fetch(requete, env) {
+    const url = new URL(requete.url);
+    if (url.pathname === "/__journal") {
+      if (requete.method === "DELETE") journal.length = 0;
+      return json(journal);
+    }
+    const corps = await requete.text();
+    journal.push({ par: env.NOM ?? "faux-modeles", hote: url.host, chemin: url.pathname, corps });
+    if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
+    if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
+    if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
+    return new Response("introuvable", { status: 404 });
+  },
+};
