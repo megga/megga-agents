@@ -299,8 +299,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         return None
 
     def voix_gardee(ident: str, base: dict) -> str | None:
-        """La voix d'un brouillon du client qui n'en choisit pas : un modèle appliqué, ou l'accueil, ne change pas sa voix
-        (propositions.voix_sans_choix)."""
+        """La voix d'un brouillon du client qui n'en choisit pas (un modèle appliqué, l'accueil) : celle de la base si sa
+        mise en service l'accepte, sinon celle de la référence (propositions.voix_sans_choix)."""
         reference = reference_de(ident, versions.courante(ident))
         return propositions.voix_sans_choix(propositions.voix_de(base), propositions.voix_de((reference or {}).get("config")),
                                             propositions.lire(reglages))
@@ -399,8 +399,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         changements = gabarits.reglages_pour(corps.get("gabarit"), base["config"])
         if qui.role == "client" and not regles.consignes_de_gabarit(base["config"].get("consignes", "")):
             changements.pop("consignes")  # celles que MEGGA a écrites sur mesure restent (relecture du 16.11.2026, I2)
-        if qui.role == "client":
-            changements["voix"] = {"voix": voix_gardee(ident, base["config"])}  # un modèle ne change pas la voix du client
+        # Un modèle ne change pas la voix : celle de la base ; pour un client, celle que sa mise en service acceptera.
+        changements["voix"] = {"voix": voix_gardee(ident, base["config"]) if qui.role == "client"
+                               else propositions.voix_de(base["config"])}
         if corps.get("nom_agent") is not None:
             changements["nom_agent"] = corps["nom_agent"]
         conf = regles.valider(regles.fusionner(base["config"], changements))

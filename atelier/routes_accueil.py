@@ -62,7 +62,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
-        return {**accueil.vide(), **(reglages.lire(accueil.cle(ident)) or {})}
+        return accueil.lu(reglages.lire(accueil.cle(ident)))
 
     async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str] | None:
         """Les boîtes de Composio où ce client a branché un compte, lues au début du tour ; rien si l'offre n'a pas
@@ -91,9 +91,10 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         offre = offre or propositions.Propositions()
         if branchees is None and (etat.get("outils") or base.get("accueil")):
             raise Refus(503, "les comptes branchés ne répondent pas pour l'instant : réessayez dans un instant")
-        # Sans choix, la voix du client ne change pas ; celle de MEGGA, à l'essai de l'accueil, est celle du modèle.
-        sans_choix = {"voix": voix_gardee(ident, base["config"])} if voix_gardee and qui.role == "client" else None
-        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"), sans_choix)
+        # Sans nouveau choix, la voix ne change pas : celle de la base ; pour un client, celle que sa mise en service acceptera.
+        voix = (voix_gardee(ident, base["config"]) if voix_gardee and qui.role == "client"
+                else propositions.voix_de(base["config"]))
+        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"), {"voix": voix})
         conf = regles.valider(regles.fusionner(base["config"], ch))
         regles.verifier_zone(conf, zone_en_service(ident))
         # Qui le met en service (le client lui-même, ou MEGGA quand la version change un réglage de MEGGA) : calculé avant

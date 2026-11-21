@@ -82,6 +82,15 @@ def vide() -> dict:
     return {"notes": {}, "modele": None, "prenom": None, "voix": None, "voix_a_poser": False, "outils": [], "version": None}
 
 
+def lu(stocke: dict | None) -> dict:
+    """L'état enregistré, complété. Un état d'avant la marque `voix_a_poser` (21.11.2026) : une voix choisie et jamais
+    préparée attend encore sa préparation."""
+    etat = {**vide(), **(stocke or {})}
+    if stocke is not None and "voix_a_poser" not in stocke:
+        etat["voix_a_poser"] = bool(etat.get("voix")) and etat.get("version") is None
+    return etat
+
+
 def presentation(notes: dict) -> str:
     """La présentation de l'entreprise, rangée par sujet, telle qu'elle part dans la configuration."""
     lignes = [f"{titre}: {notes[s]}" for s, titre in SUJETS.items() if notes.get(s)]
@@ -278,8 +287,8 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
     """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
     la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement). Rend aussi les
     outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base).
-    `voix_sans_choix` : le réglage de voix quand aucune n'a été choisie depuis la dernière préparation ({"voix": ...},
-    pour un client : sa voix ne change pas) ; None : celle du modèle."""
+    `voix_sans_choix` : le réglage de voix quand aucune n'a été choisie depuis la dernière préparation ({"voix": ...} :
+    la voix ne change pas) ; None : celle du modèle."""
     offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
@@ -291,7 +300,7 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
     if etat.get("voix_a_poser") and offre.une_voix(etat.get("voix") or "") is not None:
         ch["voix"] = {"voix": etat["voix"]}  # la voix choisie seulement : les voix par langue restent un réglage de MEGGA
     elif voix_sans_choix is not None:
-        ch["voix"] = voix_sans_choix  # sans nouveau choix, comme POST /gabarit : la voix du client ne change pas
+        ch["voix"] = voix_sans_choix  # sans nouveau choix, comme POST /gabarit : la voix ne change pas
     # Les outils de Composio : ceux que MEGGA a donnés (la base, moins ce que l'accueil y avait mis la fois d'avant),
     # puis ceux de l'offre pour les comptes branchés. Un outil retiré de l'offre ou par le client part donc aussi.
     branches, _ = outils_choisis(etat, offre, branchees)

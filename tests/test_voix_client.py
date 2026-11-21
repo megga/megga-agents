@@ -149,3 +149,30 @@ def test_l_accueil_ne_pose_une_voix_que_choisie_depuis_la_derniere_preparation(a
     assert essayer_activer(t, r.json()["version"]).status_code == 200
     v, _ = par_l_accueil(t)
     assert voix_de(t, v) == ELISE
+
+
+def test_megga_non_plus_ne_change_pas_la_voix_sans_la_choisir(atelier):
+    """Un brouillon de MEGGA (l'accueil à l'essai, un modèle appliqué) garde la voix ; le client qui prépare ensuite aussi."""
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    r = t.post(URL, headers=t.client, json={"changements": {"voix": HUGO}})
+    assert essayer_activer(t, r.json()["version"]).status_code == 200
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.", entetes=MEGGA)
+    t.modele.etapes = [[("preparer_agent", {"modele": "generaliste", "prenom": "Rose"})], "Prête."]
+    tour(t, "Prépare-le.", entetes=MEGGA)
+    assert voix_de(t, t.get(f"{CLIENT}/accueil", headers=MEGGA).json()["version"]) == HUGO
+    r = t.post(f"{CLIENT}/gabarit", headers=MEGGA, json={"gabarit": "generaliste"})
+    assert r.status_code == 201 and voix_de(t, r.json()["version"]) == HUGO
+    v, _ = par_l_accueil(t)
+    assert voix_de(t, v) == HUGO
+
+
+def test_un_etat_d_avant_la_marque_garde_un_choix_pas_encore_prepare():
+    from atelier import accueil
+
+    assert accueil.lu({"voix": HUGO, "version": None})["voix_a_poser"] is True
+    assert accueil.lu({"voix": HUGO, "version": 3})["voix_a_poser"] is False
+    assert accueil.lu({"voix": None, "version": None})["voix_a_poser"] is False
+    assert accueil.lu({"voix": HUGO, "version": 3, "voix_a_poser": True})["voix_a_poser"] is True
+    assert accueil.lu(None) == accueil.vide()
