@@ -101,7 +101,7 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import gabarits, pays, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
 from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
 from .couts import Tarifs
@@ -262,6 +262,24 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         client_de(qui, ident)
         return nouvelle(qui, ident, corps)
 
+    def refus_client(ident: str, config: dict, courante: int | None) -> str | None:
+        """Pourquoi un client ne met pas lui-même cette configuration en service, ou None. Ses réglages de MEGGA sont
+        comparés à ceux de la version en service, sinon (première mise en service) à ceux de la création : un brouillon
+        de MEGGA ne passe pas par une version dérivée (relecture du 21.11.2026). Les outils de l'offre de MEGGA ne comptent
+        pas : le client les prend lui-même (atelier/propositions.py)."""
+        if courante:
+            reference = version_de(ident, courante)
+        else:
+            numeros = [x["version"] for x in versions.historique(ident)]
+            reference = version_de(ident, min(numeros)) if numeros else None
+        if reference is None:
+            return None
+        permis = propositions.lire(reglages).slugs()
+        if regles.reglages_de_megga(config, permis) != regles.reglages_de_megga(reference["config"], permis):
+            return ("cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, consignes…) : "
+                    "sa mise en service passe par MEGGA")
+        return None
+
     def config_de(v: dict) -> Config:
         """La configuration d'une version, revalidée par le code en service ; complète."""
         conf = regles.valider(v["config"])
@@ -406,11 +424,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     # service comprise, quand rien ne sert de comparaison). Revenir à une version publiée reste permis.
                     raise Refus(403, "cette version a été préparée par MEGGA : sa mise en service passe par MEGGA")
             courante = c.get("current_version")
-            if qui.role == "client" and courante and courante != numero:
-                en_service = await bd(version_de, ident, courante)
-                if regles.reglages_de_megga(v["config"]) != regles.reglages_de_megga(en_service["config"]):
-                    raise Refus(403, "cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, "
-                                     "consignes…) : sa mise en service passe par MEGGA")
+            if qui.role == "client" and courante != numero and (raison := await bd(refus_client, ident, v["config"], courante)):
+                raise Refus(403, raison)
             if courante == numero and v["config"].get("zone") in regles.ZONES_PORTE:
                 # Déjà en service dans l'atelier ; mais si l'annuaire en sert une autre (mise en service interrompue,
                 # inscription à la main), la relancer remet les deux d'accord (relecture du 16.11.2026).
@@ -516,7 +531,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                            transport=transport_composio)
     routes_accueil.monter(r, identite=identite, bd=bd, client_de=client_de, versions=versions, reglages=reglages,
                           zone_en_service=zone_en_service, cles=cles, db_agno=versions.db, principal=principal_essai,
-                          cle_composio=env.get("COMPOSIO_API_KEY"), transport_composio=transport_composio)
+                          cle_composio=env.get("COMPOSIO_API_KEY"), transport_composio=transport_composio, refus_client=refus_client)
     routes_propositions.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, versions=versions,
                                reglages=reglages, cle_elevenlabs=env.get("ELEVENLABS_API_KEY"),
                                cle_composio=env.get("COMPOSIO_API_KEY"), transport_elevenlabs=transport_elevenlabs,

@@ -116,6 +116,10 @@ class Propositions(BaseModel):
     def un_outil(self, ident: str) -> OutilPropose | None:
         return next((x for x in self.outils if x.id == ident), None)
 
+    def slugs(self) -> frozenset[str]:
+        """Tous les outils de Composio de l'offre : un client peut les prendre sans MEGGA (regles.reglages_de_megga)."""
+        return frozenset(s for o in self.outils for s in o.outils)
+
     def publiques(self) -> dict:
         """Ce que voit le client : sans les configurations de Composio ni les noms d'outils."""
         return {"voix": [x.model_dump() for x in self.voix],
@@ -149,6 +153,13 @@ class Extraits:
         self._cle = cle
         self._transport = transport
         self._gardes: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+
+    def garde(self, voix: str, texte: str) -> bytes | None:
+        """L'extrait déjà dit, s'il est encore en mémoire : il se rejoue sans rappeler ElevenLabs ni compter."""
+        audio = self._gardes.get((voix, texte))
+        if audio is not None:
+            self._gardes.move_to_end((voix, texte))
+        return audio
 
     async def dire(self, voix: str, texte: str, langue: str, reglages: Voix) -> bytes:
         if not self._cle:

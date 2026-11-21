@@ -21,6 +21,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 
+import asyncio
+
 import httpx
 
 from noyau import composio
@@ -30,6 +32,7 @@ from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
 TOURS_PAR_JOUR = 200
+COMPOSIO_DELAI = 8.0  # secondes pour lire les comptes branchés, au début d'un tour
 MODELE = "claude-sonnet-5-5"
 MESSAGE_MAX = 4000  # comme l'essai
 CORPS_MAX = 5_000_000  # ce que la console envoie d'un tour : tout l'historique AG-UI, résultats d'outils compris ;
@@ -53,26 +56,28 @@ def texte_du_tour(corps: dict) -> str:
 
 
 def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en_service, cles: dict, db_agno,
-           principal=None, cle_composio: str | None = None, transport_composio=None) -> None:
+           principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
         return {**accueil.vide(), **(reglages.lire(accueil.cle(ident)) or {})}
 
-    async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str]:
+    async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str] | None:
         """Les boîtes de Composio où ce client a branché un compte, lues au début du tour ; rien si l'offre n'a pas
-        d'outil, ou si Composio ne répond pas (les outils choisis restent alors à brancher)."""
+        d'outil ; None si Composio ne répond pas à temps (la préparation est alors refusée plutôt que de retirer à
+        l'agent des outils qu'il a)."""
         if not offre.outils or not cle_composio:
             return frozenset()
         try:
-            return frozenset(routes_propositions.branchees(await composio.comptes(cle_composio, ident, transport=transport_composio)))
-        except (composio.ComposioErreur, httpx.HTTPError) as e:
+            lus = await asyncio.wait_for(composio.comptes(cle_composio, ident, transport=transport_composio), COMPOSIO_DELAI)
+            return frozenset(routes_propositions.branchees(lus))
+        except (composio.ComposioErreur, httpx.HTTPError, TimeoutError) as e:
             log.warning("Composio injoignable pour l'accueil de %s : %s", ident, str(e)[:200])
-            return frozenset()
+            return None
 
     def preparer(qui, ident: str, etat: dict, offre: propositions.Propositions | None = None,
-                 branchees: frozenset[str] = frozenset()) -> dict:
+                 branchees: frozenset[str] | None = frozenset()) -> dict:
         """Le brouillon tiré de l'état : une nouvelle version, d'après la dernière, aux règles de POST /gabarit."""
         base = versions.derniere(ident)
         if base is None:
@@ -80,12 +85,17 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         if base["config"].get("zone") not in regles.ZONES_PORTE:
             raise Refus(409, "l'accueil prépare seulement les agents servis par Cloudflare (Europe, États-Unis) pour l'instant")
         offre = offre or propositions.Propositions()
-        conf = regles.valider(regles.fusionner(base["config"],
-                                               accueil.changements(etat, base["config"], qui.role, offre, branchees)))
+        if branchees is None and (etat.get("outils") or etat.get("slugs")):
+            raise Refus(503, "les comptes branchés ne répondent pas pour l'instant : réessayez dans un instant")
+        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees)
+        conf = regles.valider(regles.fusionner(base["config"], ch))
         regles.verifier_zone(conf, zone_en_service(ident))
         v = versions.ajouter(conf, qui.role, base["version"])
         branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
-        return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher}
+        # Qui le met en service : le client lui-même, ou MEGGA quand la version change un réglage de MEGGA.
+        raison = refus_client(ident, conf.model_dump(mode="json"), versions.courante(ident)) if refus_client else None
+        return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher,
+                "mise_en_service": "megga" if raison else "client", "slugs": ajoutes}
 
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):
@@ -126,9 +136,15 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         entree = RunAgentInput(thread_id=f"{ident}:{recu.thread_id}"[:200], run_id=recu.run_id, state=None, tools=[],
                                context=[], forwarded_props={},
                                messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=texte)])
+        if principal is None:
+            m = modele(MODELE, cles, cache=True)
+            # Un outil à la fois : deux outils du même pas partent ensemble, et la préparation pourrait passer avant une
+            # note (relecture du 21.11.2026). Claude n'en demande alors qu'un par réponse.
+            m.request_params = {**(getattr(m, "request_params", None) or {}),
+                                "tool_choice": {"type": "auto", "disable_parallel_tool_use": True}}
         agent = Agent(
             name="Accueil MEGGA",
-            model=principal if principal is not None else modele(MODELE, cles, cache=True),
+            model=principal if principal is not None else m,
             instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}."],
             tools=outils,
             db=db_agno,

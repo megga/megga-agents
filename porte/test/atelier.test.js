@@ -144,6 +144,8 @@ test("l'atelier derrière la porte : transmis tel quel, jeton compris", async ()
   }
   assert.equal(journal.length, 1);
   assert.equal((await recevoir(new Request("https://porte/atelierx"), e)).status, 404);
+  const gros = new Request("https://porte/atelier/clients", { method: "POST", body: "x", headers: { authorization: "Bearer x", "content-length": "10000001" } });
+  assert.equal((await recevoir(gros, e)).status, 413);
   // sa base se pose comme celle d'un client, écriture seule
   const s = await recevoir(new Request("https://porte/admin/atelier/secrets", { method: "PUT", body: JSON.stringify({ DATABASE_URL: "postgresql://x" }), headers: { authorization: "Bearer admin" } }), e);
   assert.equal(await s.text(), "rangés : DATABASE_URL");
@@ -183,12 +185,14 @@ test("l'atelier redémarre tout de suite, seulement s'il tourne", async () => {
 
 test("l'atelier démarre en service « atelier », avec sa base et sans les secrets de Meta", async () => {
   const a = ctx({ secrets: { DATABASE_URL: "postgresql://atelier" } });
-  const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d", META_TOKEN: "m", META_APP_SECRET: "s" };
+  const envW = { ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d", ELEVENLABS_API_KEY: "e",
+    META_TOKEN: "m", META_APP_SECRET: "s" };
   const atelier = new Atelier(a.ctx, envW);
   await atelier.demarrer();
   const [[quoi, o]] = a.journal;
   assert.equal(quoi, "start");
-  assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", DATABASE_URL: "postgresql://atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d" });
+  assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", DATABASE_URL: "postgresql://atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
+    ELEVENLABS_API_KEY: "e" });
   const sans = new Atelier(ctx().ctx, envW);
   await assert.rejects(sans.demarrer(), /DATABASE_URL/);
 });

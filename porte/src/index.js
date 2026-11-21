@@ -60,6 +60,8 @@ const TAILLE_API = 16 * 1024;
 const HOTE_API = "api.megga.ai";
 // Le site d'un client (lot 7.4) : une clé d'au moins 32 caractères, un corps de 16 Kio au plus.
 const CLE_SITE = /^Bearer [\x21-\x7e]{32,200}$/;
+// La taille d'un envoi à l'atelier : l'historique d'une conversation d'accueil y tient largement (atelier/routes_accueil.py).
+const ATELIER_CORPS_MAX = 10_000_000;
 // L'atelier est unique, en zone Europe.
 const atelierDe = (env) => env.ATELIER?.jurisdiction("eu").getByName("megga") ?? null;
 // Le pilotage : l'heure d'une requête signée, à 5 minutes près, et un relevé de 256 Kio au plus.
@@ -105,6 +107,8 @@ export async function recevoir(requete, env, ctx) {
   if (url.pathname === "/atelier" || url.pathname.startsWith("/atelier/")) {
     // Sans jeton, rien ne réveille le conteneur de l'atelier ; c'est lui qui vérifie le jeton.
     if (!/^Bearer \S+$/.test(requete.headers.get("authorization") ?? "")) return texte("jeton attendu", 401);
+    // L'atelier lit tout le corps avant de vérifier le jeton : un envoi démesuré s'arrête ici (relecture du 21.11.2026).
+    if (Number(requete.headers.get("content-length") ?? 0) > ATELIER_CORPS_MAX) return texte("envoi trop gros", 413);
     const atelier = atelierDe(env);
     return atelier ? atelier.fetch(requete) : texte("atelier absent", 503);
   }

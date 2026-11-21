@@ -29,7 +29,8 @@ from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
 EXTRAITS_PAR_JOUR = 40
-RETOUR = re.compile(r"^https://\S{4,500}$")
+# Le retour après le branchement : une page de MEGGA seulement (la console), jamais une adresse choisie par l'appelant.
+RETOUR = re.compile(r"^https://([a-z0-9-]+\.)*megga\.ai(/\S{0,500})?$")
 
 
 def branchees(comptes: list[dict]) -> set[str]:
@@ -65,18 +66,21 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, 
         p = await bd(propositions.lire, reglages)
         if p.une_voix(voix) is None:
             raise Refus(404, "voix inconnue : choisir une voix proposée")
+        base = (await bd(versions.derniere, ident) or {}).get("config") or {}
+        etat = await bd(reglages.lire, accueil.cle(ident)) or {}
+        prenom = etat.get("prenom") or base.get("nom_agent") or "Lea"
+        texte = propositions.phrase(prenom, base.get("entreprise") or ident, base.get("langue") or "fr")
+        entetes = {"Cache-Control": "no-store"}  # le prénom peut changer : jamais rejoué par le navigateur
+        if (garde := extraits.garde(voix, texte)) is not None:
+            return Response(content=garde, media_type="audio/mpeg", headers=entetes)
         jour = time.strftime("%Y-%m-%d")
         n = extraits_du_jour.get((ident, jour), 0)
         if n >= EXTRAITS_PAR_JOUR:
             raise Refus(429, f"{EXTRAITS_PAR_JOUR} extraits par jour au plus : la suite demain")
         extraits_du_jour[(ident, jour)] = n + 1
-        base = (await bd(versions.derniere, ident) or {}).get("config") or {}
-        etat = await bd(reglages.lire, accueil.cle(ident)) or {}
-        prenom = etat.get("prenom") or base.get("nom_agent") or "Lea"
-        texte = propositions.phrase(prenom, base.get("entreprise") or ident, base.get("langue") or "fr")
         reglage_voix = Voix.model_validate({**(base.get("voix") or {}), "voix": voix, "par_langue": {}})
         audio = await extraits.dire(voix, texte, base.get("langue") or "fr", reglage_voix)
-        return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=3600"})
+        return Response(content=audio, media_type="audio/mpeg", headers=entetes)
 
     @r.get("/clients/{ident}/outils")
     async def outils(ident: str, qui=Depends(identite)):
@@ -102,7 +106,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, versions, reglages, 
             raise Refus(404, "outil inconnu : choisir un outil proposé")
         retour = (corps or {}).get("retour")
         if retour is not None and (not isinstance(retour, str) or not RETOUR.fullmatch(retour)):
-            raise Refus(400, "retour : une adresse https")
+            raise Refus(400, "retour : une adresse https de MEGGA")
         try:
             lu = await composio.lien(composio_cle(), ident, o.auth_config, retour, transport=transport_composio)
         except (composio.ComposioErreur, httpx.HTTPError) as e:

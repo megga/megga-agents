@@ -131,7 +131,7 @@ def consignes_de_gabarit(consignes: str) -> bool:
     return not (consignes or "").strip() or consignes in CONSIGNES_CONNUES
 
 
-def reglages_de_megga(config: dict) -> dict:
+def reglages_de_megga(config: dict, permis: frozenset[str] | set[str] = frozenset()) -> dict:
     """Ce qu'un client ne règle pas lui-même dans une configuration : tout sauf CHAMPS_CLIENT (la voix choisie, pas ses
     autres réglages), et les consignes si MEGGA les a écrites sur mesure. Comparé avant qu'un client ne mette une version
     en service (relecture du 16.11.2026, I2) : revenir à une version d'avant ne doit pas changer le numéro WhatsApp, les
@@ -141,4 +141,9 @@ def reglages_de_megga(config: dict) -> dict:
     sortie["voix"] = {k: v for k, v in c["voix"].items() if k != "voix"}
     if not consignes_de_gabarit(c.get("consignes", "")):
         sortie["consignes"] = c["consignes"]
+    # Les outils de Composio de l'offre de MEGGA (atelier/propositions.py, `permis`) : le client les prend lui-même.
+    composio = sortie.get("composio")
+    if composio and permis:
+        reste = [s for s in composio.get("outils") or [] if s not in permis]
+        sortie["composio"] = {**composio, "outils": reste} if reste else None
     return sortie
