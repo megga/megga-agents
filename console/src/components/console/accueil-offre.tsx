@@ -75,6 +75,8 @@ export function CarteOutils({ outils, client, active, onDire }: { outils: OutilV
         setBranches((b) => ({ ...b, ...Object.fromEntries(lu.outils.map((o: { id: string; branche: boolean }) => [o.id, o.branche === true])) }));
       }
     }
+    // À l'ouverture (un retour de la page du service recharge la console) et quand l'onglet revient au premier plan.
+    void relire();
     const surRetour = () => void relire();
     addEventListener("focus", surRetour);
     return () => removeEventListener("focus", surRetour);
