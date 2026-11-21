@@ -28,7 +28,8 @@ log = logging.getLogger("megga.atelier")
 TOURS_PAR_JOUR = 200
 MODELE = "claude-sonnet-5-5"
 MESSAGE_MAX = 4000  # comme l'essai
-CORPS_MAX = 200_000  # ce que la console envoie d'un tour (historique AG-UI compris), en caractères JSON
+CORPS_MAX = 5_000_000  # ce que la console envoie d'un tour : tout l'historique AG-UI, résultats d'outils compris ;
+# seul le dernier message sert (texte_du_tour), la borne ne fait qu'écarter l'abus
 # Ni tiret long ni point médian dans ce qui part, caractère par caractère : le flux arrive en morceaux.
 ARTEFACTS = str.maketrans({"\u2014": ",", "\u2013": "-", "\u00b7": ","})
 
