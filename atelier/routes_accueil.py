@@ -65,10 +65,13 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
 
     async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str] | None:
         """Les boîtes de Composio où ce client a branché un compte, lues au début du tour ; rien si l'offre n'a pas
-        d'outil ; None si Composio ne répond pas à temps (la préparation est alors refusée plutôt que de retirer à
+        d'outil ; None si Composio n'est pas réglé ou ne répond pas à temps (la préparation est alors refusée plutôt que de retirer à
         l'agent des outils qu'il a)."""
-        if not offre.outils or not cle_composio:
+        if not offre.outils:
             return frozenset()
+        if not cle_composio:
+            log.warning("Composio non réglé (COMPOSIO_API_KEY) : comptes branchés illisibles")
+            return None
         try:
             lus = await asyncio.wait_for(composio.comptes(cle_composio, ident, transport=transport_composio), COMPOSIO_DELAI)
             return frozenset(routes_propositions.branchees(lus))

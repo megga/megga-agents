@@ -315,3 +315,22 @@ def test_un_client_repris_en_main_le_sait_d_avance(atelier):
     tour(t, "Une boulangerie.")
     _, _, flux = preparer(t)
     assert '"mise_en_service": "megga"' in flux.replace('\\"', '"')
+
+
+def test_sans_cle_composio_la_preparation_est_refusee_plutot_que_de_retirer(atelier, tmp_path):
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    config, _, _ = preparer(t, "courriel")
+    assert config["composio"] == {"outils": ["GMAIL_FETCH_EMAILS"]}
+    avant = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()["version"]
+    # Le même atelier relancé sans COMPOSIO_API_KEY : l'outil marqué ne part pas en silence.
+    sans = TestClient(creer({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": f"sqlite:///{tmp_path}/a.db", "ESSAIS_DIR": str(tmp_path / "e"),
+                             "ELEVENLABS_API_KEY": "cle-voix"},
+                            porte=FaussePorte(), principal_essai=t.modele))
+    sans.modele, sans.client = t.modele, t.client
+    t.modele.etapes = [[("preparer_agent", {})], "Désolé."]
+    flux = tour(sans, "Prépare-le.")
+    assert "comptes branchés ne répondent pas" in flux
+    assert sans.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()["version"] == avant
