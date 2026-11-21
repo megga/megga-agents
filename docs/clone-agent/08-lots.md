@@ -29,19 +29,21 @@ flowchart LR
 ## C1. Les fondations grand public
 
 - Le métier `clone` dans `noyau/config.py` (configuration en version 2, section `clone`), son gabarit dans l'atelier.
-- La confidentialité ([12-confidentialite.md](12-confidentialite.md)) : la passerelle unique des modèles, la sortie réseau fermée des conteneurs, les trois classes de données dans le schéma, le premier pool de modèles maison en zone Europe, les canaris.
+- La confidentialité ([12-confidentialite.md](12-confidentialite.md)) : la passerelle unique des modèles, la sortie réseau fermée des conteneurs, les trois classes de données dans le schéma, les modèles ouverts à la demande dans la zone Europe (13), les canaris.
 - Le socle d'identité commun à tous les clones : aucun modèle nommé, ni dans les réponses, ni dans l'interface, ni dans le journal ; l'essai des vingt questions sur le modèle ([11-offre-locale.md](11-offre-locale.md)).
-- Les vérifications de [09-infrastructure.md](09-infrastructure.md) (conteneurs, Durable Objects, Neon, service de clés, Exoscale), avant d'écrire le reste.
-- Le noyau qui sert plusieurs titulaires depuis un même conteneur : configuration et outils chargés au début du tour, cache court, rien de propre à un titulaire dans l'état du processus ; le mode `MEGGA_SERVICE=clone`.
-- Les trois nouveaux points d'échange du noyau : coordinateur, file (dans Postgres), clés ; leur version Cloudflare.
-- La porte : le coordinateur par titulaire et le régulateur par zone (Durable Objects), le pool interactif et le pool de fond, la table `titulaires` de l'annuaire.
-- La cellule 0 (équipe MEGGA et testeurs) : les tables du modèle de soi dans `noyau/stockage.py` (version de nos tables suivante), sécurité par ligne forcée, jeton signé de la porte, chiffrement par titulaire, export et effacement complets (destruction de la clé comprise).
+- D'abord, le prototype d'une semaine et les vérifications de [13-architecture-mondiale.md](13-architecture-mondiale.md) (limites et prix des Durable Objects, Workflows, Browser Rendering, modèles ouverts à la demande dans la zone, workerd).
+- L'instance du titulaire : un Durable Object par titulaire, en juridiction, adressé par HMAC de l'identité vérifiée, avec le moteur du clone en TypeScript, sa base SQLite (le modèle de soi de 04), sa clé de données, ses alarmes, sa connexion en direct, son hibernation.
+- Le format de configuration commun aux deux moteurs (schéma de `noyau/config.py` exporté et vérifié des deux côtés), et ses tests de parité.
+- La porte : la table `titulaires` de l'annuaire (identifiant opaque, pays, zone), le routage vers l'instance, la limitation du débit.
+- La passerelle des modèles, seule détentrice des clés des fournisseurs.
+- La sécurité de 13 : clés d'accès et double authentification, accès d'urgence à deux et notifié, chaîne de fabrication (SBOM, secrets, failles connues), journaux sans contenu.
+- La trésorerie : plafonds de dépense par titulaire et par fournisseur, valve du gratuit.
 - L'essai comparatif : schéma maison contre une bibliothèque de mémoire à graphe daté.
 - L'atelier : inscription libre d'un titulaire, son clone créé par lui même, mise en service sans essai forcé pour le métier `clone`, quotas par titulaire.
 - La console : comptes grand public (Better Auth est déjà là), double authentification.
 - **Fini quand** : un titulaire s'inscrit seul, a un clone en service qui lui répond dans l'app et sur WhatsApp, et retient ce qu'il dit ; l'export et l'effacement marchent.
-- **Essais** : isolation entre titulaires (un titulaire ne lit jamais une ligne d'un autre, même avec une requête volontairement fausse ; une valeur chiffrée recopiée sur la ligne d'un autre ne se déchiffre pas) ; charge (1 000 puis 10 000 titulaires simulés sur une cellule et un pool) ; un conteneur du pool tué en plein tour, le tour rejoué sans action en double ; export puis réimport ; effacement complet vérifié ; tout aussi sur SQLite.
-- **La zone Suisse** (Exoscale) suit dans un lot à part, quand un premier titulaire suisse le demande : même image, versions Exoscale des trois points d'échange.
+- **Essais** : isolation entre titulaires (un titulaire ne lit jamais une ligne d'un autre, même avec une requête volontairement fausse ; une valeur chiffrée recopiée sur la ligne d'un autre ne se déchiffre pas) ; charge (10 000 puis 100 000 instances simulées, endormies et réveillées) ; une instance coupée en plein tour, le tour rejoué sans action en double ; une instance qui tente d'appeler un fournisseur sans la passerelle échoue ; export puis réimport ; effacement complet vérifié ; tout aussi sur SQLite.
+- **La zone Suisse** suit dans un lot à part, quand ses titulaires payants couvrent ses frais (13) : le même code sur workerd, chez un hébergeur suisse.
 
 ## C2. L'onboarding conversationnel
 
@@ -126,7 +128,7 @@ flowchart LR
 
 ### Avant C1 (Julien)
 
-1. **L'infrastructure du grand public** : conçue par Claude à la demande de Thomas ([09-infrastructure.md](09-infrastructure.md)) ; Julien la valide ou la corrige, en particulier le régulateur maison des conteneurs et la file dans Postgres plutôt que Cloudflare Queues.
+1. **L'architecture mondiale à l'usage** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : une instance Durable Object par titulaire, le moteur du clone en TypeScript (le repli Python est 09), la règle de déclenchement des coûts fixes, la valve du gratuit, la feuille de route organique.
 2. **Le secours de modèle d'un clone** : pas DeepSeek par défaut ; un autre Claude ou Claude par une autre voie ?
 3. **Le nom public** : Clone, Double ou Twin ? (à tester auprès d'utilisateurs, n'empêche pas C1)
 4. **Les tarifs** : la grille de [10-tarifs.md](10-tarifs.md) et ses cinq questions (prix du crédit, prix TTC égaux aux prix HT, ouverture de Pro, connecteurs directs, sauvegarde de l'offre Local). Les poids des crédits se recalent sur les coûts mesurés après C4.

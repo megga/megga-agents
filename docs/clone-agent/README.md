@@ -34,7 +34,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | Identité | **Aucun modèle nommé**, sur aucune offre : on voit son clone et MEGGA, jamais la technique ([11-offre-locale.md](11-offre-locale.md)) |
 | Confidentialité | **Rien en clair vers un modèle extérieur** : données brutes traitées par des modèles maison dans la zone, texte pseudonymisé seulement vers l'extérieur, données sensibles jamais dehors ([12-confidentialite.md](12-confidentialite.md)) |
 | Local | **Hybride et sans couture** : la machine fait ce qu'elle peut, le cloud prend le relais et veille quand elle dort, sans que le titulaire le voie |
-| Infrastructure | **Confiée à Claude** : calcul partagé sans état, un coordinateur endormi par titulaire, données en cellules isolées par la base et le chiffrement ([09-infrastructure.md](09-infrastructure.md), à valider par Julien) |
+| Infrastructure | **Mondiale et payée à l'usage** (confiée à Claude) : une instance par titulaire, née à l'inscription, qui dort quand elle ne sert pas ; aucune avance de trésorerie ; une feuille de route qui grandit avec les clients ([13-architecture-mondiale.md](13-architecture-mondiale.md), à valider par Julien) |
 
 ## Le dossier
 
@@ -48,10 +48,11 @@ Trois briques nouvelles, posées sur le socle existant :
 | [06-ressemblance.md](06-ressemblance.md) | écrire, parler et apparaître comme la personne, avec son consentement prouvé |
 | [07-securite-conformite.md](07-securite-conformite.md) | sécurité, données, AI Act, RGPD et nLPD, conditions des services tiers |
 | [08-lots.md](08-lots.md) | les lots C1 à C9, leurs critères de fin et leurs essais |
-| [09-infrastructure.md](09-infrastructure.md) | l'infrastructure cloud du grand public : pools, coordinateurs, cellules, clés, zone Suisse, dimensionnement, pannes |
+| [09-infrastructure.md](09-infrastructure.md) | la première conception de l'infrastructure (pools, cellules), remplacée pour le clone par 13 et gardée en repli |
 | [10-tarifs.md](10-tarifs.md) | les offres Free, Plus, Pro, Ultra et Local, le crédit, la disponibilité et le temps de travail, les coûts unitaires, la rentabilité, les machines |
 | [11-offre-locale.md](11-offre-locale.md) | l'offre Local hybride (orchestrateur, renfort cloud, veilleur), et l'identité unique du clone sur toutes les offres |
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
+| [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
 
 ## Les principes qui ne bougent pas
 

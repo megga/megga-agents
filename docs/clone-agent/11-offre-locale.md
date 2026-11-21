@@ -73,6 +73,8 @@ Un petit module du noyau, sur la machine, décide pour **chaque étape** d'une t
 
 ### Le veilleur, quand la machine dort
 
+Le veilleur et le renfort sont l'instance cloud du titulaire ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : elle dort quand la machine travaille, et ne coûte presque rien.
+
 Quand la machine est éteinte ou en veille, le clone reste joignable :
 - il répond sur WhatsApp et dans l'app (« C'est noté, je m'en occupe dès que possible » ou une vraie réponse si c'est simple) ;
 - il fait les missions à heure fixe qui ne demandent qu'un connecteur (envoyer un rappel, accepter un rendez-vous selon les règles du titulaire) ;

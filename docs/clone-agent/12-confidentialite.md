@@ -121,6 +121,8 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
 
 ## Ce que ça coûte
 
+> **Mis à jour par [13-architecture-mondiale.md](13-architecture-mondiale.md)** : sans trésorerie à avancer, les modèles maison commencent **à la demande, au jeton**, chez un hébergeur d'infrastructure dans la zone, sous contrat, sans conservation ni entraînement. Les cartes ci-dessous ne sont louées qu'au seuil, quand la facture mensuelle des modèles d'une zone dépasse leur coût. La règle de confidentialité ne change pas.
+
 | Poste | Ordre de grandeur (hypothèses, à mesurer en C1) |
 |---|---|
 | Une carte graphique de classe H100, louée | environ 2,5 $ de l'heure, soit environ 1 800 $ par mois |

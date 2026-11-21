@@ -1,5 +1,7 @@
 # 09. L'infrastructure cloud du grand public
 
+> **Remplacé pour le clone par [13-architecture-mondiale.md](13-architecture-mondiale.md)** (21.11.2026) : sans trésorerie à avancer, une instance par titulaire (Durable Object) payée à l'usage remplace les pools éveillés et les cellules Postgres. Ce fichier reste la référence de repli si le moteur TypeScript du clone bute, et ses analyses (pannes, dimensionnement, zone Suisse) restent utiles.
+
 Thomas a confié la conception de l'infrastructure à Claude (21.11.2026). Ce fichier est cette conception ; elle reste à valider par Julien, comme tout le dossier. Elle tranche la « grande décision » de [02-architecture.md](02-architecture.md) : **un calcul partagé et sans état, des données rangées par cellules, isolées par la base et par le chiffrement**.
 
 ## Ce que l'infrastructure doit tenir

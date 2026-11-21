@@ -89,7 +89,7 @@ Dans le cloud, le clone est **toujours allumé**, quelle que soit l'offre : les 
 | Transcription d'un vocal reçu | environ 0,01 $ la minute | hypothèse |
 | Appel téléphonique (voix et ligne) | environ 0,12 $ la minute | hypothèse, à chiffrer en C7 |
 | Avatar vidéo | environ 1 $ la minute | hypothèse, à chiffrer en C9 |
-| Infrastructure (calcul, base, fichiers, clés) | environ 0,10 $ par titulaire et par mois | [09-infrastructure.md](09-infrastructure.md) |
+| Infrastructure (instance, base, fichiers, clés) | environ 0,08 $ par titulaire actif et par mois, 0,01 $ endormi (calculs gardés à 0,10 $) | [13-architecture-mondiale.md](13-architecture-mondiale.md) |
 | Paiement | environ 3 % plus 0,30 $ par prélèvement | ordre de grandeur Stripe, cartes européennes moins chères |
 | TVA | 20 % pris comme cas défavorable pour l'Europe (8,1 % en Suisse) | |
 
@@ -104,7 +104,7 @@ Une tâche, c'est en général trois appels au modèle (lire, décider, agir et 
 | Opus 5.5 (décisions difficiles, compté à part : 5 crédits) | environ 0,10 $ | 2 % |
 | **Moyenne** | **environ 0,018 $** | |
 
-**Avec la confidentialité de 12** : ce travail simple, et tout ce qui touche une donnée sensible, passe par les modèles maison de MEGGA, et Sonnet ne reçoit que du texte pseudonymisé. Au lancement, les cartes graphiques à moitié vides coûtent plus cher que Haiku (un coût fixe d'environ 10 800 $ par mois pour trois zones) ; à plein régime, moins cher. Les poids des crédits ne changent pas.
+**Avec la confidentialité de 12** : ce travail simple, et tout ce qui touche une donnée sensible, passe par les modèles maison de MEGGA, et Sonnet ne reçoit que du texte pseudonymisé. Au lancement, ces modèles sont servis à la demande, au jeton, par un hébergeur dans la zone (13) : aucun coût fixe ; nos propres cartes viennent quand la facture le justifie. Les poids des crédits ne changent pas.
 
 **La condition** : un routage qui envoie à Haiku tout ce qu'il fait aussi bien. Haiku 5.5 coûte vingt fois moins que Sonnet 5.5 ; c'est la décision d'architecture qui pèse le plus sur la rentabilité. Le jeu « Qui a écrit ça ? » et les mesures de ressemblance (C3, C5) diront quelles tâches Haiku tient sans que le titulaire voie la différence. Si la part de Haiku tombe à 40 %, une tâche coûte environ 0,03 $ : on passe la tâche à 1,5 crédit, et la marge ne bouge pas.
 
@@ -147,7 +147,7 @@ C'est réaliste pour un produit d'IA grand public, à condition de tenir l'offre
 
 ### Les coûts fixes à couvrir (hors titulaires)
 
-Depuis [12-confidentialite.md](12-confidentialite.md), le premier d'entre eux est **le pool de modèles maison** : deux cartes graphiques par zone au moins, environ 10 800 $ par mois pour trois zones au départ (environ 1 $ par titulaire et par mois à 10 000 titulaires, 0,11 $ à 100 000).
+**Pas de serveurs parmi eux au lancement** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : l'infrastructure fixe se compte en dizaines de dollars par mois. Les cartes graphiques de [12-confidentialite.md](12-confidentialite.md) (environ 3 600 $ par mois et par zone) ne s'ajoutent qu'au seuil, quand la facture des modèles à la demande les dépasse, donc payées par les clients déjà là.
 
 Ce que la marge doit payer avant d'être un bénéfice : l'équipe, le support, la validation de sécurité annuelle de Google pour Gmail, le juriste et l'AIPD, le test d'intrusion, la zone Suisse chez Exoscale (environ 263 € par mois au départ, dans le plan), les forfaits de base des fournisseurs (Composio, ElevenLabs), le programme de signalement des failles. **Le seuil de rentabilité, c'est les coûts fixes du mois divisés par la contribution d'un payant** : par exemple, 50 000 $ de coûts fixes par mois demandent environ 2 600 payants à 5 % de conversion (exemple, pas une estimation des coûts fixes).
 
