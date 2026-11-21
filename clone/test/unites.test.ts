@@ -1,0 +1,125 @@
+// Les pièces, une à une : classement, sas de pseudonymisation, autonomie, chiffrement, horaires.
+import { describe, expect, it } from "vitest";
+import { classer, contientA } from "../passerelle/src/classes";
+import { fuite, nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
+import { autonomieDeDepart, decider, distance } from "../src/titulaire/autonomie";
+import { Coffre, nouvelleCleEnveloppee } from "../src/titulaire/chiffrement";
+import { prochainHoraire } from "../src/titulaire/instance";
+import { zoneDe } from "../src/porte/zones";
+
+const CLE_ZONE = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+describe("le classement", () => {
+  it("met en classe A un IBAN valide, une carte, un numéro AVS, la santé, le juridique, un mot de passe", () => {
+    expect(classer(["Mon IBAN est FR76 3000 6000 0112 3456 7890 189"], true).classe).toBe("A");
+    expect(classer(["Carte 4111 1111 1111 1111"], true).classe).toBe("A");
+    expect(classer(["AVS 756.1234.5678.97"], true).classe).toBe("A");
+    expect(classer(["Le diagnostic de mon médecin est arrivé"], true).classe).toBe("A");
+    expect(classer(["Mon avocat prépare la plainte"], true).classe).toBe("A");
+    expect(classer(["Mon mot de passe est soleil"], true).classe).toBe("A");
+  });
+  it("ne prend pas un IBAN faux pour un vrai, et laisse le reste en classe B", () => {
+    expect(classer(["FR76 3000 6000 0112 3456 7890 188"], true).classe).toBe("B");
+    expect(classer(["Rendez-vous jeudi à 10 h avec Julie"], true).classe).toBe("B");
+    expect(classer(["Rendez-vous jeudi"], false).classe).toBe("C");
+  });
+  it("met en classe A ce que l'instance marque sensible", () => {
+    expect(classer(["texte banal"], true, ["x"]).classe).toBe("A");
+  });
+});
+
+describe("le sas de pseudonymisation", () => {
+  it("remplace les valeurs connues, les courriels, les téléphones, les adresses et les noms propres, puis les rend", () => {
+    const table = nouvelleTable();
+    const connus = [
+      { valeur: "Camille", genre: "titulaire" as const },
+      { valeur: "Julie Martin", genre: "personne" as const },
+    ];
+    const brut =
+      "Bonjour Julie, Camille confirme. Écrivez à julie.martin@atelier.fr ou au +33 6 12 34 56 78. Livraison au 12 rue des Lilas. Paul Lefèvre est en copie.";
+    const { texte, masques } = pseudonymiser(brut, table, connus);
+    for (const v of ["Julie", "Camille", "julie.martin@atelier.fr", "+33 6 12 34 56 78", "12 rue des Lilas", "Paul Lefèvre"]) expect(texte).not.toContain(v);
+    expect(texte).toContain("[TITULAIRE]");
+    expect(texte).toMatch(/\[PRENOM_1\]/); // le prénom de [PERSONNE_1] : le lien se voit, pas le nom
+    expect(masques).toBeGreaterThanOrEqual(6);
+    expect(reidentifier(texte, table)).toBe(brut);
+    expect(fuite(texte, table, connus)).toBeNull();
+  });
+  it("garde les mêmes jetons dans une tâche, et en tire de nouveaux dans une autre", () => {
+    const a = nouvelleTable();
+    const t1 = pseudonymiser("Voir avec Marc Dupont", a, []).texte;
+    const t2 = pseudonymiser("Marc Dupont a répondu", a, []).texte;
+    expect(t1.match(/\[PERSONNE_\d+\]/)?.[0]).toBe(t2.match(/\[PERSONNE_\d+\]/)?.[0]);
+    const b = nouvelleTable();
+    pseudonymiser("Sophie Bernard", b, []);
+    const t3 = pseudonymiser("Marc Dupont", b, []).texte;
+    expect(t3).toBe("[PERSONNE_2]");
+  });
+  it("voit un nom collé à un échappement JSON", () => {
+    const connus = [{ valeur: "Julie Martin", genre: "personne" as const }];
+    expect(fuite(JSON.stringify({ c: JSON.stringify({ corps: "Merci !\n\nJulie" }) }), nouvelleTable(), connus)).toBe("personne");
+  });
+  it("repère une fuite : une valeur connue restée en clair", () => {
+    expect(fuite('{"m":"Merci Julie Martin"}', nouvelleTable(), [{ valeur: "Julie Martin", genre: "personne" }])).toBe("personne");
+    expect(contientA("FR7630006000011234567890189")).toBe(true);
+  });
+});
+
+describe("l'autonomie", () => {
+  const base = { domaine: "mails" as const, genre: "envoyer" as const, origine: "titulaire" as const, inconnus: [], dejaFait: true, texte: "{}" };
+  it("propose par défaut tout ce qui part vers un tiers", () => {
+    expect(decider(base, autonomieDeDepart(), [], false).decision).toBe("proposer");
+  });
+  it("agit quand le titulaire l'a permis, sauf demande venue d'un contenu, destinataire nouveau ou première fois", () => {
+    const a = autonomieDeDepart();
+    a.mails.envoyer = "agir";
+    expect(decider(base, a, [], false).decision).toBe("agir");
+    expect(decider({ ...base, origine: "contenu" }, a, [], false).decision).toBe("proposer");
+    expect(decider({ ...base, inconnus: ["x@y.fr"] }, a, [], false).decision).toBe("proposer");
+    expect(decider({ ...base, dejaFait: false }, a, [], false).decision).toBe("proposer");
+  });
+  it("applique la pause, les règles dures et le plancher des engagements", () => {
+    const a = autonomieDeDepart();
+    a.mails.envoyer = "agir";
+    a.administratif.engager = "agir";
+    expect(decider(base, a, [], true).decision).toBe("observer");
+    expect(decider({ ...base, texte: '{"a":"concurrent@x.fr"}' }, a, [{ id: 1, domaine: "mails", motif: "concurrent" }], false).decision).toBe("refuser");
+    expect(decider({ ...base, domaine: "administratif", genre: "engager" }, a, [], false).decision).toBe("proposer");
+  });
+  it("mesure une retouche", () => {
+    expect(distance("a b c", "a b c")).toBe(0);
+    expect(distance("Bonjour Julie c'est d'accord", "Bonjour Julie parfait pour jeudi")).toBeGreaterThan(0);
+  });
+});
+
+describe("le chiffrement par titulaire", () => {
+  it("chiffre, déchiffre, et refuse une valeur déplacée ou chez un autre titulaire", async () => {
+    const env1 = await nouvelleCleEnveloppee(CLE_ZONE, "t_a");
+    const a = await Coffre.ouvrir(CLE_ZONE, env1, "t_a");
+    const scelle = await a.chiffrer("Marc Dupont", "personnes:nom");
+    expect(scelle.startsWith("c1.")).toBe(true);
+    expect(scelle).not.toContain("Marc");
+    expect(await a.dechiffrer(scelle, "personnes:nom")).toBe("Marc Dupont");
+    await expect(a.dechiffrer(scelle, "faits:valeur")).rejects.toThrow();
+    const b = await Coffre.ouvrir(CLE_ZONE, await nouvelleCleEnveloppee(CLE_ZONE, "t_b"), "t_b");
+    await expect(b.dechiffrer(scelle, "personnes:nom")).rejects.toThrow();
+    // L'enveloppe d'un titulaire ne s'ouvre pas sous l'identité d'un autre.
+    await expect(Coffre.ouvrir(CLE_ZONE, env1, "t_b")).rejects.toThrow();
+  });
+});
+
+describe("les zones et les horaires", () => {
+  it("ouvre l'Europe, met le reste en attente, et accepte la Suisse en Europe avec son accord", () => {
+    expect(zoneDe("FR", ["europe"])).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
+    expect("attente" in zoneDe("US", ["europe"])).toBe(true);
+    expect("attente" in zoneDe("JP", ["europe", "etats-unis"])).toBe(true);
+    expect("attente" in zoneDe("CH", ["europe"])).toBe(true);
+    expect(zoneDe("CH", ["europe"], true)).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
+  });
+  it("calcule le prochain point du jour à l'heure locale, changement d'heure compris", () => {
+    // Le 21.11.2026 à 12 h UTC, Paris est à UTC+1 : 07:30 à Paris, le lendemain, c'est 06:30 UTC.
+    expect(new Date(prochainHoraire("07:30", "Europe/Paris", Date.UTC(2026, 10, 21, 12))).toISOString()).toBe("2026-11-22T06:30:00.000Z");
+    // En été (UTC+2) : 05:30 UTC.
+    expect(new Date(prochainHoraire("07:30", "Europe/Paris", Date.UTC(2026, 6, 1, 3))).toISOString()).toBe("2026-07-01T05:30:00.000Z");
+  });
+});

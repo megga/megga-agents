@@ -1,0 +1,79 @@
+// Le contrat entre l'instance du titulaire et la passerelle des modèles (docs/clone-agent/12 et 13).
+//
+// L'instance ne connaît ni les fournisseurs, ni leurs formats, ni leurs clés : elle envoie des messages dans ce format
+// neutre, en clair, et reçoit la réponse en clair. La passerelle classe, pseudonymise, choisit la route, appelle le
+// modèle, et ré-identifie. Le fil de la tâche (au format du fournisseur, pseudonymisé, avec la table des jetons) lui
+// revient opaque : l'instance le garde chiffré et le renvoie tel quel au tour suivant.
+
+/** Un bloc de message. */
+export type Bloc =
+  | { type: "texte"; texte: string }
+  | { type: "outil"; id: string; nom: string; entree: Record<string, unknown> }
+  | { type: "resultat"; id: string; contenu: string; erreur?: boolean };
+
+/** Un message : du titulaire (ou d'un résultat d'outil), ou du clone. */
+export interface Message {
+  role: "titulaire" | "clone";
+  blocs: Bloc[];
+}
+
+/** Un outil que le modèle peut appeler. */
+export interface OutilDef {
+  nom: string;
+  description: string;
+  schema: Record<string, unknown>;
+}
+
+/** Une valeur que l'instance sait être une donnée personnelle : la passerelle la remplace toujours par un jeton. */
+export interface Connu {
+  valeur: string;
+  genre: "titulaire" | "personne" | "organisation" | "courriel" | "telephone" | "adresse";
+}
+
+/**
+ * La difficulté de l'étape. `simple` : trier, résumer, extraire ; toujours sur les modèles maison.
+ * `standard` : rédiger, agir. `difficile` : décider dans un cas délicat.
+ */
+export type Gamme = "simple" | "standard" | "difficile";
+
+/** Standard : un modèle extérieur ne reçoit que du pseudonymisé. Strict : rien ne sort, même pseudonymisé. */
+export type Niveau = "standard" | "strict";
+
+export interface RequeteModele {
+  /** Identifiant opaque du titulaire (jamais son nom). */
+  titulaire: string;
+  tache: string;
+  gamme: Gamme;
+  niveau: Niveau;
+  systeme: string;
+  outils: OutilDef[];
+  /** Le fil rendu par la passerelle au tour précédent de la même tâche ; vide au premier tour. */
+  fil?: string;
+  /** Ce qui s'ajoute au fil : le message du titulaire, ou les résultats des outils. En clair. */
+  nouveaux: Message[];
+  connus: Connu[];
+  /** Des textes marqués sensibles par l'instance (faits sensibles, sources marquées) : classe A d'office. */
+  sensibles?: string[];
+}
+
+export type Route = "maison" | "exterieur";
+export type Classe = "A" | "B" | "C";
+
+export interface ReponseModele {
+  route: Route;
+  classe: Classe;
+  arret: "fin" | "outils" | "refus" | "erreur";
+  /** La réponse du modèle, ré-identifiée : texte et appels d'outils en clair. */
+  blocs: Bloc[];
+  fil: string;
+  usage: { entree: number; sortie: number; cache: number };
+  /** Combien d'éléments ont été masqués avant un envoi extérieur, pour le journal de confidentialité. */
+  masques: number;
+  /** Pourquoi la tâche est restée sur les modèles maison, quand c'est le cas. */
+  motif?: string;
+}
+
+/** Ce que la passerelle expose, par une liaison de service : rien d'autre. */
+export interface PasserelleRpc {
+  generer(requete: RequeteModele): Promise<ReponseModele>;
+}

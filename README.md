@@ -16,6 +16,7 @@ Clone Agent, le clone IA grand public qui fait à la place de chacun ce qu'il n'
 | `socle/` | l'image Docker unique (Cloudflare, Suisse, chez le client) |
 | `porte/` | le Worker d'entrée des zones Europe et États-Unis, l'objet de chaque client et celui de l'atelier |
 | `installation/` | l'installation chez le client : Docker Compose et chart Helm ([docs/installation-client.md](docs/installation-client.md)) |
+| `clone/` | le prototype du moteur de Clone Agent : une instance par titulaire, la passerelle des modèles, tout le cycle de vie ([clone/README.md](clone/README.md)) |
 | `clients/` | les configurations de départ des clients (sans aucun secret) ; celle qui sert est la version en service dans l'atelier |
 | `tests/` | les essais du noyau |
 

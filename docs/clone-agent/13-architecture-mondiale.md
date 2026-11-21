@@ -180,7 +180,7 @@ Les seuils sont des repères ; le vrai déclencheur est la règle de couverture 
 3. **Les modèles ouverts à la demande** : quels hébergeurs tiennent la zone UE, sans conservation, et leur prix au jeton ; Workers AI en particulier.
 4. **La voie de Claude** dans chaque zone (directe, ou par AWS Bedrock en Europe) et la non-conservation.
 5. **workerd** : faire tourner la même instance hors Cloudflare (pour la zone Suisse et la sortie possible).
-6. **Le moteur TypeScript** : un prototype d'une semaine (une instance, un connecteur Gmail, une tâche bout en bout) avant d'engager C1.
+6. **Le moteur TypeScript** : un prototype avant d'engager C1. Fait le 21.11.2026 : [clone/](../../clone/README.md), tout le cycle de vie d'un titulaire, essayé dans le vrai moteur des Workers (il reste les vrais connecteurs et les mesures de prix).
 
 ## Questions pour Julien
 

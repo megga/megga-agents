@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Le clone : la porte (ce Worker) et une instance par titulaire (Durable Object), payées à l'usage
+  // (docs/clone-agent/13-architecture-mondiale.md). Prototype : rien n'est déployé sans « Fusionne et déploie ».
+  "name": "megga-clone",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Titulaire"] }],
+  // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair.
+  "d1_databases": [
+    { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // La passerelle des modèles : la seule sortie vers un modèle.
+  "services": [{ "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" }],
+  "vars": {
+    // Les zones ouvertes (feuille de route organique : l'Europe d'abord).
+    "ZONES_OUVERTES": "europe",
+    // La valve du gratuit : places gratuites ouvertes ce mois-ci (calculées chaque mois sur la marge).
+    "PLACES_GRATUITES": "1000",
+    // « essai » ouvre la route de démonstration /demo/mail-entrant ; jamais en production.
+    "MODE": "production"
+  }
+  // Secrets (wrangler secret put) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ZONE_ETATS_UNIS,
+  // STRIPE_SIGNATURE, CLE_ADMIN.
+}
