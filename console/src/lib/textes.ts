@@ -88,4 +88,23 @@ export const T = {
   connectezVous: "Connectez-vous.",
   serviceIndisponible: "Le service ne répond pas. Réessayez dans un instant.",
   agentsNonBranches: "L'équipe d'agents n'est pas encore branchée.",
+
+  // L'accueil des entreprises (lot E2, nouveau) : la conversation qui prépare l'agent du client
+  accueilBonjour: (entreprise: string) => `Bonjour ! Je vais préparer l'agent de ${entreprise}. Parlez-moi de votre entreprise : que faites-vous ?`,
+  racontez: "Racontez votre entreprise",
+  noteTitre: "Ce que j'ai noté",
+  sujets: { activite: "Activité", horaires: "Horaires", services: "Services", demandes: "Demandes fréquentes", regle: "Règles", ton: "Ton" },
+  modele: "Modèle",
+  prenom: "Prénom",
+  choisir: "Choisir",
+  jeChoisis: (titre: string) => `Je choisis ${titre}.`,
+  modeleChoisi: (titre: string) => `Modèle choisi : ${titre}`,
+  prenomNote: (prenom: string) => `Prénom : ${prenom}`,
+  agentPret: (prenom: string) => `${prenom} est prêt à essayer.`,
+  ecrireCommeClient: (prenom: string) => `Écrivez à ${prenom} comme un client`,
+  mettreEnService: "Mettre en service",
+  miseEnServiceEnCours: "Mise en service en cours",
+  enService: (prenom: string) => `${prenom} est en service.`,
+  essayerDabord: "Écrivez-lui d'abord un message, puis mettez-le en service.",
+  manqueMegga: "Il manque encore un réglage que MEGGA fait pour vous. Nous nous en occupons.",
 } as const;

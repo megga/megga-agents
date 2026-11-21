@@ -138,6 +138,12 @@ export type AlertesEnvoyees = {
 export type Gabarit = { id: string; titre: string; description: string; metier: string; reglages: Record<string, unknown> };
 export type Corps = Record<string, unknown>;
 
+/** Les en-têtes d'un appel au nom d'un client (l'accueil, lib/accueil.ts) : le jeton de MEGGA et X-Megga-Client, qui fait
+ * de l'appel celui de ce client, avec ses droits de client seulement (atelier/app.py, identite). */
+export function entetesClient(client: string): Record<string, string> {
+  return { authorization: `Bearer ${process.env.ATELIER_JETON ?? ""}`, "x-megga-client": client };
+}
+
 export function atelierBranche(): boolean {
   return !!process.env.ATELIER_URL;
 }

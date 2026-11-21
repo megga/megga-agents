@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PastillesEtat } from "@/components/admin/pastille";
 import { ongletsClient, peut } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps, type ClientAtelier } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
 import { nomPays, paysTries } from "@/lib/admin/pays";
+import { TA } from "@/lib/admin/textes";
 import { etatClient, horsCloudflare, zoneClient } from "@/lib/admin/suivi";
 import { OngletsClient } from "./onglets";
 import { ChoixPays } from "./pays";
@@ -36,6 +38,11 @@ export default async function FicheClient({ children, params }: LayoutProps<"/ad
           {lu && peut(a, "clients.creer") ? <ChoixPays id={id} pays={lu.pays ?? null} liste={paysTries()} /> : lu?.pays && <span>{nomPays(lu.pays)}</span>}
         </p>
         {lu && <PastillesEtat etat={etatClient(lu)} />}
+        {lu && !estHorsCloudflare && peut(a, "versions.preparer") && (
+          <Link href={`/accueil/${encodeURIComponent(id)}`} className="mt-1 self-start rounded-full bg-side px-4 py-2 text-[14px] font-bold hover:bg-hover">
+            {TA.accueilLien}
+          </Link>
+        )}
       </header>
       <OngletsClient onglets={ongletsClient(a, id, estHorsCloudflare)} />
       {children}
