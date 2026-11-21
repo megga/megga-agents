@@ -24,6 +24,7 @@ from typing import Callable
 from noyau.typographie import sans_artefacts
 
 from . import gabarits, regles
+from .propositions import Propositions
 from .regles import Refus
 
 # Ce que l'agent note, et comment la présentation le range (en anglais : elle part dans les consignes de l'agent).
@@ -52,6 +53,11 @@ CONSIGNES = [
     "When you understand the business, call `chercher_modele` with a few words about it, propose the best match in one"
     " sentence, and call `choisir_modele` only after the person agrees. Then ask for the agent's first name and call"
     " `nommer_agent`. If you set the model or the name in the same step as `preparer_agent`, pass them to it too.",
+    "Once the first name is set, call `proposer_voix`: the screen lets the person listen to each voice. Call"
+    " `choisir_voix` when they pick one. Then call `proposer_outils`; if it returns tools, propose only those that match"
+    " what their customers ask (a calendar for appointments, for instance). The person connects each account with the"
+    " button on the screen, on the service's own page, never by giving you a password; call `choisir_outil` for each"
+    " tool they want. If it returns no tool, do not mention tools.",
     "When you have the business, at least one more topic, a model and a first name, call `preparer_agent`. Then tell"
     " the person their agent is ready to try, and invite them to write to it as one of their customers would.",
     "You never answer as the business's agent, never promise what the agent will do beyond what was noted, and never"
@@ -66,7 +72,7 @@ def cle(ident: str) -> str:
 
 
 def vide() -> dict:
-    return {"notes": {}, "modele": None, "prenom": None, "version": None}
+    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "outils": [], "version": None}
 
 
 def presentation(notes: dict) -> str:
@@ -114,9 +120,13 @@ def chercher(recherche: str, zone: str | None) -> list[dict]:
 
 
 def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str | None,
-           preparer: Callable[[dict], dict], verrou: threading.Lock) -> list[Callable]:
+           preparer: Callable[[dict], dict], verrou: threading.Lock, offre: Propositions | None = None,
+           branchees: frozenset[str] = frozenset()) -> list[Callable]:
     """Les outils de l'agent d'accueil, sur l'état d'un client (`lire`, `ecrire`). `preparer` écrit le brouillon.
-    `verrou` : celui du client, le même pour tous ses tours (deux onglets, MEGGA et le client en même temps)."""
+    `verrou` : celui du client, le même pour tous ses tours (deux onglets, MEGGA et le client en même temps).
+    `offre` : les voix et les outils que MEGGA propose ; `branchees` : les boîtes de Composio où ce client a déjà
+    connecté un compte (lues au début du tour)."""
+    offre = offre or Propositions()
 
     def repondre(d: dict) -> str:
         return json.dumps(d, ensure_ascii=False)
@@ -163,6 +173,35 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
         changer(lambda e: e.__setitem__("prenom", p))
         return repondre({"prenom": p})
 
+    def proposer_voix() -> str:
+        """Show the person the voices their agent can speak with: the screen plays a short sample of each. Returns the
+        voices, with their id, name and description."""
+        return repondre({"voix": [v.model_dump() for v in offre.voix]})
+
+    def choisir_voix(voix: str) -> str:
+        """Choose the agent's voice, by its id from `proposer_voix`, once the person has picked it."""
+        v = offre.une_voix(voix if isinstance(voix, str) else "")
+        if v is None:
+            return repondre({"erreur": "voix inconnue : prendre un id rendu par proposer_voix"})
+        changer(lambda e: e.__setitem__("voix", v.id))
+        return repondre({"voix": v.id, "nom": v.nom})
+
+    def proposer_outils() -> str:
+        """Show the person the tools their agent can use in their own accounts (a calendar, for instance), each with a
+        button on the screen to connect the account. Returns the tools and whether each is already connected; an empty
+        list when none is offered."""
+        return repondre({"outils": [{"id": o.id, "titre": o.titre, "description": o.description,
+                                     "branche": o.boite in branchees} for o in offre.outils]})
+
+    def choisir_outil(outil: str) -> str:
+        """Add a tool to the agent, by its id from `proposer_outils`, once the person wants it. The agent can use it
+        only once the person has connected the account with the button on the screen."""
+        o = offre.un_outil(outil if isinstance(outil, str) else "")
+        if o is None:
+            return repondre({"erreur": "outil inconnu : prendre un id rendu par proposer_outils"})
+        changer(lambda e: e.__setitem__("outils", sorted(set(e.get("outils") or []) | {o.id})))
+        return repondre({"outil": o.id, "titre": o.titre, "branche": o.boite in branchees})
+
     def preparer_agent(modele: str = "", prenom: str = "") -> str:
         """Write the agent from everything noted: the chosen model, the first name, the tone and the business
         presentation. Call it once the person has described their business and agreed on a model and a first name;
@@ -191,11 +230,21 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
             ecrire(etat)
         return repondre(v)
 
-    return [noter, chercher_modele, choisir_modele, nommer_agent, preparer_agent]
+    return [noter, chercher_modele, choisir_modele, nommer_agent, proposer_voix, choisir_voix, proposer_outils, choisir_outil,
+            preparer_agent]
 
 
-def changements(etat: dict, base: dict, role: str) -> dict:
-    """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation."""
+def outils_choisis(etat: dict, offre: Propositions, branchees: frozenset[str]) -> tuple[list[str], list[str]]:
+    """Les outils choisis par le client, rangés en (branchés, encore à brancher) ; un outil retiré de l'offre est oublié."""
+    choisis = [o for i in etat.get("outils") or [] if (o := offre.un_outil(i)) is not None]
+    return [o.id for o in choisis if o.boite in branchees], [o.id for o in choisis if o.boite not in branchees]
+
+
+def changements(etat: dict, base: dict, role: str, offre: Propositions | None = None,
+                branchees: frozenset[str] = frozenset()) -> dict:
+    """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
+    la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement)."""
+    offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
         ch.pop("consignes", None)  # celles que MEGGA a écrites sur mesure restent (comme POST /gabarit)
@@ -203,4 +252,13 @@ def changements(etat: dict, base: dict, role: str) -> dict:
     if etat["notes"].get(TON):
         ch["ton"] = etat["notes"][TON]
     ch["presentation"] = presentation(etat["notes"])
+    if etat.get("voix") and offre.une_voix(etat["voix"]) is not None:
+        ch["voix"] = {"voix": etat["voix"], "par_langue": {}}
+    branches, _ = outils_choisis(etat, offre, branchees)
+    if branches:
+        # Ceux que MEGGA avait déjà donnés restent ; s'y ajoutent ceux de l'offre, pour les comptes branchés.
+        deja = list((base.get("composio") or {}).get("outils") or [])
+        ajoutes = [s for i in branches for s in offre.un_outil(i).outils]
+        ch["composio"] = {"outils": list(dict.fromkeys(deja + ajoutes))[:40]}
+        ch["outils"] = sorted(set(ch.get("outils", base.get("outils") or [])) | {"connecteurs"})
     return ch

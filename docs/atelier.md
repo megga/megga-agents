@@ -94,6 +94,15 @@ Il n'écrit rien d'autre : ni les consignes de MEGGA, ni le numéro, ni les mod�
 
 De la console, seul le texte du dernier message passe (4000 caractères au plus) : ni image, ni document, ni adresse, ni outils, contexte ou état. Une erreur technique reste dans le journal de l'atelier ; le client lit « Un souci est survenu ». La présentation est relue comme des faits, avant les consignes de MEGGA, qui gardent le dernier mot. Hors Cloudflare (installations chez le client), l'accueil ne prépare rien et une version avec présentation n'est pas mise en service, tant qu'aucune image ne la sert là-bas.
 
+## Les voix et les outils que l'accueil propose (lot E3)
+
+MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais.
+
+- **Les voix** : des voix d'ElevenLabs du compte de MEGGA, avec un nom et une description (Elise seule par défaut). Le client écoute un extrait de chacune (`POST /clients/{id}/voix/{voix}/extrait`, audio/mpeg) : une phrase dite avec son prénom et son entreprise, dans sa langue, jamais un texte venu de la requête. 40 extraits par jour et par client ; gardés en mémoire.
+- **Les outils** : un service où le client branche lui-même son compte (une configuration d'authentification de Composio de MEGGA, `ac_...`, et sa boîte d'outils), et les outils de Composio que son agent reçoit alors. Aucun par défaut. Le lien de branchement (`POST /clients/{id}/outils/{outil}/lien`) ne vaut que pour un outil de la liste ; `GET /clients/{id}/outils` dit lesquels sont déjà branchés. Sans approbations (lot 9.1), MEGGA n'y met que des outils qu'on peut laisser faire à l'agent sans relecture.
+
+L'agent d'accueil propose les voix après le prénom, puis les outils qui collent à ce que demandent les clients. Le brouillon reçoit la voix choisie, et les outils des seuls comptes déjà branchés (s'ajoutent à ceux que MEGGA avait donnés) ; les autres restent « à brancher ». Un agent déjà en service qui gagne un outil change un réglage de MEGGA (`composio`) : sa mise en service passe alors par MEGGA. L'atelier reçoit la clé d'ElevenLabs de la porte (`SECRETS_ATELIER`).
+
 ## L'entrée par API (lot 6.6)
 
 Un logiciel du client parle à son agent sans WhatsApp, à l'adresse `https://api.megga.ai/api/<client>/messages` (`docs/api.md`, pour le développeur). Les clés se créent ici pour un client servi par la porte : l'atelier tire la clé, la rend une seule fois, et n'en envoie que l'empreinte (SHA-256) au conteneur du client, par la porte. L'empreinte est gardée dans la base du client (`megga_cles_api`), jamais dans l'atelier : une clé se vérifie là où elle sert, se retire sans redémarrage, et suit le client s'il déménage. Hors Cloudflare, l'atelier refuse (`409`) : les clés se créent sur l'installation (`python -m noyau.cles`), rien n'entrant chez le client.

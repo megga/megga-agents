@@ -21,7 +21,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 
-from . import accueil, regles
+import httpx
+
+from noyau import composio
+
+from . import accueil, propositions, regles, routes_propositions
 from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
@@ -49,24 +53,39 @@ def texte_du_tour(corps: dict) -> str:
 
 
 def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en_service, cles: dict, db_agno,
-           principal=None) -> None:
+           principal=None, cle_composio: str | None = None, transport_composio=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
         return {**accueil.vide(), **(reglages.lire(accueil.cle(ident)) or {})}
 
-    def preparer(qui, ident: str, etat: dict) -> dict:
+    async def branchees_de(ident: str, offre: propositions.Propositions) -> frozenset[str]:
+        """Les boîtes de Composio où ce client a branché un compte, lues au début du tour ; rien si l'offre n'a pas
+        d'outil, ou si Composio ne répond pas (les outils choisis restent alors à brancher)."""
+        if not offre.outils or not cle_composio:
+            return frozenset()
+        try:
+            return frozenset(routes_propositions.branchees(await composio.comptes(cle_composio, ident, transport=transport_composio)))
+        except (composio.ComposioErreur, httpx.HTTPError) as e:
+            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, str(e)[:200])
+            return frozenset()
+
+    def preparer(qui, ident: str, etat: dict, offre: propositions.Propositions | None = None,
+                 branchees: frozenset[str] = frozenset()) -> dict:
         """Le brouillon tiré de l'état : une nouvelle version, d'après la dernière, aux règles de POST /gabarit."""
         base = versions.derniere(ident)
         if base is None:
             raise Refus(404, "aucune version de base")
         if base["config"].get("zone") not in regles.ZONES_PORTE:
             raise Refus(409, "l'accueil prépare seulement les agents servis par Cloudflare (Europe, États-Unis) pour l'instant")
-        conf = regles.valider(regles.fusionner(base["config"], accueil.changements(etat, base["config"], qui.role)))
+        offre = offre or propositions.Propositions()
+        conf = regles.valider(regles.fusionner(base["config"],
+                                               accueil.changements(etat, base["config"], qui.role, offre, branchees)))
         regles.verifier_zone(conf, zone_en_service(ident))
         v = versions.ajouter(conf, qui.role, base["version"])
-        return {"version": v["version"], "manques": regles.manques(conf)}
+        branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
+        return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher}
 
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):
@@ -97,8 +116,10 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             raise Refus(429, f"{TOURS_PAR_JOUR} messages par jour au plus avec l'accueil : la suite demain")
         tours_du_jour[(ident, jour)] = n + 1
         zone = await bd(zone_en_service, ident) or ((await bd(versions.derniere, ident) or {}).get("config") or {}).get("zone")
+        offre = await bd(propositions.lire, reglages)
+        branchees = await branchees_de(ident, offre)
         outils = accueil.outils(lambda: etat_de(ident), lambda e: reglages.ecrire(accueil.cle(ident), e), zone,
-                                lambda e: preparer(qui, ident, e), verrous[ident])
+                                lambda e: preparer(qui, ident, e, offre, branchees), verrous[ident], offre, branchees)
         entreprise = c.get("description") or ident
         # Le fil d'un client ne peut jamais être celui d'un autre : son identifiant le préfixe, quoi qu'envoie la console.
         # Rien d'autre que le texte ne passe (texte_du_tour).
