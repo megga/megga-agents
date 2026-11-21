@@ -36,6 +36,9 @@ export const TA = {
   administration: "Administration",
   retourConsole: "Retour à la console",
 
+  // L'accueil d'un client, par la conversation (lot E2, nouveau)
+  accueilLien: "Préparer l'agent en parlant",
+
   // Le rail
   vueEnsemble: "Vue d'ensemble",
   clients: "Clients",

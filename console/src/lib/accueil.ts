@@ -1,0 +1,94 @@
+import "server-only";
+import { Refus } from "@/lib/agents";
+import { sessionDe } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { peut, voitClient, type Acces } from "./admin/acces";
+import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+
+export { entetesClient };
+import { origineAdmise } from "./admin/garde";
+import { accesDe } from "./admin/membres";
+import { TA } from "./admin/textes";
+import { T } from "./textes";
+
+// L'accueil des entreprises (lot E2) : la console parle à l'agent d'accueil de l'atelier (atelier/routes_accueil.py) au nom
+// du client, jamais au nom de MEGGA. Le jeton de la console reste côté serveur ; l'en-tête X-Megga-Client fait de chaque
+// appel celui de ce client : l'atelier n'y accepte que ce que le client peut faire lui-même (atelier/app.py, identite).
+
+/** Le droit qui ouvre l'accueil d'un client : celui de préparer ses versions (un externe l'a toujours). */
+export const DROIT_ACCUEIL = "versions.preparer" as const;
+
+/** L'état noté par l'agent d'accueil (GET /atelier/clients/{id}/accueil). */
+export type EtatAccueil = {
+  notes: Record<string, string>;
+  modele: string | null;
+  prenom: string | null;
+  version: number | null;
+  presentation: string;
+};
+
+function racine(): string {
+  const url = process.env.ATELIER_URL;
+  if (!url) throw new RefusChamps(503, TA.moteurNonBranche);
+  return url.replace(/\/+$/, "") + "/atelier";
+}
+
+/** L'adresse de l'agent d'accueil d'un client, pour CopilotKit (AG-UI). */
+export function urlAccueil(client: string): string {
+  return `${racine()}/clients/${encodeURIComponent(client)}/accueil`;
+}
+
+/** Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. */
+async function appel<T>(client: string, chemin: string, methode: "GET" | "POST", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
+  const arret = new AbortController();
+  const minuterie = setTimeout(() => arret.abort(), attente);
+  try {
+    const r = await fetch(`${racine()}/clients/${encodeURIComponent(client)}${chemin}`, {
+      method: methode,
+      headers: { ...entetesClient(client), ...(corps === undefined ? {} : { "content-type": "application/json" }) },
+      body: corps === undefined ? undefined : JSON.stringify(corps),
+      signal: arret.signal,
+      cache: "no-store",
+    });
+    if (!r.ok) {
+      const refus = lireErreur(r.status, await r.json().catch(() => null));
+      // Une panne de MEGGA (porte, base, modèle) reste technique : le client lit une phrase simple, le journal du serveur
+      // garde la vraie. Un refus (400, 403, 404, 409) dit ce qui ne va pas : il passe tel quel.
+      if (refus.statut >= 500) {
+        console.error("accueil : refus de l'atelier", refus.statut, refus.message.slice(0, 200));
+        throw new RefusChamps(refus.statut, T.serviceIndisponible);
+      }
+      throw refus;
+    }
+    const lu: unknown = await r.json().catch(() => null);
+    if (!lu || typeof lu !== "object") throw new RefusChamps(502, TA.atelierRefus);
+    return lu as T;
+  } catch (e) {
+    if (e instanceof RefusChamps) throw e;
+    console.error("accueil :", arret.signal.aborted ? "pas de réponse à temps" : "atelier injoignable");
+    throw new RefusChamps(arret.signal.aborted ? 504 : 502, arret.signal.aborted ? TA.atelierLent : TA.atelierInjoignable);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
+export const accueil = {
+  client: (client: string) => appel<{ id: string; entreprise: string | null; nom_agent: string | null; version_en_service: number | null }>(client, "", "GET"),
+  etat: (client: string) => appel<EtatAccueil>(client, "/accueil", "GET"),
+  essai: (client: string, version: number, message: string, conversation: string) =>
+    appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
+  activer: (client: string, version: number) => appel<{ version_en_service: number }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
+};
+
+/**
+ * Qui peut parler à l'accueil d'un client : un membre en cours, qui voit ce client et peut préparer ses versions. Hors GET,
+ * la requête vient de la console (même règle que l'admin). Pour la route de CopilotKit, dont le corps doit rester intact.
+ */
+export async function accesAccueil(requete: Request, client: string): Promise<Acces> {
+  const s = await sessionDe(requete);
+  if (!s) throw new Refus(401, TA.connectezVous);
+  const a = await accesDe(await pret(), s.user);
+  if (!a || !voitClient(a, client) || !peut(a, DROIT_ACCUEIL)) throw new Refus(404, TA.introuvable);
+  if (requete.method !== "GET" && requete.method !== "HEAD" && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
+  return a;
+}
