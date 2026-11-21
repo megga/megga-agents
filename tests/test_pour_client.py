@@ -41,3 +41,15 @@ def test_l_en_tete_ne_vaut_qu_avec_le_jeton_de_megga(t):
     assert t.get("/atelier/clients", headers=pour("Agence A!")).status_code == 400
     assert t.get("/atelier/clients/inconnu", headers=pour("inconnu")).status_code == 404
     assert len(t.get("/atelier/clients", headers=MEGGA).json()["clients"]) == 2  # sans l'en-tête : MEGGA
+
+
+def test_un_brouillon_de_megga_ne_se_met_pas_en_service_par_le_client(t):
+    """Même la première fois, quand rien n'est en service pour comparer : MEGGA met en service ce qu'elle a préparé."""
+    assert t.post("/atelier/clients/agence-a/versions/1/essai", headers=pour("agence-a"), json={"message": "Bonjour"}).status_code == 200
+    r = t.post("/atelier/clients/agence-a/versions/1/activer", headers=pour("agence-a"))
+    assert r.status_code == 403 and "préparée par MEGGA" in r.text
+    # Ce que le client a préparé lui-même, essayé, se met en service.
+    v = t.post("/atelier/clients/agence-a/versions", headers=pour("agence-a"), json={"changements": {"nom_agent": "Rose"}}).json()["version"]
+    assert t.post(f"/atelier/clients/agence-a/versions/{v}/essai", headers=pour("agence-a"), json={"message": "Bonjour"}).status_code == 200
+    assert t.post(f"/atelier/clients/agence-a/versions/{v}/activer", headers=pour("agence-a")).status_code == 200
+

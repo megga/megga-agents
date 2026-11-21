@@ -399,6 +399,10 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     raise Refus(403, "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA")
                 if forcer:
                     raise Refus(403, "forcer : réservé à MEGGA")
+                if v["auteur"] == "megga" and v["etat"] == "brouillon":
+                    # Un brouillon de MEGGA n'est pas encore validé : MEGGA le met en service elle-même (première mise en
+                    # service comprise, quand rien ne sert de comparaison). Revenir à une version publiée reste permis.
+                    raise Refus(403, "cette version a été préparée par MEGGA : sa mise en service passe par MEGGA")
             courante = c.get("current_version")
             if qui.role == "client" and courante and courante != numero:
                 en_service = await bd(version_de, ident, courante)
