@@ -256,11 +256,26 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             raise Refus(404, "aucune version de base")
         changements = corps.get("changements")
         conf = regles.appliquer(qui.role, base["config"], {} if changements is None else changements, zone_en_service(ident))
+        if qui.role == "client" and isinstance(changements, dict) and "voix" in changements:
+            # Le brouillon accepte aussi la voix de sa base (inchangée, renvoyée telle quelle) ; la mise en service, seulement
+            # celle de la référence (refus_client).
+            reference = reference_de(ident, versions.courante(ident))
+            deja = (propositions.voix_de(base["config"]), propositions.voix_de((reference or {}).get("config")))
+            if not propositions.voix_du_client(conf.voix.voix, propositions.lire(reglages), *deja):
+                raise Refus(400, "Choisissez une voix dans la liste.")
         return conf, base["version"]
 
     def preparer(qui: Identite, ident: str, corps: dict) -> tuple[Config, int]:
         client_de(qui, ident)
         return nouvelle(qui, ident, corps)
+
+    def reference_de(ident: str, courante: int | None) -> dict | None:
+        """La version à laquelle on compare ce qu'un client met en service : celle en service, sinon celle de la création
+        (un brouillon de MEGGA ne passe pas par une version que le client en dérive, relecture du 21.11.2026)."""
+        if courante:
+            return version_de(ident, courante)
+        numeros = [x["version"] for x in versions.historique(ident)]
+        return version_de(ident, min(numeros)) if numeros else None
 
     def refus_client(ident: str, config: dict, courante: int | None) -> str | None:
         """Pourquoi un client ne met pas lui-même cette configuration en service, ou None. Ses réglages de MEGGA sont
@@ -269,20 +284,26 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         pas : le client les prend lui-même (atelier/propositions.py)."""
         if ((versions.client(ident) or {}).get("metadata") or {}).get("gere_par_megga"):
             return "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA"
-        if courante:
-            reference = version_de(ident, courante)
-        else:
-            numeros = [x["version"] for x in versions.historique(ident)]
-            reference = version_de(ident, min(numeros)) if numeros else None
+        reference = reference_de(ident, courante)
         if reference is None:
             return None
         # L'offre d'aujourd'hui, et ce que l'accueil avait ajouté à la version de référence : un client qui retire un outil
         # que MEGGA a depuis ôté de l'offre ne change pas pour autant un réglage de MEGGA.
-        permis = propositions.lire(reglages).slugs() | set(reference.get("accueil") or [])
+        offre = propositions.lire(reglages)
+        permis = offre.slugs() | set(reference.get("accueil") or [])
         if regles.reglages_de_megga(config, permis) != regles.reglages_de_megga(reference["config"], permis):
             return ("cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, consignes…) : "
                     "sa mise en service passe par MEGGA")
+        if not propositions.voix_du_client(propositions.voix_de(config), offre, propositions.voix_de(reference["config"])):
+            return "cette voix n'est pas une de celles que MEGGA propose : sa mise en service passe par MEGGA"
         return None
+
+    def voix_gardee(ident: str, base: dict) -> str | None:
+        """La voix d'un brouillon du client qui n'en choisit pas (un modèle appliqué, l'accueil) : celle de la base si sa
+        mise en service l'accepte, sinon celle de la référence (propositions.voix_sans_choix)."""
+        reference = reference_de(ident, versions.courante(ident))
+        return propositions.voix_sans_choix(propositions.voix_de(base), propositions.voix_de((reference or {}).get("config")),
+                                            propositions.lire(reglages))
 
     def config_de(v: dict) -> Config:
         """La configuration d'une version, revalidée par le code en service ; complète."""
@@ -378,6 +399,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         changements = gabarits.reglages_pour(corps.get("gabarit"), base["config"])
         if qui.role == "client" and not regles.consignes_de_gabarit(base["config"].get("consignes", "")):
             changements.pop("consignes")  # celles que MEGGA a écrites sur mesure restent (relecture du 16.11.2026, I2)
+        # Un modèle ne change pas la voix : celle de la base ; pour un client, celle que sa mise en service acceptera.
+        changements["voix"] = {"voix": voix_gardee(ident, base["config"]) if qui.role == "client"
+                               else propositions.voix_de(base["config"])}
         if corps.get("nom_agent") is not None:
             changements["nom_agent"] = corps["nom_agent"]
         conf = regles.valider(regles.fusionner(base["config"], changements))
@@ -535,7 +559,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                            transport=transport_composio)
     routes_accueil.monter(r, identite=identite, bd=bd, client_de=client_de, versions=versions, reglages=reglages,
                           zone_en_service=zone_en_service, cles=cles, db_agno=versions.db, principal=principal_essai,
-                          cle_composio=env.get("COMPOSIO_API_KEY"), transport_composio=transport_composio, refus_client=refus_client)
+                          cle_composio=env.get("COMPOSIO_API_KEY"), transport_composio=transport_composio, refus_client=refus_client,
+                          voix_gardee=voix_gardee)
     routes_propositions.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, versions=versions,
                                reglages=reglages, cle_elevenlabs=env.get("ELEVENLABS_API_KEY"),
                                cle_composio=env.get("COMPOSIO_API_KEY"), transport_elevenlabs=transport_elevenlabs,

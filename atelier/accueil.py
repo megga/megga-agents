@@ -78,7 +78,17 @@ def cle(ident: str) -> str:
 
 
 def vide() -> dict:
-    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "outils": [], "version": None}
+    # « voix » : la dernière voix choisie ; « voix_a_poser » : choisie depuis la dernière préparation, qui seule la pose.
+    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "voix_a_poser": False, "outils": [], "version": None}
+
+
+def lu(stocke: dict | None) -> dict:
+    """L'état enregistré, complété. Un état d'avant la marque `voix_a_poser` (21.11.2026) : une voix choisie et jamais
+    préparée attend encore sa préparation."""
+    etat = {**vide(), **(stocke or {})}
+    if stocke is not None and "voix_a_poser" not in stocke:
+        etat["voix_a_poser"] = bool(etat.get("voix")) and etat.get("version") is None
+    return etat
 
 
 def presentation(notes: dict) -> str:
@@ -205,7 +215,7 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
         v = offre.une_voix(voix if isinstance(voix, str) else "")
         if v is None:
             return repondre({"erreur": "voix inconnue : prendre un id rendu par proposer_voix"})
-        changer(lambda e: e.__setitem__("voix", v.id))
+        changer(lambda e: e.update(voix=v.id, voix_a_poser=True))
         return repondre({"voix": v.id, "nom": v.nom})
 
     def proposer_outils() -> str:
@@ -256,6 +266,7 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
             except Refus as e:
                 return repondre({"erreur": e.message})
             etat["version"] = v["version"]
+            etat["voix_a_poser"] = False  # posée : une préparation suivante, sans nouveau choix, ne la repose pas
             ecrire(etat)
         return repondre(v)
 
@@ -271,10 +282,13 @@ def outils_choisis(etat: dict, offre: Propositions, branchees: frozenset[str] | 
 
 
 def changements(etat: dict, base: dict, role: str, offre: Propositions | None = None,
-                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None) -> tuple[dict, list[str]]:
+                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None,
+                voix_sans_choix: dict | None = None) -> tuple[dict, list[str]]:
     """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
     la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement). Rend aussi les
-    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base)."""
+    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base).
+    `voix_sans_choix` : le réglage de voix quand aucune n'a été choisie depuis la dernière préparation ({"voix": ...} :
+    la voix ne change pas) ; None : celle du modèle."""
     offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
@@ -283,8 +297,10 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
     if etat["notes"].get(TON):
         ch["ton"] = etat["notes"][TON]
     ch["presentation"] = presentation(etat["notes"])
-    if etat.get("voix") and offre.une_voix(etat["voix"]) is not None:
+    if etat.get("voix_a_poser") and offre.une_voix(etat.get("voix") or "") is not None:
         ch["voix"] = {"voix": etat["voix"]}  # la voix choisie seulement : les voix par langue restent un réglage de MEGGA
+    elif voix_sans_choix is not None:
+        ch["voix"] = voix_sans_choix  # sans nouveau choix, comme POST /gabarit : la voix ne change pas
     # Les outils de Composio : ceux que MEGGA a donnés (la base, moins ce que l'accueil y avait mis la fois d'avant),
     # puis ceux de l'offre pour les comptes branchés. Un outil retiré de l'offre ou par le client part donc aussi.
     branches, _ = outils_choisis(etat, offre, branchees)
