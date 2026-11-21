@@ -267,6 +267,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         comparés à ceux de la version en service, sinon (première mise en service) à ceux de la création : un brouillon
         de MEGGA ne passe pas par une version dérivée (relecture du 21.11.2026). Les outils de l'offre de MEGGA ne comptent
         pas : le client les prend lui-même (atelier/propositions.py)."""
+        if ((versions.client(ident) or {}).get("metadata") or {}).get("gere_par_megga"):
+            return "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA"
         if courante:
             reference = version_de(ident, courante)
         else:
@@ -274,7 +276,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             reference = version_de(ident, min(numeros)) if numeros else None
         if reference is None:
             return None
-        permis = propositions.lire(reglages).slugs()
+        # L'offre d'aujourd'hui, et ce que l'accueil avait ajouté à la version de référence : un client qui retire un outil
+        # que MEGGA a depuis ôté de l'offre ne change pas pour autant un réglage de MEGGA.
+        permis = propositions.lire(reglages).slugs() | set(reference.get("accueil") or [])
         if regles.reglages_de_megga(config, permis) != regles.reglages_de_megga(reference["config"], permis):
             return ("cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, consignes…) : "
                     "sa mise en service passe par MEGGA")

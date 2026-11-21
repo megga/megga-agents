@@ -78,8 +78,7 @@ def cle(ident: str) -> str:
 
 
 def vide() -> dict:
-    # slugs : les outils de Composio que l'accueil a ajoutés au dernier brouillon (les autres sont ceux de MEGGA).
-    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "outils": [], "slugs": [], "version": None}
+    return {"notes": {}, "modele": None, "prenom": None, "voix": None, "outils": [], "version": None}
 
 
 def presentation(notes: dict) -> str:
@@ -257,7 +256,6 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
             except Refus as e:
                 return repondre({"erreur": e.message})
             etat["version"] = v["version"]
-            etat["slugs"] = v.pop("slugs", [])
             ecrire(etat)
         return repondre(v)
 
@@ -273,10 +271,10 @@ def outils_choisis(etat: dict, offre: Propositions, branchees: frozenset[str] | 
 
 
 def changements(etat: dict, base: dict, role: str, offre: Propositions | None = None,
-                branchees: frozenset[str] | None = frozenset()) -> tuple[dict, list[str]]:
+                branchees: frozenset[str] | None = frozenset(), precedents: list[str] | None = None) -> tuple[dict, list[str]]:
     """Ce que le brouillon change dans la base : le modèle (règles de POST /gabarit), le prénom, le ton, la présentation,
     la voix choisie, et les outils de Composio des comptes déjà branchés (de l'offre de MEGGA seulement). Rend aussi les
-    outils de Composio que l'accueil ajoute, à garder dans l'état pour la fois suivante."""
+    outils de Composio que l'accueil ajoute, écrits dans les notes de la version (`precedents` : ceux de la base)."""
     offre = offre or Propositions()
     ch = gabarits.reglages_pour(etat["modele"], base)
     if role == "client" and not regles.consignes_de_gabarit(base.get("consignes", "")):
@@ -290,8 +288,8 @@ def changements(etat: dict, base: dict, role: str, offre: Propositions | None = 
     # Les outils de Composio : ceux que MEGGA a donnés (la base, moins ce que l'accueil y avait mis la fois d'avant),
     # puis ceux de l'offre pour les comptes branchés. Un outil retiré de l'offre ou par le client part donc aussi.
     branches, _ = outils_choisis(etat, offre, branchees)
-    precedents = set(etat.get("slugs") or [])
-    de_megga = [s for s in (base.get("composio") or {}).get("outils") or [] if s not in precedents]
+    deja_mis = set(precedents or [])
+    de_megga = [s for s in (base.get("composio") or {}).get("outils") or [] if s not in deja_mis]
     ajoutes = [s for s in dict.fromkeys(s for i in branches for s in offre.un_outil(i).outils) if s not in de_megga]
     tous = de_megga + ajoutes
     if len(tous) > COMPOSIO_MAX:

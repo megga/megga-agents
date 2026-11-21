@@ -85,17 +85,18 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         if base["config"].get("zone") not in regles.ZONES_PORTE:
             raise Refus(409, "l'accueil prépare seulement les agents servis par Cloudflare (Europe, États-Unis) pour l'instant")
         offre = offre or propositions.Propositions()
-        if branchees is None and (etat.get("outils") or etat.get("slugs")):
+        if branchees is None and (etat.get("outils") or base.get("accueil")):
             raise Refus(503, "les comptes branchés ne répondent pas pour l'instant : réessayez dans un instant")
-        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees)
+        ch, ajoutes = accueil.changements(etat, base["config"], qui.role, offre, branchees, base.get("accueil"))
         conf = regles.valider(regles.fusionner(base["config"], ch))
         regles.verifier_zone(conf, zone_en_service(ident))
-        v = versions.ajouter(conf, qui.role, base["version"])
-        branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
-        # Qui le met en service : le client lui-même, ou MEGGA quand la version change un réglage de MEGGA.
+        # Qui le met en service (le client lui-même, ou MEGGA quand la version change un réglage de MEGGA) : calculé avant
+        # d'écrire la version, qui porte avec elle les outils que l'accueil y ajoute (atelier/versions.py).
         raison = refus_client(ident, conf.model_dump(mode="json"), versions.courante(ident)) if refus_client else None
+        v = versions.ajouter(conf, qui.role, base["version"], accueil=ajoutes)
+        branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
         return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher,
-                "mise_en_service": "megga" if raison else "client", "slugs": ajoutes}
+                "mise_en_service": "megga" if raison else "client"}
 
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):

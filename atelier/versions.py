@@ -37,6 +37,8 @@ def _version(v: dict, avec_config: bool = True) -> dict:
         "auteur": n.get("auteur"),
         "base": n.get("base"),
         "essais": n.get("essais", 0),
+        # Les outils de Composio que l'accueil a ajoutés (atelier/accueil.py) : écrits avec la version, jamais à part.
+        "accueil": [s for s in n.get("accueil") or [] if isinstance(s, str)],
         "cree_le": v.get("created_at"),
     }
     if avec_config:
@@ -86,13 +88,15 @@ class Versions:
 
     # Les versions
 
-    def ajouter(self, conf: Config, auteur: str, base: int | None) -> dict:
-        v = self.db.upsert_config(
-            conf.id,
-            config=conf.model_dump(mode="json"),
-            stage="draft",
-            notes=json.dumps({"auteur": auteur, "base": base, "essais": 0}),
-        )
+    def ajouter(self, conf: Config, auteur: str, base: int | None, accueil: list[str] | None = None) -> dict:
+        """Un brouillon. `accueil` : les outils de Composio que l'accueil y a ajoutés ; sans lui, ceux que la base marquait
+        et que la nouvelle version garde (une version faite dans Réglages ne les fait pas passer pour des outils de MEGGA)."""
+        if accueil is None:
+            garde = set((conf.composio.outils if conf.composio else ()))
+            base_v = self.version(conf.id, base) if base is not None else None
+            accueil = [s for s in (base_v or {}).get("accueil", []) if s in garde]
+        notes = {"auteur": auteur, "base": base, "essais": 0, **({"accueil": accueil} if accueil else {})}
+        v = self.db.upsert_config(conf.id, config=conf.model_dump(mode="json"), stage="draft", notes=json.dumps(notes))
         return _version(v)
 
     def version(self, ident: str, numero: int) -> dict | None:

@@ -107,8 +107,13 @@ export async function recevoir(requete, env, ctx) {
   if (url.pathname === "/atelier" || url.pathname.startsWith("/atelier/")) {
     // Sans jeton, rien ne réveille le conteneur de l'atelier ; c'est lui qui vérifie le jeton.
     if (!/^Bearer \S+$/.test(requete.headers.get("authorization") ?? "")) return texte("jeton attendu", 401);
-    // L'atelier lit tout le corps avant de vérifier le jeton : un envoi démesuré s'arrête ici (relecture du 21.11.2026).
-    if (Number(requete.headers.get("content-length") ?? 0) > ATELIER_CORPS_MAX) return texte("envoi trop gros", 413);
+    // L'atelier lit tout le corps avant de vérifier le jeton : un envoi démesuré s'arrête ici, et un envoi en flux (sans
+    // longueur annoncée) aussi, comme pour le pilote (relecture du 21.11.2026).
+    if (requete.body) {
+      const longueur = requete.headers.get("content-length") ?? "";
+      if (!/^[0-9]{1,9}$/.test(longueur)) return texte("longueur attendue", 411);
+      if (Number(longueur) > ATELIER_CORPS_MAX) return texte("envoi trop gros", 413);
+    }
     const atelier = atelierDe(env);
     return atelier ? atelier.fetch(requete) : texte("atelier absent", 503);
   }

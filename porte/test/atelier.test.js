@@ -146,6 +146,8 @@ test("l'atelier derrière la porte : transmis tel quel, jeton compris", async ()
   assert.equal((await recevoir(new Request("https://porte/atelierx"), e)).status, 404);
   const gros = new Request("https://porte/atelier/clients", { method: "POST", body: "x", headers: { authorization: "Bearer x", "content-length": "10000001" } });
   assert.equal((await recevoir(gros, e)).status, 413);
+  const enFlux = new Request("https://porte/atelier/clients", { method: "POST", body: "x", headers: { authorization: "Bearer x" } });
+  assert.equal((await recevoir(enFlux, e)).status, 411);
   // sa base se pose comme celle d'un client, écriture seule
   const s = await recevoir(new Request("https://porte/admin/atelier/secrets", { method: "PUT", body: JSON.stringify({ DATABASE_URL: "postgresql://x" }), headers: { authorization: "Bearer admin" } }), e);
   assert.equal(await s.text(), "rangés : DATABASE_URL");

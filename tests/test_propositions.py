@@ -268,3 +268,50 @@ def test_l_accueil_demande_a_claude_un_outil_a_la_fois(tmp_path, monkeypatch):
     tour(t, "Bonjour.")
     assert vu == {"nom": "claude-sonnet-5-5", "cache": True}
     assert modele.request_params["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
+
+
+def test_un_outil_que_megga_retire_de_l_offre_ne_bloque_pas_le_client_qui_l_avait(atelier):
+    """Le client en service avec Gmail ; MEGGA retire Gmail de l'offre ; l'accueil prépare sans Gmail : le client met
+    lui-même cette version en service (retirer un outil de l'offre n'est pas changer un réglage de MEGGA)."""
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    config, v, _ = preparer(t, "courriel")
+    assert config["composio"] == {"outils": ["GMAIL_FETCH_EMAILS"]}
+    t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/essai", headers=t.client, json={"message": "Bonjour"})
+    assert t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/activer", headers=t.client).status_code == 200
+    t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "outils": [OFFRE["outils"][0]]})
+    t.modele.etapes = [[("noter", {"sujet": "horaires", "texte": "7h-19h"})], [("preparer_agent", {})], "Prête."]
+    flux = tour(t, "Ouvert de 7h à 19h.")
+    assert '"mise_en_service": "client"' in flux.replace('\\"', '"')
+    v = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()["version"]
+    config = t.get(f"/atelier/clients/{IDENTITE['id']}/versions/{v}", headers=t.client).json()["config"]
+    assert config["composio"] is None
+    t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/essai", headers=t.client, json={"message": "Bonjour"})
+    assert t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/activer", headers=t.client).status_code == 200
+
+
+def test_la_marque_de_l_accueil_suit_la_version_meme_faite_ailleurs(atelier):
+    """Ce que l'accueil a ajouté est écrit avec la version et suit une version faite dans Réglages : un outil ajouté par
+    l'accueil ne devient jamais un outil de MEGGA, même si l'état de l'accueil s'est perdu entre-temps."""
+    t = atelier
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    _, v, _ = preparer(t, "courriel")
+    assert t.get(f"/atelier/clients/{IDENTITE['id']}/versions/{v}", headers=t.client).json()["accueil"] == ["GMAIL_FETCH_EMAILS"]
+    r = t.post(f"/atelier/clients/{IDENTITE['id']}/versions", headers=t.client, json={"changements": {"ton": "direct"}})
+    assert r.json()["accueil"] == ["GMAIL_FETCH_EMAILS"]
+    t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "outils": [OFFRE["outils"][0]]})
+    config, _, _ = preparer(t)
+    assert config["composio"] is None and config["ton"] == "chaleureux et professionnel, vouvoie en français"
+
+
+def test_un_client_repris_en_main_le_sait_d_avance(atelier):
+    t = atelier
+    assert t.post(f"/atelier/clients/{IDENTITE['id']}/reprise", headers=MEGGA, json={"gere_par_megga": True}).status_code == 200
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    _, _, flux = preparer(t)
+    assert '"mise_en_service": "megga"' in flux.replace('\\"', '"')
