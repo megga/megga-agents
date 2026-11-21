@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as activer } from "@/app/api/accueil/[client]/activer/route";
 import { POST as copilotkit } from "@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route";
 import { POST as essai } from "@/app/api/accueil/[client]/essai/route";
+import { POST as brancher } from "@/app/api/accueil/[client]/outils/[outil]/route";
+import { GET as lireOutils } from "@/app/api/accueil/[client]/outils/route";
 import { GET as lireEtat } from "@/app/api/accueil/[client]/route";
+import { GET as extrait } from "@/app/api/accueil/[client]/voix/[voix]/route";
 import { carteDe, derniereVersion, elements } from "@/lib/accueil-fil";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre } from "./admin/aides";
@@ -42,6 +45,18 @@ describe("le fil de l'accueil", () => {
     expect(derniereVersion(elements(messages.slice(0, 5)))).toBeNull();
   });
 
+  it("rend les voix, les outils et ce qui reste à brancher", () => {
+    expect(carteDe("proposer_voix", JSON.stringify({ voix: [{ id: "EST9Ui6982FZPSi7gCHi", nom: "Elise", description: "Posée" }, { id: "../x", nom: "Piège" }] })))
+      .toEqual({ genre: "voix", voix: [{ id: "EST9Ui6982FZPSi7gCHi", nom: "Elise", description: "Posée" }] });
+    expect(carteDe("proposer_outils", JSON.stringify({ outils: [] }))).toBeNull();
+    expect(carteDe("proposer_outils", JSON.stringify({ outils: [{ id: "agenda", titre: "Google Agenda", description: "Créneaux", branche: true }] })))
+      .toEqual({ genre: "outils", outils: [{ id: "agenda", titre: "Google Agenda", description: "Créneaux", branche: true }] });
+    expect(carteDe("choisir_voix", JSON.stringify({ voix: "EST9Ui6982FZPSi7gCHi", nom: "Elise" }))).toEqual({ genre: "voixChoisie", nom: "Elise" });
+    expect(carteDe("choisir_outil", JSON.stringify({ outil: "agenda", titre: "Google Agenda", branche: false }))).toEqual({ genre: "outilChoisi", titre: "Google Agenda" });
+    expect(carteDe("preparer_agent", JSON.stringify({ version: 3, manques: [], outils_branches: [], a_brancher: ["agenda"] })))
+      .toEqual({ genre: "pret", version: 3, manques: [], aBrancher: ["agenda"] });
+  });
+
   it("ignore un résultat illisible ou d'un autre outil", () => {
     expect(carteDe("chercher_modele", "pas du JSON")).toBeNull();
     expect(carteDe("chercher_modele", JSON.stringify({ modeles: [{ id: 3 }] }))).toBeNull();
@@ -60,6 +75,9 @@ describe("les routes de l'accueil", () => {
     vi.stubEnv("ATELIER_JETON", "jeton-megga");
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       appels.push({ url, methode: String(init.method), entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
+      if (url.endsWith("/extrait")) return new Response(new Uint8Array([73, 68, 51, 0]), { headers: { "content-type": "audio/mpeg" } });
+      if (url.endsWith("/lien")) return Response.json({ lien: "https://connect.composio.dev/l/abc" }, { status: 201 });
+      if (url.endsWith("/outils")) return Response.json({ outils: [{ id: "agenda", titre: "Google Agenda", description: "Créneaux", branche: false }] });
       return Response.json(url.endsWith("/essai") ? { reponse: "Bonjour, ici Rose." } : url.endsWith("/activer") ? { version_en_service: 2 }
         : { notes: {}, modele: "generaliste", prenom: "Rose", version: 2, presentation: "" });
     }));
@@ -115,6 +133,29 @@ describe("les routes de l'accueil", () => {
     expect((await essai(requete("client", { version: 3, message: "x" }), params())).status).toBe(409);
     expect((await activer(requete("preparateur", { version: 2 }), params())).status).toBe(403);
     expect(appels.filter((a) => a.methode === "POST")).toEqual([]);
+  });
+
+  it("les voix et les outils, au nom du client", async () => {
+    const voix = { params: Promise.resolve({ client: "boulangerie", voix: "EST9Ui6982FZPSi7gCHi" }) };
+    const r = await extrait(requete("client", undefined, "GET"), voix);
+    expect([r.status, r.headers.get("content-type"), [...new Uint8Array(await r.arrayBuffer())]]).toEqual([200, "audio/mpeg", [73, 68, 51, 0]]);
+    expect((await lireOutils(requete("client", undefined, "GET"), params())).status).toBe(200);
+    const outil = { params: Promise.resolve({ client: "boulangerie", outil: "agenda" }) };
+    const lien = await brancher(requete("client", {}), outil);
+    expect([lien.status, (await lien.json()).lien]).toEqual([200, "https://connect.composio.dev/l/abc"]);
+    expect(appels.map((a) => `${a.methode} ${a.url}`)).toEqual([
+      "POST http://atelier.test/atelier/clients/boulangerie/voix/EST9Ui6982FZPSi7gCHi/extrait",
+      "GET http://atelier.test/atelier/clients/boulangerie/outils",
+      "POST http://atelier.test/atelier/clients/boulangerie/outils/agenda/lien",
+    ]);
+    expect(appels[2].corps).toEqual({}); // la console locale est en http : pas d'adresse de retour
+    for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": "boulangerie" });
+    appels.length = 0;
+    const piege = { params: Promise.resolve({ client: "boulangerie", voix: "../../jetons" }) };
+    expect((await extrait(requete("client", undefined, "GET"), piege)).status).toBe(404);
+    expect((await brancher(requete("client", {}), { params: Promise.resolve({ client: "boulangerie", outil: "A/../b" }) })).status).toBe(404);
+    expect((await extrait(requete("client", undefined, "GET"), { params: Promise.resolve({ client: "autre-client", voix: "EST9Ui6982FZPSi7gCHi" }) })).status).toBe(404);
+    expect(appels).toEqual([]);
   });
 
   it("une panne de MEGGA reste technique côté serveur : le client lit une phrase simple", async () => {

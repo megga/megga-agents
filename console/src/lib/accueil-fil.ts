@@ -2,12 +2,18 @@
 // d'accueil (atelier/accueil.py). Une fonction pure, sans React : l'écran la suit, les essais la vérifient.
 
 export type ModeleVu = { id: string; titre: string; description: string };
+export type VoixVue = { id: string; nom: string; description: string };
+export type OutilVu = { id: string; titre: string; description: string; branche: boolean };
 
 export type Carte =
   | { genre: "modeles"; modeles: ModeleVu[] }
   | { genre: "choisi"; titre: string }
   | { genre: "prenom"; prenom: string }
-  | { genre: "pret"; version: number; manques: string[] };
+  | { genre: "voix"; voix: VoixVue[] }
+  | { genre: "voixChoisie"; nom: string }
+  | { genre: "outils"; outils: OutilVu[] }
+  | { genre: "outilChoisi"; titre: string }
+  | { genre: "pret"; version: number; manques: string[]; aBrancher: string[] };
 
 export type Element = { id: string; genre: "bulle"; role: "user" | "assistant"; texte: string } | { id: string; genre: "carte"; carte: Carte };
 
@@ -42,9 +48,23 @@ export function carteDe(outil: string, resultat: unknown): Carte | null {
   }
   if (outil === "choisir_modele" && typeof r.titre === "string") return { genre: "choisi", titre: r.titre };
   if (outil === "nommer_agent" && typeof r.prenom === "string") return { genre: "prenom", prenom: r.prenom };
+  if (outil === "proposer_voix" && Array.isArray(r.voix)) {
+    const voix = r.voix.filter(
+      (v): v is VoixVue => !!v && typeof v === "object" && typeof v.id === "string" && /^[A-Za-z0-9]{10,40}$/.test(v.id) && typeof v.nom === "string",
+    ).map((v) => ({ id: v.id, nom: v.nom, description: typeof v.description === "string" ? v.description : "" }));
+    return voix.length ? { genre: "voix", voix } : null;
+  }
+  if (outil === "choisir_voix" && typeof r.nom === "string") return { genre: "voixChoisie", nom: r.nom };
+  if (outil === "proposer_outils" && Array.isArray(r.outils)) {
+    const outils = r.outils.filter(
+      (o): o is OutilVu => !!o && typeof o === "object" && typeof o.id === "string" && /^[a-z0-9][a-z0-9-]{1,30}$/.test(o.id) && typeof o.titre === "string",
+    ).map((o) => ({ id: o.id, titre: o.titre, description: typeof o.description === "string" ? o.description : "", branche: o.branche === true }));
+    return outils.length ? { genre: "outils", outils } : null;
+  }
+  if (outil === "choisir_outil" && typeof r.titre === "string") return { genre: "outilChoisi", titre: r.titre };
   if (outil === "preparer_agent" && Number.isInteger(r.version)) {
-    const manques = Array.isArray(r.manques) ? r.manques.filter((m): m is string => typeof m === "string") : [];
-    return { genre: "pret", version: r.version as number, manques };
+    const textes = (v: unknown) => (Array.isArray(v) ? v.filter((m): m is string => typeof m === "string") : []);
+    return { genre: "pret", version: r.version as number, manques: textes(r.manques), aBrancher: textes(r.a_brancher) };
   }
   return null;
 }
