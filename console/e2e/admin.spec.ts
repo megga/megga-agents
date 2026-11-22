@@ -246,8 +246,14 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
     await expect(externe.getByText(BOULANGERIE.entreprise)).toHaveCount(0);
   }
   // Son compte est dans son espace, par le menu du compte.
-  await externe.getByRole("button", { name: T.compteEtReglages }).click();
-  await externe.getByRole("menuitem", { name: T.monCompte }).click();
+  // (après le dernier renvoi, l'espace se charge encore : le menu s'ouvre une fois la page prête)
+  await expect(externe.getByRole("navigation", { name: T.espace })).toBeVisible();
+  const monCompte = externe.getByRole("menuitem", { name: T.monCompte });
+  await expect(async () => {
+    if (!(await monCompte.isVisible())) await externe.getByRole("button", { name: T.compteEtReglages }).click();
+    await expect(monCompte).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await monCompte.click();
   await expect(externe).toHaveURL(new RegExp(`/accueil/${GARAGE.id}/compte$`));
   await expect(titre(externe, T.monCompte)).toBeVisible();
   await externe.screenshot({ path: "captures/espace-compte.png", fullPage: true });
