@@ -73,6 +73,27 @@ export async function creerTablesAdmin(b: Base, maintenant = new Date()): Promis
   await b.executer("CREATE INDEX IF NOT EXISTS admin_membre_role ON admin_membre (role)");
   await b.executer("CREATE INDEX IF NOT EXISTS admin_journal_quand ON admin_journal (quand)");
   await semerRoles(b, maintenant);
+  await semisUniques(b);
+}
+
+/**
+ * Les droits ajoutés après la création des rôles de départ, donnés une seule fois aux rôles qui les auraient eus (une base
+ * déjà en ligne) ; retirés ensuite à l'écran, ils ne reviennent pas. clones-c16 : clones.voir et clones.gerer (lot C1.6), à
+ * Administration et Exploitation.
+ */
+async function semisUniques(b: Base): Promise<void> {
+  await b.executer("CREATE TABLE IF NOT EXISTS admin_semis (nom TEXT PRIMARY KEY)");
+  await b.transaction(async (tx) => {
+    if (await tx.un("SELECT nom FROM admin_semis WHERE nom = 'clones-c16'")) return;
+    for (const id of ["administration", "exploitation"]) {
+      const r = await tx.un<{ droits: string }>("SELECT droits FROM admin_role WHERE id = ?", id);
+      if (!r) continue;
+      const droits = new Set<string>(JSON.parse(r.droits) as string[]);
+      for (const d of ["clones.voir", "clones.gerer"]) droits.add(d);
+      await tx.ecrire("UPDATE admin_role SET droits = ? WHERE id = ?", JSON.stringify([...droits]), id);
+    }
+    await tx.ecrire("INSERT INTO admin_semis (nom) VALUES ('clones-c16')");
+  });
 }
 
 /** Le superadmin à chaque démarrage ; les rôles de départ à la création seulement, pour qu'un rôle retiré ne revienne pas. */

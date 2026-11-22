@@ -20,6 +20,10 @@ import { GestesClone } from "./gestes";
 
 const ZONES: Record<string, string> = { europe: "Europe", "etats-unis": "États-Unis", autres: "Autres" };
 const parNombre = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]);
+const nomOffre = (c: string) => (c === "autres" ? ZONES.autres : (TCA.offres[c] ?? c));
+const jour = (iso: string) => new Intl.DateTimeFormat("fr-CH", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
+// L'offre et l'état sont déjà dans la fiche : le relevé ne les répète pas.
+const DEJA_DANS_LA_FICHE = new Set(["offre", "coupe"]);
 
 function Repartition({ titre, colonne, valeurs, nom }: { titre: string; colonne: string; valeurs: Record<string, number>; nom: (c: string) => string }) {
   return (
@@ -48,16 +52,18 @@ async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: st
           <b key="etat" className={f.coupe ? "font-bold text-marque" : "font-bold"}>{f.coupe ? TCA.coupe : TCA.actif}</b>,
           <span key="zone">{ZONES[f.zone] ?? f.zone}</span>,
           <span key="pays">{nomPays(f.pays)}</span>,
-          <span key="offre">{f.offre}</span>,
+          <span key="offre">{nomOffre(f.offre)}</span>,
           <span key="inscrit" className="whitespace-nowrap">{TA.instant(f.inscrit_le)}</span>,
-          <span key="vu" className="whitespace-nowrap">{f.vu_le ?? TCA.jamais}</span>,
+          <span key="vu" className="whitespace-nowrap">{f.vu_le ? jour(f.vu_le) : TCA.jamais}</span>,
         ]]}
       />
       <h3 className="m-0 text-[15px] font-extrabold">{TCA.releve}</h3>
       <Tableau
         colonnes={[TCA.mesure, TCA.valeur]}
-        vide={TCA.vide}
-        lignes={Object.entries(f.releve).map(([k, v]) => [<span key="k" className="font-mono text-[13px]">{k}</span>, <span key="v" className="tabular-nums">{String(v)}</span>])}
+        vide={TCA.releveVide}
+        lignes={Object.entries(f.releve)
+          .filter(([k]) => !DEJA_DANS_LA_FICHE.has(k))
+          .map(([k, v]) => [<span key="k">{TCA.mesures[k] ?? k}</span>, <span key="v" className="tabular-nums">{typeof v === "number" ? TA.nombre(v) : String(v)}</span>])}
       />
       {d && <p className="m-0 text-[13.5px] font-semibold text-muted-ink">{TCA.demandeePar(d.par === moi ? TCA.vous : qui?.name || qui?.email || d.par)}</p>}
       {gerer && <GestesClone id={f.titulaire} coupe={f.coupe} demandeParAutre={!!d && d.par !== moi} demandeParMoi={!!d && d.par === moi} />}
@@ -96,7 +102,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
           <div className="grid gap-5 min-[1000px]:grid-cols-3">
             <Repartition titre={TCA.parZone} colonne={TCA.zone} valeurs={t.par_zone} nom={(c) => ZONES[c] ?? c} />
             <Repartition titre={TCA.parPays} colonne={TCA.pays} valeurs={t.par_pays} nom={(c) => (c === "autres" ? ZONES.autres : nomPays(c))} />
-            <Repartition titre={TCA.parOffre} colonne={TCA.offre} valeurs={t.par_offre} nom={(c) => (c === "autres" ? ZONES.autres : c)} />
+            <Repartition titre={TCA.parOffre} colonne={TCA.offre} valeurs={t.par_offre} nom={nomOffre} />
           </div>
         </>
       )}

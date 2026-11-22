@@ -1,7 +1,8 @@
 import "server-only";
 import { Refus } from "@/lib/agents";
 import type { Base } from "@/lib/donnees/base";
-import type { Acces } from "./acces";
+import { peut, type Acces } from "./acces";
+import { accesDe } from "./membres";
 import { TCA } from "./textes-clones";
 
 // Les clones vus de la console de MEGGA (lot C1.6, docs/clone-agent/10-console.md) : des nombres, jamais de contenu. La
@@ -54,7 +55,9 @@ export type Fiche = {
 };
 
 export async function totauxClones(env: Env = process.env): Promise<Totaux> {
-  return (await aLaPorte<Totaux>("/interne/admin/totaux", undefined, env))!;
+  const t = await aLaPorte<Totaux>("/interne/admin/totaux", undefined, env);
+  if (!t) throw new Refus(502, TCA.porteMuette);
+  return t;
 }
 
 /** Un identifiant opaque bien formé (t_ suivi de lettres et de chiffres), sinon null : rien d'autre ne part à la porte. */
@@ -76,10 +79,17 @@ export async function creerTableRelances(b: Base): Promise<void> {
 
 const VALIDITE_DEMANDE_MS = 24 * 3600_000;
 
-/** La demande de relance en cours d'un clone (dans les 24 heures), ou null. */
+/**
+ * La demande de relance en cours d'un clone : dans les 24 heures, et faite par un membre qui l'est encore, avec clones.gerer,
+ * et dont le compte n'est pas suspendu ; sinon null (une demande d'un membre retiré ne vaut plus).
+ */
 export async function demandeDeRelance(b: Base, titulaire: string, maintenant = new Date()): Promise<{ par: string; le: string } | null> {
   const d = await b.un<{ demande_par: string; demande_le: string }>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
   if (!d || Date.parse(d.demande_le) < maintenant.getTime() - VALIDITE_DEMANDE_MS) return null;
+  const u = await b.un<{ email: string; name: string | null; banned: unknown }>('SELECT email, name, banned FROM "user" WHERE id = ?', d.demande_par);
+  if (!u || u.banned) return null;
+  const acces = await accesDe(b, { id: d.demande_par, email: u.email, name: u.name ?? "" }, maintenant);
+  if (!acces || !peut(acces, "clones.gerer")) return null;
   return { par: d.demande_par, le: d.demande_le };
 }
 
@@ -89,24 +99,37 @@ export async function couperClone(b: Base, titulaire: string, env: Env = process
   await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
 }
 
+export type GesteRelance = "demander" | "confirmer";
+
 /**
- * Relancer un clone coupé, à deux : la première personne demande ; une autre confirme, dans les 24 heures, et la porte le
- * relance. Rend « demandee » ou « relance ».
+ * Relancer un clone coupé, à deux. « demander » : la première personne, s'il n'y a pas de demande en cours. « confirmer » :
+ * une autre personne, s'il y en a une ; la demande est prise en une transaction (deux confirmations ne relancent qu'une
+ * fois), puis la porte relance ; si la porte échoue, la demande est rendue. Un geste qui ne correspond plus à l'état (une
+ * demande faite entre-temps, ou retirée) est refusé : 409.
  */
-export async function relancerClone(b: Base, a: Acces, titulaire: string, env: Env = process.env, maintenant = new Date()): Promise<"demandee" | "relance"> {
+export async function relancerClone(b: Base, a: Acces, titulaire: string, geste: GesteRelance, env: Env = process.env, maintenant = new Date()): Promise<void> {
   const f = await ficheClone(titulaire, env);
   if (!f) throw new Refus(404, TCA.introuvable);
   if (!f.coupe) throw new Refus(409, TCA.pasCoupe);
   const d = await demandeDeRelance(b, titulaire, maintenant);
-  if (!d) {
+  if (geste === "demander") {
+    if (d) throw new Refus(409, TCA.dejaDemandee);
     await b.ecrire(
       "INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO UPDATE SET demande_par = excluded.demande_par, demande_le = excluded.demande_le",
       titulaire, a.utilisateur, maintenant.toISOString(),
     );
-    return "demandee";
+    return;
   }
+  if (!d) throw new Refus(409, TCA.plusDeDemande);
   if (d.par === a.utilisateur) throw new Refus(409, TCA.secondePersonne);
-  if (!(await aLaPorte("/interne/admin/relancer", { titulaire }, env))) throw new Refus(404, TCA.introuvable);
-  await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
-  return "relance";
+  const pris = await b.transaction(async (tx) =>
+    (await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, d.par, d.le)).changements === 1,
+  );
+  if (!pris) throw new Refus(409, TCA.plusDeDemande);
+  try {
+    if (!(await aLaPorte("/interne/admin/relancer", { titulaire }, env))) throw new Refus(404, TCA.introuvable);
+  } catch (e) {
+    await b.ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO NOTHING", titulaire, d.par, d.le);
+    throw e;
+  }
 }

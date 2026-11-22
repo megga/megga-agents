@@ -13,10 +13,12 @@ export function GestesClone({ id, coupe, demandeParAutre, demandeParMoi }: { id:
   const router = useRouter();
   const [fait, setFait] = useState<string | null>(null);
   const adresse = `/api/admin/clones/${encodeURIComponent(id)}`;
-  // texte : la phrase qui dit le geste fait ; vide quand la page le dit déjà (la demande de relance, sous la fiche).
-  const agir = async (chemin: string, texte: (r: { etape?: string } | null) => string) => {
+  // texte : la phrase qui dit le geste fait ; vide quand la page le dit déjà (la demande de relance, sous la fiche). Le geste
+  // voulu part avec la requête : la porte de la console refuse s'il ne correspond plus à l'état (une demande faite entre-temps).
+  const agir = async (chemin: string, corps: unknown, texte: string) => {
     try {
-      setFait(texte(await envoyer<{ etape?: string }>(`${adresse}/${chemin}`, "POST", {})) || null);
+      await envoyer(`${adresse}/${chemin}`, "POST", corps);
+      setFait(texte || null);
     } finally {
       router.refresh();
     }
@@ -25,12 +27,12 @@ export function GestesClone({ id, coupe, demandeParAutre, demandeParMoi }: { id:
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {!coupe && (
-          <Confirmation titre={TCA.couperTitre} effet={TCA.couperEffet} bouton={TCA.couper} onConfirmer={() => agir("couper", () => TCA.coupeFait)}>
+          <Confirmation titre={TCA.couperTitre} effet={TCA.couperEffet} bouton={TCA.couper} onConfirmer={() => agir("couper", {}, TCA.coupeFait)}>
             {TCA.couper}
           </Confirmation>
         )}
         {coupe && !demandeParAutre && (
-          <Confirmation titre={TCA.relancerTitre} effet={TCA.relancerEffet} bouton={TCA.relancer} desactive={demandeParMoi} onConfirmer={() => agir("relancer", () => "")}>
+          <Confirmation titre={TCA.relancerTitre} effet={TCA.relancerEffet} bouton={TCA.relancer} desactive={demandeParMoi} onConfirmer={() => agir("relancer", { geste: "demander" }, "")}>
             {TCA.relancer}
           </Confirmation>
         )}
@@ -39,7 +41,7 @@ export function GestesClone({ id, coupe, demandeParAutre, demandeParMoi }: { id:
             titre={TCA.confirmerRelanceTitre}
             effet={TCA.confirmerRelanceEffet}
             bouton={TCA.confirmerRelance}
-            onConfirmer={() => agir("relancer", (r) => (r?.etape === "relance" ? TCA.relanceFaite : ""))}
+            onConfirmer={() => agir("relancer", { geste: "confirmer" }, TCA.relanceFaite)}
           >
             {TCA.confirmerRelance}
           </Confirmation>
