@@ -57,5 +57,6 @@ export default defineConfig(async () => ({
       },
     }),
   ],
-  test: { setupFiles: ["./test/preparer.ts"] },
+  // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
+  test: { setupFiles: ["./test/preparer.ts"], include: ["test/**/*.test.ts"] },
 }));

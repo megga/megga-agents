@@ -1,11 +1,14 @@
 // La route maison : des modèles ouverts, qui voient les données en clair (docs/clone-agent/12 et 13). Au départ,
 // Workers AI de Cloudflare, à la demande (décision de Julien du 22.11.2026, docs/clone-agent/14) ; plus tard, nos
-// propres cartes. Tous parlent le format de discussion « compatible OpenAI » : un seul adaptateur pour tous.
+// propres cartes. Tous parlent le format de discussion « compatible OpenAI » : un seul adaptateur pour tous. En ligne, par la
+// liaison Workers AI du Worker (AI), sans jeton d'API (vérifié le 22.11.2026 : même format de réponse que l'adresse REST) ;
+// dans les essais, par MAISON_URL.
 
 import type { Bloc, Gamme, Message, OutilDef } from "../../commun/modele";
 
 export interface EnvMaison {
-  MAISON_URL: string;
+  AI?: { run(modele: string, entree: Record<string, unknown>): Promise<unknown> };
+  MAISON_URL?: string;
   MAISON_CLE?: string;
   MAISON_MODELE_PETIT: string;
   MAISON_MODELE_GRAND: string;
@@ -19,7 +22,7 @@ interface AppelOutil {
 
 type MessageChat =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: AppelOutil[] }
+  | { role: "assistant"; content: string; tool_calls?: AppelOutil[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
 function versChat(systeme: string, fil: Message[]): MessageChat[] {
@@ -30,7 +33,8 @@ function versChat(systeme: string, fil: Message[]): MessageChat[] {
       const appels = m.blocs.flatMap((b) =>
         b.type === "outil" ? [{ id: b.id, type: "function" as const, function: { name: b.nom, arguments: JSON.stringify(b.entree) } }] : [],
       );
-      sortie.push({ role: "assistant", content: texte || null, ...(appels.length ? { tool_calls: appels } : {}) });
+      // Un contenu vide, jamais null : Workers AI refuse null (vérifié le 22.11.2026).
+      sortie.push({ role: "assistant", content: texte, ...(appels.length ? { tool_calls: appels } : {}) });
       continue;
     }
     for (const b of m.blocs) {
@@ -56,25 +60,31 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
     messages: versChat(systeme, fil),
     ...(outils.length ? { tools: outils.map((o) => ({ type: "function", function: { name: o.nom, description: o.description, parameters: o.schema } })) } : {}),
   };
-  let r: Response;
-  try {
-    r = await fetch(`${env.MAISON_URL.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(env.MAISON_CLE ? { authorization: `Bearer ${env.MAISON_CLE}` } : {}) },
-      body: JSON.stringify(corps),
-    });
-  } catch {
-    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: "réseau" }));
-    return { blocs: [], arret: "erreur", usage };
-  }
-  if (!r.ok) {
-    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: r.status }));
-    return { blocs: [], arret: "erreur", usage };
-  }
-  const d = (await r.json()) as {
+  type Reponse = {
     choices?: { message?: { content?: string | null; tool_calls?: AppelOutil[] }; finish_reason?: string }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
+  let d: Reponse;
+  try {
+    if (env.AI) d = (await env.AI.run(corps.model, corps)) as Reponse;
+    else {
+      if (!env.MAISON_URL) throw new Error("aucune route maison");
+      const r = await fetch(`${env.MAISON_URL.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(env.MAISON_CLE ? { authorization: `Bearer ${env.MAISON_CLE}` } : {}) },
+        body: JSON.stringify(corps),
+      });
+      if (!r.ok) {
+        console.log(JSON.stringify({ passerelle: "erreur-maison", statut: r.status }));
+        return { blocs: [], arret: "erreur", usage };
+      }
+      d = (await r.json()) as Reponse;
+    }
+  } catch (e) {
+    // Le genre de l'erreur seulement : son message peut citer la demande.
+    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: e instanceof Error ? e.name : "réseau" }));
+    return { blocs: [], arret: "erreur", usage };
+  }
   const m = d.choices?.[0]?.message;
   // Sans compte de jetons, une estimation par excès (trois caractères par jeton) : jamais zéro.
   usage.entree = d.usage?.prompt_tokens ?? Math.ceil(JSON.stringify(corps).length / 3);

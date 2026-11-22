@@ -123,3 +123,34 @@ describe("les zones et les horaires", () => {
     expect(new Date(prochainHoraire("07:30", "Europe/Paris", Date.UTC(2026, 6, 1, 3))).toISOString()).toBe("2026-07-01T05:30:00.000Z");
   });
 });
+
+describe("la route maison par la liaison Workers AI", () => {
+  it("passe par env.AI sans jeton, jamais un contenu null, et lit le texte, les outils et l'usage", async () => {
+    const { appelerMaison } = await import("../passerelle/src/maison");
+    const recus: Record<string, unknown>[] = [];
+    const AI = {
+      run: async (modele: string, entree: Record<string, unknown>) => {
+        recus.push({ modele, ...entree });
+        return {
+          choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "retenir", arguments: '{"fait":"thé"}' } }] }, finish_reason: "tool_calls" }],
+          usage: { prompt_tokens: 12, completion_tokens: 5 },
+        };
+      },
+    };
+    const fil = [
+      { role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: "Retiens que j'aime le thé." }] },
+      { role: "clone" as const, blocs: [{ type: "outil" as const, id: "a", nom: "retenir", entree: { fait: "x" } }] },
+      { role: "titulaire" as const, blocs: [{ type: "resultat" as const, id: "a", contenu: "ok" }] },
+    ];
+    const s = await appelerMaison({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" }, "standard", "Consignes.", fil, [
+      { nom: "retenir", description: "Retenir.", schema: { type: "object", properties: {} } },
+    ]);
+    expect(recus[0].modele).toBe("grand");
+    const messages = recus[0].messages as { role: string; content: unknown }[];
+    expect(messages.find((m) => m.role === "assistant")?.content).toBe("");
+    expect(s).toEqual({ blocs: [{ type: "outil", id: "c1", nom: "retenir", entree: { fait: "thé" } }], arret: "outils", usage: { entree: 12, sortie: 5, cache: 0 } });
+    // Une panne de la liaison : une erreur, sans le message (il peut citer la demande).
+    const panne = await appelerMaison({ AI: { run: async () => { throw new Error("texte de la demande"); } }, MAISON_MODELE_PETIT: "p", MAISON_MODELE_GRAND: "g" }, "simple", "x", fil, []);
+    expect(panne.arret).toBe("erreur");
+  });
+});

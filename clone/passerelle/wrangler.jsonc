@@ -12,23 +12,23 @@
   // La trésorerie : la dépense du jour, une instance par fournisseur (src/tresorerie.ts).
   "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],
+  // Les modèles maison : Workers AI, par la liaison du Worker, sans jeton (src/maison.ts).
+  "ai": { "binding": "AI" },
   "vars": {
     "MODELE_STANDARD": "claude-sonnet-5-5",
     "MODELE_DIFFICILE": "claude-opus-5-5",
-    // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14), par son API
-    // compatible OpenAI. MAISON_URL est un secret, puisqu'il porte l'identifiant du compte :
-    // https://api.cloudflare.com/client/v4/accounts/<compte>/ai/v1
+    // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14).
     "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
     "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
-    // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 ;
-    // gpt-oss-20b est compté au prix du grand tant que son prix n'est pas vérifié).
+    // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 sur la page des
+    // prix de Workers AI).
     "PRIX_STANDARD": "2,10,0.1",
     "PRIX_DIFFICILE": "4,20,0.2",
-    "PRIX_MAISON_PETIT": "0.35,0.75,0",
+    "PRIX_MAISON_PETIT": "0.2,0.3,0",
     "PRIX_MAISON_GRAND": "0.35,0.75,0",
     // Les plafonds de dépense du jour, en dollars, par fournisseur : à relever avec les titulaires payants.
     "PLAFOND_JOUR_ANTHROPIC": "50",
     "PLAFOND_JOUR_MAISON": "20"
   }
-  // Secrets (wrangler secret put) : ANTHROPIC_API_KEY ; MAISON_URL et MAISON_CLE (un jeton limité à Workers AI).
+  // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
 }
