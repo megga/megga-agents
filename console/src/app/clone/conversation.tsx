@@ -32,6 +32,7 @@ export function Conversation() {
   // Une remontée en cours ; et, après elle, la hauteur d'avant, pour garder sous les yeux le message qu'on lisait.
   const remonte = useRef(false);
   const hauteurAvant = useRef<number | null>(null);
+  const incertain = useRef(false);
 
   useEffect(() => {
     void lire().then((l) => {
@@ -74,12 +75,12 @@ export function Conversation() {
    * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte), ils remplacent les bulles locales
    * (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du clone la suit.
    */
-  async function fusionner(t: string, connu: number): Promise<boolean> {
+  async function fusionner(t: string, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
     const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
     const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
-    if (demande < 0) return false;
+    if (demande < 0) return { trouve: false, repondu: false };
     setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
-    return nouveaux.slice(demande).some((x) => x.auteur === "clone");
+    return { trouve: true, repondu: nouveaux.slice(demande).some((x) => x.auteur === "clone") };
   }
 
   async function envoyer() {
@@ -101,7 +102,8 @@ export function Conversation() {
       setEchanges((e) => [...e, { id: `local-${Date.now()}-r`, auteur: "clone", texte: corps.reponse! }]);
       // Puis les identifiants de la porte, avant le message suivant.
       setSynchro(true);
-      await fusionner(t, connu);
+      // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
+      incertain.current = !(await fusionner(t, connu)).trouve;
       setSynchro(false);
       return;
     }
@@ -112,8 +114,9 @@ export function Conversation() {
       setAnnonce("");
       return setErreur(corps?.erreur ?? TC.erreurGenerale);
     }
-    // La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la suit.
-    const repondu = await fusionner(t, connu);
+    // La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la suit. Après
+    // une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur.
+    const repondu = !incertain.current && (await fusionner(t, connu)).repondu;
     setAttend(false);
     setAnnonce("");
     if (!repondu) setErreur(TC.sansReponse);
