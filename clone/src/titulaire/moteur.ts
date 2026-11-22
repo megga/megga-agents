@@ -46,6 +46,8 @@ export function adresses(t: string): string[] {
 }
 
 export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache> {
+  // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
+  if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0 };
   const j = m.jauge();
   if (t.cout > j.reste) {
     return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0 };

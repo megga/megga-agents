@@ -1,7 +1,8 @@
 // La console de MEGGA côté Clones (lot C1.6) : des totaux et la fiche d'un titulaire, en nombres seulement, à la clé
 // d'administration seule ; couper un clone (le titulaire ne peut pas le relancer, il est prévenu), puis le relancer.
 
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { instanceDe } from "../src/porte/instances";
 import { describe, expect, it } from "vitest";
 
 const ADMIN = "admin-essai";
@@ -31,7 +32,7 @@ describe("la console de MEGGA côté Clones", () => {
     await inscrire("adm2@exemple.de", "DE");
     await appel("/moi", { jeton: a.jeton }); // une visite : actif du jour
     const t = (await appel("/interne/admin/totaux", { jeton: ADMIN })).corps;
-    expect(t).toMatchObject({ titulaires: 2, inscrits_jour: 2, inscrits_7j: 2, actifs_jour: 1, actifs_7j: 1, coupes: 0, par_zone: { europe: 2 }, par_pays: { FR: 1, DE: 1 }, par_offre: { free: 2 } });
+    expect(t).toMatchObject({ titulaires: 2, inscrits_jour: 2, inscrits_7j: 2, actifs_jour: 1, actifs_7j: 1, coupes: 0, par_zone: { autres: 2 }, par_pays: { autres: 2 }, par_offre: { autres: 2 } });
     expect(JSON.stringify(t)).not.toMatch(/t_|Camille|@/);
   });
 
@@ -59,5 +60,45 @@ describe("la console de MEGGA côté Clones", () => {
     expect((await appel("/moi", { jeton: a.jeton })).corps).toMatchObject({ pause: false, coupe: false });
     expect(((await appel("/notifications", { jeton: a.jeton })).corps as unknown as Json[]).map((n) => n.texte)).toContain("MEGGA a relancé votre clone.");
     expect((await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: "t_inconnu" } })).statut).toBe(404);
+    expect((await appel("/interne/admin/couper", { jeton: ADMIN, corps: {} })).statut).toBe(400);
+  });
+
+  it("coupé : plus aucun modèle appelé, aucune proposition validée ; couper deux fois ne prévient qu'une fois", async () => {
+    const a = await inscrire("adm5@exemple.fr");
+    const stub = await instanceDe(env, a.titulaire, "europe");
+    // Une proposition en attente (comme après une demande d'envoi).
+    await runInDurableObject(stub, async (_o, etat) => {
+      etat.storage.sql.exec("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES ('t', 'mails', 'envoyer', 'envoyer_mail', 'x', 'r', ?, ?)", Date.now(), Date.now() + 3600_000);
+      // (entree_c n'est pas chiffré ici : le refus de la coupure passe avant toute lecture.)
+    });
+    await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const m = await appel("/messages", { jeton: a.jeton, corps: { texte: "Réponds à Julie." } });
+    expect(m.corps.reponse).toBe("Votre clone est en pause.");
+    expect(await (await env.FAUX.fetch("https://x/__journal")).json()).toEqual([]);
+    const oui = await appel("/a-valider/1", { jeton: a.jeton, corps: { decision: "oui" } });
+    expect([oui.statut, oui.corps.erreur]).toEqual([400, "clone coupé par MEGGA : rien ne part"]);
+    const n = ((await appel("/notifications", { jeton: a.jeton })).corps as unknown as Json[]).filter((x) => x.texte === "MEGGA a mis votre clone en pause.");
+    expect(n).toHaveLength(1);
+  });
+
+  it("la relance rend au titulaire la pause qu'il avait mise ; la fiche suit l'instance", async () => {
+    const a = await inscrire("adm6@exemple.fr");
+    await appel("/pause", { jeton: a.jeton, corps: { pause: true } });
+    await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    expect((await appel(`/interne/admin/titulaire?id=${a.titulaire}`, { jeton: ADMIN })).corps.coupe).toBe(true);
+    await appel("/interne/admin/relancer", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    expect((await appel("/moi", { jeton: a.jeton })).corps).toMatchObject({ pause: true, coupe: false });
+    expect((await appel(`/interne/admin/titulaire?id=${a.titulaire}`, { jeton: ADMIN })).corps.coupe).toBe(false);
+  });
+
+  it("la dernière visite n'est écrite qu'une fois par jour", async () => {
+    const a = await inscrire("adm7@exemple.fr");
+    await appel("/moi", { jeton: a.jeton });
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = vu_le + 1 WHERE id = ?").bind(a.titulaire).run();
+    const avant = await env.ANNUAIRE.prepare("SELECT vu_le FROM titulaires WHERE id = ?").bind(a.titulaire).first("vu_le");
+    await appel("/moi", { jeton: a.jeton });
+    expect(await env.ANNUAIRE.prepare("SELECT vu_le FROM titulaires WHERE id = ?").bind(a.titulaire).first("vu_le")).toBe(avant);
   });
 });

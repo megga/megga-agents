@@ -250,7 +250,8 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
   // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
   const jour = admin.debutDuJour();
-  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run();
+  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
+  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
   const moi = await instance(env, ligne.id, ligne.zone);
   const cle = `${r.method} ${chemin.replace(/\/\d+$/, "/:id")}`;
   const id = Number(chemin.split("/").pop());

@@ -15,7 +15,16 @@ const JOUR = 86_400_000;
 export const debutDuJour = (t = Date.now()) => t - (t % JOUR);
 
 type Compte = { cle: string; n: number };
-const parCle = (l: Compte[]) => Object.fromEntries(l.map((x) => [x.cle, x.n]));
+/** Au-dessous de 5 titulaires, un pays ou une zone se fond dans « autres » : un compte de 1 désignerait quelqu'un. */
+const SEUIL = 5;
+function parCle(l: Compte[]): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const x of l) {
+    const cle = x.n < SEUIL ? "autres" : x.cle;
+    r[cle] = (r[cle] ?? 0) + x.n;
+  }
+  return r;
+}
 
 export async function totaux(env: Env): Promise<Record<string, unknown>> {
   const jour = debutDuJour();
@@ -69,8 +78,11 @@ export async function fiche(env: Env, id: string): Promise<Record<string, unknow
     offre: f.offre,
     inscrit_le: iso(f.cree_le),
     vu_le: iso(f.vu_le)?.slice(0, 10) ?? null,
-    coupe: f.coupe === 1,
-    releve: await (await instanceDe(env, f.id, f.zone)).releve(),
+    // L'instance fait foi (l'annuaire peut avoir manqué une écriture) ; l'annuaire sert aux totaux.
+    ...(await (async () => {
+      const releve = await (await instanceDe(env, f.id, f.zone)).releve();
+      return { coupe: releve.coupe === undefined ? f.coupe === 1 : releve.coupe === 1, releve };
+    })()),
   };
 }
 

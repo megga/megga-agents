@@ -138,7 +138,16 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     if ((m.reglage("coupe_megga") === "1") === coupe) return;
     m.poser("coupe_megga", coupe ? 1 : 0);
-    m.poser("pause", coupe ? 1 : 0);
+    // La pause du titulaire d'avant la coupure lui est rendue à la relance ; ses échéances reprennent tout de suite.
+    if (coupe) {
+      m.poser("pause_avant_coupe", m.reglage("pause") === "1" ? 1 : 0);
+      m.poser("pause", 1);
+    } else {
+      m.poser("pause", m.reglage("pause_avant_coupe") === "1" ? 1 : 0);
+      m.sql("UPDATE echeances SET quand = ? WHERE quand > ? AND genre <> 'expiration'", Date.now(), Date.now());
+      const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
+      if (prochaine) await this.ctx.storage.setAlarm(prochaine);
+    }
     const texte = coupe ? "MEGGA a mis votre clone en pause." : "MEGGA a relancé votre clone.";
     m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
@@ -312,6 +321,8 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
       if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
+      // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
+      if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
       if (decision === "non") {
         m.sql("UPDATE a_valider SET etat = 'refuse' WHERE id = ?", id);
@@ -387,6 +398,10 @@ export class Titulaire extends DurableObject<Env> {
   async alarm(): Promise<void> {
     const m = this.m;
     if (!m.reglage("titulaire")) return;
+    // Coupé par MEGGA : le point du jour et l'ingestion attendent (repoussés d'une heure, repris à la relance) ; seules
+    // les propositions expirent.
+    if (m.reglage("coupe_megga") === "1")
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre <> 'expiration'", Date.now() + 3600_000, Date.now());
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
