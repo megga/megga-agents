@@ -14,6 +14,7 @@ client, RECHARGES_MAX tentatives par mois d'abonnement, rien sans un seuil chois
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -57,6 +58,11 @@ def montant(centimes: int, devise: str) -> float:
 
 
 SECOND_ABONNEMENT = "second abonnement ignoré"  # ce que traiter rend ; la route du webhook l'annule alors chez Stripe
+# Une création de session réservée en base par un processus de l'atelier : tenue au plus ce temps, plus long que tous ses
+# appels à Stripe (quatre au plus, 30 s chacun) ; son auteur n'écrit sa session que s'il la tient encore.
+RESERVEE_S = 150
+ATTENTES = 20  # un autre processus crée la session : on la guette 20 fois, toutes les demi-secondes
+RESILIES = 5  # les abonnements résiliés retenus : Stripe ne rejoue un événement que trois jours
 
 
 def traiter(evenement: dict, abonnements: Abonnements) -> str:
@@ -71,8 +77,11 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
     recharge = meta.get("type") == "recharge"
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
+        if sub in (s.get("resilies") or []):
+            return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
         relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None},
-                                             garde=lambda actuel: not actuel.get("abonnement") or actuel["abonnement"] == sub)
+                                             garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
+                                             and sub not in (actuel.get("resilies") or []))
         if relie is None:
             # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
             # MEGGA rembourse le premier paiement (journal de l'atelier).
@@ -88,16 +97,23 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         devise = (o.get("currency") or "usd").upper()
         abonnements.recharger(client, int(meta.get("conversations") or 0), montant(int(o.get("amount_paid") or 0), devise),
                               "stripe", reference=o.get("id"))
-        if (s.get("recharge_en_cours") or {}).get("facture") == o.get("id"):
-            abonnements.ecrire_stripe(client, {**s, "recharge_en_cours": None})
+        facture = o.get("id")
+        abonnements.fusionner_stripe(client, lambda actuel: {
+            # la boucle des recharges ne la reposera pas « en cours » si elle arrive après (les 3 dernières)
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
+            **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge payée"
     if genre == "invoice.payment_failed" and recharge:
-        abonnements.ecrire_stripe(client, {**s, "recharge_en_cours": None,
-                                           "recharge_echec": {"quand": time.time(), "facture": o.get("id")}})
+        facture = o.get("id")
+        abonnements.fusionner_stripe(client, lambda actuel: {
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
+            "recharge_echec": {"quand": time.time(), "facture": facture},
+            # seulement la recharge en cours de cette facture : l'échec d'une ancienne ne l'efface pas
+            **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge refusée"
     # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
     dorigine = o.get("id") if genre.startswith("customer.subscription.") else o.get("subscription")
-    if s.get("abonnement") and dorigine and dorigine != s["abonnement"]:
+    if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif")
@@ -113,7 +129,14 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
             abonnements.statut(client, "actif")
         return f"abonnement {etat}"
     if genre == "customer.subscription.deleted":
-        abonnements.ecrire_stripe(client, {**s, "abonnement": None})
+        fin = o.get("id")
+        # Le sien ; ou, sans abonnement relié, un abonnement de nos liens (metadata.forfait) : jamais celui d'un autre produit.
+        ecrit = abonnements.fusionner_stripe(
+            client, lambda actuel: {"abonnement": None,
+                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:]},
+            garde=lambda actuel: actuel.get("abonnement") == fin or (not actuel.get("abonnement") and bool(meta.get("forfait"))))
+        if ecrit is None:
+            return "autre abonnement ignoré"
         abonnements.statut(client, "parti")
         return "abonnement résilié"
     return "ignoré"
@@ -158,45 +181,72 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         prix = round(prix_du_mois(f, a.rythme) * (12 if annuel else 1), 2)
         retour = retour_client(qui, ident, corps, catalogue.retour_paiement)
         # La session ne resert que pour le même achat : un forfait, un rythme ou un prix changé entre-temps en ouvre une autre.
-        achat = {"forfait": f.id, "rythme": a.rythme, "prix": prix, "devise": catalogue.devise, "retour": retour}
+        # (l'adresse de retour, longue, en empreinte : la ligne stripe reste courte)
+        achat = {"forfait": f.id, "rythme": a.rythme, "prix": prix, "devise": catalogue.devise,
+                 "retour": hashlib.sha256(retour.encode()).hexdigest()[:16]}
         async with sessions[ident]:  # deux clics, deux onglets : une seule session de paiement ouverte à la fois
-            s = await bd(abonnements.stripe, ident)
-            ouverte = s.get("session") or {}
-            if ouverte.get("url") and ouverte.get("expire", 0) > time.time() + 60 and ouverte.get("achat") == achat:
-                return {"client": ident, "url": ouverte["url"]}
-            if ouverte.get("id") and ouverte.get("expire", 0) > time.time():
-                # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme, elle ne sera jamais payée en plus.
-                try:
-                    await branche().expirer_session(ouverte["id"])
-                except StripeErreur as e:
-                    # Pas fermée : déjà payée (son abonnement arrive), ou Stripe en panne. Jamais une seconde session ouverte
-                    # à côté d'une première encore payable.
-                    log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, e.message)
-                    try:
-                        etat = await branche().etat_session(ouverte["id"])
-                    except StripeErreur as e2:
-                        raise erreur(e2) from e2
-                    if etat == "complete":
-                        raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
-                    if etat != "expired":
-                        raise erreur(e) from e
+            def reutilisable(etat: dict) -> str | None:
+                o = etat.get("session") or {}
+                return o["url"] if o.get("url") and o.get("expire", 0) > time.time() + 60 and o.get("achat") == achat else None
+
+            if url := reutilisable(await bd(abonnements.stripe, ident)):
+                return {"client": ident, "url": url}
+            # Un autre processus de l'atelier crée peut-être la même session : une réservation en base, une seule à la fois.
+            # On la guette ; libre ou abandonnée entre-temps, on la reprend.
+            for tour in range(ATTENTES + 1):
+                debut = time.time()
+                pris = await bd(abonnements.fusionner_stripe, ident, {"reservee": debut},
+                                lambda actuel: (actuel.get("reservee") or 0) < debut - RESERVEE_S)
+                if pris is not None:
+                    break
+                if tour == ATTENTES:
+                    raise Refus(409, "un paiement s'ouvre déjà : réessayez dans un instant")
+                await asyncio.sleep(0.5)
+                if url := reutilisable(await bd(abonnements.stripe, ident)):
+                    return {"client": ident, "url": url}
             try:
-                s = await client_stripe(ident, c.get("description"))
-                expire = int(time.time()) + SESSION_S
-                session = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
-                                                      catalogue.devise, annuel, retour, f.id, expire)
-            except StripeErreur as e:
-                raise erreur(e) from e
-            url = session["url"]
-            # Seulement la session : un abonnement relié entre-temps par le webhook reste (fusionner_stripe).
-            ecrit = await bd(abonnements.fusionner_stripe, ident, {"session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}},
-                             lambda actuel: not actuel.get("abonnement"))
-            if ecrit is None:  # un abonnement relié pendant ce temps : cette session ne sera jamais payée en plus
+                if url := reutilisable(pris):  # relu sous la réservation : une session écrite juste avant
+                    return {"client": ident, "url": url}
+                if pris.get("abonnement"):  # relié entre-temps : aucune session à créer
+                    raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+                ouverte = pris.get("session") or {}
+                if ouverte.get("id") and ouverte.get("expire", 0) > time.time():
+                    # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme, elle ne sera jamais payée en plus.
+                    try:
+                        await branche().expirer_session(ouverte["id"])
+                    except StripeErreur as e:
+                        # Pas fermée : déjà payée (son abonnement arrive), ou Stripe en panne. Jamais une seconde session ouverte
+                        # à côté d'une première encore payable.
+                        log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, e.message)
+                        try:
+                            etat = await branche().etat_session(ouverte["id"])
+                        except StripeErreur as e2:
+                            raise erreur(e2) from e2
+                        if etat == "complete":
+                            raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+                        if etat != "expired":
+                            raise erreur(e) from e
                 try:
-                    await branche().expirer_session(session["id"])
+                    s = await client_stripe(ident, c.get("description"))
+                    expire = int(time.time()) + SESSION_S
+                    session = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
+                                                              catalogue.devise, annuel, retour, f.id, expire)
                 except StripeErreur as e:
-                    log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, e.message)
-                raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+                    raise erreur(e) from e
+                url = session["url"]
+                # Seulement la session, et la réservation rendue dans la même écriture ; jamais si un abonnement a été relié
+                # pendant ce temps (le webhook), ni si la réservation n'est plus la sienne (tenue trop longtemps, reprise).
+                ecrit = await bd(abonnements.fusionner_stripe, ident,
+                                 {"session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}, "reservee": None},
+                                 lambda actuel: not actuel.get("abonnement") and actuel.get("reservee") == debut)
+                if ecrit is None:  # cette session ne sera jamais payée en plus : elle se ferme
+                    try:
+                        await branche().expirer_session(session["id"])
+                    except StripeErreur as e:
+                        log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, e.message)
+                    raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+            finally:
+                await bd(abonnements.fusionner_stripe, ident, {"reservee": None}, lambda actuel: actuel.get("reservee") == debut)
         return {"client": ident, "url": url}
 
     @r.post("/clients/{ident}/stripe/portail")
@@ -248,24 +298,40 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             if tentatives >= RECHARGES_MAX:
                 faites.append({"client": ident, "resultat": "plafond du mois"})
                 continue
-            s = {**s, "derniere_tentative": maintenant, "tentatives": {mois: tentatives + 1}}
+            # La tentative posée avant de prélever, sous garde : le même abonnement, toujours actif, aucune recharge en cours
+            # posée entre-temps ; une résiliation arrivée depuis le relevé arrête tout (jamais une carte prélevée après).
+            if (await bd(abonnements.tous)).get(ident, a).statut != "actif":
+                continue
+            avant = s
+            pose = await bd(abonnements.fusionner_stripe, ident, {"derniere_tentative": maintenant, "tentatives": {mois: tentatives + 1}},
+                            lambda actuel: actuel.get("abonnement") == avant.get("abonnement")
+                            and actuel.get("derniere_tentative", 0) == avant.get("derniere_tentative", 0))
+            if pose is None:
+                continue
+            s = pose
+            change: dict = {}
             meta = {"type": "recharge", "client": ident, "conversations": f.recharge.conversations, "mois": mois}
             try:
                 moyen = await stripe.moyen_de_paiement(s["abonnement"])
                 facture = await stripe.facturer_recharge(
                     s["client"], moyen, f.recharge.prix, catalogue.devise, f"Recharge de {f.recharge.conversations} conversations",
                     meta, idem=f"recharge-{ident}-{mois}-{tentatives + 1}")
-                s["recharge_en_cours"] = {"facture": facture.get("id"), "quand": maintenant}
+                change["recharge_en_cours"] = {"facture": facture.get("id"), "quand": maintenant}
                 if facture.get("status") == "paid":  # payée tout de suite : comptée, l'événement ne la recomptera pas
                     await bd(abonnements.recharger, ident, f.recharge.conversations, f.recharge.prix, "stripe",
                              None, facture.get("id"))
-                    s["recharge_en_cours"] = None
+                    change["recharge_en_cours"] = None
                 faites.append({"client": ident, "resultat": facture.get("status") or "envoyée"})
             except StripeErreur as e:
-                s["recharge_echec"] = {"quand": maintenant, "message": e.message}
+                change["recharge_echec"] = {"quand": maintenant, "message": e.message}
                 faites.append({"client": ident, "resultat": "refusée"})
                 log.warning("recharge de %s refusée : %s", ident, e.message)
-            await bd(abonnements.ecrire_stripe, ident, s)
+            # Seulement ce que cette recharge change : une résiliation ou un paiement arrivés pendant ce temps restent ; une
+            # facture déjà réglée par son événement (arrivé avant cette écriture) n'est jamais reposée « en cours ».
+            if change:
+                await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
+                    k: v for k, v in change.items()
+                    if not (k == "recharge_en_cours" and v and v.get("facture") in (actuel.get("factures_reglees") or []))})
         return faites
 
     @app.post("/stripe")
