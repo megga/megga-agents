@@ -62,6 +62,6 @@ export const TC = {
   erreurMotDePasse: "Mot de passe incorrect.",
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
   listeAttente: "Vous êtes sur la liste d'attente.",
-  erreurTropDeDemandes: "Trop de demandes. Réessayez dans une heure.",
+  erreurTropDeDemandes: "Trop de demandes.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
 } as const;

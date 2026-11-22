@@ -37,10 +37,11 @@ export async function POST(requete: Request): Promise<Response> {
       return refus(503, TC.erreurGenerale);
     }
   }
-  await b.ecrire("DELETE FROM clone_compte WHERE utilisateur = ?", s.user.id); // le clone n'est plus : rien à révoquer à la porte
-  const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true });
+  // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
   await effacerCompte(b, s.user.id);
+  // Puis les cookies de ce navigateur : la session n'existe déjà plus (rien à révoquer à la porte).
+  const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
   const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
-  for (const cookie of sortie.headers.getSetCookie()) r.headers.append("set-cookie", cookie);
+  for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
   return r;
 }
