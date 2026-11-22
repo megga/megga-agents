@@ -3,6 +3,9 @@
   GET   /clients/{id}/accueil       ce que l'agent d'accueil a noté : notes, modèle, prénom, dernier brouillon, et la
                                     présentation qu'il en tire (la console les montre en cartes et dans « Réglages »)
   POST  /clients/{id}/accueil       un tour de la conversation, en AG-UI (RunAgentInput) : la réponse au fil de l'eau
+  PUT   /clients/{id}/accueil/reglages  {sujet, texte} ou {prenom} : corriger d'un geste ce qui est noté (lot E4.2) ;
+                                    un texte vide efface la note ; mêmes règles que les outils de l'agent
+  POST  /clients/{id}/accueil/preparer  le brouillon tiré de ce qui est noté, comme preparer_agent (lot E4.2)
 
 MEGGA ou le client lui-même. Un tour coûte des jetons de modèle comme un essai : borné par client et par jour.
 """
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -32,6 +36,7 @@ from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
 TOURS_PAR_JOUR = 200
+PREPARATIONS_PAR_JOUR = 50  # depuis les Réglages : chacune lit Composio (la clé de MEGGA) et écrit une version
 COMPOSIO_DELAI = 8.0  # secondes pour lire les comptes branchés, au début d'un tour
 MODELE = "claude-sonnet-5-5"
 MESSAGE_MAX = 4000  # comme l'essai
@@ -59,6 +64,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
            principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None,
            voix_gardee=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
+    preparations_du_jour: dict[tuple[str, str], int] = {}
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
@@ -105,6 +111,56 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher,
                 "mise_en_service": "megga" if raison else "client"}
 
+    def regler(ident: str, corps: dict) -> dict:
+        """Une note corrigée (ou effacée par un texte vide), ou le prénom, aux règles de noter et nommer_agent."""
+        if not isinstance(corps, dict) or set(corps) not in ({"sujet", "texte"}, {"prenom"}):
+            raise Refus(400, "{sujet, texte} ou {prenom}")
+        with verrous[ident]:
+            etat = etat_de(ident)
+            if "prenom" in corps:
+                p = " ".join(corps["prenom"].split()) if isinstance(corps["prenom"], str) else ""
+                if not accueil.PRENOM.fullmatch(p) or re.search(r"[\u2014\u2013\u00b7]", p):
+                    raise Refus(400, "un prénom de 1 à 40 lettres")
+                etat["prenom"] = p
+            else:
+                sujet, texte = corps["sujet"], corps["texte"]
+                if sujet not in accueil.SUJETS and sujet != accueil.TON:
+                    raise Refus(400, "sujet : " + ", ".join([*accueil.SUJETS, accueil.TON]))
+                if isinstance(texte, str) and not texte.strip():
+                    etat["notes"].pop(sujet, None)
+                else:
+                    etat["notes"][sujet] = accueil.note_propre(sujet, texte)
+            reglages.ecrire(accueil.cle(ident), etat)
+        return etat
+
+    @r.put("/clients/{ident}/accueil/reglages")
+    async def corriger(ident: str, qui=Depends(identite), corps: dict = Body(...)):
+        await bd(client_de, qui, ident)
+        etat = await bd(regler, ident, corps)
+        return {**etat, "presentation": accueil.presentation(etat["notes"])}
+
+    @r.post("/clients/{ident}/accueil/preparer")
+    async def preparer_depuis_notes(ident: str, qui=Depends(identite)):
+        """Le brouillon de ce qui est noté, par le même outil que l'agent d'accueil (ses manques, ses règles, ses verrous)."""
+        await bd(client_de, qui, ident)
+        jour = time.strftime("%Y-%m-%d")
+        n = preparations_du_jour.get((ident, jour), 0)
+        if n >= PREPARATIONS_PAR_JOUR:
+            raise Refus(429, f"{PREPARATIONS_PAR_JOUR} préparations par jour au plus : la suite demain")
+        preparations_du_jour[(ident, jour)] = n + 1
+        zone = await bd(zone_en_service, ident) or ((await bd(versions.derniere, ident) or {}).get("config") or {}).get("zone")
+        offre = await bd(propositions.lire, reglages)
+        branchees = await branchees_de(ident, offre)
+        outils = accueil.outils(lambda: etat_de(ident), lambda e: reglages.ecrire(accueil.cle(ident), e), zone,
+                                lambda e: preparer(qui, ident, e, offre, branchees), verrous[ident], offre, branchees)
+        preparer_agent = next(o for o in outils if o.__name__ == "preparer_agent")
+        r = json.loads(await bd(preparer_agent))
+        if "erreur" in r:
+            # Un manque se corrige à l'écran (409) ; le reste (une panne, des comptes injoignables) n'est pas de son fait.
+            panne = r["erreur"].startswith(("un souci technique", "les comptes branchés ne répondent pas"))
+            raise Refus(503 if panne else 409, r["erreur"])
+        return r
+
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):
         await bd(client_de, qui, ident)
@@ -118,7 +174,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         from agno.agent import Agent
         from agno.os.interfaces.agui.router import run_entity
 
-        from noyau.agent import modele
+        from noyau.agent import CONTEXTE_DU_TOUR, crochet_contexte, modele
 
         c = await bd(client_de, qui, ident)
         if len(json.dumps(corps, ensure_ascii=False)) > CORPS_MAX:
@@ -128,6 +184,12 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         except ValidationError as e:
             raise Refus(400, "un tour AG-UI (RunAgentInput) est attendu") from e
         texte = texte_du_tour(corps)
+        # La personne corrige aussi ses notes à l'écran (Réglages) : l'agent part de celles d'aujourd'hui. Comme le Contexte du
+        # tour de l'agent des clients (noyau/agent.py) : après le texte, marqué pour le cache, puis retiré de l'historique
+        # (crochet_contexte) ; les consignes restent fixes.
+        notes = (await bd(etat_de, ident))["notes"]
+        avec_notes = (f"{texte}{CONTEXTE_DU_TOUR}Current notes, which the person can also edit on screen; start from them"
+                      f" when you call `noter`: {json.dumps(notes, ensure_ascii=False)}" if notes else texte)
         jour = time.strftime("%Y-%m-%d")
         n = tours_du_jour.get((ident, jour), 0)
         if n >= TOURS_PAR_JOUR:
@@ -143,7 +205,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         # Rien d'autre que le texte ne passe (texte_du_tour).
         entree = RunAgentInput(thread_id=f"{ident}:{recu.thread_id}"[:200], run_id=recu.run_id, state=None, tools=[],
                                context=[], forwarded_props={},
-                               messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=texte)])
+                               messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=avec_notes)])
         if principal is None:
             m = modele(MODELE, cles, cache=True)
             # Un outil à la fois : deux outils du même pas partent ensemble, et la préparation pourrait passer avant une
@@ -160,6 +222,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             num_history_runs=30,
             markdown=False,
             telemetry=False,
+            post_hooks=[crochet_contexte],
         )
         encodeur = EventEncoder()
 

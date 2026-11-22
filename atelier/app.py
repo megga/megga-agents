@@ -51,6 +51,8 @@ Ce que l'accueil propose (atelier/routes_propositions.py) : voix à écouter, ou
 L'agent d'accueil des entreprises (atelier/routes_accueil.py, atelier/accueil.py) : MEGGA ou le client
   GET   /clients/{id}/accueil                   ce qu'il a noté (notes, modèle, prénom, brouillon) et la présentation
   POST  /clients/{id}/accueil                   un tour de conversation en AG-UI, la réponse au fil de l'eau
+  PUT   /clients/{id}/accueil/reglages          {sujet, texte} ou {prenom} : corriger d'un geste ce qui est noté (lot E4.2)
+  POST  /clients/{id}/accueil/preparer          le brouillon tiré de ce qui est noté, comme preparer_agent
 
 Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/suivi[?jours=7]           état, activité (tours, personnes, modèles, voix) ;

@@ -135,6 +135,13 @@ def chercher(recherche: str, zone: str | None) -> list[dict]:
             for i in choisis]
 
 
+def note_propre(sujet: str, texte: object) -> str:
+    """Une note telle qu'elle est gardée, par l'agent (noter) comme à l'écran (Réglages) ; le ton part dans une ligne des
+    consignes de l'agent : sur une seule ligne, jamais une seconde consigne."""
+    t = propre(texte, TON_MAX if sujet == TON else NOTE_MAX)
+    return " ".join(t.split()) if sujet == TON else t
+
+
 def sans_fuite(f: Callable) -> Callable:
     """Un outil dont une panne (base, réseau) ne montre jamais son message : il part au journal, le client lit une phrase
     simple. Le résultat d'un outil va au modèle et à l'écran (relecture du 21.11.2026)."""
@@ -179,7 +186,7 @@ def outils(lire: Callable[[], dict], ecrire: Callable[[dict], None], zone: str |
         if sujet not in SUJETS and sujet != TON:
             return repondre({"erreur": "sujet : " + ", ".join([*SUJETS, TON])})
         try:
-            t = propre(texte, TON_MAX if sujet == TON else NOTE_MAX)
+            t = note_propre(sujet, texte)
         except Refus as e:
             return repondre({"erreur": e.message})
         etat = changer(lambda e: e["notes"].__setitem__(sujet, t))
