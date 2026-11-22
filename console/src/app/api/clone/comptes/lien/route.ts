@@ -18,7 +18,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
   try {
     const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service });
-    if (typeof url !== "string" || !url.startsWith("https://accounts.google.com/")) return refus(503);
+    // L'écran de consentement de Google, et rien d'autre (dans le parcours de bout en bout : le faux Google, GOOGLE_COMPTES_URL).
+    if (typeof url !== "string" || !url.startsWith(process.env.GOOGLE_COMPTES_URL || "https://accounts.google.com/")) return refus(503);
     // Parti de l'écran Mes comptes : le retour de Google y ramène (un témoin de 10 minutes, lu par la route du retour seule).
     const temoin = c!.depuis === "comptes" ? `${RETOUR_TEMOIN}=comptes; Path=/api/clone/google; Max-Age=600; HttpOnly; Secure; SameSite=Lax` : `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
     return Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } });

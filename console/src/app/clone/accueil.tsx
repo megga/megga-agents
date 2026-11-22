@@ -34,6 +34,8 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   const [etat, setEtat] = useState<EtatAccueil>(etatInitial);
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [charge, setCharge] = useState(false);
+  // Un tour, du message envoyé au fil relu à la porte : pendant ce temps, on n'envoie rien de plus (le texte reste au champ).
+  const [tour, setTour] = useState(false);
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const envoi = useRef(false);
@@ -106,8 +108,18 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
 
   async function envoyer() {
     const t = texte.trim();
-    if (!t || enCours || !isReady || !charge || envoi.current) return;
+    if (!t || enCours || tour || !isReady || !charge || envoi.current) return;
     envoi.current = true;
+    setTour(true);
+    try {
+      await faireTour(t);
+    } finally {
+      envoi.current = false;
+      setTour(false);
+    }
+  }
+
+  async function faireTour(t: string) {
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setSouci(null);
@@ -117,13 +129,14 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     codeErreur.current = null;
     // CopilotKit ne lève pas : une erreur arrive par l'abonnement (RUN_ERROR), ou par un tour sans rien de neuf.
     await copilotkit.runAgent({ agent }).catch(() => undefined);
-    envoi.current = false;
     const rien = !(agent.messages as MessageAgui[]).slice(avant).some((m) => m.role === "assistant" || m.role === "tool");
     // Posé par l'abonnement pendant le tour.
     const code: string | null = (codeErreur.current as string | null) ?? (rien ? "erreur" : null);
+    // La porte fait foi : le fil est relu après chaque tour (un message retiré parce qu'il contenait un secret s'y voit
+    // remplacé ; un message qu'elle n'a pas gardé disparaît).
+    await resynchroniser();
     if (code) {
-      // La porte fait foi : le fil est relu, un message qu'elle n'a pas gardé disparaît, et le texte revient au champ.
-      await resynchroniser();
+      // Le texte revient au champ.
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
       else if (code !== "termine") setSouci(TC.erreurGenerale);
       if (code !== "termine") setTexte(t);
@@ -189,7 +202,7 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
               }
             }}
           />
-          <button type="submit" aria-label={TC.envoyer} title={TC.envoyer} disabled={!texte.trim() || enCours || !isReady || !charge}
+          <button type="submit" aria-label={TC.envoyer} title={TC.envoyer} disabled={!texte.trim() || enCours || tour || !isReady || !charge}
             className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:opacity-40">
             <Fleche className="size-[18px]" />
           </button>
