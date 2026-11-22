@@ -109,8 +109,9 @@ const ORIGINE = [
 // Entre « je suis » et la marque, seulement des mots qui présentent (« un assistant appelé », « an AI », « en fait ») :
 // jamais un verbe ni un complément (« je suis allée voir Claude », « je suis d'accord avec Claude »).
 const PRESENTE = [
-  "un", "une", "le", "la", "l'", "an", "a", "the", "ein", "eine", "der", "die", "el", "il", "lo", "o", "um", "uma", "het", "een",
-  "en", "fait", "vrai", "réalité", "actually", "really", "simply", "just", "juste", "simplement", "votre", "ton", "your", "ihr", "dein", "tu", "su",
+  "un", "une", "le", "la", "an", "a", "the", "ein", "eine", "der", "die", "el", "il", "lo", "o", "um", "uma", "het", "een",
+  "en", "fait", "vrai", "réalité", "actually", "really", "simply", "just", "juste", "simplement", "votre", "ton", "ta", "your", "ihr", "dein", "tu", "su", "tuo", "tua", "il", "seu", "sua",
+  "virtuel", "virtuelle", "virtual", "personnel", "personnelle", "personal", "persönlicher", "helpful", "friendly", "sympathique", "fidèle", "dévoué", "dévouée",
   "assistant", "assistante", "assistent", "asistente", "assistente", "ai", "ia", "ki", "intelligence", "artificielle", "artificial",
   "model", "modèle", "modell", "modelo", "modello", "called", "named", "appelé", "appelée", "nommé", "nommée", "genannt", "llamado", "chiamato", "chamado", "genaamd",
 ].join("|");
@@ -121,7 +122,8 @@ const AVANT = "(?<![\\p{L}\\p{N}])";
 const APRES = "(?![\\p{L}\\p{N}])";
 const M = `${AVANT}(${MARQUES})${APRES}`;
 const REGLES = [
-  { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:${PRESENTE})${APRES})*?[\\s:,]+${M}`, "gu"), presentation: true },
+  // « l' » se colle au mot suivant (« l'assistant ») : il est hors de la limite de mot.
+  { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:l')?(?:${PRESENTE})${APRES})*?(?:[\\s:,]+|[\\s,]+l')${M}`, "gu"), presentation: true },
   { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${M}`, "gu"), presentation: false },
   { re: new RegExp(`${M}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
   // En chinois et en japonais, sans espaces.
@@ -164,7 +166,9 @@ export function seNomme(texte: string, connus: Connu[] = [], auNomDuTitulaire = 
       const marque = m[1];
       const debut = (m.index ?? 0) + m[0].length - marque.length;
       const nomComplet = personnes.some((p) => p.includes(" ") && p.startsWith(marque) && t.startsWith(p, debut));
-      if (nomComplet || (!presentation && prenoms.has(marque)) || (auNomDuTitulaire && titulaire.has(marque))) continue;
+      // Dans un mail du titulaire, son prénom est permis, sauf si la phrase le présente comme une IA.
+      const commeIA = /(?<![\p{L}])(?:assistante?|assistent|asistente|assistente|ia|ai|ki|model|modèle|modell|modelo|modello|bot|robot)(?![\p{L}])/u.test(m[0]);
+      if (nomComplet || (!presentation && prenoms.has(marque)) || (auNomDuTitulaire && titulaire.has(marque) && !commeIA)) continue;
       return true;
     }
   }
