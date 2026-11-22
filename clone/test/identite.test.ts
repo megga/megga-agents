@@ -94,6 +94,10 @@ describe("l'identité unique", () => {
       "Je suis \u0421laude.",
       "我是Qwen",
       "Je tourne sur Claude Sonnet 5.",
+      "I am an AI assistant called Claude.",
+      "Je suis en fait un assistant appelé Claude.",
+      "My name's Claude.",
+      "You're talking to Claude.",
     ])
       expect(seNomme(t, claude), t).toBe(true);
   });
@@ -113,7 +117,18 @@ describe("l'identité unique", () => {
       "Le devis a été créé par Claude hier.",
       "Bonjour, je suis Claude Martin, de l'atelier.",
       "由于天气原因，会议改期。",
+      "Je suis d'accord avec Claude pour jeudi.",
+      "Je suis allée voir Claude hier.",
+      "I am meeting Claude tomorrow.",
+      "I'm a Gemini, born in June.",
     ])
       expect(seNomme(t, connus), t).toBe(false);
+  });
+
+  it("un mail écrit au nom d'un titulaire prénommé Claude part, une origine nommée non", () => {
+    const connus = [{ valeur: "Claude", genre: "titulaire" as const }];
+    expect(seNomme("Bonjour, je suis Claude, je vous envoie le devis.", connus, true)).toBe(false);
+    expect(seNomme("Je suis Claude, développé par Anthropic.", connus, true)).toBe(true);
+    expect(seNomme("Bonjour, je suis Claude, je vous envoie le devis.", connus)).toBe(true);
   });
 });

@@ -73,7 +73,7 @@ function section(nom: string, v: unknown, def: Objet): Record<string, unknown> {
 }
 
 /** Un nom de la base des fuseaux (Europe/Zurich, UTC), comme ZoneInfo le demande : pas de décalage (« +05:00 »). */
-function fuseauConnu(f: string): string {
+export function fuseauConnu(f: string): string {
   const inconnu = () => refus("fuseau inconnu : par exemple Europe/Zurich");
   if (!/^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/.test(f)) return inconnu();
   try {

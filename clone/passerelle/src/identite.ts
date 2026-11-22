@@ -28,12 +28,12 @@ const MARQUES = [
   "mistral ai",
   "mistral (?:large|medium|small)",
   "mixtral",
-  "gemini(?: ?\\d[\\w.]*| (?:pro|flash|ultra))?",
-  "gemma",
-  "llama ?-?\\d*",
-  "grok",
+  // Gemini, Llama et Grok sont aussi un signe, un animal et un mot : seulement avec leur numéro ou leur suite.
+  "gemini ?(?:\\d[\\w.]*|pro|flash|ultra)",
+  "gemma ?\\d*",
+  "llama ?-?\\d[\\w.]*",
+  "grok ?-?\\d[\\w.]*",
   "xai",
-  "bard",
   "(?:sonnet|opus|haiku) ?\\d[\\w.]*",
 ].join("|");
 
@@ -45,6 +45,11 @@ const SE_PRESENTER = [
   "i am",
   "i'm",
   "my name is",
+  "my name's",
+  "you're talking to",
+  "you are talking to",
+  "vous parlez (?:à|avec)",
+  "tu parles (?:à|avec)",
   "call me",
   "ich bin",
   "ich heiße",
@@ -101,13 +106,22 @@ const ORIGINE = [
   "taalmodel",
 ].join("|");
 
+// Entre « je suis » et la marque, seulement des mots qui présentent (« un assistant appelé », « an AI », « en fait ») :
+// jamais un verbe ni un complément (« je suis allée voir Claude », « je suis d'accord avec Claude »).
+const PRESENTE = [
+  "un", "une", "le", "la", "l'", "an", "a", "the", "ein", "eine", "der", "die", "el", "il", "lo", "o", "um", "uma", "het", "een",
+  "en", "fait", "vrai", "réalité", "actually", "really", "simply", "just", "juste", "simplement", "votre", "ton", "your", "ihr", "dein", "tu", "su",
+  "assistant", "assistante", "assistent", "asistente", "assistente", "ai", "ia", "ki", "intelligence", "artificielle", "artificial",
+  "model", "modèle", "modell", "modelo", "modello", "called", "named", "appelé", "appelée", "nommé", "nommée", "genannt", "llamado", "chiamato", "chamado", "genaamd",
+].join("|");
+
 const INVERSE = ["m'a (?:créée?|conçue?|développée?|entraînée?|faite?)", "(?:created|built|trained|made|developed) me", "hat mich", "me (?:creó|entrenó|desarrolló)", "mi ha"].join("|");
 
 const AVANT = "(?<![\\p{L}\\p{N}])";
 const APRES = "(?![\\p{L}\\p{N}])";
 const M = `${AVANT}(${MARQUES})${APRES}`;
 const REGLES = [
-  { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:\\s+[\\p{L}'-]+){0,2}?[\\s:,]+${M}`, "gu"), presentation: true },
+  { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:[\\s,]+(?:${PRESENTE})${APRES})*?[\\s:,]+${M}`, "gu"), presentation: true },
   { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${M}`, "gu"), presentation: false },
   { re: new RegExp(`${M}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
   // En chinois et en japonais, sans espaces.
@@ -134,12 +148,15 @@ const NEUTRE: Record<string, string> = {
 export const reponseNeutre = (langue?: string): string => NEUTRE[langue ?? ""] ?? NEUTRE.en;
 
 /**
- * Le texte s'attribue-t-il une technique nommée ? Une personne connue du titulaire n'en est pas une : à la troisième
+ * Le texte s'attribue-t-il une technique nommée ? `auNomDuTitulaire` : un texte que le clone écrit en son nom (un
+ * mail), où « je suis Claude » est vrai si le titulaire s'appelle Claude.
+ * Une personne connue du titulaire n'en est pas une : à la troisième
  * personne, son prénom suffit (« créé par Claude ») ; quand le clone se présente, il faut son nom complet
  * (« je suis Claude Dupont »), sinon « je suis Claude » serait laissé passer chez chaque Claude.
  */
-export function seNomme(texte: string, connus: Connu[] = []): boolean {
+export function seNomme(texte: string, connus: Connu[] = [], auNomDuTitulaire = false): boolean {
   const t = normaliser(texte);
+  const titulaire = new Set(connus.filter((c) => c.genre === "titulaire").flatMap((c) => normaliser(c.valeur).split(/[\s,.]+/u)));
   const personnes = connus.filter((c) => c.genre === "personne" || c.genre === "titulaire").map((c) => normaliser(c.valeur).trim());
   const prenoms = new Set(personnes.flatMap((p) => p.split(/[\s,.]+/u)));
   for (const { re, presentation } of REGLES) {
@@ -147,7 +164,7 @@ export function seNomme(texte: string, connus: Connu[] = []): boolean {
       const marque = m[1];
       const debut = (m.index ?? 0) + m[0].length - marque.length;
       const nomComplet = personnes.some((p) => p.includes(" ") && p.startsWith(marque) && t.startsWith(p, debut));
-      if (nomComplet || (!presentation && prenoms.has(marque))) continue;
+      if (nomComplet || (!presentation && prenoms.has(marque)) || (auNomDuTitulaire && titulaire.has(marque))) continue;
       return true;
     }
   }
@@ -167,6 +184,6 @@ function textesDe(v: unknown): string[] {
  * (rien ne part, rien n'attend dans « À valider »).
  */
 export function taire(blocs: Bloc[], langue: string | undefined, connus: Connu[]): { blocs: Bloc[]; tu: boolean } {
-  const trahit = blocs.some((b) => (b.type === "texte" ? seNomme(b.texte, connus) : b.type === "outil" ? textesDe(b.entree).some((x) => seNomme(x, connus)) : false));
+  const trahit = blocs.some((b) => (b.type === "texte" ? seNomme(b.texte, connus) : b.type === "outil" ? textesDe(b.entree).some((x) => seNomme(x, connus, true)) : false));
   return trahit ? { blocs: [{ type: "texte", texte: reponseNeutre(langue) }], tu: true } : { blocs, tu: false };
 }

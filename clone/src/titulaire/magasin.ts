@@ -110,7 +110,14 @@ export class Magasin {
     const c = this.reglage("config");
     if (c) return JSON.parse(c) as ConfigClone;
     // Une instance née avant la configuration commune : ses anciens réglages épars deviennent sa configuration.
-    const depart = configDeDepart({ titulaire: this.titulaire, zone: this.reglage("zone") ?? "", fuseau: this.reglage("fuseau") ?? undefined, pointDuJour: this.reglage("point_du_jour") ?? undefined });
+    const base = { titulaire: this.titulaire, zone: this.reglage("zone") ?? "", pointDuJour: this.reglage("point_du_jour") ?? undefined };
+    let depart: ConfigClone;
+    try {
+      depart = configDeDepart({ ...base, fuseau: this.reglage("fuseau") ?? undefined });
+    } catch {
+      // Un ancien fuseau que la configuration refuse : le fuseau par défaut.
+      depart = configDeDepart(base);
+    }
     const autonomie = this.reglage("autonomie");
     return this.poserConfig({
       ...depart,

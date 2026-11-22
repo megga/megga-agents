@@ -2,6 +2,7 @@
 // (docs/clone-agent/13). Elle ne garde aucun contenu : l'annuaire ne connaît qu'un identifiant opaque, un pays,
 // une zone et une offre.
 
+import { fuseauConnu } from "../commun/config";
 import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { signer, verifier } from "./porte/session";
@@ -66,8 +67,9 @@ async function inscription(env: Env, r: Request): Promise<Response> {
   let fuseau: string | undefined;
   if (c.fuseau !== undefined) {
     fuseau = texte(c.fuseau, "fuseau", 64);
+    // La même règle que la configuration (commun/config.ts) : un nom de fuseau, pas un décalage.
     try {
-      new Intl.DateTimeFormat("fr", { timeZone: fuseau });
+      fuseauConnu(fuseau);
     } catch {
       throw new Refus("fuseau horaire inconnu");
     }
