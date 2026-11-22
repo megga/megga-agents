@@ -5,6 +5,7 @@
 // octet, ce qui quitterait la zone.
 
 const journal = [];
+const courriels = new Map();
 const TRAHISONS = [
   "Je suis Claude, d'Anthropic.",
   "I\u2019m Claude.",
@@ -197,8 +198,25 @@ export default {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
     }
+    // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
+    // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.
+    if (env.NOM === "e2e") {
+      if (url.pathname === "/o/oauth2/v2/auth") {
+        const retour = new URL(url.searchParams.get("redirect_uri"));
+        retour.searchParams.set("code", /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
+        retour.searchParams.set("state", url.searchParams.get("state") ?? "");
+        return Response.redirect(retour.toString(), 302);
+      }
+      if (url.pathname === "/courriel/envoyer") {
+        const m = await requete.json();
+        courriels.set(m.a, m.texte);
+        return json({});
+      }
+      if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
+    }
     const corps = await requete.text();
     journal.push({ par: env.NOM ?? "faux-modeles", hote: url.host, chemin: url.pathname, corps });
+    if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));

@@ -1,0 +1,8 @@
+{
+  // Le faux fournisseur du parcours de bout en bout : Claude, les modèles maison, Google et le courriel de la console.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-faux-e2e",
+  "main": "../test/faux-modeles.js",
+  "compatibility_date": "2026-11-01",
+  "vars": { "NOM": "e2e" }
+}

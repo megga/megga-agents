@@ -1,0 +1,31 @@
+{
+  // Le parcours de bout en bout (lot C2.5) : la porte du clone en local, avec la passerelle, le relais et le faux fournisseur
+  // (faux.jsonc), sur la machine seulement. Toutes les valeurs ici sont des valeurs d'essai, jamais celles de la production.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Titulaire"] }],
+  "d1_databases": [{ "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire-e2e", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../migrations" }],
+  "ratelimits": [
+    { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } }
+  ],
+  "services": [
+    { "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" },
+    { "binding": "RELAIS", "service": "megga-clone-relais", "entrypoint": "Relais" }
+  ],
+  "vars": {
+    "ZONES_OUVERTES": "europe",
+    "PLACES_GRATUITES": "1000",
+    "MODE": "essai",
+    "CLE_SESSION": "cle-de-session-e2e",
+    "CLE_ANNUAIRE": "cle-annuaire-e2e",
+    "CLE_ZONE_EUROPE": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "CLE_ADMIN": "admin-e2e",
+    "CLE_CONSOLE": "jeton-de-la-console-du-parcours-e2e-32-caracteres"
+  }
+}
