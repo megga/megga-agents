@@ -12,6 +12,8 @@ export interface EnvMaison {
   MAISON_CLE?: string;
   MAISON_MODELE_PETIT: string;
   MAISON_MODELE_GRAND: string;
+  /** Le modèle d'embedding (choix de Julien du 22.11.2026 : bge-m3, multilingue). */
+  MAISON_MODELE_VECTEURS?: string;
 }
 
 interface AppelOutil {
@@ -108,4 +110,27 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
   // Une réponse coupée par la borne de jetons n'est pas finie : elle compte comme une erreur, jamais comme une fin.
   if (d.choices?.[0]?.finish_reason === "length") return { blocs: [], arret: "erreur", usage };
   return { blocs, arret: blocs.some((b) => b.type === "outil") ? "outils" : "fin", usage };
+}
+
+/** Les vecteurs de quelques textes, et le nombre de jetons lus (estimé à un pour quatre caractères si le modèle ne le dit pas). */
+export async function vecteursMaison(env: EnvMaison, textes: string[]): Promise<{ vecteurs: number[][]; entree: number }> {
+  const modele = env.MAISON_MODELE_VECTEURS || "@cf/baai/bge-m3";
+  const estime = Math.ceil(textes.reduce((n, t) => n + t.length, 0) / 4);
+  if (env.AI) {
+    // Le champ des vecteurs n'est pas décrit par la documentation de bge-m3 (vérifié le 23.11.2026) : data, ou response.
+    const d = (await env.AI.run(modele, { text: textes, truncate_inputs: true })) as { data?: number[][]; response?: number[][] };
+    const v = d.data ?? d.response;
+    if (!Array.isArray(v) || v.length !== textes.length || !v.every((x) => Array.isArray(x) && x.length > 0)) throw new Error("vecteurs illisibles");
+    return { vecteurs: v, entree: estime };
+  }
+  if (!env.MAISON_URL) throw new Error("aucune route maison");
+  const r = await fetch(`${env.MAISON_URL.replace(/\/$/, "")}/embeddings`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(env.MAISON_CLE ? { authorization: `Bearer ${env.MAISON_CLE}` } : {}) },
+    body: JSON.stringify({ model: modele, input: textes }),
+  });
+  if (!r.ok) throw new Error(`vecteurs indisponibles (${r.status})`);
+  const d = (await r.json()) as { data?: { embedding: number[] }[]; usage?: { prompt_tokens?: number } };
+  if (!Array.isArray(d.data) || d.data.length !== textes.length) throw new Error("vecteurs illisibles");
+  return { vecteurs: d.data.map((x) => x.embedding), entree: d.usage?.prompt_tokens ?? estime };
 }

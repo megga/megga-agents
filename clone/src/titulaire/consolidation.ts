@@ -4,6 +4,7 @@
 
 import { certitudeDe, cleFait, clePersonne, normal, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
+import { vectoriser } from "./sens";
 
 /** Les exemples gardés par contexte, au plus. */
 export const EXEMPLES_PAR_CONTEXTE = 5;
@@ -97,6 +98,8 @@ export async function consolider(m: Magasin): Promise<void> {
       m.sql("INSERT OR IGNORE INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', ?, ?, ?, ?)", p.id, await m.c(texte, "questions:texte"), p.source, Date.now());
       m.compter("questions_personne");
     }
+  // Les vecteurs de ce qui n'en a pas encore (un lot en panne, un fait confirmé dans la journée), et plus d'orphelins.
+  await vectoriser(m, 200);
   m.compter("consolidations");
   if (fondues) m.compter("consolidation_fondus", fondues);
 }

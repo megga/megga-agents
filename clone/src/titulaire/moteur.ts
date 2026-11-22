@@ -32,6 +32,8 @@ export interface Tache {
   gamme: Gamme;
   cout: number;
   systeme: string;
+  /** Le dossier du tour (lot C3.3), après les consignes stables. */
+  variable?: string;
   outils: DefOutil[];
   nouveaux: Message[];
   /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
@@ -118,6 +120,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       langue: config.langue,
       gratuit: (m.reglage("offre") ?? "free") === "free",
       systeme: t.systeme,
+      ...(t.variable ? { variable: t.variable } : {}),
       outils: pourModele(t.outils),
       fil,
       nouveaux,

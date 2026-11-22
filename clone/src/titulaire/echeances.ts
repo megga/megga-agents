@@ -3,6 +3,7 @@
 import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
+import { vectoriser } from "./sens";
 
 const LOT_INGESTION = 20;
 
@@ -114,6 +115,8 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     );
     if (enAttente.length) {
       if ((await extraireLot(m, enAttente, recus)) === "reporte") return plus_tard(6 * 3600_000);
+      // Les exemples et décisions du lot, vectorisés tout de suite pour le dossier du tour (lot C3.3).
+      await vectoriser(m, 50);
       return plus_tard(1000);
     }
   }

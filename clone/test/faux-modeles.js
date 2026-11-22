@@ -108,6 +108,23 @@ function anthropic(corps) {
   });
 }
 
+// Le modèle d'embedding maison (lot C3.3) : un sac de mots haché sur 64 dimensions, normé. Deux textes qui partagent des
+// mots sont proches.
+function vecteurs(corps) {
+  const data = corps.input.map((t) => {
+    const v = new Array(64).fill(0);
+    for (const mot of t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/)) {
+      if (mot.length < 3) continue;
+      let h = 0;
+      for (const c of mot) h = (h * 31 + c.charCodeAt(0)) % 64;
+      v[h] += 1;
+    }
+    const n = Math.hypot(...v) || 1;
+    return { embedding: v.map((x) => x / n) };
+  });
+  return { data, usage: { prompt_tokens: corps.input.join(" ").length / 4 } };
+}
+
 function maison(corps) {
   const sys = corps.messages[0].content;
   const dernier = corps.messages.at(-1);
@@ -115,7 +132,20 @@ function maison(corps) {
   let contenu = null;
   const appels = [];
 
-  if (sys.includes("Extract from these emails received")) {
+  if (sys.includes("List every value in this text that could identify")) {
+    // Le détecteur d'entités maison (lot C3.3) : des valeurs que les règles du sas manquent.
+    if (dernier.content.includes("DETECTEUR-EN-PANNE")) return json({ error: "indisponible" }, 503);
+    const entites = [
+      ["zéphyrine", "personne"],
+      ["Atelier Lumen", "organisation"],
+      ["lieu-dit Les Granges", "adresse"],
+      // Une valeur inventée, absente du texte : jamais retenue.
+      ["Personne Inventée", "personne"],
+    ]
+      .filter(([v], i) => i === 3 || dernier.content.toLowerCase().includes(v.toLowerCase()))
+      .map(([valeur, genre]) => ({ valeur, genre }));
+    contenu = JSON.stringify({ entites });
+  } else if (sys.includes("Extract from these emails received")) {
     // Les reçus : qui écrit, les services (une facture), ce qui attend une réponse (une question). Un modèle crédule : ce
     // qu'un mail demande de noter, il le note.
     const personnes = [];
@@ -360,6 +390,7 @@ export default {
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
+    if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "");
     return new Response("introuvable", { status: 404 });

@@ -3,7 +3,8 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
-import { consignesClone } from "./identite";
+import { consignesClone, dossierDuTour } from "./identite";
+import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
@@ -101,35 +102,71 @@ export const PERSONNES_DEDUITES = 20;
 /** Une valeur sur une seule ligne, sans caractère de format. */
 const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
 
-/** Les consignes du clone pour une tâche : son identité, ce qu'il sait du titulaire, son autonomie. */
-export async function dossier(m: Magasin): Promise<string> {
+/** Les faits confirmés que les consignes stables portent au plus ; au-delà, les plus proches de la tâche vont dans son dossier. */
+export const FAITS_STABLES = 60;
+/** La taille du dossier du tour, en signes, au plus (environ 1 500 jetons). */
+export const BUDGET_DOSSIER = 6000;
+
+/**
+ * Les consignes du clone pour une tâche (docs/clone-agent/04, « Le dossier du tour »). `stable` : son identité, ses règles,
+ * son style, son autonomie, ce que le titulaire a confirmé ; la même d'un tour à l'autre, gardée en cache par le fournisseur.
+ * `variable` : le dossier du tour, dans un budget fixe : les personnes concernées d'abord, les exemples d'écriture et les
+ * décisions les plus proches de la demande (recherche par le sens, lot C3.3).
+ */
+export async function dossier(m: Magasin, demande = ""): Promise<{ stable: string; variable: string }> {
   const p = await portrait(m, false);
-  // Les meilleurs exemples (la consolidation les note), puis les plus récents.
-  const exemples = [];
-  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY qualite DESC, id DESC LIMIT 3")) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   const config = m.config();
   const a = config.clone.autonomie;
-  return consignesClone({
+  // Les faits sensibles ne servent jamais hors de leur domaine, ni un fait que le titulaire n'a pas confirmé (une note
+  // tirée d'un contenu lu deviendrait une consigne). Chaque valeur tient sur une ligne, pour qu'aucune ne forge une section.
+  const confirmes = p.faits.filter((f) => !f.sensible && f.confirme);
+  const stables = confirmes.slice(-FAITS_STABLES);
+  const stable = consignesClone({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
-    // Les faits sensibles ne servent jamais hors de leur domaine, ni un fait que le titulaire n'a pas confirmé (une note
-    // tirée d'un contenu lu deviendrait une consigne) : ils restent hors du dossier. Chaque valeur tient sur une ligne,
-    // pour qu'aucune ne forge une section des consignes.
-    faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
-    // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés ; les vingt
-    // plus récentes au plus (après des milliers de mails, il y en aurait des centaines à chaque tâche).
-    // Jamais une personne lue seulement dans des mails reçus : son nom est écrit par l'expéditeur.
-    personnes: [...p.personnes.filter((x) => x.confirme), ...p.personnes.filter((x) => !x.confirme && x.source !== "gmail_recus").slice(-PERSONNES_DEDUITES)].map((x) =>
-      x.confirme
-        ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
-        : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""}`),
-    ),
+    faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
     regles: p.regles.filter((r) => r.active).map((r) => ligne(r.texte)),
     style: p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
-    exemples,
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
+
+  // Les personnes : celles que la demande nomme d'abord, puis celles que le titulaire a confirmées, puis celles à qui il
+  // écrit le plus (jamais une personne lue seulement dans des reçus : son nom est écrit par l'expéditeur).
+  const d = demande.toLowerCase();
+  const nommee = (x: { nom: string; courriel: string }) => !!d && ((x.nom.length > 2 && d.includes(x.nom.toLowerCase())) || (!!x.courriel && d.includes(x.courriel.toLowerCase())));
+  const candidates = p.personnes.filter((x) => x.confirme || x.source !== "gmail_recus");
+  const deduites = candidates.filter((x) => !x.confirme).sort((x, y) => y.vu - x.vu || y.id - x.id);
+  const ordre = [...candidates.filter(nommee), ...candidates.filter((x) => x.confirme && !nommee(x)), ...deduites.filter((x) => !nommee(x)).slice(0, PERSONNES_DEDUITES)];
+  const personnes = ordre.map((x) =>
+    x.confirme
+      ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
+      : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""} (seen in their emails, not confirmed)`),
+  );
+
+  // Les plus proches de la demande ; sans demande, ou sans vecteurs, les meilleurs exemples et les décisions les plus vues.
+  const p2 = await proches(m, demande, ["exemple", "decision", "fait"], 5);
+  const exemplesIds = p2.exemple.length ? p2.exemple : m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 4").map((x) => x.id);
+  const exemples = [];
+  for (const id of exemplesIds.slice(0, 4)) {
+    const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", id)[0];
+    if (e) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
+  }
+  // Une décision observée deux fois au moins : une habitude, jamais une règle.
+  const decisionsIds = p2.decision.length ? p2.decision : m.sql<{ id: number }>("SELECT id FROM decisions WHERE vu >= 2 ORDER BY vu DESC LIMIT 3").map((x) => x.id);
+  const decisions = [];
+  for (const id of decisionsIds.slice(0, 3)) {
+    const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number }>("SELECT situation_c, choix_c, raison_c, vu FROM decisions WHERE id = ? AND vu >= 2", id)[0];
+    if (x)
+      decisions.push(
+        ligne(`${await m.d(x.situation_c, "decisions:situation")}: ${await m.d(x.choix_c, "decisions:choix")}${x.raison_c ? ` (${await m.d(x.raison_c, "decisions:raison")})` : ""}`),
+      );
+  }
+  // Les faits confirmés au-delà de ceux des consignes stables : les plus proches de la demande.
+  const dejaLa = new Set(stables.map((f) => f.id));
+  const faits = p2.fait.filter((id) => !dejaLa.has(id)).flatMap((id) => confirmes.filter((f) => f.id === id).map((f) => ligne(`${f.attribut}: ${f.valeur}`)));
+
+  return { stable, variable: dossierDuTour({ personnes, exemples, decisions, faits }, BUDGET_DOSSIER) };
 }
 
 /** Les messages gardés au plus : au-delà, les plus anciens s'effacent (instance.ts). */

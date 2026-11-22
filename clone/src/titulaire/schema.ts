@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 4;
+export const VERSION_SCHEMA = 5;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -40,6 +40,8 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE exemples ADD COLUMN ref INTEGER",
     "ALTER TABLE exemples ADD COLUMN qualite REAL NOT NULL DEFAULT 0",
   ],
+  // C3.3 : les vecteurs, une table neuve (SCHEMA) ; rien à changer dans les tables d'avant.
+  5: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -83,6 +85,8 @@ CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT N
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
   source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+-- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
+CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
 -- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui
 -- contredit ce qu'il a dit. genre : personne, conflit ; ref : la ligne en question ; etat : nouvelle, posee, repondue.
 CREATE TABLE IF NOT EXISTS questions (

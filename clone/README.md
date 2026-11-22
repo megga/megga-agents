@@ -11,13 +11,14 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | `src/titulaire/instance.ts` | l'instance du titulaire : ce que la porte appelle ; le reste est rangé à côté (`magasin.ts` : base, clé, réglages ; `moteur.ts` : la boucle de l'agent ; `faire.ts` : les actions ; `lectures.ts` ; `echeances.ts`) |
 | `src/titulaire/extraction.ts` | l'extraction d'un lot de mails (lot C3.2) : la classe A, B ou C de chaque mail, puis les faits, personnes, styles par contexte, exemples tels quels et décisions, contrôlés avant écriture, chacun avec son mail et sa certitude ; un fait qui contredit le titulaire devient une question |
 | `src/titulaire/consolidation.ts` | la consolidation de nuit, sans modèle : doublons fondus, certitudes recalculées, cinq exemples par contexte, trois questions au plus pour le point du jour |
+| `src/titulaire/sens.ts` | la recherche par le sens (lot C3.3) : les vecteurs bge-m3 des exemples, décisions et faits confirmés, calculés par la passerelle, gardés chiffrés (un octet par dimension), cherchés exactement parmi ceux du titulaire |
 | `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
-| `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction |
+| `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction ; le dossier du tour (personnes concernées, exemples et décisions proches, dans un budget), après les consignes stables gardées en cache |
 | `src/titulaire/schema.ts` | la base d'une instance : le modèle de soi et le travail du clone |
 | `relais/` | le relais des connecteurs (lots C2.2 et C3.1), un Worker sans adresse publique : la seule sortie vers les services des titulaires ; il détient seul le client OAuth de MEGGA chez Google, échange les codes, renouvelle les jetons, lit Gmail et l'agenda par lots et retire les autorisations, sans rien garder |
 | `src/titulaire/comptes.ts` | les comptes branchés : l'autorisation Google d'un titulaire, chiffrée dans son instance, service par service |
-| `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`), coût de chaque appel et plafond du jour par fournisseur (`tresorerie.ts`) |
+| `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation (avec le détecteur d'entités maison, `detecteur.ts`, lot C3.3 : il échoue fermé), vecteurs bge-m3, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`), coût de chaque appel et plafond du jour par fournisseur (`tresorerie.ts`) |
 | `commun/` | le contrat entre l'instance et la passerelle, les offres et les crédits ; la configuration commune avec le noyau Python (`config.ts`, `config.schema.json` exporté par `python -m noyau.config_clone`, les cas de parité `config.cas.json`) |
 | `migrations/` | l'annuaire (D1) : identifiant opaque, pays, zone, offre ; ni nom ni courriel |
 | `e2e/` | le clone en local pour le parcours de bout en bout de la console et les entretiens simulés (lot C2.5) : `demarrer.sh` lance la porte, la passerelle et le relais avec un faux fournisseur (Claude, modèles maison, Google, courriel), ou la vraie passerelle avec `reel` ([docs/clone-agent/16](../docs/clone-agent/16-essais-c2.md)) |
@@ -50,7 +51,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 160 essais (et 7 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 169 essais (et 7 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
