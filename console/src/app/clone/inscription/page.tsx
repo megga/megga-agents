@@ -9,7 +9,6 @@ import { FormulaireClone } from "./formulaire";
 export default async function PageInscriptionClone() {
   const e = await etapeClone();
   if (e.etape === "pret") redirect("/clone");
-  if (e.etape === "sans-2fa") redirect("/clone/securite");
   return (
     <CarteClone titre={TC.titre}>
       <FormulaireClone pays={paysTries()} />

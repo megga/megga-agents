@@ -6,11 +6,12 @@ import { pret } from "./base";
 import { cloneDe, type Lien } from "./clone";
 
 /**
- * Où en est le compte de la requête, pour les pages du clone : sans session, la connexion ; sans clone, l'inscription ; sans
- * double authentification, sa mise en place. Chaque page dit l'étape qu'elle sert et renvoie ailleurs sinon.
+ * Où en est le compte de la requête, pour les pages du clone : sans session, la connexion ; sans clone, l'inscription. La double
+ * authentification est proposée juste après l'inscription mais pas obligatoire (décision de Julien du 22.11.2026) :
+ * `deuxFacteurs` dit seulement si elle est posée. Chaque page dit l'étape qu'elle sert et renvoie ailleurs sinon.
  */
 export async function etapeClone(): Promise<
-  { etape: "sans-session" } | { etape: "sans-clone"; utilisateur: string } | { etape: "sans-2fa" | "pret"; utilisateur: string; prenom: string; lien: Lien }
+  { etape: "sans-session" } | { etape: "sans-clone"; utilisateur: string } | { etape: "pret"; utilisateur: string; prenom: string; lien: Lien; deuxFacteurs: boolean }
 > {
   await connection();
   const s = await session();
@@ -18,14 +19,13 @@ export async function etapeClone(): Promise<
   const lien = await cloneDe(await pret(), s.user.id);
   if (!lien) return { etape: "sans-clone", utilisateur: s.user.id };
   const deuxFacteurs = (s.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true;
-  return { etape: deuxFacteurs ? "pret" : "sans-2fa", utilisateur: s.user.id, prenom: s.user.name, lien };
+  return { etape: "pret", utilisateur: s.user.id, prenom: s.user.name, lien, deuxFacteurs };
 }
 
-/** L'espace du clone : un compte connecté, avec son clone et sa double authentification. */
+/** L'espace du clone : un compte connecté, avec son clone. */
 export async function gardeClone() {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
-  if (e.etape === "sans-2fa") redirect("/clone/securite");
   return e;
 }

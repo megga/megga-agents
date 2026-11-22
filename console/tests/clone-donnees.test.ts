@@ -69,10 +69,8 @@ const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" 
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
-  it("l'export : au titulaire seul, double authentification posée, même origine, mot de passe ; tout ce que garde le clone", async () => {
+  it("l'export : au titulaire seul, même origine, mot de passe, double authentification facultative ; tout ce que garde le clone", async () => {
     const bon = { motDePasse: MOT_DE_PASSE };
-    expect((await appel(exporter, "/api/clone/export", bon)).status).toBe(401); // sans double authentification
-    await deuxFacteurs();
     expect((await appel(exporter, "/api/clone/export", bon, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect((await appel(exporter, "/api/clone/export", bon, { cookie: "" })).status).toBe(401);
     expect((await appel(exporter, "/api/clone/export", { motDePasse: "faux-mot-de-passe" })).status).toBe(400);
@@ -152,11 +150,9 @@ describe("la double authentification d'une entreprise", () => {
 });
 
 describe("la conversation dans l'app", () => {
-  it("lue au nom du titulaire seul, double authentification posée ; ?avant= transmis", async () => {
+  it("lue au nom du titulaire seul, double authentification facultative ; ?avant= transmis", async () => {
     const lire = (q = "", entetes: Record<string, string> = {}) =>
       lireConversation(new Request(`http://localhost/api/clone/conversation${q}`, { headers: { cookie, ...entetes } }));
-    expect((await lire()).status).toBe(401);
-    await deuxFacteurs();
     expect((await lire("", { cookie: "" })).status).toBe(401);
     const r = await lire("?avant=42");
     expect(r.status).toBe(200);
@@ -174,8 +170,6 @@ describe("la conversation dans l'app", () => {
   });
 
   it("un message : même origine, texte requis ; seule la réponse revient ; trop vite, un refus clair", async () => {
-    expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" })).status).toBe(401); // sans double authentification
-    await deuxFacteurs();
     expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" }, { cookie: "" })).status).toBe(401);
     expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" }, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect((await appel(ecrire, "/api/clone/messages", { texte: "   " })).status).toBe(400);
