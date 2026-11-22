@@ -51,46 +51,56 @@ export function cout(prix: Prix, u: Usage): number {
 }
 
 /**
- * Le coût le plus haut qu'un appel puisse avoir : toute la requête en entrée (environ trois caractères par jeton,
- * écrite au prix de l'écriture du cache), et `sortieMax` jetons en sortie.
+ * Le coût le plus haut qu'un appel puisse avoir : toute la requête en entrée (un jeton par caractère au plus, écrite
+ * au prix de l'écriture du cache), et `sortieMax` jetons en sortie.
  */
 export function coutMaximal(prix: Prix, caracteres: number, sortieMax: number): number {
-  return cout(prix, { entree: 0, sortie: sortieMax, cache: 0, creation: Math.ceil(caracteres / 3) });
+  return cout(prix, { entree: 0, sortie: sortieMax, cache: 0, creation: caracteres });
 }
+
+/** Une réservation oubliée (un appel interrompu sans règlement) expire au bout de dix minutes. */
+const EXPIRATION_MS = 10 * 60_000;
 
 const jour = () => new Date().toISOString().slice(0, 10);
 
 interface Compte {
   jour: string;
   depense: number;
-  reserve: number;
+  reservations: { montant: number; le: number }[];
 }
+
+const reserve = (c: Compte) => c.reservations.reduce((s, r) => s + r.montant, 0);
 
 /** Une instance par fournisseur : la dépense et les réservations du jour, comptées en série. */
 export class Tresorerie extends DurableObject {
   private async compte(): Promise<Compte> {
     const c = await this.ctx.storage.get<Compte>("compte");
-    return c && c.jour === jour() ? c : { jour: jour(), depense: 0, reserve: 0 };
+    if (!c || c.jour !== jour() || !Array.isArray(c.reservations)) return { jour: jour(), depense: c?.jour === jour() ? (c.depense ?? 0) : 0, reservations: [] };
+    const vivantes = c.reservations.filter((r) => Date.now() - r.le < EXPIRATION_MS);
+    return { ...c, reservations: vivantes };
   }
 
   /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond. */
   async reserver(estimation: number, plafond: number): Promise<boolean> {
     const c = await this.compte();
-    if (c.depense + c.reserve + estimation > plafond) return false;
-    await this.ctx.storage.put("compte", { ...c, reserve: c.reserve + estimation });
+    if (c.depense + reserve(c) + estimation > plafond) return false;
+    await this.ctx.storage.put("compte", { ...c, reservations: [...c.reservations, { montant: estimation, le: Date.now() }] });
     return true;
   }
 
   /** Remplacer une réservation par le coût réel de l'appel. */
   async regler(estimation: number, reel: number): Promise<number> {
     const c = await this.compte();
-    const n = { ...c, reserve: Math.max(0, c.reserve - estimation), depense: c.depense + Math.max(0, Math.round(reel)) };
+    const i = c.reservations.findIndex((r) => r.montant === estimation);
+    const reservations = i >= 0 ? [...c.reservations.slice(0, i), ...c.reservations.slice(i + 1)] : c.reservations;
+    const n = { ...c, reservations, depense: c.depense + Math.max(0, Math.round(reel)) };
     await this.ctx.storage.put("compte", n);
     return n.depense;
   }
 
-  async etat(): Promise<Compte> {
-    return this.compte();
+  async etat(): Promise<{ depense: number; reserve: number }> {
+    const c = await this.compte();
+    return { depense: c.depense, reserve: reserve(c) };
   }
 }
 

@@ -95,11 +95,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
     let reserve = 0;
     if (route === "exterieur") {
-      // Jusqu'à trois réponses de 16 000 jetons (pause_turn, exterieur.ts).
-      reserve = coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 3 * 16_000);
+      // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel).
+      reserve = coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000);
       if (!(await reserverSur(this.env, "anthropic", reserve))) {
         route = "maison";
         motif = "plafond-fournisseur";
+        masques = 0;
         reserve = 0;
       }
     }
@@ -107,32 +108,39 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (route === "maison") {
       reserve = coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000);
       maisonFermee = !(await reserverSur(this.env, "maison", reserve));
+      masques = 0;
       if (maisonFermee) reserve = 0;
     }
 
     let blocs: Bloc[];
     let arret: ReponseModele["arret"];
     let usage: ReponseModele["usage"];
-    if (route === "exterieur") {
-      fil.route = "exterieur";
-      fil.natif.push(...ajouts);
-      const s = await appelerExterieur(this.env, req.gamme, systemeSortant, fil.natif, req.outils);
-      if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
-      // 5. Le retour, ré-identifié.
-      const f = (x: string) => reidentifier(x, fil.table);
-      blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
-      ({ arret, usage } = s);
-    } else if (maisonFermee) {
-      // Les modèles maison aussi au plafond : rien ne part.
-      fil.route = "maison";
-      motif = "plafond-maison";
-      blocs = [];
-      arret = "erreur";
-      usage = { entree: 0, sortie: 0, cache: 0 };
-    } else {
-      fil.route = "maison";
-      const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
-      ({ blocs, arret, usage } = s);
+    // Un appel interrompu (une réponse illisible, une panne) libère sa réservation avant de remonter.
+    try {
+      if (route === "exterieur") {
+        fil.route = "exterieur";
+        fil.natif.push(...ajouts);
+        const s = await appelerExterieur(this.env, req.gamme, systemeSortant, fil.natif, req.outils);
+        if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        // 5. Le retour, ré-identifié.
+        const f = (x: string) => reidentifier(x, fil.table);
+        blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
+        ({ arret, usage } = s);
+      } else if (maisonFermee) {
+        // Les modèles maison aussi au plafond : rien ne part.
+        fil.route = "maison";
+        motif = "plafond-maison";
+        blocs = [];
+        arret = "erreur";
+        usage = { entree: 0, sortie: 0, cache: 0 };
+      } else {
+        fil.route = "maison";
+        const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
+        ({ blocs, arret, usage } = s);
+      }
+    } catch (e) {
+      if (reserve) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, 0);
+      throw e;
     }
     // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
     const depense = cout(route === "exterieur" ? PRIX_EXT : PRIX_MAISON, usage);

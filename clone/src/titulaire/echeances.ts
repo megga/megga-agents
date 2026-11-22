@@ -50,11 +50,19 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
   m.depenser(r.cout);
   m.compter(`route_${r.route}`);
   // Une extraction qui n'a pas pu se faire (une panne, un plafond) : le lot reste à lire, l'ingestion reprend plus tard.
+  // Après trois échecs du même lot (un lot qui échoue toujours), il est passé, pour ne pas bloquer le reste.
   if (r.arret === "erreur") {
-    m.compter("ingestion_reportee");
-    await m.planifier("ingestion", Date.now() + 6 * 3600_000, { fournisseur });
-    return;
+    const echecs = Number(m.reglage("ingestion_echecs") ?? 0) + 1;
+    if (echecs < 3) {
+      m.poser("ingestion_echecs", echecs);
+      m.compter("ingestion_reportee");
+      await m.planifier("ingestion", Date.now() + 6 * 3600_000, { fournisseur });
+      return;
+    }
+    // Le lot est marqué lu sans rien en retenir (son extraction est vide).
+    m.compter("ingestion_lot_saute");
   }
+  m.poser("ingestion_echecs", 0);
   m.compter("ingestion_mails", lot.length);
   const texte = r.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");
   let extrait: { personnes?: { nom?: string; courriel?: string; lien?: string; tutoiement?: boolean }[]; style?: Record<string, unknown> } = {};

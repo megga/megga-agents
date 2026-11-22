@@ -38,7 +38,7 @@ describe("le coût", () => {
     expect(plafondMicro("beaucoup")).toBe(0);
     // L'écriture du cache compte 1,25 fois l'entrée.
     expect(cout(lirePrix("2,10,0.1"), { entree: 0, sortie: 0, cache: 0, creation: 1000 })).toBe(2500);
-    expect(coutMaximal(lirePrix("4,20,0.2"), 3000, 16_000)).toBe(5000 + 320_000);
+    expect(coutMaximal(lirePrix("4,20,0.2"), 3000, 16_000)).toBe(15_000 + 320_000);
   });
 
   it("la réservation : des appels simultanés ne dépassent jamais le plafond ensemble", async () => {

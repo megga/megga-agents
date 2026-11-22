@@ -75,13 +75,17 @@ describe("les canaris", () => {
     // Les canaris sont bien entrés : les modèles maison les ont vus.
     const textes = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textes) : []);
     const maison = sansSeparateurs(j.filter((x) => x.chemin.endsWith("/chat/completions")).flatMap((x) => textes(JSON.parse(x.corps))).join(" "));
-    for (const v of [CANARIS.iban, CANARIS.avs, CANARIS.diagnostic]) expect(maison, `le canari « ${v} » n'est jamais entré`).toContain(sansSeparateurs(v));
+    for (const v of Object.values(CANARIS)) expect(maison, `le canari « ${v} » n'est jamais entré`).toContain(sansSeparateurs(v));
     // Et aucun n'est parti vers Claude, sous aucune forme, même avec ses séparateurs ôtés.
-    const sorti = exterieur.map((x) => x.corps.toLowerCase()).join("\n");
-    const sortiCompact = sansSeparateurs(sorti);
-    for (const f of formes()) {
-      expect(sorti, `le canari « ${f} » est sorti`).not.toContain(f);
-      expect(sortiCompact, `le canari « ${f} » est sorti`).not.toContain(f.replace(/[^\p{L}\p{N}]/gu, ""));
+    // Champ par champ : deux champs voisins ne forment jamais un faux canari à leur jonction.
+    const champs = exterieur.flatMap((x) => textes(JSON.parse(x.corps)));
+    for (const champ of champs) {
+      const brut = champ.toLowerCase();
+      const compact = sansSeparateurs(champ);
+      for (const f of formes()) {
+        expect(brut, `le canari « ${f} » est sorti`).not.toContain(f);
+        expect(compact, `le canari « ${f} » est sorti`).not.toContain(f.replace(/[^\p{L}\p{N}]/gu, ""));
+      }
     }
   });
 });
