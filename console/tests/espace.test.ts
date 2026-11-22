@@ -419,17 +419,26 @@ describe("les conversations de l'espace", () => {
 
   it("au client : les personnes, puis les échanges de celle qu'il ouvre, lus en son nom", async () => {
     const h = html(await page("+41790000001"));
-    for (const t of ['href="/accueil/agence-essai/conversations?p=%2B41790000001"', "Avez-vous une table ce soir", "Oui, à 20 h."]) expect(h, t).toContain(t);
+    for (const t of ['href="/accueil/agence-essai/conversations?p=%2B41790000001"', "Avez-vous une table ce soir", "Oui, à 20 h.", T.recu, T.envoye]) expect(h, t).toContain(t);
     expect(lectures()).toEqual(["GET ", "GET /conversations?limite=100", "GET /conversations/%2B41790000001?limite=100"]);
     auNomDuClient();
+    // Un échange qui ne s'ouvre pas : rien (personne inconnue) ou la phrase simple (une panne).
+    simule.refus = { "/conversations/%2B41790000001?limite=100": [404, "personne inconnue"] };
+    expect(html(await page("+41790000001"))).not.toContain(enHtml(T.serviceIndisponible));
+    simule.refus = { "/conversations/%2B41790000001?limite=100": [502, "panne"] };
+    expect(html(await page("+41790000001"))).toContain(enHtml(T.serviceIndisponible));
+    simule.refus = {};
   });
 
   it("jamais à l'équipe de MEGGA, même superadmin : 404, sans appel à l'atelier", async () => {
     for (const qui of ["chef", "preparateur"]) {
       etat.qui = qui;
       await expect(page(), qui).rejects.toThrow("404");
+      await expect(page("+41790000001"), qui).rejects.toThrow("404");
     }
     expect(simule.appels).toEqual([]);
+    etat.chemin = "/accueil/agence-essai/alertes";
+    expect(html(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }))).not.toContain("/conversations");
   });
 
   it("jamais mis en service, hors Cloudflare, une panne, une personne mal formée", async () => {

@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Tableau } from "@/components/admin/tableau";
-import { accueil, ficheDuRendu, gardeEspace } from "@/lib/accueil";
+import { accueil, ficheDuRendu, gardeEspace, LIMITE_CONVERSATIONS } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
 import { cheminEspace, PERSONNE } from "@/lib/espace";
@@ -19,15 +19,20 @@ function Echanges({ personne, messages }: { personne: string; messages: Message[
   return (
     <section className="trait flex min-w-0 flex-col gap-3 rounded-2xl bg-bg px-5 pt-4 pb-5">
       <h2 className="m-0 text-[18px] font-extrabold break-all">{personne}</h2>
-      {messages.length === 0 && <p className="m-0 text-[13.5px] text-muted-ink">{T.videConversations}</p>}
-      {messages.map((m, i) => (
-        <div key={i} className={"flex max-w-[75%] flex-col gap-1 max-[760px]:max-w-[90%] " + (m.sens === "envoye" ? "self-end items-end" : "self-start")}>
-          <div className={"rounded-[20px] px-4 py-2.5 whitespace-pre-wrap wrap-anywhere " + (m.sens === "envoye" ? "bg-hover" : "trait bg-bg")}>
-            {m.texte}
+      {messages.length === 0 && <p className="m-0 text-[13.5px] text-muted-ink">{T.videMessages}</p>}
+      {messages.map((m, i) => {
+        const envoye = m.sens === "envoye";
+        const genre = Object.hasOwn(T.genresMessage, m.genre) ? T.genresMessage[m.genre] : null;
+        return (
+          <div key={i} className={"flex max-w-[75%] flex-col gap-1 max-[760px]:max-w-[90%] " + (envoye ? "self-end items-end" : "self-start")}>
+            <div className={"rounded-[20px] px-4 py-2.5 whitespace-pre-wrap wrap-anywhere " + (envoye ? "bg-hover" : "trait bg-bg")}>
+              <span className="sr-only">{envoye ? T.envoye : T.recu} </span>
+              {m.texte}
+            </div>
+            <span className="text-[12px] text-faint">{genre ? `${genre}, ${TA.moment(m.quand)}` : TA.moment(m.quand)}</span>
           </div>
-          <span className="text-[12px] text-faint">{TA.moment(m.quand)}</span>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }
@@ -71,14 +76,19 @@ export default async function ConversationsEspace({ params, searchParams }: Page
         vide={T.videConversations}
         replier={[1, 2]}
         lignes={liste.conversations.map((x) => [
-          <Link key="personne" href={lien(x.personne)} aria-current={x.personne === choisie ? "page" : undefined}
-            className="font-bold break-all text-ink hover:underline aria-[current=page]:underline">
-            {x.personne}
-          </Link>,
+          PERSONNE.test(x.personne) ? (
+            <Link key="personne" href={lien(x.personne)} aria-current={x.personne === choisie ? "page" : undefined}
+              className="font-bold break-all text-ink hover:underline aria-[current=page]:underline">
+              {x.personne}
+            </Link>
+          ) : (
+            <b key="personne" className="font-bold break-all">{x.personne}</b>
+          ),
           <span key="messages" className="tabular-nums">{TA.nombre(x.messages)}</span>,
           <span key="derniere" className="whitespace-nowrap">{TA.moment(x.derniere)}</span>,
         ])}
       />
+      {liste.conversations.length >= LIMITE_CONVERSATIONS && <p className="m-0 text-[13px] text-muted-ink">{T.plusRecentes(LIMITE_CONVERSATIONS)}</p>}
     </>
   );
 }

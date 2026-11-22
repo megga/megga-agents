@@ -176,5 +176,10 @@ export const T = {
   dernierMessage: "Dernier message",
   videConversations: "Aucune conversation pour l'instant.",
   conversationsAvantService: "Aucune conversation : votre agent n'est pas encore en service.",
+  videMessages: "Aucun message pour l'instant.",
+  plusRecentes: (n: number) => `Les ${n} plus récentes.`,
+  recu: "Reçu",
+  envoye: "Envoyé",
+  genresMessage: { vocal: "Vocal", rappel: "Rappel", modele: "Modèle WhatsApp" } as Record<string, string>,
   conversationsChezVous: "Vos conversations restent sur votre installation : elles se lisent chez vous.",
 } as const;

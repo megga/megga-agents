@@ -85,7 +85,7 @@ PAR_JOUR = {
 
 # Deux conversations fictives, les mêmes pour chaque client (aucun vrai numéro) : lues seulement au nom du client.
 CONVERSATIONS = {
-    "+41790000001": [("recu", "Bonjour, êtes-vous ouverts dimanche ?"), ("envoye", "Bonjour ! Oui, de 8 h à 12 h.")],
+    "+41790000001": [("recu", "Bonjour, êtes-vous ouverts dimanche ?"), ("envoye", "Bonjour ! Oui, de 8 h à 12 h.")],
     "api:caisse:ticket-42": [("recu", "Le client demande un devis."), ("envoye", "Je lui envoie le devis tout de suite.")],
 }
 
