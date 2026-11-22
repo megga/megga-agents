@@ -31,7 +31,7 @@ from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
 from .garde import MASQUE, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
 from .typographie import Remplaceur, nettoyer
-from .voix import a_ecrire, se_prete
+from .voix import a_copier, a_ecrire, se_prete
 from .whatsapp import PIECES, Entrant, decrire_media
 
 log = logging.getLogger("megga")
@@ -447,8 +447,10 @@ class Conversations(Envois, Autour):
         if parle and not echec and se_prete(reponse):
             dit = await self._dire(personne, reponse, brut, role)
             if dit is not None:
-                if ecrit or a_ecrire(reponse, self.conf.oral.references):
+                if ecrit:
                     await self._ecrire(personne, reponse)
+                elif a_ecrire(reponse, self.conf.oral.references):
+                    await self._ecrire(personne, a_copier(reponse, self.conf.oral.references))
                 # Le vocal a proposé le détail par écrit : un oui au message suivant le fait partir.
                 await self._garder_offre(personne, not ecrit and bool(phrases.OFFRE_ECRIT.search(dit)))
                 return
