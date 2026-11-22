@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "verbatimModuleSyntax": false
   },
-  "include": ["src", "passerelle/src", "commun", "test", "charge"]
+  "include": ["src", "passerelle/src", "relais/src", "commun", "test", "charge"]
 }

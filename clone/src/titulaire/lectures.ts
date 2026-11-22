@@ -4,6 +4,7 @@
 import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone } from "./identite";
+import { comptesBranches } from "./comptes";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 
@@ -230,6 +231,8 @@ export async function exporter(m: Magasin) {
     agenda,
     taches,
     connexions,
+    // Les comptes branchés, sans aucun jeton.
+    comptes: await comptesBranches(m),
   };
 }
 

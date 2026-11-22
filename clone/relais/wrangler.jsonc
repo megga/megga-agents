@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Le relais des connecteurs du clone (docs/clone-agent/12 et 09, lot C2.2). Sans adresse publique : on ne l'atteint que
+  // par la liaison de service de l'instance du titulaire. Seul à détenir les clés de MEGGA chez Google.
+  "name": "megga-clone-relais",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Les journaux d'invocation sont coupés, comme pour la passerelle et la porte.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "vars": {
+    // Le retour du consentement de Google : la console, qui remet le code et l'état à la porte, au nom du titulaire.
+    // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.
+    "GOOGLE_RETOUR": "https://app.megga.ai/api/clone/google",
+    "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+    "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token"
+  }
+  // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien).
+}

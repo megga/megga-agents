@@ -326,6 +326,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /comptes":
       return reponse(await moi.brancher(texte((await lireCorps(r)).fournisseur, "fournisseur", 40)), 201);
+    case "POST /comptes/lien":
+      return reponse(await moi.lienCompte(texte((await lireCorps(r)).service, "service", 40)));
+    case "POST /comptes/retour": {
+      const c = await lireCorps(r);
+      return reponse(await moi.retourCompte(texte(c.code, "code", 2000), texte(c.etat, "etat", 200)));
+    }
+    case "DELETE /comptes/google":
+      return reponse(await moi.debrancher("google"));
     case "PUT /autonomie/domaine": {
       const c = await lireCorps(r);
       return reponse(await moi.reglerCurseur(String(c.domaine), String(c.niveau)));

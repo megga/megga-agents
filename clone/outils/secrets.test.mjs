@@ -15,9 +15,9 @@ const FAUX_NPX = `#!/usr/bin/env bash
 [ "$1" = wrangler ] || exit 9
 shift
 echo "$*" >> "$DOSSIER/journal"
-case "$*" in *passerelle*) cible=passerelle ;; *megga-console*) cible=console ;; *) cible=porte ;; esac
+case "$*" in *passerelle*) cible=passerelle ;; *relais*) cible=relais ;; *megga-console*) cible=console ;; *) cible=porte ;; esac
 case "$1 $2" in
-  "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
+  "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; p="LISTE_EN_PANNE_$cible"; [ -n "\${!p-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
   "secret put") v="ECHEC_PUT_$cible"; [ -n "\${!v-}" ] && { cat > /dev/null; exit 1; }; cat > "$DOSSIER/put-$cible-$3" ;;
   *) exit 8 ;;
 esac
@@ -55,6 +55,17 @@ test("première fois : toutes les clés tirées au hasard, la paire de la consol
   assert.notEqual(r.poses["porte-CLE_CONSOLE"], r.poses["porte-CLE_ADMIN"]);
   assert.equal(r.poses["passerelle-ANTHROPIC_API_KEY"], CLAUDE);
   rienAffiche(r);
+});
+
+test("le client OAuth de Google, saisi pour le relais, jamais affiché ; vide, il passe son tour", () => {
+  let r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE }, entree: "client-id-essai.apps.googleusercontent.com\nsecret-google-essai\n" });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.equal(r.poses["relais-GOOGLE_CLIENT_ID"], "client-id-essai.apps.googleusercontent.com");
+  assert.equal(r.poses["relais-GOOGLE_CLIENT_SECRET"], "secret-google-essai");
+  assert.ok(!r.sortie.includes("secret-google-essai"));
+  r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE } });
+  assert.equal(r.poses["relais-GOOGLE_CLIENT_ID"], undefined);
+  assert.match(r.sortie, /GOOGLE_CLIENT_SECRET : rien posé, passé/);
 });
 
 test("déjà posées : rien n'est remplacé, surtout pas les clés des données", () => {
@@ -97,6 +108,10 @@ test("même lancé avec bash -x, aucune valeur ne s'affiche ; sans les Workers, 
   const p = lancer({ env: { LISTE_EN_PANNE: "1" } });
   assert.equal(p.statut, 1);
   assert.deepEqual(p.poses, {});
+  // Le relais seul pas encore déployé : rien n'est posé non plus, nulle part.
+  const sansRelais = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE, LISTE_EN_PANNE_relais: "1" } });
+  assert.equal(sansRelais.statut, 1);
+  assert.deepEqual(sansRelais.poses, {});
   assert.equal(lancer({ args: ["--autre"] }).statut, 2);
 });
 

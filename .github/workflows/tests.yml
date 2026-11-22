@@ -66,6 +66,7 @@ jobs:
       - run: npm test
       - run: npx wrangler deploy --dry-run --outdir /tmp/clone
       - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
+      - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
 
   image:
     runs-on: ubuntu-latest
