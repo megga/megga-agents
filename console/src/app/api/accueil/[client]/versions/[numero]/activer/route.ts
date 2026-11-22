@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { accueil, DROIT_ACCUEIL } from "@/lib/accueil";
+import { accueil, DROIT_ACCUEIL, exigerEspace } from "@/lib/accueil";
 import { exiger } from "@/lib/admin/acces";
 import { oublier } from "@/lib/admin/atelier";
 import { garde } from "@/lib/admin/garde";
@@ -13,7 +13,8 @@ import { T } from "@/lib/textes";
 // client (X-Megga-Client) : l'atelier y tient ses règles, et son refus dit sa raison (MEGGA a repris la main, une version qui
 // change un réglage de MEGGA ou une voix hors de l'offre : sa mise en service passe par MEGGA). Les droits de l'espace (voir ce
 // client et préparer ses versions, comme pour la mise en service de l'Accueil) ; un membre de MEGGA, avec clients.piloter.
-// Au navigateur, seulement la version en service, et si un ordre est parti à l'installation (hors Cloudflare).
+// Au navigateur, seulement la version en service, et hors Cloudflare : un ordre est parti à l'installation (ordre), qui
+// attend l'accord du client (PILOTAGE_ACCORD, oui par défaut ; inconnu, on le suppose) ou d'être branchée (accord).
 type P = { client: string; numero: string };
 
 export const POST = garde(
@@ -24,15 +25,17 @@ export const POST = garde(
     detail: (_corps, p) => ({ version: numeroVersion(p.numero) }),
   },
   async ({ acces, params }) => {
+    exigerEspace(acces);
+    if (!acces.externe) exiger(acces, "clients.piloter");
     const n = numeroVersion(params.numero);
     if (n === null) throw new Refus(400, TA.numeroInvalide);
-    exiger(acces, "clients.voir");
-    if (!acces.externe) exiger(acces, "clients.piloter");
     const [c, v] = await Promise.all([accueil.client(params.client), accueil.version(params.client, n)]);
     if (!revenirPossible(v, c.version_en_service)) throw new Refus(409, T.revenirImpossible);
     try {
       const r = await accueil.activer(params.client, n);
-      return { version_en_service: r.version_en_service, ordre: typeof r.pilotage?.ordre === "number" };
+      const ordre = typeof r.pilotage?.ordre === "number";
+      const accord = ordre && (c.installation?.accord !== false || r.pilotage?.installation !== true);
+      return { version_en_service: r.version_en_service, ordre, accord };
     } finally {
       oublier(); // les lectures gardées de l'admin relisent l'atelier
     }

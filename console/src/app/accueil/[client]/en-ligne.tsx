@@ -26,7 +26,9 @@ function Chiffre({ titre, valeur }: { titre: string; valeur: string }) {
   return (
     <div className="flex min-w-0 flex-col justify-between gap-1 px-4 pt-3 pb-3.5 max-[760px]:px-3">
       <span className="text-[12.5px] font-semibold break-words text-muted-ink">{titre}</span>
-      <b className="text-[26px] leading-tight font-extrabold tracking-[-0.02em] break-words text-ink tabular-nums max-[760px]:text-[20px]">{valeur}</b>
+      <b className="text-[26px] leading-tight font-extrabold tracking-[-0.02em] whitespace-nowrap text-ink tabular-nums max-[760px]:text-[20px] max-[400px]:text-[17px]">
+        {valeur}
+      </b>
     </div>
   );
 }

@@ -7,7 +7,14 @@ import { Revenir } from "@/app/accueil/[client]/(pages)/versions/revenir";
 import { EnLigne } from "@/app/accueil/[client]/en-ligne";
 import EspaceClient from "@/app/accueil/[client]/layout";
 import PageAccueil from "@/app/accueil/[client]/page";
+import { POST as activerAccueil } from "@/app/api/accueil/[client]/activer/route";
+import { POST as copilotkit } from "@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route";
+import { POST as essai } from "@/app/api/accueil/[client]/essai/route";
+import { POST as brancher } from "@/app/api/accueil/[client]/outils/[outil]/route";
+import { GET as lireOutils } from "@/app/api/accueil/[client]/outils/route";
+import { GET as lireEtat } from "@/app/api/accueil/[client]/route";
 import { POST as revenir } from "@/app/api/accueil/[client]/versions/[numero]/activer/route";
+import { POST as extrait } from "@/app/api/accueil/[client]/voix/[voix]/route";
 import { RailEspace } from "@/components/console/rail-espace";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
@@ -326,7 +333,7 @@ describe("revenir à une version d'avant (la route)", () => {
 
   it("au nom du client, la version publiée remise en service ; rien d'autre ne revient au navigateur", async () => {
     const r = await revenir(requete("client"), cible("1"));
-    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1, ordre: false }]);
+    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1, ordre: false, accord: false }]);
     expect(lectures()).toEqual(["GET ", "GET /versions/1", "POST /versions/1/activer"]);
     auNomDuClient();
     const j = await etat.db.un<{ action: string; detail: string; resultat: string }>("SELECT action, detail, resultat FROM admin_journal WHERE qui = ?", "client");
@@ -334,10 +341,17 @@ describe("revenir à une version d'avant (la route)", () => {
     expect(JSON.parse(j!.detail)).toEqual({ version: 1 });
   });
 
-  it("hors Cloudflare : un ordre part à l'installation, la réponse le dit", async () => {
+  it("hors Cloudflare : un ordre part à l'installation ; la réponse dit s'il attend l'accord du client", async () => {
     simule.activer = { annuaire: { zone: "client", porte: false }, pilotage: { ordre: 7, installation: true } };
-    const r = await revenir(requete("client"), cible("1"));
-    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1, ordre: true }]);
+    const reponse = async () => (await revenir(requete("client"), cible("1"))).json();
+    simule.fiche = { installation: { accord: false } };
+    expect(await reponse()).toEqual({ version_en_service: 1, ordre: true, accord: false });
+    // L'accord du client demandé (PILOTAGE_ACCORD, oui par défaut), inconnu (aucun relevé), ou l'installation pas encore branchée.
+    for (const [fiche, installation] of [[{ accord: true }, true], [{}, true], [{ accord: false }, false]] as const) {
+      simule.fiche = { installation: fiche };
+      simule.activer = { pilotage: { ordre: 7, installation } };
+      expect(await reponse(), JSON.stringify([fiche, installation])).toMatchObject({ ordre: true, accord: true });
+    }
   });
 
   it("ni un brouillon, ni celle en service : 409, rien n'est mis en service", async () => {
@@ -355,6 +369,7 @@ describe("revenir à une version d'avant (la route)", () => {
     expect((await revenir(requete("lecteur"), cible("1"))).status).toBe(403);
     expect((await revenir(requete("preparateur"), cible("1"))).status).toBe(403);
     expect((await revenir(requete("sansvoir"), cible("1"))).status).toBe(403);
+    expect((await revenir(requete("sansvoir"), cible("abc"))).status).toBe(403);
     expect((await revenir(requete("client"), cible("abc"))).status).toBe(400);
     expect(simule.appels).toEqual([]);
     expect((await revenir(requete("chef"), cible("1"))).status).toBe(200);
@@ -366,5 +381,24 @@ describe("revenir à une version d'avant (la route)", () => {
     simule.refus = { "/versions/1/activer": [403, raison] };
     const r = await revenir(requete("client"), cible("1"));
     expect([r.status, (await r.json()).erreur]).toEqual([403, raison]);
+  });
+});
+
+describe("la règle de l'espace, aussi pour les routes de l'Accueil", () => {
+  it("préparer sans voir le client : refusé avant tout appel à l'atelier", async () => {
+    const corps = (c: unknown) => new Request("http://localhost/api/accueil/agence-essai", {
+      method: "POST", headers: { origin: "http://localhost", "x-essai-qui": "sansvoir" }, body: JSON.stringify(c) });
+    const lecture = new Request("http://localhost/api/accueil/agence-essai", { headers: { "x-essai-qui": "sansvoir" } });
+    const p = () => ({ params: Promise.resolve({ client: CLIENT }) });
+    expect((await lireEtat(lecture, p())).status).toBe(403);
+    expect((await lireOutils(lecture, p())).status).toBe(403);
+    expect((await essai(corps({ version: 2, message: "x" }), p())).status).toBe(403);
+    expect((await activerAccueil(corps({ version: 2 }), p())).status).toBe(403);
+    expect((await brancher(corps({}), { params: Promise.resolve({ client: CLIENT, outil: "agenda" }) })).status).toBe(403);
+    expect((await extrait(corps({}), { params: Promise.resolve({ client: CLIENT, voix: "EST9Ui6982FZPSi7gCHi" }) })).status).toBe(403);
+    expect((await copilotkit(corps({}), p())).status).toBe(404);
+    expect(simule.appels).toEqual([]);
+    const client = new Request("http://localhost/api/accueil/agence-essai", { headers: { "x-essai-qui": "client" } });
+    expect((await lireEtat(client, p())).status).toBe(200);
   });
 });

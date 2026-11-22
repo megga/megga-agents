@@ -4,7 +4,7 @@ import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { peut, voitClient, type Acces } from "./admin/acces";
+import { exiger, peut, voitClient, type Acces } from "./admin/acces";
 import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
@@ -124,7 +124,8 @@ export const accueil = {
     appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
   // pilotage : hors Cloudflare, un ordre signé part à l'installation, qui l'applique à son prochain relevé.
   activer: (client: string, version: number) =>
-    appel<{ version_en_service: number; pilotage?: { ordre?: unknown } }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
+    appel<{ version_en_service: number; pilotage?: { ordre?: unknown; installation?: unknown } }>(client, `/versions/${version}/activer`, "POST", {},
+      ATTENTE_ACTIVER_MS),
   // L'espace du client (lot E4.1) : au nom du client, l'atelier ne rend jamais les coûts (réservés à MEGGA). installation :
   // hors Cloudflare, l'état de son dernier relevé.
   suivi: (client: string, jours: Jours) => appel<{ activite?: unknown; installation?: unknown }>(client, `/suivi?jours=${jours}`, "GET"),
@@ -137,9 +138,15 @@ export const accueil = {
 export const ficheDuRendu = cache((client: string) => accueil.client(client));
 
 /**
- * Qui ouvre l'espace d'un client (lot E4.1), sa mise en page et chacun de ses écrans : un membre qui voit ce client
- * (clients.voir, comme sa fiche dans l'admin, qui en montre les mêmes données) et peut préparer ses versions ; sinon 404.
+ * La règle de l'espace d'un client (lot E4.1), pour ses écrans comme pour ses routes : voir ce client (clients.voir, comme sa
+ * fiche dans l'admin, qui en montre les mêmes données) et préparer ses versions (DROIT_ACCUEIL). Une route garde le second
+ * (garde), puis exige le premier ici : 403, comme garde.
  */
+export function exigerEspace(a: Acces): void {
+  exiger(a, "clients.voir");
+}
+
+/** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 export async function gardeEspace(client: string): Promise<Acces> {
   const a = await gardePage("clients.voir", client);
   if (!peut(a, DROIT_ACCUEIL)) notFound();
@@ -147,14 +154,15 @@ export async function gardeEspace(client: string): Promise<Acces> {
 }
 
 /**
- * Qui peut parler à l'accueil d'un client : un membre en cours, qui voit ce client et peut préparer ses versions. Hors GET,
+ * Qui peut parler à l'accueil d'un client : un membre en cours, qui voit ce client (périmètre et clients.voir) et peut
+ * préparer ses versions, la règle de l'espace. Hors GET,
  * la requête vient de la console (même règle que l'admin). Pour la route de CopilotKit, dont le corps doit rester intact.
  */
 export async function accesAccueil(requete: Request, client: string): Promise<Acces> {
   const s = await sessionDe(requete);
   if (!s) throw new Refus(401, TA.connectezVous);
   const a = await accesDe(await pret(), s.user);
-  if (!a || !voitClient(a, client) || !peut(a, DROIT_ACCUEIL)) throw new Refus(404, TA.introuvable);
+  if (!a || !voitClient(a, client) || !peut(a, DROIT_ACCUEIL) || !peut(a, "clients.voir")) throw new Refus(404, TA.introuvable);
   if (requete.method !== "GET" && requete.method !== "HEAD" && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
   return a;
 }

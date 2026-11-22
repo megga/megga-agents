@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { accueil, DROIT_ACCUEIL } from "@/lib/accueil";
+import { accueil, DROIT_ACCUEIL, exigerEspace } from "@/lib/accueil";
 import { garde } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 
@@ -19,7 +19,8 @@ function adresseDeRetour(client: string, env: Record<string, string | undefined>
 
 export const POST = garde(
   { droit: DROIT_ACCUEIL, client: (p: P) => p.client, action: "accueil.brancher", detail: (_c, p: P) => ({ outil: p.outil }) },
-  async ({ params }) => {
+  async ({ acces, params }) => {
+    exigerEspace(acces);
     if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(params.outil)) throw new Refus(404, TA.introuvable);
     const retour = adresseDeRetour(params.client);
     return accueil.lienOutil(params.client, params.outil, retour);
