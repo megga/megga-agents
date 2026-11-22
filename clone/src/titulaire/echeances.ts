@@ -33,6 +33,7 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
     await m.planifier("ingestion", Date.now() + 6 * 3600_000, { fournisseur });
     return;
   }
+  if (m.reglage("coupe_megga") === "1") return; // coupé par MEGGA : l'ingestion reprendra à la relance
   const textes = [];
   for (const x of lot) textes.push(`To: ${await m.d(x.a_c, "mails:a")}\nSubject: ${await m.d(x.sujet_c, "mails:sujet")}\n\n${await m.d(x.corps_c, "mails:corps")}`);
   const r = await m.env.PASSERELLE.generer({

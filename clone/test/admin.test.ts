@@ -1,7 +1,7 @@
 // La console de MEGGA côté Clones (lot C1.6) : des totaux et la fiche d'un titulaire, en nombres seulement, à la clé
 // d'administration seule ; couper un clone (le titulaire ne peut pas le relancer, il est prévenu), puis le relancer.
 
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { instanceDe } from "../src/porte/instances";
 import { describe, expect, it } from "vitest";
 
@@ -32,7 +32,7 @@ describe("la console de MEGGA côté Clones", () => {
     await inscrire("adm2@exemple.de", "DE");
     await appel("/moi", { jeton: a.jeton }); // une visite : actif du jour
     const t = (await appel("/interne/admin/totaux", { jeton: ADMIN })).corps;
-    expect(t).toMatchObject({ titulaires: 2, inscrits_jour: 2, inscrits_7j: 2, actifs_jour: 1, actifs_7j: 1, coupes: 0, par_zone: { autres: 2 }, par_pays: { autres: 2 }, par_offre: { autres: 2 } });
+    expect(t).toMatchObject({ titulaires: 2, inscrits_jour: 2, inscrits_7j: 2, actifs_jour: 1, actifs_7j: 1, coupes: 0, par_zone: {}, par_pays: {}, par_offre: { free: 2 } });
     expect(JSON.stringify(t)).not.toMatch(/t_|Camille|@/);
   });
 
@@ -100,5 +100,35 @@ describe("la console de MEGGA côté Clones", () => {
     const avant = await env.ANNUAIRE.prepare("SELECT vu_le FROM titulaires WHERE id = ?").bind(a.titulaire).first("vu_le");
     await appel("/moi", { jeton: a.jeton });
     expect(await env.ANNUAIRE.prepare("SELECT vu_le FROM titulaires WHERE id = ?").bind(a.titulaire).first("vu_le")).toBe(avant);
+  });
+
+  it("une pause mise pendant la coupure est celle que la relance rend", async () => {
+    const a = await inscrire("adm8@exemple.fr");
+    await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    await appel("/pause", { jeton: a.jeton, corps: { pause: true } });
+    await appel("/interne/admin/relancer", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    expect((await appel("/moi", { jeton: a.jeton })).corps).toMatchObject({ pause: true, coupe: false });
+  });
+
+  it("coupé : le point du jour est mis de côté sans réveil ; à la relance, lui seul reprend", async () => {
+    const a = await inscrire("adm9@exemple.fr");
+    const stub = await instanceDe(env, a.titulaire, "europe");
+    const lire = () =>
+      runInDurableObject(stub, async (_o, etat) => etat.storage.sql.exec("SELECT genre, quand, donnees FROM echeances ORDER BY id").toArray() as { genre: string; quand: number; donnees: string }[]);
+    await appel("/interne/admin/couper", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    await runInDurableObject(stub, async (_o, etat) => {
+      etat.storage.sql.exec("UPDATE echeances SET quand = ? WHERE genre = 'point_du_jour'", Date.now() - 1000);
+      etat.storage.sql.exec("INSERT INTO echeances (genre, quand, donnees) VALUES ('point_du_jour', ?, '{}')", Date.now() + 1800_000); // pas encore dû
+    });
+    await runDurableObjectAlarm(stub);
+    const mis = await lire();
+    expect(mis.filter((e) => JSON.parse(e.donnees).coupee === 1)).toHaveLength(1);
+    expect(mis.find((e) => JSON.parse(e.donnees).coupee === 1)!.quand).toBeGreaterThan(Date.now() + 300 * 86_400_000);
+    expect(((await appel("/notifications", { jeton: a.jeton })).corps as unknown as Json[]).filter((n) => /Depuis hier/.test(n.texte))).toHaveLength(0);
+    await appel("/interne/admin/relancer", { jeton: ADMIN, corps: { titulaire: a.titulaire } });
+    const repris = await lire();
+    expect(repris.filter((e) => JSON.parse(e.donnees).coupee === 1)).toHaveLength(0);
+    // Celui qui n'était pas mis de côté garde son heure.
+    expect(repris.filter((e) => e.quand > Date.now() + 1000_000)).toHaveLength(1);
   });
 });

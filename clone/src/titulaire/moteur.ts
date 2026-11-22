@@ -78,6 +78,12 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   const niveau = config.clone.niveau;
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
+    // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
+    if (m.reglage("coupe_megga") === "1") {
+      rembourser();
+      reponse = "Votre clone est en pause.";
+      break;
+    }
     // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
     if (m.depenseDuJour().atteint) {
       rembourser();

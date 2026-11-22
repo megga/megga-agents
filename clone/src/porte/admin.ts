@@ -15,14 +15,19 @@ const JOUR = 86_400_000;
 export const debutDuJour = (t = Date.now()) => t - (t % JOUR);
 
 type Compte = { cle: string; n: number };
-/** Au-dessous de 5 titulaires, un pays ou une zone se fond dans « autres » : un compte de 1 désignerait quelqu'un. */
+/**
+ * Au-dessous de 5 titulaires, un pays ou une zone se fond dans « autres », et « autres » lui-même ne s'affiche qu'à partir
+ * de 5 : un petit compte désignerait quelqu'un. Les offres ne désignent personne : leurs comptes sont exacts.
+ */
 const SEUIL = 5;
-function parCle(l: Compte[]): Record<string, number> {
+function parCle(l: Compte[], seuil = SEUIL): Record<string, number> {
   const r: Record<string, number> = {};
+  let autres = 0;
   for (const x of l) {
-    const cle = x.n < SEUIL ? "autres" : x.cle;
-    r[cle] = (r[cle] ?? 0) + x.n;
+    if (x.n < seuil) autres += x.n;
+    else r[x.cle] = x.n;
   }
+  if (autres >= seuil) r.autres = autres;
   return r;
 }
 
@@ -41,10 +46,11 @@ export async function totaux(env: Env): Promise<Record<string, unknown>> {
            SUM(CASE WHEN vu_le >= ?2 THEN 1 ELSE 0 END) AS actifs_7j,
            SUM(CASE WHEN cree_le >= ?1 THEN 1 ELSE 0 END) AS inscrits_jour,
            SUM(CASE WHEN cree_le >= ?2 THEN 1 ELSE 0 END) AS inscrits_7j,
-           SUM(coupe) AS coupes
+           SUM(coupe) AS coupes,
+           SUM(CASE WHEN offre = 'free' AND cree_le >= ?3 THEN 1 ELSE 0 END) AS gratuits_mois
          FROM titulaires WHERE etat = 'actif'`,
       )
-      .bind(jour, semaine),
+      .bind(jour, semaine, Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)),
   ]);
   const c = (chiffres.results[0] ?? {}) as Record<string, number | null>;
   return {
@@ -54,10 +60,11 @@ export async function totaux(env: Env): Promise<Record<string, unknown>> {
     inscrits_jour: c.inscrits_jour ?? 0,
     inscrits_7j: c.inscrits_7j ?? 0,
     coupes: c.coupes ?? 0,
-    places_gratuites: Number(env.PLACES_GRATUITES),
+    // Les places gratuites du mois encore libres (la valve de naissance, index.ts).
+    places_gratuites: Math.max(0, Number(env.PLACES_GRATUITES) - Number(c.gratuits_mois ?? 0)),
     par_zone: parCle(zones.results as Compte[]),
     par_pays: parCle(pays.results as Compte[]),
-    par_offre: parCle(offres.results as Compte[]),
+    par_offre: parCle(offres.results as Compte[], 0),
   };
 }
 
