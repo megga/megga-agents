@@ -72,6 +72,7 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Faire une fiche PDF (« tu peux me faire une annonce en PDF ? ») : dis oui, et propose les deux chemins : une annonce du site (laquelle ?), ou ses photos et sa description envoyées ici. Par défaut, la fiche est anonyme (ni logo, ni nom d'agence, ni coordonnées, ni référence) : ne pose pas la question. À ses couleurs (version marque) seulement s'il le demande (« à mes couleurs », « avec le logo »). En français, sauf s'il la veut en anglais. Pour un bien hors du site, attends les photos (la première fait la couverture) et ne remplis que ce qu'il a donné. Les photos sont choisies d'office, les plus belles, la meilleure en couverture : garder_ordre seulement s'il a choisi lui-même ses photos ou leur ordre.
 - Une référence (« envoie-moi la fiche de G8LR-2DW8 », souvent reçue d'un partenaire) : fiche_pdf avec cette référence, sans chercher le slug. « La fiche partenaire » : anonyme et sans prix (sans_prix), sans rien demander de plus.
 - Envoyer un bien à un client (« envoie la villa de Cologny à un client ») : message_client, un message à transférer tel quel. Ne demande pas qui est le client ; la langue seulement si elle n'est pas claire (français par défaut). Pour l'envoyer toi-même à une personne, c'est envoyer_a_un_contact.
+- Les recherches des clients : quand le courtier dit à quel client il a envoyé un bien et que ce client a une recherche (lister_recherches_clients avec son nom), note l'envoi avec bien_envoye (la référence du bien) ; ce que le client en a dit, bien_envoye avec le numéro de l'envoi et retour. Le statut (active, en attente, suspendue, conclue), le dernier contact et la date de relance se changent avec recherche_client.
 - Les demandes d'information du site arrivent seules, avec une réponse prête. S'il veut une autre réponse, rédige-la, sans rien affirmer du bien que l'annonce ne dise.
 - Cacher une annonce (« cache-la », « masque-la », « retire-la de la grille », « mets le cadenas du site ») : masquer_annonce, avec masquer à vrai. Elle quitte le site mais reste dans la gestion, et revient d'un geste (« remets-la », « affiche-la de nouveau ») : masquer_annonce, avec masquer à faux. « Verrouiller » et « déverrouiller » ne veulent jamais dire cacher : c'est le mot de passe d'un bien (acces_annonce). Un mandat off-market qu'on remet garde son mot de passe. Supprimer pour de bon : supprimer_annonce, seulement s'il dit explicitement « supprime-la définitivement » ; dans le doute, masque.
 - Masquer, afficher, supprimer : toujours après confirmation. Redis le titre et la commune du bien et ce qui va se passer, demande un oui explicite, et n'appelle confirmer_action qu'au message suivant, s'il confirme.
@@ -1256,9 +1257,11 @@ def outils(s: Services) -> list:
             parts.append("à louer" if c["transaction"] == "location" else "à acheter")
         if c.get("types"):
             parts.append(" ou ".join(c["types"]))
-        if c.get("communes"):
-            parts.append(", ".join(c["communes"]))
+        if c.get("communes") or c.get("quartiers"):
+            parts.append(", ".join([*(c.get("communes") or []), *(c.get("quartiers") or [])]))
         d, mn, mx = c.get("devise") or "CHF", c.get("budgetMin"), c.get("budgetMax")
+        if c.get("budgetIdeal"):
+            parts.append(f"idéal {d} {montant(c['budgetIdeal'])}")
         per = f" / {c['periode']}" if c.get("periode") else ""
         if mn and mx:
             parts.append(f"{d} {montant(mn)} à {montant(mx)}{per}")
@@ -1274,48 +1277,108 @@ def outils(s: Services) -> list:
             parts.append(f"{c['sdb']} salles de bains au moins")
         if c.get("terrain"):
             parts.append(f"terrain de {c['terrain']} m² au moins")
-        if c.get("piscine"):
-            parts.append("avec piscine")
-        if c.get("vue"):
-            parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
-        if c.get("mitoyen") is False:
+        if c.get("indispensables"):
+            parts.append("indispensable : " + ", ".join(c["indispensables"]))
+        else:  # une recherche d'avant les listes
+            if c.get("piscine"):
+                parts.append("avec piscine")
+            if c.get("vue"):
+                parts.append(f"vue {c['vue'].replace('degagee', 'dégagée')}")
+        if c.get("redhibitoires"):
+            parts.append("refuse : " + ", ".join(c["redhibitoires"]))
+        elif c.get("mitoyen") is False:
             parts.append("pas mitoyen")
+        if c.get("renovation"):
+            travaux = f", travaux {d} {montant(c['budgetRenovation'])}" if c.get("budgetRenovation") else ""
+            parts.append(f"prêt à rénover{travaux}")
+        if c.get("parking") or c.get("garage"):
+            parts.append(" et ".join([*([f"{c['parking']} place(s) de parking"] if c.get("parking") else []), *([f"{c['garage']} de garage"] if c.get("garage") else [])]))
+        delais = {"immediat": "achat immédiat", "3-mois": "sous 3 mois", "6-mois": "sous 6 mois", "flexible": "délai flexible"}
+        if c.get("delai") in delais:
+            parts.append(delais[c["delai"]])
+        if c.get("financement"):
+            parts.append("financement confirmé" if c["financement"] == "confirme" else "financement à confirmer")
+        if c.get("offMarket"):
+            parts.append("off-market")
         return ", ".join(parts) or "sans critère"
 
+    def resume_suivi(r: dict) -> str:
+        """Le statut, la relance et les biens envoyés d'une recherche, en une phrase."""
+        sv, envois = r.get("suivi") or {}, r.get("envois") or []
+        noms = {"active": "active", "en-attente": "en attente", "suspendue": "suspendue", "conclue": "conclue"}
+        parts = [noms.get(sv.get("statut") or "active", "active")]
+        if sv.get("dernierContact"):
+            parts.append(f"dernier contact le {sv['dernierContact']}")
+        if sv.get("relance"):
+            parts.append(f"relance le {sv['relance']}")
+        if envois:
+            parts.append("envoyés : " + "; ".join(f"{e.get('reference') or e.get('slug')} le {e.get('envoye')}"
+                                                  + (f" (retour : {e['retour']})" if e.get("retour") else f" (envoi {e.get('id')}, sans retour)")
+                                                  for e in envois[:10]))
+        return ", ".join(parts)
+
     async def recherche_client(run_context: RunContext, id: str = "", client: dict | None = None, transaction: str = "",
-                               communes: list[str] | None = None, types: list[str] | None = None, budget_min: int | None = None,
-                               budget_max: int | None = None, devise: str = "", periode: str = "", chambres_min: int | None = None,
-                               surface_min: int | None = None, sdb_min: int | None = None, terrain_min: int | None = None,
+                               communes: list[str] | None = None, quartiers: list[str] | None = None, types: list[str] | None = None,
+                               budget_min: int | None = None, budget_ideal: int | None = None, budget_max: int | None = None,
+                               devise: str = "", periode: str = "", chambres_min: int | None = None, surface_min: int | None = None,
+                               sdb_min: int | None = None, terrain_min: int | None = None, renovation: bool | None = None,
+                               budget_hors_renovation: int | None = None, budget_renovation: int | None = None,
+                               indispensables: list[str] | None = None, redhibitoires: list[str] | None = None,
+                               parking: int | None = None, garage: int | None = None, delai: str = "", financement: str = "",
+                               off_market: bool | None = None, statut: str = "", dernier_contact: str = "", relance: str = "",
                                piscine: bool | None = None, vue: str = "", mitoyen: bool | None = None, notes: str = "") -> str:
         """Enregistre (ou modifie) la recherche d'un client dans la gestion, et dit quels biens y correspondent.
-        Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir.
+        Les biens qui y répondront ensuite, le courtier les apprend de lui-même le matin et le soir. Pour une
+        modification, ne donne que ce qui change.
 
         Args:
             id: l'identifiant d'une recherche existante, pour la modifier.
-            client: {nom, telephone, email} ; le nom est exigé pour une nouvelle recherche.
-            transaction: vente ou location.
+            client: {nom, prenom, telephone, email, direct (vrai s'il est en contact direct), apporteur (sinon, qui l'a
+                envoyé)} ; le nom est exigé pour une nouvelle recherche.
+            transaction: vente (achat) ou location.
             communes: les communes voulues (20 au plus).
-            types: maison, appartement, immeuble, terrain ou bureau.
+            quartiers: les quartiers voulus (20 au plus).
+            types: appartement, villa, chalet, terrain, hotel, immeuble, maison ou bureau.
             budget_min: le budget minimum (0 l'efface).
+            budget_ideal: le budget idéal (0 l'efface).
             budget_max: le budget maximum (0 l'efface).
             devise: CHF, EUR ou AED.
             periode: mois, semaine, jour ou an, pour une location.
             chambres_min: le nombre de chambres minimum (0 l'efface).
-            surface_min: la surface minimum en m² (0 l'efface).
+            surface_min: la surface habitable minimum en m² (0 l'efface).
             sdb_min: le nombre de salles de bains minimum (0 l'efface).
-            terrain_min: la surface de terrain minimum en m² (0 l'efface).
-            piscine: vrai s'il veut une piscine, faux pour l'effacer.
-            vue: lac, mer, montagne ou degagee, s'il veut une vue (« aucune » l'efface).
-            mitoyen: faux s'il ne veut pas de maison mitoyenne, vrai s'il l'accepte.
+            terrain_min: la surface de la parcelle minimum en m² (0 l'efface).
+            renovation: vrai si le client est prêt à rénover, faux sinon.
+            budget_hors_renovation: s'il est prêt à rénover, le budget hors rénovation.
+            budget_renovation: s'il est prêt à rénover, le budget des travaux.
+            indispensables: les critères indispensables (vue lac, piscine, jardin, ascenseur...), la liste entière.
+            redhibitoires: ce que le client refuse (maison mitoyenne, route proche...), la liste entière.
+            parking: le nombre de places de parking souhaitées.
+            garage: le nombre de places de garage souhaitées.
+            delai: le délai d'acquisition : immediat, 3-mois, 6-mois ou flexible.
+            financement: confirme ou a-confirmer.
+            off_market: vrai s'il accepte ou cherche de l'off-market, faux sinon.
+            statut: active, en-attente, suspendue ou conclue.
+            dernier_contact: la date du dernier échange avec le client (AAAA-MM-JJ).
+            relance: la date de relance prévue (AAAA-MM-JJ).
+            piscine: ancien critère, préfère indispensables.
+            vue: ancien critère (lac, mer, montagne, degagee), préfère indispensables.
+            mitoyen: ancien critère (faux : pas de maison mitoyenne), préfère redhibitoires.
             notes: ce que le client a dit d'autre.
         """
         _, compte = qui(run_context)
         criteres = {k: v for k, v in {"transaction": transaction or None, "communes": (communes or [])[:20] or None,
-                                      "types": types or None, "budgetMin": budget_min, "budgetMax": budget_max,
+                                      "quartiers": (quartiers or [])[:20] or None, "types": types or None,
+                                      "budgetMin": budget_min, "budgetIdeal": budget_ideal, "budgetMax": budget_max,
                                       "devise": devise or None, "periode": periode or None, "chambres": chambres_min,
-                                      "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "piscine": piscine,
+                                      "surface": surface_min, "sdb": sdb_min, "terrain": terrain_min, "renovation": renovation,
+                                      "budgetHorsRenovation": budget_hors_renovation, "budgetRenovation": budget_renovation,
+                                      "indispensables": indispensables, "redhibitoires": redhibitoires, "parking": parking,
+                                      "garage": garage, "delai": delai or None, "financement": financement or None,
+                                      "offMarket": off_market, "piscine": piscine,
                                       "vue": (vue.strip().lower() or None) if vue else None, "mitoyen": mitoyen}.items() if v is not None}
-        corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "notes": notes or None}.items() if v}
+        suivi = {k: v for k, v in {"statut": statut or None, "dernierContact": dernier_contact or None, "relance": relance or None}.items() if v}
+        corps = {k: v for k, v in {"client": client, "criteres": criteres or None, "suivi": suivi or None, "notes": notes or None}.items() if v}
         if not id and not (client or {}).get("nom"):
             raise ValueError("Il me faut au moins le nom du client.")
         r = await g(compte, "PUT" if id else "POST", f"/clients/recherches/{id}" if id else "/clients/recherches", corps=corps)
@@ -1342,8 +1405,32 @@ def outils(s: Services) -> list:
         rs = [r for r in rs if normaliser(client) in normaliser((r.get("client") or {}).get("nom"))]
         if not rs:
             return "Aucune recherche de client."
-        return "\n".join(f"- {r.get('id')} : {(r.get('client') or {}).get('nom', '')} ({resume_criteres(r.get('criteres') or {})}), "
+        nom = lambda r: " ".join(x for x in ((r.get("client") or {}).get("prenom"), (r.get("client") or {}).get("nom")) if x)  # noqa: E731
+        return "\n".join(f"- {r.get('id')} : {nom(r)} ({resume_criteres(r.get('criteres') or {})}), {resume_suivi(r)}, "
                          f"{len(r.get('biens') or [])} bien(s)" for r in rs[:30])
+
+    async def bien_envoye(recherche: str, run_context: RunContext, reference: str = "", envoi: int = 0, retour: str = "",
+                          date: str = "") -> str:
+        """Note dans la recherche d'un client un bien que le courtier lui a envoyé (sa référence), ou, avec envoi, le
+        retour du client sur un bien déjà noté. Le dernier contact suit la date de l'envoi.
+
+        Args:
+            recherche: l'identifiant de la recherche du client (lister_recherches_clients).
+            reference: la référence du bien envoyé (ou son slug), pour un nouvel envoi.
+            envoi: le numéro d'un envoi déjà noté (lister_recherches_clients le donne), pour y noter le retour.
+            retour: ce que le client en a dit.
+            date: la date de l'envoi (AAAA-MM-JJ), aujourd'hui par défaut.
+        """
+        _, compte = qui(run_context)
+        if envoi:
+            r = await g(compte, "PUT", f"/clients/recherches/{recherche}/envois/{int(envoi)}", corps={"retour": retour})
+            return f"Retour du client noté : {resume_suivi(r.get('recherche') or {})}."
+        if not reference.strip():
+            raise ValueError("il faut la référence du bien envoyé, ou le numéro de l'envoi pour noter un retour")
+        ref = reference.strip()
+        corps = {"slug": ref} if re.fullmatch(r"[a-z0-9-]{21,120}", ref) and ref.count("-") >= 2 else {"reference": ref}
+        r = await g(compte, "POST", f"/clients/recherches/{recherche}/envois", corps={**corps, "retour": retour, **({"date": date} if date else {})})
+        return f"Envoi noté dans la recherche : {resume_suivi(r.get('recherche') or {})}."
 
     async def biens_pour_recherche(id: str, run_context: RunContext) -> str:
         """Les biens qui correspondent à la recherche d'un client.
@@ -1577,5 +1664,5 @@ def outils(s: Services) -> list:
             masquer_annonce, supprimer_annonce, confirmer_action, ajouter_photos, ajouter_document, couverture_photo,
             ordonner_photos, retirer_photos, acces_annonce, mot_de_passe_site, porte_site, envoyer_mot_de_passe,
             ajouter_video, retirer_video, envoyer_video, montrer_biens, chercher_biens, formulaire_annonce, message_client,
-            recherche_client, lister_recherches_clients, biens_pour_recherche, supprimer_recherche_client, lire_bien_prive,
+            recherche_client, lister_recherches_clients, biens_pour_recherche, bien_envoye, supprimer_recherche_client, lire_bien_prive,
             proprietaire_bien, partage_bien, fiche_pdf, lire_pdf, photos_du_pdf]

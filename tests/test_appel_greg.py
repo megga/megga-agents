@@ -105,6 +105,34 @@ def test_les_criteres_d_une_recherche_client(alix):
     assert "immeuble, 3 salles de bains au moins, terrain de 1000 m² au moins, avec piscine, vue lac, pas mitoyen" in r
 
 
+def test_les_colonnes_de_greg_et_les_biens_envoyes(alix):
+    """La base des recherches (Greg, vocal du 22.11.2026) : toutes ses colonnes partent à la gestion, et les biens
+    envoyés au client et son retour se notent sur sa recherche."""
+    o, _, site, *_ = alix
+    r = run(o["recherche_client"](Tour(GREG, "t1"), client={"nom": "Martin", "prenom": "Jeanne", "direct": False, "apporteur": "Marc"},
+                                  types=["villa", "chalet"], quartiers=["Champel"], budget_ideal=4_500_000, budget_max=6_000_000,
+                                  renovation=True, budget_renovation=800_000, indispensables=["vue lac", "jardin"],
+                                  redhibitoires=["route proche"], parking=2, garage=1, delai="3-mois", financement="a-confirmer",
+                                  off_market=True, statut="en-attente", relance="2026-12-01"))
+    corps = site.recherches_envoyees[-1]
+    c = corps["criteres"]
+    assert corps["client"]["prenom"] == "Jeanne" and corps["suivi"] == {"statut": "en-attente", "relance": "2026-12-01"}
+    assert (c["quartiers"], c["budgetIdeal"], c["renovation"], c["budgetRenovation"], c["garage"], c["delai"], c["offMarket"]) == \
+        (["Champel"], 4_500_000, True, 800_000, 1, "3-mois", True)
+    assert "indispensable : vue lac, jardin" in r and "refuse : route proche" in r and "prêt à rénover" in r and "sous 3 mois" in r
+    # Un bien envoyé, puis le retour du client sur ce bien.
+    e = run(o["bien_envoye"]("r1", Tour(GREG, "t2"), reference="FSP-1234"))
+    assert site.envois_notes[-1] == ("POST", "r1", None, {"reference": "FSP-1234", "retour": ""}) and "FSP-1234 le 2026-11-22" in e
+    e = run(o["bien_envoye"]("r1", Tour(GREG, "t3"), envoi=7, retour="Trop de travaux."))
+    assert site.envois_notes[-1] == ("PUT", "r1", "7", {"retour": "Trop de travaux."}) and "retour : Trop de travaux." in e
+    with pytest.raises(ValueError):
+        run(o["bien_envoye"]("r1", Tour(GREG, "t4")))
+    # Les deux routes des envois, et elles seules, passent le garde-fou des chemins de la gestion.
+    from packs.immobilier.gestion import CHEMIN
+    assert CHEMIN.fullmatch("/clients/recherches/r1/envois") and CHEMIN.fullmatch("/clients/recherches/r1/envois/7")
+    assert not CHEMIN.fullmatch("/clients/recherches/r1/envois/7/x") and not CHEMIN.fullmatch("/clients/recherches/r1/envois/x")
+
+
 # Le rapprochement du matin et du soir
 
 def test_les_heures_de_passage():
