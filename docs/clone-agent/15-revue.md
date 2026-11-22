@@ -1,8 +1,8 @@
-# 14. La revue de l'architecture, et les modèles par offre
+# 15. La revue de l'architecture, et les modèles par offre
 
 Demande de Thomas (22.11.2026) : sur quel modèle tourne le clone, peut-on donner un modèle plus ou moins puissant selon l'offre, et l'architecture prévue tient-elle (solidité, fiabilité, robustesse, rentabilité, attractivité) ?
 
-Ce fichier est une revue, pas une décision. Il s'appuie sur [13-architecture-mondiale.md](13-architecture-mondiale.md), [10-tarifs.md](10-tarifs.md), [12-confidentialite.md](12-confidentialite.md) et sur le prototype [clone/](../../clone/README.md). Les prix des modèles sont ceux d'Anthropic relevés le 03.11.2026 ; les remarques sur le marché datent de mi-2026 et sont à revérifier.
+Ce fichier est une revue, pas une décision. Il s'appuie sur [13-architecture-mondiale.md](13-architecture-mondiale.md), [10-tarifs.md](10-tarifs.md), [12-confidentialite.md](12-confidentialite.md) et sur le prototype [clone/](../../clone/README.md). Les limites et les prix des fournisseurs, et les décisions de Julien du 22.11.2026 (Workers AI pour les modèles maison, l'API directe de Claude), sont dans [14-verifications-c1.md](14-verifications-c1.md), écrit le même jour : là où les deux diffèrent, 14 fait foi. Les prix des modèles sont ceux d'Anthropic relevés le 03.11.2026 ; les remarques sur le marché datent de mi-2026 et sont à revérifier.
 
 ## L'architecture prévue, en un schéma
 
@@ -106,7 +106,7 @@ Le produit ne nomme jamais le modèle. Ultra ne peut donc pas se vendre sur « O
 1. **Les mécanismes du 99,9 % de [10-tarifs.md](10-tarifs.md) (« La disponibilité et le temps de travail ») décrivent l'ancienne architecture** : réserve de conteneurs, base de cellule qui bascule. Ils n'existent pas dans 13. À réécrire.
 2. **Une tâche traverse des fournisseurs en série** : Cloudflare, la passerelle, l'hébergeur des modèles ouverts, Anthropic, Gmail. Aucun ne garantit 99,9 % à MEGGA. Comme la passerelle échoue fermée, une panne de l'hébergeur des modèles ouverts arrête le tri et toutes les tâches sensibles.
 3. **Recommandation** : au lancement, un objectif de disponibilité publié, pas un engagement dédommagé ; deux hébergeurs de modèles ouverts par zone ; la mesure limitée à ce que MEGGA tient (la porte et l'instance répondent).
-4. **Les secours de modèle côté serveur** (`fallbacks: "default"`) n'existent que sur l'API directe d'Anthropic. Si la voie européenne passe par Bedrock (13), il faut les secours côté client.
+4. **Les secours de modèle côté serveur** (`fallbacks: "default"`) ne jouent que sur un refus pour raison de sécurité, jamais sur une panne ([14](14-verifications-c1.md), section 5). Julien a retenu l'API directe, qui les garde ; le secours en cas de panne d'Anthropic reste à écrire côté passerelle.
 
 ### Robustesse
 

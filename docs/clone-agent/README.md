@@ -32,9 +32,9 @@ Trois briques nouvelles, posées sur le socle existant :
 | Ressemblance | **Complète** : style d'écriture et décisions, voix clonée, avatar vidéo (dans cet ordre) |
 | Offres | **Free, Plus (20), Pro (100), Ultra (200), et Local (5)** pour un clone sur sa propre machine ; chaque abonnement couvre son coût cloud ([10-tarifs.md](10-tarifs.md)) |
 | Identité | **Aucun modèle nommé**, sur aucune offre : on voit son clone et MEGGA, jamais la technique ([11-offre-locale.md](11-offre-locale.md)) |
-| Confidentialité | **Rien en clair vers un modèle extérieur** : données brutes traitées par des modèles maison dans la zone, texte pseudonymisé seulement vers l'extérieur, données sensibles jamais dehors ([12-confidentialite.md](12-confidentialite.md)) |
+| Confidentialité | **Rien en clair vers un modèle extérieur** : données brutes traitées par des modèles maison (sur Workers AI au départ, [14](14-verifications-c1.md)), texte pseudonymisé seulement vers l'extérieur, données sensibles jamais dehors ([12-confidentialite.md](12-confidentialite.md)) |
 | Local | **Hybride et sans couture** : la machine fait ce qu'elle peut, le cloud prend le relais et veille quand elle dort, sans que le titulaire le voie |
-| Infrastructure | **Mondiale et payée à l'usage** (confiée à Claude) : une instance par titulaire, née à l'inscription, qui dort quand elle ne sert pas ; aucune avance de trésorerie ; une feuille de route qui grandit avec les clients ([13-architecture-mondiale.md](13-architecture-mondiale.md), à valider par Julien) |
+| Infrastructure | **Mondiale et payée à l'usage** (confiée à Claude) : une instance par titulaire, née à l'inscription, qui dort quand elle ne sert pas ; aucune avance de trésorerie ; une feuille de route qui grandit avec les clients ([13-architecture-mondiale.md](13-architecture-mondiale.md), moteur validé par Julien le 22.11.2026) |
 
 ## Le dossier
 
@@ -53,7 +53,8 @@ Trois briques nouvelles, posées sur le socle existant :
 | [11-offre-locale.md](11-offre-locale.md) | l'offre Local hybride (orchestrateur, renfort cloud, veilleur), et l'identité unique du clone sur toutes les offres |
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
-| [14-revue.md](14-revue.md) | la revue de l'architecture (22.11.2026) : les modèles utilisés aujourd'hui, un modèle selon l'offre, et le challenge sur la solidité, la fiabilité, la robustesse, la rentabilité et l'attractivité |
+| [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison (Workers AI), voie de Claude, workerd ; les décisions de Julien du 22.11.2026 |
+| [15-revue.md](15-revue.md) | la revue de l'architecture (22.11.2026) : les modèles utilisés aujourd'hui, un modèle selon l'offre, et le challenge sur la solidité, la fiabilité, la robustesse, la rentabilité et l'attractivité |
 
 ## Les principes qui ne bougent pas
 
@@ -91,7 +92,7 @@ Trois briques nouvelles, posées sur le socle existant :
 ## Ce qu'on attend de Julien
 
 1. Lire ce dossier, corriger ce qui ne tient pas, trancher les questions ouvertes de chaque fichier (elles sont rassemblées dans [08-lots.md](08-lots.md)).
-2. Valider l'ordre des lots et le périmètre de la première version publique (C1 à C5, « le clone qui écrit »).
+2. Valider l'ordre des lots et le périmètre de la première version publique (ouverte dès C1, complète à C5, « le clone qui écrit »).
 3. Choisir avec Thomas un juriste pour l'AI Act, le RGPD et la nLPD avant le lot C4 (le clone agit au nom de quelqu'un).
 
 ## La console et l'espace client

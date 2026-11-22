@@ -41,7 +41,7 @@ Ses chiffres viennent du relevé chiffré : chaque agent envoie ses nombres tout
 | Les clients payants | MEGGA abonne une entreprise et lui envoie son lien de paiement | le titulaire s'abonne seul : la console suit des cohortes (en essai, payant, parti) et les options (voix, avatar, zone Suisse, app ordinateur) | C1, prix après C4 |
 | Les gestes de MEGGA | créer un client, régler l'avancé, reprendre la main, forcer une version | sur un clone, MEGGA ne règle rien et ne lit rien : elle peut seulement le couper, ou entrer par un accès de support que le titulaire a ouvert lui-même | C1, C4 |
 
-Les pools, les cellules et leurs alertes sont décrits dans `09-infrastructure.md`, qui n'est pas encore sur `main` (voir plus bas).
+Pools et cellules viennent de [09-infrastructure.md](09-infrastructure.md). Pour le clone, [13-architecture-mondiale.md](13-architecture-mondiale.md) les remplace par une instance par titulaire : les lignes de ce fichier qui en parlent sont à reprendre avec les écrans des clones, en C1.
 
 ## Les écrans, un par un
 
@@ -78,10 +78,6 @@ Aucun écran des clones ne peut être honnête avant que ces nombres existent.
 | Avec C6 | les minutes de navigateur et les recettes en échec |
 
 Avant C1, rien à changer dans la console : elle sert les agents d'entreprise, et le cadrage ne les touche pas.
-
-## À noter : un fichier du cadrage manque sur `main`
-
-La description de la PR #109 annonce dix fichiers, dont `09-infrastructure.md`. Ce fichier est resté sur la branche `megga/clone-agent` : son commit (`afdcc96`) a été poussé quelques secondes avant la fusion et n'en fait pas partie. Il change aussi `02-architecture.md` (« Retenu : B, en cellules ») et la première question de `08-lots.md`. Tant qu'il n'est pas sur `main`, `main` dit encore que le choix entre A, B et C reste à trancher.
 
 ## Décidé par Julien (21.11.2026)
 

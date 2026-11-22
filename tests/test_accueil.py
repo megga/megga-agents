@@ -10,7 +10,7 @@ from agno.models.base import Model
 from agno.models.response import ModelResponse
 from fastapi.testclient import TestClient
 
-from atelier import accueil, regles
+from atelier import accueil, gabarits, regles
 from atelier.app import creer
 from noyau.agent import PRESENTATION, consignes
 from noyau.config import Config
@@ -102,6 +102,7 @@ def test_une_conversation_ecrit_l_agent_du_client(atelier):
 
     etat = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()
     assert etat["modele"] == "generaliste" and etat["prenom"] == "Rose" and etat["version"] == 2
+    assert etat["noms"] == {"modele": gabarits.MODELES["generaliste"]["titre"], "voix": None, "outils": []}  # Réglages, lot E4
     assert etat["notes"]["activite"] == "Boulangerie artisanale, pain au levain et viennoiseries"  # tiret long retiré
     assert "Opening hours: Du mardi au dimanche, 7h-19h" in etat["presentation"]
 
@@ -130,7 +131,7 @@ def test_l_accueil_refuse_ce_qui_manque_et_ce_qui_ne_va_pas(atelier):
     assert "il manque encore : activite, modele, prenom" in flux
     assert "sujet : activite" in flux and "modèle inconnu" in flux and "un prénom de 1 à 40 lettres" in flux
     etat = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()
-    assert etat == {**accueil.vide(), "presentation": ""}  # rien n'est écrit
+    assert etat == {**accueil.vide(), "presentation": "", "noms": {"modele": None, "voix": None, "outils": []}}  # rien n'est écrit
     assert t.get(f"/atelier/clients/{IDENTITE['id']}/versions", headers=t.client).json()["versions"][0]["version"] == 1
 
 

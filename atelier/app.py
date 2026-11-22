@@ -62,6 +62,7 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/alertes[?jours=7]         échecs, pannes du conteneur, écart avec l'annuaire
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
+  GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à
@@ -134,6 +135,7 @@ def trop_ancienne(agent: dict | None, schema_minimum: int) -> bool:
 class Identite:
     role: str  # « megga » ou « client »
     client: str | None = None
+    console: bool = False  # le client à travers la console de MEGGA (X-Megga-Client), pas un jeton confié à un logiciel
 
 
 async def bd(f, *a, **k):
@@ -182,7 +184,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             if pour is not None:
                 if not ID.fullmatch(pour):
                     raise Refus(400, "X-Megga-Client : l'identifiant d'un client")
-                return Identite("client", pour)
+                return Identite("client", pour, console=True)
             return Identite("megga")
         client = jetons.client(jeton)
         if client:

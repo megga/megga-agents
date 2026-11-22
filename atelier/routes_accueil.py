@@ -31,7 +31,7 @@ import httpx
 
 from noyau import composio
 
-from . import accueil, propositions, regles, routes_propositions
+from . import accueil, gabarits, propositions, regles, routes_propositions
 from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
@@ -165,7 +165,13 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
     async def lire(ident: str, qui=Depends(identite)):
         await bd(client_de, qui, ident)
         etat = await bd(etat_de, ident)
-        return {**etat, "presentation": accueil.presentation(etat["notes"])}
+        # Les noms de ce que l'accueil a choisi (lot E4, Réglages) : le modèle, la voix et les outils, tels que le client les a vus.
+        offre = await bd(propositions.lire, reglages)
+        voix = offre.une_voix(etat.get("voix") or "")
+        noms = {"modele": gabarits.MODELES[etat["modele"]]["titre"] if etat.get("modele") in gabarits.MODELES else None,
+                "voix": voix.nom if voix else None,
+                "outils": [o.titre for i in etat.get("outils") or [] if (o := offre.un_outil(i)) is not None]}
+        return {**etat, "presentation": accueil.presentation(etat["notes"]), "noms": noms}
 
     @r.post("/clients/{ident}/accueil")
     async def tour(ident: str, qui=Depends(identite), corps: dict = Body(...)):
