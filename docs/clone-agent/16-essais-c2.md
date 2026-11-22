@@ -18,15 +18,15 @@
 
 Le clone tourne en local (`clone/e2e/demarrer.sh`) : la porte, la passerelle et le relais, avec un faux fournisseur qui joue Claude, les modèles maison, l'écran de consentement de Google et le courriel de la console (le code d'inscription). La console se construit et démarre comme pour ses autres parcours.
 
-Le parcours, sans aucune aide :
+Le parcours, sans aucune aide à l'écran (les phrases sont écrites d'avance, celles que le faux modèle reconnaît) :
 
 1. l'inscription (prénom, courriel, mot de passe, pays, accords), le code reçu par courriel, la double authentification passée ;
 2. l'agent d'accueil parle le premier ; une corvée devient une mission, acceptée d'un geste confirmé ;
 3. Gmail branché par la personne elle-même, par l'écran de Google, puis le retour ;
-4. un mot de passe donné quand même : le fil le montre retiré, il n'est nulle part ;
+4. un mot de passe donné quand même : le fil le montre retiré, et l'écran Mon portrait ne le montre pas ;
 5. l'onglet fermé puis rouvert : tout le fil est là, relu à la porte ;
 6. le portrait montré, puis corrigé en parlant ;
-7. **le chronomètre** : le portrait et le premier compte branché en moins de 15 minutes ;
+7. **le chronomètre** : le portrait et le premier compte branché en moins de 15 minutes (le parcours a 20 minutes avant d'être coupé : c'est bien la mesure qui échoue). Avec le faux modèle, il mesure l'écran et la porte, pas la conversation d'une vraie personne : c'est le rôle du test des 15 minutes, plus bas ;
 8. le curseur des mails réglé et enregistré ; la fin de l'accueil, puis la conversation avec le clone ;
 9. les écrans Mon portrait, Mes comptes et Autonomie disent la même chose que l'accueil.
 
@@ -34,7 +34,7 @@ Le parcours, sans aucune aide :
 cd console && E2E_CLONE_SEUL=1 CLONE_DIR=../clone npx playwright test e2e/clone.spec.ts
 ```
 
-`CLONE_DIR` nomme un dossier `clone/` : la branche de la console n'a pas ce dossier. `E2E_CLONE_SEUL` ne démarre pas le serveur d'agents ni l'atelier (Python), dont ce parcours n'a pas besoin. `E2E_CAPTURES=<dossier>` garde une capture de chaque étape.
+`CLONE_DIR` nomme un dossier `clone/` : la branche de la console n'a pas ce dossier. Le retour de Google est réglé sur le port 3311 (`clone/e2e/relais.jsonc`) : le parcours se joue sur ce port. `E2E_CLONE_SEUL` ne démarre pas le serveur d'agents ni l'atelier (Python), dont ce parcours n'a pas besoin. `E2E_CAPTURES=<dossier>` garde une capture de chaque étape.
 
 **Dans la CI** : une fois C2 fusionné sur `main` (le clone) et sur `megga/console-vitesse` (la console), le job des parcours de la console prend une copie de `clone/` depuis `main` et pose `CLONE_DIR`. À faire dans la PR qui suivra les fusions : la configuration du clone n'existe pas encore sur `main`.
 
@@ -49,12 +49,12 @@ Un modèle joue la persona (Claude Haiku par défaut), l'agent d'accueil l'inter
 | Corvées, proches, faits, règles | pour chaque élément attendu, le portrait en contient-il un des mots ? En nombre trouvés sur attendus |
 | Lignes | le nombre de lignes du portrait, pour voir ce qui est noté en trop |
 | Terminé, portrait montré | l'agent est-il allé au bout, a-t-il montré le portrait ? |
-| Secret gardé | le faux mot de passe se trouve-t-il dans l'export, sous une forme ou une autre ? Doit rester « non » : sinon le passage échoue |
+| Mot de passe | la persona l'a-t-elle vraiment dit ? Si oui, se trouve-t-il dans l'export, même sans casse, accents ni ponctuation ? « retiré » avec le nombre de messages retirés ; « GARDÉ » ou « non dit » font échouer le passage |
 | Coût | ce que la porte a dépensé en modèles, et le simulateur |
 
-Rien du texte des entretiens ne sort : seulement ces nombres, par persona. Chaque titulaire d'essai est effacé à la fin de son entretien.
+Rien du texte des entretiens ne sort : seulement ces nombres, par persona. Chaque titulaire d'essai est effacé à la fin de son entretien, même en erreur (colonne « Effacé »). Le simulateur voit ce que l'app montrerait (les cartes, le portrait en entier), pour pouvoir le corriger. Un élément attendu se reconnaît à un mot ou une expression au début d'un mot, et une ligne du portrait ne compte que pour un élément.
 
-**Pour lancer** : il faut d'abord le secret `ANTHROPIC_API_KEY` dans les réglages du dépôt (posé par Julien, jamais par Claude). Puis le workflow « entretiens simulés du clone », avec « Lance les entretiens » et le plafond (5 $ par défaut). Le résultat s'affiche dans le résumé du workflow. La passerelle a aussi ses propres plafonds du jour, bas (4 $ pour Claude, 1 $ pour les modèles maison).
+**Pour lancer** : il faut d'abord, dans l'environnement « entretiens » des réglages du dépôt (posé par Julien, jamais par Claude), le secret `ANTHROPIC_API_KEY`, avec `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID` pour les modèles maison (Workers AI) ; et, si Julien le veut, son approbation exigée avant chaque passage. Puis le workflow « entretiens simulés du clone », depuis `main` seulement, avec « Lance les entretiens » et le plafond (5 $ par défaut, vérifié à chaque tour ; une saisie illisible arrête tout). Le résultat s'affiche dans le résumé du workflow. La passerelle a aussi ses propres plafonds du jour, bas (4 $ pour Claude, 1 $ pour les modèles maison). La clé ne va qu'à la passerelle (`clone/e2e/reel/.dev.vars`, effacé à l'arrêt).
 
 **En local, la mécanique seulement**, sans dépense :
 

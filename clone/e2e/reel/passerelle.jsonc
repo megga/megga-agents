@@ -1,10 +1,10 @@
 {
-  // La passerelle des entretiens simulés réels (lot C2.5, entretiens/) : la vraie Claude (ANTHROPIC_API_KEY dans e2e/.dev.vars,
-  // posé par demarrer.sh reel) et les vrais modèles maison (Workers AI, à distance), avec des plafonds du jour bas.
-  "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "megga-clone-passerelle",
+  // La passerelle des entretiens simulés réels (lot C2.5, entretiens/) : la vraie Claude (ANTHROPIC_API_KEY dans e2e/reel/.dev.vars,
+  // posé par demarrer.sh reel, dans ce dossier seulement : la porte et le relais, ailleurs, ne la voient pas) et les vrais modèles maison (Workers AI, à distance), avec des plafonds du jour bas.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-passerelle-e2e",
   "ai": { "binding": "AI", "remote": true },
-  "main": "../passerelle/src/index.ts",
+  "main": "../../passerelle/src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },

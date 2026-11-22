@@ -1,7 +1,7 @@
 {
   // La passerelle du parcours de bout en bout : Claude et les modèles maison sont le faux fournisseur (faux.jsonc).
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "megga-clone-passerelle",
+  "name": "megga-clone-passerelle-e2e",
   "main": "../passerelle/src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],

@@ -24,7 +24,10 @@ concurrency:
 
 jobs:
   entretiens:
-    if: ${{ github.event.inputs.confirmation == 'Lance les entretiens' }}
+    # Seulement depuis main : jamais avec un demarrer.sh modifié sur une autre branche. L'environnement « entretiens » porte
+    # les secrets ; Julien peut y exiger son approbation avant chaque passage (réglages du dépôt, Environments).
+    if: ${{ github.event.inputs.confirmation == 'Lance les entretiens' && github.ref == 'refs/heads/main' }}
+    environment: entretiens
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -32,6 +35,8 @@ jobs:
         working-directory: clone
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24

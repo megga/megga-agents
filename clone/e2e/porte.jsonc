@@ -1,8 +1,9 @@
 {
   // Le parcours de bout en bout (lot C2.5) : la porte du clone en local, avec la passerelle, le relais et le faux fournisseur
-  // (faux.jsonc), sur la machine seulement. Toutes les valeurs ici sont des valeurs d'essai, jamais celles de la production.
+  // (faux.jsonc), sur la machine seulement. Toutes les valeurs ici sont des valeurs d'essai, jamais celles de la production ;
+  // les noms finissent par -e2e : un « wrangler deploy » par erreur ne remplacerait aucun Worker de la production.
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "megga-clone",
+  "name": "megga-clone-e2e",
   "main": "../src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -15,8 +16,8 @@
     { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } }
   ],
   "services": [
-    { "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" },
-    { "binding": "RELAIS", "service": "megga-clone-relais", "entrypoint": "Relais" }
+    { "binding": "PASSERELLE", "service": "megga-clone-passerelle-e2e", "entrypoint": "Passerelle" },
+    { "binding": "RELAIS", "service": "megga-clone-relais-e2e", "entrypoint": "Relais" }
   ],
   "vars": {
     "ZONES_OUVERTES": "europe",
