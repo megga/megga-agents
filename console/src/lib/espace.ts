@@ -5,12 +5,13 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "conversations" | "alertes" | "versions";
+export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
   { ecran: "conversations", texte: T.menuConversations },
   { ecran: "alertes", texte: T.menuAlertes },
+  { ecran: "reglages", texte: T.menuReglages },
   { ecran: "versions", texte: T.menuVersions },
 ];
 
@@ -66,4 +67,14 @@ export function alerteClient(genre: string): string {
 /** Revenir à une version depuis l'espace : une version publiée, autre que celle en service (une est en service). */
 export function revenirPossible(v: { version: number; etat: string }, enService: number | null): boolean {
   return enService !== null && v.etat === "publiee" && v.version !== enService;
+}
+
+/** Les manques de l'atelier en une phrase du client ; null pour un autre refus. */
+export function phraseManques(message: string): string | null {
+  const m = /^il manque encore : ([a-z, ]+)$/.exec(message);
+  if (!m) return null;
+  const ids = m[1].split(",").map((x) => x.trim()).filter(Boolean);
+  const liste = ids.map((i) => T.manques[i] ?? i);
+  const dite = liste.length > 1 ? `${liste.slice(0, -1).join(", ")} et ${liste.at(-1)}` : liste[0];
+  return T.manqueEncore(dite) + (ids.includes("modele") ? ` ${T.modeleDansAccueil}` : "");
 }

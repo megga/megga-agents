@@ -45,7 +45,7 @@ export function urlAccueil(client: string): string {
  * Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. Une panne
  * (atelier injoignable ou muet) est dite simplement au client ; le journal du serveur garde la vraie cause.
  */
-async function appel<T>(client: string, chemin: string, methode: "GET" | "POST", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
+async function appel<T>(client: string, chemin: string, methode: "GET" | "POST" | "PUT", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), attente);
   try {
@@ -132,6 +132,11 @@ export const accueil = {
   alertes: (client: string, jours: Jours) => appel<{ periode_jours: number; alertes: Alerte[] }>(client, `/alertes?jours=${jours}`, "GET"),
   versions: (client: string) => appel<{ versions: Version[] }>(client, "/versions", "GET"),
   version: (client: string, n: number) => appel<Version>(client, `/versions/${n}`, "GET"),
+  // Les réglages (lot E4.2) : corriger ce que l'agent d'accueil a noté, puis préparer le brouillon depuis les notes.
+  regler: (client: string, corps: { sujet: string; texte: string } | { prenom: string }) =>
+    appel<EtatAccueil>(client, "/accueil/reglages", "PUT", corps),
+  preparer: (client: string) =>
+    appel<{ version: number; manques?: string[]; a_brancher?: string[]; mise_en_service?: string }>(client, "/accueil/preparer", "POST", {}),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),
