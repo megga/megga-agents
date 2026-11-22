@@ -242,3 +242,39 @@ def test_preparer_en_meme_temps_que_choisir_et_nommer(atelier):
     etat = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()
     assert etat["version"] == 2 and etat["prenom"] == "Rose" and etat["modele"] == "generaliste"
 
+
+
+def test_les_reglages_se_corrigent_d_un_geste_puis_se_preparent(atelier):
+    """Lot E4.2 : ce que l'agent d'accueil a noté se corrige sans lui (une note, le prénom ; un texte vide efface), aux
+    mêmes règles que ses outils ; puis le brouillon se prépare depuis les notes, avec les mêmes manques."""
+    t = atelier
+    url = f"/atelier/clients/{IDENTITE['id']}/accueil"
+    r = t.post(url + "/preparer", headers=t.client)
+    assert r.status_code == 409 and "il manque encore : activite, modele, prenom" in r.json()["erreur"]
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"}), ("choisir_modele", {"modele": "generaliste"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    r = t.put(url + "/reglages", headers=t.client, json={"sujet": "horaires", "texte": "Du mardi au dimanche — 7h-19h"})
+    assert r.status_code == 200 and r.json()["notes"]["horaires"] == "Du mardi au dimanche, 7h-19h"
+    assert "Opening hours" in r.json()["presentation"]
+    assert t.put(url + "/reglages", headers=t.client, json={"sujet": "horaires", "texte": " "}).json()["notes"] == {"activite": "Boulangerie"}
+    assert t.put(url + "/reglages", headers=t.client, json={"prenom": "Rose"}).json()["prenom"] == "Rose"
+    for corps in ({"sujet": "salaire", "texte": "x"}, {"prenom": "R2 · D2"}, {"prenom": "Rose", "sujet": "ton"}, {}):
+        assert t.put(url + "/reglages", headers=t.client, json=corps).status_code == 400, corps
+    r = t.post(url + "/preparer", headers=t.client)
+    assert r.status_code == 200 and r.json()["version"] == 2 and r.json()["mise_en_service"] == "client"
+    etat = t.get(url, headers=t.client).json()
+    assert etat["version"] == 2 and etat["prenom"] == "Rose"
+    config = t.get(f"/atelier/clients/{IDENTITE['id']}/versions/2", headers=t.client).json()["config"]
+    assert config["nom_agent"] == "Rose" and config["presentation"] == etat["presentation"]
+
+
+def test_les_reglages_d_un_autre_client_sont_fermes(atelier):
+    t = atelier
+    autre = {"id": "garage-du-port", "entreprise": "Garage du Port", "zone": "europe", "numero_id": "100000000000078"}
+    assert t.post("/atelier/clients", headers=MEGGA, json={"gabarit": "generaliste", "client": autre, "nom_agent": "Max"}).status_code == 201
+    jeton_autre = jeton_client(t, "garage-du-port")
+    url = f"/atelier/clients/{IDENTITE['id']}/accueil"
+    assert t.put(url + "/reglages", headers=jeton_autre, json={"prenom": "Max"}).status_code == 404
+    assert t.post(url + "/preparer", headers=jeton_autre).status_code == 404
+    assert t.put(url + "/reglages", json={"prenom": "Max"}).status_code == 401
+    assert t.get(url, headers=t.client).json()["prenom"] is None

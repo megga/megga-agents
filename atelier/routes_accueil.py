@@ -3,6 +3,9 @@
   GET   /clients/{id}/accueil       ce que l'agent d'accueil a noté : notes, modèle, prénom, dernier brouillon, et la
                                     présentation qu'il en tire (la console les montre en cartes et dans « Réglages »)
   POST  /clients/{id}/accueil       un tour de la conversation, en AG-UI (RunAgentInput) : la réponse au fil de l'eau
+  PUT   /clients/{id}/accueil/reglages  {sujet, texte} ou {prenom} : corriger d'un geste ce qui est noté (lot E4.2) ;
+                                    un texte vide efface la note ; mêmes règles que les outils de l'agent
+  POST  /clients/{id}/accueil/preparer  le brouillon tiré de ce qui est noté, comme preparer_agent (lot E4.2)
 
 MEGGA ou le client lui-même. Un tour coûte des jetons de modèle comme un essai : borné par client et par jour.
 """
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -104,6 +108,49 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         branches, a_brancher = accueil.outils_choisis(etat, offre, branchees)
         return {"version": v["version"], "manques": regles.manques(conf), "outils_branches": branches, "a_brancher": a_brancher,
                 "mise_en_service": "megga" if raison else "client"}
+
+    def regler(ident: str, corps: dict) -> dict:
+        """Une note corrigée (ou effacée par un texte vide), ou le prénom, aux règles de noter et nommer_agent."""
+        if not isinstance(corps, dict) or set(corps) not in ({"sujet", "texte"}, {"prenom"}):
+            raise Refus(400, "{sujet, texte} ou {prenom}")
+        with verrous[ident]:
+            etat = etat_de(ident)
+            if "prenom" in corps:
+                p = " ".join(corps["prenom"].split()) if isinstance(corps["prenom"], str) else ""
+                if not accueil.PRENOM.fullmatch(p) or re.search(r"[\u2014\u2013\u00b7]", p):
+                    raise Refus(400, "un prénom de 1 à 40 lettres")
+                etat["prenom"] = p
+            else:
+                sujet, texte = corps["sujet"], corps["texte"]
+                if sujet not in accueil.SUJETS and sujet != accueil.TON:
+                    raise Refus(400, "sujet : " + ", ".join([*accueil.SUJETS, accueil.TON]))
+                if isinstance(texte, str) and not texte.strip():
+                    etat["notes"].pop(sujet, None)
+                else:
+                    etat["notes"][sujet] = accueil.propre(texte, accueil.TON_MAX if sujet == accueil.TON else accueil.NOTE_MAX)
+            reglages.ecrire(accueil.cle(ident), etat)
+        return etat
+
+    @r.put("/clients/{ident}/accueil/reglages")
+    async def corriger(ident: str, qui=Depends(identite), corps: dict = Body(...)):
+        await bd(client_de, qui, ident)
+        etat = await bd(regler, ident, corps)
+        return {**etat, "presentation": accueil.presentation(etat["notes"])}
+
+    @r.post("/clients/{ident}/accueil/preparer")
+    async def preparer_depuis_notes(ident: str, qui=Depends(identite)):
+        """Le brouillon de ce qui est noté, par le même outil que l'agent d'accueil (ses manques, ses règles, ses verrous)."""
+        await bd(client_de, qui, ident)
+        zone = await bd(zone_en_service, ident) or ((await bd(versions.derniere, ident) or {}).get("config") or {}).get("zone")
+        offre = await bd(propositions.lire, reglages)
+        branchees = await branchees_de(ident, offre)
+        outils = accueil.outils(lambda: etat_de(ident), lambda e: reglages.ecrire(accueil.cle(ident), e), zone,
+                                lambda e: preparer(qui, ident, e, offre, branchees), verrous[ident], offre, branchees)
+        preparer_agent = next(o for o in outils if o.__name__ == "preparer_agent")
+        r = json.loads(await bd(preparer_agent))
+        if "erreur" in r:
+            raise Refus(409, r["erreur"])
+        return r
 
     @r.get("/clients/{ident}/accueil")
     async def lire(ident: str, qui=Depends(identite)):
