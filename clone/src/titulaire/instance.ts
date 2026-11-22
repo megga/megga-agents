@@ -316,11 +316,67 @@ export class Titulaire extends DurableObject<Env> {
    * ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme d'une conversation gratuite sans fin. Un message qui
    * contient un mot de passe, un code ou un numéro de carte est remplacé avant tout (secrets.ts) : rien n'en est gardé.
    */
-  async accueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
+  async accueil(texte: string, surCarte?: (c: Carte) => void): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
+      m.surCarte = surCarte;
+      try {
+        return await this.tourAccueil(texte);
+      } finally {
+        m.surCarte = undefined;
+      }
+    });
+  }
+
+  /**
+   * L'accueil en AG-UI (lot C2.3), pour CopilotKit dans la console : un flux d'événements (text/event-stream). Chaque carte
+   * part dès que l'agent la pose, comme un appel d'outil « carte_… » et son résultat ; la réponse arrive d'un bloc (choix de
+   * Julien du 22.11.2026), puis l'état de l'accueil. Le fil gardé reste celui de POST /accueil : le même tour, les mêmes
+   * écritures.
+   */
+  async accueilFlux(texte: string, ids: { threadId: string; runId: string }): Promise<ReadableStream<Uint8Array>> {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const w = writable.getWriter();
+    const code = new TextEncoder();
+    // Les événements s'écrivent dans l'ordre, sans attendre le lecteur : une écriture refusée (la console partie) est
+    // ignorée, et le tour, lancé dans l'instance, va à son terme et se garde comme par POST /accueil.
+    const ev = (e: Record<string, unknown>) => void w.write(code.encode(`data: ${JSON.stringify({ ...e, timestamp: Date.now() })}\n\n`)).catch(() => undefined);
+    ev({ type: "RUN_STARTED", threadId: ids.threadId, runId: ids.runId });
+    const surCarte = (c: Carte) => {
+      const appel = crypto.randomUUID();
+      const corps = JSON.stringify(c);
+      ev({ type: "TOOL_CALL_START", toolCallId: appel, toolCallName: `carte_${c.genre}` });
+      ev({ type: "TOOL_CALL_ARGS", toolCallId: appel, delta: corps });
+      ev({ type: "TOOL_CALL_END", toolCallId: appel });
+      ev({ type: "TOOL_CALL_RESULT", messageId: crypto.randomUUID(), toolCallId: appel, content: corps, role: "tool" });
+    };
+    void (async () => {
+      try {
+        const r = await this.accueil(texte, surCarte);
+        if (r.reponse.trim()) {
+          const id = crypto.randomUUID();
+          ev({ type: "TEXT_MESSAGE_START", messageId: id, role: "assistant" });
+          ev({ type: "TEXT_MESSAGE_CONTENT", messageId: id, delta: r.reponse });
+          ev({ type: "TEXT_MESSAGE_END", messageId: id });
+        }
+        ev({ type: "STATE_SNAPSHOT", snapshot: await this.etatAccueil() });
+        ev({ type: "RUN_FINISHED", threadId: ids.threadId, runId: ids.runId });
+      } catch (x) {
+        // Un code stable, jamais le détail : l'app choisit son texte.
+        const m = x instanceof Error ? x.message : "";
+        ev({ type: "RUN_ERROR", code: m.startsWith("trop de messages") ? "trop_vite" : m.includes("déjà terminé") ? "termine" : "erreur", message: "accueil" });
+      } finally {
+        await w.close().catch(() => undefined);
+      }
+    })();
+    return readable;
+  }
+
+  private async tourAccueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
+    {
+      const m = this.m;
       if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
       await this.ouvrirAccueil();
       m.poser("accueil_ouvert", 1);
@@ -361,7 +417,7 @@ export class Titulaire extends DurableObject<Env> {
       m.cartes = [];
       await garder(r.reponse || null, cartes);
       return { ...r, cartes, etape: this.etapeAccueil(), termine: m.reglage("accueil_termine") === "1" };
-    });
+    }
   }
 
   /**
