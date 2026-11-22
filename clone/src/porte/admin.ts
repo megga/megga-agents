@@ -6,7 +6,9 @@
 //    nombres de son relevé, jamais son portrait ni son journal) ;
 //  - POST /interne/admin/couper et /interne/admin/relancer { titulaire } : couper un clone (mis en pause, le titulaire ne
 //    peut pas le relancer, il est prévenu) ou le relancer. La console décide qui peut le faire (une personne pour couper,
-//    deux pour relancer) et note le geste à son journal.
+//    deux pour relancer) et note le geste à son journal ;
+//  - POST /interne/admin/reenvelopper { apres } : pendant une rotation de la clé de zone, réenvelopper la clé de 100
+//    titulaires (coupés compris), à partir d'un identifiant ; rend le suivant, null à la fin.
 
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
@@ -100,4 +102,16 @@ export async function couper(env: Env, id: string, coupe: boolean): Promise<bool
   await (await instanceDe(env, f.id, f.zone)).couperParMegga(coupe);
   await env.ANNUAIRE.prepare("UPDATE titulaires SET coupe = ? WHERE id = ?").bind(coupe ? 1 : 0, f.id).run();
   return true;
+}
+
+/** Une page de la rotation de la clé de zone : 100 titulaires, par identifiant croissant. Des nombres seulement. */
+export async function reenvelopper(env: Env, apres: string): Promise<{ faits: number; versions: Record<string, number>; suivant: string | null }> {
+  const l = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE etat = 'actif' AND id > ? ORDER BY id LIMIT 100").bind(apres).all<{ id: string; zone: string }>();
+  const versions: Record<string, number> = {};
+  for (const t of l.results) {
+    // Une instance dont la clé de zone manque (retirée trop tôt) est comptée à part ; la page continue.
+    const v = await (await instanceDe(env, t.id, t.zone)).cleCourante().catch(() => "illisible");
+    versions[v] = (versions[v] ?? 0) + 1;
+  }
+  return { faits: l.results.length, versions, suivant: l.results.length === 100 ? l.results[99].id : null };
 }

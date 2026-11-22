@@ -28,7 +28,9 @@
     "PRIX_MAISON_GRAND": "0.35,0.75,0",
     // Les plafonds de dépense du jour, en dollars, par fournisseur : à relever avec les titulaires payants.
     "PLAFOND_JOUR_ANTHROPIC": "50",
-    "PLAFOND_JOUR_MAISON": "20"
+    "PLAFOND_JOUR_MAISON": "20",
+    // La part de chaque plafond que les titulaires gratuits peuvent prendre à eux tous : le reste attend les payants.
+    "PART_GRATUIT": "0.3"
   }
   // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
 }

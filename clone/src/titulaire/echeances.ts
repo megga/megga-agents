@@ -79,10 +79,10 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
   for (const p of extrait.personnes ?? []) {
     if (!p.nom || (p.courriel && dejaLa.has(p.courriel.toLowerCase())) || dejaLa.has(p.nom.toLowerCase())) continue;
     m.sql(
-      "INSERT INTO personnes (nom_c, courriel_c, lien, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'ingestion', 0, ?)",
+      "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'ingestion', 0, ?)",
       await m.c(p.nom, "personnes:nom"),
       p.courriel ? await m.c(p.courriel, "personnes:courriel") : null,
-      p.lien ?? null,
+      typeof p.lien === "string" && p.lien ? await m.c(p.lien.slice(0, 80), "personnes:lien") : null,
       p.tutoiement ? 1 : 0,
       Date.now(),
     );

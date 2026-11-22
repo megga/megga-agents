@@ -18,7 +18,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deployer:
+  # Les essais, sur une machine qui ne voit aucun secret.
+  essais:
     if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     defaults:
@@ -31,7 +32,22 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm test
-      # Le jeton de Cloudflare seulement aux étapes de wrangler : ni npm ci ni les essais ne le voient.
+
+  # Le déploiement, sur une autre machine : les dépendances installées sans exécuter aucun de leurs scripts, pour
+  # qu'aucune ne puisse laisser derrière elle de quoi capter le jeton des étapes de wrangler.
+  deployer:
+    needs: essais
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clone
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      # Le jeton de Cloudflare seulement aux étapes de wrangler.
       # L'ordre : l'annuaire d'abord (le code nouveau lit ses colonnes nouvelles), puis la passerelle (la porte s'y relie
       # par une liaison de service), puis la porte.
       - name: L'annuaire est à jour

@@ -45,14 +45,36 @@ export type Decision =
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
-/** Sans accents ni majuscules, sans signes invisibles, et chaque suite de blancs (retour à la ligne, espace insécable) réduite à une espace. */
-const normaliser = (t: string) =>
+/** Les lettres cyrilliques et grecques qui ressemblent à des lettres latines (« virеment » avec un е cyrillique). */
+const SOSIES: Record<string, string> = {
+  а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ԛ: "q", ԝ: "w", ү: "y", һ: "h", ӏ: "l",
+  ı: "i", ȷ: "j", α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ω: "w", ϲ: "c",
+};
+
+/**
+ * Ce qu'une règle compare : des mots de lettres et de chiffres, séparés par une espace. Formes de compatibilité ramenées
+ * (NFKC : pleine chasse, ligatures), sans accents ni majuscules, sans invisibles ni remplissages, les sosies ramenés à
+ * leur lettre latine ; tout autre signe (blancs, ponctuation, U+2800) sépare deux mots.
+ */
+export const normaliser = (t: string) =>
   t
+    .normalize("NFKC")
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+    .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .toLowerCase()
+    .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Au-delà de cette longueur, un terme est aussi cherché sans séparateurs (« v.ire-ment ») : plus court, il se trouverait à cheval sur deux mots (« tva » dans « est vachement »). */
+const COMPACT_MIN = 6;
+
+/** Un terme trouvé dans un texte normalisé : en mots entiers, ou, s'il est assez long, sans aucun séparateur. */
+function trouve(texte: string, compact: string, terme: string): boolean {
+  if (` ${texte} `.includes(` ${terme} `)) return true;
+  const t = terme.replaceAll(" ", "");
+  return t.length >= COMPACT_MIN && compact.includes(t);
+}
 
 /**
  * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
@@ -61,15 +83,18 @@ const normaliser = (t: string) =>
  */
 export function termesDuMotif(motif: string): string[] | null {
   if (motif.length > 200) return null;
-  const termes = motif.split("|").map((x) => normaliser(x).trim());
+  const bruts = motif.split("|");
   // L'ancienne syntaxe (parenthèses, \b, ^, $, *, +, ?, crochets) ne chercherait rien d'utile : refusée.
-  return termes.length && termes.every((x) => x.length >= 2 && !/[()\\[\]^$*+?]/.test(x)) ? termes : null;
+  if (bruts.some((x) => /[()\\[\]^$*+?]/.test(x))) return null;
+  const termes = bruts.map(normaliser);
+  return termes.every((x) => x.replaceAll(" ", "").length >= 2) ? termes : null;
 }
 
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
   if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
 
   const texte = normaliser(a.texte);
+  const compact = texte.replaceAll(" ", "");
   let illisible: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
@@ -81,7 +106,7 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
       illisible ??= r.id;
       continue;
     }
-    if (termes.some((t) => texte.includes(t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (termes.some((t) => trouve(texte, compact, t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 

@@ -8,26 +8,28 @@ import type { Magasin } from "./magasin";
 
 export async function portrait(m: Magasin) {
   const faits = [];
-  for (const f of m.sql<{ id: number; attribut: string; valeur_c: string; source: string; confirme: number; sensible: number }>(
-    "SELECT id, attribut, valeur_c, source, confirme, sensible FROM faits ORDER BY id",
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; confirme: number; sensible: number }>(
+    "SELECT id, attribut_c, valeur_c, source, confirme, sensible FROM faits ORDER BY id",
   ))
-    faits.push({ id: f.id, attribut: f.attribut, valeur: await m.d(f.valeur_c, "faits:valeur"), source: f.source, confirme: !!f.confirme, sensible: !!f.sensible });
+    faits.push({ id: f.id, attribut: await m.d(f.attribut_c, "faits:attribut"), valeur: await m.d(f.valeur_c, "faits:valeur"), source: f.source, confirme: !!f.confirme, sensible: !!f.sensible });
   const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien: string | null; tutoiement: number; source: string; confirme: number }>(
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number }>(
     "SELECT * FROM personnes ORDER BY id",
   ))
     personnes.push({
       id: p.id,
       nom: await m.d(p.nom_c, "personnes:nom"),
       courriel: await m.d(p.courriel_c, "personnes:courriel"),
-      lien: p.lien,
+      lien: p.lien_c ? await m.d(p.lien_c, "personnes:lien") : null,
       tutoiement: !!p.tutoiement,
       source: p.source,
       confirme: !!p.confirme,
     });
   const regles = [];
-  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; active: number }>("SELECT id, texte_c, domaine, active FROM regles ORDER BY id"))
-    regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, active: !!r.active });
+  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number }>(
+    "SELECT id, texte_c, domaine, motif_c, active FROM regles ORDER BY id",
+  ))
+    regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null, active: !!r.active });
   const missions = [];
   for (const x of m.sql<{ id: number; description_c: string; domaine: string; etat: string }>("SELECT id, description_c, domaine, etat FROM missions ORDER BY id"))
     missions.push({ id: x.id, description: await m.d(x.description_c, "missions:description"), domaine: x.domaine, etat: x.etat });
@@ -37,22 +39,45 @@ export async function portrait(m: Magasin) {
   return { prenom: await m.prenom(), faits, personnes, regles, missions, styles };
 }
 
+/**
+ * Un exemple d'écriture du titulaire : sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : » ou
+ * « On … wrote: »), qui vient d'un autre ; sur une ligne, les retours devenant « / », et borné.
+ */
+function exemple(t: string): string {
+  const garde: string[] = [];
+  for (const l of t.split("\n")) {
+    if (/^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|-{2,}\s*(?:Original|Message d'origine)|De ?:|From ?:)/i.test(l)) break;
+    if (!/^\s*>/.test(l)) garde.push(l);
+  }
+  return ligne(garde.join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+}
+
+/** Une valeur sur une seule ligne, sans caractère de format. */
+const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
+
 /** Les consignes du clone pour une tâche : son identité, ce qu'il sait du titulaire, son autonomie. */
 export async function dossier(m: Magasin): Promise<string> {
   const p = await portrait(m);
   const exemples = [];
-  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(await m.d(e.texte_c, "exemples:texte"));
+  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   const config = m.config();
   const a = config.clone.autonomie;
   return consignesClone({
     nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
-    // Les faits sensibles ne servent jamais hors de leur domaine : ils restent hors du dossier.
-    faits: p.faits.filter((f) => !f.sensible).map((f) => `${f.attribut}: ${f.valeur}${f.confirme ? "" : " (to confirm)"}`),
-    personnes: p.personnes.map((x) => `${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`),
-    regles: p.regles.filter((r) => r.active).map((r) => r.texte),
-    style: p.styles.map((s) => `${s.contexte}: ${s.description}`),
+    // Les faits sensibles ne servent jamais hors de leur domaine, ni un fait que le titulaire n'a pas confirmé (une note
+    // tirée d'un contenu lu deviendrait une consigne) : ils restent hors du dossier. Chaque valeur tient sur une ligne,
+    // pour qu'aucune ne forge une section des consignes.
+    faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
+    // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés.
+    personnes: p.personnes.map((x) =>
+      x.confirme
+        ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
+        : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""}`),
+    ),
+    regles: p.regles.filter((r) => r.active).map((r) => ligne(r.texte)),
+    style: p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
     exemples,
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
@@ -115,18 +140,20 @@ export async function aValider(m: Magasin) {
   return l;
 }
 
-export async function journal(m: Magasin) {
+/** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
+export async function journal(m: Magasin, limite = 100) {
   const l = [];
   for (const e of m.sql<{ id: number; domaine: string; genre: string; resume_c: string; resultat: string; distance: number | null; le: number }>(
-    "SELECT * FROM episodes ORDER BY id DESC LIMIT 100",
+    "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
+    limite,
   ))
     l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 
-export async function notifications(m: Magasin) {
+export async function notifications(m: Magasin, limite = 50) {
   const l = [];
-  for (const n of m.sql<{ id: number; texte_c: string; lue: number; le: number }>("SELECT * FROM notifications ORDER BY id DESC LIMIT 50"))
+  for (const n of m.sql<{ id: number; texte_c: string; lue: number; le: number }>("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", limite))
     l.push({ id: n.id, texte: await m.d(n.texte_c, "notifications:texte"), lue: !!n.lue, le: new Date(n.le).toISOString() });
   return l;
 }
@@ -146,6 +173,19 @@ export async function exporter(m: Magasin) {
     });
   const exemples = [];
   for (const e of m.sql<{ contexte: string; texte_c: string; source: string }>("SELECT * FROM exemples")) exemples.push({ contexte: e.contexte, texte: await m.d(e.texte_c, "exemples:texte"), source: e.source });
+  const agenda = [];
+  for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT * FROM evenements ORDER BY id"))
+    agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
+  // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
+  // et son contenu est déjà dans la conversation, le journal et les mails.
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number }>("SELECT id, origine, etat, credits, cree_le FROM taches ORDER BY cree_le").map((t) => ({
+    id: t.id,
+    origine: t.origine,
+    etat: t.etat,
+    credits: t.credits,
+    le: new Date(t.cree_le).toISOString(),
+  }));
+  const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
   return {
     exporte_le: new Date().toISOString(),
     reglages: {
@@ -156,18 +196,22 @@ export async function exporter(m: Magasin) {
     },
     portrait: await portrait(m),
     exemples,
-    journal: await journal(m),
+    journal: await journal(m, -1),
     a_valider: await aValider(m),
-    notifications: await notifications(m),
+    notifications: await notifications(m, -1),
     conversation: await conversation(m, ECHANGES_GARDES),
     mails,
+    agenda,
+    taches,
+    connexions,
   };
 }
 
 /** Le relevé chiffré : des nombres seulement, jamais de contenu ni de nom (docs/clone-agent/13). */
 export function releve(m: Magasin): Record<string, number | string> {
   if (!m.reglage("titulaire")) return { initialise: 0 };
-  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, ...m.jauge() };
+  // La version de la clé de zone : pendant une rotation, MEGGA sait combien d'instances restent à réenvelopper.
+  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, cle_version: m.reglage("cle_version") ?? "v1", ...m.jauge() };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'");
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");

@@ -48,6 +48,44 @@ export async function nouvelleCleEnveloppee(cleZone: string, titulaire: string):
   return scellerAvec(kek, dek, `cle:${titulaire}`);
 }
 
+/**
+ * Réenvelopper la clé de données d'un titulaire avec une nouvelle clé de zone (rotation) : les données ne changent pas,
+ * seule l'enveloppe de leur clé.
+ */
+export async function reenvelopper(ancienneZone: string, nouvelleZone: string, enveloppe: string, titulaire: string): Promise<string> {
+  const dek = await ouvrirAvec(await cleAes(deB64(ancienneZone), ["decrypt"]), enveloppe, `cle:${titulaire}`);
+  return scellerAvec(await cleAes(deB64(nouvelleZone), ["encrypt"]), dek, `cle:${titulaire}`);
+}
+
+/**
+ * Les clés d'une zone, lues dans son secret : « v2:…,v1:… », la première étant la courante ; une clé seule, sans
+ * version, est la v1. Une rotation ajoute la nouvelle clé en tête et garde l'ancienne jusqu'à ce que chaque instance ait
+ * réenveloppé sa clé (docs/clone-agent/15-deploiement.md).
+ */
+export function clesDeZone(brut: string | undefined): { courante: string; cles: Record<string, string> } | null {
+  const entrees = (brut ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!entrees.length) return null;
+  const cles: Record<string, string> = {};
+  const versions: string[] = [];
+  for (const e of entrees) {
+    const [v, cle] = e.includes(":") ? (e.split(":", 2) as [string, string]) : ["v1", e];
+    // Une clé mal formée (vide, tronquée) est écartée : elle ne doit jamais devenir la courante.
+    let valide = false;
+    try {
+      valide = /^v\d+$/.test(v) && deB64(cle).length === 32;
+    } catch {
+      valide = false;
+    }
+    if (!valide) {
+      console.log(JSON.stringify({ porte: "cle-de-zone-ecartee", version: v }));
+      continue;
+    }
+    cles[v] = cle;
+    versions.push(v);
+  }
+  return versions.length ? { courante: versions[0], cles } : null;
+}
+
 /** Les opérations de chiffrement d'un titulaire, sa clé ouverte en mémoire seulement. */
 export class Coffre {
   private constructor(

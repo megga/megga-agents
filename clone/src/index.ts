@@ -34,9 +34,34 @@ class Refus extends Error {
   }
 }
 
+/** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
+async function lireBorne(r: Request, max: number): Promise<string> {
+  if (Number(r.headers.get("content-length") ?? 0) > max) throw new Refus("requête trop grande", 413);
+  if (!r.body) return "";
+  const lecteur = r.body.getReader();
+  const morceaux: Uint8Array[] = [];
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    taille += value.byteLength;
+    if (taille > max) {
+      await lecteur.cancel();
+      throw new Refus("requête trop grande", 413);
+    }
+    morceaux.push(value);
+  }
+  const tout = new Uint8Array(taille);
+  let i = 0;
+  for (const m of morceaux) {
+    tout.set(m, i);
+    i += m.byteLength;
+  }
+  return new TextDecoder().decode(tout);
+}
+
 async function lireCorps(r: Request): Promise<Record<string, unknown>> {
-  const brut = await r.text();
-  if (brut.length > CORPS_MAX) throw new Refus("requête trop grande", 413);
+  const brut = await lireBorne(r, CORPS_MAX);
   if (!brut) return {};
   try {
     const v = JSON.parse(brut);
@@ -89,19 +114,21 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
   if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
 
-  // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »).
+  // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »), dans la
+  // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places.
   const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
-  const pris = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free' AND cree_le >= ?").bind(debutMois).first<{ n: number }>();
-  if ((pris?.n ?? 0) >= Number(env.PLACES_GRATUITES)) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
-
   const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  let ecrit: D1Result;
   try {
-    await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) VALUES (?, ?, ?, ?, 'free', ?)")
-      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now())
+    ecrit = await env.ANNUAIRE.prepare(
+      "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
+    )
+      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), debutMois, Number(env.PLACES_GRATUITES))
       .run();
   } catch {
     throw new Refus("Un compte existe déjà pour ce courriel.", 409);
   }
+  if (!ecrit.meta.changes) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
   try {
     const stub = await instance(env, titulaire, choix.zone.nom);
     await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: "free", fuseau });
@@ -140,10 +167,17 @@ const ligneActive = (env: Env, titulaire: string) =>
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
 async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoquer" | "effacer"): Promise<Response> {
-  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
-  if (geste === "session") return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+  if (geste === "session") {
+    // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
+    // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
+    const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
+    if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
+    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+  }
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
     return reponse({ revoque: true });
@@ -155,25 +189,33 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
 async function stripe(env: Env, r: Request): Promise<Response> {
-  const brut = await r.text();
+  // Un événement de Stripe pèse quelques kilo-octets : au-delà de 64 Kio, la lecture s'arrête.
+  let brut: string;
+  try {
+    brut = await lireBorne(r, 65_536);
+  } catch {
+    return erreur("trop grand", 413);
+  }
   const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
   const t = Number(parties.t);
   if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
-  const evt = JSON.parse(brut) as { type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
     : null;
   if (!ligne) return reponse({ ignore: true });
   const stub = await instance(env, ligne.id, ligne.zone);
-  if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && meta.recharge === "1") {
-    await stub.appliquerFacturation({ recharge: true });
-  } else if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && estOffre(meta.offre)) {
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = ? WHERE id = ?").bind(meta.offre, evt.data.object.customer ?? null, ligne.id).run();
-    await stub.appliquerFacturation({ offre: meta.offre as Offre });
-  } else if (evt.type === "customer.subscription.deleted") {
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = 'free' WHERE id = ?").bind(ligne.id).run();
-    await stub.appliquerFacturation({ offre: "free" });
+  // L'instance applique l'événement une seule fois et rend son offre ; l'annuaire la recopie ensuite. Un événement relivré
+  // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
+  const paiement = evt.type === "checkout.session.completed" || evt.type === "invoice.paid";
+  const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
+  if (f) {
+    const offre = await stub.appliquerFacturation(evt.id, f);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
+      .bind(offre, paiement ? (evt.data.object.customer ?? null) : null, ligne.id)
+      .run();
   }
   return reponse({ recu: true });
 }
@@ -195,6 +237,10 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
+  }
+  if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
+    const apres = (await lireCorps(r)).apres;
+    return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
   }
   return erreur("introuvable", 404);
 }
@@ -291,6 +337,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       const avant = Number(url.searchParams.get("avant"));
       return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
     }
+    case "GET /connexions":
+      return reponse(await moi.connexions());
     case "GET /journal":
       return reponse(await moi.journal());
     case "GET /notifications":

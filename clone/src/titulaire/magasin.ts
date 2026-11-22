@@ -7,15 +7,16 @@ import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/confi
 import type { Connu } from "../../commun/modele";
 import { type Offre, OFFRES } from "../../commun/offres";
 import type { Env } from "../env";
-import { Coffre } from "./chiffrement";
+import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 
 export type Ligne = Record<string, SqlStorageValue>;
 
 const ZONE_CLE: Record<string, keyof Env> = { europe: "CLE_ZONE_EUROPE", "etats-unis": "CLE_ZONE_ETATS_UNIS" };
 
-export function cleDeZone(env: Env, zone: string): string | undefined {
+/** Les clés d'une zone (la courante et les anciennes, pendant une rotation), ou null si la zone n'est pas servie. */
+export function cleDeZone(env: Env, zone: string): ReturnType<typeof clesDeZone> {
   const nom = ZONE_CLE[zone];
-  return nom ? (env[nom] as string | undefined) : undefined;
+  return nom ? clesDeZone(env[nom] as string | undefined) : null;
 }
 
 export class Magasin {
@@ -59,10 +60,27 @@ export class Magasin {
 
   private async ouvrir(): Promise<Coffre> {
     if (this.coffre) return this.coffre;
-    const cleZone = cleDeZone(this.env, this.reglage("zone") ?? "");
-    if (!cleZone) throw new Error("clé de zone absente");
-    this.coffre = await Coffre.ouvrir(cleZone, this.reglage("cle_enveloppee") ?? "", this.titulaire);
+    const zone = cleDeZone(this.env, this.reglage("zone") ?? "");
+    // Une enveloppe sans version date d'avant la rotation : la v1.
+    const version = this.reglage("cle_version") ?? "v1";
+    const cle = zone?.cles[version];
+    if (!zone || !cle) throw new Error("clé de zone absente");
+    let enveloppe = this.reglage("cle_enveloppee") ?? "";
+    // Une rotation en cours : la clé de données est réenveloppée avec la clé courante, une fois pour toutes.
+    if (version !== zone.courante) {
+      enveloppe = await reenvelopper(cle, zone.cles[zone.courante], enveloppe, this.titulaire);
+      this.poser("cle_enveloppee", enveloppe);
+      this.poser("cle_version", zone.courante);
+    }
+    this.coffre = await Coffre.ouvrir(zone.cles[zone.courante], enveloppe, this.titulaire);
     return this.coffre;
+  }
+
+  /** Ouvrir la clé, ce qui la réenveloppe avec la clé de zone courante si une rotation est en cours. */
+  async cleCourante(): Promise<void> {
+    // La clé déjà ouverte en mémoire ne dit rien de la rotation : elle est relue.
+    this.coffre = null;
+    await this.ouvrir();
   }
 
   /** Chiffrer avec la clé du titulaire ; `ou` (table et champ) entre dans les données associées. */
