@@ -84,7 +84,15 @@ const VALIDITE_DEMANDE_MS = 24 * 3600_000;
  * et dont le compte n'est pas suspendu ; sinon null (une demande d'un membre retiré ne vaut plus).
  */
 export async function demandeDeRelance(b: Base, titulaire: string, maintenant = new Date()): Promise<{ par: string; le: string } | null> {
-  const d = await b.un<{ demande_par: string; demande_le: string }>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+  return valable(b, await ligneDeRelance(b, titulaire), maintenant);
+}
+
+type LigneRelance = { demande_par: string; demande_le: string };
+const ligneDeRelance = (b: Base, titulaire: string) =>
+  b.un<LigneRelance>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+
+/** La demande d'une ligne lue, si elle vaut encore (voir demandeDeRelance). */
+async function valable(b: Base, d: LigneRelance | undefined, maintenant: Date): Promise<{ par: string; le: string } | null> {
   if (!d || Date.parse(d.demande_le) < maintenant.getTime() - VALIDITE_DEMANDE_MS) return null;
   const u = await b.un<{ email: string; name: string | null; banned: unknown }>('SELECT email, name, banned FROM "user" WHERE id = ?', d.demande_par);
   if (!u || u.banned) return null;
@@ -111,14 +119,15 @@ export async function relancerClone(b: Base, a: Acces, titulaire: string, geste:
   const f = await ficheClone(titulaire, env);
   if (!f) throw new Refus(404, TCA.introuvable);
   if (!f.coupe) throw new Refus(409, TCA.pasCoupe);
-  const d = await demandeDeRelance(b, titulaire, maintenant);
+  // La ligne est lue une seule fois : jugée sur cette lecture, et seule elle peut être effacée.
+  const ligne = await ligneDeRelance(b, titulaire);
+  const d = await valable(b, ligne, maintenant);
   if (geste === "demander") {
     if (d) throw new Refus(409, TCA.dejaDemandee);
-    // Une demande qui ne vaut plus (expirée, d'un membre retiré) laisse la place ; deux demandes simultanées : la première
-    // seule s'écrit, l'autre reçoit 409.
-    const perimee = await b.un<{ demande_par: string; demande_le: string }>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
-    if (perimee)
-      await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, perimee.demande_par, perimee.demande_le);
+    // La demande périmée lue (expirée, d'un membre retiré) laisse la place, elle seule ; deux demandes simultanées : la
+    // première seule s'écrit, l'autre reçoit 409.
+    if (ligne)
+      await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, ligne.demande_par, ligne.demande_le);
     const { changements } = await b.ecrire(
       "INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO NOTHING",
       titulaire, a.utilisateur, maintenant.toISOString(),

@@ -81,7 +81,7 @@ export const TCA = {
     ingestion_reportee: "Ingestions reportées",
     ingestion_lot_saute: "Lots d'ingestion sautés",
     ingestion_mails: "Mails lus à l'ingestion",
-    cout_micro: "Coût du mois",
+    cout_micro: "Coût total",
   } as Record<string, string>,
   porteAbsente: "La porte des clones n'est pas branchée.",
   porteMuette: "La porte des clones ne répond pas.",
