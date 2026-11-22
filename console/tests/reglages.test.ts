@@ -35,7 +35,10 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/console/reglages", () => ({ Reglages: () => null }));
 
 const CLIENT = "agence-essai";
-const ETAT = { notes: { activite: "Agence immobilière" }, modele: "immobilier", prenom: "Léa", version: 2, presentation: "Business: Agence immobilière" };
+const ETAT = { notes: { activite: "Agence immobilière" }, modele: "immobilier", prenom: "Léa", version: 2, presentation: "Business: Agence immobilière",
+  voix: "AbCdEfGhIj0123456789", voix_a_poser: true, outils: ["agenda"] };
+/** Ce que le navigateur reçoit : jamais l'identifiant de la voix, les outils ni la présentation. */
+const VU = { notes: ETAT.notes, modele: ETAT.modele, prenom: ETAT.prenom, version: ETAT.version };
 const appels: { methode: string; chemin: string; entetes: Record<string, string>; corps: unknown }[] = [];
 
 beforeEach(async () => {
@@ -45,7 +48,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
     appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
-    if (chemin === "/accueil/preparer") return Response.json({ version: 3, manques: [], a_brancher: [], mise_en_service: "client" });
+    if (chemin === "/accueil/preparer") return Response.json({ version: 3, manques: [], a_brancher: [], mise_en_service: "client", outils_branches: ["agenda"] });
     if (chemin === "/accueil/reglages") return Response.json({ ...ETAT, notes: { ...ETAT.notes, horaires: "9h-18h" } });
     return Response.json(ETAT);
   }));
@@ -77,10 +80,12 @@ describe("les réglages de l'espace", () => {
 
   it("corriger une note ou le prénom, puis préparer : au nom du client ; le journal garde le sujet, pas le texte", async () => {
     const r = await regler(requete("client", { sujet: "horaires", texte: "9h-18h, sauf le lundi" }, "PUT"), params());
-    expect([r.status, (await r.json()).notes.horaires]).toEqual([200, "9h-18h"]);
+    const lu = await r.json();
+    expect([r.status, lu.notes.horaires]).toEqual([200, "9h-18h"]);
+    expect(Object.keys(lu).sort()).toEqual(["modele", "notes", "prenom", "version"]); // ni voix, ni outils, ni présentation
     expect((await regler(requete("client", { prenom: "Rose" }, "PUT"), params())).status).toBe(200);
     const p = await preparer(requete("client", {}, "POST"), params());
-    expect([p.status, (await p.json()).version]).toEqual([200, 3]);
+    expect([p.status, await p.json()]).toEqual([200, { version: 3, manques: [], a_brancher: [], mise_en_service: "client" }]); // ni outils_branches
     expect(appels.map((a) => `${a.methode} ${a.chemin}`)).toEqual(["PUT /accueil/reglages", "PUT /accueil/reglages", "POST /accueil/preparer"]);
     expect(appels[0].corps).toEqual({ sujet: "horaires", texte: "9h-18h, sauf le lundi" });
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
@@ -112,7 +117,7 @@ describe("les réglages de l'espace", () => {
       const el = n as ReactElement<Record<string, unknown>>;
       return el.type === Reglages ? el : Object.values(el.props).map(trouve).find(Boolean) ?? null;
     };
-    expect(trouve(arbre)?.props).toEqual({ client: CLIENT, etatInitial: ETAT });
+    expect(trouve(arbre)?.props).toEqual({ client: CLIENT, etatInitial: VU });
     expect(appels.map((a) => `${a.methode} ${a.chemin}`)).toEqual(["GET /accueil"]);
     appels.length = 0;
     await expect(page("autre-client")).rejects.toThrow("404");

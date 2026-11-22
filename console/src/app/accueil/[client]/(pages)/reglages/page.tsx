@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Reglages } from "@/components/console/reglages";
-import { accueil, gardeEspace, type EtatAccueil } from "@/lib/accueil";
+import { accueil, etatVu, gardeEspace, type EtatAccueil } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { T } from "@/lib/textes";
 
@@ -51,7 +51,7 @@ export default async function ReglagesEspace({ params }: PageProps<"/accueil/[cl
       {titre}
       <div className="flex max-w-[760px] flex-col gap-3">
         <Choix noms={etat.noms} />
-        <Reglages client={client} etatInitial={etat} />
+        <Reglages client={client} etatInitial={etatVu(etat)} />
       </div>
     </>
   );
