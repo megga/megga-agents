@@ -7,6 +7,7 @@
 | Worker | Rôle | Dossier |
 |---|---|---|
 | `megga-clone-passerelle` | la seule sortie vers un modèle : Claude par sa clé, Workers AI par la liaison `AI` (sans jeton) ; sans adresse publique | `clone/passerelle` |
+| `megga-clone-relais` | la seule sortie vers les services des titulaires (Google, lot C2.2) : le client OAuth de MEGGA par ses secrets ; sans adresse publique | `clone/relais` |
 | `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
 | `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
 

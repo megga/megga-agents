@@ -2,6 +2,7 @@
 // (moteur.ts) : ici, on exécute.
 
 import { DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
+import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
@@ -87,7 +88,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
     case "proposer_compte": {
       const service = s("service") as (typeof SERVICES)[number];
       if (!SERVICES.includes(service)) throw new Error("unknown service");
-      if (m.sql("SELECT 1 FROM comptes WHERE fournisseur = ? AND etat = 'branche'", service).length) return "Already connected.";
+      if (await estBranche(m, service)) return "Already connected.";
       m.cartes.push({ genre: "compte", service });
       return "The connect button is on screen. The user connects the account themselves; you will be told when it is done.";
     }

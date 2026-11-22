@@ -29,6 +29,8 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
+import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { auHasard, comptesBranches, defiDe, egales, jetonsGoogle, type JetonsGardes, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
@@ -297,7 +299,7 @@ export class Titulaire extends DurableObject<Env> {
   async etatAccueil() {
     const m = this.m;
     m.titulaire;
-    const comptes = m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes ORDER BY cree_le").map((c) => ({ service: c.fournisseur, etat: c.etat }));
+    const comptes = await comptesBranches(m);
     return {
       etape: this.etapeAccueil(),
       termine: m.reglage("accueil_termine") === "1",
@@ -446,6 +448,85 @@ export class Titulaire extends DurableObject<Env> {
     return { mails: mails.length };
   }
 
+  // ---------- Les comptes Google, branchés par le titulaire lui-même (lot C2.2) ----------
+
+  /**
+   * Le lien de l'écran de consentement de Google, pour un service. L'état (à usage unique, 10 minutes) et le vérificateur
+   * PKCE restent ici : seul le retour présenté avec la session de ce titulaire peut s'en servir. Un nouveau lien remplace
+   * le précédent.
+   */
+  async lienCompte(service: string): Promise<{ url: string }> {
+    const m = this.m;
+    m.titulaire;
+    if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
+    if (servicesDe(await jetonsGoogle(m)).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
+    const etat = auHasard(32);
+    const verificateur = auHasard(48);
+    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur) });
+    m.poser("google_attente", JSON.stringify({ etat, service, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
+    return { url };
+  }
+
+  /**
+   * Le retour de Google : le code échangé par le relais, les jetons gardés chiffrés. L'accès demandé doit avoir été
+   * vraiment accordé, et par le même compte Google que celui déjà branché.
+   */
+  async retourCompte(code: string, etat: string): Promise<{ services: string[] }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; verificateur_c: string; expire: number } | null;
+      if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
+      // À usage unique, même quand la suite échoue.
+      m.sql("DELETE FROM reglages WHERE cle = 'google_attente'");
+      if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
+      const j = await this.env.RELAIS.echangerGoogle({ code, verificateur: await m.d(a.verificateur_c, "reglages:google_attente") });
+      const avant = await jetonsGoogle(m);
+      // Un autre compte Google que celui déjà branché : refusé, et la nouvelle autorisation retirée.
+      if (avant && j.courriel && avant.courriel && j.courriel.toLowerCase() !== avant.courriel.toLowerCase()) {
+        await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+        throw new Error("autorisation invalide : un autre compte Google est déjà branché");
+      }
+      // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà
+      // là (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
+      if (!j.portees.includes(PORTEES[a.service])) {
+        if (!avant) await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+        throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
+      }
+      const garde: JetonsGardes = {
+        ...(j.renouvellement ?? avant?.renouvellement ? { renouvellement: j.renouvellement ?? avant?.renouvellement } : {}),
+        acces: j.acces,
+        expire: j.expire,
+        portees: [...new Set([...(avant?.portees ?? []), ...j.portees])],
+        courriel: j.courriel || avant?.courriel || "",
+      };
+      m.sql(
+        "INSERT INTO comptes (fournisseur, etat, jetons_c, cree_le) VALUES ('google', 'branche', ?, ?) ON CONFLICT(fournisseur) DO UPDATE SET etat = 'branche', jetons_c = excluded.jetons_c",
+        await m.c(JSON.stringify(garde), "comptes:google"),
+        Date.now(),
+      );
+      m.compter(`branchement_${a.service}`);
+      // La durée jusqu'au premier compte branché, pendant l'accueil seulement.
+      if (m.reglage("accueil_termine") !== "1") m.marquer("accueil_compte_s", m.depuisNaissance());
+      return { services: servicesDe(garde) };
+    });
+  }
+
+  /** Débrancher Google : l'autorisation retirée chez Google, puis les jetons effacés ici, même si Google ne répond pas. */
+  async debrancher(fournisseur: string): Promise<{ revoque: boolean }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (fournisseur !== "google") throw new Error("connecteur inconnu");
+      const j = await jetonsGoogle(m);
+      if (!j) throw new Error("compte introuvable");
+      const revoque = await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+      m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      m.compter("debranchements");
+      return { revoque };
+    });
+  }
+
   /** Un mail arrive (en production, la notification push de Gmail) : le clone le trie. Ne coûte aucun crédit. */
   async mailEntrant(x: { de: string; sujet: string; corps: string }): Promise<ResultatTache> {
     const m = this.m;
@@ -555,6 +636,15 @@ export class Titulaire extends DurableObject<Env> {
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
   async effacer(): Promise<{ efface: true; le: string }> {
     return this.enSerie(async () => {
+      // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
+      // Une instance déjà effacée n'a plus de tables : rien à retirer.
+      let j: JetonsGardes | null = null;
+      try {
+        if (this.m.reglage("titulaire")) j = await jetonsGoogle(this.m);
+      } catch {
+        j = null;
+      }
+      if (j) await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();

@@ -2,6 +2,7 @@
 // décision d'autonomie. Leur exécution est dans l'instance (instance.ts), qui seule touche aux données.
 
 import type { OutilDef } from "../../commun/modele";
+import { SERVICES_GOOGLE } from "../../commun/relais";
 import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
@@ -68,8 +69,8 @@ export const OUTILS_CLONE: DefOutil[] = [
 /** Le tri d'un mail reçu : chercher, lire, archiver. Jamais écrire, ni dans la mémoire ni à quelqu'un. */
 export const OUTILS_TRI: DefOutil[] = OUTILS_CLONE.filter((o) => ["chercher_mails", "lire_mail", "archiver_mail"].includes(o.nom));
 
-/** Les comptes que l'agent d'accueil peut proposer de brancher (le branchement lui-même : lot C2.2). */
-export const SERVICES = ["gmail", "google_agenda"] as const;
+/** Les comptes que l'agent d'accueil peut proposer de brancher : le titulaire les branche lui-même (comptes.ts). */
+export const SERVICES = SERVICES_GOOGLE;
 export const ETAPES = ["connaissance", "comptes", "portrait", "autonomie"] as const;
 const NIVEAU = { type: "string", enum: ["observer", "proposer", "agir"] };
 const DOMAINE = { type: "string", enum: ["mails", "agenda", "administratif"] };

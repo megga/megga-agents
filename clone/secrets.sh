@@ -8,6 +8,8 @@
 #    pose qu'ensemble. --nouvelles-cles-console la remplace des deux côtés (après une fuite, par exemple).
 #  - La passerelle (megga-clone-passerelle) : ANTHROPIC_API_KEY, reprise de l'environnement (confirmée o/N sur un terminal)
 #    ou demandée en saisie masquée ; vide, elle passe son tour. Workers AI passe par la liaison AI, sans jeton.
+#  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
+#    Google, demandés en saisie masquée ; vides, ils passent leur tour.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
@@ -95,4 +97,18 @@ else
   printf '%s' "$valeur" | poser ANTHROPIC_API_KEY "${PASSERELLE[@]}"
   if [ "$origine" = environnement ]; then echo "→ ANTHROPIC_API_KEY repris de l'environnement et posé"; else echo "→ ANTHROPIC_API_KEY posé"; fi
 fi
-unset valeur ANTHROPIC_API_KEY porte passerelle console
+unset valeur ANTHROPIC_API_KEY
+
+# Le client OAuth de MEGGA chez Google, pour le relais : saisi, jamais tiré au hasard ; vide, il passe son tour.
+RELAIS=(-c relais/wrangler.jsonc)
+relais=$(lister "${RELAIS[@]}")
+for nom in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
+  if pose "$relais" "$nom"; then invite="$nom (déjà posé : vide pour le garder) : "
+  else invite="$nom (le client OAuth de MEGGA chez Google, vide pour passer) : "; fi
+  valeur=""
+  read -rsp "$invite" valeur || true
+  [ -t 0 ] && echo >&2
+  if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
+  else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
+done
+unset valeur porte passerelle console relais

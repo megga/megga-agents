@@ -54,6 +54,21 @@ export default defineConfig(async () => ({
             durableObjects: { TRESORERIE: "Tresorerie" },
             outboundService: "faux-modeles",
           },
+          {
+            // Le relais des connecteurs (lot C2.2), construit d'avance dans .essai/ ; Google est le faux fournisseur.
+            name: "megga-clone-relais",
+            modules: true,
+            scriptPath: "./.essai/relais/index.js",
+            ...COMPAT,
+            bindings: {
+              GOOGLE_CLIENT_ID: "client-essai.apps.googleusercontent.com",
+              GOOGLE_CLIENT_SECRET: "secret-client-essai",
+              GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
+              GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
+              GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
+            },
+            outboundService: "faux-modeles",
+          },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie" } },
         ],

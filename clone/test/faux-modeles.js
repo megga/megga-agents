@@ -156,6 +156,26 @@ function maison(corps) {
   });
 }
 
+// Un faux Google (lot C2.2) : l'adresse des jetons et la révocation. Le code dit le scénario.
+const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
+const AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
+const identite = (email) => `e30.${btoa(JSON.stringify({ email, email_verified: true })).replace(/=+$/, "")}.sig`;
+function google(chemin, f) {
+  if (chemin === "/revoke") return json({});
+  if (chemin !== "/token" || f.get("grant_type") !== "authorization_code" || !f.get("code_verifier") || f.get("client_secret") !== "secret-client-essai")
+    return json({ error: "invalid_request" }, 400);
+  const scenarios = {
+    "code-gmail": { scope: `openid email ${GMAIL}`, refresh_token: "rt-gmail", email: "camille@gmail.example" },
+    "code-agenda": { scope: `openid email ${GMAIL} ${AGENDA}`, email: "camille@gmail.example" },
+    "code-sans-acces": { scope: "openid email", refresh_token: "rt-rien", email: "camille@gmail.example" },
+    "code-autre-compte": { scope: `openid email ${AGENDA}`, refresh_token: "rt-autre", email: "autre@gmail.example" },
+  };
+  const s = scenarios[f.get("code")];
+  if (!s) return json({ error: "invalid_grant" }, 400);
+  const { email, ...reste } = s;
+  return json({ access_token: `at-${f.get("code")}`, expires_in: 3599, token_type: "Bearer", id_token: identite(email), ...reste });
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
@@ -168,6 +188,7 @@ export default {
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
+    if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     return new Response("introuvable", { status: 404 });
   },
 };

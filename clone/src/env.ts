@@ -1,4 +1,5 @@
 import type { PasserelleRpc } from "../commun/modele";
+import type { RelaisRpc } from "../commun/relais";
 import type { Titulaire } from "./titulaire/instance";
 
 export interface Env {
@@ -6,6 +7,8 @@ export interface Env {
   ANNUAIRE: D1Database;
   /** La passerelle des modèles : un autre Worker, joint par une liaison de service ; il a seul les clés. */
   PASSERELLE: PasserelleRpc;
+  /** Le relais des connecteurs : un autre Worker, seule sortie vers les services des titulaires ; il a seul les clés. */
+  RELAIS: RelaisRpc;
   /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
   DEBIT_ADRESSE: RateLimit;
   DEBIT_TITULAIRE: RateLimit;
