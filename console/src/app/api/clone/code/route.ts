@@ -5,7 +5,7 @@ import { envoyer } from "@/lib/courriel";
 import { TC } from "@/lib/textes-clone";
 
 // Le code de vérification du courriel d'un clone (C1.4b) : envoyé avant toute naissance. La réponse est la même que le
-// courriel ait ou non un compte : elle ne dit rien de qui est inscrit. 5 demandes par heure et par adresse IP.
+// courriel ait ou non un compte : elle ne dit rien de qui est inscrit. 5 demandes par heure et par adresse IP, et par courriel.
 
 const repondre = (statut: number, corps?: unknown) => (corps === undefined ? new Response(null, { status: statut }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } }));
 
@@ -17,7 +17,7 @@ export async function POST(requete: Request): Promise<Response> {
   const b = await pret();
   // L'adresse vue par le Worker d'hébergement (x-forwarded-for, écrite par lui seul).
   const ip = requete.headers.get("x-forwarded-for")?.split(",")[0].trim() || "inconnue";
-  if (!(await demandePermise(b, ip))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
+  if (!(await demandePermise(b, ip, courriel))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
   const code = await nouveauCode(b, courriel);
   try {
     await envoyer({

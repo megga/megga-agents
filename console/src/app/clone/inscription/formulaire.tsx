@@ -124,10 +124,10 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
         <span id="etiquette-pays" className={ETIQUETTE}>{TC.pays}</span>
         <DropdownMenu>
           <DropdownMenuTrigger
-            aria-label={choix ? `${TC.pays} : ${choix.nom}` : TC.pays}
+            aria-labelledby="etiquette-pays valeur-pays"
             className="trait flex h-11 items-center justify-between rounded-xl bg-bg px-3.5 text-left text-[15px] text-ink"
           >
-            <span className={choix ? "" : "text-faint"}>{choix?.nom ?? TC.choisirPays}</span>
+            <span id="valeur-pays" className={choix ? "" : "text-faint"}>{choix?.nom ?? TC.choisirPays}</span>
             <HautBas className="size-4 text-muted-ink" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-h-72 w-(--anchor-width) overflow-y-auto">

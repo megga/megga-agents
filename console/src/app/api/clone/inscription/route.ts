@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
-import { verifierCode } from "@/lib/clone-code";
+import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
@@ -31,8 +31,10 @@ export async function POST(requete: Request): Promise<Response> {
   if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
 
   const b = await pret();
+  // Le code d'abord : sans lui, rien ne dit si ce courriel a déjà un compte.
+  const consomme = await verifierCode(b, courriel, code);
+  if (!consomme) return refus(400, TC.erreurCode);
   if (await b.un('SELECT id FROM "user" WHERE lower(email) = ?', courriel)) return refus(409, TC.erreurDejaInscrit);
-  if (!(await verifierCode(b, courriel, code))) return refus(400, TC.erreurCode);
 
   let lien;
   try {
@@ -41,6 +43,7 @@ export async function POST(requete: Request): Promise<Response> {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
     if (statut === 409) return refus(409, TC.erreurDejaInscrit);
+    await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }
   if ("attente" in lien) return Response.json({ attente: true, message: TC.listeAttente }, { status: 202, headers: { "cache-control": "no-store" } });

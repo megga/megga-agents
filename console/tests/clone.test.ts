@@ -1,10 +1,12 @@
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as inscrire } from "@/app/api/clone/inscription/route";
-import { optionsAuth } from "@/lib/auth";
+import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
+import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
+import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
-import { nouveauCode } from "@/lib/clone-code";
+import { nouveauCode, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -13,9 +15,15 @@ import { baseEssai } from "./admin/aides";
 // l'inscription des entreprises est sur invitation. La porte est simulée.
 
 const SECRET = "secret-des-essais-de-la-console-assez-long";
-const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown }));
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, session: null as unknown }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+}));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
-vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), auth: () => etat.auth }));
+vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), auth: () => etat.auth, session: async () => etat.session }));
 
 const porte = { statut: 201, deja: false, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
 
@@ -32,11 +40,14 @@ beforeEach(async () => {
     porte.appels.push({ chemin, corps: JSON.parse(String(init.body)) });
     if (chemin === "/interne/titulaires") {
       if (porte.statut === 202) return Response.json({ liste_attente: true, message: "attente" }, { status: 202 });
+      if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
-      return Response.json({ titulaire: "t_essai", zone: "europe", ...(porte.deja ? { deja: true } : {}) }, { status: porte.deja ? 200 : 201 });
+      const courriel = String(JSON.parse(String(init.body)).courriel);
+      return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}) }, { status: porte.deja ? 200 : 201 });
     }
     return Response.json({ efface: true });
   }));
+  etat.session = null;
   etat.db = await baseEssai();
   etat.auth = betterAuth({ ...optionsAuth(etat.db, { CONSOLE_INSCRIPTION: "invitation", BETTER_AUTH_SECRET: SECRET }), secret: SECRET });
 });
@@ -134,6 +145,44 @@ describe("l'inscription d'un clone", () => {
     expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([409, TC.erreurDejaInscrit]);
   });
 
+  it("un mauvais code ne dit pas si le courriel a un compte ; une porte en panne rend le code, qui vaut encore", async () => {
+    await envoyer(await avecCode(CORPS));
+    const r = await envoyer({ ...CORPS, code: "000000" });
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurCode]);
+    porte.statut = 503;
+    const autre = await avecCode({ ...CORPS, courriel: "panne@exemple.fr" });
+    expect((await envoyer(autre)).status).toBe(503);
+    porte.statut = 201;
+    expect((await envoyer(autre)).status).toBe(201);
+  });
+
+  it("la déconnexion (de la console comme de Better Auth) révoque les sessions de la porte ; une autre origine est refusée", async () => {
+    const r = await envoyer(await avecCode(CORPS));
+    const cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    porte.appels.length = 0;
+    const sortie = (origine: string) => deconnecter(new Request("http://localhost/api/clone/deconnexion", { method: "POST", headers: { origin: origine, cookie } }));
+    expect((await sortie("https://ailleurs.test")).status).toBe(403);
+    expect(porte.appels).toEqual([]);
+    const auth = etat.auth as ReturnType<typeof betterAuth>;
+    await auth.api.signOut({ headers: new Headers({ cookie }) });
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/revoquer"]);
+  });
+
+  it("un compte de clone n'ouvre de session que par son mot de passe et sa double authentification", () => {
+    for (const ok of ["/sign-in/email", "/sign-up/email", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]) expect(sessionDeClonePermise(ok), ok).toBe(true);
+    for (const non of ["/callback/google", "/sign-in/social", "/oauth2/callback/x", "/admin/impersonate-user"]) expect(sessionDeClonePermise(non), non).toBe(false);
+  });
+
+  it("la garde de l'espace : la connexion, puis l'inscription, puis la double authentification, puis l'espace", async () => {
+    await expect(gardeClone()).rejects.toThrow("redirect:/connexion");
+    etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
+    await expect(gardeClone()).rejects.toThrow("redirect:/clone/inscription");
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
+    await expect(gardeClone()).rejects.toThrow("redirect:/clone/securite");
+    etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
+    expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" } });
+  });
+
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {
     await etat.db.executer("DROP TABLE clone_compte");
     const r = await envoyer(await avecCode(CORPS));
@@ -147,21 +196,24 @@ describe("le code envoyé au courriel", () => {
   const demander = (ip: string, courriel = "x@exemple.fr") =>
     demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify({ courriel }) }));
 
-  it("répond pareil pour tout courriel valable, et limite à 5 demandes par heure et par adresse", async () => {
+  it("répond pareil pour tout courriel valable, et limite à 5 demandes par heure, par adresse comme par courriel", async () => {
     const statuts = [];
     for (let i = 0; i < 6; i++) statuts.push((await demander("203.0.113.7", `c${i}@exemple.fr`)).status);
     expect(statuts).toEqual([204, 204, 204, 204, 204, 429]);
     expect((await demander("203.0.113.8")).status).toBe(204);
+    const parCourriel = [];
+    for (let i = 0; i < 6; i++) parCourriel.push((await demander(`198.51.100.${i}`, "cible@exemple.fr")).status);
+    expect(parCourriel).toEqual([204, 204, 204, 204, 204, 429]);
     expect((await demander("203.0.113.9", "pas-un-courriel")).status).toBe(400);
   });
 
   it("un code ne vaut qu'une fois, et pas après cinq mauvais essais", async () => {
-    const { verifierCode } = await import("@/lib/clone-code");
     const bon = await nouveauCode(etat.db, "u@exemple.fr");
-    expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBe(true);
-    expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBe(false);
+    const deux = await Promise.all([verifierCode(etat.db, "u@exemple.fr", bon), verifierCode(etat.db, "u@exemple.fr", bon)]);
+    expect(deux.filter(Boolean)).toHaveLength(1);
+    expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBeNull();
     const autre = await nouveauCode(etat.db, "u@exemple.fr");
     for (let i = 0; i < 5; i++) await verifierCode(etat.db, "u@exemple.fr", "999999");
-    expect(await verifierCode(etat.db, "u@exemple.fr", autre)).toBe(false);
+    expect(await verifierCode(etat.db, "u@exemple.fr", autre)).toBeNull();
   });
 });

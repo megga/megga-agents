@@ -3,8 +3,8 @@ import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { Base } from "./donnees/base";
 
 // Le code de vérification du courriel d'un clone (décision de Julien du 22.11.2026) : six chiffres, envoyés au courriel avant
-// la naissance, valables 10 minutes, 5 essais au plus. Seule son empreinte est gardée. Et une limite d'inscriptions par
-// adresse : 5 demandes de code par heure, l'adresse gardée seulement en empreinte.
+// la naissance, valables 10 minutes, 5 essais au plus. Seule son empreinte est gardée. Et une limite : 5 demandes de code
+// par heure et par adresse IP, et autant par courriel, l'une et l'autre gardées seulement en empreinte.
 
 const VALIDITE_MS = 10 * 60_000;
 const ESSAIS = 5;
@@ -28,15 +28,19 @@ export async function creerTablesCode(b: Base): Promise<void> {
   await b.executer("CREATE INDEX IF NOT EXISTS clone_demande_adresse ON clone_demande (adresse, le)");
 }
 
-/** Une demande de code de plus pour cette adresse IP ; false au-delà de 5 dans l'heure. */
-export async function demandePermise(b: Base, ip: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  const cle = empreinte(`ip:${ip}`, env);
+/** Une demande de code de plus pour cette adresse IP et ce courriel ; false au-delà de 5 dans l'heure pour l'un ou l'autre. */
+export async function demandePermise(b: Base, ip: string, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  const cles = [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)];
   const depuis = new Date(maintenant.getTime() - 3600_000).toISOString();
-  await b.ecrire("DELETE FROM clone_demande WHERE le < ?", depuis);
-  const n = await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ?", cle);
-  if (Number(n?.n ?? 0) >= PAR_HEURE) return false;
-  await b.ecrire("INSERT INTO clone_demande (adresse, le) VALUES (?, ?)", cle, maintenant.toISOString());
-  return true;
+  return b.transaction(async (tx) => {
+    await tx.ecrire("DELETE FROM clone_demande WHERE le < ?", depuis);
+    for (const cle of cles) {
+      const n = await tx.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ?", cle);
+      if (Number(n?.n ?? 0) >= PAR_HEURE) return false;
+    }
+    for (const cle of cles) await tx.ecrire("INSERT INTO clone_demande (adresse, le) VALUES (?, ?)", cle, maintenant.toISOString());
+    return true;
+  });
 }
 
 /** Un nouveau code pour ce courriel (le précédent ne vaut plus) ; le code en clair, à envoyer. */
@@ -48,16 +52,26 @@ export async function nouveauCode(b: Base, courriel: string, env: Env = process.
   return code;
 }
 
-/** Le code est-il le bon ? Un bon code est consommé ; un mauvais compte un essai ; au-delà de 5, ou expiré, plus rien ne vaut. */
-export async function verifierCode(b: Base, courriel: string, code: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+export type CodeConsomme = { courriel: string; empreinte: string; expire_le: string };
+
+/**
+ * Le code est-il le bon ? Un bon code est consommé, une seule fois même pour deux demandes simultanées (la suppression le
+ * dit) ; un mauvais compte un essai ; au-delà de 5, ou expiré, plus rien ne vaut. Le code consommé, ou null.
+ */
+export async function verifierCode(b: Base, courriel: string, code: string, env: Env = process.env, maintenant = new Date()): Promise<CodeConsomme | null> {
   const l = await b.un<{ empreinte: string; expire_le: string; essais: number }>("SELECT empreinte, expire_le, essais FROM clone_code WHERE courriel = ?", courriel);
-  if (!l || l.expire_le < maintenant.toISOString() || Number(l.essais) >= ESSAIS) return false;
+  if (!l || l.expire_le < maintenant.toISOString() || Number(l.essais) >= ESSAIS) return null;
   const attendu = Buffer.from(l.empreinte);
   const recu = Buffer.from(empreinte(`${courriel}:${code.replace(/\s/g, "")}`, env));
   if (attendu.length === recu.length && timingSafeEqual(attendu, recu)) {
-    await b.ecrire("DELETE FROM clone_code WHERE courriel = ?", courriel);
-    return true;
+    const { changements } = await b.ecrire("DELETE FROM clone_code WHERE courriel = ? AND empreinte = ?", courriel, l.empreinte);
+    return changements === 1 ? { courriel, empreinte: l.empreinte, expire_le: l.expire_le } : null;
   }
   await b.ecrire("UPDATE clone_code SET essais = essais + 1 WHERE courriel = ?", courriel);
-  return false;
+  return null;
+}
+
+/** Rendre un code consommé quand la porte n'a pas répondu (panne, trop de naissances) : il vaut encore, sans en redemander. */
+export async function rendreCode(b: Base, c: CodeConsomme): Promise<void> {
+  await b.ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, ?, ?, 0) ON CONFLICT (courriel) DO NOTHING", c.courriel, c.empreinte, c.expire_le);
 }
