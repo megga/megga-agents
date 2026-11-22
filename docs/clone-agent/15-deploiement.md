@@ -14,9 +14,9 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
 
 ## Une seule fois, dans cet ordre
 
-1. **L'annuaire, en Europe.** `npx wrangler d1 create megga-clone-annuaire --jurisdiction eu`, puis son identifiant dans `clone/wrangler.jsonc` (`database_id` ; ce n'est pas un secret). Vérifier la juridiction avec `npx wrangler d1 info megga-clone-annuaire` : une autre page de Cloudflare dit encore que D1 ne l'accepte pas (docs/clone-agent/14).
+1. **L'annuaire, en Europe.** Fait le 22.11.2026 (juridiction `eu` vérifiée). `npx wrangler d1 create megga-clone-annuaire --jurisdiction eu`, puis son identifiant dans `clone/wrangler.jsonc` (`database_id` ; ce n'est pas un secret). Vérifier la juridiction avec `npx wrangler d1 info megga-clone-annuaire` : une autre page de Cloudflare dit encore que D1 ne l'accepte pas (docs/clone-agent/14).
 2. **Les débits.** Les `namespace_id` 1001, 1002 et 1003 de `clone/wrangler.jsonc` doivent être libres dans tout le compte de MEGGA Inc. : aucun autre Worker de ce dépôt ne les prend ; le vérifier pour les autres.
-3. **L'adresse de la porte.** À décider : un domaine à elle (par exemple `clone.megga.ai`, en `custom_domain`, comme `api.megga.ai` pour la porte des agents) ou l'adresse `workers.dev`. Elle n'est appelée que par la console, côté serveur. Avec un domaine à elle, poser aussi `"workers_dev": false` et `"preview_urls": false` dans `clone/wrangler.jsonc`, pour qu'aucune autre adresse ne reste ouverte.
+3. **L'adresse de la porte.** `clone.megga.ai`, en `custom_domain` (décision de Julien du 22.11.2026), comme `api.megga.ai` pour la porte des agents ; `workers_dev` et `preview_urls` sont fermés : elle n'a pas d'autre adresse. Elle n'est appelée que par la console, côté serveur.
    Le workflow déploie depuis `main` : l'identifiant de l'annuaire (étape 1) et l'adresse (cette étape) y sont fusionnés avant l'étape 4.
 4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, puis la porte.
 5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` n'est jamais remplacée : la changer perdrait l'adresse de chaque instance. `CLE_ZONE_EUROPE` ne change que par une rotation (plus bas).
@@ -49,13 +49,12 @@ En cas de fuite, ou par prudence :
 ## Ce qui reste fermé
 
 - **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.
-- **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis.
+- **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis : sans lui, `/stripe` n'existe pas. Entre le premier déploiement et les secrets (étapes 4 et 5), la porte répond 503 à tout.
 - **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
 
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 
 - **Le bris de glace** à deux personnes, notifié au titulaire (docs/clone-agent/13) : rien ne l'ouvre encore, et aucune route ne donne à MEGGA le contenu d'un titulaire.
-- **Les journaux de Cloudflare** (`observability`) : vérifier qu'ils ne gardent pas l'en-tête `authorization`.
 - **`cf-connecting-ipv6`** : vérifier que Cloudflare remplace cet en-tête quand un client l'envoie lui-même ; seul le débit par adresse en dépend.
 - **La conservation zéro** chez Anthropic (docs/clone-agent/14).
 - **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule hors titre, surnoms).

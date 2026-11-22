@@ -189,6 +189,8 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
 async function stripe(env: Env, r: Request): Promise<Response> {
+  // Sans secret de signature, aucun événement n'est reçu : il se vérifierait avec la clé « undefined ».
+  if (!env.STRIPE_SIGNATURE) return erreur("introuvable", 404);
   // Un événement de Stripe pèse quelques kilo-octets : au-delà de 64 Kio, la lecture s'arrête.
   let brut: string;
   try {
@@ -256,6 +258,12 @@ async function releves(env: Env, r: Request): Promise<Response> {
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
+  // Déployée avant que ses secrets soient posés (docs/clone-agent/15, étapes 4 et 5), la porte ne répond à rien : une
+  // session signée avec une clé absente se signerait avec « undefined ».
+  if (env.MODE !== "essai" && [env.CLE_SESSION, env.CLE_ANNUAIRE, env.CLE_ZONE_EUROPE].some((c) => !c)) {
+    console.log(JSON.stringify({ porte: "secrets-absents" }));
+    return erreur("indisponible", 503);
+  }
   const tropVite = () => {
     const rep = erreur("trop de requêtes", 429);
     rep.headers.set("retry-after", "60");
