@@ -5,7 +5,7 @@ import { Refus } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
-import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, atelierBranche, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
@@ -181,17 +181,19 @@ export function exigerEspace(a: Acces): void {
   exiger(a, "clients.voir");
 }
 
-/** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 /**
  * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
- * l'espace la lui ouvre (externe, clients.voir et versions.preparer). Sinon null : la vue d'ensemble de l'admin, comme avant.
+ * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
+ * null : la vue d'ensemble de l'admin, comme avant, plutôt qu'une page introuvable.
  */
 export function espaceDArrivee(a: Acces): string | null {
   if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
-  if (!peut(a, "clients.voir") || !peut(a, DROIT_ACCUEIL)) return null;
-  return cheminEspace(a.perimetre[0]);
+  const client = a.perimetre[0];
+  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ACCUEIL) || !atelierBranche()) return null;
+  return cheminEspace(client);
 }
 
+/** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 export async function gardeEspace(client: string): Promise<Acces> {
   const a = await gardePage("clients.voir", client);
   if (!peut(a, DROIT_ACCUEIL)) notFound();

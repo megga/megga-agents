@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement, ReactNode } from "react";
 import VueEnsemble from "@/app/admin/(espace)/page";
-import { espaceDArrivee } from "@/lib/accueil";
+import Racine from "@/app/page";
+import { espaceDArrivee, gardeEspace } from "@/lib/accueil";
+import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre, roleVide } from "./admin/aides";
 
@@ -22,6 +26,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("404");
   },
 }));
+
+vi.mock("@/components/console/console", () => ({ Console: () => null }));
 
 const ESPACE = JSON.stringify(["clients.voir", "versions.preparer"]);
 let lecteur = "";
@@ -47,6 +53,10 @@ describe("l'arrivée d'un client", () => {
     await membre(etat.db, { utilisateur: "fleuriste", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
     etat.qui = "fleuriste";
     await expect(page()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
+    // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
+    await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
+    vi.stubEnv("AGENTS_URL", "http://agents.test");
+    await expect(Racine()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
   });
 
   it("l'équipe de MEGGA, un externe de plusieurs entreprises ou sans la règle de l'espace : la vue d'ensemble, comme avant", async () => {
@@ -56,11 +66,14 @@ describe("l'arrivée d'un client", () => {
     const interne = await membre(etat.db, { utilisateur: "equipe", role: "administration", perimetre: ["c-un"] });
     for (const a of [chef, deux, sansEspace, interne]) expect(espaceDArrivee(a), a.utilisateur).toBeNull();
     etat.qui = "agence";
-    await expect(page()).resolves.toBeTruthy();
+    // La vue d'ensemble, son titre en tête (son contenu est essayé dans admin/comptes-page.test.ts).
+    const [entete] = ((await page()) as ReactElement<{ children: ReactNode[] }>).props.children;
+    expect(renderToStaticMarkup(entete)).toContain(TA.vueEnsemble.replaceAll("'", "&#x27;"));
   });
 
-  it("une adresse d'entreprise à caractères spéciaux reste une adresse de la console", async () => {
-    const a = await membre(etat.db, { utilisateur: "atelier", role: "administration", externe: true, perimetre: ["l'atelier"] });
-    expect(espaceDArrivee(a)).toBe("/accueil/l'atelier");
+  it("jamais vers une page introuvable : sans atelier branché, la vue d'ensemble, comme avant", async () => {
+    const a = await membre(etat.db, { utilisateur: "fleuriste", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
+    vi.stubEnv("ATELIER_URL", "");
+    expect(espaceDArrivee(a)).toBeNull();
   });
 });

@@ -212,17 +212,16 @@ describe("le bloc Console de la vue d'ensemble", () => {
 
   it("sans comptes.voir (un membre limité aux clients) : ni tuile, ni total, ni barres ; un externe : son espace", async () => {
     etat.qui = "invite";
+    vi.stubEnv("ATELIER_URL", "http://atelier.test");
     await expect(vue()).rejects.toThrow("redirect:/accueil/garage-essai");
-    for (const qui of ["suiveur"]) {
-      etat.qui = qui;
-      const arbre = await vue();
-      const h = await html(arbre);
-      expect(tuile(h, TA.comptes), qui).toBeUndefined();
-      expect(tuile(h, TA.agents), qui).toBeUndefined();
-      expect(h, qui).not.toContain(`>${TA.console}<`);
-      expect(h, qui).not.toContain(TA.inscriptions);
-      expect(h, qui).not.toMatch(/<li[ >]/);
-    }
+    vi.stubEnv("ATELIER_URL", "");
+    etat.qui = "suiveur";
+    const h = await html(await vue());
+    expect(tuile(h, TA.comptes)).toBeUndefined();
+    expect(tuile(h, TA.agents)).toBeUndefined();
+    expect(h).not.toContain(`>${TA.console}<`);
+    expect(h).not.toContain(TA.inscriptions);
+    expect(h).not.toMatch(/<li[ >]/);
   });
 });
 

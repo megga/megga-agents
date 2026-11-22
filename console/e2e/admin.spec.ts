@@ -70,14 +70,14 @@ async function connecter(page: Page, compte: { courriel: string; motDePasse: str
 }
 
 /** Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin. */
-async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }) {
+async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee = /\/admin$/) {
   await page.goto(lien);
   await expect(page.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
   await expect(page.getByText(TA.invitationPour(compte.courriel))).toBeVisible();
   await page.getByLabel(TA.votreNom).fill(compte.nom);
   await page.getByLabel(TA.motDePasse).fill(compte.motDePasse);
   await page.getByRole("button", { name: TA.creerEtRejoindre }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(arrivee);
 }
 
 const rail = (page: Page) => page.getByRole("navigation", { name: TA.railAdmin });
@@ -233,18 +233,19 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const contexte = await navigateur(browser, baseURL);
   const externe = await contexte.newPage();
   const ailleursExterne = requetesAilleurs(externe);
-  await rejoindre(externe, lien, EXTERNE_ESSAI);
+  // Un client d'une seule entreprise arrive dans l'espace de celle-ci, jamais dans la vue d'ensemble ; /admin l'y renvoie aussi.
+  await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`/accueil/${GARAGE.id}$`));
+  await externe.goto("/admin");
+  await expect(externe).toHaveURL(new RegExp(`/accueil/${GARAGE.id}$`));
 
-  // Son rail : la vue d'ensemble et les clients, ni Comptes, ni Tarifs, ni Équipe, ni Journal. Aucun coût nulle part.
+  // Dans l'admin, son rail : les clients, ni Comptes, ni Tarifs, ni Équipe, ni Journal. Aucun coût nulle part.
+  await externe.goto("/admin/clients");
   await expect(rail(externe).getByRole("link")).toHaveText([TA.vueEnsemble, TA.analyses, TA.clients, TA.alertes, TA.installations]);
-  await expect(externe.getByText(TA.clientsEnService, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(titre(externe, TA.clients)).toBeVisible();
   await expect(externe.getByRole("main")).not.toContainText(TA.cout);
-  await expect(externe.getByRole("heading", { name: TA.console, exact: true })).toHaveCount(0);
   await externe.screenshot({ path: "captures/admin-externe.png", fullPage: true });
 
   // Clients : le garage seul.
-  await rail(externe).getByRole("link", { name: TA.clients, exact: true }).click();
-  await expect(titre(externe, TA.clients)).toBeVisible();
   await expect(externe.getByRole("table").getByRole("link")).toHaveText([GARAGE.entreprise]);
   await externe.getByRole("link", { name: GARAGE.entreprise, exact: true }).click();
   await expect(titre(externe, GARAGE.entreprise)).toBeVisible();
