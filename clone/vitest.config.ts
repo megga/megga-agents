@@ -24,6 +24,8 @@ export default defineConfig(async () => ({
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
         serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },
+        // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
+        durableObjects: { TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" } },
         outboundService: "garde-sortie",
         workers: [
           {
@@ -38,7 +40,14 @@ export default defineConfig(async () => ({
               MAISON_URL: "https://maison.exemple/maison/v1",
               MAISON_MODELE_PETIT: "petit",
               MAISON_MODELE_GRAND: "grand",
+              PRIX_STANDARD: "2,10,0.1",
+              PRIX_DIFFICILE: "4,20,0.2",
+              PRIX_MAISON_PETIT: "0.35,0.75,0",
+              PRIX_MAISON_GRAND: "0.35,0.75,0",
+              PLAFOND_JOUR_ANTHROPIC: "50",
+              PLAFOND_JOUR_MAISON: "20",
             },
+            durableObjects: { TRESORERIE: "Tresorerie" },
             outboundService: "faux-modeles",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },

@@ -71,6 +71,8 @@ export interface ReponseModele {
   blocs: Bloc[];
   fil: string;
   usage: { entree: number; sortie: number; cache: number };
+  /** Le coût de l'appel, en millionièmes de dollar (passerelle/src/tresorerie.ts). */
+  cout: number;
   /** Combien d'éléments ont été masqués avant un envoi extérieur, pour le journal de confidentialité. */
   masques: number;
   /** Pourquoi la tâche est restée sur les modèles maison, quand c'est le cas. */

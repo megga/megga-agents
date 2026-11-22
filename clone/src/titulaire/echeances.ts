@@ -28,6 +28,11 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
     m.sql("UPDATE comptes SET ingestion = ? WHERE fournisseur = ?", JSON.stringify({ fini: true }), fournisseur);
     return;
   }
+  // Le plafond du jour atteint : l'ingestion reprend plus tard (six heures), au même point.
+  if (m.depenseDuJour().atteint) {
+    await m.planifier("ingestion", Date.now() + 6 * 3600_000, { fournisseur });
+    return;
+  }
   const textes = [];
   for (const x of lot) textes.push(`To: ${await m.d(x.a_c, "mails:a")}\nSubject: ${await m.d(x.sujet_c, "mails:sujet")}\n\n${await m.d(x.corps_c, "mails:corps")}`);
   const r = await m.env.PASSERELLE.generer({
@@ -42,6 +47,7 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
     nouveaux: [texteDe(textes.join("\n\n---\n\n"))],
     connus: await m.connus(),
   });
+  m.depenser(r.cout);
   m.compter(`route_${r.route}`);
   m.compter("ingestion_mails", lot.length);
   const texte = r.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");

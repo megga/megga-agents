@@ -11,11 +11,14 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Bloc, Classe, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
+import { cout, type EnvTresorerie, lirePrix, plafondMicro, tresorerie } from "./tresorerie";
+
+export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
 import { appelerMaison, type EnvMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
-type Env = EnvExterieur & EnvMaison;
+type Env = EnvExterieur & EnvMaison & EnvTresorerie;
 
 /** Le fil d'une tâche : opaque pour l'instance, qui le garde chiffré. */
 interface Fil {
@@ -47,6 +50,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     else if (req.gamme === "simple") motif = "travail-simple";
     else if (req.niveau === "strict") motif = "niveau-strict";
     else if (fil.classe === "A") motif = `classe-A:${c.raisons.join(",") || "deja-vue"}`;
+    // Le plafond du jour de Claude atteint : la tâche passe aux modèles maison, jamais au-delà du plafond.
+    else if (!(await tresorerie(this.env, "anthropic").etat(plafondMicro(this.env.PLAFOND_JOUR_ANTHROPIC))).ouvert) motif = "plafond-fournisseur";
 
     let masques = 0;
     let route: Route = motif ? "maison" : "exterieur";
@@ -98,11 +103,24 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const f = (x: string) => reidentifier(x, fil.table);
       blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
       ({ arret, usage } = s);
+    } else if (!(await tresorerie(this.env, "maison").etat(plafondMicro(this.env.PLAFOND_JOUR_MAISON))).ouvert) {
+      // Les modèles maison aussi au plafond : rien ne part, la tâche attend.
+      fil.route = "maison";
+      motif = "plafond-maison";
+      blocs = [];
+      arret = "erreur";
+      usage = { entree: 0, sortie: 0, cache: 0 };
     } else {
       fil.route = "maison";
       const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
       ({ blocs, arret, usage } = s);
     }
+    // 5 bis. Le coût de l'appel, compté chez son fournisseur.
+    const prix = lirePrix(
+      route === "exterieur" ? (req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD) : req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND,
+    );
+    const depense = cout(prix, usage);
+    if (depense) await tresorerie(this.env, route === "exterieur" ? "anthropic" : "maison").ajouter(depense);
     // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
     // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
     const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);
@@ -115,8 +133,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (blocs.length) fil.neutre.push({ role: "clone", blocs });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, identite: tu.tu }));
-    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, masques, motif, identite: tu.tu };
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, cout: depense, identite: tu.tu }));
+    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu };
   }
 }
 
