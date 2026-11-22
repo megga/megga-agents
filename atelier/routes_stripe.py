@@ -99,13 +99,15 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
                               "stripe", reference=o.get("id"))
         facture = o.get("id")
         abonnements.fusionner_stripe(client, lambda actuel: {
-            "facture_reglee": facture,  # la boucle des recharges ne la reposera pas « en cours » si elle arrive après
+            # la boucle des recharges ne la reposera pas « en cours » si elle arrive après (les 3 dernières)
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
             **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge payée"
     if genre == "invoice.payment_failed" and recharge:
         facture = o.get("id")
         abonnements.fusionner_stripe(client, lambda actuel: {
-            "facture_reglee": facture, "recharge_echec": {"quand": time.time(), "facture": facture},
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
+            "recharge_echec": {"quand": time.time(), "facture": facture},
             # seulement la recharge en cours de cette facture : l'échec d'une ancienne ne l'efface pas
             **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge refusée"
@@ -205,6 +207,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             try:
                 if url := reutilisable(pris):  # relu sous la réservation : une session écrite juste avant
                     return {"client": ident, "url": url}
+                if pris.get("abonnement"):  # relié entre-temps : aucune session à créer
+                    raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
                 ouverte = pris.get("session") or {}
                 if ouverte.get("id") and ouverte.get("expire", 0) > time.time():
                     # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme, elle ne sera jamais payée en plus.
@@ -327,7 +331,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             if change:
                 await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
                     k: v for k, v in change.items()
-                    if not (k == "recharge_en_cours" and v and actuel.get("facture_reglee") == v.get("facture"))})
+                    if not (k == "recharge_en_cours" and v and v.get("facture") in (actuel.get("factures_reglees") or []))})
         return faites
 
     @app.post("/stripe")
