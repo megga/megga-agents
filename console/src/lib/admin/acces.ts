@@ -129,6 +129,15 @@ export function peutSuspendre(a: Acces, cible: { id: string; membre: { role: str
   return a.superadmin && cible.membre.role !== SUPERADMIN;
 }
 
+/**
+ * Retirer la double authentification d'un compte : comme la suspension, et un superadmin le peut aussi pour un autre
+ * superadmin (qui a perdu son application et ses codes de secours resterait sinon bloqué). Jamais pour soi-même.
+ */
+export function peutRetirerDoubleAuthentification(a: Acces, cible: { id: string; membre: { role: string } | null }): boolean {
+  if (peutSuspendre(a, cible)) return true;
+  return peut(a, "comptes.gerer") && a.superadmin && cible.id !== a.utilisateur;
+}
+
 /** Un membre limité à une liste ne crée pas de client : il naîtrait hors de son périmètre. */
 export function peutCreerClient(a: Acces): boolean {
   return peut(a, "clients.creer") && a.perimetre === "tous";

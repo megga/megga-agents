@@ -1,7 +1,7 @@
 import type { Base } from "@/lib/donnees/base";
 import { lister, Refus, type Agent } from "@/lib/agents";
 import { auth } from "@/lib/auth";
-import { peutSuspendre, type Acces } from "./acces";
+import { peutRetirerDoubleAuthentification, peutSuspendre, type Acces } from "./acces";
 import type { Jours } from "./atelier";
 import { estObjet } from "./champs";
 import { enCours, membreEnCours } from "./membres";
@@ -147,10 +147,16 @@ export async function peutAgirSur(b: Base, a: Acces, id: string, maintenant = ne
   return peutSuspendre(a, { id, membre: m ? { role: m.role } : null });
 }
 
+/** Peut-il retirer la double authentification de ce compte (peutRetirerDoubleAuthentification) ? Pour le geste et l'écran. */
+export async function peutRetirerDoubleSur(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<boolean> {
+  const m = await membreEnCours(b, id, maintenant);
+  return peutRetirerDoubleAuthentification(a, { id, membre: m ? { role: m.role } : null });
+}
+
 /** Le compte visé : inconnu, 404 ; hors de la main du membre, 403. */
-async function exigerCompte(b: Base, a: Acces, id: string): Promise<void> {
+async function exigerCompte(b: Base, a: Acces, id: string, permis: (b: Base, a: Acces, id: string) => Promise<boolean> = peutAgirSur): Promise<void> {
   if (!(await b.un('SELECT 1 AS n FROM "user" WHERE id = ?', id))) throw new Refus(404, TA.compteInconnu);
-  if (!(await peutAgirSur(b, a, id))) throw new Refus(403, TA.suspensionInterdite);
+  if (!(await permis(b, a, id))) throw new Refus(403, TA.suspensionInterdite);
 }
 
 /** Le motif d'une suspension : un texte, sans les espaces autour, de 1 à 200 caractères. */
@@ -208,7 +214,7 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
  */
 export async function retirerDoubleAuthentification(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
   await b.transaction(async (tx) => {
-    await exigerCompte(tx, a, id);
+    await exigerCompte(tx, a, id, peutRetirerDoubleSur);
     await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
     await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);

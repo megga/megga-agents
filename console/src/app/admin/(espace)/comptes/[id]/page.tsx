@@ -3,7 +3,7 @@ import { Pastille } from "@/components/admin/pastille";
 import { Tableau } from "@/components/admin/tableau";
 import { Avatar } from "@/components/console/avatar";
 import { Tete } from "@/components/console/tete";
-import { ficheCompte, peutAgirSur } from "@/lib/admin/comptes";
+import { ficheCompte, peutAgirSur, peutRetirerDoubleSur } from "@/lib/admin/comptes";
 import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
 import { pret } from "@/lib/base";
@@ -41,9 +41,12 @@ export default async function PageCompte({ params }: PageProps<"/admin/comptes/[
         </span>
         {c.suspendu && c.motif && <p className="m-0 text-[14px] wrap-anywhere">{TA.motifSuspension(c.motif)}</p>}
       </header>
-      {(await peutAgirSur(db, a, id)) && (
-        <GestesCompte id={id} nom={nom} suspendu={c.suspendu} sessions={f.sessions.length} deuxFacteurs={!!(await db.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', id))?.v} />
-      )}
+      {await (async () => {
+        const main = await peutAgirSur(db, a, id);
+        const avecDouble = !!(await db.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', id))?.v;
+        const deuxFacteurs = avecDouble && (await peutRetirerDoubleSur(db, a, id));
+        return main || deuxFacteurs ? <GestesCompte id={id} nom={nom} suspendu={c.suspendu} sessions={f.sessions.length} deuxFacteurs={deuxFacteurs} main={main} /> : null;
+      })()}
       <h2 className="m-0 text-[17px] font-extrabold">{TA.sesAgents}</h2>
       <Tableau
         colonnes={[TA.prenom, TA.metier, TA.creeLe, TA.messages30j]}

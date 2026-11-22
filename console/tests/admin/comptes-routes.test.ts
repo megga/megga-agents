@@ -157,4 +157,13 @@ describe("retirer la double authentification", () => {
     expect((await journal())[0]).toEqual(["exploitant", "comptes.sansDoubleAuthentification", "compte:c", "ok", null]);
     expect((await appeler(retirerDouble, "DELETE", { id: "inconnu" }, "exploitant")).status).toBe(404);
   });
+
+  it("un superadmin débloque un autre superadmin, jamais lui-même ; un autre membre, non", async () => {
+    await membre(etat.db, { utilisateur: "second", role: "superadmin" });
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, "second");
+    expect((await appeler(retirerDouble, "DELETE", { id: "second" }, "exploitant")).status).toBe(403);
+    expect((await appeler(retirerDouble, "DELETE", { id: "chef" }, "chef")).status).toBe(403);
+    expect((await appeler(retirerDouble, "DELETE", { id: "second" }, "chef")).status).toBe(200);
+    expect((await appeler(suspendre, "POST", { id: "second" }, "chef", { motif: "x" })).status).toBe(403);
+  });
 });

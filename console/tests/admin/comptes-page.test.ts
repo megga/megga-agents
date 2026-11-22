@@ -149,7 +149,7 @@ describe("la fiche d'un compte", () => {
     etat.qui = "lecteur";
     expect(elements(await fiche("c"), GestesCompte)).toEqual([]);
     etat.qui = "exploitant";
-    expect(elements(await fiche("c"), GestesCompte)[0].props).toEqual({ id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: false });
+    expect(elements(await fiche("c"), GestesCompte)[0].props).toEqual({ id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: false, main: true });
     expect(elements(await fiche("lecteur"), GestesCompte)).toEqual([]); // un membre, sans être superadmin
     expect(elements(await fiche("exploitant"), GestesCompte)).toEqual([]); // le sien
     etat.qui = "chef";

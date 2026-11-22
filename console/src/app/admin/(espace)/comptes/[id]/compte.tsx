@@ -17,7 +17,15 @@ import { TS } from "@/lib/admin/textes-securite";
 
 const adresse = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 
-export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs }: { id: string; nom: string; suspendu: boolean; sessions: number; deuxFacteurs: boolean }) {
+export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main = true }: {
+  id: string;
+  nom: string;
+  suspendu: boolean;
+  sessions: number;
+  deuxFacteurs: boolean;
+  /** Suspendre et déconnecter : non pour un autre superadmin, dont seul le retrait de la double authentification est permis. */
+  main?: boolean;
+}) {
   const router = useRouter();
   const [motif, setMotif] = useState("");
   const [fait, setFait] = useState<string | null>(null);
@@ -40,7 +48,7 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs }: { id
   return (
     <section className={cadre}>
       <h2 className={titreBloc}>{TA.gestesCompte}</h2>
-      {!suspendu && (
+      {main && !suspendu && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="compte-motif" className={etiquette}>{TA.motif}</Label>
           <Input id="compte-motif" value={motif} maxLength={200} autoComplete="off" onChange={(e) => setMotif(e.target.value)} className={champ} />
@@ -48,7 +56,7 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs }: { id
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {suspendu ? (
+        {!main ? null : suspendu ? (
           <Confirmation
             titre={TA.reactiverTitre(nom)}
             effet={TA.effetReactiver}
@@ -71,7 +79,7 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs }: { id
             {TA.suspendre}
           </Confirmation>
         )}
-        {sessions > 0 && (
+        {main && sessions > 0 && (
           <Confirmation
             titre={TA.deconnecterTitre(nom)}
             effet={TA.effetDeconnecter}
