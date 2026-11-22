@@ -5,15 +5,14 @@ import { Refus } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
-import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, atelierBranche, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
-import { gardePage, origineAdmise } from "./admin/garde";
+import { DROIT_ESPACE, gardeMembrePage, origineAdmise } from "./admin/garde";
 import { accesDe } from "./admin/membres";
 import { TA } from "./admin/textes";
 import type { EtatVu } from "@/components/console/accueil-cartes";
-import { cheminEspace } from "./espace";
 import { T } from "./textes";
 
 // L'accueil des entreprises (lot E2) : la console parle à l'agent d'accueil de l'atelier (atelier/routes_accueil.py) au nom
@@ -21,7 +20,7 @@ import { T } from "./textes";
 // appel celui de ce client : l'atelier n'y accepte que ce que le client peut faire lui-même (atelier/app.py, identite).
 
 /** Le droit qui ouvre l'accueil d'un client : celui de préparer ses versions (un externe l'a toujours). */
-export const DROIT_ACCUEIL = "versions.preparer" as const;
+export const DROIT_ACCUEIL = DROIT_ESPACE;
 
 /** L'état noté par l'agent d'accueil (GET /atelier/clients/{id}/accueil). */
 export type EtatAccueil = {
@@ -196,21 +195,11 @@ export function exigerEspace(a: Acces): void {
   exiger(a, "clients.voir");
 }
 
-/**
- * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
- * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
- * null : la vue d'ensemble de l'admin, comme avant, plutôt qu'une page introuvable.
- */
-export function espaceDArrivee(a: Acces): string | null {
-  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
-  const client = a.perimetre[0];
-  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ACCUEIL) || !atelierBranche()) return null;
-  return cheminEspace(client);
-}
+export { espaceDArrivee } from "./admin/garde"; // l'arrivée d'un client, décidée avec la garde des pages de l'admin
 
 /** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
 export async function gardeEspace(client: string): Promise<Acces> {
-  const a = await gardePage("clients.voir", client);
+  const a = await gardeMembrePage("clients.voir", client);
   if (!peut(a, DROIT_ACCUEIL)) notFound();
   return a;
 }

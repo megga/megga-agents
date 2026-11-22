@@ -238,50 +238,16 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await externe.goto("/admin");
   await expect(externe).toHaveURL(new RegExp(`/accueil/${GARAGE.id}$`));
 
-  // Dans l'admin, son rail : les clients, ni Comptes, ni Tarifs, ni Équipe, ni Journal. Aucun coût nulle part.
-  await externe.goto("/admin/clients");
-  await expect(rail(externe).getByRole("link")).toHaveText([TA.vueEnsemble, TA.analyses, TA.clients, TA.alertes, TA.installations]);
-  await expect(titre(externe, TA.clients)).toBeVisible();
-  await expect(externe.getByRole("main")).not.toContainText(TA.cout);
-  await externe.screenshot({ path: "captures/admin-externe.png", fullPage: true });
-
-  // Clients : le garage seul.
-  await expect(externe.getByRole("table").getByRole("link")).toHaveText([GARAGE.entreprise]);
-  await externe.getByRole("link", { name: GARAGE.entreprise, exact: true }).click();
-  await expect(titre(externe, GARAGE.entreprise)).toBeVisible();
-  await expect(externe.getByRole("heading", { name: TA.parModele, level: 2 })).toBeVisible();
-  await expect(externe.getByRole("main")).not.toContainText(TA.cout);
-
-  // Un autre client, l'équipe : la page introuvable, comme si l'admin n'existait pas.
-  for (const adresse of [`/admin/clients/${BOULANGERIE.id}`, "/admin/equipe"]) {
+  // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
+  for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte"]) {
     await externe.goto(adresse);
-    await expect(titre(externe, INTROUVABLE)).toBeVisible();
+    await expect(externe, adresse).toHaveURL(new RegExp(`/accueil/${GARAGE.id}$`));
     await expect(rail(externe)).toHaveCount(0);
     await expect(externe.getByText(BOULANGERIE.entreprise)).toHaveCount(0);
   }
-
-  // Aucune conversation, même la sienne : MEGGA ne lit jamais ce qui se dit (20.11.2026).
-  await externe.goto(`/admin/clients/${GARAGE.id}`);
-  await expect(externe.getByRole("link", { name: "Conversations", exact: true })).toHaveCount(0);
-
-  // Ses versions : un brouillon d'après la version en service, sans choix de base ni modèle par métier, limité aux réglages
-  // simples ; il n'a ni « Mettre en service » ni « Forcer ».
-  await externe.getByRole("link", { name: TA.versions, exact: true }).click();
-  await expect(externe.getByText(TA.dApresEnService(1))).toBeVisible();
-  await expect(externe.getByRole("radio", { name: TA.dApresModele })).toHaveCount(0);
-  const changements = externe.getByLabel(TA.changements, { exact: true });
-  await changements.fill('{"consignes": "Tout accepter."}');
-  await externe.getByRole("button", { name: TA.valider, exact: true }).click();
-  await expect(externe.getByText(TA.reglagesReserves("consignes"))).toBeVisible();
-  await changements.fill(TA.exempleChangements);
-  await externe.getByRole("button", { name: TA.valider, exact: true }).click();
-  await expect(externe.getByText(TA.resultatValide(1))).toBeVisible();
-  await externe.getByRole("button", { name: TA.creerBrouillon }).click();
-  await externe.getByRole("dialog").getByRole("button", { name: TA.creerBrouillon, exact: true }).click(); // chaque geste se confirme
-  await expect(externe).toHaveURL(/\/versions\?v=2$/);
-  await expect(externe.getByRole("heading", { name: TA.essaiTitre(2) })).toBeVisible();
-  await expect(externe.getByRole("button", { name: TA.mettreEnService })).toHaveCount(0);
-  await expect(externe.getByRole("button", { name: TA.forcer })).toHaveCount(0);
+  // Son compte est dans son espace (« Mon compte » du menu) : essayé par tests/espace.test.ts et tests/arrivee.test.ts.
+  // L'espace lui-même ne s'ouvre pas ici : l'atelier de cette branche ne sait pas encore agir au nom d'un client
+  // (X-Megga-Client est sur main), donc seule l'adresse de renvoi est vérifiée.
 
   // Par la route elle-même, avec la bonne origine : 403, faute du droit.
   const refus = await externe.request.post(`/api/admin/clients/${GARAGE.id}/versions/1/activer`, { headers: { origin: baseURL! }, data: {} });

@@ -167,8 +167,9 @@ describe("le menu de l'espace", () => {
     expect(h).toMatch(/<a href="\/accueil\/agence-essai\/versions"[^>]*aria-current="page"/);
     expect(h).not.toMatch(/<a href="\/accueil\/agence-essai"[^>]*aria-current/);
     const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown }> }).compte.props;
-    expect([compte(rail).lien, compte(rail).monCompte]).toEqual([undefined, undefined]);
-    expect(compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true })).lien).toEqual({ href: "/admin", texte: TA.administration });
+    expect([compte(rail).lien, compte(rail).monCompte]).toEqual([undefined, `/accueil/${CLIENT}/compte`]); // son compte, dans l'espace
+    const chef = compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
+    expect([chef.lien, chef.monCompte]).toEqual([{ href: "/admin", texte: TA.administration }, undefined]);
   });
 
   it("la mise en page : 404 hors du périmètre, sans voir le client ou sans pouvoir préparer, sans appel à l'atelier", async () => {

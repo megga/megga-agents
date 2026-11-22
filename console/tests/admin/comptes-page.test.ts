@@ -210,11 +210,7 @@ describe("le bloc Console de la vue d'ensemble", () => {
     expect(etat.appels).toEqual([]);
   });
 
-  it("sans comptes.voir (un membre limité aux clients) : ni tuile, ni total, ni barres ; un externe : son espace", async () => {
-    etat.qui = "invite";
-    vi.stubEnv("ATELIER_URL", "http://atelier.test");
-    await expect(vue()).rejects.toThrow("redirect:/accueil/garage-essai");
-    vi.stubEnv("ATELIER_URL", "");
+  it("sans comptes.voir (un membre limité aux clients) : ni tuile, ni total, ni barres", async () => {
     etat.qui = "suiveur";
     const h = await html(await vue());
     expect(tuile(h, TA.comptes)).toBeUndefined();
