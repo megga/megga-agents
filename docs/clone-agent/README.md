@@ -53,6 +53,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [11-offre-locale.md](11-offre-locale.md) | l'offre Local hybride (orchestrateur, renfort cloud, veilleur), et l'identité unique du clone sur toutes les offres |
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
+| [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison dans l'UE, voie de Claude, workerd ; les choix qui restent à Julien |
 
 ## Les principes qui ne bougent pas
 

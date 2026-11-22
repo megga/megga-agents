@@ -175,6 +175,8 @@ Les seuils sont des repères ; le vrai déclencheur est la règle de couverture 
 
 ## Ce qu'il faut vérifier en C1
 
+Résultats du 22.11.2026 : [14-verifications-c1.md](14-verifications-c1.md).
+
 1. **Durable Objects** : limites (taille de la base par instance, mémoire, durée d'une requête), prix, comportement de l'hibernation avec une connexion en direct, juridictions disponibles (`eu`, `us`) et indications de lieu.
 2. **Workflows** et **Browser Rendering** : prix, limites, respect des juridictions.
 3. **Les modèles ouverts à la demande** : quels hébergeurs tiennent la zone UE, sans conservation, et leur prix au jeton ; Workers AI en particulier.
