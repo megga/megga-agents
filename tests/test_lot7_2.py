@@ -136,8 +136,17 @@ class FauxSite:
             self.recherches.remove(r_)
             return httpx.Response(200, json={"client": r_["client"]})
         if chemin == "/clients/recherches" and r.method == "POST":
+            self.recherches_envoyees = [*getattr(self, "recherches_envoyees", []), corps]
             return httpx.Response(200, json={"recherche": {"id": "r1", "client": corps["client"], "criteres": corps.get("criteres", {}),
                                                           "biens": ["cologny-villa-lac"]}})
+        m = re.fullmatch(r"/clients/recherches/([A-Za-z0-9_-]+)/envois(?:/(\d+))?", chemin)
+        if m and r.method in ("POST", "PUT"):
+            # Les biens envoyés à un client et son retour (la base des recherches, 22.11.2026).
+            self.envois_notes = [*getattr(self, "envois_notes", []), (r.method, m.group(1), m.group(2), corps)]
+            envoi = {"id": int(m.group(2) or 7), "reference": corps.get("reference") or corps.get("slug") or "FSP-1",
+                     "envoye": corps.get("date") or "2026-11-22", "retour": corps.get("retour") or ""}
+            return httpx.Response(201 if r.method == "POST" else 200,
+                                  json={"recherche": {"id": m.group(1), "suivi": {"statut": "active", "dernierContact": envoi["envoye"]}, "envois": [envoi]}})
         return httpx.Response(404, json={"erreur": f"route inconnue {r.method} {chemin}"})
 
 
