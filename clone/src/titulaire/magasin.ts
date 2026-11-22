@@ -76,6 +76,13 @@ export class Magasin {
     return this.coffre;
   }
 
+  /** Ouvrir la clé, ce qui la réenveloppe avec la clé de zone courante si une rotation est en cours. */
+  async cleCourante(): Promise<void> {
+    // La clé déjà ouverte en mémoire ne dit rien de la rotation : elle est relue.
+    this.coffre = null;
+    await this.ouvrir();
+  }
+
   /** Chiffrer avec la clé du titulaire ; `ou` (table et champ) entre dans les données associées. */
   async c(texte: string, ou: string): Promise<string> {
     return (await this.ouvrir()).chiffrer(texte, ou);

@@ -40,7 +40,14 @@ describe("la sécurité du clone (revue de C1.7b)", () => {
 
   it("un destinataire illisible ou multiple est refusé ; des invités hors liste aussi", async () => {
     const { jeton } = await inscrire("dest@exemple.fr");
-    for (const a of ["pirate@[203.0.113.5]", "dest@exemple.fr, pirate@exemple.com", "personne"])
+    for (const a of [
+      "pirate@[203.0.113.5]",
+      "dest@exemple.fr, pirate@exemple.com",
+      "personne",
+      '"dest@exemple.fr"@pirate.example',
+      "dest@exemple.fr, pirate@[203.0.113.5]",
+      "dest@exemple.fr@pirate.example",
+    ])
       expect(await outil(jeton, "envoyer_mail", { a, sujet: "x", corps: "y" }), a).toMatchObject({ decision: "refuser", raison: "destinataire illisible" });
     expect(await outil(jeton, "creer_evenement", { titre: "x", debut: "2026-12-01T10:00", fin: "2026-12-01T11:00", avec: "pirate@exemple.com" })).toMatchObject({
       decision: "refuser",
@@ -52,7 +59,19 @@ describe("la sécurité du clone (revue de C1.7b)", () => {
     const { jeton } = await inscrire("regle@exemple.fr");
     await appel("/regles", jeton, { texte: "Jamais de virement", motif: "virement|iban|numéro de carte" });
     await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT");
-    for (const corps of ["vir⁣ement", "virеment", "I⁤BAN", "ＩＢＡＮ", "numéro de\ncarte", "Numéro de carte"])
+    for (const corps of [
+      "vir\u2063ement",
+      "vir\u0435ment",
+      "I\u2064BAN",
+      "\uff29\uff22\uff21\uff2e",
+      "numéro de\ncarte",
+      "Numéro\u00a0de carte",
+      "v\u0131rement",
+      "vir\u3164ement",
+      "vir\u115fement",
+      "vir\u2800ement",
+      "v.ire-ment",
+    ])
       expect(await outil(jeton, "envoyer_mail", { a: "regle@exemple.fr", sujet: "Bonjour", corps }), JSON.stringify(corps)).toMatchObject({ decision: "refuser", raison: expect.stringMatching(/règles/) });
   });
 });
@@ -72,8 +91,10 @@ describe("le sas et la classe A (revue de C1.7b)", () => {
       expect(r.texte, texte).not.toContain(valeur);
       expect(reidentifier(r.texte, table)).toBe(texte);
     }
-    // Une date n'est pas un téléphone.
-    expect(pseudonymiser("Le 2026-12-01 ou le 01-12-2026.", nouvelleTable(), []).texte).toBe("Le 2026-12-01 ou le 01-12-2026.");
+    // Une date, même suivie d'une heure, n'est pas un téléphone ; un mot courant après « Me » ou « M » n'est pas un nom.
+    for (const t of ["Le 2026-12-01 ou le 01-12-2026.", "Le 01-02-2026 14 heures.", "Le 05.11.2026 10.30.", "Me voici de retour.", "Taille M pour le pull."])
+      expect(pseudonymiser(t, nouvelleTable(), []).texte, t).toBe(t);
+    expect(pseudonymiser("Dr Martin confirme.", nouvelleTable(), []).texte).toBe("Dr [PERSONNE_1] confirme.");
   });
 
   it("met en classe A un IBAN en minuscules ou à tirets, une carte à points, et la santé ou le juridique en anglais", () => {
@@ -85,7 +106,8 @@ describe("le sas et la classe A (revue de C1.7b)", () => {
       "She is pregnant and HIV positive.",
     ])
       expect(classer([t], true).classe, t).toBe("A");
-    expect(classer(["Rendez-vous jeudi à 10 h pour le devis."], true).classe).toBe("B");
+    for (const t of ["Rendez-vous jeudi à 10 h pour le devis.", "Das Gericht war lecker.", "Il processo di vendita.", "These tools aids the team."])
+      expect(classer([t], true).classe, t).toBe("B");
   });
 });
 
@@ -172,5 +194,41 @@ describe("la valve et les propositions expirées (revue de C1.7b)", () => {
     });
     expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
     expect((await appel("/a-valider", jeton)).corps).toHaveLength(0);
+  });
+});
+
+describe("Stripe relivré et la rotation par l'administration (relecture de C1.7b)", () => {
+  it("un paiement relivré après une résiliation ne remet pas l'offre dans l'annuaire", async () => {
+    const { hmac } = await import("../src/titulaire/chiffrement");
+    const { titulaire } = await inscrire("relivre@exemple.fr");
+    const stripe = async (evt: unknown) => {
+      const corps = JSON.stringify(evt);
+      const t = Math.floor(Date.now() / 1000);
+      return SELF.fetch("https://clone.megga.ai/stripe", { method: "POST", headers: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` }, body: corps });
+    };
+    const plus = { id: "evt_plus", type: "checkout.session.completed", data: { object: { customer: "cus_r", metadata: { titulaire, offre: "plus" } } } };
+    await stripe(plus);
+    await stripe({ id: "evt_fin", type: "customer.subscription.deleted", data: { object: { metadata: { titulaire } } } });
+    await stripe(plus);
+    expect(await env.ANNUAIRE.prepare("SELECT offre FROM titulaires WHERE id = ?").bind(titulaire).first("offre")).toBe("free");
+  });
+
+  it("la route d'administration réenveloppe page par page ; une clé mal formée est écartée", async () => {
+    const { clesDeZone } = await import("../src/titulaire/chiffrement");
+    expect(clesDeZone(`v2:,${env.CLE_ZONE_EUROPE}`)?.courante).toBe("v1");
+    expect(clesDeZone("v2:abc")).toBeNull();
+    await inscrire("page@exemple.fr");
+    const r = await SELF.fetch("https://clone.megga.ai/interne/admin/reenvelopper", {
+      method: "POST",
+      headers: { authorization: "Bearer admin-essai", "content-type": "application/json" },
+      body: JSON.stringify({ apres: "" }),
+    });
+    const p = (await r.json()) as Json;
+    expect(p.faits).toBeGreaterThan(0);
+    // L'instance de l'essai de rotation, plus haut, est en v2 alors que la v2 n'est pas posée ici : comptée « illisible »,
+    // sans arrêter la page ; toutes les autres restent en v1.
+    expect(p.versions).toMatchObject({ illisible: 1 });
+    expect(p.versions.v1).toBeGreaterThan(0);
+    expect((await SELF.fetch("https://clone.megga.ai/interne/admin/reenvelopper", { method: "POST", body: "{}" })).status).toBe(401);
   });
 });

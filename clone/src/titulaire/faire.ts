@@ -67,7 +67,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return "Created.";
     case "retenir":
       m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(s("fait"), "faits:valeur"), maintenant);
-      return "Remembered.";
+      // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
+      return "Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.";
     case "noter_fait":
       m.sql(
         "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)",

@@ -34,9 +34,34 @@ class Refus extends Error {
   }
 }
 
+/** Le corps d'une requête, lu morceau par morceau : au-delà de `max` octets, la lecture s'arrête (même sans content-length). */
+async function lireBorne(r: Request, max: number): Promise<string> {
+  if (Number(r.headers.get("content-length") ?? 0) > max) throw new Refus("requête trop grande", 413);
+  if (!r.body) return "";
+  const lecteur = r.body.getReader();
+  const morceaux: Uint8Array[] = [];
+  let taille = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    taille += value.byteLength;
+    if (taille > max) {
+      await lecteur.cancel();
+      throw new Refus("requête trop grande", 413);
+    }
+    morceaux.push(value);
+  }
+  const tout = new Uint8Array(taille);
+  let i = 0;
+  for (const m of morceaux) {
+    tout.set(m, i);
+    i += m.byteLength;
+  }
+  return new TextDecoder().decode(tout);
+}
+
 async function lireCorps(r: Request): Promise<Record<string, unknown>> {
-  const brut = await r.text();
-  if (brut.length > CORPS_MAX) throw new Refus("requête trop grande", 413);
+  const brut = await lireBorne(r, CORPS_MAX);
   if (!brut) return {};
   try {
     const v = JSON.parse(brut);
@@ -164,10 +189,13 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
 async function stripe(env: Env, r: Request): Promise<Response> {
-  // Un événement de Stripe pèse quelques kilo-octets : au-delà de 64 Kio, rien n'est lu.
-  if (Number(r.headers.get("content-length") ?? 0) > 65_536) return erreur("trop grand", 413);
-  const brut = await r.text();
-  if (brut.length > 65_536) return erreur("trop grand", 413);
+  // Un événement de Stripe pèse quelques kilo-octets : au-delà de 64 Kio, la lecture s'arrête.
+  let brut: string;
+  try {
+    brut = await lireBorne(r, 65_536);
+  } catch {
+    return erreur("trop grand", 413);
+  }
   const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
   const t = Number(parties.t);
   if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
@@ -179,14 +207,15 @@ async function stripe(env: Env, r: Request): Promise<Response> {
     : null;
   if (!ligne) return reponse({ ignore: true });
   const stub = await instance(env, ligne.id, ligne.zone);
-  if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && meta.recharge === "1") {
-    await stub.appliquerFacturation(evt.id, { recharge: true });
-  } else if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && estOffre(meta.offre)) {
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = ? WHERE id = ?").bind(meta.offre, evt.data.object.customer ?? null, ligne.id).run();
-    await stub.appliquerFacturation(evt.id, { offre: meta.offre as Offre });
-  } else if (evt.type === "customer.subscription.deleted") {
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = 'free' WHERE id = ?").bind(ligne.id).run();
-    await stub.appliquerFacturation(evt.id, { offre: "free" });
+  // L'instance applique l'événement une seule fois et rend son offre ; l'annuaire la recopie ensuite. Un événement relivré
+  // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
+  const paiement = evt.type === "checkout.session.completed" || evt.type === "invoice.paid";
+  const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
+  if (f) {
+    const offre = await stub.appliquerFacturation(evt.id, f);
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
+      .bind(offre, paiement ? (evt.data.object.customer ?? null) : null, ligne.id)
+      .run();
   }
   return reponse({ recu: true });
 }
@@ -208,6 +237,10 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
   if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
     const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
     return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
+  }
+  if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
+    const apres = (await lireCorps(r)).apres;
+    return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
   }
   return erreur("introuvable", 404);
 }

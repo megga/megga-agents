@@ -26,8 +26,10 @@ export async function portrait(m: Magasin) {
       confirme: !!p.confirme,
     });
   const regles = [];
-  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; active: number }>("SELECT id, texte_c, domaine, active FROM regles ORDER BY id"))
-    regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, active: !!r.active });
+  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number }>(
+    "SELECT id, texte_c, domaine, motif_c, active FROM regles ORDER BY id",
+  ))
+    regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null, active: !!r.active });
   const missions = [];
   for (const x of m.sql<{ id: number; description_c: string; domaine: string; etat: string }>("SELECT id, description_c, domaine, etat FROM missions ORDER BY id"))
     missions.push({ id: x.id, description: await m.d(x.description_c, "missions:description"), domaine: x.domaine, etat: x.etat });
@@ -37,6 +39,19 @@ export async function portrait(m: Magasin) {
   return { prenom: await m.prenom(), faits, personnes, regles, missions, styles };
 }
 
+/**
+ * Un exemple d'écriture du titulaire : sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : » ou
+ * « On … wrote: »), qui vient d'un autre ; sur une ligne, les retours devenant « / », et borné.
+ */
+function exemple(t: string): string {
+  const garde: string[] = [];
+  for (const l of t.split("\n")) {
+    if (/^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|-{2,}\s*(?:Original|Message d'origine)|De ?:|From ?:)/i.test(l)) break;
+    if (!/^\s*>/.test(l)) garde.push(l);
+  }
+  return ligne(garde.join(" / ").replace(/(?:\s*\/\s*)+$/, "")).slice(0, 600);
+}
+
 /** Une valeur sur une seule ligne, sans caractère de format. */
 const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
 
@@ -44,7 +59,7 @@ const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim
 export async function dossier(m: Magasin): Promise<string> {
   const p = await portrait(m);
   const exemples = [];
-  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(await m.d(e.texte_c, "exemples:texte"));
+  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   const config = m.config();
   const a = config.clone.autonomie;
   return consignesClone({
@@ -55,7 +70,12 @@ export async function dossier(m: Magasin): Promise<string> {
     // tirée d'un contenu lu deviendrait une consigne) : ils restent hors du dossier. Chaque valeur tient sur une ligne,
     // pour qu'aucune ne forge une section des consignes.
     faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
-    personnes: p.personnes.map((x) => ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)),
+    // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés.
+    personnes: p.personnes.map((x) =>
+      x.confirme
+        ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
+        : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""}`),
+    ),
     regles: p.regles.filter((r) => r.active).map((r) => ligne(r.texte)),
     style: p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
     exemples,

@@ -48,22 +48,22 @@ export type Decision =
 /** Les lettres cyrilliques et grecques qui ressemblent à des lettres latines (« virеment » avec un е cyrillique). */
 const SOSIES: Record<string, string> = {
   а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ԛ: "q", ԝ: "w", ү: "y", һ: "h", ӏ: "l",
-  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ω: "w", ϲ: "c",
+  ı: "i", ȷ: "j", α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ω: "w", ϲ: "c",
 };
 
 /**
- * Ce qu'une règle compare : formes de compatibilité ramenées (NFKC : pleine chasse, ligatures), sans accents ni
- * majuscules, sans aucun caractère de format (invisibles, U+2063, U+2064…), les sosies ramenés à leur lettre latine, et
- * chaque suite de blancs réduite à une espace.
+ * Ce qu'une règle compare : les seules lettres et chiffres, des deux côtés. Formes de compatibilité ramenées (NFKC :
+ * pleine chasse, ligatures), sans accents ni majuscules, les sosies ramenés à leur lettre latine ; tout le reste
+ * (blancs, ponctuation, invisibles, remplissages, U+2800) disparaît : « v.ire\u2063ment » est « virement ».
  */
 export const normaliser = (t: string) =>
   t
     .normalize("NFKC")
     .normalize("NFD")
-    .replace(/[\p{M}\p{Cf}]/gu, "")
+    .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
     .toLowerCase()
     .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)
-    .replace(/\s+/g, " ");
+    .replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
  * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
@@ -72,9 +72,11 @@ export const normaliser = (t: string) =>
  */
 export function termesDuMotif(motif: string): string[] | null {
   if (motif.length > 200) return null;
-  const termes = motif.split("|").map((x) => normaliser(x).trim());
+  const bruts = motif.split("|");
   // L'ancienne syntaxe (parenthèses, \b, ^, $, *, +, ?, crochets) ne chercherait rien d'utile : refusée.
-  return termes.length && termes.every((x) => x.length >= 2 && !/[()\\[\]^$*+?]/.test(x)) ? termes : null;
+  if (bruts.some((x) => /[()\\[\]^$*+?]/.test(x))) return null;
+  const termes = bruts.map(normaliser);
+  return termes.every((x) => x.length >= 2) ? termes : null;
 }
 
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {

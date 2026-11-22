@@ -114,12 +114,12 @@ export class Titulaire extends DurableObject<Env> {
     };
   }
 
-  /** Une connexion : notée (les 100 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
+  /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
     m.titulaire;
     m.sql("INSERT INTO connexions (le) VALUES (?)", Date.now());
-    m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 100");
+    m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 1000");
   }
 
   async connexions(): Promise<string[]> {
@@ -128,15 +128,24 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
-  async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<void> {
+  async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<Offre> {
     const m = this.m;
     m.titulaire;
-    if (m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) return;
+    if (m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) return (m.reglage("offre") ?? "free") as Offre;
     m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
     m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
     m.periode();
     if (f.offre) m.poser("offre", f.offre);
     if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
+    return (m.reglage("offre") ?? "free") as Offre;
+  }
+
+  /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
+  async cleCourante(): Promise<string> {
+    const m = this.m;
+    m.titulaire;
+    await m.cleCourante();
+    return m.reglage("cle_version") ?? "v1";
   }
 
   async regler(r: { pause?: boolean; niveau?: Niveau }): Promise<void> {

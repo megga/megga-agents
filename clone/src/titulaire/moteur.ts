@@ -40,7 +40,6 @@ export interface Tache {
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
 
-/** Les adresses de courriel d'un texte, en minuscules. */
 /** Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »). */
 export function textesDe(v: unknown): string {
   if (typeof v === "string") return v;
@@ -49,8 +48,20 @@ export function textesDe(v: unknown): string {
   return v === undefined || v === null ? "" : String(v);
 }
 
+/** Les adresses de courriel d'un texte, en minuscules. */
 export function adresses(t: string): string[] {
   return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
+}
+
+/**
+ * L'adresse d'un destinataire, si le champ n'est que cela : « marc@exemple.fr » ou « Marc <marc@exemple.fr> ». Tout le
+ * reste (deux adresses, une adresse entre guillemets suivie d'une autre, « …fr@pirate.example ») vaut null : un champ
+ * dont on ne lirait qu'une partie laisserait partir le reste sans contrôle.
+ */
+export function adresseSeule(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = v.trim().match(/^(?:[^<>"@,;:]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
+  return m ? (m[1] ?? m[2]).toLowerCase() : null;
 }
 
 export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache> {
@@ -168,7 +179,10 @@ async function executerOutil(
   });
 
   // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
-  if ((a.nom === "envoyer_mail" && adresses(String(e.a)).length !== 1) || (a.nom === "creer_evenement" && e.avec !== undefined && !Array.isArray(e.avec)))
+  if (
+    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
+    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
+  )
     return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   const genre = genreDe(def, e);
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
@@ -245,9 +259,9 @@ async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string
     if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);
   }
   const nommes = demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? adresses(b.texte) : [])));
-  // Une cible où l'on ne reconnaît aucune adresse est inconnue (« pirate@[203.0.113.5] »).
+  // Une cible qui n'est pas exactement une adresse est inconnue (« pirate@[203.0.113.5] »).
   return cibles.filter((c) => {
-    const l = adresses(c);
-    return !l.length || !l.every((x) => connus.has(x) || nommes.includes(x));
+    const a = adresseSeule(c);
+    return !a || !(connus.has(a) || nommes.includes(a));
   });
 }

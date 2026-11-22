@@ -66,12 +66,24 @@ export function clesDeZone(brut: string | undefined): { courante: string; cles: 
   const entrees = (brut ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   if (!entrees.length) return null;
   const cles: Record<string, string> = {};
-  const versions = entrees.map((e) => {
+  const versions: string[] = [];
+  for (const e of entrees) {
     const [v, cle] = e.includes(":") ? (e.split(":", 2) as [string, string]) : ["v1", e];
+    // Une clé mal formée (vide, tronquée) est écartée : elle ne doit jamais devenir la courante.
+    let valide = false;
+    try {
+      valide = /^v\d+$/.test(v) && deB64(cle).length === 32;
+    } catch {
+      valide = false;
+    }
+    if (!valide) {
+      console.log(JSON.stringify({ porte: "cle-de-zone-ecartee", version: v }));
+      continue;
+    }
     cles[v] = cle;
-    return v;
-  });
-  return { courante: versions[0], cles };
+    versions.push(v);
+  }
+  return versions.length ? { courante: versions[0], cles } : null;
 }
 
 /** Les opérations de chiffrement d'un titulaire, sa clé ouverte en mémoire seulement. */

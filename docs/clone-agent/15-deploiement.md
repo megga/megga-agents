@@ -27,6 +27,8 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
    - l'export, puis l'effacement ;
    - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
 
+Le schéma des instances n'a pas de migration : rien n'est encore en ligne (la revue de C1.7b a renommé des colonnes). Une fois des titulaires en ligne, tout changement du schéma passera par `VERSION_SCHEMA` et une migration.
+
 ## Ensuite, à chaque version
 
 Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle et la porte.
@@ -36,12 +38,12 @@ Le workflow « déployer le clone », depuis `main`. Il relance les essais, appl
 En cas de fuite, ou par prudence :
 
 1. Poser `CLE_ZONE_EUROPE` à `v2:<nouvelle clé>,v1:<clé actuelle>` (`npx wrangler secret put CLE_ZONE_EUROPE`) : la première est la courante, une clé sans version est la v1. La nouvelle clé : 32 octets tirés au hasard, en base64url, comme dans `secrets.sh`.
-2. Chaque instance réenveloppe sa clé de données à son prochain réveil ; les données elles-mêmes ne changent pas.
-3. Le relevé (`cle_version`) dit combien d'instances restent en v1. À zéro, retirer l'ancienne clé : `v2:<nouvelle clé>`.
+2. Chaque instance réenveloppe sa clé de données à sa prochaine lecture chiffrée ; les données elles-mêmes ne changent pas. Pour toutes les finir, clones coupés compris : `POST /interne/admin/reenvelopper` avec la clé d'administration et `{ "apres": "" }`, puis `{ "apres": <suivant> }` tant que `suivant` n'est pas nul. Chaque page compte les versions.
+3. Quand aucune page ne compte plus de v1 ni d'« illisible », retirer l'ancienne clé : `v2:<nouvelle clé>`. Une clé mal formée est écartée, jamais prise pour la courante.
 
 ## Pour la console
 
-- Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note, et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache.
+- Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note (les 1 000 dernières), et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache. Une console qui oublierait `session` noterait chaque renouvellement.
 - La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
 
 ## Ce qui reste fermé
