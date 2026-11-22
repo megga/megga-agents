@@ -139,6 +139,20 @@ def test_pieces_passees_au_modele():
     assert exp.journal[-1] == ("texte", tours.NON_LU)  # par défaut, la phrase fixe
 
 
+def test_evenement_sans_contenu_sans_reponse():
+    """Greg, 22.11.2026 : un message modifié, un type inconnu ou un document pas encore là arrive avant le vrai message ;
+    Alix répondait « Je ne lis que les messages écrits… » puis faisait le travail. Plus aucune réponse à ces événements."""
+    for genre in ("unsupported", "edit", "document", "", "interactive"):
+        c, exp = c_de(Agent())
+        asyncio.run(tourner(c, Entrant(id="w1", de=MOI, texte="", envoye=time.time(), genre=genre)))
+        assert exp.journal == [] or all(t != tours.NON_LU for _, t in exp.journal), genre
+    # deux pièces dans un même lot : pas un message seul, rien non plus
+    c, exp = c_de(Agent())
+    asyncio.run(tourner(c, Entrant(id="w2", de=MOI, texte="", envoye=time.time(), genre="unsupported"),
+                        Entrant(id="w3", de=MOI, texte="", envoye=time.time(), genre="sticker")))
+    assert all(t != tours.NON_LU for _, t in exp.journal)
+
+
 # M5 : le vocal, l'écrit sur demande, pas de cartes
 
 
