@@ -32,6 +32,10 @@ class FauxStripe:
             return httpx.Response(200, json={"id": "cus_1"})
         if p == "/v1/checkout/sessions":
             return httpx.Response(200, json={"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"})
+        if p.startswith("/v1/checkout/sessions/") and p.endswith("/expire"):
+            return httpx.Response(200, json={"id": p.split("/")[4], "status": "expired"})
+        if r.method == "DELETE" and p.startswith("/v1/subscriptions/"):
+            return httpx.Response(200, json={"id": p.split("/")[3], "status": "canceled"})
         if p == "/v1/billing_portal/sessions":
             return httpx.Response(200, json={"url": "https://billing.stripe.com/p/session/1"})
         if p == "/v1/subscriptions/sub_1":
@@ -195,6 +199,8 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "rythme": "mensuel", "statut": "essai", "debut": AUJOURDHUI})
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client, json=retour).status_code == 200
     assert len([p for _, p, _, _ in t.stripe.appels if p == "/v1/checkout/sessions"]) == 2
+    # et l'ancienne est fermée chez Stripe : elle ne peut plus être payée en plus de la nouvelle.
+    assert [p for _, p, _, _ in t.stripe.appels if p.endswith("/expire")] == ["/v1/checkout/sessions/cs_1/expire"]
     # Une adresse de retour qui n'est pas son écran : celle de MEGGA.
     t.post("/atelier/clients/exemple/stripe/portail", headers=client, json={"retour": "https://pieges.test/x"})
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
@@ -208,6 +214,9 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     # Un second abonnement payé malgré tout n'écrase jamais le premier ; résilier l'autre ne touche pas le sien.
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_2",
                                                "payment_status": "paid", "metadata": {"client": "exemple"}})
+    # Il est annulé tout de suite chez Stripe (plus aucun prélèvement) ; le premier abonnement n'est jamais touché.
+    annules = [(m, p) for m, p, _, _ in t.stripe.appels if m == "DELETE"]
+    assert annules == [("DELETE", "/v1/subscriptions/sub_2")]
     evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_2", "metadata": {}})
     evenement(t, "customer.subscription.updated", {"id": "sub_2", "customer": "cus_1", "status": "past_due", "metadata": {}})
     evenement(t, "customer.subscription.deleted", {"id": "sub_2", "customer": "cus_1", "metadata": {}})

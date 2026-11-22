@@ -68,7 +68,8 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
     recharge = meta.get("type") == "recharge"
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         if s.get("abonnement") and s["abonnement"] != o.get("subscription"):
-            # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; MEGGA le rembourse (journal de l'atelier).
+            # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
+            # MEGGA rembourse le premier paiement (journal de l'atelier).
             log.warning("second abonnement Stripe pour %s : %s, déjà %s", client, o.get("subscription"), s["abonnement"])
             return "second abonnement ignoré"
         abonnements.ecrire_stripe(client, {**s, "client": o.get("customer"), "abonnement": o.get("subscription"), "session": None})
@@ -159,14 +160,21 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             ouverte = s.get("session") or {}
             if ouverte.get("url") and ouverte.get("expire", 0) > time.time() + 60 and ouverte.get("achat") == achat:
                 return {"client": ident, "url": ouverte["url"]}
+            if ouverte.get("id") and ouverte.get("expire", 0) > time.time():
+                # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme, elle ne sera jamais payée en plus.
+                try:
+                    await branche().expirer_session(ouverte["id"])
+                except StripeErreur as e:
+                    log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, e.message)
             try:
                 s = await client_stripe(ident, c.get("description"))
                 expire = int(time.time()) + SESSION_S
-                url = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
+                session = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
                                                       catalogue.devise, annuel, retour, f.id, expire)
             except StripeErreur as e:
                 raise erreur(e) from e
-            await bd(abonnements.ecrire_stripe, ident, {**s, "session": {"url": url, "expire": expire, "achat": achat}})
+            url = session["url"]
+            await bd(abonnements.ecrire_stripe, ident, {**s, "session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}})
         return {"client": ident, "url": url}
 
     @r.post("/clients/{ident}/stripe/portail")
@@ -256,5 +264,12 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return JSONResponse({"erreur": "signature"}, status_code=400)
         fait = await bd(traiter, e, abonnements)
         log.info("Stripe %s : %s", e.get("type"), fait)
+        second = ((e.get("data") or {}).get("object") or {}).get("subscription")
+        if fait == "second abonnement ignoré" and stripe is not None and isinstance(second, str):
+            try:  # plus aucun prélèvement sur le second ; le remboursement de son premier paiement reste à MEGGA
+                await stripe.annuler_abonnement(second)
+                log.warning("second abonnement Stripe %s annulé : à rembourser", second)
+            except StripeErreur as err:
+                log.warning("second abonnement Stripe %s non annulé : %s", second, err.message)
         return {"recu": True}
 
