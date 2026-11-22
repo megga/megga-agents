@@ -19,7 +19,7 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
 3. **L'adresse de la porte.** À décider : un domaine à elle (par exemple `clone.megga.ai`, en `custom_domain`, comme `api.megga.ai` pour la porte des agents) ou l'adresse `workers.dev`. Elle n'est appelée que par la console, côté serveur. Avec un domaine à elle, poser aussi `"workers_dev": false` et `"preview_urls": false` dans `clone/wrangler.jsonc`, pour qu'aucune autre adresse ne reste ouverte.
    Le workflow déploie depuis `main` : l'identifiant de l'annuaire (étape 1) et l'adresse (cette étape) y sont fusionnés avant l'étape 4.
 4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, puis la porte.
-5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` et `CLE_ZONE_EUROPE` ne sont jamais remplacées : les changer rendrait les données illisibles.
+5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` n'est jamais remplacée : la changer perdrait l'adresse de chaque instance. `CLE_ZONE_EUROPE` ne change que par une rotation (plus bas).
 6. **La console.** `CLONE_URL` (l'adresse de l'étape 3) dans les variables de `console/hebergement/wrangler.jsonc`, puis le déploiement de la console (« déployer la console », sur `megga/console-vitesse`).
 7. **La vérification en ligne**, avec un vrai titulaire :
    - l'inscription sur app.megga.ai/clone/inscription, le code reçu par courriel, la double authentification ;
@@ -31,8 +31,29 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
 
 Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle et la porte.
 
+## Changer la clé de zone
+
+En cas de fuite, ou par prudence :
+
+1. Poser `CLE_ZONE_EUROPE` à `v2:<nouvelle clé>,v1:<clé actuelle>` (`npx wrangler secret put CLE_ZONE_EUROPE`) : la première est la courante, une clé sans version est la v1. La nouvelle clé : 32 octets tirés au hasard, en base64url, comme dans `secrets.sh`.
+2. Chaque instance réenveloppe sa clé de données à son prochain réveil ; les données elles-mêmes ne changent pas.
+3. Le relevé (`cle_version`) dit combien d'instances restent en v1. À zéro, retirer l'ancienne clé : `v2:<nouvelle clé>`.
+
+## Pour la console
+
+- Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note, et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache.
+- La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
+
 ## Ce qui reste fermé
 
 - **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.
 - **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis.
 - **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
+
+## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
+
+- **Le bris de glace** à deux personnes, notifié au titulaire (docs/clone-agent/13) : rien ne l'ouvre encore, et aucune route ne donne à MEGGA le contenu d'un titulaire.
+- **Les journaux de Cloudflare** (`observability`) : vérifier qu'ils ne gardent pas l'en-tête `authorization`.
+- **`cf-connecting-ipv6`** : vérifier que Cloudflare remplace cet en-tête quand un client l'envoie lui-même ; seul le débit par adresse en dépend.
+- **La conservation zéro** chez Anthropic (docs/clone-agent/14).
+- **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule hors titre, surnoms).

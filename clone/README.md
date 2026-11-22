@@ -42,7 +42,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 110 essais (et 6 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 121 essais (et 6 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -51,6 +51,9 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 - **le fil envoyé à Claude ne change jamais** d'un tour à l'autre (réflexion préservée) ;
 - **tout est chiffré au repos** dans l'instance, et une valeur chiffrée ne se déchiffre pas chez un autre titulaire ;
 - **l'isolation** entre titulaires, **l'effacement** complet, **le relevé** sans contenu, **les signatures** de Stripe et des sessions.
+- **la revue de sécurité de C1.7b** (`test/securite.test.ts`) : un mail piégé n'écrit rien dans la mémoire ; un destinataire illisible ne passe jamais pour connu ; une règle dure tient malgré les invisibles, les sosies et les retours à la ligne ; un événement de Stripe relivré ne compte qu'une fois ; chaque connexion est notée et visible du titulaire ; la clé de zone change sans perdre une donnée.
+
+L'essai de charge, hors de la CI : `CHARGE_N=10000 npm run charge` fait naître N titulaires, endort toutes les instances, réveille chacune par sa session, puis fait travailler un échantillon. Il vérifie qu'aucune ne répond pour une autre.
 
 Les essais ont trouvé, et fait corriger, deux vraies fuites pendant le développement : un prénom collé à un `\n` dans un résultat JSON échappait au sas, et une adresse citée dans un mail piégé passait pour « nommée par le titulaire ».
 
