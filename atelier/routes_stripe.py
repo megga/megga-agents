@@ -1,7 +1,7 @@
 """Les routes de Stripe (21.11.2026), montées par atelier/app.py.
 
-  POST /atelier/clients/{id}/stripe/lien     MEGGA : le lien de paiement de l'abonnement du client (Checkout)
-  POST /atelier/clients/{id}/stripe/portail  MEGGA : le portail du client (sa carte, ses factures, la résiliation)
+  POST /atelier/clients/{id}/stripe/lien     MEGGA ou le client (lot E4.3) : le lien de paiement de son abonnement (Checkout)
+  POST /atelier/clients/{id}/stripe/portail  MEGGA ou le client (lot E4.3) : son portail (sa carte, ses factures, la résiliation)
   POST /atelier/recharges/evaluer            MEGGA : prélève une recharge pour chaque client sous son seuil ; la porte
                                              l'appelle toutes les 5 minutes, après les alertes
   POST /stripe                               Stripe : ses événements, signés (paiement, échec, résiliation, recharge)
@@ -109,8 +109,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
 
     @r.post("/clients/{ident}/stripe/lien")
     async def lien(ident: str, qui=Depends(identite)):
-        megga(qui)
-        c = await bd(client_de, qui, ident)
+        c = await bd(client_de, qui, ident)  # un client : le sien seulement
         a = (await bd(abonnements.tous)).get(ident)
         if a is None:
             raise Refus(409, "aucun abonnement : choisissez d'abord un forfait")
@@ -133,8 +132,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
 
     @r.post("/clients/{ident}/stripe/portail")
     async def portail(ident: str, qui=Depends(identite)):
-        megga(qui)
-        await bd(client_de, qui, ident)
+        await bd(client_de, qui, ident)  # un client : le sien seulement
         s = await bd(abonnements.stripe, ident)
         if not s.get("client"):
             raise Refus(409, "ce client n'a pas encore payé par Stripe")

@@ -62,6 +62,7 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/alertes[?jours=7]         échecs, pannes du conteneur, écart avec l'annuaire
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
+  GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à

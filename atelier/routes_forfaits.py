@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .forfaits import CLE, Abonnement, Abonnements, Catalogue, Recharge, lire_catalogue, vue
+from .forfaits import CLE, Abonnement, Abonnements, Catalogue, Recharge, lire_catalogue, prix_du_mois, vue
 from .regles import Refus
 from .releves import JOURS_LUS_MAX
 
@@ -61,6 +61,30 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             releve, lisible = {}, False
         sortie = vue(catalogue, tous, recharges, releve, datetime.now(timezone.utc).date(), await bd(abonnements.tous_stripe))
         return {**sortie, "releve_lisible": lisible}
+
+    @r.get("/clients/{ident}/abonnement")
+    async def mon_abonnement(ident: str, qui=Depends(identite)):
+        """L'abonnement d'un client tel qu'il le voit (lot E4.3) : son forfait, son statut, son mois en cours (enveloppe,
+        conversations, reste), s'il paie par Stripe ; jamais le revenu, le coût ni la marge de MEGGA. MEGGA ou le client."""
+        await bd(client_de, qui, ident)
+        tous = await bd(abonnements.tous)
+        if ident not in tous:
+            raise Refus(404, "aucun abonnement")
+        catalogue = await bd(lire_catalogue, reglages)
+        recharges = await bd(abonnements.recharges, time.time() - (JOURS_DU_MOIS + 1) * 86400)
+        try:
+            releve, lisible = await rassembler_tout(JOURS_DU_MOIS), True
+        except Refus:
+            releve, lisible = {}, False
+        ligne = vue(catalogue, {ident: tous[ident]}, recharges, releve, datetime.now(timezone.utc).date(),
+                    {ident: await bd(abonnements.stripe, ident)})["clients"][0]
+        a = tous[ident]
+        f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
+        return {"client": ident, "forfait": f.nom if f else None, "rythme": a.rythme, "statut": a.statut,
+                "prix_du_mois": prix_du_mois(f, a.rythme) if f else None, "devise": catalogue.devise,
+                "mois": ligne["mois"], "enveloppe": ligne["enveloppe"], "consommees": ligne["consommees"] if lisible else None,
+                "reste": ligne["reste"] if lisible else None, "recharges": ligne["recharges"]["nombre"],
+                "stripe": {"relie": ligne["stripe"]["relie"]}}
 
     @r.put("/clients/{ident}/abonnement")
     def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...)):
