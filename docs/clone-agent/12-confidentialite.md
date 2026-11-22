@@ -9,7 +9,7 @@ Exigence de Thomas (21.11.2026) : le clone traitera des données sensibles ; ell
 Quatre pièces :
 
 1. **Trois classes de données**, qui décident de ce qui peut sortir.
-2. **Des modèles maison** dans chaque zone, pour tout ce qui touche aux données brutes.
+2. **Des modèles maison**, sur Workers AI au départ ([14](14-verifications-c1.md)), pour tout ce qui touche aux données brutes.
 3. **Un sas de pseudonymisation** avant tout appel à un modèle extérieur, et la ré-identification au retour, dans la zone.
 4. **Une passerelle unique** vers tous les modèles, la seule sortie réseau permise aux conteneurs, qui applique la règle et refuse en cas de doute.
 

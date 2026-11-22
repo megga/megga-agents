@@ -70,7 +70,7 @@ Ce qu'on en retient pour le clone, à faire confirmer par le juriste :
 
 ## Les modèles de langue : rien en clair vers l'extérieur
 
-La stratégie complète est dans [12-confidentialite.md](12-confidentialite.md) : trois classes de données, des modèles maison dans chaque zone pour les données brutes, un sas de pseudonymisation avant tout modèle extérieur, une passerelle unique qui échoue fermée. Une donnée sensible ne sort jamais, même pseudonymisée.
+La stratégie complète est dans [12-confidentialite.md](12-confidentialite.md) : trois classes de données, des modèles maison pour les données brutes (sur Workers AI au départ, [14](14-verifications-c1.md)), un sas de pseudonymisation avant tout modèle extérieur, une passerelle unique qui échoue fermée. Une donnée sensible ne sort jamais, même pseudonymisée.
 
 ## Questions pour le juriste (à rassembler avant C4)
 

@@ -12,7 +12,7 @@ flowchart LR
   C2 --> C4[C4 Actions et À valider]
   C3 --> C4
   C4 --> C5[C5 Apprentissage]
-  C5 --> V1((Version publique 1))
+  C1 --> V1((Version publique 1))
   C4 --> C6[C6 Navigateur cloud]
   C5 --> C7[C7 Voix clonée]
   C6 --> C8[C8 App ordinateur]
