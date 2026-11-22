@@ -211,6 +211,13 @@ describe("les routes de l'accueil", () => {
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, supprimer: true }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "personne", id: 3, valeur: "  associée  " }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "secret", id: 2, supprimer: true }))).status).toBe(400);
+    // Un secret refusé par la porte se dit comme tel.
+    porte.statut = 400;
+    porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
+    expect(await (await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, valeur: "mdp : chat123" }))).json()).toEqual({ erreur: TC.erreurSecret });
+    porte.statut = 200;
+    porte.reponse = {};
+    porte.appels.pop();
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 0, supprimer: true }))).status).toBe(400);
     porte.reponse = { mails: "agir", agenda: "proposer", administratif: "proposer" };
     expect(await (await regler(ecrit("/api/clone/autonomie", { domaine: "mails", niveau: "agir" }))).json()).toEqual({ autonomie: porte.reponse });

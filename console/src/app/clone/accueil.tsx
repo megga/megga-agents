@@ -66,13 +66,16 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   // Une erreur du tour (la porte la dit par un code stable), et chaque carte dès qu'elle arrive : le portrait est relu
   // pour qu'une mission proposée s'affiche aussitôt.
   const codeErreur = useRef<string | null>(null);
+  const relireBientot = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     const abonnement = agent.subscribe({
       onRunErrorEvent: ({ event }: { event: { code?: string } }) => {
         codeErreur.current = event.code ?? "erreur";
       },
+      // Une relecture pour toutes les cartes d'un même instant : un tour qui en pose plusieurs n'en fait qu'une ou deux.
       onToolCallResultEvent: () => {
-        void relire();
+        clearTimeout(relireBientot.current);
+        relireBientot.current = setTimeout(() => void relire(), 250);
       },
     } as never);
     return () => abonnement.unsubscribe();
@@ -148,8 +151,9 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     if (code) {
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
       else if (code !== "termine") setSouci(TC.erreurGenerale);
-      // Le texte revient au champ, sans écraser ce qui a été tapé depuis.
-      if (code !== "termine") setTexte((avant) => avant || t);
+      // Le texte revient au champ, sans écraser ce qui a été tapé depuis, et seulement si la porte ne l'a pas gardé : renvoyé,
+      // il serait deux fois dans le fil.
+      if (code !== "termine" && garde !== t) setTexte((avant) => avant || t);
     }
     const e = await relire();
     // L'accueil terminé : l'espace passe à la conversation avec le clone, dans le même fil.
