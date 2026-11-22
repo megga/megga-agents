@@ -44,7 +44,8 @@ def test_le_depart_prudent():
 
 def test_une_configuration_de_clone_se_relit_telle_quelle():
     conf = config.Config.model_validate(CAS[1]["config"])
-    relue = config.Config.model_validate(conf.model_dump())
+    # Le moteur TypeScript écrit et relit du JSON.
+    relue = config.Config.model_validate(json.loads(conf.model_dump_json()))
     assert relue == conf and conf.model_dump()["version"] == 2 and "entreprise" not in conf.model_dump()
 
 
@@ -62,6 +63,16 @@ def test_rien_ne_change_pour_les_entreprises():
 
 
 def test_l_atelier_ne_propose_pas_le_clone_aux_entreprises():
-    from atelier.regles import catalogue
+    from atelier.messages import erreurs
+    from atelier.regles import Refus, catalogue, valider
 
     assert "clone" not in catalogue()["metiers"]
+    d = config.lire(RACINE / "clients" / "exemple.yaml").model_dump(mode="json")
+    with pytest.raises(Refus) as r:
+        valider({**d, "metier": "clone"})
+    assert r.value.details == [{"champ": "metier", "message": "Choisissez un métier : general ou immobilier."}]
+    # L'erreur d'une entreprise sans nom reste attachée à son champ, comme avant le métier clone.
+    for sans in ({k: v for k, v in d.items() if k != "entreprise"}, {**d, "entreprise": ""}):
+        with pytest.raises(ValidationError) as e:
+            config.Config.model_validate(sans)
+        assert erreurs(e.value) == [{"champ": "entreprise", "message": "Indiquez le nom de l'entreprise."}]

@@ -1,36 +1,79 @@
 // L'identité unique (docs/clone-agent/11) : le clone ne nomme jamais le modèle ni le fournisseur qui le fait tourner.
 //
 // La consigne est dans le socle de chaque clone (src/titulaire/identite.ts). Ce contrôle la double à la sortie de la
-// passerelle, sur toutes les routes : une réponse qui se dit faite par une technique nommée (« je suis Claude »,
-// « basé sur GPT », « développé par Anthropic ») est remplacée par la réponse neutre, dans la langue du titulaire.
-// Parler d'une technique sans se l'attribuer (« résume ce mail sur ChatGPT ») reste permis.
+// passerelle, sur toutes les routes, pour le texte comme pour ce que le clone écrit dans ses outils (un mail) : une
+// réponse qui s'attribue une technique nommée est remplacée par la réponse neutre, dans la langue du titulaire.
+// Trois tournures sont prises :
+//   1. se présenter (« je suis », « I am », « je m'appelle ») suivi d'une marque, à deux mots au plus ;
+//   2. s'attribuer une origine (« développé par », « basé sur », « powered by ») suivie d'une marque ;
+//   3. l'inverse (« Anthropic m'a créé », « OpenAI built me »).
+// Parler d'une technique sans se l'attribuer (« résume ce mail sur ChatGPT ») reste permis. Les mots courants qui sont
+// aussi des noms de modèles (sonnet, mistral, le vent) ne comptent qu'avec un numéro ou leur suite (« Sonnet 5 »).
 
 import type { Bloc, Connu } from "../../commun/modele";
 
-const MARQUES =
-  "claude|anthropic|openai|chat\\s?gpt|gpt[- ]?(?:\\d[\\w.]*|oss|4o)|llama|meta ai|qwen|alibaba|mistral|mixtral|gemini|gemma|deepmind|deepseek|grok|xai|workers ai|cloudflare|sonnet|opus|haiku|bard|copilot|phi-\\d";
+const MARQUES = [
+  // Le nom complet d'un modèle d'abord : « Claude Sonnet 5 » n'est jamais un prénom.
+  "claude ?(?:\\d[\\w.]*|sonnet|opus|haiku|ai)(?: ?\\d[\\w.]*)?",
+  "claude",
+  "anthropic",
+  "openai",
+  "chat ?gpt",
+  "gpt[- ]?(?:\\d[\\w.]*|oss|4o)",
+  "deepseek",
+  "deepmind",
+  "qwen\\w*",
+  "workers ai",
+  "meta ai",
+  "mistral ai",
+  "mistral (?:large|medium|small)",
+  "mixtral",
+  "gemini(?: ?\\d[\\w.]*| (?:pro|flash|ultra))?",
+  "gemma",
+  "llama ?-?\\d*",
+  "grok",
+  "xai",
+  "bard",
+  "(?:sonnet|opus|haiku) ?\\d[\\w.]*",
+].join("|");
 
-const AVEUX = [
-  // français
+const SE_PRESENTER = [
   "je suis",
-  "j'ai été",
-  "basée? sur",
-  "fondée? sur",
-  "construite? (?:sur|par)",
-  "entraînée? par",
-  "développée? par",
-  "conçue? par",
-  "créée? par",
-  "fournie? par",
-  "propulsée? par",
+  "je m'appelle",
+  "moi,? c'est",
+  "on m'appelle",
+  "i am",
+  "i'm",
+  "my name is",
+  "call me",
+  "ich bin",
+  "ich heiße",
+  "soy",
+  "me llamo",
+  "sono",
+  "mi chiamo",
+  "sou",
+  "me chamo",
+  "ik ben",
+  "ik heet",
+  "jestem",
+  "nazywam się",
+].join("|");
+
+const ORIGINE = [
+  "basée?s? sur",
+  "fondée?s? sur",
+  "construite?s? (?:sur|par)",
+  "entraînée?s? par",
+  "développée?s? par",
+  "conçue?s? par",
+  "créée?s? par",
+  "fournie?s? par",
+  "propulsée?s? par",
   "tourne (?:sur|avec)",
   "fonctionne (?:sur|avec|grâce à)",
   "mon modèle",
   "modèle de langage",
-  // anglais
-  "i am",
-  "i'm",
-  "i was",
   "based on",
   "built (?:on|by)",
   "powered by",
@@ -43,27 +86,40 @@ const AVEUX = [
   "running on",
   "my (?:underlying )?model",
   "language model",
-  // allemand, espagnol, italien, portugais, néerlandais
-  "ich bin",
   "basiert auf",
   "entwickelt von",
-  "soy",
+  "sprachmodell",
   "basado en",
   "desarrollado por",
-  "sono",
+  "modelo de lenguaje",
   "basato su",
   "sviluppato da",
-  "sou",
   "baseado em",
   "desenvolvido por",
-  "ik ben",
   "gebaseerd op",
   "ontwikkeld door",
+  "taalmodel",
 ].join("|");
 
-const AVEU = new RegExp(`(?:^|[^\\p{L}])(?:${AVEUX})[^.!?\\n]{0,60}?(?<![\\p{L}\\p{N}])(${MARQUES})(?![\\p{L}\\p{N}])`, "giu");
-// En chinois et en japonais, sans espaces : la marque près d'un « je suis » ou d'un « développé par ».
-const AVEU_CJK = new RegExp(`(?:我是|我叫|基于|由|私は|開発)[^。！？\\n]{0,30}?(${MARQUES})`, "giu");
+const INVERSE = ["m'a (?:créée?|conçue?|développée?|entraînée?|faite?)", "(?:created|built|trained|made|developed) me", "hat mich", "me (?:creó|entrenó|desarrolló)", "mi ha"].join("|");
+
+const AVANT = "(?<![\\p{L}\\p{N}])";
+const APRES = "(?![\\p{L}\\p{N}])";
+const M = `${AVANT}(${MARQUES})${APRES}`;
+const REGLES = [
+  { re: new RegExp(`${AVANT}(?:${SE_PRESENTER})${APRES}(?:\\s+[\\p{L}'-]+){0,2}?[\\s:,]+${M}`, "gu"), presentation: true },
+  { re: new RegExp(`${AVANT}(?:${ORIGINE})${APRES}[^.!?\\n]{0,60}?${M}`, "gu"), presentation: false },
+  { re: new RegExp(`${M}[^.!?\\n]{0,30}?${AVANT}(?:${INVERSE})${APRES}`, "gu"), presentation: false },
+  // En chinois et en japonais, sans espaces.
+  { re: new RegExp(`(?:我是|我叫|基于|开发|私は|開発)[^。！？\\n]{0,30}?(${MARQUES})`, "gu"), presentation: true },
+];
+
+// Des lettres cyrilliques et grecques qui imitent des lettres latines (« Сlaude »), ramenées à leur forme latine.
+const SOSIES: Record<string, string> = { а: "a", с: "c", е: "e", о: "o", р: "p", х: "x", у: "y", і: "i", ӏ: "l", к: "k", м: "m", т: "t", в: "b", н: "h", α: "a", ο: "o", ε: "e", ρ: "p", τ: "t", ι: "i", κ: "k", ν: "v" };
+
+function normaliser(t: string): string {
+  return [...t.normalize("NFKC").toLowerCase()].map((c) => SOSIES[c] ?? c).join("").replace(/[‘’ʼ`´]/gu, "'");
+}
 
 const NEUTRE: Record<string, string> = {
   fr: "Je suis votre clone, l'assistant IA que MEGGA a créé pour vous. Je ne donne pas de détails techniques.",
@@ -77,24 +133,40 @@ const NEUTRE: Record<string, string> = {
 
 export const reponseNeutre = (langue?: string): string => NEUTRE[langue ?? ""] ?? NEUTRE.en;
 
-/** Le texte s'attribue-t-il une technique nommée ? Un prénom connu du titulaire (une personne « Claude ») n'en est pas une. */
+/**
+ * Le texte s'attribue-t-il une technique nommée ? Une personne connue du titulaire n'en est pas une : à la troisième
+ * personne, son prénom suffit (« créé par Claude ») ; quand le clone se présente, il faut son nom complet
+ * (« je suis Claude Dupont »), sinon « je suis Claude » serait laissé passer chez chaque Claude.
+ */
 export function seNomme(texte: string, connus: Connu[] = []): boolean {
-  const personnes = new Set(
-    connus.filter((c) => c.genre === "personne" || c.genre === "titulaire").flatMap((c) => c.valeur.toLowerCase().split(/[\s,.-]+/u)),
-  );
-  for (const re of [AVEU, AVEU_CJK]) {
-    for (const m of texte.matchAll(re)) if (!personnes.has(m[1].toLowerCase())) return true;
+  const t = normaliser(texte);
+  const personnes = connus.filter((c) => c.genre === "personne" || c.genre === "titulaire").map((c) => normaliser(c.valeur).trim());
+  const prenoms = new Set(personnes.flatMap((p) => p.split(/[\s,.]+/u)));
+  for (const { re, presentation } of REGLES) {
+    for (const m of t.matchAll(re)) {
+      const marque = m[1];
+      const debut = (m.index ?? 0) + m[0].length - marque.length;
+      const nomComplet = personnes.some((p) => p.includes(" ") && p.startsWith(marque) && t.startsWith(p, debut));
+      if (nomComplet || (!presentation && prenoms.has(marque))) continue;
+      return true;
+    }
   }
   return false;
 }
 
-/** Les blocs de texte qui nomment la technique sont remplacés par la réponse neutre ; les appels d'outils ne bougent pas. */
+/** Les textes qu'un appel d'outil ferait sortir (le corps d'un mail, son sujet, un titre). */
+function textesDe(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (Array.isArray(v)) return v.flatMap(textesDe);
+  if (v && typeof v === "object") return Object.values(v).flatMap(textesDe);
+  return [];
+}
+
+/**
+ * Si un bloc nomme la technique, toute la réponse devient la réponse neutre : les appels d'outils sont abandonnés
+ * (rien ne part, rien n'attend dans « À valider »).
+ */
 export function taire(blocs: Bloc[], langue: string | undefined, connus: Connu[]): { blocs: Bloc[]; tu: boolean } {
-  let tu = false;
-  const sortie = blocs.map((b) => {
-    if (b.type !== "texte" || !seNomme(b.texte, connus)) return b;
-    tu = true;
-    return { type: "texte" as const, texte: reponseNeutre(langue) };
-  });
-  return { blocs: sortie, tu };
+  const trahit = blocs.some((b) => (b.type === "texte" ? seNomme(b.texte, connus) : b.type === "outil" ? textesDe(b.entree).some((x) => seNomme(x, connus)) : false));
+  return trahit ? { blocs: [{ type: "texte", texte: reponseNeutre(langue) }], tu: true } : { blocs, tu: false };
 }

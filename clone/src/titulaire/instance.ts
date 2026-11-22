@@ -73,13 +73,15 @@ export class Titulaire extends DurableObject<Env> {
     if (m.reglage("titulaire")) throw new Error("instance déjà initialisée");
     const cleZone = cleDeZone(this.env, i.zone);
     if (!cleZone) throw new Error("zone non servie");
+    // La configuration est validée avant toute écriture : une instance ne naît jamais à moitié.
+    const config = configDeDepart(i);
     m.poser("schema", VERSION_SCHEMA);
     m.poser("titulaire", i.titulaire);
     m.poser("zone", i.zone);
     m.poser("cle_enveloppee", await nouvelleCleEnveloppee(cleZone, i.titulaire));
     m.poser("prenom_c", await m.c(i.prenom, "reglages:prenom"));
     m.poser("courriel_c", await m.c(i.courriel, "reglages:courriel"));
-    const config = m.poserConfig(configDeDepart(i));
+    m.poserConfig(config);
     m.poser("offre", i.offre);
     m.poser("pause", 0);
     m.poser("cree_le", Date.now());

@@ -47,11 +47,14 @@ function egales(a: unknown, b: unknown): boolean {
 }
 
 const estObjet = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const a = (o: object, k: string) => Object.hasOwn(o, k);
+/** La longueur comme Python la compte : en caractères (points de code), pas en unités UTF-16. */
+const longueur = (v: string) => [...v].length;
 
 function texte(nom: string, v: unknown, p: Prop): string {
   if (typeof v !== "string") return refus(`${nom} : un texte`);
-  if (p.minLength !== undefined && v.length < p.minLength) refus(`${nom} : trop court`);
-  if (p.maxLength !== undefined && v.length > p.maxLength) refus(`${nom} : trop long`);
+  if (p.minLength !== undefined && longueur(v) < p.minLength) refus(`${nom} : trop court`);
+  if (p.maxLength !== undefined && longueur(v) > p.maxLength) refus(`${nom} : trop long`);
   if (p.pattern && !new RegExp(p.pattern, "u").test(v)) refus(`${nom} : format non valable`);
   return v;
 }
@@ -65,16 +68,19 @@ function choix<T extends string>(nom: string, v: unknown, p: Prop): T {
 function section(nom: string, v: unknown, def: Objet): Record<string, unknown> {
   const d = v === undefined ? {} : v;
   if (!estObjet(d)) return refus(`${nom} : un objet`);
-  for (const k of Object.keys(d)) if (!(k in def.properties)) refus(`${nom}.${k} : réglage inconnu`);
-  return Object.fromEntries(Object.entries(def.properties).map(([k, p]) => [k, k in d ? d[k] : structuredClone(p.default)]));
+  for (const k of Object.keys(d)) if (!a(def.properties, k)) refus(`${nom}.${k} : réglage inconnu`);
+  return Object.fromEntries(Object.entries(def.properties).map(([k, p]) => [k, a(d, k) ? d[k] : structuredClone(p.default)]));
 }
 
+/** Un nom de la base des fuseaux (Europe/Zurich, UTC), comme ZoneInfo le demande : pas de décalage (« +05:00 »). */
 function fuseauConnu(f: string): string {
+  const inconnu = () => refus("fuseau inconnu : par exemple Europe/Zurich");
+  if (!/^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/.test(f)) return inconnu();
   try {
     new Intl.DateTimeFormat("en", { timeZone: f });
     return f;
   } catch {
-    return refus("fuseau inconnu : par exemple Europe/Zurich");
+    return inconnu();
   }
 }
 
@@ -82,9 +88,9 @@ function fuseauConnu(f: string): string {
 export function lireConfig(x: unknown): ConfigClone {
   if (!estObjet(x)) return refus("une configuration est un objet");
   for (const [k, v] of Object.entries(x)) {
-    if (!(k in P)) refus(`${k} : réglage inconnu`);
-    // Un réglage d'entreprise peut figurer, seulement à sa valeur par défaut.
-    if (!X.champs.includes(k) && (!("default" in P[k]) || !egales(v, P[k].default))) refus(`${k} : ne va pas avec le métier clone`);
+    if (!a(P, k)) refus(`${k} : réglage inconnu`);
+    // Un réglage d'entreprise peut figurer, seulement écrit à sa valeur par défaut exacte.
+    if (!X.champs.includes(k) && (!a(P[k], "default") || !egales(v, P[k].default))) refus(`${k} : ne va pas avec le métier clone`);
   }
   if (x.version !== X.version) refus(`version : le métier clone demande la version ${X.version}`);
   if (x.metier !== "clone") refus("metier : clone");
@@ -93,9 +99,9 @@ export function lireConfig(x: unknown): ConfigClone {
   if (INTERDITS.test(nom)) refus("nom_agent : pas de tiret long ni de point médian");
 
   const c = section("clone", x.clone ?? refus("clone : la section du métier clone"), DEFS.Clone);
-  const a = section("autonomie", c.autonomie, DEFS.Autonomie);
+  const parDomaine = section("autonomie", c.autonomie, DEFS.Autonomie);
   const autonomie = Object.fromEntries(
-    Object.entries(a).map(([domaine, v]) => {
+    Object.entries(parDomaine).map(([domaine, v]) => {
       const g = section(`autonomie.${domaine}`, v, DEFS.AutonomieDomaine);
       return [domaine, Object.fromEntries(Object.entries(g).map(([genre, n]) => [genre, choix<NiveauAutonomie>(`autonomie.${domaine}.${genre}`, n, DEFS.AutonomieDomaine.properties[genre])]))];
     }),
@@ -106,8 +112,9 @@ export function lireConfig(x: unknown): ConfigClone {
     id: texte("id", x.id, P.id),
     nom_agent: nom,
     zone: x.zone as string,
-    langue: texte("langue", x.langue ?? P.langue.default, P.langue),
-    fuseau: fuseauConnu(texte("fuseau", x.fuseau ?? P.fuseau.default, {})),
+    // Le défaut seulement pour un champ absent : null est refusé, comme dans le noyau.
+    langue: texte("langue", x.langue === undefined ? P.langue.default : x.langue, P.langue),
+    fuseau: fuseauConnu(texte("fuseau", x.fuseau === undefined ? P.fuseau.default : x.fuseau, {})),
     metier: "clone",
     clone: {
       point_du_jour: texte("point_du_jour", c.point_du_jour, DEFS.Clone.properties.point_du_jour),

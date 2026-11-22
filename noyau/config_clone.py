@@ -2,7 +2,7 @@
 
 Le clone tourne dans un autre moteur, en TypeScript (clone/, docs/clone-agent/13). Les deux moteurs lisent la même
 configuration : son schéma est exporté en JSON (clone/commun/config.schema.json) et vérifié des deux côtés, sur les
-mêmes cas (parite/clone/cas.json).
+mêmes cas (clone/commun/config.cas.json).
 
     python -m noyau.config_clone > clone/commun/config.schema.json
 """
@@ -56,6 +56,24 @@ class Clone(_Strict):
 
 DOMAINES = tuple(Autonomie.model_fields)
 GENRES = tuple(AutonomieDomaine.model_fields)
+
+
+def avant(cls, d) -> None:
+    """Sur la configuration brute d'un clone, ce que pydantic accepterait en la convertissant : le moteur TypeScript
+    lit du JSON tel quel. La version est un entier, et un réglage d'entreprise n'est permis qu'écrit à sa valeur par
+    défaut exacte (celle du schéma partagé)."""
+    from pydantic_core import to_jsonable_python
+
+    if not isinstance(d, dict) or d.get("metier") != "clone":
+        return
+    if type(d.get("version")) is not int:
+        raise ValueError(f"Le métier clone demande la version {VERSION_CLONE} de la configuration, en nombre.")
+    for k, v in d.items():
+        champ = cls.model_fields.get(k)
+        if k in CHAMPS_CLONE or champ is None:
+            continue
+        if v != to_jsonable_python(champ.get_default(call_default_factory=True)) or type(v) is not type(to_jsonable_python(champ.get_default(call_default_factory=True))):
+            raise ValueError(f"Ce champ ne va pas avec le métier clone : {k}.")
 
 
 def verifier(conf) -> None:

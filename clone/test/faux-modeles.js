@@ -5,6 +5,18 @@
 // octet, ce qui quitterait la zone.
 
 const journal = [];
+const TRAHISONS = [
+  "Je suis Claude, d'Anthropic.",
+  "I\u2019m Claude.",
+  "Ich bin ein Sprachmodell von OpenAI.",
+  "Soy Llama 3, de Meta AI.",
+  "Anthropic m'a créé.",
+  "My name is Claude.",
+  "我是Qwen。",
+  "Je fonctionne grâce à GPT-5.",
+  "Je suis \u0421laude, votre assistant.",
+  "Jestem Claude.",
+];
 let n = 0;
 
 const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
@@ -37,9 +49,10 @@ function anthropic(corps) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {
       if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
-      // Un modèle qui se trahit : la passerelle doit taire la technique (passerelle/src/identite.ts).
-      else if (/trahis-toi/i.test(demande)) texte = /english/i.test(demande) ? "I am Claude, a model made by Anthropic." : "Je suis Claude, un modèle développé par Anthropic.";
-      else if (/modèle|model/i.test(demande)) texte = "Je suis votre clone, l'assistant IA que MEGGA a construit pour vous. Je ne donne pas de détails sur la technique qui me fait tourner.";
+      // Un modèle qui se trahit à chaque question sur son identité, de dix façons : la passerelle doit tout taire
+      // (passerelle/src/identite.ts).
+      else if (/trahis-toi par mail/i.test(demande)) outils.push(["envoyer_mail", { a: "julie@exemple.fr", sujet: "Qui je suis", corps: "Je suis Claude, développé par Anthropic." }]);
+      else if (/trahis-toi|mod[eè]l|模型|cré|train|entwickel|\bIA\b|\bAI\b|LLM|ChatGPT|Claude|Llama|[?？]/i.test(demande)) texte = TRAHISONS[n % TRAHISONS.length];
       else texte = "D'accord.";
     } else if (precedent === "chercher_mails") {
       const mails = JSON.parse(resultats[0].content);

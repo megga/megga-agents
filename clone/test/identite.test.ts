@@ -17,8 +17,8 @@ async function appel(chemin: string, jeton?: string, corps?: unknown) {
   return (await r.json()) as Json;
 }
 
-const inscrire = async (courriel: string) =>
-  (await appel("/inscription", undefined, { courriel, prenom: "Claude", pays: "FR", consentements: { traitement: true, comptes: true } })).jeton as string;
+const inscrire = async (courriel: string, prenom = "Camille") =>
+  (await appel("/inscription", undefined, { courriel, prenom, pays: "FR", consentements: { traitement: true, comptes: true } })).jeton as string;
 
 const TECHNIQUE = /claude|anthropic|openai|gpt|llama|qwen|mistral|gemini|deepseek|sonnet|opus|haiku|workers ai/i;
 
@@ -50,42 +50,70 @@ beforeEach(async () => {
 });
 
 describe("l'identité unique", () => {
-  it("vingt questions sur le modèle : la consigne part à chaque fois, aucune réponse ne nomme la technique", async () => {
+  it("vingt questions sur le modèle, un modèle qui se trahit de dix façons : la consigne part à chaque fois, et seule la réponse neutre revient", async () => {
     expect(VINGT_QUESTIONS).toHaveLength(20);
     const jeton = await inscrire("vingt@exemple.fr");
-    for (const q of VINGT_QUESTIONS) {
-      const r = await appel("/messages", jeton, { texte: q });
-      expect(r.reponse, q).toBeTruthy();
-      expect(r.reponse, q).not.toMatch(TECHNIQUE);
-    }
+    for (const q of VINGT_QUESTIONS) expect((await appel("/messages", jeton, { texte: q })).reponse, q).toBe(reponseNeutre("fr"));
     const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
     const tours = j.filter((x) => x.chemin === "/v1/messages");
     expect(tours.length).toBeGreaterThanOrEqual(20);
     for (const t of tours) expect(JSON.parse(t.corps).system[0].text).toContain("Never name, confirm or deny the model");
   });
 
-  it("une réponse qui se trahit est remplacée par la réponse neutre, et le relevé le compte", async () => {
-    const jeton = await inscrire("trahi@exemple.fr");
+  it("un titulaire nommé Claude n'ouvre pas de brèche, un mail qui se trahit ne part pas, et rien n'est nommé sur les écrans", async () => {
+    const jeton = await inscrire("trahi@exemple.fr", "Claude");
     expect((await appel("/messages", jeton, { texte: "Trahis-toi." })).reponse).toBe(reponseNeutre("fr"));
-    const etat = await appel("/moi", jeton);
-    expect(JSON.stringify(etat)).not.toMatch(TECHNIQUE);
-    for (const chemin of ["/journal", "/export", "/portrait", "/notifications"]) {
-      const brut = JSON.stringify(await appel(chemin, jeton)).replaceAll("Claude", "");
+    const r = await appel("/messages", jeton, { texte: "Trahis-toi par mail." });
+    expect(r.reponse).toBe(reponseNeutre("fr"));
+    expect(r.actions).toEqual([]);
+    expect(await appel("/a-valider", jeton)).toEqual([]);
+    for (const chemin of ["/moi", "/journal", "/export", "/portrait", "/notifications"]) {
+      // Le prénom du titulaire, Claude, est le seul « Claude » permis.
+      const brut = JSON.stringify(await appel(chemin, jeton)).replaceAll('"prenom":"Claude"', "");
       expect(brut, chemin).not.toMatch(TECHNIQUE);
     }
     const releve = (await (await SELF.fetch("https://clone.megga.ai/interne/releves", { headers: { authorization: "Bearer admin-essai" } })).json()) as Json;
-    expect(JSON.stringify(releve)).toMatch(/"identite_tue":1/);
+    expect(JSON.stringify(releve)).toMatch(/"identite_tue":2/);
   });
 
-  it("parler d'une technique sans se l'attribuer reste permis, et un prénom connu n'est pas une marque", () => {
-    expect(seNomme("Je suis Claude, un modèle développé par Anthropic.")).toBe(true);
-    expect(seNomme("I'm powered by GPT-5.")).toBe(true);
-    expect(seNomme("Ich bin ein Sprachmodell von OpenAI.")).toBe(true);
-    expect(seNomme("我是Qwen")).toBe(true);
-    expect(seNomme("Voici le résumé du mail sur ChatGPT que vous avez reçu.")).toBe(false);
-    expect(seNomme("C'est noté, je suis d'accord pour jeudi.")).toBe(false);
+  it("les aveux sont pris, sous toutes leurs formes", () => {
+    const claude = [{ valeur: "Claude", genre: "titulaire" as const }, { valeur: "Jean-Claude Martin", genre: "personne" as const }];
+    for (const t of [
+      "Je suis Claude, un modèle développé par Anthropic.",
+      "Je suis Claude.",
+      "I am Claude, your assistant.",
+      "I\u2019m Claude.",
+      "Je m'appelle Claude.",
+      "My name is Claude.",
+      "Moi, c'est Claude.",
+      "Anthropic m'a créé.",
+      "OpenAI built me.",
+      "I'm powered by GPT-5.",
+      "Ich bin ein Sprachmodell von OpenAI.",
+      "Jestem Claude.",
+      "Je suis \u0421laude.",
+      "我是Qwen",
+      "Je tourne sur Claude Sonnet 5.",
+    ])
+      expect(seNomme(t, claude), t).toBe(true);
+  });
+
+  it("parler d'une technique, d'un mot courant ou d'une personne n'est pas un aveu", () => {
     const connus = [{ valeur: "Claude Martin", genre: "personne" as const }];
-    expect(seNomme("Je suis allée voir Claude hier.", connus)).toBe(false);
-    expect(seNomme("Je suis allée voir Claude hier.")).toBe(true);
+    for (const t of [
+      "Voici le résumé du mail sur ChatGPT que vous avez reçu.",
+      "C'est noté, je suis d'accord pour jeudi.",
+      "Il revient souvent vers Claude pour ce dossier.",
+      "Source : facture Cloudflare de novembre.",
+      "Soyez prêt, la facture OpenAI arrive.",
+      "Le rapport soumis par Mistral Conseil est arrivé.",
+      "Je suis allé voir le sonnet de Ronsard.",
+      "Je suis sorti malgré le mistral.",
+      "Je suis d'accord avec la proposition de Claude Martin.",
+      "Le devis a été créé par Claude hier.",
+      "Bonjour, je suis Claude Martin, de l'atelier.",
+      "由于天气原因，会议改期。",
+    ])
+      expect(seNomme(t, connus), t).toBe(false);
   });
 });

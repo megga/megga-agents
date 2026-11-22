@@ -54,6 +54,8 @@ export interface RequeteModele {
   connus: Connu[];
   /** La langue du titulaire (code à deux lettres), pour la réponse neutre de l'identité. */
   langue?: string;
+  /** Une extraction, lue par le moteur et jamais montrée ni envoyée : la passerelle n'y contrôle pas l'identité. */
+  lecture?: boolean;
   /** Des textes marqués sensibles par l'instance (faits sensibles, sources marquées) : classe A d'office. */
   sensibles?: string[];
 }

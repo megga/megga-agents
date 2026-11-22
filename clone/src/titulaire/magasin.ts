@@ -3,7 +3,7 @@
 // Ce n'est pas le Durable Object lui-même : ses méthodes ne sont donc jamais appelables à distance (RPC). Seules les
 // méthodes publiques de Titulaire (instance.ts) le sont.
 
-import { type ConfigClone, lireConfig } from "../../commun/config";
+import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/config";
 import type { Connu } from "../../commun/modele";
 import { type Offre, OFFRES } from "../../commun/offres";
 import type { Env } from "../env";
@@ -108,8 +108,15 @@ export class Magasin {
   /** La configuration du clone (commun/config.ts), la même que lit le noyau Python. */
   config(): ConfigClone {
     const c = this.reglage("config");
-    if (!c) throw new Error("instance non initialisée");
-    return JSON.parse(c) as ConfigClone;
+    if (c) return JSON.parse(c) as ConfigClone;
+    // Une instance née avant la configuration commune : ses anciens réglages épars deviennent sa configuration.
+    const depart = configDeDepart({ titulaire: this.titulaire, zone: this.reglage("zone") ?? "", fuseau: this.reglage("fuseau") ?? undefined, pointDuJour: this.reglage("point_du_jour") ?? undefined });
+    const autonomie = this.reglage("autonomie");
+    return this.poserConfig({
+      ...depart,
+      nom_agent: this.reglage("nom_agent") ?? depart.nom_agent,
+      clone: { ...depart.clone, niveau: this.reglage("niveau") ?? depart.clone.niveau, autonomie: autonomie ? JSON.parse(autonomie) : depart.clone.autonomie },
+    });
   }
 
   /** Changer la configuration : elle est revalidée avant d'être gardée. */

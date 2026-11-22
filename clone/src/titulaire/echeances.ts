@@ -35,6 +35,8 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
     tache: `ingestion-${crypto.randomUUID()}`,
     gamme: "simple",
     niveau: "strict",
+    langue: m.config().langue,
+    lecture: true,
     systeme: EXTRACTION,
     outils: [],
     nouveaux: [texteDe(textes.join("\n\n---\n\n"))],

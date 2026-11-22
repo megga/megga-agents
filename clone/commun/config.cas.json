@@ -619,5 +619,141 @@
     "niveau": 1
    }
   }
+ },
+ {
+  "nom": "fuseau en decalage",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "+05:00",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "langue nulle",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": null,
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "fuseau nul",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": null,
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "cle heritee dans clone",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "toString": 1
+   }
+  }
+ },
+ {
+  "nom": "cle heritee dans autonomie",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "autonomie": {
+     "constructor": {}
+    }
+   }
+  }
+ },
+ {
+  "nom": "prenom en emojis",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "version en texte",
+  "valide": false,
+  "config": {
+   "version": "2",
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "reglage d'entreprise en nombre",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "reactions": 1
+  }
+ },
+ {
+  "nom": "reglage d'entreprise partiel",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "memoire": {
+    "outils": false
+   }
+  }
  }
 ]

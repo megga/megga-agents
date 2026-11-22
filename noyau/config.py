@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from .composio import ReglageComposio
 from .config_clone import VERSION_CLONE, Clone
+from .config_clone import avant as avant_clone
 from .config_clone import verifier as verifier_clone
 from .config_marche import DOMAINE, Marche, Region  # noqa: F401  (repris ici : on les importe de noyau.config)
 
@@ -337,8 +339,10 @@ class Config(Strict):
     version: int = VERSION
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
     nom_agent: str = Field(min_length=1, max_length=40)
+    # Le métier de l'agent ; il borne les packs qu'on peut lui activer. Avant l'entreprise, qui en dépend.
+    metier: Literal["general", "immobilier", "clone"] = "general"
     # Vide seulement pour un clone (noyau/config_clone.py), qui n'a pas d'entreprise.
-    entreprise: str = Field(default="", max_length=120, exclude_if=lambda v: v == "")
+    entreprise: str = Field(default="", max_length=120, exclude_if=lambda v: v == "", validate_default=True)
     zone: Literal["suisse", "europe", "etats-unis", "client"]
     langue: str = Field(default="fr", pattern=r"^[a-z]{2}$")
     fuseau: str = "Europe/Zurich"
@@ -377,8 +381,6 @@ class Config(Strict):
     # Le mot du matin (packs/immobilier/bonjour.py) : chaque jour à cette heure (« 08:00 », heure du client), un
     # message d'encouragement plein de bonne humeur à chaque gestionnaire, qui peut l'arrêter ou changer l'heure.
     bonjour: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    # Le métier de l'agent ; il borne les packs qu'on peut lui activer.
-    metier: Literal["general", "immobilier", "clone"] = "general"
     # La section du métier clone (version 2) ; absente pour les entreprises.
     clone: Clone | None = Field(default=None, exclude_if=lambda v: v is None)
     # Les packs actifs (« immobilier »), et les outils de Composio choisis par MEGGA (« connecteurs », noyau/composio.py).
@@ -399,13 +401,12 @@ class Config(Strict):
         # Une configuration d'avant le métier : celui de ses packs.
         if isinstance(d, dict) and "metier" not in d and "immobilier" in (d.get("outils") or ()):
             d = {**d, "metier": "immobilier"}
+        avant_clone(cls, d)
         return d
 
     @model_validator(mode="after")
     def outils_du_metier(self):
         verifier_clone(self)
-        if self.metier != "clone" and not self.entreprise:
-            raise ValueError("entreprise : le nom de l'entreprise")
         hors = [o for o in self.outils if o not in METIERS[self.metier]]
         for r in self.les_roles().values():
             hors += [o for o in r.outils if o not in ("rappels", "memoire") and o not in OUTILS_DES_ROLES[self.metier] and o not in hors]
@@ -422,6 +423,14 @@ class Config(Strict):
         if self.roles is None:
             return {}
         return {n: r for n in ("gestionnaire", "partenaire", "visiteur") if (r := getattr(self.roles, n)) is not None}
+
+    @field_validator("entreprise")
+    @classmethod
+    def entreprise_nommee(cls, v: str, info: ValidationInfo) -> str:
+        # Seul un clone n'a pas d'entreprise ; l'erreur reste attachée au champ, comme avant le métier clone.
+        if not v and info.data.get("metier") != "clone":
+            raise PydanticCustomError("string_too_short", "String should have at least 1 character", {"min_length": 1})
+        return v
 
     @field_validator("fuseau")
     @classmethod
