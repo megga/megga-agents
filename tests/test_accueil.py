@@ -296,4 +296,7 @@ def test_l_agent_part_des_notes_corrigees_a_l_ecran(atelier):
     t.put(f"/atelier/clients/{IDENTITE['id']}/accueil/reglages", headers=t.client, json={"sujet": "horaires", "texte": "9h-18h"})
     t.modele.etapes = ["D'accord."]
     tour(t, "Bonjour")
-    assert "9h-18h" in json.dumps(t.modele.vus[-1], default=str, ensure_ascii=False)
+    vu = json.dumps(t.modele.vus[-1], default=str, ensure_ascii=False)
+    assert "9h-18h" in vu and "Current notes" in vu
+    # Dans le message du tour, jamais dans les consignes (fixes pour le cache).
+    assert not any("9h-18h" in c for c in accueil.CONSIGNES)

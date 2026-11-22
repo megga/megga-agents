@@ -129,9 +129,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
                 if isinstance(texte, str) and not texte.strip():
                     etat["notes"].pop(sujet, None)
                 else:
-                    t = accueil.propre(texte, accueil.TON_MAX if sujet == accueil.TON else accueil.NOTE_MAX)
-                    # Le ton part dans une ligne des consignes de l'agent : sur une seule ligne, jamais une seconde consigne.
-                    etat["notes"][sujet] = " ".join(t.split()) if sujet == accueil.TON else t
+                    etat["notes"][sujet] = accueil.note_propre(sujet, texte)
             reglages.ecrire(accueil.cle(ident), etat)
         return etat
 
@@ -159,7 +157,8 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         r = json.loads(await bd(preparer_agent))
         if "erreur" in r:
             # Un manque se corrige à l'écran (409) ; le reste (une panne, des comptes injoignables) n'est pas de son fait.
-            raise Refus(409 if r["erreur"].startswith("il manque encore") else 503, r["erreur"])
+            panne = r["erreur"].startswith(("un souci technique", "les comptes branchés ne répondent pas"))
+            raise Refus(503 if panne else 409, r["erreur"])
         return r
 
     @r.get("/clients/{ident}/accueil")
@@ -185,6 +184,11 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         except ValidationError as e:
             raise Refus(400, "un tour AG-UI (RunAgentInput) est attendu") from e
         texte = texte_du_tour(corps)
+        # La personne corrige aussi ses notes à l'écran (Réglages) : l'agent part de celles d'aujourd'hui. Dans le message du
+        # tour, pas dans les consignes, qui restent fixes pour le cache de Claude.
+        notes = (await bd(etat_de, ident))["notes"]
+        avec_notes = (f"[Current notes, which the person can also edit on screen; start from them when you call `noter`: "
+                      f"{json.dumps(notes, ensure_ascii=False)}]\n\n{texte}" if notes else texte)
         jour = time.strftime("%Y-%m-%d")
         n = tours_du_jour.get((ident, jour), 0)
         if n >= TOURS_PAR_JOUR:
@@ -200,7 +204,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         # Rien d'autre que le texte ne passe (texte_du_tour).
         entree = RunAgentInput(thread_id=f"{ident}:{recu.thread_id}"[:200], run_id=recu.run_id, state=None, tools=[],
                                context=[], forwarded_props={},
-                               messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=texte)])
+                               messages=[UserMessage(id=uuid.uuid4().hex, role="user", content=avec_notes)])
         if principal is None:
             m = modele(MODELE, cles, cache=True)
             # Un outil à la fois : deux outils du même pas partent ensemble, et la préparation pourrait passer avant une
@@ -210,10 +214,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         agent = Agent(
             name="Accueil MEGGA",
             model=principal if principal is not None else m,
-            instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}.",
-                          # La personne corrige aussi ses notes à l'écran (Réglages) : partir de celles d'aujourd'hui.
-                          "The person can also edit the notes on screen. Current notes, the only ones to start from when"
-                          " you call `noter`: " + json.dumps(etat_de(ident)["notes"], ensure_ascii=False)],
+            instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}."],
             tools=outils,
             db=db_agno,
             add_history_to_context=True,
