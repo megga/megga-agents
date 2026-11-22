@@ -29,7 +29,7 @@ Quatre pièces :
 
 ## 2. Les modèles maison
 
-Dans chaque zone, MEGGA fait tourner ses propres modèles ouverts, dans son infrastructure (un pool de cartes graphiques à côté des pools de 09), sans aucun tiers qui voie les données :
+Les modèles ouverts tournent sur Workers AI au départ : Cloudflare, déjà notre hébergeur, les traite sans conservation ni entraînement ([14](14-verifications-c1.md)). Nos propres cartes graphiques viennent au seuil de 13 :
 
 | Rôle | Genre de modèle (familles en licence libre, à revalider au lot) |
 |---|---|
@@ -155,6 +155,6 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
 ## Questions pour Julien
 
 1. Le principe : aucun texte brut vers un modèle extérieur, la classe A jamais dehors, même pseudonymisée. D'accord ?
-2. Le coût fixe des modèles maison (environ 10 800 $ par mois pour trois zones au départ) : l'accepter dès le lancement, ou ouvrir d'abord la seule zone Europe ?
+2. Dépassée : pas de coût fixe au départ, les modèles sont payés au jeton ([13](13-architecture-mondiale.md), [14](14-verifications-c1.md)).
 3. L'hébergeur des cartes graphiques par zone (souveraineté en Europe et en Suisse), et plus tard l'informatique confidentielle.
 4. Le niveau Strict : dans toutes les offres, ou à partir de Pro ?

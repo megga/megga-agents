@@ -2,7 +2,7 @@
 
 Comme pour la plateforme : une branche et une PR par lot, des tests à chaque PR, rien en production sans « Fusionne et déploie » de Julien. Les lots du clone sont numérotés **C1 à C9** pour ne pas se mêler aux lots de la plateforme (1 à 11).
 
-**La première version publique, « le clone qui écrit »** : C1 à C5. Elle trie, résume, répond comme le titulaire, gère son agenda, apprend de chaque correction. Le navigateur, la voix, l'app ordinateur et l'avatar viennent ensuite.
+**La première version publique, « le clone qui écrit »** : ouverte dès la production de C1, complète à C5. Elle trie, résume, répond comme le titulaire, gère son agenda, apprend de chaque correction. Le navigateur, la voix, l'app ordinateur et l'avatar viennent ensuite.
 
 ```mermaid
 flowchart LR
@@ -93,7 +93,7 @@ flowchart LR
 - **Fini quand** : sur un mois d'essai, la distance d'édition baisse et le taux sans retouche monte, semaine après semaine.
 - **Essais** : une correction répétée devient une règle ; une contradiction devient une question, jamais un écrasement ; un oubli efface aussi ce qui en a été déduit.
 
-**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Avant l'ouverture : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix fixé sur les coûts mesurés.
+**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Avant l'ouverture : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix provisoire (recalé sur les coûts mesurés après C4).
 
 ## C6. Le navigateur dans le cloud
 
