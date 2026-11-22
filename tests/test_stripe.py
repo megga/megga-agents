@@ -168,31 +168,57 @@ def test_sans_stripe_et_droits(tmp_path):
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=MEGGA).status_code == 503
     assert t.post("/atelier/recharges/evaluer", headers=MEGGA).json() == {"branche": False, "recharges": []}
     assert t.post("/stripe", content=b"{}").status_code == 503
-    # Le client lui-même passe (lot E4.3) : ici, Stripe n'est pas branché.
-    assert t.post("/atelier/clients/exemple/stripe/lien", headers=jeton_client(t)).status_code == 503
+    # Le client à travers la console passe (lot E4.3) : ici, Stripe n'est pas branché ; un jeton confié à un logiciel, jamais.
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers={**MEGGA, "x-megga-client": "exemple"}).status_code == 503
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=jeton_client(t)).status_code == 403
 
 
 def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
-    """Lot E4.3 : le client lit son abonnement (jamais le revenu, le coût ni la marge de MEGGA), ouvre son lien de paiement
-    puis son portail ; jamais ceux d'un autre client."""
+    """Lot E4.3 : le client, à travers la console, lit son abonnement (jamais le revenu, le coût ni la marge de MEGGA), ouvre
+    une seule session de paiement, puis son portail ; jamais ceux d'un autre client, jamais par un jeton de logiciel."""
     t = atelier
-    client = jeton_client(t)
+    client = {**MEGGA, "x-megga-client": "exemple"}
     vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
     assert vu["forfait"] == "Essentiel" and vu["statut"] == "essai" and vu["rythme"] == "annuel" and vu["enveloppe"] == 200
-    assert vu["stripe"] == {"relie": False} and vu["devise"] == "USD"
+    assert vu["stripe"] == {"relie": False} and vu["devise"] == "USD" and vu["peut_payer"] and not vu["peut_gerer"]
     assert not {"revenu", "cout", "marge"} & set(vu) and "seuil_recharge" not in json.dumps(vu)
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=client).status_code == 409  # pas encore payé
-    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).json()["url"].startswith("https://checkout.stripe.com/")
+    for chemin in ("stripe/lien", "stripe/portail"):
+        assert t.post(f"/atelier/clients/exemple/{chemin}", headers=jeton_client(t)).status_code == 403
+    retour = {"retour": "https://console.megga.ai/accueil/exemple/abonnement"}
+    premier = t.post("/atelier/clients/exemple/stripe/lien", headers=client, json=retour).json()["url"]
+    # Deux clics, deux onglets : la même session, jamais une seconde (deux abonnements payés).
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client, json=retour).json()["url"] == premier
+    sessions = [c for m, p, c, _ in t.stripe.appels if p == "/v1/checkout/sessions"]
+    assert len(sessions) == 1 and sessions[0]["success_url"] == retour["retour"] and int(sessions[0]["expires_at"]) > time.time()
+    # Une adresse de retour qui n'est pas son écran : celle de MEGGA.
+    t.post("/atelier/clients/exemple/stripe/portail", headers=client, json={"retour": "https://pieges.test/x"})
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
                                                "payment_status": "paid", "metadata": {"client": "exemple"}})
-    assert t.get("/atelier/clients/exemple/abonnement", headers=client).json()["stripe"] == {"relie": True}
-    assert t.post("/atelier/clients/exemple/stripe/portail", headers=client).json()["url"].startswith("https://billing.stripe.com/")
+    vu = t.get("/atelier/clients/exemple/abonnement", headers=client).json()
+    assert vu["stripe"] == {"relie": True} and vu["peut_gerer"] and not vu["peut_payer"]
+    assert t.post("/atelier/clients/exemple/stripe/portail", headers=client, json=retour).json()["url"].startswith("https://billing.stripe.com/")
+    portail = [c for m, p, c, _ in t.stripe.appels if p == "/v1/billing_portal/sessions"][-1]
+    assert portail["return_url"] == retour["retour"]
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409  # pas de second abonnement
+    # Un second abonnement payé malgré tout n'écrase jamais le premier ; résilier l'autre ne touche pas le sien.
+    evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_2",
+                                               "payment_status": "paid", "metadata": {"client": "exemple"}})
+    evenement(t, "customer.subscription.deleted", {"id": "sub_2", "customer": "cus_1", "metadata": {}})
+    c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
+    assert c["stripe"]["relie"] and c["abonnement"]["statut"] == "actif"
     autre = {"id": "autre-client", "entreprise": "Autre", "zone": "europe", "numero_id": "100000000000099"}
     assert t.post("/atelier/clients", headers=MEGGA, json={"gabarit": "generaliste", "client": autre, "nom_agent": "Max"}).status_code == 201
-    jeton_autre = jeton_client(t, "autre-client")
+    chez_autre = {**MEGGA, "x-megga-client": "autre-client"}
     for chemin in ("stripe/lien", "stripe/portail"):
-        assert t.post(f"/atelier/clients/exemple/{chemin}", headers=jeton_autre).status_code == 404
-    assert t.get("/atelier/clients/exemple/abonnement", headers=jeton_autre).status_code == 404
-    assert t.get("/atelier/clients/autre-client/abonnement", headers=jeton_autre).status_code == 404  # aucun abonnement
+        assert t.post(f"/atelier/clients/exemple/{chemin}", headers=chez_autre).status_code == 404
+    assert t.get("/atelier/clients/exemple/abonnement", headers=chez_autre).status_code == 404
+    assert t.get("/atelier/clients/autre-client/abonnement", headers=chez_autre).status_code == 404  # aucun abonnement
 
+
+def test_un_client_qui_paie_autrement_ne_paie_pas_par_carte(atelier):
+    t = atelier
+    client = {**MEGGA, "x-megga-client": "exemple"}
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
+    assert not t.get("/atelier/clients/exemple/abonnement", headers=client).json()["peut_payer"]
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409

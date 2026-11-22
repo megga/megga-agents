@@ -135,6 +135,7 @@ def trop_ancienne(agent: dict | None, schema_minimum: int) -> bool:
 class Identite:
     role: str  # « megga » ou « client »
     client: str | None = None
+    console: bool = False  # le client à travers la console de MEGGA (X-Megga-Client), pas un jeton confié à un logiciel
 
 
 async def bd(f, *a, **k):
@@ -183,7 +184,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             if pour is not None:
                 if not ID.fullmatch(pour):
                     raise Refus(400, "X-Megga-Client : l'identifiant d'un client")
-                return Identite("client", pour)
+                return Identite("client", pour, console=True)
             return Identite("megga")
         client = jetons.client(jeton)
         if client:

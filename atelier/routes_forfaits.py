@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timezone
 
@@ -72,19 +73,23 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             raise Refus(404, "aucun abonnement")
         catalogue = await bd(lire_catalogue, reglages)
         recharges = await bd(abonnements.recharges, time.time() - (JOURS_DU_MOIS + 1) * 86400)
-        try:
-            releve, lisible = await rassembler_tout(JOURS_DU_MOIS), True
-        except Refus:
+        try:  # borné : une porte lente laisse l'écran sans les conversations, jamais sans l'abonnement
+            releve, lisible = await asyncio.wait_for(rassembler_tout(JOURS_DU_MOIS), 5), True
+        except (Refus, TimeoutError):
             releve, lisible = {}, False
+        s = await bd(abonnements.stripe, ident)
         ligne = vue(catalogue, {ident: tous[ident]}, recharges, releve, datetime.now(timezone.utc).date(),
-                    {ident: await bd(abonnements.stripe, ident)})["clients"][0]
+                    {ident: s})["clients"][0]
         a = tous[ident]
         f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
         return {"client": ident, "forfait": f.nom if f else None, "rythme": a.rythme, "statut": a.statut,
                 "prix_du_mois": prix_du_mois(f, a.rythme) if f else None, "devise": catalogue.devise,
                 "mois": ligne["mois"], "enveloppe": ligne["enveloppe"], "consommees": ligne["consommees"] if lisible else None,
                 "reste": ligne["reste"] if lisible else None, "recharges": ligne["recharges"]["nombre"],
-                "stripe": {"relie": ligne["stripe"]["relie"]}}
+                "stripe": {"relie": ligne["stripe"]["relie"]},
+                # Payer par carte : pas encore d'abonnement Stripe, en essai ou parti, un forfait connu ; gérer : déjà client de Stripe.
+                "peut_payer": f is not None and not s.get("abonnement") and a.statut in ("essai", "parti"),
+                "peut_gerer": bool(s.get("client")) and (bool(s.get("abonnement")) or a.statut == "parti")}
 
     @r.put("/clients/{ident}/abonnement")
     def regler_abonnement(ident: str, qui=Depends(identite), corps: dict = Body(...)):
