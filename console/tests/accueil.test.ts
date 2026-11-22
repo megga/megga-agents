@@ -96,7 +96,7 @@ describe("les routes de l'accueil", () => {
       if (url.endsWith("/lien")) return Response.json({ lien: "https://connect.composio.dev/l/abc" }, { status: 201 });
       if (url.endsWith("/outils")) return Response.json({ outils: [{ id: "agenda", titre: "Google Agenda", description: "Créneaux", branche: false }] });
       return Response.json(url.endsWith("/essai") ? { reponse: "Bonjour, ici Rose." } : url.endsWith("/activer") ? { version_en_service: 2 }
-        : { notes: {}, modele: "generaliste", prenom: "Rose", version: 2, presentation: "" });
+        : { notes: {}, modele: "generaliste", prenom: "Rose", version: 2, presentation: "", voix: "EST9Ui6982FZPSi7gCHi", outils: ["agenda"] });
     }));
     etat.db = await baseEssai();
     await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: ["boulangerie"] });
@@ -122,7 +122,9 @@ describe("les routes de l'accueil", () => {
     const r = await essai(requete("client", { version: 2, message: "Avez-vous du pain ?", conversation: "essai-1" }), params());
     expect([r.status, await r.json()]).toEqual([200, { reponse: "Bonjour, ici Rose." }]);
     expect((await activer(requete("client", { version: 2 }), params())).status).toBe(200);
-    expect((await lireEtat(requete("client", undefined, "GET"), params())).status).toBe(200);
+    const lu = await lireEtat(requete("client", undefined, "GET"), params());
+    // Au navigateur : ni l'identifiant de la voix, ni les outils, ni la présentation.
+    expect([lu.status, await lu.json()]).toEqual([200, { notes: {}, modele: "generaliste", prenom: "Rose", version: 2 }]);
     expect(appels.map((a) => `${a.methode} ${a.url}`)).toEqual([
       "GET http://atelier.test/atelier/clients/boulangerie/accueil",
       "POST http://atelier.test/atelier/clients/boulangerie/versions/2/essai",

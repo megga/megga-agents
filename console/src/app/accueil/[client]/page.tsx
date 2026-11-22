@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Accueil } from "@/components/console/accueil";
-import { accueil, ficheDuRendu, gardeEspace } from "@/lib/accueil";
+import { accueil, etatVu, ficheDuRendu, gardeEspace } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { T } from "@/lib/textes";
 import { AttenteEnLigne, EnLigne } from "./en-ligne";
@@ -33,7 +33,7 @@ export default async function PageAccueil({ params }: PageProps<"/accueil/[clien
       <EnLigne client={client} prenom={prenom} />
     </Suspense>
   );
-  return <Accueil client={client} entreprise={entreprise} etatInitial={etat} enTete={enTete || null} />;
+  return <Accueil client={client} entreprise={entreprise} etatInitial={etatVu(etat)} enTete={enTete || null} />;
 }
 
 // Page propre à chaque compte : rendue à la demande, après la vérification de la session.
