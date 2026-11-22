@@ -321,6 +321,7 @@ test("les courriels ne coupent jamais la console : interception refusée, entré
     o.attenteMs = 300;
     assert.equal((await o.fetch(new Request("https://console.megga.ai/"))).status, 200);
     assert.equal(journal.requetes.length, 1);
+    assert.equal(journal.starts[0].env.COURRIEL_URL, undefined); // pas d'adresse sans interception
     // Sans l'entrée CourrielSortant : pas d'adresse remise au conteneur, et une trace.
     const sans = conteneur();
     const o2 = new ConsoleConteneur({ container: sans.c, blockConcurrencyWhile: (f) => f() }, env);

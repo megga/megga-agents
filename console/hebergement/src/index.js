@@ -141,13 +141,15 @@ export class ConsoleConteneur extends DurableObject {
     if (!c.running) {
       const sortant = this.env.COURRIEL ? this.ctx.exports?.CourrielSortant : undefined;
       if (this.env.COURRIEL && !sortant) console.error("courriels : l'entrée CourrielSortant manque");
-      c.start({ enableInternet: true, env: environnement(this.env, !!sortant) });
-      // L'adresse des courriels vit autant que ce conteneur : posée à son démarrage seulement, jamais deux fois. Un échec
-      // ne coupe pas la console, seulement ses courriels.
-      if (sortant)
-        await c.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).catch((e) =>
-          console.error("courriels : interception impossible :", String(e?.name ?? "erreur")),
-        );
+      // L'adresse des courriels vit autant que ce conteneur : posée avant son démarrage, jamais deux fois, et remise à la
+      // console seulement si elle est posée. Un échec ne coupe pas la console, seulement ses courriels.
+      const courriel = sortant
+        ? await c.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).then(
+            () => true,
+            (e) => (console.error("courriels : interception impossible :", String(e?.name ?? "erreur")), false),
+          )
+        : false;
+      c.start({ enableInternet: true, env: environnement(this.env, courriel) });
     }
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(PORT);
