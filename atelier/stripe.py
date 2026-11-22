@@ -99,7 +99,7 @@ class Stripe:
         return c["id"]
 
     async def lien_abonnement(self, client_stripe: str, ident: str, nom: str, montant: float, devise: str, annuel: bool,
-                              retour: str, forfait: str, expire: int | None = None) -> str:
+                              retour: str, forfait: str, expire: int | None = None) -> dict:
         """Le lien de paiement d'un abonnement (Checkout) : le forfait, son prix, son rythme ; le client y saisit sa carte."""
         session = await self._appel("POST", "/checkout/sessions", {
             "mode": "subscription",
@@ -115,7 +115,19 @@ class Stripe:
             "cancel_url": retour,
             **({"expires_at": expire} if expire else {}),
         })
-        return session["url"]
+        return {"id": session["id"], "url": session["url"]}
+
+    async def expirer_session(self, session: str) -> None:
+        """Ferme une session de paiement encore ouverte : elle ne peut plus être payée."""
+        await self._appel("POST", f"/checkout/sessions/{session}/expire")
+
+    async def etat_session(self, session: str) -> str:
+        """L'état d'une session de paiement : open, complete ou expired."""
+        return str((await self._appel("GET", f"/checkout/sessions/{session}")).get("status") or "")
+
+    async def annuler_abonnement(self, abonnement: str) -> None:
+        """Annule un abonnement tout de suite (un second, payé par erreur) : plus aucun prélèvement ; le remboursement reste à MEGGA."""
+        await self._appel("DELETE", f"/subscriptions/{abonnement}")
 
     async def portail(self, client_stripe: str, retour: str) -> str:
         """Le portail du client : sa carte, ses factures, la résiliation."""
