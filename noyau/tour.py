@@ -49,6 +49,12 @@ IMAGE_MAX = 5_000_000  # octets, au-delà le modèle ne la voit pas (elle reste 
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
+def illisible(messages: list[Entrant]) -> bool:
+    """Un vrai message, seul, que l'agent ne sait pas ouvrir (une position, un autocollant… quand ils ne vont pas au
+    modèle) : la seule fois où NON_LU se dit. Un lot d'événements sans contenu n'appelle aucune réponse."""
+    return len(messages) == 1 and messages[0].genre in PIECES
+
+
 def en_echec(sortie) -> bool:
     statut = getattr(sortie, "status", None)
     return str(getattr(statut, "value", statut) or "").upper() in {"ERROR", "CANCELLED"}
@@ -387,8 +393,18 @@ class Conversations(Envois, Autour):
         entendu = "\n".join(parties).strip()
         brut = "\n".join(b for b in bruts if b).strip()
         if not entendu:
-            if not choisis:
-                await self._ecrire(personne, phrases.phrase(phrases.NON_COMPRIS, self._tutoie(role)) if sourd else NON_LU)
+            if choisis:
+                return
+            if sourd:
+                await self._ecrire(personne, phrases.phrase(phrases.NON_COMPRIS, self._tutoie(role)))
+            elif illisible(messages):
+                await self._ecrire(personne, NON_LU)
+            else:
+                # Un événement sans contenu (message modifié, type inconnu, document pas encore là) : WhatsApp l'envoie
+                # souvent juste avant le vrai message, que l'agent traite ensuite. Y répondre NON_LU faisait dire à l'agent
+                # qu'elle ne lit pas ce qu'elle lisait la seconde d'après (vocal d'un courtier, 22.11.2026) : rien n'est répondu, seul
+                # le genre est compté au journal, sans texte ni numéro.
+                self.noter_journal("sans_contenu", len(messages), ",".join(sorted({m.genre or "?" for m in messages}))[:60])
             return
         await self._decrire_photos(parties, photos, images)
         entendu = "\n".join(parties).strip()

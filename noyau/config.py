@@ -238,6 +238,9 @@ class Gestion(Strict):
     courtier: str | None = Field(default=None, pattern=r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$")
     # Les gestionnaires se tutoient : rappelé dans le Contexte de chaque tour, même si l'historique les vouvoie.
     tutoiement: bool = False
+    # Le prénom du gestionnaire à qui l'agent transmet ce qu'il ne sait pas faire (transmettre_demande) : son numéro est
+    # celui du gestionnaire dont le nom WhatsApp porte ce prénom. Sans lui, l'agent ne promet aucune transmission.
+    relais: str | None = Field(default=None, pattern=r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$")
 
     @field_validator("sites", "principal")
     @classmethod
