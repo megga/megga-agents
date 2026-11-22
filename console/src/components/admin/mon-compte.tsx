@@ -8,12 +8,11 @@ import { session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
 import { T } from "@/lib/textes";
-import { AutresAppareils, MotDePasseCompte, NomCompte, PhotoCompte } from "@/app/admin/(espace)/compte/compte";
+import { AutresAppareils, MotDePasseCompte, NomCompte, PhotoCompte } from "./compte-formulaires";
 
 // Mon compte, le même dans l'admin et dans l'espace du client : sa photo, son nom, son mot de passe, ses appareils connectés ;
 // le courriel se lit sans se changer. Chaque geste passe par une route de /api/admin/compte, notée au journal.
 export async function MonCompte({ a }: { a: Acces }) {
-
   const s = await session();
   const db = await pret();
   const u = await db.un<{ name: string | null; email: string; image: string | null }>('SELECT name, email, image FROM "user" WHERE id = ?', a.utilisateur);

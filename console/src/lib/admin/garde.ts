@@ -7,7 +7,8 @@ import { session, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
-import { RefusChamps } from "./atelier";
+import { cheminEspace } from "@/lib/espace";
+import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { accesDe } from "./membres";
@@ -192,10 +193,34 @@ const accesDuRendu = cache(async (id: string, email: string, name: string) => ac
  * se compare à l'heure du moment, et un droit retiré doit valoir tout de suite).
  */
 export async function gardePage(droit?: Droit, client?: string): Promise<Acces> {
+  const a = await gardeMembrePage(droit, client);
+  // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
+  const espace = espaceDArrivee(a);
+  if (espace) redirect(espace);
+  return a;
+}
+
+/** Le membre d'une page, sans le renvoi d'un client vers son espace : pour l'espace lui-même (gardeEspace). */
+export async function gardeMembrePage(droit?: Droit, client?: string): Promise<Acces> {
   await connection();
   const s = await session();
   if (!s) redirect("/connexion?retour=/admin");
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;
+}
+
+/** Le droit de l'espace du client, en plus de clients.voir : préparer ses versions (DROIT_ACCUEIL de lib/accueil.ts). */
+export const DROIT_ESPACE = "versions.preparer" as const;
+
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
+ * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
+ * null : l'admin, comme avant, plutôt qu'une page introuvable.
+ */
+export function espaceDArrivee(a: Acces): string | null {
+  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
+  const client = a.perimetre[0];
+  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return null;
+  return cheminEspace(client);
 }
