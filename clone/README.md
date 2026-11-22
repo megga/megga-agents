@@ -85,4 +85,4 @@ cd clone && npm run dev
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **Le débit** par titulaire est tenu en mémoire de l'instance (remis à zéro à son réveil).
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
-- **Les mesures réelles** de 13 (« Ce qu'il faut vérifier en C1 ») : limites et prix des Durable Objects, hébergeur des modèles maison dans la zone, coût par tâche.
+- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; reste le coût par tâche, et le branchement de `passerelle/src/maison.ts` sur Workers AI.

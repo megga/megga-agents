@@ -127,7 +127,7 @@ Aujourd'hui, chaque client a **son conteneur, éveillé jour et nuit** (environ 
 | **B. Un pool partagé** (recommandé) | des conteneurs sans état, communs à une zone, qui servent n'importe quel titulaire | une base par zone, chaque ligne marquée du titulaire, sécurité par ligne (RLS) et chiffrement par titulaire | coût proportionnel à l'usage ; pas de réveil ; même image | l'isolation repose sur la base et les clés, plus sur le processus : à tester sans relâche |
 | **C. Un objet par titulaire** | pool comme B | un Durable Object (SQLite) par titulaire chez Cloudflare | isolation forte et bon marché ; dans la ligne du plan (SQLite chez Cloudflare vers la centaine de clients) | la zone Suisse n'est pas chez Cloudflare ; pgvector à remplacer ; deux moteurs à tenir |
 
-**Retenu : C, une instance par titulaire** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : sans trésorerie à avancer, chaque titulaire a son Durable Object, qui naît à l'inscription, dort quand il ne sert pas et ne coûte que ce qu'il consomme ; la zone Suisse passe par workerd chez un hébergeur suisse. B (pools et cellules, [09-infrastructure.md](09-infrastructure.md)) reste le repli si le moteur TypeScript du clone bute. À valider par Julien.
+**Retenu : C, une instance par titulaire** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : sans trésorerie à avancer, chaque titulaire a son Durable Object, qui naît à l'inscription, dort quand il ne sert pas et ne coûte que ce qu'il consomme ; la zone Suisse passe par workerd chez un hébergeur suisse. B (pools et cellules, [09-infrastructure.md](09-infrastructure.md)) reste le repli si le moteur TypeScript du clone bute. Validé par Julien le 22.11.2026 ([14](14-verifications-c1.md)).
 
 - **Les agents d'entreprise ne changent pas** : ils restent en A.
 - **Ce que devient B** : le détail des pools, du régulateur, des cellules Postgres et de la sécurité par ligne est dans [09-infrastructure.md](09-infrastructure.md), gardé en repli.
@@ -151,7 +151,7 @@ Ces tâches sont rangées dans la base de l'instance du titulaire et réveillée
 
 | Usage | Modèle proposé | Pourquoi |
 |---|---|---|
-| Extraction, tri, classement, consolidation, embeddings, transcription, tâches simples | **modèles maison** (ouverts, servis par MEGGA dans la zone) | les données brutes ne sortent pas ; volume énorme |
+| Extraction, tri, classement, consolidation, embeddings, transcription, tâches simples | **modèles maison** (ouverts, sur Workers AI au départ, [14](14-verifications-c1.md)) | les données brutes ne sortent pas ; volume énorme |
 | Tout ce qui touche une donnée sensible (classe A) | **modèles maison**, dont un grand modèle pour les tâches difficiles | jamais dehors, même pseudonymisé |
 | Rédiger comme le titulaire, agir, décider (classe B) | Claude Sonnet 5.5, **sur du texte pseudonymisé seulement** ; ou modèles maison en niveau Strict | la meilleure qualité, sans données en clair |
 | Décisions délicates, rédaction difficile | Claude Opus 5.5, à la demande, pseudonymisé | rare, cher, à mesurer |
@@ -159,7 +159,7 @@ Ces tâches sont rangées dans la base de l'instance du titulaire et réveillée
 
 Tout passe par **une passerelle unique**, seule sortie permise vers un modèle, qui classe, pseudonymise et refuse en cas de doute : la stratégie complète est dans [12-confidentialite.md](12-confidentialite.md).
 
-**Le secours DeepSeek** (`deepseek-v4-pro`, défaut des agents d'entreprise) n'est **pas** proposé par défaut pour un clone : les données d'une personne (mails, santé, finances, proches) ne doivent partir que chez un fournisseur que sa zone permet. Le secours d'un clone est un autre modèle Claude, ou Claude par une autre voie (AWS Bedrock en Europe). À trancher par Julien.
+**Le secours DeepSeek** (`deepseek-v4-pro`, défaut des agents d'entreprise) n'est **pas** proposé par défaut pour un clone : les données d'une personne (mails, santé, finances, proches) ne doivent partir que chez un fournisseur que sa zone permet. Le secours sur refus de sécurité passe par `fallbacks` de l'API de la plateforme Claude (décision de Julien, [14](14-verifications-c1.md)) ; un secours en cas de panne reste à trancher.
 
 ## Ce que coûte un clone (à mesurer, pas à deviner)
 

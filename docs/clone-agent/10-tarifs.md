@@ -165,7 +165,8 @@ Les offres suivent les lots : on ne vend pas ce qui n'existe pas.
 
 | Moment | Offres ouvertes |
 |---|---|
-| Version publique 1 (après C5) | Free et Plus (sans navigateur ni voix) ; Plus à 20 avec 400 crédits sur les mails, l'agenda et les connecteurs |
+| Version publique 1 (dès la production de C1, phase 0 de 13) | Free seul |
+| Après C4 (crédits) | Plus (sans navigateur ni voix) : 20 avec 400 crédits sur les mails, l'agenda et les connecteurs |
 | Après C6 (navigateur) | Pro, d'abord avec Opus, le navigateur prioritaire et 2 000 crédits |
 | Après C7 (voix) | la voix clonée et les appels entrent dans Pro et Ultra ; Ultra ouvre |
 | Après C8 (app ordinateur) | Local |

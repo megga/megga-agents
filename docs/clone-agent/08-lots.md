@@ -2,7 +2,7 @@
 
 Comme pour la plateforme : une branche et une PR par lot, des tests à chaque PR, rien en production sans « Fusionne et déploie » de Julien. Les lots du clone sont numérotés **C1 à C9** pour ne pas se mêler aux lots de la plateforme (1 à 11).
 
-**La première version publique, « le clone qui écrit »** : C1 à C5. Elle trie, résume, répond comme le titulaire, gère son agenda, apprend de chaque correction. Le navigateur, la voix, l'app ordinateur et l'avatar viennent ensuite.
+**La première version publique, « le clone qui écrit »** : ouverte dès la production de C1, complète à C5. Elle trie, résume, répond comme le titulaire, gère son agenda, apprend de chaque correction. Le navigateur, la voix, l'app ordinateur et l'avatar viennent ensuite.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
   C2 --> C4[C4 Actions et À valider]
   C3 --> C4
   C4 --> C5[C5 Apprentissage]
-  C5 --> V1((Version publique 1))
+  C1 --> V1((Version publique 1))
   C4 --> C6[C6 Navigateur cloud]
   C5 --> C7[C7 Voix clonée]
   C6 --> C8[C8 App ordinateur]
@@ -93,7 +93,7 @@ flowchart LR
 - **Fini quand** : sur un mois d'essai, la distance d'édition baisse et le taux sans retouche monte, semaine après semaine.
 - **Essais** : une correction répétée devient une règle ; une contradiction devient une question, jamais un écrasement ; un oubli efface aussi ce qui en a été déduit.
 
-**Version publique 1** : après C5, sur décision de Julien. Avant : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix fixé sur les coûts mesurés.
+**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Elle suit la phase 0 de [13-architecture-mondiale.md](13-architecture-mondiale.md) (décision de Julien du 22.11.2026) : Free seul, Gmail en mode non vérifié (100 utilisateurs au plus). Avant l'ouverture : AIPD faite, conditions d'utilisation relues. Les offres payantes viennent avec les crédits de C4, au prix recalé sur les coûts mesurés ; le test d'intrusion et la validation Google des accès Gmail, en phase 1.
 
 ## C6. Le navigateur dans le cloud
 
@@ -127,6 +127,8 @@ flowchart LR
 ## Toutes les questions ouvertes
 
 ### Avant C1 (Julien)
+
+Tranchés le 22.11.2026 ([14-verifications-c1.md](14-verifications-c1.md)) : le moteur (question 1) et la voie des modèles (question 5, en partie).
 
 1. **L'architecture mondiale à l'usage** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : une instance Durable Object par titulaire, le moteur du clone en TypeScript (le repli Python est 09), la règle de déclenchement des coûts fixes, la valve du gratuit, la feuille de route organique.
 2. **Le secours de modèle d'un clone** : pas DeepSeek par défaut ; un autre Claude ou Claude par une autre voie ?

@@ -46,8 +46,8 @@ flowchart TB
   T --> F
   T --> G
   W --> G
-  G -->|données brutes| OM[Modèles ouverts à la demande<br/>dans la zone, payés au jeton]
-  G -->|texte pseudonymisé seulement| EX[Modèle extérieur<br/>Claude, voie de la zone]
+  G -->|données brutes| OM[Modèles ouverts à la demande<br/>Workers AI, payés au jeton]
+  G -->|texte pseudonymisé seulement| EX[Modèle extérieur<br/>Claude, API de la plateforme]
   T --> CO[Connecteurs directs<br/>Gmail, Agenda, Outlook]
 ```
 
@@ -90,12 +90,12 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 |---|---|---|---|
 | Entrée, routage, débit | Workers (la porte) | à la requête | 5 $ par mois pour le compte Workers payant |
 | Instance du titulaire | Durable Objects, stockage SQLite | à la requête, à la durée active, au Go stocké | aucun |
-| Tâches longues (ingestion de 2 000 mails, consolidation de nuit) | Workflows (exécution durable, reprise après panne) | à l'usage | aucun |
+| Tâches longues (ingestion de 2 000 mails, consolidation de nuit) | Workflows (exécution durable, reprise après panne), sans contenu : voir [14](14-verifications-c1.md) | à l'usage | aucun |
 | Annuaire | D1 (déjà là, en juridiction UE) | à l'usage | aucun |
 | Fichiers | R2 en juridiction | au Go stocké, sans frais de sortie | aucun |
 | Navigateur (C6) | Browser Rendering de Cloudflare, ou un conteneur à la demande | à l'heure de navigateur | aucun |
-| Modèles ouverts (données brutes, classe A) | modèles servis à la demande dans la zone (Workers AI, ou un hébergeur européen d'inférence au jeton) | au jeton | aucun |
-| Modèle extérieur (texte pseudonymisé) | Claude, par la voie de la zone | au jeton | aucun |
+| Modèles ouverts (données brutes, classe A) | Workers AI | au jeton | aucun |
+| Modèle extérieur (texte pseudonymisé) | Claude, par l'API de la plateforme Claude | au jeton | aucun |
 | Connecteurs Gmail, Agenda, Outlook | notre code, dans l'instance | rien (les API sont gratuites) | la validation de Google, voir la feuille de route |
 | Longue traîne des connecteurs | Composio | à l'appel | forfait gratuit d'abord |
 | Paiements | Stripe, avec le calcul des taxes du monde entier | au pourcentage | aucun |
@@ -107,7 +107,7 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 
 [12-confidentialite.md](12-confidentialite.md) prévoyait deux cartes graphiques par zone, environ 10 800 $ par mois : une avance que l'on n'a pas. La règle de confidentialité ne change pas ; seul le moyen change, par étapes :
 
-1. **Au départ** : les modèles ouverts sont servis **à la demande, au jeton**, par un hébergeur d'infrastructure dans la zone, sous contrat de sous-traitance, sans conservation ni entraînement. Ce n'est pas un éditeur de modèles qui lit les données : c'est le même statut que l'hébergeur de la base. Candidats : Workers AI de Cloudflare (déjà notre hébergeur ; modèles ouverts comme gpt-oss, Qwen, Whisper ; **la tenue de la juridiction UE est à vérifier**), et en Europe un hébergeur souverain d'inférence au jeton. Le choix se fait en C1 sur trois critères : la zone, l'absence de conservation, le prix.
+1. **Au départ** : les modèles ouverts sont servis **à la demande, au jeton**, par Workers AI de Cloudflare, déjà notre hébergeur, sans conservation ni entraînement ([14](14-verifications-c1.md)). Ce n'est pas un éditeur de modèles qui lit les données : c'est le même statut que l'hébergeur de la base.
 2. **Au seuil** : quand la facture mensuelle de ces modèles dans une zone dépasse le coût de deux cartes dédiées (environ 3 600 $ par mois), on passe à nos propres cartes dans cette zone. C'est alors moins cher, et c'est payé par les clients déjà là.
 3. **Plus tard** : l'informatique confidentielle (enclaves sur les cartes graphiques, attestées), pour la zone Suisse et l'offre Ultra.
 
@@ -123,7 +123,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 | Suisse | en Suisse, garanti | Cloudflare n'a pas de juridiction suisse : une zone à part (workerd, le même code, chez un hébergeur suisse), ou, en attendant, l'UE avec l'accord du titulaire (la Suisse reconnaît la protection de l'UE) | quand les titulaires suisses payants couvrent les frais fixes de la zone |
 | Pays qui imposent la localisation sans offre conforme | | | pas ouverts : liste d'attente |
 
-**Les modèles suivent la zone** : pour chaque région ouverte, la passerelle sait par quelle voie appeler les modèles ouverts et Claude sans sortir de la région, ou refuse.
+**Les modèles** (tableau plus haut) n'ont pas de garantie de région ([14](14-verifications-c1.md)) ; les données au repos restent dans la juridiction du titulaire.
 
 **Les taxes** : TVA, taxes de vente, taxes numériques varient par pays. Stripe calcule et déclare ; pour ouvrir beaucoup de pays avec une petite équipe, un revendeur officiel (« merchant of record », qui porte les taxes à notre place contre quelques points de pourcentage) est une option à comparer.
 
@@ -141,7 +141,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 | **Injection** | contenus lus balisés comme données, contrôle de cohérence séparé, sorties bornées, banc d'attaques à chaque PR (05) | C4 |
 | **Détection** | journaux sans contenu, signaux d'anomalie (volume, destinataires nouveaux, refus de la passerelle), canaris et faux identifiants piégés (12), alertes (déjà dans l'atelier) | C1 |
 | **Réponse aux incidents** | procédure écrite et répétée, notification à l'autorité sous 72 heures, information des titulaires concernés | avant la version publique |
-| **Preuves** | test d'intrusion par un prestataire avant la version publique puis chaque année, programme de signalement des failles, page publique de sécurité (sous-traitants, chiffrement, résultats résumés des tests) | version publique |
+| **Preuves** | test d'intrusion par un prestataire en phase 1 puis chaque année, programme de signalement des failles, page publique de sécurité (sous-traitants, chiffrement, résultats résumés des tests) | phase 1 |
 | **Certifications** | ISO 27001, puis SOC 2 type II quand les clients américains le demandent ; à vérifier : l'hébergement de données de santé (HDS en France) si le clone garde des documents médicaux | voir la feuille de route |
 
 ## La trésorerie : le client paie avant nous
@@ -157,7 +157,7 @@ Chaque phase s'ouvre sur un **déclencheur mesuré**, pas sur une date. **Règle
 
 | Phase | Déclencheur | Ce qui s'ouvre | Coûts fixes ajoutés |
 |---|---|---|---|
-| **0. Les premiers** | lancement | UE seulement ; Free sur invitation et Plus ; mails et agenda (Gmail en mode non vérifié : Google limite alors l'app à 100 utilisateurs, ce qui suffit) ; modèles ouverts à la demande et Claude pseudonymisé | quelques dizaines de dollars par mois d'infrastructure ; juriste et assurance cyber (hors serveurs) |
+| **0. Les premiers** | lancement | UE seulement ; Free (places ouvertes par la valve), Plus avec les crédits de C4 ; mails et agenda (Gmail en mode non vérifié : Google limite alors l'app à 100 utilisateurs, ce qui suffit) ; modèles ouverts à la demande et Claude pseudonymisé | quelques dizaines de dollars par mois d'infrastructure ; juriste et assurance cyber (hors serveurs) |
 | **1. Le produit tient** | environ 100 payants, ou la limite des 100 utilisateurs de Gmail | validation de sécurité de Google (accès restreints à Gmail) ; États-Unis ; Pro avec le navigateur à la demande (C6) ; test d'intrusion ; page publique de sécurité | la validation annuelle de Google, le test d'intrusion |
 | **2. La croissance** | environ 1 000 payants | pays suivants, un par un (Royaume-Uni, Canada, Australie, Japon...) ; voix (C7) ; Local (C8) ; ISO 27001 lancée | certification, plateformes de voix en offre entreprise |
 | **3. L'échelle** | environ 10 000 payants, ou une facture de modèles ouverts au-dessus de 3 600 $ par mois dans une zone | nos propres cartes graphiques dans cette zone ; zone Suisse quand ses payants la couvrent ; Ultra et avatar (C9) ; SOC 2 | cartes graphiques par zone, zone Suisse |
@@ -175,6 +175,8 @@ Les seuils sont des repères ; le vrai déclencheur est la règle de couverture 
 
 ## Ce qu'il faut vérifier en C1
 
+Résultats du 22.11.2026 : [14-verifications-c1.md](14-verifications-c1.md).
+
 1. **Durable Objects** : limites (taille de la base par instance, mémoire, durée d'une requête), prix, comportement de l'hibernation avec une connexion en direct, juridictions disponibles (`eu`, `us`) et indications de lieu.
 2. **Workflows** et **Browser Rendering** : prix, limites, respect des juridictions.
 3. **Les modèles ouverts à la demande** : quels hébergeurs tiennent la zone UE, sans conservation, et leur prix au jeton ; Workers AI en particulier.
@@ -184,7 +186,7 @@ Les seuils sont des repères ; le vrai déclencheur est la règle de couverture 
 
 ## Questions pour Julien
 
-1. Le moteur du clone en TypeScript, dans une instance par titulaire, plutôt qu'en Python dans des pools ?
+1. Tranchée le 22.11.2026 ([14](14-verifications-c1.md)) : le moteur en TypeScript, une instance par titulaire.
 2. La règle de déclenchement des coûts fixes (couverts une fois et demie par la marge) et la valve du gratuit.
-3. Les modèles ouverts à la demande chez un hébergeur au départ, puis nos cartes au seuil : d'accord avec 12 ?
+3. Tranchée en partie le 22.11.2026 ([14](14-verifications-c1.md)) : Workers AI au départ. Reste : nos cartes au seuil.
 4. Le calendrier des certifications (ISO 27001 en phase 2) et la question de l'hébergement des données de santé.
