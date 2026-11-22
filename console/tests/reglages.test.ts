@@ -126,10 +126,14 @@ describe("les réglages de l'espace", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: "Immobilier", voix: "Hugo", outils: ["Google Agenda", "Gmail"] } })));
     const h = renderToStaticMarkup((await page()) as ReactNode);
     for (const t of [T.modele, "Immobilier", T.voix, "Hugo", T.outils, "Google Agenda, Gmail"]) expect(h, t).toContain(t);
+    // Seulement ce qui est choisi : une voix jamais choisie (ou retirée de l'offre) ne se dit pas ; rien choisi, rien de plus.
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: "Immobilier", voix: null, outils: [] } })));
+    const partiel = renderToStaticMarkup((await page()) as ReactNode);
+    expect(partiel).toContain("Immobilier");
+    expect(partiel).not.toContain(`>${T.voix}<`);
+    expect(partiel).not.toContain(`>${T.outils}<`);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: null, voix: null, outils: [] } })));
-    const vide = renderToStaticMarkup((await page()) as ReactNode);
-    expect(vide).toContain(T.pasEncoreChoisi);
-    expect(vide).toContain(`>${T.aucunOutil}<`);
+    expect(renderToStaticMarkup((await page()) as ReactNode)).not.toContain(T.choixDansAccueil.replaceAll("'", "&#x27;"));
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(ETAT))); // un atelier ancien, sans les noms : rien de plus
     expect(renderToStaticMarkup((await page()) as ReactNode)).not.toContain(T.voix);
   });

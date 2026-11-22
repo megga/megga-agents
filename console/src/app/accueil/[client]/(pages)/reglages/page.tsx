@@ -9,22 +9,24 @@ import { T } from "@/lib/textes";
 // caché derrière la conversation ; puis on prépare l'agent, on l'essaie et on le met en service. Lus au nom du client.
 // Le modèle, la voix et les outils se lisent ici aussi ; ils se changent en parlant, dans l'Accueil.
 
-/** Ce que l'accueil a choisi : le modèle, la voix, les outils ; rien d'un atelier qui ne les donne pas encore. */
+/**
+ * Ce que l'accueil a choisi, en une carte : le modèle, la voix, les outils, seulement ce qui l'est (une voix jamais choisie, ou
+ * retirée de l'offre, ne se dit pas « pas encore choisie » : l'agent parle peut-être déjà). Rien d'un atelier qui ne les donne pas.
+ */
 function Choix({ noms }: { noms: EtatAccueil["noms"] }) {
-  if (!noms) return null;
-  const lignes: [string, string][] = [
-    [T.modele, noms.modele ?? T.pasEncoreChoisi],
-    [T.voix, noms.voix ?? T.pasEncoreChoisi],
-    [T.outils, noms.outils.length ? noms.outils.join(", ") : T.aucunOutil],
-  ];
+  const toutes: [string, string | null | undefined][] = [[T.modele, noms?.modele], [T.voix, noms?.voix], [T.outils, noms?.outils.join(", ")]];
+  const lignes = toutes.filter((l): l is [string, string] => !!l[1]);
+  if (!lignes.length) return null;
   return (
-    <div className="flex flex-col gap-3">
-      {lignes.map(([titre, valeur]) => (
-        <div key={titre} className="trait flex flex-col gap-1.5 rounded-[16px] bg-bg px-4 py-3">
-          <span className="text-[13px] font-semibold text-muted-ink">{titre}</span>
-          <span>{valeur}</span>
-        </div>
-      ))}
+    <div className="flex flex-col gap-1.5">
+      <div className="trait flex flex-col gap-2.5 rounded-[16px] bg-bg px-4 py-3">
+        {lignes.map(([titre, valeur]) => (
+          <div key={titre} className="flex flex-col gap-0.5">
+            <span className="text-[13px] font-semibold text-muted-ink">{titre}</span>
+            <span>{valeur}</span>
+          </div>
+        ))}
+      </div>
       <p className="m-0 text-[14px] text-muted-ink">{T.choixDansAccueil}</p>
     </div>
   );
