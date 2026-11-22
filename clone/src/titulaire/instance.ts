@@ -83,7 +83,8 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("schema", VERSION_SCHEMA);
     m.poser("titulaire", i.titulaire);
     m.poser("zone", i.zone);
-    m.poser("cle_enveloppee", await nouvelleCleEnveloppee(cleZone, i.titulaire));
+    m.poser("cle_enveloppee", await nouvelleCleEnveloppee(cleZone.cles[cleZone.courante], i.titulaire));
+    m.poser("cle_version", cleZone.courante);
     m.poser("prenom_c", await m.c(i.prenom, "reglages:prenom"));
     m.poser("courriel_c", await m.c(i.courriel, "reglages:courriel"));
     m.poserConfig(config);
@@ -188,7 +189,13 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
-    m.sql("INSERT INTO regles (texte_c, domaine, motif, dure, cree_le) VALUES (?, ?, ?, 1, ?)", await m.c(r.texte, "regles:texte"), r.domaine ?? null, r.motif ?? null, Date.now());
+    m.sql(
+      "INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, ?, ?, 1, ?)",
+      await m.c(r.texte, "regles:texte"),
+      r.domaine ?? null,
+      r.motif ? await m.c(r.motif, "regles:motif") : null,
+      Date.now(),
+    );
     return m.dernier();
   }
 
@@ -211,7 +218,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     if (!c.valeur) throw new Error("valeur attendue");
     if (c.genre === "fait") m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
-    else if (c.genre === "personne") m.sql("UPDATE personnes SET lien = ?, confirme = 1 WHERE id = ?", c.valeur, c.id);
+    else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
     else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
     else m.sql("UPDATE missions SET etat = ? WHERE id = ?", c.valeur, c.id);
   }

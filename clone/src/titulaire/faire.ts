@@ -66,12 +66,12 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Created.";
     case "retenir":
-      m.sql("INSERT INTO faits (attribut, valeur_c, source, certitude, confirme, cree_le) VALUES ('note', ?, 'clone', 0.8, 0, ?)", await m.c(s("fait"), "faits:valeur"), maintenant);
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(s("fait"), "faits:valeur"), maintenant);
       return "Remembered.";
     case "noter_fait":
       m.sql(
-        "INSERT INTO faits (attribut, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)",
-        s("attribut").slice(0, 80),
+        "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)",
+        await m.c(s("attribut").slice(0, 80), "faits:attribut"),
         await m.c(s("valeur"), "faits:valeur"),
         e.sensible ? 1 : 0,
         maintenant,
@@ -79,10 +79,10 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return "Noted.";
     case "noter_personne":
       m.sql(
-        "INSERT INTO personnes (nom_c, courriel_c, lien, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
+        "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le) VALUES (?, ?, ?, ?, 'accueil', 1, ?)",
         await m.c(s("nom"), "personnes:nom"),
         e.courriel ? await m.c(s("courriel"), "personnes:courriel") : null,
-        e.lien ? s("lien").slice(0, 80) : null,
+        e.lien ? await m.c(s("lien").slice(0, 80), "personnes:lien") : null,
         e.tutoiement ? 1 : 0,
         maintenant,
       );

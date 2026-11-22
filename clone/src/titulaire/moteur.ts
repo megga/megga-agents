@@ -188,9 +188,9 @@ async function executerOutil(
   const inconnus = await destinatairesInconnus(m, a.nom, e, origine === "titulaire" ? demande : []);
   const dejaFait =
     m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','retouche')", def.domaine, genre) > 0;
-  const regles: RegleDure[] = m.sql<{ id: number; domaine: string | null; motif: string | null }>(
-    "SELECT id, domaine, motif FROM regles WHERE active = 1 AND dure = 1 AND motif IS NOT NULL",
-  );
+  const regles: RegleDure[] = [];
+  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
+    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
   const autonomie = m.config().clone.autonomie;
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");

@@ -8,19 +8,19 @@ import type { Magasin } from "./magasin";
 
 export async function portrait(m: Magasin) {
   const faits = [];
-  for (const f of m.sql<{ id: number; attribut: string; valeur_c: string; source: string; confirme: number; sensible: number }>(
-    "SELECT id, attribut, valeur_c, source, confirme, sensible FROM faits ORDER BY id",
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; confirme: number; sensible: number }>(
+    "SELECT id, attribut_c, valeur_c, source, confirme, sensible FROM faits ORDER BY id",
   ))
-    faits.push({ id: f.id, attribut: f.attribut, valeur: await m.d(f.valeur_c, "faits:valeur"), source: f.source, confirme: !!f.confirme, sensible: !!f.sensible });
+    faits.push({ id: f.id, attribut: await m.d(f.attribut_c, "faits:attribut"), valeur: await m.d(f.valeur_c, "faits:valeur"), source: f.source, confirme: !!f.confirme, sensible: !!f.sensible });
   const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien: string | null; tutoiement: number; source: string; confirme: number }>(
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number }>(
     "SELECT * FROM personnes ORDER BY id",
   ))
     personnes.push({
       id: p.id,
       nom: await m.d(p.nom_c, "personnes:nom"),
       courriel: await m.d(p.courriel_c, "personnes:courriel"),
-      lien: p.lien,
+      lien: p.lien_c ? await m.d(p.lien_c, "personnes:lien") : null,
       tutoiement: !!p.tutoiement,
       source: p.source,
       confirme: !!p.confirme,
@@ -190,7 +190,8 @@ export async function exporter(m: Magasin) {
 /** Le relevé chiffré : des nombres seulement, jamais de contenu ni de nom (docs/clone-agent/13). */
 export function releve(m: Magasin): Record<string, number | string> {
   if (!m.reglage("titulaire")) return { initialise: 0 };
-  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, ...m.jauge() };
+  // La version de la clé de zone : pendant une rotation, MEGGA sait combien d'instances restent à réenvelopper.
+  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, cle_version: m.reglage("cle_version") ?? "v1", ...m.jauge() };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'");
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");

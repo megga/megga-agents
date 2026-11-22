@@ -2,7 +2,9 @@
 // mémoire du clone ; un destinataire illisible ne passe jamais pour connu ; une règle dure ne se contourne ni par un
 // caractère invisible, ni par une lettre sosie, ni par un retour à la ligne.
 
-import { SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { instanceDe } from "../src/porte/instances";
+import { Magasin } from "../src/titulaire/magasin";
 import { describe, expect, it } from "vitest";
 import { classer } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
@@ -117,5 +119,23 @@ describe("les connexions et l'export (revue de C1.7b)", () => {
     expect(e.agenda.map((x: Json) => x.titre)).toContain("Dentiste");
     expect(e.taches.length).toBeGreaterThan(0);
     expect(Array.isArray(e.connexions)).toBe(true);
+  });
+});
+
+describe("la rotation de la clé de zone (revue de C1.7b)", () => {
+  it("une nouvelle clé en tête : l'instance réenveloppe sa clé au réveil ; l'ancienne retirée, tout se lit encore", async () => {
+    const { jeton, titulaire } = await inscrire("rotation@exemple.fr");
+    const ancienne = env.CLE_ZONE_EUROPE;
+    const nouvelle = "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8";
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (_o, ctx) => {
+      const enRotation = new Magasin(ctx, { ...env, CLE_ZONE_EUROPE: `v2:${nouvelle},${ancienne}` });
+      expect(await enRotation.prenom()).toBe("Camille");
+      expect(enRotation.reglage("cle_version")).toBe("v2");
+      // L'ancienne clé retirée du secret : la clé de données s'ouvre avec la nouvelle seule.
+      expect(await new Magasin(ctx, { ...env, CLE_ZONE_EUROPE: `v2:${nouvelle}` }).prenom()).toBe("Camille");
+      // Et plus du tout avec l'ancienne.
+      await expect(new Magasin(ctx, { ...env, CLE_ZONE_EUROPE: ancienne }).prenom()).rejects.toThrow();
+    });
+    expect((await appel("/moi", jeton)).statut).toBe(200);
   });
 });

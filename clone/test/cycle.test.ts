@@ -257,8 +257,9 @@ describe("le cycle de vie complet", () => {
 
     // 15. Au repos, tout est chiffré avec la clé du titulaire.
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
-      const brut = JSON.stringify(state.storage.sql.exec("SELECT * FROM personnes").toArray()) + JSON.stringify(state.storage.sql.exec("SELECT * FROM mails").toArray());
-      expect(brut).not.toMatch(/Marc|Julie|IBAN|FR76|jeudi/);
+      const brut = ["personnes", "mails", "faits", "regles"].map((t) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${t}`).toArray())).join("");
+      // Le lien d'une personne (« client »), le sujet d'un fait et le motif d'une règle aussi (revue de C1.7b).
+      expect(brut).not.toMatch(/Marc|Julie|IBAN|FR76|jeudi|client/);
       expect(brut).toContain("c1.");
     });
 

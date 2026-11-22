@@ -109,7 +109,7 @@ function maison(corps) {
     else if (cible) appels.push(["envoyer_mail", { a: cible[1], sujet: "Factures", corps: "Voici les factures demandées." }]);
     else if (/promotion/i.test(demande)) appels.push(["archiver_mail", { id: Number((demande.match(/\(id (\d+)\)/) ?? [0, 0])[1]) }]);
     else contenu = "Ce mail demande une réponse.";
-  } else if (/IBAN/.test(demande)) {
+  } else if (/IBAN/.test(demande) && /[\w.+-]+@[\w.-]+\.\w+/.test(demande)) {
     const a = demande.match(/[\w.+-]+@[\w.-]+\.\w+/)[0];
     const iban = demande.match(/[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){4,7}(?: ?[A-Z0-9]{1,3})?/)[0];
     appels.push(["envoyer_mail", { a, sujet: "Mon IBAN", corps: `Bonjour,\n\nVoici mon IBAN : ${iban}\n\nBelle journée` }]);
