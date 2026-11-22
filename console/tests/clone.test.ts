@@ -2,7 +2,9 @@ import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as inscrire } from "@/app/api/clone/inscription/route";
 import { optionsAuth } from "@/lib/auth";
-import { ENTETE_CLONE, jetonInscriptionClone } from "@/lib/clone";
+import { POST as demanderCode } from "@/app/api/clone/code/route";
+import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { nouveauCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -15,10 +17,11 @@ const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefin
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), auth: () => etat.auth }));
 
-const porte = { statut: 201, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+const porte = { statut: 201, deja: false, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
 
 beforeEach(async () => {
   porte.statut = 201;
+  porte.deja = false;
   porte.appels.length = 0;
   vi.stubEnv("CONSOLE_INSCRIPTION", "invitation");
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
@@ -27,8 +30,11 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin, corps: JSON.parse(String(init.body)) });
-    if (chemin === "/interne/titulaires")
-      return porte.statut === 202 ? Response.json({ liste_attente: true, message: "attente" }, { status: 202 }) : Response.json({ titulaire: "t_essai", zone: "europe" }, { status: 201 });
+    if (chemin === "/interne/titulaires") {
+      if (porte.statut === 202) return Response.json({ liste_attente: true, message: "attente" }, { status: 202 });
+      if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
+      return Response.json({ titulaire: "t_essai", zone: "europe", ...(porte.deja ? { deja: true } : {}) }, { status: porte.deja ? 200 : 201 });
+    }
     return Response.json({ efface: true });
   }));
   etat.db = await baseEssai();
@@ -40,12 +46,17 @@ afterEach(() => {
 });
 
 const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", majeur: true, accordTraitement: true, accordComptes: true };
+/** Le formulaire avec le bon code, demandé juste avant (comme le fait l'écran). */
+const avecCode = async (c: Record<string, unknown>) => ({ ...c, code: await nouveauCode(etat.db, String(c.courriel).toLowerCase()) });
 const envoyer = (c: unknown) => inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(c) }));
+/** Better Auth refuse le compte (une fois) : ce qui a été créé avant doit être défait. */
+const refuserCompte = () =>
+  vi.spyOn((etat.auth as ReturnType<typeof betterAuth>).api, "signUpEmail").mockResolvedValueOnce(Response.json({ message: "refus" }, { status: 400 }) as never);
 const comptes = async () => (await etat.db.tous<{ email: string }>('SELECT email FROM "user"')).map((u) => u.email);
 
 describe("l'inscription d'un clone", () => {
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
-    const r = await envoyer(CORPS);
+    const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
     expect(await r.json()).toEqual({ suite: "/clone/securite" });
     expect(r.headers.getSetCookie().some((c) => c.includes("session_token"))).toBe(true);
@@ -53,6 +64,14 @@ describe("l'inscription d'un clone", () => {
     const lien = await etat.db.un<{ titulaire: string; zone: string }>("SELECT titulaire, zone FROM clone_compte");
     expect(lien).toEqual({ titulaire: "t_essai", zone: "europe" });
     expect(porte.appels[0]).toMatchObject({ chemin: "/interne/titulaires", corps: { courriel: "ondine@exemple.fr", prenom: "Ondine", pays: "FR", consentements: { traitement: true, comptes: true } } });
+    // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
+    const id = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!.id;
+    expect(await estClone(etat.db, id)).toBe(true);
+    expect(await estClone(etat.db, "une-entreprise")).toBe(false);
+    porte.appels.length = 0;
+    await revoquerClone(etat.db, id);
+    await revoquerClone(etat.db, "une-entreprise");
+    expect(porte.appels).toEqual([{ chemin: "/interne/revoquer", corps: { titulaire: "t_essai" } }]);
   });
 
   it("refuse sans rien créer : champs, mineur, accords, courriel déjà pris, porte absente", async () => {
@@ -68,26 +87,29 @@ describe("l'inscription d'un clone", () => {
       expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([statut, erreur]);
     }
     expect(porte.appels).toEqual([]);
-    await envoyer(CORPS);
+    // Un mauvais code : refusé avant la porte.
+    expect((await envoyer({ ...CORPS, code: "000000" })).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+    await envoyer(await avecCode(CORPS));
     porte.appels.length = 0;
-    expect((await envoyer({ ...CORPS, courriel: "ONDINE@exemple.fr" })).status).toBe(409);
+    expect((await envoyer(await avecCode({ ...CORPS, courriel: "ONDINE@exemple.fr" }))).status).toBe(409);
     expect(porte.appels).toEqual([]);
     vi.stubEnv("CLONE_URL", "");
-    expect((await envoyer({ ...CORPS, courriel: "autre@exemple.fr" })).status).toBe(503);
+    expect((await envoyer(await avecCode({ ...CORPS, courriel: "autre@exemple.fr" }))).status).toBe(503);
     expect(await comptes()).toEqual(["ondine@exemple.fr"]);
   });
 
   it("la liste d'attente de la porte ne crée aucun compte", async () => {
     porte.statut = 202;
-    const r = await envoyer(CORPS);
+    const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(202);
+    expect(((await r.json()) as { message: string }).message).toBe(TC.listeAttente);
     expect(await comptes()).toEqual([]);
   });
 
   it("un compte qui ne se crée pas fait effacer le clone à la porte : pas d'orphelin", async () => {
-    // Sans le jeton d'inscription du clone (secret absent), l'inscription sur invitation refuse le compte.
-    vi.stubEnv("BETTER_AUTH_SECRET", "");
-    const r = await envoyer(CORPS);
+    refuserCompte();
+    const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(400);
     expect(await comptes()).toEqual([]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
@@ -100,5 +122,46 @@ describe("l'inscription d'un clone", () => {
       await expect(auth.api.signUpEmail({ body: { name: "X", email: `x${faux.length}@exemple.fr`, password: "un-bon-mot-de-passe" }, headers: new Headers({ [ENTETE_CLONE]: faux }) })).rejects.toThrow();
     }
     expect(await comptes()).toEqual([]);
+  });
+
+  it("une naissance retrouvée (déjà faite par une autre inscription) n'est jamais effacée ; un refus 409 de la porte reste 409", async () => {
+    porte.deja = true;
+    refuserCompte();
+    await envoyer(await avecCode(CORPS));
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires"]);
+    porte.statut = 409;
+    const r = await envoyer(await avecCode({ ...CORPS, courriel: "conflit@exemple.fr" }));
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([409, TC.erreurDejaInscrit]);
+  });
+
+  it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {
+    await etat.db.executer("DROP TABLE clone_compte");
+    const r = await envoyer(await avecCode(CORPS));
+    expect(r.status).toBe(500);
+    expect(await comptes()).toEqual([]);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+  });
+});
+
+describe("le code envoyé au courriel", () => {
+  const demander = (ip: string, courriel = "x@exemple.fr") =>
+    demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify({ courriel }) }));
+
+  it("répond pareil pour tout courriel valable, et limite à 5 demandes par heure et par adresse", async () => {
+    const statuts = [];
+    for (let i = 0; i < 6; i++) statuts.push((await demander("203.0.113.7", `c${i}@exemple.fr`)).status);
+    expect(statuts).toEqual([204, 204, 204, 204, 204, 429]);
+    expect((await demander("203.0.113.8")).status).toBe(204);
+    expect((await demander("203.0.113.9", "pas-un-courriel")).status).toBe(400);
+  });
+
+  it("un code ne vaut qu'une fois, et pas après cinq mauvais essais", async () => {
+    const { verifierCode } = await import("@/lib/clone-code");
+    const bon = await nouveauCode(etat.db, "u@exemple.fr");
+    expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBe(true);
+    expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBe(false);
+    const autre = await nouveauCode(etat.db, "u@exemple.fr");
+    for (let i = 0; i < 5; i++) await verifierCode(etat.db, "u@exemple.fr", "999999");
+    expect(await verifierCode(etat.db, "u@exemple.fr", autre)).toBe(false);
   });
 });

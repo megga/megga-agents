@@ -69,10 +69,9 @@ export function MiseEnPlace() {
   if (!verifie)
     return (
       <form onSubmit={verifier} className="flex flex-col gap-3.5">
-        <p className="m-0 text-center text-[14px] text-muted-ink">{TC.scanner}</p>
         <div className="mx-auto w-[180px] rounded-2xl bg-white p-2" dangerouslySetInnerHTML={{ __html: qr }} />
         <p className="m-0 text-center text-[12.5px] text-muted-ink">
-          {TC.cleManuelle}
+          {TC.cle}
           <br />
           <code className="text-[13px] font-semibold tracking-wide text-ink select-all">{cleDe(uri)}</code>
         </p>

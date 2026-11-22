@@ -28,6 +28,11 @@ export async function cloneDe(b: Base, utilisateur: string): Promise<Lien | unde
   return b.un<Lien>("SELECT titulaire, zone FROM clone_compte WHERE utilisateur = ?", utilisateur);
 }
 
+/** Un compte de clone n'a rien à faire dans les API des entreprises (agents, CopilotKit) : elles le refusent. */
+export async function estClone(b: Base, utilisateur: string): Promise<boolean> {
+  return !!(await cloneDe(b, utilisateur));
+}
+
 export async function lier(b: Base, utilisateur: string, l: Lien): Promise<void> {
   await b.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, ?, ?)", utilisateur, l.titulaire, l.zone, new Date().toISOString());
 }
@@ -59,14 +64,21 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
 export async function naitre(
   d: { courriel: string; prenom: string; pays: string; accordUe: boolean },
   env: Env = process.env,
-): Promise<Lien | { attente: string }> {
-  const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string }>(
+): Promise<(Lien & { deja: boolean }) | { attente: string }> {
+  const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean }>(
     "/interne/titulaires",
     { courriel: d.courriel, prenom: d.prenom, pays: d.pays, accord_ue: d.accordUe, consentements: { traitement: true, comptes: true } },
     env,
   );
   if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
-  return { titulaire: corps.titulaire, zone: corps.zone };
+  return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true };
+}
+
+/** Révoquer toutes les sessions de la porte d'un compte lié à un clone ; sans lien, rien. Une panne est consignée, jamais levée. */
+export async function revoquerClone(b: Base, utilisateur: string, env: Env = process.env): Promise<void> {
+  const lien = await cloneDe(b, utilisateur);
+  if (!lien) return;
+  await porte("/interne/revoquer", { titulaire: lien.titulaire }, env).catch(() => console.error("révocation du clone impossible"));
 }
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */

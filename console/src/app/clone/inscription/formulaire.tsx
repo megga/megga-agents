@@ -6,6 +6,7 @@ import { useState } from "react";
 import { BOUTON, CHAMP, ETIQUETTE, Erreur } from "@/components/clone/carte";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,20 +36,43 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [attente, setAttente] = useState(false);
+  // formulaire, puis confirmation (« Créer votre clone ? »), puis le code reçu par courriel.
+  const [etape, setEtape] = useState<"formulaire" | "code">("formulaire");
+  const [confirmer, setConfirmer] = useState(false);
+  const [code, setCode] = useState("");
   const router = useRouter();
 
-  async function valider(e: React.FormEvent) {
+  function valider(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
     if (!choix) return setErreur(TC.erreurChamps);
     if (motDePasse.length < 8) return setErreur(TC.erreurMotDePasseCourt);
     if (!majeur) return setErreur(TC.erreurMajeur);
     if (!traitement || !comptes) return setErreur(TC.erreurAccords);
+    setConfirmer(true);
+  }
+
+  /** Le code de vérification, envoyé au courriel ; la réponse ne dit rien de plus. */
+  async function demanderCode(): Promise<boolean> {
+    setErreur(null);
+    setEnvoi(true);
+    const r = await fetch("/api/clone/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courriel }) }).catch(() => null);
+    setEnvoi(false);
+    if (r?.status === 204) return true;
+    const corps = (await r?.json().catch(() => ({}))) as { erreur?: string };
+    setErreur(corps.erreur ?? TC.erreurGenerale);
+    return false;
+  }
+
+  async function creer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!choix) return;
+    setErreur(null);
     setEnvoi(true);
     const r = await fetch("/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prenom, courriel, motDePasse, pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue }),
+      body: JSON.stringify({ prenom, courriel, motDePasse, code, pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
     if (r?.status === 202 && corps.attente) {
@@ -65,7 +89,22 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
     router.refresh();
   }
 
-  if (attente) return <p className="m-0 text-center text-[15px] font-semibold text-ink">{TC.erreurIndisponible}</p>;
+  if (attente) return <p className="m-0 text-center text-[15px] font-semibold text-ink">{TC.listeAttente}</p>;
+
+  if (etape === "code")
+    return (
+      <form onSubmit={creer} className="flex flex-col gap-3.5">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="code-courriel" className={ETIQUETTE}>{TC.codeCourrielTitre}</Label>
+          <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
+        </div>
+        <Erreur texte={erreur} />
+        <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>{envoi ? TC.creation : TC.creer}</Button>
+        <button type="button" disabled={envoi} className="mt-1 text-center text-[13.5px] font-bold text-ink hover:underline" onClick={() => void demanderCode()}>
+          {TC.renvoyer}
+        </button>
+      </form>
+    );
 
   return (
     <form onSubmit={valider} className="flex flex-col gap-3.5">
@@ -108,9 +147,27 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
         <Case id="comptes" coche={comptes} onChange={setComptes}>{TC.accordComptes}</Case>
       </div>
       <Erreur texte={erreur} />
-      <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>
-        {envoi ? TC.creation : TC.creer}
-      </Button>
+      <Button type="submit" disabled={envoi} className={BOUTON}>{TC.creer}</Button>
+      <Dialog open={confirmer} onOpenChange={setConfirmer}>
+        <DialogContent className="max-w-[360px] rounded-[24px]">
+          <DialogTitle className="text-[17px] font-bold">{TC.creerConfirmer}</DialogTitle>
+          <div className="mt-2 flex gap-2">
+            <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
+            <Button
+              type="button"
+              disabled={envoi}
+              className="h-10 flex-1 rounded-full font-bold"
+              onClick={async () => {
+                const ok = await demanderCode();
+                setConfirmer(false);
+                if (ok) setEtape("code");
+              }}
+            >
+              {TC.creer}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <p className="mt-2 mb-0 text-center text-[13.5px] text-muted-ink">
         {TC.dejaUnCompte}{" "}
         <a href="/connexion" className="font-bold text-ink hover:underline">{TC.seConnecter}</a>

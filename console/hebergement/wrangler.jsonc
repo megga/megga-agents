@@ -43,4 +43,6 @@
     "ATELIER_URL": "https://megga-agents.api-963.workers.dev"
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET, CONSOLE_BASE_URL, et ATELIER_JETON (facultatif).
+  // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone),
+  // COURRIEL_JETON et COURRIEL_COMPTE (Email Service de Cloudflare) ; et en variables, CLONE_URL et COURRIEL_EXPEDITEUR.
 }

@@ -1,11 +1,12 @@
+import { origineAdmise } from "@/lib/admin/garde";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneDe, porte } from "@/lib/clone";
+import { revoquerClone } from "@/lib/clone";
 
 // À la déconnexion : toutes les sessions de la porte de ce clone sont révoquées (POST /interne/revoquer). Sans session, rien.
 export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return new Response(null, { status: 403 });
   const s = await sessionDe(requete);
-  const lien = s ? await cloneDe(await pret(), s.user.id) : undefined;
-  if (lien) await porte("/interne/revoquer", { titulaire: lien.titulaire }).catch(() => console.error("révocation du clone impossible"));
+  if (s) await revoquerClone(await pret(), s.user.id);
   return new Response(null, { status: 204 });
 }
