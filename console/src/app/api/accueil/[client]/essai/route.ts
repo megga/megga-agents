@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { accueil, DROIT_ACCUEIL } from "@/lib/accueil";
+import { accueil, DROIT_ACCUEIL, exigerEspace } from "@/lib/accueil";
 import { estObjet } from "@/lib/admin/champs";
 import { garde } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
@@ -16,7 +16,8 @@ export const POST = garde(
     action: "accueil.essayer",
     detail: (corps) => ({ version: estObjet(corps) && Number.isInteger(corps.version) ? corps.version : null }),
   },
-  async ({ params, corps }) => {
+  async ({ acces, params, corps }) => {
+    exigerEspace(acces);
     if (!estObjet(corps) || !Number.isInteger(corps.version) || (corps.version as number) < 1) throw new Refus(400, TA.numeroInvalide);
     // Seulement la dernière version que l'accueil a préparée : ni une autre version du client, ni une carte périmée
     // (deux onglets, ou MEGGA entre-temps).

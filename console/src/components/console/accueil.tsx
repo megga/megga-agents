@@ -9,7 +9,8 @@ import { Fleche } from "./icones";
 import { Tete } from "./tete";
 
 // L'accueil des entreprises (lot E2, docs/clone-agent/11-espace-client.md) : on raconte son entreprise, l'agent d'accueil
-// note, propose un modèle, prend le prénom et prépare l'agent ; on l'essaie et on le met en service dans le même fil.
+// note, propose un modèle, prend le prénom et prépare l'agent ; on l'essaie et on le met en service dans le même fil. Dans
+// l'espace du client (lot E4.1), à droite de son menu ; enTete : l'agent en service et ses chiffres, au-dessus du fil.
 
 type MessageAgui = { id: string; role: string; content?: unknown };
 type Memoire = { threadId: string; messages: MessageAgui[] };
@@ -34,7 +35,12 @@ function garderFil(client: string, threadId: string, messages: MessageAgui[]) {
   }
 }
 
-export function Accueil({ client, entreprise, etatInitial }: { client: string; entreprise: string; etatInitial: EtatVu | null }) {
+export function Accueil({ client, entreprise, etatInitial, enTete = null }: {
+  client: string;
+  entreprise: string;
+  etatInitial: EtatVu | null;
+  enTete?: React.ReactNode;
+}) {
   // Le fil gardé se lit une fois monté (le stockage de l'onglet n'existe pas au rendu du serveur).
   const [memoire, setMemoire] = useState<Memoire | null | undefined>(undefined);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois monté : au rendu du serveur, aucun stockage
@@ -42,16 +48,17 @@ export function Accueil({ client, entreprise, etatInitial }: { client: string; e
   if (memoire === undefined) return null;
   return (
     <CopilotKitProvider runtimeUrl={`/api/accueil/${encodeURIComponent(client)}/copilotkit`} showDevConsole={false} enableInspector={false}>
-      <FilAccueil client={client} entreprise={entreprise} etatInitial={etatInitial} memoire={memoire} />
+      <FilAccueil client={client} entreprise={entreprise} etatInitial={etatInitial} memoire={memoire} enTete={enTete} />
     </CopilotKitProvider>
   );
 }
 
-function FilAccueil({ client, entreprise, etatInitial, memoire }: {
+function FilAccueil({ client, entreprise, etatInitial, memoire, enTete }: {
   client: string;
   entreprise: string;
   etatInitial: EtatVu | null;
   memoire: Memoire | null;
+  enTete: React.ReactNode;
 }) {
   const { agent, isReady } = useAgent({ agentId: "accueil" });
   const { copilotkit } = useCopilotKit();
@@ -124,9 +131,14 @@ function FilAccueil({ client, entreprise, etatInitial, memoire }: {
   }
 
   return (
-    <div className="flex h-dvh">
+    <div className="flex min-h-0 flex-1">
       <main className="flex min-w-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-3 max-[760px]:px-3.5 max-[760px]:pt-5" data-testid="fil-accueil">
+        {enTete && (
+          <div className="flex-none px-6 pt-7 pb-1 max-[760px]:px-3.5 max-[760px]:pt-5">
+            <div className="mx-auto max-w-[760px]">{enTete}</div>
+          </div>
+        )}
+        <div className={"min-h-0 flex-1 overflow-y-auto px-6 pb-3 max-[760px]:px-3.5 " + (enTete ? "pt-5" : "pt-10 max-[760px]:pt-5")} data-testid="fil-accueil">
           <div className="mx-auto flex max-w-[760px] flex-col gap-[18px]">
             <Bulle texte={T.accueilBonjour(entreprise)} />
             {els.map((e) =>

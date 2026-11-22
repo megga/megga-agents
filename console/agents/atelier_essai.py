@@ -142,9 +142,12 @@ def activite(ident: str, depuis: float, maintenant: float) -> dict:
         notes["voix_caracteres"] = {"nombre": j["dits"] * jours, "quantite": float(j["voix"] * jours)}
     if j["entendus"]:
         notes["vocal_entendu"] = {"nombre": j["entendus"] * jours, "quantite": float(j["entendus"] * jours)}
+    # Ce que la personne a attendu, comme le relevé (releves) : jusqu'aux coches bleues, jusqu'à la réponse.
+    delais = {"lecture": {"nombre": tours, "moyenne": 2.0, "mediane": 1.5, "p95": 4.0},
+              "reponse": {"nombre": tours, "moyenne": 7.5, "mediane": 6.0, "p95": 18.0}, "lentes": 0}
     return {"depuis": depuis, "tours": tours, "tours_en_echec": notes.get("tour_echec", {}).get("nombre", 0), "secours": secours,
             "personnes": j["personnes"], "tours_api": j["tours_api"] * jours, "derniere_activite": maintenant - 600,
-            "modeles": modeles, "journal": notes, "rappels_en_attente": j["rappels"]}
+            "modeles": modeles, "journal": notes, "delais": delais, "rappels_en_attente": j["rappels"]}
 
 
 def conteneur(ident: str, maintenant: float) -> dict:

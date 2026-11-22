@@ -182,6 +182,7 @@ export const TA = {
     "versions.preparer": "Préparer une version",
     "versions.essayer": "Essayer une version",
     "clients.activer": "Mettre en service",
+    "accueil.revenir": "Revenir à une version, depuis l'espace du client",
     "clients.reprise": "Reprendre ou rendre la main",
     "acces.jeton_cree": "Créer un jeton",
     "acces.jetons_retires": "Retirer les jetons",

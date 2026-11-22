@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { accueil, DROIT_ACCUEIL } from "@/lib/accueil";
+import { accueil, DROIT_ACCUEIL, exigerEspace } from "@/lib/accueil";
 import { exiger } from "@/lib/admin/acces";
 import { estObjet } from "@/lib/admin/champs";
 import { garde } from "@/lib/admin/garde";
@@ -19,6 +19,7 @@ export const POST = garde(
     detail: (corps) => ({ version: estObjet(corps) && Number.isInteger(corps.version) ? corps.version : null }),
   },
   async ({ acces, params, corps }) => {
+    exigerEspace(acces);
     if (!estObjet(corps) || !Number.isInteger(corps.version) || (corps.version as number) < 1) throw new Refus(400, TA.numeroInvalide);
     // Un membre de MEGGA met en service avec clients.piloter, comme dans l'admin ; le client (externe), à travers les
     // règles du client dans l'atelier.

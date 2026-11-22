@@ -6,12 +6,12 @@ import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc, zoneTexte } from "@/components/admin/formulaire";
+import { TableauDifferences } from "@/components/admin/versions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { estObjet, type ChampErreur } from "@/lib/admin/champs";
 import { TA } from "@/lib/admin/textes";
 import { differences, type Difference } from "@/lib/admin/versions";
-import { TableauDifferences } from "./versions";
 
 // Préparer un brouillon (versions.preparer) : des changements en JSON (« Valider » montre ce qui changerait, ou les erreurs
 // champ par champ), ou un modèle par métier (un membre interne seulement). La base est nommée à chaque envoi : celle que
