@@ -73,7 +73,8 @@ cd clone && npm run dev
 Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Julien. Avant le premier déploiement :
 
 - l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
-- les `namespace_id` 1001 et 1002 du débit sont réservés à ce Worker dans le compte Cloudflare ;
+- les `namespace_id` 1001, 1002 et 1003 du débit sont réservés à ce Worker dans le compte Cloudflare ;
+- les migrations de l'annuaire sont appliquées avant le code qui les lit (`wrangler d1 migrations apply megga-clone-annuaire --remote`) : sans la colonne `generation` (0002), toute requête avec une session tomberait en erreur ;
 - une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
 - un vrai appel aux modèles maison sur Workers AI (`@cf/openai/gpt-oss-120b`, `/chat/completions` avec des outils) : réponse, appels d'outils et compte de jetons lus comme l'adaptateur `passerelle/src/maison.ts` les attend ; les prix de `passerelle/wrangler.jsonc` relus sur les pages de prix.
 

@@ -209,7 +209,11 @@ async function route(env: Env, r: Request): Promise<Response> {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
-    if (!(await parTitulaire(env, "console:naissances"))) return tropVite();
+    // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
+    if (env.MODE !== "essai" && !(await env.DEBIT_NAISSANCES.limit({ key: "console" })).success) {
+      console.log(JSON.stringify({ porte: "naissances-trop-vite" }));
+      return tropVite();
+    }
     return naissance(env, await lireCorps(r), false);
   }
   if (r.method === "POST" && chemin === "/connexion")

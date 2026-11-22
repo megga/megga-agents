@@ -77,6 +77,9 @@ describe("les gestes de la console sur un titulaire", () => {
     expect(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE id = ?").bind(titulaire).first("n")).toBe(0);
     expect((await moi(jeton)).status).toBe(401);
     expect((await interne("/interne/session", { titulaire })).status).toBe(404);
+    // Rejoué sur une instance déjà vide : sans erreur.
+    const { instanceDe } = await import("../src/porte/instances");
+    expect((await (await instanceDe(env, titulaire, "europe")).effacer()).efface).toBe(true);
   });
 
   it("le secret seul, sans « Bearer », ne passe pas ; un pays fermé met en liste d'attente", async () => {
