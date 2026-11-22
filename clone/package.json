@@ -8,7 +8,7 @@
     "test": "npm run construire-passerelle && npm run construire-relais && vitest run && node --test outils/*.test.mjs",
     "charge": "npm run construire-passerelle && npm run construire-relais && CHARGE=1 vitest run --silent=false",
     "typecheck": "tsc --noEmit",
-    "dev": "wrangler dev -c wrangler.jsonc -c passerelle/wrangler.jsonc"
+    "dev": "wrangler dev -c wrangler.jsonc -c passerelle/wrangler.jsonc -c relais/wrangler.jsonc"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.9.0",

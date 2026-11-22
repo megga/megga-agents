@@ -24,8 +24,10 @@ export interface JetonsGoogle {
   expire: number;
   /** Les accès vraiment accordés : le titulaire peut en décocher sur l'écran de Google. */
   portees: string[];
-  /** L'adresse du compte Google, lue dans le jeton d'identité rendu par Google lui-même. */
+  /** L'adresse du compte Google, lue dans le jeton d'identité rendu par Google lui-même ; vide si elle n'est pas vérifiée. */
   courriel: string;
+  /** L'identifiant stable du compte Google (« sub ») : c'est lui qui dit si deux branchements sont le même compte. */
+  sujet: string;
 }
 
 export interface RelaisRpc {

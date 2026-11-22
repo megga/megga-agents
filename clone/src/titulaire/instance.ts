@@ -30,7 +30,7 @@ import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, comptesBranches, defiDe, egales, jetonsGoogle, type JetonsGardes, servicesDe } from "./comptes";
+import { auHasard, comptesBranches, defiDe, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
@@ -460,6 +460,8 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
     if (servicesDe(await jetonsGoogle(m)).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
+    // Une autorisation qu'on n'a pas pu retirer reviendrait avec ce consentement : on réessaie d'abord.
+    await reessayerRevocations(m);
     const etat = auHasard(32);
     const verificateur = auHasard(48);
     const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur) });
@@ -482,23 +484,31 @@ export class Titulaire extends DurableObject<Env> {
       if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
       const j = await this.env.RELAIS.echangerGoogle({ code, verificateur: await m.d(a.verificateur_c, "reglages:google_attente") });
       const avant = await jetonsGoogle(m);
-      // Un autre compte Google que celui déjà branché : refusé, et la nouvelle autorisation retirée.
-      if (avant && j.courriel && avant.courriel && j.courriel.toLowerCase() !== avant.courriel.toLowerCase()) {
-        await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
-        throw new Error("autorisation invalide : un autre compte Google est déjà branché");
+      const nouveau = j.renouvellement ?? j.acces;
+      // Le compte se reconnaît à son identifiant stable, jamais à son adresse : sans identifiant, rien n'est gardé ; un
+      // autre compte Google que celui déjà branché est refusé. Dans les deux cas, la nouvelle autorisation est retirée.
+      if (!j.sujet || (avant && avant.sujet !== j.sujet)) {
+        // Sans identifiant, ce peut être le compte déjà branché : sa révocation emporterait aussi ce qui l'est déjà.
+        if (!avant || j.sujet) await revoquer(m, nouveau);
+        throw new Error(j.sujet ? "autorisation invalide : un autre compte Google est déjà branché" : "autorisation invalide : compte Google illisible");
       }
-      // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà
-      // là (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
-      if (!j.portees.includes(PORTEES[a.service])) {
-        if (!avant) await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+      // Seulement les accès demandés ici et ceux que ce titulaire a déjà donnés dans cette instance, et encore valables :
+      // une autorisation ancienne, oubliée chez Google, ne revient pas sans son consentement.
+      const voulues = new Set([PORTEES[a.service], ...(avant?.portees ?? [])]);
+      const portees = j.portees.filter((p) => voulues.has(p));
+      // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là
+      // (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
+      if (!portees.includes(PORTEES[a.service])) {
+        if (!avant) await revoquer(m, nouveau);
         throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       }
       const garde: JetonsGardes = {
         ...(j.renouvellement ?? avant?.renouvellement ? { renouvellement: j.renouvellement ?? avant?.renouvellement } : {}),
         acces: j.acces,
         expire: j.expire,
-        portees: [...new Set([...(avant?.portees ?? []), ...j.portees])],
+        portees,
         courriel: j.courriel || avant?.courriel || "",
+        sujet: j.sujet,
       };
       m.sql(
         "INSERT INTO comptes (fournisseur, etat, jetons_c, cree_le) VALUES ('google', 'branche', ?, ?) ON CONFLICT(fournisseur) DO UPDATE SET etat = 'branche', jetons_c = excluded.jetons_c",
@@ -512,7 +522,10 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Débrancher Google : l'autorisation retirée chez Google, puis les jetons effacés ici, même si Google ne répond pas. */
+  /**
+   * Débrancher Google : l'autorisation retirée chez Google, puis les jetons effacés ici. Si Google ne répond pas, le jeton
+   * est gardé pour réessayer (comptes.ts, revoquer), et la réponse le dit.
+   */
   async debrancher(fournisseur: string): Promise<{ revoque: boolean }> {
     return this.enSerie(async () => {
       const m = this.m;
@@ -520,7 +533,8 @@ export class Titulaire extends DurableObject<Env> {
       if (fournisseur !== "google") throw new Error("connecteur inconnu");
       const j = await jetonsGoogle(m);
       if (!j) throw new Error("compte introuvable");
-      const revoque = await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+      await reessayerRevocations(m);
+      const revoque = await revoquer(m, j.renouvellement ?? j.acces);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
       m.compter("debranchements");
       return { revoque };
@@ -634,7 +648,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
-  async effacer(): Promise<{ efface: true; le: string }> {
+  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -644,11 +658,16 @@ export class Titulaire extends DurableObject<Env> {
       } catch {
         j = null;
       }
-      if (j) await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false);
+      // Le reçu dit si Google a confirmé : sans confirmation, le titulaire sait qu'il peut retirer l'accès lui-même.
+      let google: "retire" | "non_confirme" | undefined;
+      if (j) {
+        const avant = await reessayerRevocations(this.m).catch(() => false);
+        google = (await revoquer(this.m, j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
+      }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();
-      return { efface: true as const, le: new Date().toISOString() };
+      return { efface: true as const, le: new Date().toISOString(), ...(google ? { google } : {}) };
     });
   }
 

@@ -36,9 +36,11 @@ lister() {
   fi
   printf '%s' "$l"
 }
+RELAIS=(-c relais/wrangler.jsonc)
 porte=$(lister "${PORTE[@]}")
 passerelle=$(lister "${PASSERELLE[@]}")
 console=$(lister "${CONSOLE[@]}")
+relais=$(lister "${RELAIS[@]}")
 pose() { grep -Eq "\"name\": *\"$2\"" <<<"$1"; }
 
 # Une valeur remise à wrangler par l'entrée standard, jamais en argument (lisible un instant dans ps).
@@ -100,8 +102,6 @@ fi
 unset valeur ANTHROPIC_API_KEY
 
 # Le client OAuth de MEGGA chez Google, pour le relais : saisi, jamais tiré au hasard ; vide, il passe son tour.
-RELAIS=(-c relais/wrangler.jsonc)
-relais=$(lister "${RELAIS[@]}")
 for nom in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
   if pose "$relais" "$nom"; then invite="$nom (déjà posé : vide pour le garder) : "
   else invite="$nom (le client OAuth de MEGGA chez Google, vide pour passer) : "; fi

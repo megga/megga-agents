@@ -25,15 +25,19 @@ function lire(e: EnvRelais): { id: string; secret: string } {
   return { id: e.GOOGLE_CLIENT_ID, secret: e.GOOGLE_CLIENT_SECRET };
 }
 
-/** Le courriel du jeton d'identité. Il vient de Google, en réponse directe sur TLS : sa signature n'a pas à être revérifiée. */
-function courrielDe(jetonIdentite: unknown): string {
+/**
+ * Le compte du jeton d'identité : son identifiant stable et son adresse vérifiée. Il vient de Google, en réponse directe
+ * sur TLS : sa signature n'a pas à être revérifiée. Illisible : ni l'un ni l'autre, et l'instance refuse le branchement.
+ */
+function identiteDe(jetonIdentite: unknown): { sujet: string; courriel: string } {
   try {
-    const corps = JSON.parse(atob(String(jetonIdentite).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { email?: unknown; email_verified?: unknown };
-    if (typeof corps.email === "string" && corps.email_verified !== false) return corps.email.slice(0, 320);
+    const corps = JSON.parse(atob(String(jetonIdentite).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: unknown; email?: unknown; email_verified?: unknown };
+    const sujet = typeof corps.sub === "string" && /^[\w-]{1,255}$/.test(corps.sub) ? corps.sub : "";
+    const courriel = typeof corps.email === "string" && corps.email_verified === true ? corps.email.slice(0, 320) : "";
+    return { sujet, courriel };
   } catch {
-    // Illisible : pas d'adresse.
+    return { sujet: "", courriel: "" };
   }
-  return "";
 }
 
 export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
@@ -76,7 +80,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       acces: c.access_token,
       expire: Date.now() + Math.max(0, Number(c.expires_in) || 0) * 1000,
       portees: String(c.scope ?? "").split(/\s+/).filter(Boolean),
-      courriel: courrielDe(c.id_token),
+      ...identiteDe(c.id_token),
     };
   }
 

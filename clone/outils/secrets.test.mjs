@@ -17,7 +17,7 @@ shift
 echo "$*" >> "$DOSSIER/journal"
 case "$*" in *passerelle*) cible=passerelle ;; *relais*) cible=relais ;; *megga-console*) cible=console ;; *) cible=porte ;; esac
 case "$1 $2" in
-  "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
+  "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; p="LISTE_EN_PANNE_$cible"; [ -n "\${!p-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
   "secret put") v="ECHEC_PUT_$cible"; [ -n "\${!v-}" ] && { cat > /dev/null; exit 1; }; cat > "$DOSSIER/put-$cible-$3" ;;
   *) exit 8 ;;
 esac
@@ -108,6 +108,10 @@ test("même lancé avec bash -x, aucune valeur ne s'affiche ; sans les Workers, 
   const p = lancer({ env: { LISTE_EN_PANNE: "1" } });
   assert.equal(p.statut, 1);
   assert.deepEqual(p.poses, {});
+  // Le relais seul pas encore déployé : rien n'est posé non plus, nulle part.
+  const sansRelais = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE, LISTE_EN_PANNE_relais: "1" } });
+  assert.equal(sansRelais.statut, 1);
+  assert.deepEqual(sansRelais.poses, {});
   assert.equal(lancer({ args: ["--autre"] }).statut, 2);
 });
 

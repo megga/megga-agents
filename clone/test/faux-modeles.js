@@ -159,9 +159,17 @@ function maison(corps) {
 // Un faux Google (lot C2.2) : l'adresse des jetons et la révocation. Le code dit le scénario.
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
-const identite = (email) => `e30.${btoa(JSON.stringify({ email, email_verified: true })).replace(/=+$/, "")}.sig`;
+const identite = (email, verifie = true) => `e30.${btoa(JSON.stringify({ sub: `sub-${email.replace(/[^a-z0-9]/g, "-")}`, email, email_verified: verifie })).replace(/=+$/, "")}.sig`;
+// Google en panne pour la première révocation de « rt-panne », puis de retour.
+let pannes = 1;
 function google(chemin, f) {
-  if (chemin === "/revoke") return json({});
+  if (chemin === "/revoke") {
+    if (f.get("token") === "rt-panne" && pannes > 0) {
+      pannes--;
+      return json({ error: "backend_error" }, 503);
+    }
+    return json({});
+  }
   if (chemin !== "/token" || f.get("grant_type") !== "authorization_code" || !f.get("code_verifier") || f.get("client_secret") !== "secret-client-essai")
     return json({ error: "invalid_request" }, 400);
   const scenarios = {
@@ -169,11 +177,17 @@ function google(chemin, f) {
     "code-agenda": { scope: `openid email ${GMAIL} ${AGENDA}`, email: "camille@gmail.example" },
     "code-sans-acces": { scope: "openid email", refresh_token: "rt-rien", email: "camille@gmail.example" },
     "code-autre-compte": { scope: `openid email ${AGENDA}`, refresh_token: "rt-autre", email: "autre@gmail.example" },
+    // Gmail retiré par le titulaire chez Google : l'autorisation ne couvre plus que l'agenda.
+    "code-agenda-seul": { scope: `openid email ${AGENDA}`, refresh_token: "rt-agenda", email: "camille@gmail.example" },
+    // Un autre compte, dont l'adresse n'est pas vérifiée.
+    "code-adresse-non-verifiee": { scope: `openid email ${GMAIL} ${AGENDA}`, refresh_token: "rt-nv", email: "camille@entreprise.example", verifie: false },
+    "code-sans-identite": { scope: `openid email ${GMAIL}`, refresh_token: "rt-sans", sans: true },
+    "code-panne": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne", email: "camille@gmail.example" },
   };
   const s = scenarios[f.get("code")];
   if (!s) return json({ error: "invalid_grant" }, 400);
-  const { email, ...reste } = s;
-  return json({ access_token: `at-${f.get("code")}`, expires_in: 3599, token_type: "Bearer", id_token: identite(email), ...reste });
+  const { email, verifie, sans, ...reste } = s;
+  return json({ access_token: `at-${f.get("code")}`, expires_in: 3599, token_type: "Bearer", ...(sans ? {} : { id_token: identite(email, verifie !== false) }), ...reste });
 }
 
 export default {

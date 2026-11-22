@@ -37,6 +37,7 @@ const b64url = (o: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(o)
 
 beforeEach(async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+  await env.GARDE.fetch("https://x/__journal", { method: "DELETE" });
 });
 
 describe("les comptes Google", () => {
@@ -54,7 +55,7 @@ describe("les comptes Google", () => {
     });
     // Rien de personnel dans l'adresse ; ni la porte ni l'instance n'ont appelé l'extérieur (seul le relais le peut).
     expect(u.toString()).not.toMatch(/comptes1|Camille/);
-    expect((await journal()).filter((x) => x.par === "garde-sortie")).toEqual([]);
+    expect(await (await env.GARDE.fetch("https://x/__journal")).json()).toEqual([]);
 
     // Un état faux ne vaut rien (et n'use pas le vrai) ; le bon, une seule fois ; un lien plus ancien, remplacé, plus jamais.
     const { etat: etat2, u: u2 } = await lien(jeton, "gmail");
@@ -131,12 +132,47 @@ describe("les comptes Google", () => {
     expect(compteurs).toMatchObject({ branchement_gmail: 1, accueil_compte_s: expect.any(Number) });
   });
 
+  it("ne garde que ce que Google accorde encore : un accès retiré chez Google ne revient pas", async () => {
+    const { jeton } = await inscrire("comptes6@exemple.fr");
+    let { etat } = await lien(jeton, "gmail");
+    await appel("/comptes/retour", jeton, { code: "code-gmail", etat });
+    ({ etat } = await lien(jeton, "google_agenda"));
+    expect((await appel("/comptes/retour", jeton, { code: "code-agenda-seul", etat })).corps).toEqual({ services: ["google_agenda"] });
+    // Gmail peut se rebrancher.
+    expect((await appel("/comptes/lien", jeton, { service: "gmail" })).statut).toBe(200);
+  });
+
+  it("reconnaît le compte à son identifiant, jamais à son adresse ; sans identifiant, rien n'est gardé", async () => {
+    const { jeton } = await inscrire("comptes7@exemple.fr");
+    let { etat } = await lien(jeton, "gmail");
+    expect((await appel("/comptes/retour", jeton, { code: "code-sans-identite", etat })).corps.erreur).toMatch(/illisible/);
+    expect((await versGoogle()).filter((x) => x.chemin === "/revoke").map((x) => new URLSearchParams(x.corps).get("token"))).toEqual(["rt-sans"]);
+    ({ etat } = await lien(jeton, "gmail"));
+    await appel("/comptes/retour", jeton, { code: "code-gmail", etat });
+    ({ etat } = await lien(jeton, "google_agenda"));
+    expect((await appel("/comptes/retour", jeton, { code: "code-adresse-non-verifiee", etat })).corps.erreur).toMatch(/autre compte Google/);
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example" }]);
+  });
+
+  it("une révocation que Google n'a pas confirmée est réessayée, et l'ancienne autorisation ne revient pas", async () => {
+    const { jeton } = await inscrire("comptes8@exemple.fr");
+    let { etat } = await lien(jeton, "gmail");
+    await appel("/comptes/retour", jeton, { code: "code-panne", etat });
+    expect((await appel("/comptes/google", jeton, undefined, "DELETE")).corps).toEqual({ revoque: false });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    // Au prochain branchement, la révocation est d'abord réessayée ; Google rend encore Gmail, qui n'est pas repris.
+    ({ etat } = await lien(jeton, "google_agenda"));
+    expect((await versGoogle()).map((x) => [x.chemin, new URLSearchParams(x.corps).get("token")])).toEqual([["/revoke", "rt-panne"]]);
+    expect((await appel("/comptes/retour", jeton, { code: "code-agenda", etat })).corps).toEqual({ services: ["google_agenda"] });
+  });
+
   it("tout effacer retire aussi l'autorisation chez Google", async () => {
     const { jeton } = await inscrire("comptes5@exemple.fr");
     const { etat } = await lien(jeton, "gmail");
     await appel("/comptes/retour", jeton, { code: "code-gmail", etat });
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
-    expect((await appel("/compte", jeton, undefined, "DELETE")).statut).toBe(200);
+    const recu = await appel("/compte", jeton, undefined, "DELETE");
+    expect(recu).toMatchObject({ statut: 200, corps: { google: "retire" } });
     expect((await versGoogle()).map((x) => [x.chemin, new URLSearchParams(x.corps).get("token")])).toEqual([["/revoke", "rt-gmail"]]);
   });
 });
