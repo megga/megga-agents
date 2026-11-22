@@ -8,8 +8,8 @@ import { TC } from "@/lib/textes-clone";
 // L'inscription d'un clone (lot C1.4b), sur l'espace client. Dans cet ordre : le code reçu par courriel (le courriel est bien
 // à la personne), la naissance à la porte (rejouable : un même courriel retrouve le même titulaire), puis le compte (Better
 // Auth, mot de passe) et le lien. Si le compte ou le lien échouent, ce qui vient d'être créé est défait : le titulaire est
-// effacé à la porte s'il vient de naître ici, le compte est supprimé s'il n'a pas pu être lié. La double authentification se
-// pose ensuite, avant tout accès au clone (/clone/securite).
+// effacé à la porte s'il vient de naître ici, le compte est supprimé s'il n'a pas pu être lié. La double authentification est
+// proposée ensuite (/clone/securite), sans être obligatoire.
 
 const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 

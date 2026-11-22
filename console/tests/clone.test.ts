@@ -4,6 +4,7 @@ import { POST as inscrire } from "@/app/api/clone/inscription/route";
 import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
+import PageSecuriteClone from "@/app/clone/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { nouveauCode, verifierCode } from "@/lib/clone-code";
@@ -173,14 +174,16 @@ describe("l'inscription d'un clone", () => {
     for (const non of ["/callback/google", "/sign-in/social", "/oauth2/callback/x", "/admin/impersonate-user"]) expect(sessionDeClonePermise(non), non).toBe(false);
   });
 
-  it("la garde de l'espace : la connexion, puis l'inscription, puis la double authentification, puis l'espace", async () => {
+  it("la garde de l'espace : la connexion, puis l'inscription, puis l'espace, double authentification posée ou non", async () => {
     await expect(gardeClone()).rejects.toThrow("redirect:/connexion");
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
     await expect(gardeClone()).rejects.toThrow("redirect:/clone/inscription");
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
-    await expect(gardeClone()).rejects.toThrow("redirect:/clone/securite");
+    expect(await gardeClone()).toMatchObject({ etape: "pret", deuxFacteurs: false });
+    expect(await PageSecuriteClone()).toBeTruthy(); // proposée, pas imposée
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
-    expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" } });
+    expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
+    await expect(PageSecuriteClone()).rejects.toThrow("redirect:/clone");
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {

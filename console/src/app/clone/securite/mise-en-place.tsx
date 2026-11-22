@@ -14,7 +14,8 @@ import { TC } from "@/lib/textes-clone";
 
 /**
  * Trois temps : le mot de passe (Better Auth le redemande pour poser la double authentification), le code QR à scanner puis le
- * premier code à 6 chiffres, enfin les codes de secours, notés avant d'entrer dans l'espace.
+ * premier code à 6 chiffres, enfin les codes de secours, notés avant d'entrer dans l'espace. Avant les codes de secours, on
+ * peut passer : la double authentification est facultative.
  */
 export function MiseEnPlace() {
   const [motDePasse, setMotDePasse] = useState("");
@@ -27,6 +28,11 @@ export function MiseEnPlace() {
   const [envoi, setEnvoi] = useState(false);
   const router = useRouter();
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
+  const passer = (
+    <Button type="button" variant="ghost" className="h-10 rounded-full text-muted-ink" onClick={() => { router.replace("/clone"); router.refresh(); }}>
+      {TC.passer}
+    </Button>
+  );
 
   async function commencer(e: React.FormEvent) {
     e.preventDefault();
@@ -58,6 +64,7 @@ export function MiseEnPlace() {
         </div>
         <Erreur texte={erreur} />
         <Button type="submit" disabled={envoi} className={BOUTON}>{TC.continuer}</Button>
+        {passer}
       </form>
     );
 
@@ -76,6 +83,7 @@ export function MiseEnPlace() {
         </div>
         <Erreur texte={erreur} />
         <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
+        {passer}
       </form>
     );
 

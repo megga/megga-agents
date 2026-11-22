@@ -34,6 +34,7 @@ export const TC = {
   codesSecours: "Codes de secours",
   codesNotes: "J'ai noté mes codes",
   codesNotesConfirmer: "Avez-vous noté vos codes de secours ?",
+  passer: "Passer",
   // La connexion avec code
   codeTitre: "Code de connexion",
   codeAppli: "Le code de votre application",
