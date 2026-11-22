@@ -35,6 +35,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Journal, notifications | `GET /journal`, `GET /notifications` | ce que le clone a fait ; le point du jour, composé sans modèle |
 | Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
+| Conversation | `POST /messages`, `GET /conversation` (`?avant=` pour remonter) | chaque demande et chaque réponse gardées chiffrées ; les 12 derniers messages redonnés au clone dans ses consignes |
 | Export | `GET /export` | tout, lisible |
 | Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
 

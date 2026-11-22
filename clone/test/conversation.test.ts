@@ -1,0 +1,78 @@
+// La conversation du titulaire avec son clone (lot C1.5a) : gardée chiffrée dans l'instance, relue par GET /conversation,
+// redonnée au clone (les derniers échanges, dans ses consignes), exportée, jamais lue par un autre titulaire.
+
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { instanceDe } from "../src/porte/instances";
+import { beforeEach, describe, expect, it } from "vitest";
+
+type Json = Record<string, any>;
+
+async function appel(chemin: string, jeton?: string, corps?: unknown) {
+  const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
+    method: corps === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json", ...(jeton ? { authorization: `Bearer ${jeton}` } : {}) },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  });
+  return { statut: r.status, corps: (await r.json()) as any };
+}
+
+const inscrire = async (courriel: string) =>
+  (await appel("/inscription", undefined, { courriel, prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true } })).corps as Json;
+
+async function sorties() {
+  const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
+  return j.filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")).map((x) => x.corps);
+}
+
+beforeEach(async () => {
+  await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+});
+
+describe("la conversation", () => {
+  it("garde chaque demande et chaque réponse, dans l'ordre, et la redonne au clone", async () => {
+    const { jeton } = await inscrire("conv1@exemple.fr");
+    expect((await appel("/conversation", jeton)).corps).toEqual([]);
+    expect((await appel("/messages", jeton, { texte: "Je préfère les réunions le matin." })).statut).toBe(200);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await appel("/messages", jeton, { texte: "Et le vendredi, rien après midi." })).statut).toBe(200);
+
+    const c = (await appel("/conversation", jeton)).corps as Json[];
+    expect(c.map((e) => [e.auteur, e.canal])).toEqual([
+      ["titulaire", "app"],
+      ["clone", "app"],
+      ["titulaire", "app"],
+      ["clone", "app"],
+    ]);
+    expect(c[0].texte).toBe("Je préfère les réunions le matin.");
+    expect(c[1].texte).toBe("D'accord.");
+    // La seconde demande emporte le fil récent dans les consignes du clone, sans la demande en cours.
+    const envoye = (await sorties()).join("\n");
+    expect(envoye).toContain("Recent conversation with the owner");
+    expect(envoye).toContain("Je préfère les réunions le matin.");
+
+    // Remonter : les messages d'avant un identifiant.
+    expect(((await appel(`/conversation?avant=${c[2].id}`, jeton)).corps as Json[]).map((e) => e.id)).toEqual([c[0].id, c[1].id]);
+  });
+
+  it("exportée avec le reste ; jamais lue par un autre titulaire, ni sans session", async () => {
+    const a = await inscrire("conv2@exemple.fr");
+    const b = await inscrire("conv3@exemple.fr");
+    await appel("/messages", a.jeton, { texte: "Mon code de porte est dans le tiroir." });
+    expect(((await appel("/export", a.jeton)).corps as Json).conversation.map((e: Json) => e.texte)).toContain("Mon code de porte est dans le tiroir.");
+    expect((await appel("/conversation", b.jeton)).corps).toEqual([]);
+    // En base, rien en clair.
+    const brut = await runInDurableObject(await instanceDe(env, a.titulaire, "europe"), async (_o, etat) =>
+      etat.storage.sql.exec("SELECT texte_c FROM echanges").toArray().map((l) => String(l.texte_c)).join("\n"));
+    expect(brut).not.toContain("tiroir");
+    expect((await appel("/conversation")).statut).toBe(401);
+  });
+
+  it("un message sensible (classe A) n'est pas repris dans le fil : les demandes suivantes ne sont pas déroutées", async () => {
+    const { jeton } = await inscrire("conv4@exemple.fr");
+    await appel("/messages", jeton, { texte: "Mon IBAN est FR76 3000 6000 0112 3456 7890 189." });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const r = await appel("/messages", jeton, { texte: "Je préfère les réunions le matin." });
+    expect(r.corps.route).toBe("exterieur");
+    expect((await sorties()).join("\n")).not.toContain("FR76");
+  });
+});

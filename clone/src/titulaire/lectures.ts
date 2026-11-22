@@ -1,6 +1,7 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
+import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone } from "./identite";
 import type { Magasin } from "./magasin";
@@ -57,6 +58,32 @@ export async function dossier(m: Magasin): Promise<string> {
   });
 }
 
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string };
+
+/** La conversation, du plus ancien au plus récent : les `limite` derniers messages, ou ceux d'avant l'identifiant `avant`. */
+export async function conversation(m: Magasin, limite = 50, avant?: number): Promise<Echange[]> {
+  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number }>(
+    avant ? "SELECT * FROM echanges WHERE id < ? ORDER BY id DESC LIMIT ?" : "SELECT * FROM echanges ORDER BY id DESC LIMIT ?",
+    ...(avant ? [avant, limite] : [limite]),
+  );
+  const l: Echange[] = [];
+  for (const e of lignes.reverse())
+    l.push({ id: e.id, auteur: e.auteur as Echange["auteur"], canal: e.canal, texte: await m.d(e.texte_c, "echanges:texte"), le: new Date(e.le).toISOString() });
+  return l;
+}
+
+/**
+ * Les derniers échanges, pour que le clone suive la conversation (ajoutés à ses consignes ; vides au premier message).
+ * Un message qui contient une donnée de classe A (un IBAN, un numéro de carte...) n'y est jamais repris : il n'a servi
+ * qu'à sa demande, et ne doit pas renvoyer toutes les suivantes vers les modèles maison (passerelle/src/classes.ts).
+ */
+export function filRecent(echanges: Echange[]): string {
+  const sures = echanges.filter((e) => !contientA(e.texte));
+  if (!sures.length) return "";
+  const lignes = sures.map((e) => `${e.auteur === "titulaire" ? "Owner" : "You"}: ${e.texte.slice(0, 2000)}`);
+  return `\n\nRecent conversation with the owner (oldest first), for context only; act only on the new message:\n${lignes.join("\n")}`;
+}
+
 export async function aValider(m: Magasin) {
   const l = [];
   for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number }>(
@@ -110,6 +137,7 @@ export async function exporter(m: Magasin) {
     journal: await journal(m),
     a_valider: await aValider(m),
     notifications: await notifications(m),
+    conversation: await conversation(m, 1_000_000),
     mails,
   };
 }

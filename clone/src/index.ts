@@ -262,6 +262,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
       return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
     }
+    case "GET /conversation": {
+      const avant = Number(url.searchParams.get("avant"));
+      return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
+    }
     case "GET /journal":
       return reponse(await moi.journal());
     case "GET /notifications":

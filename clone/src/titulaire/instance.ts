@@ -28,6 +28,8 @@ export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
 
 const MESSAGES_PAR_MINUTE = 30;
+/** Les derniers messages redonnés au clone à chaque demande, pour qu'il suive la conversation. */
+const FIL_RECENT = 12;
 
 export interface Initialisation {
   titulaire: string;
@@ -181,12 +183,32 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Une demande du titulaire à son clone. */
-  async message(texte: string): Promise<ResultatTache> {
+  /**
+   * Une demande du titulaire à son clone, depuis l'app ou WhatsApp (canal). La demande et la réponse sont gardées,
+   * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone, dans ses consignes seulement : une
+   * adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la demande en cours compte, moteur.ts).
+   */
+  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
     this.debit();
-    return this.enSerie(async () =>
-      executerTache(this.m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(this.m), outils: OUTILS_CLONE, nouveaux: [texteDe(texte)] }),
-    );
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const recents = await lectures.conversation(m, FIL_RECENT);
+      const demande = texteDe(texte);
+      const garder = async (auteur: "titulaire" | "clone", t: string) =>
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, le) VALUES (?, ?, ?, ?)", auteur, canal, await m.c(t, "echanges:texte"), Date.now());
+      await garder("titulaire", (demande.blocs[0] as { texte: string }).texte);
+      const systeme = (await lectures.dossier(m)) + lectures.filRecent(recents);
+      const r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme, outils: OUTILS_CLONE, nouveaux: [demande] });
+      if (r.reponse) await garder("clone", r.reponse);
+      return r;
+    });
+  }
+
+  /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */
+  async conversation(avant?: number) {
+    this.m.titulaire;
+    return lectures.conversation(this.m, 50, avant);
   }
 
   /** Brancher un compte. Prototype : le connecteur « demo » ; Gmail, Agenda, Outlook viendront en connecteurs directs. */
