@@ -103,6 +103,7 @@ export class Titulaire extends DurableObject<Env> {
       credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges) * 0.2 },
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
+      coupe: m.reglage("coupe_megga") === "1",
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'"),
@@ -119,11 +120,27 @@ export class Titulaire extends DurableObject<Env> {
 
   async regler(r: { pause?: boolean; niveau?: Niveau }): Promise<void> {
     this.m.titulaire;
+    // Un clone coupé par MEGGA ne se relance que par MEGGA (couperParMegga).
+    if (r.pause === false && this.m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : relance impossible");
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
     if (r.niveau) {
       const c = this.m.config();
       this.m.poserConfig({ ...c, clone: { ...c.clone, niveau: r.niveau } });
     }
+  }
+
+  /**
+   * MEGGA coupe le clone (lot C1.6) : il passe en pause et le titulaire ne peut pas le relancer ; ou MEGGA le relance. Le
+   * titulaire est prévenu dans ses notifications, chaque fois. Rejouable.
+   */
+  async couperParMegga(coupe: boolean): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    if ((m.reglage("coupe_megga") === "1") === coupe) return;
+    m.poser("coupe_megga", coupe ? 1 : 0);
+    m.poser("pause", coupe ? 1 : 0);
+    const texte = coupe ? "MEGGA a mis votre clone en pause." : "MEGGA a relancé votre clone.";
+    m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
