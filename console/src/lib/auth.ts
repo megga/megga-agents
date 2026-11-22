@@ -179,7 +179,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     },
     disabledPaths: CHEMINS_ADMIN_FERMES,
     // La double authentification (code à 6 chiffres d'une application) : proposée à un clone après l'inscription, facultative
-    // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Pour les entreprises, Mon compte la proposera (lot C1.4c) ; d'ici là, rien ne change pour leurs comptes.
+    // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Pour les entreprises, Mon compte la proposera
+    // (lot C1.4c) ; d'ici là, rien ne change pour leurs comptes.
     plugins: [admin({ bannedUserMessage: T.compteSuspendu }), twoFactor({ issuer: "MEGGA" }), nextCookies()],
   };
 }

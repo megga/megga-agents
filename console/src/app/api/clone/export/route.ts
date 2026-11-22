@@ -5,8 +5,8 @@ import { cloneDe, exporterALaPorte, RefusPorte } from "@/lib/clone";
 import { essaiPermis } from "@/lib/clone-code";
 import { TC } from "@/lib/textes-clone";
 
-// Mes données (lot C1.4c) : tout ce que le clone garde, téléchargé par son titulaire seul (session, même origine, mot de passe redemandé, 5 essais par heure avec ceux de l'effacement). La console ne garde rien de
-// ce qu'elle transmet.
+// Mes données (lot C1.4c) : tout ce que le clone garde, téléchargé par son titulaire seul (session, même origine, mot de passe
+// redemandé, 5 essais par heure avec ceux de l'effacement). La console ne garde rien de ce qu'elle transmet.
 
 const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
