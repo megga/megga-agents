@@ -34,7 +34,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | Identité | **Aucun modèle nommé**, sur aucune offre : on voit son clone et MEGGA, jamais la technique ([11-offre-locale.md](11-offre-locale.md)) |
 | Confidentialité | **Rien en clair vers un modèle extérieur** : données brutes traitées par des modèles maison (sur Workers AI au départ, [14](14-verifications-c1.md)), texte pseudonymisé seulement vers l'extérieur, données sensibles jamais dehors ([12-confidentialite.md](12-confidentialite.md)) |
 | Local | **Hybride et sans couture** : la machine fait ce qu'elle peut, le cloud prend le relais et veille quand elle dort, sans que le titulaire le voie |
-| Infrastructure | **Mondiale et payée à l'usage** (confiée à Claude) : une instance par titulaire, née à l'inscription, qui dort quand elle ne sert pas ; aucune avance de trésorerie ; une feuille de route qui grandit avec les clients ([13-architecture-mondiale.md](13-architecture-mondiale.md), à valider par Julien) |
+| Infrastructure | **Mondiale et payée à l'usage** (confiée à Claude) : une instance par titulaire, née à l'inscription, qui dort quand elle ne sert pas ; aucune avance de trésorerie ; une feuille de route qui grandit avec les clients ([13-architecture-mondiale.md](13-architecture-mondiale.md), moteur validé par Julien le 22.11.2026) |
 
 ## Le dossier
 
@@ -53,7 +53,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [11-offre-locale.md](11-offre-locale.md) | l'offre Local hybride (orchestrateur, renfort cloud, veilleur), et l'identité unique du clone sur toutes les offres |
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
-| [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison dans l'UE, voie de Claude, workerd ; les choix qui restent à Julien |
+| [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison dans l'UE, voie de Claude, workerd ; les décisions de Julien du 22.11.2026 |
 
 ## Les principes qui ne bougent pas
 
