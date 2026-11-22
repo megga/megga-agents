@@ -47,6 +47,16 @@ En cas de fuite, ou par prudence :
 - Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note (les 1 000 dernières), et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache. Une console qui oublierait `session` noterait chaque renouvellement.
 - La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
 
+## Le client Google (lot C2.2)
+
+Gmail et l'agenda se branchent par le titulaire lui-même, sur l'écran de consentement de Google, avec le client OAuth de MEGGA (décision de Julien du 22.11.2026 : Google en direct, pas Composio). Julien le crée, une seule fois ; Claude ne saisit jamais un identifiant.
+
+1. Dans la console Google Cloud du compte de MEGGA : un projet « MEGGA Clone », l'écran de consentement en externe, en mode test (non vérifié, 100 utilisateurs au plus : la phase 0 de docs/clone-agent/13), avec les titulaires d'essai ajoutés comme testeurs.
+2. Les accès demandés : `openid`, `email`, `gmail.readonly`, `calendar.readonly`. Lecture seule : écrire et envoyer viendront en C4, par une autorisation de plus.
+3. Un identifiant client OAuth « Application Web », avec une seule adresse de redirection : `https://app.megga.ai/api/clone/google` (la console, qui remet le code et l'état à la porte).
+4. L'identifiant et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Google non disponible » et le reste du clone marche.
+5. La validation de Google (accès restreints de Gmail) : en phase 1, avant d'ouvrir à plus de 100 titulaires.
+
 ## Ce qui reste fermé
 
 - **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.
