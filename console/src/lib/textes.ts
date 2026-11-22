@@ -168,4 +168,13 @@ export const T = {
     ordre_expire: "Mise à jour expirée",
   } as Record<string, string>,
   autreAlerte: "Autre alerte",
+
+  // Les conversations du client (lot E4.2, nouveau) : à lui seul, jamais à l'équipe de MEGGA
+  menuConversations: "Conversations",
+  personne: "Personne",
+  nombreMessages: "Messages",
+  dernierMessage: "Dernier message",
+  videConversations: "Aucune conversation pour l'instant.",
+  conversationsAvantService: "Aucune conversation : votre agent n'est pas encore en service.",
+  conversationsChezVous: "Vos conversations restent sur votre installation : elles se lisent chez vous.",
 } as const;

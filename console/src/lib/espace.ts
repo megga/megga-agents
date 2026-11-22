@@ -5,10 +5,11 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "alertes" | "versions";
+export type Ecran = "accueil" | "conversations" | "alertes" | "versions";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
+  { ecran: "conversations", texte: T.menuConversations },
   { ecran: "alertes", texte: T.menuAlertes },
   { ecran: "versions", texte: T.menuVersions },
 ];
@@ -19,9 +20,13 @@ export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {
   return ecran === "accueil" ? accueil : `${accueil}/${ecran}`;
 }
 
-export function entreesEspace(client: string): { ecran: Ecran; href: string; texte: string }[] {
-  return ECRANS.map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
+/** megga : un membre de l'équipe de MEGGA ; les conversations ne s'ouvrent qu'au client, son entrée n'apparaît pas. */
+export function entreesEspace(client: string, megga = false): { ecran: Ecran; href: string; texte: string }[] {
+  return ECRANS.filter((e) => !(megga && e.ecran === "conversations")).map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
 }
+
+/** Une personne qui a écrit à l'agent : un numéro, ou api:<logiciel>:<identifiant> (noyau/suivi.py, PERSONNE). */
+export const PERSONNE = /^(\+?\d{6,20}|api:[a-z0-9][a-z0-9-]{0,19}:(?=[^:]*[A-Za-z])[A-Za-z0-9._-]{1,40})$/;
 
 /** L'entrée active : l'accueil sur sa seule adresse ; une autre aussi sur ses sous-pages. */
 export function entreeActive(chemin: string, ecran: Ecran, href: string): boolean {
