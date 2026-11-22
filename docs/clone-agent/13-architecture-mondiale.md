@@ -123,7 +123,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 | Suisse | en Suisse, garanti | Cloudflare n'a pas de juridiction suisse : une zone à part (workerd, le même code, chez un hébergeur suisse), ou, en attendant, l'UE avec l'accord du titulaire (la Suisse reconnaît la protection de l'UE) | quand les titulaires suisses payants couvrent les frais fixes de la zone |
 | Pays qui imposent la localisation sans offre conforme | | | pas ouverts : liste d'attente |
 
-**Les modèles suivent la zone** : pour chaque région ouverte, la passerelle sait par quelle voie appeler les modèles ouverts et Claude sans sortir de la région, ou refuse.
+**Les modèles** : Workers AI pour les modèles ouverts et l'API de la plateforme Claude, sans garantie de région (décision de Julien du 22.11.2026, [14](14-verifications-c1.md)). Les données au repos restent dans la juridiction du titulaire.
 
 **Les taxes** : TVA, taxes de vente, taxes numériques varient par pays. Stripe calcule et déclare ; pour ouvrir beaucoup de pays avec une petite équipe, un revendeur officiel (« merchant of record », qui porte les taxes à notre place contre quelques points de pourcentage) est une option à comparer.
 

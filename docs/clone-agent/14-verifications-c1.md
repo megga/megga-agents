@@ -84,12 +84,9 @@ Sources : [Anthropic, résidence des données](https://platform.claude.com/docs/
 
 Sources : [schéma de configuration](https://github.com/cloudflare/workerd/blob/main/src/workerd/server/workerd.capnp), [README](https://github.com/cloudflare/workerd). Il fait tourner les Durable Objects avec SQLite, mais le stockage sur disque est marqué expérimental. Une grappe d'instances, avec une copie des objets dans un stockage objet, existe aussi en mode expérimental, sans retour d'usage en production. Et workerd n'est pas un bac à sable durci : Cloudflare conseille une machine virtuelle autour de lui pour tout code qui n'est pas de confiance. La zone Suisse sur workerd demande un vrai prototype quand ses titulaires la justifieront ; en attendant, l'UE avec l'accord du titulaire, comme le prévoit 13.
 
-## À trancher par Julien
+## Décidé par Julien (22.11.2026)
 
-1. **Les questions de 13** (« Questions pour Julien »), la première en tête : le moteur en TypeScript, une instance par titulaire.
-2. **L'hébergeur des modèles maison** en Europe : OVHcloud d'abord, IONOS en secours ?
-3. **La voie de Claude** pour le texte pseudonymisé :
-   - a. Bedrock ou Vertex en UE : le texte reste dans l'UE, comme 13 le demande, sans secours côté serveur dans les deux cas ;
-   - b. l'API directe : le secours côté serveur, mais un traitement mondial. C'est un changement de la règle de 13 (« sans sortir de la région, ou refuse »), même si le texte est déjà pseudonymisé.
-4. **Le secours de modèle** : un secours de panne par une seconde voie, et `fallbacks` seulement si la voie retenue l'offre ?
-5. **La production de C1** : fermée, sur invitation, jusqu'à la version publique après C5 ?
+1. **Le moteur du clone** : TypeScript, une instance par titulaire (13).
+2. **Les modèles maison** : Workers AI de Cloudflare, pour la performance et le prix. Le traitement n'est donc pas garanti dans l'UE (section 4) : la règle de 12 change en conséquence.
+3. **Claude** : l'API de la plateforme Claude, avec le secours côté serveur `fallbacks`. Le texte pseudonymisé est traité hors de l'UE : la règle de 13 (« sans sortir de la région ») change en conséquence.
+4. **La production de C1 est ouverte** : on travaille directement sur la version publique. Les conditions que [08-lots.md](08-lots.md) pose avant la version publique (test d'intrusion, AIPD, conditions d'utilisation relues, validation de Google) sont donc à placer avant la mise en production de C1.

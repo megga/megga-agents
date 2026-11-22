@@ -6,6 +6,8 @@ Exigence de Thomas (21.11.2026) : le clone traitera des données sensibles ; ell
 
 **Les données brutes du titulaire ne quittent jamais sa cellule (ou sa machine) : elles sont traitées par des modèles que MEGGA fait tourner elle-même dans la zone ; un modèle extérieur ne reçoit que du texte pseudonymisé, jamais les données les plus sensibles, et toujours par une seule porte de sortie qui l'impose.**
 
+**Décidé par Julien le 22.11.2026** ([14](14-verifications-c1.md)) : les modèles maison tournent sur Workers AI de Cloudflare, sans garantie de traitement dans la zone, et Claude passe par l'API de la plateforme Claude. Le sas, les classes et la passerelle unique restent.
+
 Quatre pièces :
 
 1. **Trois classes de données**, qui décident de ce qui peut sortir.
