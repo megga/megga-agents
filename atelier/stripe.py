@@ -99,7 +99,7 @@ class Stripe:
         return c["id"]
 
     async def lien_abonnement(self, client_stripe: str, ident: str, nom: str, montant: float, devise: str, annuel: bool,
-                              retour: str, forfait: str) -> str:
+                              retour: str, forfait: str, expire: int | None = None) -> str:
         """Le lien de paiement d'un abonnement (Checkout) : le forfait, son prix, son rythme ; le client y saisit sa carte."""
         session = await self._appel("POST", "/checkout/sessions", {
             "mode": "subscription",
@@ -113,6 +113,7 @@ class Stripe:
             "metadata": {"client": ident, "forfait": forfait},
             "success_url": retour,
             "cancel_url": retour,
+            **({"expires_at": expire} if expire else {}),
         })
         return session["url"]
 
