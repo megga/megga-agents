@@ -35,4 +35,7 @@
   }
   // Secrets (wrangler secret put) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ZONE_ETATS_UNIS,
   // STRIPE_SIGNATURE, CLE_ADMIN, CLE_CONSOLE (le jeton de la console, 32 caractères au moins).
+  // WhatsApp (lot C1.5c, facultatifs) : WHATSAPP_JETON (jeton d'un utilisateur système de Meta), WHATSAPP_SECRET (le secret
+  // de l'app, qui signe les appels de Meta), WHATSAPP_NUMERO_ID (l'identifiant du numéro chez Meta), WHATSAPP_VERIFICATION
+  // (le jeton choisi à l'abonnement) ; et en variable WHATSAPP_NUMERO (le numéro, en chiffres).
 }

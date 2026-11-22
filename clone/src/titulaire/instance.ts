@@ -23,6 +23,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { OUTILS_ACCUEIL, OUTILS_CLONE } from "./outils";
 import { SCHEMA, VERSION_SCHEMA } from "./schema";
+import * as whatsapp from "../porte/whatsapp";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
@@ -222,6 +223,21 @@ export class Titulaire extends DurableObject<Env> {
       await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
       return r;
     });
+  }
+
+  /**
+   * Un message reçu sur WhatsApp (lot C1.5c) : la même demande que dans l'app (canal « whatsapp »), puis la réponse écrite
+   * sur WhatsApp par l'instance elle-même, pour qu'une tâche longue ne soit jamais coupée. Jamais une donnée de classe A
+   * sur WhatsApp ; une panne ou un débit dépassé reçoivent une phrase courte, sans inviter à renvoyer.
+   */
+  async repondreWhatsapp(numero: string, texte: string): Promise<void> {
+    let reponse: string;
+    try {
+      reponse = whatsapp.pourWhatsapp((await this.message(texte, "whatsapp")).reponse || "");
+    } catch (e) {
+      reponse = e instanceof Error && e.message.startsWith("trop de messages") ? whatsapp.TW.tropVite : whatsapp.TW.panne;
+    }
+    if (reponse) await whatsapp.ecrire(this.env, numero, reponse);
   }
 
   /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */

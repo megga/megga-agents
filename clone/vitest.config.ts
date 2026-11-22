@@ -22,6 +22,12 @@ export default defineConfig(async () => ({
           STRIPE_SIGNATURE: "whsec_essai",
           CLE_ADMIN: "admin-essai",
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
+          // WhatsApp (src/porte/whatsapp.ts) : les envois partent vers la garde, qui les note.
+          WHATSAPP_JETON: "jeton-meta-essai",
+          WHATSAPP_SECRET: "secret-app-meta-essai",
+          WHATSAPP_NUMERO_ID: "1234567890",
+          WHATSAPP_VERIFICATION: "verification-essai",
+          WHATSAPP_NUMERO: "+41 79 000 00 00",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
         serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },

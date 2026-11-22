@@ -8,6 +8,7 @@ import type { Env } from "./env";
 import { signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import { instanceDe } from "./porte/instances";
+import * as whatsapp from "./porte/whatsapp";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
@@ -138,16 +139,23 @@ const ligneActive = (env: Env, titulaire: string) =>
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
-async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoquer" | "effacer"): Promise<Response> {
+async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoquer" | "effacer" | "whatsapp/code" | "whatsapp/etat" | "whatsapp/delier"): Promise<Response> {
   const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
+  if (geste === "whatsapp/code") return reponse(await whatsapp.nouveauCode(env, ligne.id));
+  if (geste === "whatsapp/etat") return reponse(await whatsapp.etat(env, ligne.id));
+  if (geste === "whatsapp/delier") {
+    await whatsapp.delier(env, ligne.id);
+    return reponse({ delie: true });
+  }
   if (geste === "session") return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
+  await whatsapp.delier(env, ligne.id);
   await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
   return reponse(recu);
 }
@@ -205,9 +213,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   }
   // L'inscription directe ne sert qu'aux essais : en ligne, un titulaire naît par la console, compte protégé d'abord.
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/whatsapp/code", "/interne/whatsapp/etat", "/interne/whatsapp/delier"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
-    if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
+    if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as Parameters<typeof gesteDeLaConsole>[2]);
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
     if (env.MODE !== "essai" && !(await env.DEBIT_NAISSANCES.limit({ key: "console" })).success) {
@@ -283,6 +291,7 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.exporter());
     case "DELETE /compte": {
       const recu = await moi.effacer();
+      await whatsapp.delier(env, ligne.id);
       await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
@@ -297,8 +306,20 @@ async function route(env: Env, r: Request): Promise<Response> {
 }
 
 export default {
-  async fetch(r: Request, env: Env): Promise<Response> {
+  async fetch(r: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     try {
+      // WhatsApp (src/porte/whatsapp.ts) : Meta, signé ; la porte répond tout de suite, l'instance fait la tâche et répond.
+      const chemin = new URL(r.url).pathname;
+      if (chemin === "/whatsapp") {
+        if (r.method === "GET") return whatsapp.verification(env, new URL(r.url));
+        if (r.method === "POST")
+          return await whatsapp.recevoir(env, r, (p) => (ctx ? ctx.waitUntil(p) : void p), async (titulaire, numero, texte) => {
+            const ligne = await ligneActive(env, titulaire);
+            if (!ligne) return;
+            if (!(await parTitulaire(env, ligne.id))) return whatsapp.ecrire(env, numero, whatsapp.TW.tropVite);
+            await (await instance(env, ligne.id, ligne.zone)).repondreWhatsapp(numero, texte);
+          });
+      }
       return await route(env, r);
     } catch (e) {
       if (e instanceof Refus) return erreur(e.message, e.statut);

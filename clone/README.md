@@ -36,12 +36,13 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
 | Conversation | `POST /messages`, `GET /conversation` (`?avant=` pour remonter) | chaque demande et chaque réponse gardées chiffrées (2 000 messages au plus) ; les 12 derniers redonnés au clone avant la demande, balisés comme contexte, jamais dans ses consignes, et seulement ceux d'une tâche partie vers l'extérieur (jamais de classe A) |
+| WhatsApp | `POST /interne/whatsapp/code`, `/etat`, `/delier` (la console seule) ; `GET`/`POST /whatsapp` (Meta, signé) | un seul numéro MEGGA ; chaque titulaire y relie son numéro par un code de 60 bits envoyé depuis WhatsApp (lien rempli d'avance, 10 minutes) ; numéro gardé en empreinte seulement ; la réponse écrite par l'instance, jamais une donnée de classe A |
 | Export | `GET /export` | tout, lisible |
 | Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
 
 ## Ce que les essais prouvent
 
-`npm test` : 98 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 104 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;

@@ -23,4 +23,11 @@ export interface Env {
   CLE_ADMIN: string;
   /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
   CLE_CONSOLE?: string;
+  /** WhatsApp (lot C1.5c, src/porte/whatsapp.ts) : le numéro MEGGA des clones. Sans les trois premiers, rien n'est branché. */
+  WHATSAPP_JETON?: string;
+  WHATSAPP_SECRET?: string;
+  WHATSAPP_NUMERO_ID?: string;
+  WHATSAPP_VERIFICATION?: string;
+  /** Le numéro, en chiffres, pour le lien qui ouvre WhatsApp (variable, pas un secret). */
+  WHATSAPP_NUMERO?: string;
 }
