@@ -1,0 +1,66 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { type EtatAccueil, SERVICES } from "@/lib/clone-accueil";
+import { TC } from "@/lib/textes-clone";
+import { BrancherCompte, cadre, Confirmer, CONTOUR, lireJson, poster } from "../gestes";
+
+export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour: "refuse" | "erreur" | null }) {
+  const router = useRouter();
+  const [etat, setEtat] = useState<EtatAccueil>(initial);
+  const [ouvert, setOuvert] = useState(false);
+  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.compteRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  const relire = useCallback(async () => {
+    const e = await lireJson<EtatAccueil>("/api/clone/accueil");
+    if (e) setEtat(e);
+    return e;
+  }, []);
+  // Le retour de Google lu une fois : l'adresse redevient celle de l'écran.
+  useEffect(() => {
+    if (retour) router.replace("/clone/comptes");
+  }, [retour, router]);
+
+  const branches = etat.comptes.filter((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+  const libres = SERVICES.filter((s) => !branches.some((c) => c.service === s));
+  const compte = branches.find((c) => c.compte)?.compte;
+  return (
+    <>
+      {branches.length > 0 && (
+        <div className={cadre(false)} data-testid="compte-google">
+          <div className="flex flex-col gap-0.5">
+            <b>{TC.google}</b>
+            {compte && <span className="text-[14px] text-muted-ink">{compte}</span>}
+          </div>
+          {branches.map((c) => (
+            <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+          ))}
+          <div>
+            <button type="button" className={CONTOUR} onClick={() => setOuvert(true)}>{TC.debrancher}</button>
+          </div>
+        </div>
+      )}
+      {libres.map((s) => (
+        <div key={s} className={cadre(false)} data-testid={`brancher-${s}`}>
+          <BrancherCompte service={s} depuis="comptes" />
+        </div>
+      ))}
+      {note && <p role="status" className="text-[14px] text-muted-ink">{note}</p>}
+      <Confirmer
+        question={TC.debrancherConfirmer}
+        action={TC.debrancher}
+        ouvert={ouvert}
+        fermer={() => setOuvert(false)}
+        faire={async () => {
+          const r = await poster("/api/clone/comptes/debrancher", {});
+          // Un refus alors que Google n'est plus branché : déjà débranché ailleurs (un autre onglet), l'écran relu le montre.
+          // Sinon, ou si l'écran ne se relit pas, le souci est dit : jamais « débranché » sur un écran qui dit le contraire.
+          const relu = await relire();
+          const encore = !!relu?.comptes.some((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+          if (!relu || encore) setNote(TC.erreurGenerale);
+          else setNote(r.ok ? (r.corps.revoque === true ? TC.debranche : TC.debrancheNonConfirme) : null);
+        }}
+      />
+    </>
+  );
+}

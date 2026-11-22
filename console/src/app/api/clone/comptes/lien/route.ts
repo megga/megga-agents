@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { SERVICES, type Service } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
+import { RETOUR_TEMOIN } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Le lien de consentement de Google pour brancher un compte (lot C2.3, la porte et le relais du lot C2.2) : le titulaire
@@ -13,12 +14,14 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { service?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { service?: unknown; depuis?: unknown } | null;
   if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
   try {
     const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service });
     if (typeof url !== "string" || !url.startsWith("https://accounts.google.com/")) return refus(503);
-    return Response.json({ url }, { headers: { "cache-control": "no-store" } });
+    // Parti de l'écran Mes comptes : le retour de Google y ramène (un témoin de 10 minutes, lu par la route du retour seule).
+    const temoin = c!.depuis === "comptes" ? `${RETOUR_TEMOIN}=comptes; Path=/api/clone/google; Max-Age=600; HttpOnly; Secure; SameSite=Lax` : `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+    return Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     return statut === 400 ? refus(400, TC.erreurBranchement) : refus(503);

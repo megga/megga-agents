@@ -3,6 +3,8 @@
 // Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
 
 export const SERVICES = ["gmail", "google_agenda"] as const;
+/** Le témoin qui dit où revenir après l'écran de consentement de Google (lot C2.4). */
+export const RETOUR_TEMOIN = "clone-retour";
 export const DOMAINES = ["mails", "agenda", "administratif"] as const;
 export const NIVEAUX = ["observer", "proposer", "agir"] as const;
 export type Service = (typeof SERVICES)[number];

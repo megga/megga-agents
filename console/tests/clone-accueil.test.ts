@@ -3,6 +3,7 @@ import { GET as lireAccueil } from "@/app/api/clone/accueil/route";
 import { POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
 import { POST as regler } from "@/app/api/clone/autonomie/route";
 import { POST as lien } from "@/app/api/clone/comptes/lien/route";
+import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
 import { GET as retourGoogle } from "@/app/api/clone/google/route";
 import { POST as corriger } from "@/app/api/clone/portrait/route";
 import { oublierSessions } from "@/lib/clone";
@@ -165,9 +166,43 @@ describe("les routes de l'accueil", () => {
     expect(porte.appels).toEqual([]);
   });
 
+  it("Mes comptes (lot C2.4) : parti de l'écran, le retour de Google y ramène ; débrancher dit si Google l'a confirmé", async () => {
+    porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
+    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "google_agenda", depuis: "comptes" }));
+    const temoin = r.headers.get("set-cookie") ?? "";
+    expect(temoin).toMatch(/^clone-retour=comptes; Path=\/api\/clone\/google; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+    // Depuis l'accueil, le témoin est effacé.
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
+    const retour = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "autre=1; clone-retour=comptes" } }));
+    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(retour.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
+
+    // Un autre témoin, ou aucun : retour à l'espace.
+    const ailleurs = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=autre" } }));
+    expect(ailleurs.headers.get("location")).toBe("https://app.megga.ai/clone?compte=branche");
+
+    porte.reponse = { revoque: true };
+    expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: true });
+    porte.reponse = { revoque: false };
+    expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: false });
+    expect(porte.appels.at(-1)).toEqual({ methode: "DELETE", chemin: "/comptes/google", corps: undefined });
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}, "https://pirate.example"))).status).toBe(403);
+    porte.statut = 400;
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(400);
+    porte.statut = 500;
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(503);
+    etat.titulaire = null;
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(401);
+    // Sans session, le retour de Google mène à la connexion et efface aussi le témoin.
+    const sansSession = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=comptes" } }));
+    expect(sansSession.headers.get("location")).toBe("https://app.megga.ai/connexion");
+    expect(sansSession.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
+  });
+
   it("le portrait corrigé d'un geste, et le curseur d'un domaine", async () => {
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "mission", id: 4, valeur: "acceptee" }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, supprimer: true }))).status).toBe(200);
+    expect((await corriger(ecrit("/api/clone/portrait", { genre: "personne", id: 3, valeur: "  associée  " }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "secret", id: 2, supprimer: true }))).status).toBe(400);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 0, supprimer: true }))).status).toBe(400);
     porte.reponse = { mails: "agir", agenda: "proposer", administratif: "proposer" };
@@ -176,6 +211,7 @@ describe("les routes de l'accueil", () => {
     expect(porte.appels).toEqual([
       { methode: "POST", chemin: "/portrait/corriger", corps: { genre: "mission", id: 4, valeur: "acceptee" } },
       { methode: "POST", chemin: "/portrait/corriger", corps: { genre: "fait", id: 2, supprimer: true } },
+      { methode: "POST", chemin: "/portrait/corriger", corps: { genre: "personne", id: 3, valeur: "associée" } },
       { methode: "PUT", chemin: "/autonomie/domaine", corps: { domaine: "mails", niveau: "agir" } },
     ]);
   });
