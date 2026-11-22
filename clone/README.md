@@ -67,6 +67,14 @@ En local, avec les deux Workers (il faut d'abord poser les secrets dans `.dev.va
 cd clone && npm run dev
 ```
 
+## Déployer
+
+Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Julien. Avant le premier déploiement :
+
+- l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
+- les `namespace_id` 1001 et 1002 du débit sont réservés à ce Worker dans le compte Cloudflare ;
+- une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
+
 ## Les choix
 
 - **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.

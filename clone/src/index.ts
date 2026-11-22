@@ -141,8 +141,19 @@ async function releves(env: Env, r: Request): Promise<Response> {
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
-  const tropVite = () => reponse({ erreur: "trop de requêtes : réessayez dans une minute" }, 429);
-  if (r.method === "POST" && (chemin === "/inscription" || chemin === "/connexion" || chemin === "/stripe") && !(await parAdresse(env, r))) return tropVite();
+  const tropVite = () => {
+    const rep = erreur("trop de requêtes", 429);
+    rep.headers.set("retry-after", "60");
+    return rep;
+  };
+  if ((r.method === "POST" && (chemin === "/inscription" || chemin === "/connexion")) || chemin === "/interne/releves") {
+    const d = await parAdresse(env, r);
+    if (d === "sans-adresse") {
+      console.log(JSON.stringify({ porte: "debit-sans-adresse" }));
+      return erreur("requête refusée");
+    }
+    if (d === "trop") return tropVite();
+  }
   if (r.method === "POST" && chemin === "/inscription") return inscription(env, r);
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("La connexion se fera par clé d'accès (passkey) et double authentification, au lot C1. Le prototype ne délivre une session qu'à l'inscription.", 501);

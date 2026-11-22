@@ -1,17 +1,30 @@
 // Le débit (docs/clone-agent/08, C1 : « la limitation du débit ») : compté par Cloudflare, avant tout réveil d'une
 // instance, pour qu'un abus ne coûte ni calcul ni modèle. Par adresse pour ce qui vient sans session (inscription,
-// Stripe), par titulaire ensuite. L'adresse n'est jamais gardée : seule son empreinte sert de clé, le temps du compte.
+// connexion, relevés de MEGGA), par titulaire ensuite. L'adresse n'est jamais gardée : seule son empreinte sert de clé.
 //
-// L'instance garde son propre compte (30 messages par minute) : une seconde ligne, si la porte était contournée.
+// C'est un premier filtre, approché : Cloudflare compte lieu par lieu, avec une cohérence éventuelle. La seule limite
+// stricte reste celle de l'instance (30 messages par minute). Stripe n'est pas compté : sa signature sert de garde,
+// et ses rafales légitimes ne doivent jamais être refusées. Les namespace_id 1001 et 1002 sont réservés à ce Worker
+// dans le compte Cloudflare.
 
 import type { Env } from "../env";
 import { hmac } from "../titulaire/chiffrement";
 
-/** Vrai si la requête passe. Sans adresse (le moteur local des essais), rien n'est compté ; en production, Cloudflare la donne toujours. */
-export async function parAdresse(env: Env, r: Request): Promise<boolean> {
+/** La clé d'une adresse : IPv4 entière, IPv6 réduite à son préfixe /64 (un client en change à chaque requête). */
+export function cleAdresse(adresse: string): string {
+  if (!adresse.includes(":")) return adresse;
+  const [tete, queue = ""] = adresse.split("::");
+  const groupes = [...tete.split(":").filter(Boolean)];
+  const fin = queue.split(":").filter(Boolean);
+  while (groupes.length + fin.length < 8) groupes.push("0");
+  return [...groupes, ...fin].slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, "")).join(":");
+}
+
+/** « passe », « trop » (429), ou « sans-adresse » : hors essai, Cloudflare donne toujours l'adresse. */
+export async function parAdresse(env: Env, r: Request): Promise<"passe" | "trop" | "sans-adresse"> {
   const adresse = r.headers.get("cf-connecting-ip");
-  if (!adresse) return env.MODE === "essai";
-  return (await env.DEBIT_ADRESSE.limit({ key: await hmac(env.CLE_ANNUAIRE, `adresse:${adresse}`) })).success;
+  if (!adresse) return env.MODE === "essai" ? "passe" : "sans-adresse";
+  return (await env.DEBIT_ADRESSE.limit({ key: await hmac(env.CLE_ANNUAIRE, `adresse:${cleAdresse(adresse)}`) })).success ? "passe" : "trop";
 }
 
 export async function parTitulaire(env: Env, titulaire: string): Promise<boolean> {
