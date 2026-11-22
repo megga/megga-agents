@@ -153,10 +153,10 @@ function sessionDe(titulaire: string, env: Env, refusee?: string): Promise<strin
  * la route du clone. Une session refusée (révoquée ailleurs) est redemandée une fois. Son corps JSON, ou RefusPorte avec
  * le statut de la porte.
  */
-export async function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+export async function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
-      method: corps === undefined ? "GET" : "POST",
+      method: methode ?? (corps === undefined ? "GET" : "POST"),
       headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
       body: corps === undefined ? undefined : JSON.stringify(corps),
       signal: AbortSignal.timeout(delaiMs),
@@ -169,6 +169,14 @@ export async function auClone<T>(titulaire: string, chemin: string, corps?: unkn
   }
   if (!r.ok) throw new RefusPorte(r.status, `porte ${r.status}`);
   return r.json() as Promise<T>;
+}
+
+/**
+ * La session de la porte d'un titulaire, pour un appel que la console ne fait pas elle-même (CopilotKit et son agent AG-UI,
+ * lot C2.3) : elle reste côté serveur, jamais dans le navigateur.
+ */
+export function sessionDuClone(titulaire: string, env: Env = process.env): Promise<string> {
+  return sessionDe(titulaire, env);
 }
 
 /** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */

@@ -1,0 +1,26 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auClone, RefusPorte } from "@/lib/clone";
+import { SERVICES, type Service } from "@/lib/clone-accueil";
+import { titulaireDe } from "@/lib/clone-session";
+import { TC } from "@/lib/textes-clone";
+
+// Le lien de consentement de Google pour brancher un compte (lot C2.3, la porte et le relais du lot C2.2) : le titulaire
+// branche lui-même, sans MEGGA. Seule une adresse de l'écran de consentement de Google repart vers le navigateur.
+
+const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403);
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  const c = (await requete.json().catch(() => null)) as { service?: unknown } | null;
+  if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
+  try {
+    const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service });
+    if (typeof url !== "string" || !url.startsWith("https://accounts.google.com/")) return refus(503);
+    return Response.json({ url }, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    const statut = e instanceof RefusPorte ? e.statut : 503;
+    return statut === 400 ? refus(400, TC.erreurBranchement) : refus(503);
+  }
+}
