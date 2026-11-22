@@ -64,7 +64,10 @@ const PAS_DES_NOMS = new Set(
   ).split(" "),
 );
 
-const MOT_PROPRE = "[A-ZÀ-Þ][a-zà-ÿ'’-]+";
+// Un mot à majuscule, dans tout alphabet (« Γιώργος »), composé compris (« Anne-Sophie »).
+const MOT_PROPRE = "\\p{Lu}[\\p{Ll}'’]+(?:-\\p{Lu}?[\\p{Ll}'’]+)*";
+// Un titre qui annonce un nom, même écrit sans majuscule (« dr. martin dupont »).
+const TITRE = "(?:[Dd]r|[Dd]octeur|[Pp]rof|[Mm]onsieur|[Mm]adame|[Mm]ademoiselle|M|Mme|Mlle|Me|Mr|Mrs|Ms|Herr|Frau|Sr|Sra)\\.?";
 
 export interface Resultat {
   texte: string;
@@ -88,7 +91,12 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
     t = remplacerHorsJetons(t, motif, () => compter(jetonDe(table, c.valeur, GENRE_CONNU[c.genre])));
   }
   t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
-  t = remplacerHorsJetons(t, /(?<![\w+])(?:\+\d{2,3}|0)[\s.]?\d(?:[\s.]?\d){7,11}(?![\w])/g, (m) => compter(jetonDe(table, m, "TELEPHONE")));
+  // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
+  t = remplacerHorsJetons(
+    t,
+    /(?<![\w+])(?:(?:\+\d{1,3}|0)[\s.-]?\d(?:[\s.-]?\d){7,11}|\(\d{2,4}\)[\s.-]?\d(?:[\s.-]?\d){6,9})(?![\w])/g,
+    (m) => compter(jetonDe(table, m, "TELEPHONE")),
+  );
 
   // 2. Les autres valeurs connues de l'instance, les plus longues d'abord ; et le prénom seul d'une personne connue.
   const valeurs: { valeur: string; genre: string; prenomDe?: string }[] = [];
@@ -124,6 +132,11 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
 
   // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
   //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
+  t = remplacerHorsJetons(
+    t,
+    new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)[\\p{L}'’-]{2,}(?:\\s+(?!(?:et|and|und|y|e|ou|or)\\b)[\\p{L}'’-]{2,})?`, "gu"),
+    (m) => compter(jetonDe(table, m, "PERSONNE")),
+  );
   t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:\\s+${MOT_PROPRE})+`, "gu"), (m) => {
     const mots = m.split(/\s+/);
     while (mots.length && PAS_DES_NOMS.has(mots[0])) mots.shift();

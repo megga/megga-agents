@@ -11,7 +11,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Bloc, Classe, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
-import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, reserverSur } from "./tresorerie";
+import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
@@ -93,10 +93,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // maison ; les modèles maison au plafond, rien ne part.
     const PRIX_EXT = lirePrix(req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD);
     const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
-    let reserve: string | null = null;
+    let reserve: Reservation = null;
+    const gratuit = req.gratuit === true;
     if (route === "exterieur") {
       // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel).
-      reserve = await reserverSur(this.env, "anthropic", coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000));
+      reserve = await reserverSur(this.env, "anthropic", coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000), gratuit);
       if (!reserve) {
         route = "maison";
         motif = "plafond-fournisseur";
@@ -105,7 +106,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     }
     let maisonFermee = false;
     if (route === "maison") {
-      reserve = await reserverSur(this.env, "maison", coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000));
+      reserve = await reserverSur(this.env, "maison", coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000), gratuit);
       maisonFermee = !reserve;
       masques = 0;
     }
@@ -141,12 +142,12 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         ({ blocs, arret, usage } = s);
       }
     } catch (e) {
-      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye);
+      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye, gratuit);
       throw e;
     }
     // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
     const depense = cout(route === "exterieur" ? PRIX_EXT : PRIX_MAISON, usage);
-    if (reserve || depense) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, depense);
+    if (reserve || depense) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, depense, gratuit);
     // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
     // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
     const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);

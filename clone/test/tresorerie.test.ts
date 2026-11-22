@@ -22,7 +22,7 @@ const inscrire = async (courriel: string) =>
 
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string }[];
 const vers = (j: { chemin: string }[], route: "exterieur" | "maison") => j.filter((x) => (route === "exterieur" ? x.chemin === "/v1/messages" : x.chemin.endsWith("/chat/completions")));
-const caisse = (f: "anthropic" | "maison") => env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName(f));
+const caisse = (f: "anthropic" | "maison" | "anthropic:gratuit") => env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName(f));
 
 beforeEach(async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
@@ -73,6 +73,24 @@ describe("les plafonds", () => {
     expect(r.credits).toBe(0);
     expect(await journal()).toHaveLength(0);
     expect((await appel("/moi", jeton)).credits.utilises).toBe(0);
+  });
+
+  it("la part des gratuits prise : un gratuit passe aux modèles maison, un payant va encore chez Claude", async () => {
+    const gratuit = await inscrire("part-gratuit@exemple.fr");
+    const payant = await inscrire("part-payant@exemple.fr");
+    await runInDurableObject(await instanceDe(env, payant.titulaire, "europe"), async (_o, ctx) => {
+      ctx.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('offre', 'plus') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
+    });
+    // 30 % des 50 dollars du jour : 15 dollars pour tous les gratuits.
+    await caisse("anthropic:gratuit").regler(null, 15_000_000);
+    await appel("/messages", gratuit.jeton, { texte: "Bonjour." });
+    let j = await journal();
+    expect(vers(j, "exterieur")).toHaveLength(0);
+    expect(vers(j, "maison").length).toBeGreaterThan(0);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await appel("/messages", payant.jeton, { texte: "Bonjour." });
+    j = await journal();
+    expect(vers(j, "exterieur").length).toBeGreaterThan(0);
   });
 
   it("Claude au plafond : la tâche passe aux modèles maison ; les deux au plafond, rien ne part", async () => {

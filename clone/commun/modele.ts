@@ -58,6 +58,8 @@ export interface RequeteModele {
   lecture?: boolean;
   /** Des textes marqués sensibles par l'instance (faits sensibles, sources marquées) : classe A d'office. */
   sensibles?: string[];
+  /** Un titulaire de l'offre gratuite : sa dépense compte aussi dans la part des gratuits (passerelle/src/tresorerie.ts). */
+  gratuit?: boolean;
 }
 
 export type Route = "maison" | "exterieur";

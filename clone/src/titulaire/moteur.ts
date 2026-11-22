@@ -105,6 +105,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       gamme: t.gamme,
       niveau,
       langue: config.langue,
+      gratuit: (m.reglage("offre") ?? "free") === "free",
       systeme: t.systeme,
       outils: pourModele(t.outils),
       fil,

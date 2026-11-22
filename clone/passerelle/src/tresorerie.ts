@@ -25,6 +25,8 @@ export interface EnvTresorerie {
   /** Plafonds du jour, en dollars, par fournisseur. */
   PLAFOND_JOUR_ANTHROPIC: string;
   PLAFOND_JOUR_MAISON: string;
+  /** La part du plafond de chaque fournisseur que les titulaires gratuits peuvent prendre à eux tous (0,3 par défaut). */
+  PART_GRATUIT?: string;
 }
 
 export interface Usage {
@@ -111,26 +113,51 @@ export const plafondMicro = (dollars: string | undefined): number => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1_000_000) : 0;
 };
 
-export const tresorerie = (env: EnvTresorerie, f: Fournisseur) => env.TRESORERIE.get(env.TRESORERIE.idFromName(f));
+/** La caisse du fournisseur (toute la dépense), ou celle de la part des gratuits (« anthropic:gratuit »). */
+export const tresorerie = (env: EnvTresorerie, nom: string) => env.TRESORERIE.get(env.TRESORERIE.idFromName(nom));
+
+/**
+ * Une réservation : dans la caisse du fournisseur, et, pour un titulaire gratuit, aussi dans la part des gratuits. Des
+ * comptes gratuits sans fin n'épuisent ainsi jamais plus que leur part : le reste du plafond attend les payants.
+ */
+export type Reservation = { principal: string; gratuit?: string } | null;
+
+const partGratuit = (env: EnvTresorerie) => {
+  const p = Number(env.PART_GRATUIT ?? "0.3");
+  return Number.isFinite(p) && p >= 0 && p <= 1 ? p : 0;
+};
 
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
-export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number): Promise<string | null> {
+export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number, gratuit = false): Promise<Reservation> {
+  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON);
+  let part: string | null = null;
   try {
-    return await tresorerie(env, f).reserver(estimation, plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON));
+    if (gratuit) {
+      part = await tresorerie(env, `${f}:gratuit`).reserver(estimation, Math.floor(plafond * partGratuit(env)));
+      if (!part) return null;
+    }
+    const principal = await tresorerie(env, f).reserver(estimation, plafond);
+    if (principal) return { principal, ...(part ? { gratuit: part } : {}) };
   } catch {
     console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "lecture" }));
-    return null;
   }
+  if (part) await reglerUne(env, `${f}:gratuit`, part, 0);
+  return null;
 }
 
 /** Régler après un appel déjà fait : une panne est consignée et réessayée une fois, la réponse n'est jamais perdue. */
-export async function reglerSur(env: EnvTresorerie, f: Fournisseur, reservation: string | null, reel: number): Promise<void> {
+export async function reglerSur(env: EnvTresorerie, f: Fournisseur, reservation: Reservation, reel: number, gratuit = false): Promise<void> {
+  await reglerUne(env, f, reservation?.principal ?? null, reel);
+  if (gratuit) await reglerUne(env, `${f}:gratuit`, reservation?.gratuit ?? null, reel);
+}
+
+async function reglerUne(env: EnvTresorerie, nom: string, reservation: string | null, reel: number): Promise<void> {
   for (let essai = 0; essai < 2; essai++) {
     try {
-      await tresorerie(env, f).regler(reservation, reel);
+      await tresorerie(env, nom).regler(reservation, reel);
       return;
     } catch {
-      console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "ecriture", essai }));
+      console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: nom, temps: "ecriture", essai }));
     }
   }
 }

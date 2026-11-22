@@ -128,6 +128,8 @@ describe("le cycle de vie complet", () => {
     expect(suivants.slice(0, premiers.length)).toEqual(premiers);
     expect(JSON.stringify(suivants)).toContain('"signature":"sig-');
     expect((await appel("/moi", { jeton })).corps.accueilTermine).toBe(true);
+    // Terminé, l'accueil est fermé : ce n'est pas une conversation gratuite sans fin.
+    expect((await appel("/accueil", { jeton, corps: { message: "Encore un mot." } })).statut).toBe(400);
 
     // Une correction du portrait, dite par le titulaire.
     await appel("/portrait/corriger", { jeton, corps: { genre: "personne", id: portrait.personnes[0].id, valeur: "associé et ami" } });

@@ -4,6 +4,8 @@
 
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { classer } from "../passerelle/src/classes";
+import { nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
 
 type Json = Record<string, any>;
 
@@ -50,5 +52,37 @@ describe("la sécurité du clone (revue de C1.7b)", () => {
     await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT");
     for (const corps of ["vir⁣ement", "virеment", "I⁤BAN", "ＩＢＡＮ", "numéro de\ncarte", "Numéro de carte"])
       expect(await outil(jeton, "envoyer_mail", { a: "regle@exemple.fr", sujet: "Bonjour", corps }), JSON.stringify(corps)).toMatchObject({ decision: "refuser", raison: expect.stringMatching(/règles/) });
+  });
+});
+
+describe("le sas et la classe A (revue de C1.7b)", () => {
+  it("masque les téléphones à tirets ou entre parenthèses, les noms composés, d'autres alphabets, et après un titre", () => {
+    const cas: [string, string][] = [
+      ["Appelle le 06-12-34-56-78.", "06-12-34-56-78"],
+      ["Call (415) 555-0134 tomorrow.", "(415) 555-0134"],
+      ["Écris à Anne-Sophie Durand demain.", "Anne-Sophie"],
+      ["Rendez-vous avec Γιώργος Παπαδόπουλος.", "Γιώργος"],
+      ["Le rendez-vous chez le dr. martin dupont est déplacé.", "martin dupont"],
+    ];
+    for (const [texte, valeur] of cas) {
+      const table = nouvelleTable();
+      const r = pseudonymiser(texte, table, []);
+      expect(r.texte, texte).not.toContain(valeur);
+      expect(reidentifier(r.texte, table)).toBe(texte);
+    }
+    // Une date n'est pas un téléphone.
+    expect(pseudonymiser("Le 2026-12-01 ou le 01-12-2026.", nouvelleTable(), []).texte).toBe("Le 2026-12-01 ou le 01-12-2026.");
+  });
+
+  it("met en classe A un IBAN en minuscules ou à tirets, une carte à points, et la santé ou le juridique en anglais", () => {
+    for (const t of [
+      "fr76 3000 6000 0112 3456 7890 189",
+      "FR76-3000-6000-0112-3456-7890-189",
+      "4111.1111.1111.1111",
+      "My lawyer filed the lawsuit.",
+      "She is pregnant and HIV positive.",
+    ])
+      expect(classer([t], true).classe, t).toBe("A");
+    expect(classer(["Rendez-vous jeudi à 10 h pour le devis."], true).classe).toBe("B");
   });
 });

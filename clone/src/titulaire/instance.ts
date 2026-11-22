@@ -41,6 +41,9 @@ export interface Initialisation {
   pointDuJour?: string;
 }
 
+/** Les messages de l'accueil au plus, par titulaire. */
+const ACCUEIL_MAX = 80;
+
 export class Titulaire extends DurableObject<Env> {
   private m: Magasin;
   private file: Promise<unknown> = Promise.resolve();
@@ -202,11 +205,19 @@ export class Titulaire extends DurableObject<Env> {
 
   // ---------- Le cycle de vie, côté titulaire ----------
 
-  /** L'onboarding : une conversation suivie avec l'agent d'accueil (docs/clone-agent/03). Ne coûte aucun crédit. */
+  /**
+   * L'onboarding : une conversation suivie avec l'agent d'accueil (docs/clone-agent/03). Ne coûte aucun crédit : il se
+   * ferme donc une fois terminé, et au plus tard après ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme
+   * d'une conversation gratuite sans fin.
+   */
   async accueil(texte: string): Promise<ResultatTache & { termine: boolean }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
+      if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
+      const tours = Number(m.reglage("accueil_tours") ?? 0) + 1;
+      m.poser("accueil_tours", tours);
+      if (tours >= ACCUEIL_MAX) m.poser("accueil_termine", 1);
       let id = m.reglage("tache_accueil");
       if (!id) {
         id = crypto.randomUUID();
