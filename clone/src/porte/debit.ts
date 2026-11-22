@@ -23,7 +23,10 @@ export function cleAdresse(adresse: string): string {
   return [...groupes, ...fin].slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, "")).join(":");
 }
 
-/** « passe », « trop » (429), ou « sans-adresse » : hors essai, Cloudflare donne toujours l'adresse. */
+/**
+ * « passe », « trop » (429), ou « sans-adresse » : hors essai, Cloudflare donne toujours l'adresse d'une requête venue
+ * d'Internet. Un appel par liaison de service n'en a pas : il ne doit jamais passer par ces routes publiques.
+ */
 export async function parAdresse(env: Env, r: Request): Promise<"passe" | "trop" | "sans-adresse"> {
   // Avec la « Pseudo IPv4 » de Cloudflare, cf-connecting-ip porte une fausse IPv4 : la vraie IPv6 est à côté.
   const adresse = r.headers.get("cf-connecting-ipv6") ?? r.headers.get("cf-connecting-ip");
