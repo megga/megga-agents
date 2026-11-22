@@ -189,7 +189,14 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                 raise erreur(e) from e
             url = session["url"]
             # Seulement la session : un abonnement relié entre-temps par le webhook reste (fusionner_stripe).
-            await bd(abonnements.fusionner_stripe, ident, {"session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}})
+            ecrit = await bd(abonnements.fusionner_stripe, ident, {"session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}},
+                             lambda actuel: not actuel.get("abonnement"))
+            if ecrit is None:  # un abonnement relié pendant ce temps : cette session ne sera jamais payée en plus
+                try:
+                    await branche().expirer_session(session["id"])
+                except StripeErreur as e:
+                    log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, e.message)
+                raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
         return {"client": ident, "url": url}
 
     @r.post("/clients/{ident}/stripe/portail")

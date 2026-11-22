@@ -264,9 +264,11 @@ def test_une_session_deja_payee_n_en_ouvre_pas_une_autre_et_le_webhook_n_est_jam
     t.stripe.etat = "expired"
     t.stripe.pendant_session = lambda: evenement(t, "checkout.session.completed", {
         "mode": "subscription", "customer": "cus_1", "subscription": "sub_1", "payment_status": "paid", "metadata": {"client": "exemple"}})
-    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 200
+    # La nouvelle session n'est pas rendue (409) et se ferme : elle ne sera jamais payée en plus.
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["stripe"]["relie"]
+    assert [p for _, p, _, _ in t.stripe.appels if p.endswith("/expire")][-1] == "/v1/checkout/sessions/cs_2/expire"
 
 
 def test_un_client_qui_paie_autrement_ne_paie_pas_par_carte(atelier):
