@@ -103,6 +103,7 @@ export class Titulaire extends DurableObject<Env> {
       credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges) * 0.2 },
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
+      coupe: m.reglage("coupe_megga") === "1",
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'"),
@@ -119,11 +120,40 @@ export class Titulaire extends DurableObject<Env> {
 
   async regler(r: { pause?: boolean; niveau?: Niveau }): Promise<void> {
     this.m.titulaire;
+    // Un clone coupé par MEGGA ne se relance que par MEGGA (couperParMegga).
+    const coupe = this.m.reglage("coupe_megga") === "1";
+    if (r.pause === false && coupe) throw new Error("clone coupé par MEGGA : relance impossible");
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
+    // Une pause demandée pendant la coupure est celle que la relance rendra.
+    if (r.pause === true && coupe) this.m.poser("pause_avant_coupe", 1);
     if (r.niveau) {
       const c = this.m.config();
       this.m.poserConfig({ ...c, clone: { ...c.clone, niveau: r.niveau } });
     }
+  }
+
+  /**
+   * MEGGA coupe le clone (lot C1.6) : il passe en pause et le titulaire ne peut pas le relancer ; ou MEGGA le relance. Le
+   * titulaire est prévenu dans ses notifications, chaque fois. Rejouable.
+   */
+  async couperParMegga(coupe: boolean): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    if ((m.reglage("coupe_megga") === "1") === coupe) return;
+    m.poser("coupe_megga", coupe ? 1 : 0);
+    // La pause du titulaire d'avant la coupure lui est rendue à la relance ; ses échéances reprennent tout de suite.
+    if (coupe) {
+      m.poser("pause_avant_coupe", m.reglage("pause") === "1" ? 1 : 0);
+      m.poser("pause", 1);
+    } else {
+      m.poser("pause", m.reglage("pause_avant_coupe") === "1" ? 1 : 0);
+      // Seules les échéances mises de côté pendant la coupure (marquées) reprennent tout de suite.
+      m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, '$.coupee') WHERE json_extract(donnees, '$.coupee') = 1", Date.now());
+      const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
+      if (prochaine) await this.ctx.storage.setAlarm(prochaine);
+    }
+    const texte = coupe ? "MEGGA a mis votre clone en pause." : "MEGGA a relancé votre clone.";
+    m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
@@ -269,6 +299,8 @@ export class Titulaire extends DurableObject<Env> {
       Date.now(),
     );
     const id = m.dernier();
+    // Coupé par MEGGA : le mail est gardé, ni trié ni compté dans le quota de l'offre.
+    if (m.reglage("coupe_megga") === "1") return { reponse: "", actions: [], credits: 0 };
     if (tries >= OFFRES[(m.reglage("offre") ?? "free") as Offre].mailsTries) return { reponse: "", actions: [], credits: 0 };
     m.poser("mails_tries", tries + 1);
     return this.enSerie(async () =>
@@ -295,6 +327,8 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
       if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
+      // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
+      if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
       if (decision === "non") {
         m.sql("UPDATE a_valider SET etat = 'refuse' WHERE id = ?", id);
@@ -370,6 +404,14 @@ export class Titulaire extends DurableObject<Env> {
   async alarm(): Promise<void> {
     const m = this.m;
     if (!m.reglage("titulaire")) return;
+    // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
+    // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
+    if (m.reglage("coupe_megga") === "1")
+      m.sql(
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre <> 'expiration'",
+        Date.now() + 365 * 86_400_000,
+        Date.now(),
+      );
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);

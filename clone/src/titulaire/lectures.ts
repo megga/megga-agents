@@ -167,7 +167,7 @@ export async function exporter(m: Magasin) {
 /** Le relevé chiffré : des nombres seulement, jamais de contenu ni de nom (docs/clone-agent/13). */
 export function releve(m: Magasin): Record<string, number | string> {
   if (!m.reglage("titulaire")) return { initialise: 0 };
-  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", ...m.jauge() };
+  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, ...m.jauge() };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'");
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");

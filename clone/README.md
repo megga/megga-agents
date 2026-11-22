@@ -35,13 +35,14 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Journal, notifications | `GET /journal`, `GET /notifications` | ce que le clone a fait ; le point du jour, composé sans modèle |
 | Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
+| Console de MEGGA | `GET /interne/admin/totaux`, `GET /interne/admin/titulaire?id=`, `POST /interne/admin/couper`, `/relancer` (clé d'administration) | des totaux (zone, pays, offre, inscrits et actifs du jour et des 7 jours) et la fiche d'un titulaire par son identifiant opaque, en nombres seulement ; couper arrête tout appel de modèle et toute action (même validée), sans que le titulaire puisse le relancer, et le prévient ; la relance lui rend sa pause d'avant ; un pays ou une zone de moins de 5 titulaires se fond dans « autres », affiché seulement à partir de 5 ; les places gratuites restantes du mois |
 | Conversation | `POST /messages`, `GET /conversation` (`?avant=` pour remonter) | chaque demande et chaque réponse gardées chiffrées (2 000 messages au plus) ; les 12 derniers redonnés au clone avant la demande, balisés comme contexte, jamais dans ses consignes, et seulement ceux d'une tâche partie vers l'extérieur (jamais de classe A) |
 | Export | `GET /export` | tout, lisible |
 | Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
 
 ## Ce que les essais prouvent
 
-`npm test` : 98 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 107 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;

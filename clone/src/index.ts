@@ -7,6 +7,7 @@ import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
+import * as admin from "./porte/admin";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -130,9 +131,9 @@ async function consoleAutorisee(env: Env, r: Request): Promise<boolean> {
 /** Les sessions données à la console sont courtes : elle les renouvelle tant que son compte est connecté. */
 const SESSION_CONSOLE_MS = 15 * 60_000;
 
-type Ligne = { id: string; zone: string; generation: number };
+type Ligne = { id: string; zone: string; generation: number; vu_le: number | null };
 const ligneActive = (env: Env, titulaire: string) =>
-  env.ANNUAIRE.prepare("SELECT id, zone, generation FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
+  env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
 /**
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
@@ -178,9 +179,28 @@ async function stripe(env: Env, r: Request): Promise<Response> {
 }
 
 /** Le relevé chiffré de tous les titulaires, pour MEGGA : des nombres, jamais de contenu. */
-async function releves(env: Env, r: Request): Promise<Response> {
+async function adminAutorise(env: Env, r: Request): Promise<boolean> {
   const jeton = (r.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-  if (!env.CLE_ADMIN || !egal(await hmac(env.CLE_ADMIN, jeton), await hmac(env.CLE_ADMIN, env.CLE_ADMIN))) return erreur("non autorisé", 401);
+  return !!env.CLE_ADMIN && egal(await hmac(env.CLE_ADMIN, jeton), await hmac(env.CLE_ADMIN, env.CLE_ADMIN));
+}
+
+/** Les routes de MEGGA sur les clones (src/porte/admin.ts) : la clé d'administration, puis des nombres seulement. */
+async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
+  if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
+  if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
+    const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
+    return f ? reponse(f) : erreur("titulaire introuvable", 404);
+  }
+  if (r.method === "POST" && (chemin === "/interne/admin/couper" || chemin === "/interne/admin/relancer")) {
+    const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+    return (await admin.couper(env, titulaire, chemin.endsWith("couper"))) ? reponse({ coupe: chemin.endsWith("couper") }) : erreur("titulaire introuvable", 404);
+  }
+  return erreur("introuvable", 404);
+}
+
+async function releves(env: Env, r: Request): Promise<Response> {
+  if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   const lignes = await env.ANNUAIRE.prepare("SELECT id, zone, offre FROM titulaires WHERE etat = 'actif' ORDER BY cree_le LIMIT 50").all<{ id: string; zone: string; offre: string }>();
   const l = [];
   for (const x of lignes.results) l.push({ titulaire: x.id, zone: x.zone, releve: await (await instance(env, x.id, x.zone)).releve() });
@@ -195,7 +215,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     rep.headers.set("retry-after", "60");
     return rep;
   };
-  if ((r.method === "POST" && (chemin === "/inscription" || chemin === "/connexion")) || chemin === "/interne/releves") {
+  if ((r.method === "POST" && (chemin === "/inscription" || chemin === "/connexion")) || chemin === "/interne/releves" || chemin.startsWith("/interne/admin/")) {
     const d = await parAdresse(env, r);
     if (d === "sans-adresse") {
       console.log(JSON.stringify({ porte: "debit-sans-adresse" }));
@@ -220,6 +240,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     return erreur("introuvable", 404);
   if (r.method === "POST" && chemin === "/stripe") return stripe(env, r);
   if (r.method === "GET" && chemin === "/interne/releves") return releves(env, r);
+  if (chemin.startsWith("/interne/admin/")) return routeAdmin(env, r, chemin);
 
   const session = await verifier(env.CLE_SESSION, (r.headers.get("authorization") ?? "").replace(/^Bearer /, "") || null);
   if (!session) return erreur("session absente ou expirée", 401);
@@ -227,6 +248,10 @@ async function route(env: Env, r: Request): Promise<Response> {
   const ligne = await ligneActive(env, session.t);
   // Une session d'une génération passée (révoquée par la console) ne vaut plus rien.
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
+  // Le jour de la dernière visite (les actifs de la console de MEGGA) : écrit une fois par jour au plus.
+  const jour = admin.debutDuJour();
+  // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
+  if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
   const moi = await instance(env, ligne.id, ligne.zone);
   const cle = `${r.method} ${chemin.replace(/\/\d+$/, "/:id")}`;
   const id = Number(chemin.split("/").pop());
@@ -307,7 +332,7 @@ export default {
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
