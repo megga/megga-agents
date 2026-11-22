@@ -340,8 +340,8 @@ export class Titulaire extends DurableObject<Env> {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const w = writable.getWriter();
     const code = new TextEncoder();
-    // Les événements s'écrivent dans l'ordre, sans attendre le lecteur : une écriture refusée (la console partie) n'arrête
-    // pas le tour, qui se garde quand même.
+    // Les événements s'écrivent dans l'ordre, sans attendre le lecteur : une écriture refusée (la console partie) est
+    // ignorée, et le tour, lancé dans l'instance, va à son terme et se garde comme par POST /accueil.
     const ev = (e: Record<string, unknown>) => void w.write(code.encode(`data: ${JSON.stringify({ ...e, timestamp: Date.now() })}\n\n`)).catch(() => undefined);
     ev({ type: "RUN_STARTED", threadId: ids.threadId, runId: ids.runId });
     const surCarte = (c: Carte) => {
@@ -352,7 +352,7 @@ export class Titulaire extends DurableObject<Env> {
       ev({ type: "TOOL_CALL_END", toolCallId: appel });
       ev({ type: "TOOL_CALL_RESULT", messageId: crypto.randomUUID(), toolCallId: appel, content: corps, role: "tool" });
     };
-    const travail = (async () => {
+    void (async () => {
       try {
         const r = await this.accueil(texte, surCarte);
         if (r.reponse.trim()) {
@@ -371,7 +371,6 @@ export class Titulaire extends DurableObject<Env> {
         await w.close().catch(() => undefined);
       }
     })();
-    this.ctx.waitUntil(travail);
     return readable;
   }
 

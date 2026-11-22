@@ -320,8 +320,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
       // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
       const c = await lireCorps(r, 1024 * 1024);
-      const derniers = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).filter((x) => x?.role === "user") : [];
-      const contenu = derniers.at(-1)?.content;
+      // Le dernier message doit être du titulaire : un tour relancé sans message neuf (régénérer) ne rejoue jamais l'ancien.
+      const dernier = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).at(-1) : undefined;
+      if (dernier?.role !== "user") throw new Refus("message attendu");
+      const contenu = dernier.content;
       const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
       const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
       const flux = await moi.accueilFlux(texte(brut.trim(), "message"), { threadId: id(c.threadId), runId: id(c.runId) });

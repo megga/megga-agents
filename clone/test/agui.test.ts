@@ -75,6 +75,9 @@ describe("l'accueil en AG-UI", () => {
     expect(fin.evenements.map((e) => e.type)).toEqual(["RUN_STARTED", "RUN_ERROR"]);
     expect(fin.evenements[1]).toMatchObject({ code: "termine", message: "accueil" });
     expect((await tour(jeton, "   ")).statut).toBe(400);
+    // Un tour relancé sans message neuf du titulaire : refusé, rien n'est rejoué.
+    const relance = await appel("/accueil/agui", jeton, { messages: [{ id: "u", role: "user", content: "Bonjour" }, { id: "a", role: "assistant", content: "Bonjour !" }] });
+    expect(relance.statut).toBe(400);
     expect((await appel("/accueil/agui", undefined, { messages: [] })).statut).toBe(401);
   });
 
