@@ -30,7 +30,6 @@ export function entreesEspace(client: string, megga = false): { ecran: Ecran; hr
   return ECRANS.filter((e) => !(megga && AU_CLIENT_SEUL.includes(e.ecran))).map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
 }
 
-/** Une adresse de Stripe où le navigateur peut partir : le paiement ou le portail, jamais une autre. */
 /** Au retour de Stripe, l'écran Abonnement du client : l'adresse publique de la console (BETTER_AUTH_URL), en https seulement. */
 export function retourAbonnement(client: string, env: Record<string, string | undefined> = process.env): string | null {
   try {
@@ -41,6 +40,7 @@ export function retourAbonnement(client: string, env: Record<string, string | un
   }
 }
 
+/** Une adresse de Stripe où le navigateur peut partir : le paiement ou le portail, jamais une autre. */
 export function adresseStripe(url: unknown): string | null {
   return typeof url === "string" && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(url) ? url : null;
 }
