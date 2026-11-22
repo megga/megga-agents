@@ -30,6 +30,10 @@ export type EtatAccueil = {
   prenom: string | null;
   version: number | null;
   presentation: string;
+  /** L'identifiant ElevenLabs de la voix choisie, les outils choisis : lus côté serveur seulement (etatVu ne les garde pas). */
+  voix?: string | null;
+  voix_a_poser?: boolean;
+  outils?: string[];
   /** Les noms de ce que l'accueil a choisi (le modèle, la voix, les outils), tels que le client les a vus ; absent d'un atelier ancien. */
   noms?: { modele: string | null; voix: string | null; outils: string[] };
 };

@@ -11,7 +11,9 @@ type P = { client: string };
 export const POST = garde({ droit: DROIT_ACCUEIL, client: (p: P) => p.client, action: "accueil.preparer" }, async ({ acces, params }) => {
   exigerEspace(acces);
   try {
-    return await accueil.preparer(params.client);
+    // Ce que l'écran lit, et rien d'autre (ni les outils branchés de l'atelier).
+    const r = await accueil.preparer(params.client);
+    return { version: r.version, manques: r.manques ?? [], a_brancher: r.a_brancher ?? [], mise_en_service: r.mise_en_service };
   } catch (e) {
     const phrase = e instanceof RefusChamps && e.statut === 409 ? phraseManques(e.message) : null;
     throw phrase ? new RefusChamps(409, phrase) : e;
