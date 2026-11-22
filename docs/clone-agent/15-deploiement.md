@@ -55,7 +55,6 @@ En cas de fuite, ou par prudence :
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 
 - **Le bris de glace** à deux personnes, notifié au titulaire (docs/clone-agent/13) : rien ne l'ouvre encore, et aucune route ne donne à MEGGA le contenu d'un titulaire.
-- **Les journaux de Cloudflare** (`observability`) : vérifier qu'ils ne gardent pas l'en-tête `authorization`.
 - **`cf-connecting-ipv6`** : vérifier que Cloudflare remplace cet en-tête quand un client l'envoie lui-même ; seul le débit par adresse en dépend.
 - **La conservation zéro** chez Anthropic (docs/clone-agent/14).
 - **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule hors titre, surnoms).
