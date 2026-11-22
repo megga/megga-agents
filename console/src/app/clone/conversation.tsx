@@ -33,6 +33,7 @@ export function Conversation() {
   const remonte = useRef(false);
   const hauteurAvant = useRef<number | null>(null);
   const incertain = useRef(false);
+  const envois = useRef(0);
 
   useEffect(() => {
     void lire().then((l) => {
@@ -76,21 +77,31 @@ export function Conversation() {
    * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte), ils remplacent les bulles locales
    * (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du clone la suit.
    */
-  async function fusionner(t: string, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
+  async function fusionner(t: string, connu: number, local: string): Promise<{ trouve: boolean; repondu: boolean }> {
     const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
     const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
     if (demande < 0) return { trouve: false, repondu: false };
-    setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
+    // Chaque message de la porte une seule fois, dans l'ordre ; seules les bulles locales de cette demande s'en vont (celles
+    // d'un message encore en cours restent, à la fin).
+    setEchanges((e) => {
+      const parId = new Map<number, Echange>();
+      for (const x of [...e, ...nouveaux]) if (typeof x.id === "number") parId.set(x.id, x);
+      const enregistres = [...parId.values()].sort((a, b) => (a.id as number) - (b.id as number));
+      return [...enregistres, ...e.filter((x) => typeof x.id === "string" && x.id !== local && x.id !== `${local}-r`)];
+    });
     return { trouve: true, repondu: nouveaux.slice(demande).some((x) => x.auteur === "clone") };
   }
 
   /** Après une réponse qui tarde : la porte est relue toutes les 20 secondes, 2 minutes au plus, jusqu'à la réponse. */
-  function guetter(t: string, connu: number, reste = 6) {
+  function guetter(t: string, connu: number, local: string, tour: number, reste = 6) {
     if (reste <= 0) return;
     setTimeout(() => {
-      void fusionner(t, connu).then(({ repondu }) => {
+      // Un nouveau message est parti : on ne guette plus l'ancien (sa réponse viendra avec la relecture du nouveau).
+      if (tour !== envois.current) return;
+      void fusionner(t, connu, local).then(({ repondu }) => {
+        if (tour !== envois.current) return;
         if (repondu) setErreur((e) => (e === TC.sansReponse ? null : e));
-        else guetter(t, connu, reste - 1);
+        else guetter(t, connu, local, tour, reste - 1);
       });
     }, 20_000);
   }
@@ -101,6 +112,7 @@ export function Conversation() {
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
     const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
     const local = `local-${Date.now()}`;
+    const tour = ++envois.current;
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setErreur(null);
@@ -124,19 +136,19 @@ export function Conversation() {
       if (corps?.reponse) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps.reponse! }]);
       setSynchro(true);
       // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
-      incertain.current = !(await fusionner(t, connu)).trouve;
+      incertain.current = !(await fusionner(t, connu, local)).trouve;
       setSynchro(false);
       return;
     }
     // Sinon (délai, panne), la porte a pu traiter le message : on relit la conversation, qui fait foi, plutôt que d'inviter à
     // le renvoyer. La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la
     // suit ; puis la porte est guettée. Après une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur.
-    const repondu = !incertain.current && (await fusionner(t, connu)).repondu;
+    const repondu = !incertain.current && (await fusionner(t, connu, local)).repondu;
     setAttend(false);
     setAnnonce("");
     if (!repondu) {
       setErreur(TC.sansReponse);
-      if (!incertain.current) guetter(t, connu);
+      if (!incertain.current) guetter(t, connu, local, tour);
     }
   }
 
