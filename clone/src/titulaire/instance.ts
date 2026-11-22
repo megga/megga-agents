@@ -12,17 +12,31 @@ import type { Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS, RECHARGE } from "../../commun/offres";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { type Autonomie, type Domaine, DOMAINES, distance, type Genre, GENRES, type NiveauAutonomie, termesDuMotif, NIVEAUX } from "./autonomie";
+import {
+  type Autonomie,
+  type Domaine,
+  DOMAINES,
+  DOMAINES_CURSEUR,
+  distance,
+  type Genre,
+  GENRES,
+  type NiveauAutonomie,
+  niveauxDuCurseur,
+  positionDuCurseur,
+  termesDuMotif,
+  NIVEAUX,
+} from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
-import { faire } from "./faire";
-import { ACCUEIL } from "./identite";
+import { corrigerPortrait, faire } from "./faire";
+import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
-import { OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
-import { SCHEMA, VERSION_SCHEMA } from "./schema";
+import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
+import { MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "./schema";
+import { REPONSE_RETIRE, sansSecret } from "./secrets";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
@@ -54,6 +68,24 @@ export class Titulaire extends DurableObject<Env> {
     this.m = new Magasin(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(SCHEMA);
+      this.migrer();
+    });
+  }
+
+  /**
+   * Une instance née avec un schéma plus ancien passe, d'un bloc, par chaque migration (schema.ts) : tout ou rien. Une
+   * instance pas encore née n'a pas de version ; elle naîtra avec la dernière.
+   */
+  private migrer(): void {
+    let v = Number(this.m.reglage("schema") ?? 0);
+    // Pas encore née, mais construite sous la version 1 (une naissance qui a échoué puis sera rejouée) : ses tables sont
+    // déjà là, sans les colonnes de la version 2.
+    if (!v && !this.m.sql("SELECT 1 FROM pragma_table_info('missions') WHERE name = 'corvee_c'").length) v = 1;
+    if (!v || v >= VERSION_SCHEMA) return;
+    this.ctx.storage.transactionSync(() => {
+      for (let n = v + 1; n <= VERSION_SCHEMA; n++) for (const q of MIGRATIONS[n] ?? []) this.ctx.storage.sql.exec(q);
+      // Une instance pas encore née reste sans version : elle naîtra avec la dernière.
+      if (this.m.reglage("schema")) this.m.poser("schema", VERSION_SCHEMA);
     });
   }
 
@@ -215,35 +247,81 @@ export class Titulaire extends DurableObject<Env> {
     return lectures.portrait(this.m);
   }
 
-  /** Corriger ou oublier un élément du portrait. Ce que dit le titulaire est confirmé. */
+  /** Corriger ou oublier un élément du portrait, d'un geste. Ce que dit le titulaire est confirmé. */
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
+    this.m.titulaire;
+    await corrigerPortrait(this.m, c);
+  }
+
+  /** Le curseur d'un domaine (observer, proposer, agir), réglé par le titulaire depuis l'app. */
+  async reglerCurseur(domaine: string, niveau: string): Promise<Record<string, NiveauAutonomie | null>> {
     const m = this.m;
     m.titulaire;
-    const table = { fait: "faits", personne: "personnes", regle: "regles", mission: "missions" }[c.genre];
-    if (!table) throw new Error("genre inconnu");
-    if (c.supprimer) {
-      m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
-      return;
-    }
-    if (!c.valeur) throw new Error("valeur attendue");
-    if (c.genre === "fait") m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
-    else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
-    else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
-    else m.sql("UPDATE missions SET etat = ? WHERE id = ?", c.valeur, c.id);
+    if (!DOMAINES_CURSEUR.includes(domaine as "mails") || !NIVEAUX.includes(niveau as NiveauAutonomie)) throw new Error("réglage d'autonomie inconnu");
+    const c = m.config();
+    m.poserConfig({ ...c, clone: { ...c.clone, autonomie: { ...c.clone.autonomie, [domaine]: niveauxDuCurseur(niveau as NiveauAutonomie) } } });
+    return this.curseurs();
+  }
+
+  private curseurs(): Record<string, NiveauAutonomie | null> {
+    const a = this.m.config().clone.autonomie;
+    return Object.fromEntries(DOMAINES_CURSEUR.map((d) => [d, positionDuCurseur(a[d])]));
   }
 
   // ---------- Le cycle de vie, côté titulaire ----------
 
   /**
-   * L'onboarding : une conversation suivie avec l'agent d'accueil (docs/clone-agent/03). Ne coûte aucun crédit : il se
-   * ferme donc une fois terminé, et au plus tard après ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme
-   * d'une conversation gratuite sans fin.
+   * Le premier message de l'agent d'accueil, écrit sans modèle, une seule fois dans la vie du clone, et seulement en tête
+   * d'une conversation vide : jamais à la suite d'un fil déjà commencé (un titulaire né avant C2.1 qui a parlé à son
+   * clone), ni de nouveau quand les plus anciens messages s'effacent.
    */
-  async accueil(texte: string): Promise<ResultatTache & { termine: boolean }> {
+  private async ouvrirAccueil(): Promise<void> {
+    const m = this.m;
+    // Un accueil commencé avant C2.1 (sa tâche existe, sans rien dans la conversation) est déjà ouvert.
+    const ouvert = () =>
+      m.reglage("accueil_ouvert") === "1" || m.reglage("accueil_termine") === "1" || !!m.reglage("tache_accueil") || m.sql("SELECT 1 FROM echanges LIMIT 1").length > 0;
+    if (ouvert()) return;
+    const ouverture = await m.c((OUVERTURE[m.config().langue] ?? OUVERTURE.fr)(await m.prenom()), "echanges:texte");
+    // Relu après le chiffrement : deux lectures simultanées n'écrivent jamais deux ouvertures.
+    if (ouvert()) return;
+    m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('clone', 'accueil', ?, 0, ?)", ouverture, Date.now());
+    m.poser("accueil_ouvert", 1);
+  }
+
+  /** L'étape de l'accueil ; « fin » dès qu'il est terminé, quelle qu'en soit la raison (fini, ou plus de messages). */
+  private etapeAccueil(): string {
+    return this.m.reglage("accueil_termine") === "1" ? "fin" : (this.m.reglage("accueil_etape") ?? "connaissance");
+  }
+
+  /** Où en est l'accueil : pour l'app (la reprise après un abandon) et, résumé, pour l'agent d'accueil à chaque message. */
+  async etatAccueil() {
+    const m = this.m;
+    m.titulaire;
+    const comptes = m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes ORDER BY cree_le").map((c) => ({ service: c.fournisseur, etat: c.etat }));
+    return {
+      etape: this.etapeAccueil(),
+      termine: m.reglage("accueil_termine") === "1",
+      restants: Math.max(0, ACCUEIL_MAX - Number(m.reglage("accueil_tours") ?? 0)),
+      portraitMontre: m.sql("SELECT 1 FROM compteurs WHERE nom = 'accueil_portrait_s'").length > 0,
+      comptes,
+      autonomie: this.curseurs(),
+    };
+  }
+
+  /**
+   * L'onboarding : une conversation suivie avec l'agent d'accueil (docs/clone-agent/03), au début du même fil que la
+   * conversation avec le clone. Ne coûte aucun crédit : il se ferme donc une fois terminé, et au plus tard après
+   * ACCUEIL_MAX messages, pour qu'aucun compte ne s'en serve comme d'une conversation gratuite sans fin. Un message qui
+   * contient un mot de passe, un code ou un numéro de carte est remplacé avant tout (secrets.ts) : rien n'en est gardé.
+   */
+  async accueil(texte: string): Promise<ResultatTache & { termine: boolean; etape: string; cartes: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
+      m.titulaire;
       if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
+      await this.ouvrirAccueil();
+      m.poser("accueil_ouvert", 1);
       const tours = Number(m.reglage("accueil_tours") ?? 0) + 1;
       m.poser("accueil_tours", tours);
       if (tours >= ACCUEIL_MAX) m.poser("accueil_termine", 1);
@@ -252,8 +330,35 @@ export class Titulaire extends DurableObject<Env> {
         id = crypto.randomUUID();
         m.poser("tache_accueil", id);
       }
-      const r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(texte)] });
-      return { ...r, termine: m.reglage("accueil_termine") === "1" };
+      const { texte: garde, retire } = sansSecret(texte, m.config().langue);
+      if (retire) m.compter("secrets_retires");
+      const e = await this.etatAccueil();
+      const contexte = `<onboarding_state>step: ${e.etape}; connected accounts: ${e.comptes.filter((c) => c.etat === "branche").map((c) => c.service).join(", ") || "none"}; portrait shown: ${e.portraitMontre ? "yes" : "no"}; messages left: ${e.restants}</onboarding_state>`;
+      // Le message et la réponse (avec ses cartes), chiffrés d'abord puis écrits ensemble : jamais l'un sans l'autre. Ni
+      // l'un ni l'autre n'est redonné au clone ensuite (fil = 0) : il a le portrait.
+      const garder = async (reponse: string | null, cartes: Carte[]) => {
+        const titulaire = await m.c(garde, "echanges:texte");
+        const clone = reponse !== null || cartes.length ? await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte") : null;
+        const le = Date.now();
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('titulaire', 'accueil', ?, 0, ?)", titulaire, le);
+        if (clone) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES ('clone', 'accueil', ?, 0, ?, ?)", clone, le, cartes.length ? JSON.stringify(cartes) : null);
+        m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+      };
+      m.cartes = [];
+      let r: ResultatTache;
+      try {
+        r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte });
+      } catch (x) {
+        // Ce que les outils ont déjà fait reste, et ses cartes avec : une mission proposée garde sa carte dans le fil.
+        const cartes = m.cartes;
+        m.cartes = [];
+        await garder(null, cartes);
+        throw x;
+      }
+      const cartes = m.cartes;
+      m.cartes = [];
+      await garder(r.reponse || null, cartes);
+      return { ...r, cartes, etape: this.etapeAccueil(), termine: m.reglage("accueil_termine") === "1" };
     });
   }
 
@@ -268,7 +373,11 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const demande = texteDe(texte);
+      // Un mot de passe, un code ou un numéro de carte n'est jamais gardé ni lu, ici non plus (secrets.ts) : le message
+      // retiré n'est donné à aucun modèle, et rien n'est facturé.
+      const langue = m.config().langue;
+      const { texte: garde, retire } = sansSecret(texte, langue);
+      const demande = texteDe(garde);
       const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
@@ -281,6 +390,12 @@ export class Titulaire extends DurableObject<Env> {
         for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
         m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       };
+      if (retire) {
+        m.compter("secrets_retires");
+        const reponse = REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr;
+        await garder(reponse, 0);
+        return { reponse, actions: [], credits: 0 };
+      }
       let r: ResultatTache;
       try {
         r = await executerTache(m, {
@@ -301,6 +416,7 @@ export class Titulaire extends DurableObject<Env> {
   /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */
   async conversation(avant?: number) {
     this.m.titulaire;
+    if (!avant) await this.ouvrirAccueil();
     return lectures.conversation(this.m, 50, avant);
   }
 
@@ -311,6 +427,8 @@ export class Titulaire extends DurableObject<Env> {
     if (fournisseur !== "demo") throw new Error("connecteur non disponible dans le prototype");
     if (m.sql("SELECT 1 FROM comptes WHERE fournisseur = ?", fournisseur).length) throw new Error("compte déjà branché");
     m.sql("INSERT INTO comptes (fournisseur, etat, cree_le) VALUES (?, 'branche', ?)", fournisseur, Date.now());
+    // La durée jusqu'au premier compte branché, pendant l'accueil seulement : après, elle ne mesurerait que l'âge du clone.
+    if (m.reglage("accueil_termine") !== "1") m.marquer("accueil_compte_s", m.depuisNaissance());
     const mails = boiteDemo(await m.prenom(), await m.courriel());
     for (const x of mails) {
       m.sql(

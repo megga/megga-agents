@@ -2,7 +2,7 @@
 // décision d'autonomie. Leur exécution est dans l'instance (instance.ts), qui seule touche aux données.
 
 import type { OutilDef } from "../../commun/modele";
-import type { Domaine, Genre } from "./autonomie";
+import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
 const texte = (description: string) => ({ type: "string", description });
@@ -68,6 +68,23 @@ export const OUTILS_CLONE: DefOutil[] = [
 /** Le tri d'un mail reçu : chercher, lire, archiver. Jamais écrire, ni dans la mémoire ni à quelqu'un. */
 export const OUTILS_TRI: DefOutil[] = OUTILS_CLONE.filter((o) => ["chercher_mails", "lire_mail", "archiver_mail"].includes(o.nom));
 
+/** Les comptes que l'agent d'accueil peut proposer de brancher (le branchement lui-même : lot C2.2). */
+export const SERVICES = ["gmail", "google_agenda"] as const;
+export const ETAPES = ["connaissance", "comptes", "portrait", "autonomie"] as const;
+const NIVEAU = { type: "string", enum: ["observer", "proposer", "agir"] };
+const DOMAINE = { type: "string", enum: ["mails", "agenda", "administratif"] };
+const GENRE_PORTRAIT = { type: "string", enum: ["fait", "personne", "regle", "mission"] };
+
+/**
+ * Ce que l'agent d'accueil fait apparaître dans la conversation, avec sa réponse : des genres et des identifiants
+ * seulement. L'app lit le reste (le portrait, les comptes, le curseur) au moment de l'afficher.
+ */
+export type Carte =
+  | { genre: "compte"; service: (typeof SERVICES)[number] }
+  | { genre: "mission"; id: number }
+  | { genre: "portrait" }
+  | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie };
+
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {
     nom: "noter_fait",
@@ -85,21 +102,66 @@ export const OUTILS_ACCUEIL: DefOutil[] = [
   },
   {
     nom: "noter_corvee",
-    description: "Record a chore the user dislikes; it becomes a proposed mission.",
-    schema: objet({ description: texte("The chore"), domaine: { type: "string", enum: ["mails", "agenda", "administratif"] } }, ["description", "domaine"]),
+    description: "Record a chore the user dislikes. Returns its number, for proposer_mission.",
+    schema: objet({ description: texte("The chore, in the user's words"), domaine: DOMAINE, frequence: texte("How often, if said: daily, weekly, monthly...") }, ["description", "domaine"]),
     domaine: "memoire",
     genre: "agir",
   },
   {
     nom: "noter_regle",
     description: "Record a firm rule the user states (something never or always to do).",
-    schema: objet({ texte: texte("The rule, as the user said it"), domaine: { type: "string", enum: ["mails", "agenda", "administratif"] } }, ["texte"]),
+    schema: objet({ texte: texte("The rule, as the user said it"), domaine: DOMAINE }, ["texte"]),
+    domaine: "memoire",
+    genre: "agir",
+  },
+  {
+    nom: "proposer_compte",
+    description: "Show the user a button to connect one of their accounts. Propose only accounts that serve a chore they named.",
+    schema: objet({ service: { type: "string", enum: [...SERVICES] } }, ["service"]),
+    domaine: "memoire",
+    genre: "agir",
+  },
+  {
+    nom: "proposer_mission",
+    description: "Turn a recorded chore into a mission the clone will take over, shown as a card the user accepts or declines.",
+    schema: objet(
+      { corvee: { type: "integer", description: "The chore number from noter_corvee" }, mission: texte("What the clone will do, in one short sentence"), autonomie: NIVEAU },
+      ["corvee", "mission", "autonomie"],
+    ),
+    domaine: "memoire",
+    genre: "agir",
+  },
+  {
+    nom: "montrer_portrait",
+    description: "Show the user their portrait (what you recorded) so they can correct it. Returns its lines with their numbers.",
+    schema: objet({}, []),
+    domaine: "memoire",
+    genre: "lire",
+  },
+  {
+    nom: "corriger_portrait",
+    description: "Correct or delete one line of the portrait, as the user asked.",
+    schema: objet({ genre: GENRE_PORTRAIT, id: { type: "integer" }, valeur: texte("The corrected value"), supprimer: { type: "boolean" } }, ["genre", "id"]),
+    domaine: "memoire",
+    genre: "agir",
+  },
+  {
+    nom: "proposer_autonomie",
+    description: "Show the autonomy slider of a domain (observe, propose, act and report), with your suggestion.",
+    schema: objet({ domaine: DOMAINE, suggestion: NIVEAU }, ["domaine", "suggestion"]),
+    domaine: "memoire",
+    genre: "agir",
+  },
+  {
+    nom: "passer_etape",
+    description: "Move the onboarding to its next step.",
+    schema: objet({ etape: { type: "string", enum: [...ETAPES] } }, ["etape"]),
     domaine: "memoire",
     genre: "agir",
   },
   {
     nom: "terminer_accueil",
-    description: "End the onboarding interview when you know enough.",
+    description: "End the onboarding when the user has seen their portrait, or wants to stop.",
     schema: objet({}, []),
     domaine: "memoire",
     genre: "agir",

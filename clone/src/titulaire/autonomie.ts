@@ -20,6 +20,27 @@ export function autonomieDeDepart(): Autonomie {
   return Object.fromEntries(DOMAINES.map((d) => [d, parDomaine()])) as Autonomie;
 }
 
+/** Les domaines qui ont un curseur à l'écran (la mémoire n'en a pas : elle ne s'écrit que sur la demande du titulaire). */
+export const DOMAINES_CURSEUR = ["mails", "agenda", "administratif"] as const satisfies readonly Domaine[];
+
+/**
+ * Le curseur d'un domaine, à trois positions (docs/clone-agent/03, « Régler l'autonomie ») : observer (lit et résume, ne
+ * prépare rien), proposer (prépare tout, attend le oui), agir et rendre compte. Engager reste toujours à valider.
+ */
+export function niveauxDuCurseur(n: NiveauAutonomie): Record<Genre, NiveauAutonomie> {
+  if (n === "observer") return { lire: "agir", preparer: "observer", agir: "observer", envoyer: "observer", engager: "observer" };
+  if (n === "agir") return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "agir", engager: "proposer" };
+  return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "proposer", engager: "proposer" };
+}
+
+/**
+ * La position du curseur d'un domaine, lue dans son réglage genre par genre (le départ prudent est « proposer ») ; null
+ * pour un réglage fait genre par genre qui ne correspond à aucune des trois positions.
+ */
+export function positionDuCurseur(g: Record<Genre, NiveauAutonomie>): NiveauAutonomie | null {
+  return NIVEAUX.find((n) => GENRES.every((x) => niveauxDuCurseur(n)[x] === g[x])) ?? null;
+}
+
 export interface Action {
   domaine: Domaine;
   genre: Genre;
@@ -111,7 +132,11 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
-  if (a.genre === "engager") return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  // Un domaine en « observer » ne prépare rien, pas même un engagement.
+  if (a.genre === "engager") {
+    if (autonomie[a.domaine]?.engager === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+    return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  }
 
   const niveau = autonomie[a.domaine]?.[a.genre] ?? "proposer";
   if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };

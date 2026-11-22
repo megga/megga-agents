@@ -315,6 +315,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.etat());
     case "POST /accueil":
       return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
+    case "GET /accueil":
+      return reponse(await moi.etatAccueil());
     case "GET /portrait":
       return reponse(await moi.portrait());
     case "POST /portrait/corriger": {
@@ -324,6 +326,10 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /comptes":
       return reponse(await moi.brancher(texte((await lireCorps(r)).fournisseur, "fournisseur", 40)), 201);
+    case "PUT /autonomie/domaine": {
+      const c = await lireCorps(r);
+      return reponse(await moi.reglerCurseur(String(c.domaine), String(c.niveau)));
+    }
     case "PUT /autonomie": {
       const c = await lireCorps(r);
       return reponse(await moi.reglerAutonomie(c.domaine as Domaine, c.genre as Genre, c.niveau as NiveauAutonomie));

@@ -2,7 +2,22 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 1;
+export const VERSION_SCHEMA = 2;
+
+/**
+ * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
+ * avec le SCHEMA complet et la dernière version ; elle ne passe par aucune.
+ */
+export const MIGRATIONS: Record<number, string[]> = {
+  // C2.1 : les missions tirées des corvées (la corvée dite, sa fréquence, l'autonomie suggérée) ; les cartes
+  // que l'agent d'accueil fait apparaître dans la conversation.
+  2: [
+    "ALTER TABLE missions ADD COLUMN corvee_c TEXT",
+    "ALTER TABLE missions ADD COLUMN frequence TEXT",
+    "ALTER TABLE missions ADD COLUMN autonomie TEXT",
+    "ALTER TABLE echanges ADD COLUMN cartes TEXT",
+  ],
+};
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
@@ -17,8 +32,11 @@ CREATE TABLE IF NOT EXISTS personnes (
 CREATE TABLE IF NOT EXISTS regles (
   id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
+-- Une mission naît d'une corvée (etat « corvee »), devient « proposee » quand l'agent d'accueil la propose, puis
+-- « acceptee » ou « refusee » par le titulaire.
 CREATE TABLE IF NOT EXISTS missions (
-  id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
+  corvee_c TEXT, frequence TEXT, autonomie TEXT);
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL);
 
@@ -33,8 +51,11 @@ CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);
 -- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
--- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A).
-CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
+-- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
+-- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
+-- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu.
+CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
+  cartes TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 

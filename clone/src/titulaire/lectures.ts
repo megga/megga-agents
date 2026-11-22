@@ -5,13 +5,22 @@ import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone } from "./identite";
 import type { Magasin } from "./magasin";
+import type { Carte } from "./outils";
 
 export async function portrait(m: Magasin) {
   const faits = [];
-  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; confirme: number; sensible: number }>(
-    "SELECT id, attribut_c, valeur_c, source, confirme, sensible FROM faits ORDER BY id",
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number }>(
+    "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible FROM faits ORDER BY id",
   ))
-    faits.push({ id: f.id, attribut: await m.d(f.attribut_c, "faits:attribut"), valeur: await m.d(f.valeur_c, "faits:valeur"), source: f.source, confirme: !!f.confirme, sensible: !!f.sensible });
+    faits.push({
+      id: f.id,
+      attribut: await m.d(f.attribut_c, "faits:attribut"),
+      valeur: await m.d(f.valeur_c, "faits:valeur"),
+      source: f.source,
+      certitude: f.certitude,
+      confirme: !!f.confirme,
+      sensible: !!f.sensible,
+    });
   const personnes = [];
   for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number }>(
     "SELECT * FROM personnes ORDER BY id",
@@ -31,8 +40,18 @@ export async function portrait(m: Magasin) {
   ))
     regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null, active: !!r.active });
   const missions = [];
-  for (const x of m.sql<{ id: number; description_c: string; domaine: string; etat: string }>("SELECT id, description_c, domaine, etat FROM missions ORDER BY id"))
-    missions.push({ id: x.id, description: await m.d(x.description_c, "missions:description"), domaine: x.domaine, etat: x.etat });
+  for (const x of m.sql<{ id: number; description_c: string; corvee_c: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }>(
+    "SELECT id, description_c, corvee_c, domaine, frequence, autonomie, etat FROM missions ORDER BY id",
+  ))
+    missions.push({
+      id: x.id,
+      description: await m.d(x.description_c, "missions:description"),
+      corvee: x.corvee_c ? await m.d(x.corvee_c, "missions:corvee") : null,
+      domaine: x.domaine,
+      frequence: x.frequence,
+      autonomie: x.autonomie,
+      etat: x.etat,
+    });
   const styles = [];
   for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles"))
     styles.push({ contexte: s.contexte, description: await m.d(s.description_c, "styles:description") });
@@ -86,7 +105,7 @@ export async function dossier(m: Magasin): Promise<string> {
 /** Les messages gardés au plus : au-delà, les plus anciens s'effacent (instance.ts). */
 export const ECHANGES_GARDES = 2000;
 
-export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string };
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: Carte[] };
 
 /** Le fil ne remonte pas plus loin : au-delà, un échange n'est plus « récent » pour le clone. */
 const FIL_JOURS = 7;
@@ -97,13 +116,20 @@ const FIL_JOURS = 7;
  */
 export async function conversation(m: Magasin, limite = 50, avant?: number, seulementFil = false): Promise<Echange[]> {
   const filtre = seulementFil ? `fil = 1 AND le > ${Date.now() - FIL_JOURS * 86_400_000}` : "1";
-  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number }>(
+  const lignes = m.sql<{ id: number; auteur: string; canal: string; texte_c: string; le: number; cartes: string | null }>(
     avant ? `SELECT * FROM echanges WHERE ${filtre} AND id < ? ORDER BY id DESC LIMIT ?` : `SELECT * FROM echanges WHERE ${filtre} ORDER BY id DESC LIMIT ?`,
     ...(avant ? [avant, limite] : [limite]),
   );
   const l: Echange[] = [];
   for (const e of lignes.reverse())
-    l.push({ id: e.id, auteur: e.auteur as Echange["auteur"], canal: e.canal, texte: await m.d(e.texte_c, "echanges:texte"), le: new Date(e.le).toISOString() });
+    l.push({
+      id: e.id,
+      auteur: e.auteur as Echange["auteur"],
+      canal: e.canal,
+      texte: await m.d(e.texte_c, "echanges:texte"),
+      le: new Date(e.le).toISOString(),
+      ...(e.cartes ? { cartes: JSON.parse(e.cartes) as Carte[] } : {}),
+    });
   return l;
 }
 

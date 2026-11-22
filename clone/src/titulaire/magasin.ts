@@ -8,6 +8,7 @@ import type { Connu } from "../../commun/modele";
 import { type Offre, OFFRES } from "../../commun/offres";
 import type { Env } from "../env";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
+import type { Carte } from "./outils";
 
 export type Ligne = Record<string, SqlStorageValue>;
 
@@ -21,6 +22,8 @@ export function cleDeZone(env: Env, zone: string): ReturnType<typeof clesDeZone>
 
 export class Magasin {
   private coffre: Coffre | null = null;
+  /** Les cartes que l'agent d'accueil fait apparaître pendant un tour (un tour à la fois : instance.ts, enSerie). */
+  cartes: Carte[] = [];
 
   constructor(
     readonly ctx: DurableObjectState,
@@ -46,6 +49,16 @@ export class Magasin {
 
   poser(cle: string, valeur: string | number): void {
     this.sql("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, String(valeur));
+  }
+
+  /** Un compteur posé une seule fois (le premier portrait, le premier compte branché) : jamais écrasé. */
+  marquer(nom: string, valeur: number): void {
+    this.sql("INSERT OR IGNORE INTO compteurs (nom, valeur) VALUES (?, ?)", nom, Math.max(0, Math.round(valeur)));
+  }
+
+  /** Les secondes écoulées depuis la naissance de l'instance. */
+  depuisNaissance(): number {
+    return (Date.now() - Number(this.reglage("cree_le") ?? Date.now())) / 1000;
   }
 
   compter(nom: string, n = 1): void {
