@@ -214,7 +214,10 @@ export class Titulaire extends DurableObject<Env> {
         });
       } catch (e) {
         await garder(null, 0);
-        throw e;
+        // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
+        // renvoyer. La porte répond 500.
+        console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
+        throw new Error("panne de la tâche");
       }
       await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
       return r;
