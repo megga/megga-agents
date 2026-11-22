@@ -39,7 +39,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 81 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 82 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -93,5 +93,6 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
+- **La taille des lots d'ingestion** : un lot de 20 mails dont l'extraction dépasse 8 000 jetons échoue, puis est passé après trois essais ; à mesurer sur de vraies boîtes, et découper le lot plutôt que le passer si c'est fréquent.
 - **L'alerte de la trésorerie** (la dépense du jour au-dessus de la recette du jour, docs/clone-agent/13) : avec la console des clones (C1.6).
 - **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; le coût par tâche se compte maintenant (relevé `cout_micro`), reste à le mesurer sur de vrais titulaires et à recaler les plafonds.
