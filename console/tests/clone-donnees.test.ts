@@ -1,0 +1,123 @@
+import { betterAuth } from "better-auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as effacer } from "@/app/api/clone/effacer/route";
+import { POST as exporter } from "@/app/api/clone/export/route";
+import { optionsAuth } from "@/lib/auth";
+import type { Base } from "@/lib/donnees/base";
+import { T } from "@/lib/textes";
+import { baseEssai, membre } from "./admin/aides";
+
+// Mes données d'un clone (lot C1.4c) : l'export et l'effacement, au titulaire seul ; et la double authentification des
+// entreprises, qui ferme la porte de Google et Microsoft et se note au journal. La porte est simulée.
+
+const SECRET = "secret-des-essais-de-la-console-assez-long";
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
+vi.mock("@/lib/auth", async (original) => {
+  const o = await original<typeof import("@/lib/auth")>();
+  type A = ReturnType<typeof betterAuth>;
+  return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
+});
+
+const porte = { effacer: 200, appels: [] as { chemin: string; entete: string }[] };
+let cookie = "";
+let id = "";
+const MOT_DE_PASSE = "un-bon-mot-de-passe";
+
+beforeEach(async () => {
+  porte.effacer = 200;
+  porte.appels.length = 0;
+  vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
+  vi.stubEnv("CLONE_URL", "http://porte.test");
+  vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    const chemin = new URL(url).pathname;
+    porte.appels.push({ chemin, entete: String((init.headers as Record<string, string>)?.authorization ?? "") });
+    if (chemin === "/interne/session") return Response.json({ jeton: "jeton-court" });
+    if (chemin === "/export") return Response.json({ portrait: { faits: ["aime le thé"] } });
+    if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: "x" }, { status: porte.effacer });
+    return Response.json({ revoque: true });
+  }));
+  etat.db = await baseEssai();
+  etat.auth = betterAuth({ ...optionsAuth(etat.db, { CONSOLE_INSCRIPTION: "ouverte", BETTER_AUTH_SECRET: SECRET }), secret: SECRET });
+  const r = await (etat.auth as ReturnType<typeof betterAuth>).api.signUpEmail({ body: { name: "Ondine", email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true });
+  cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  id = ((await r.json()) as { user: { id: string } }).user.id;
+  await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const appel = (route: (r: Request) => Promise<Response>, chemin: string, corps?: unknown, entetes: Record<string, string> = {}) =>
+  route(new Request(`http://localhost${chemin}`, { method: "POST", headers: { origin: "http://localhost", cookie, ...entetes }, body: corps === undefined ? undefined : JSON.stringify(corps) }));
+const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, id);
+const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
+
+describe("Mes données", () => {
+  it("l'export : au titulaire seul, double authentification posée, même origine ; tout ce que garde le clone", async () => {
+    expect((await appel(exporter, "/api/clone/export")).status).toBe(401); // sans double authentification
+    await deuxFacteurs();
+    expect((await appel(exporter, "/api/clone/export", undefined, { origin: "https://ailleurs.test" })).status).toBe(403);
+    expect((await appel(exporter, "/api/clone/export", undefined, { cookie: "" })).status).toBe(401);
+    expect(porte.appels).toEqual([]);
+    const r = await appel(exporter, "/api/clone/export");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-disposition")).toContain("mon-clone.json");
+    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
+    expect(porte.appels).toEqual([{ chemin: "/interne/session", entete: expect.stringMatching(/^Bearer jeton-de-la-console/) }, { chemin: "/export", entete: "Bearer jeton-court" }]);
+  });
+
+  it("l'effacement : mot de passe à l'appui ; la porte d'abord, puis tout le compte ; la session se ferme", async () => {
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: "faux-mot-de-passe" })).status).toBe(400);
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE }, { origin: "https://ailleurs.test" })).status).toBe(403);
+    expect(porte.appels).toEqual([]);
+    porte.effacer = 503;
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect(await compteExiste()).toBe(true);
+    porte.effacer = 200;
+    porte.appels.length = 0;
+    const r = await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE });
+    expect(r.status).toBe(204);
+    expect(porte.appels[0].chemin).toBe("/interne/effacer");
+    expect(r.headers.getSetCookie().some((c) => c.includes("session_token=;") || /session_token=[^;]*;.*Max-Age=0/i.test(c))).toBe(true);
+    expect(await compteExiste()).toBe(false);
+    for (const t of ["session", "account", "clone_compte"]) {
+      const col = t === "clone_compte" ? "utilisateur" : '"userId"';
+      expect(await etat.db.un(`SELECT 1 AS n FROM ${t} WHERE ${col} = ?`, id), t).toBeUndefined();
+    }
+  });
+
+  it("un clone déjà effacé à la porte (404) laisse effacer le compte", async () => {
+    porte.effacer = 404;
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(204);
+    expect(await compteExiste()).toBe(false);
+  });
+});
+
+describe("la double authentification d'une entreprise", () => {
+  const avant = (path: string, userId: string) =>
+    optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!({ userId } as never, { path } as never);
+
+  it("posée, plus de session par Google ou Microsoft ; le mot de passe et le code restent", async () => {
+    await etat.db.ecrire("DELETE FROM clone_compte");
+    await expect(avant("/callback/google", id)).resolves.toBeUndefined();
+    await deuxFacteurs();
+    await expect(avant("/callback/google", id)).rejects.toThrow(T.connexionParMotDePasse);
+    await expect(avant("/sign-in/social", id)).rejects.toThrow();
+    await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
+    await expect(avant("/two-factor/verify-totp", id)).resolves.toBeUndefined();
+  });
+
+  it("activée puis retirée, notée au journal pour un membre seulement", async () => {
+    const apres = optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.user!.update!.after!;
+    await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
+    await apres({ id: "chef", email: "chef@megga.test", twoFactorEnabled: true } as never, { path: "/two-factor/verify-totp" } as never);
+    await apres({ id: "chef", email: "chef@megga.test", twoFactorEnabled: false } as never, { path: "/two-factor/disable" } as never);
+    await apres({ id, email: "ondine@exemple.fr", twoFactorEnabled: true } as never, { path: "/two-factor/verify-totp" } as never);
+    await apres({ id: "chef", email: "chef@megga.test", twoFactorEnabled: true } as never, { path: "/update-user" } as never);
+    const lignes = await etat.db.tous<{ qui: string; action: string }>("SELECT qui, action FROM admin_journal ORDER BY id");
+    expect(lignes).toEqual([{ qui: "chef", action: "compte.doubleAuthentification" }, { qui: "chef", action: "compte.sansDoubleAuthentification" }]);
+  });
+});

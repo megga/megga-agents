@@ -1,0 +1,41 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auth, sessionDe } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { TC } from "@/lib/textes-clone";
+
+// Effacer mon clone (lot C1.4c), mot de passe à l'appui : d'abord le clone à la porte (son instance, sa clé, sa ligne de
+// l'annuaire), puis le compte ici. Si la porte ne répond pas, rien n'est effacé. Un clone déjà effacé à la porte (404) laisse
+// effacer le compte. La réponse ferme la session de ce navigateur.
+
+const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  const s = await sessionDe(requete);
+  const b = await pret();
+  const lien = s ? await cloneDe(b, s.user.id) : undefined;
+  if (!s || !lien) return refus(401, TC.erreurGenerale);
+  const c = (await requete.json().catch(() => null)) as { motDePasse?: unknown } | null;
+  const motDePasse = typeof c?.motDePasse === "string" ? c.motDePasse : "";
+  const bon = motDePasse
+    ? await auth()
+        .api.verifyPassword({ body: { password: motDePasse }, headers: requete.headers })
+        .then(() => true, () => false)
+    : false;
+  if (!bon) return refus(400, TC.erreurMotDePasse);
+
+  try {
+    await effacerALaPorte(lien.titulaire);
+  } catch (e) {
+    if (!(e instanceof RefusPorte && e.statut === 404)) {
+      console.error("effacement du clone :", e instanceof RefusPorte ? e.statut : "panne");
+      return refus(503, TC.erreurGenerale);
+    }
+  }
+  const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true });
+  await effacerCompte(b, s.user.id);
+  const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+  for (const cookie of sortie.headers.getSetCookie()) r.headers.append("set-cookie", cookie);
+  return r;
+}

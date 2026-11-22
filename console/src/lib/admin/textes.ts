@@ -200,6 +200,8 @@ export const TA = {
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
     "compte.autresAppareils": "Déconnecter ses autres appareils",
+    "compte.doubleAuthentification": "Activer sa double authentification",
+    "compte.sansDoubleAuthentification": "Retirer sa double authentification",
   } as Record<string, string>,
 
   // Les onglets d'un client

@@ -44,6 +44,14 @@ export const TC = {
   seDeconnecter: "Se déconnecter",
   seDeconnecterConfirmer: "Se déconnecter ?",
   annuler: "Annuler",
+  // Mes données
+  mesDonnees: "Mes données",
+  telecharger: "Télécharger mes données",
+  telechargerConfirmer: "Télécharger toutes vos données ?",
+  telechargerBouton: "Télécharger",
+  effacer: "Effacer mon clone",
+  effacerConfirmer: "Effacer votre clone et toutes ses données ?",
+  effacerBouton: "Effacer",
   // Les refus
   erreurChamps: "Vérifiez les champs.",
   erreurMajeur: "Le clone est réservé aux adultes.",

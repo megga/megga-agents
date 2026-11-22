@@ -9,13 +9,20 @@ import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
 import { T } from "@/lib/textes";
 import { AutresAppareils, MotDePasseCompte, NomCompte, PhotoCompte } from "./compte-formulaires";
+import { DoubleAuthentification } from "./double-authentification";
 
 // Mon compte, le même dans l'admin et dans l'espace du client : sa photo, son nom, son mot de passe, ses appareils connectés ;
-// le courriel se lit sans se changer. Chaque geste passe par une route de /api/admin/compte, notée au journal.
+// le courriel se lit sans se changer. Chaque geste passe par une route de /api/admin/compte, notée au journal. La double
+// authentification (proposée depuis le lot C1.4c, à un compte qui a un mot de passe) passe par Better Auth, notée au journal
+// par lib/auth.ts.
 export async function MonCompte({ a }: { a: Acces }) {
   const s = await session();
   const db = await pret();
-  const u = await db.un<{ name: string | null; email: string; image: string | null }>('SELECT name, email, image FROM "user" WHERE id = ?', a.utilisateur);
+  const u = await db.un<{ name: string | null; email: string; image: string | null; twoFactorEnabled: number | boolean | null }>(
+    'SELECT name, email, image, "twoFactorEnabled" FROM "user" WHERE id = ?',
+    a.utilisateur,
+  );
+  const avecMotDePasse = !!(await db.un("SELECT id FROM account WHERE \"userId\" = ? AND \"providerId\" = 'credential'", a.utilisateur));
   const nom = u?.name ?? a.nom;
   const courriel = u?.email ?? a.courriel;
   const appareils = await appareilsDe(db, a.utilisateur, s?.session.id ?? null);
@@ -30,6 +37,7 @@ export async function MonCompte({ a }: { a: Acces }) {
         <NomCompte nom={nom} courriel={courriel} />
       </div>
       <MotDePasseCompte />
+      {avecMotDePasse && <DoubleAuthentification active={!!u?.twoFactorEnabled} />}
       <section className={cadre}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={titreBloc}>{TA.appareilsConnectes}</h2>
