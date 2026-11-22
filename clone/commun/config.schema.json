@@ -1,0 +1,1240 @@
+{
+  "$defs": {
+    "Autonomie": {
+      "additionalProperties": false,
+      "properties": {
+        "administratif": {
+          "$ref": "#/$defs/AutonomieDomaine",
+          "default": {
+            "agir": "agir",
+            "engager": "proposer",
+            "envoyer": "proposer",
+            "lire": "agir",
+            "preparer": "agir"
+          }
+        },
+        "agenda": {
+          "$ref": "#/$defs/AutonomieDomaine",
+          "default": {
+            "agir": "agir",
+            "engager": "proposer",
+            "envoyer": "proposer",
+            "lire": "agir",
+            "preparer": "agir"
+          }
+        },
+        "mails": {
+          "$ref": "#/$defs/AutonomieDomaine",
+          "default": {
+            "agir": "agir",
+            "engager": "proposer",
+            "envoyer": "proposer",
+            "lire": "agir",
+            "preparer": "agir"
+          }
+        },
+        "memoire": {
+          "$ref": "#/$defs/AutonomieDomaine",
+          "default": {
+            "agir": "agir",
+            "engager": "proposer",
+            "envoyer": "proposer",
+            "lire": "agir",
+            "preparer": "agir"
+          }
+        }
+      },
+      "title": "Autonomie",
+      "type": "object"
+    },
+    "AutonomieDomaine": {
+      "additionalProperties": false,
+      "description": "Pour un domaine : ce que le clone fait seul (agir), soumet (proposer) ou regarde seulement (observer).",
+      "properties": {
+        "agir": {
+          "default": "agir",
+          "enum": [
+            "observer",
+            "proposer",
+            "agir"
+          ],
+          "title": "Agir",
+          "type": "string"
+        },
+        "engager": {
+          "default": "proposer",
+          "enum": [
+            "observer",
+            "proposer",
+            "agir"
+          ],
+          "title": "Engager",
+          "type": "string"
+        },
+        "envoyer": {
+          "default": "proposer",
+          "enum": [
+            "observer",
+            "proposer",
+            "agir"
+          ],
+          "title": "Envoyer",
+          "type": "string"
+        },
+        "lire": {
+          "default": "agir",
+          "enum": [
+            "observer",
+            "proposer",
+            "agir"
+          ],
+          "title": "Lire",
+          "type": "string"
+        },
+        "preparer": {
+          "default": "agir",
+          "enum": [
+            "observer",
+            "proposer",
+            "agir"
+          ],
+          "title": "Preparer",
+          "type": "string"
+        }
+      },
+      "title": "AutonomieDomaine",
+      "type": "object"
+    },
+    "Clone": {
+      "additionalProperties": false,
+      "properties": {
+        "autonomie": {
+          "$ref": "#/$defs/Autonomie",
+          "default": {
+            "administratif": {
+              "agir": "agir",
+              "engager": "proposer",
+              "envoyer": "proposer",
+              "lire": "agir",
+              "preparer": "agir"
+            },
+            "agenda": {
+              "agir": "agir",
+              "engager": "proposer",
+              "envoyer": "proposer",
+              "lire": "agir",
+              "preparer": "agir"
+            },
+            "mails": {
+              "agir": "agir",
+              "engager": "proposer",
+              "envoyer": "proposer",
+              "lire": "agir",
+              "preparer": "agir"
+            },
+            "memoire": {
+              "agir": "agir",
+              "engager": "proposer",
+              "envoyer": "proposer",
+              "lire": "agir",
+              "preparer": "agir"
+            }
+          }
+        },
+        "niveau": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "strict"
+          ],
+          "title": "Niveau",
+          "type": "string"
+        },
+        "point_du_jour": {
+          "default": "07:30",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "title": "Point Du Jour",
+          "type": "string"
+        }
+      },
+      "title": "Clone",
+      "type": "object"
+    },
+    "Collegue": {
+      "additionalProperties": false,
+      "description": "Un collègue de l'agent (Config.collegues) : un agent du même client, avec son prénom et son métier, à qui\nl'agent pose des questions (noyau/echanges.py). Il n'a pas de numéro et n'écrit à personne.",
+      "properties": {
+        "consignes": {
+          "default": "",
+          "maxLength": 8000,
+          "title": "Consignes",
+          "type": "string"
+        },
+        "metier": {
+          "maxLength": 200,
+          "minLength": 3,
+          "title": "Metier",
+          "type": "string"
+        },
+        "outils": {
+          "default": [],
+          "items": {
+            "const": "immobilier",
+            "type": "string"
+          },
+          "title": "Outils",
+          "type": "array"
+        },
+        "prenom": {
+          "pattern": "^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$",
+          "title": "Prenom",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prenom",
+        "metier"
+      ],
+      "title": "Collegue",
+      "type": "object"
+    },
+    "Gestion": {
+      "additionalProperties": false,
+      "description": "La gestion du site du client (son API /api/gestion), que les outils des packs appellent au nom d'un\ngestionnaire. La clé est un secret (GESTION_CLE), jamais ici. `sites` : les biens dont l'identifiant\ncommence par ce préfixe ont leur propre site.",
+      "properties": {
+        "courtier": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Courtier"
+        },
+        "fiche": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fiche"
+        },
+        "formulaire_annonce": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{6,30}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Formulaire Annonce"
+        },
+        "noms_interdits": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Noms Interdits",
+          "type": "array"
+        },
+        "principal": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "maxProperties": 1,
+          "title": "Principal",
+          "type": "object"
+        },
+        "publics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Publics",
+          "type": "array"
+        },
+        "sites": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Sites",
+          "type": "object"
+        },
+        "tutoiement": {
+          "default": false,
+          "title": "Tutoiement",
+          "type": "boolean"
+        },
+        "url": {
+          "pattern": "^https://[a-z0-9.-]+(:\\d+)?$",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "Gestion",
+      "type": "object"
+    },
+    "Historique": {
+      "additionalProperties": false,
+      "description": "Ce que l'agent relit de la conversation (D1) : les derniers tours, et l'oubli après une inactivité.",
+      "properties": {
+        "inactivite": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 720,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inactivite"
+        },
+        "tours": {
+          "default": 12,
+          "maximum": 100,
+          "minimum": 2,
+          "title": "Tours",
+          "type": "integer"
+        }
+      },
+      "title": "Historique",
+      "type": "object"
+    },
+    "Marche": {
+      "additionalProperties": false,
+      "description": "Le marché du client (lot 7.5) : ses régions et leurs portails, celle par défaut.",
+      "properties": {
+        "defaut": {
+          "title": "Defaut",
+          "type": "string"
+        },
+        "regions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Region"
+          },
+          "minProperties": 1,
+          "title": "Regions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "regions",
+        "defaut"
+      ],
+      "title": "Marche",
+      "type": "object"
+    },
+    "Memoire": {
+      "additionalProperties": false,
+      "description": "La mémoire durable de l'agent (D2). Sans outils : celle d'Agno, qu'il tient lui-même, toute relue à chaque tour.\nAvec : retenir, oublier, souvenirs (noyau/memoire.py), et à chaque tour les souvenirs utiles, tous jusqu'à `montres`.",
+      "properties": {
+        "montres": {
+          "default": 40,
+          "maximum": 200,
+          "minimum": 5,
+          "title": "Montres",
+          "type": "integer"
+        },
+        "outils": {
+          "default": false,
+          "title": "Outils",
+          "type": "boolean"
+        }
+      },
+      "title": "Memoire",
+      "type": "object"
+    },
+    "ModeleMeta": {
+      "additionalProperties": false,
+      "description": "Un modèle de message approuvé par Meta (seul permis hors des 24 heures).",
+      "properties": {
+        "langue": {
+          "default": "fr",
+          "pattern": "^[a-z]{2}(_[A-Z]{2})?$",
+          "title": "Langue",
+          "type": "string"
+        },
+        "nom": {
+          "pattern": "^[a-z0-9_]{1,512}$",
+          "title": "Nom",
+          "type": "string"
+        }
+      },
+      "required": [
+        "nom"
+      ],
+      "title": "ModeleMeta",
+      "type": "object"
+    },
+    "Modeles": {
+      "additionalProperties": false,
+      "description": "Le modèle principal, celui qui prend le relais s'il échoue, et celui qui réécrit pour l'oral.",
+      "properties": {
+        "effort": {
+          "anyOf": [
+            {
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effort"
+        },
+        "fil": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fil"
+        },
+        "jetons": {
+          "default": 4096,
+          "maximum": 64000,
+          "minimum": 1024,
+          "title": "Jetons",
+          "type": "integer"
+        },
+        "oral": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oral"
+        },
+        "principal": {
+          "default": "claude-sonnet-5-5",
+          "title": "Principal",
+          "type": "string"
+        },
+        "reflexion": {
+          "default": false,
+          "title": "Reflexion",
+          "type": "boolean"
+        },
+        "secours": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "deepseek-v4-pro",
+          "title": "Secours"
+        },
+        "temperature_oral": {
+          "anyOf": [
+            {
+              "maximum": 1.5,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temperature Oral"
+        }
+      },
+      "title": "Modeles",
+      "type": "object"
+    },
+    "Oral": {
+      "additionalProperties": false,
+      "description": "Ce qu'un vocal dit (noyau/oral.py, D3).",
+      "properties": {
+        "consignes": {
+          "default": "",
+          "maxLength": 12000,
+          "title": "Consignes",
+          "type": "string"
+        },
+        "references": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "References"
+        }
+      },
+      "title": "Oral",
+      "type": "object"
+    },
+    "Photos": {
+      "additionalProperties": false,
+      "description": "Les photos reçues (D6) : combien le modèle en voit par tour, et leur description, gardée pour les tours suivants.",
+      "properties": {
+        "consigne": {
+          "default": "",
+          "maxLength": 3000,
+          "title": "Consigne",
+          "type": "string"
+        },
+        "decrire": {
+          "default": false,
+          "title": "Decrire",
+          "type": "boolean"
+        },
+        "max": {
+          "default": 5,
+          "maximum": 10,
+          "minimum": 1,
+          "title": "Max",
+          "type": "integer"
+        }
+      },
+      "title": "Photos",
+      "type": "object"
+    },
+    "Region": {
+      "additionalProperties": false,
+      "description": "Les portails d'une région : les grands (la recherche simple), puis les autres (la recherche avancée).",
+      "properties": {
+        "autres": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Autres",
+          "type": "array"
+        },
+        "nom": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Nom",
+          "type": "string"
+        },
+        "simple": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Simple",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nom",
+        "simple"
+      ],
+      "title": "Region",
+      "type": "object"
+    },
+    "ReglageComposio": {
+      "additionalProperties": false,
+      "description": "Les outils de Composio d'un client, choisis un par un par MEGGA (noyau/config.py, Config.composio).",
+      "properties": {
+        "outils": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Outils",
+          "type": "array"
+        }
+      },
+      "required": [
+        "outils"
+      ],
+      "title": "ReglageComposio",
+      "type": "object"
+    },
+    "ReglageRappels": {
+      "additionalProperties": false,
+      "description": "Les rappels (D4) : l'heure d'un rappel demandé sans heure (vide : minuit), et les rappels prévus dans le Contexte.",
+      "properties": {
+        "contexte": {
+          "default": false,
+          "title": "Contexte",
+          "type": "boolean"
+        },
+        "heure": {
+          "anyOf": [
+            {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heure"
+        }
+      },
+      "title": "ReglageRappels",
+      "type": "object"
+    },
+    "Remplacement": {
+      "additionalProperties": false,
+      "description": "Un remplacement au point d'envoi (noyau/typographie.py, Remplaceur) : chaque texte qui part sur WhatsApp, une\nlégende, une variable de modèle, une liste, et ce que dit la voix. Un motif (expression régulière, sans casse) et\nce qui le remplace (vide : il disparaît).",
+      "properties": {
+        "motif": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Motif",
+          "type": "string"
+        },
+        "par": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Par",
+          "type": "string"
+        }
+      },
+      "required": [
+        "motif"
+      ],
+      "title": "Remplacement",
+      "type": "object"
+    },
+    "Role": {
+      "additionalProperties": false,
+      "description": "Ce qu'un rôle reçoit en plus des consignes de l'agent : ses consignes à lui, et ses outils.\n\n`accueil` : le premier message à une personne de ce rôle, mot pour mot, par langue ({\"fr\": …, \"en\": …}) ;\nenvoyé par le noyau (noyau/accueil.py), seule retouche permise : son prénom après le premier mot.",
+      "properties": {
+        "accueil": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Accueil",
+          "type": "object"
+        },
+        "accueil_redit": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Accueil Redit",
+          "type": "array"
+        },
+        "consignes": {
+          "default": "",
+          "maxLength": 12000,
+          "title": "Consignes",
+          "type": "string"
+        },
+        "humeur": {
+          "anyOf": [
+            {
+              "enum": [
+                "aucune",
+                "complice",
+                "sobre"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Humeur"
+        },
+        "noms_du_profil": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "maxProperties": 20,
+          "title": "Noms Du Profil",
+          "type": "object"
+        },
+        "oral": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Oral",
+          "type": "string"
+        },
+        "outils": {
+          "default": [
+            "rappels"
+          ],
+          "items": {
+            "enum": [
+              "rappels",
+              "memoire",
+              "immobilier",
+              "annonces",
+              "partenaires",
+              "visiteurs",
+              "vitrine",
+              "accueil",
+              "marche",
+              "travail",
+              "connecteurs",
+              "collegues"
+            ],
+            "type": "string"
+          },
+          "title": "Outils",
+          "type": "array"
+        },
+        "par_dix_minutes": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Par Dix Minutes"
+        },
+        "par_jour": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Par Jour"
+        },
+        "prenom_du_profil": {
+          "default": false,
+          "title": "Prenom Du Profil",
+          "type": "boolean"
+        },
+        "tutoiement": {
+          "default": false,
+          "title": "Tutoiement",
+          "type": "boolean"
+        }
+      },
+      "title": "Role",
+      "type": "object"
+    },
+    "Roles": {
+      "additionalProperties": false,
+      "description": "Les personnes qui écrivent à l'agent, par rôle (noyau/roles.py). Sans rôles, tout le monde parle au même agent.\n\ngestionnaire : les gens du client (leurs numéros dans le secret GESTIONNAIRES, jamais ici) ;\npartenaire   : ceux que le client a inscrits (table megga_partenaires) ;\nvisiteur     : toute autre personne ; sans ce rôle, un visiteur n'est pas servi (refus, une fois par jour s'il est réglé).\nUn numéro bloqué par le client n'est jamais lu.",
+      "properties": {
+        "gestionnaire": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "partenaire": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "refus": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Refus"
+        },
+        "visiteur": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Roles",
+      "type": "object"
+    },
+    "Voix": {
+      "additionalProperties": false,
+      "description": "La voix ElevenLabs de l'agent : à un vocal, il répond par un vocal.\n\nUne voix garde l'accent de la personne enregistrée : une voix par langue si besoin.\nSans voix réglée, l'agent transcrit les vocaux mais répond par écrit.",
+      "properties": {
+        "balises": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Balises",
+          "type": "array"
+        },
+        "imposer_langue": {
+          "default": true,
+          "title": "Imposer Langue",
+          "type": "boolean"
+        },
+        "modele": {
+          "default": "eleven_v4",
+          "title": "Modele",
+          "type": "string"
+        },
+        "par_langue": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Par Langue",
+          "type": "object"
+        },
+        "serveur": {
+          "default": "https://api.elevenlabs.io",
+          "pattern": "^https://[a-z0-9.-]+$",
+          "title": "Serveur",
+          "type": "string"
+        },
+        "stabilite": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Stabilite",
+          "type": "number"
+        },
+        "transcription": {
+          "default": "scribe_v3",
+          "title": "Transcription",
+          "type": "string"
+        },
+        "vitesse": {
+          "default": 1.0,
+          "maximum": 1.2,
+          "minimum": 0.7,
+          "title": "Vitesse",
+          "type": "number"
+        },
+        "voix": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9]{10,40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Voix"
+        }
+      },
+      "title": "Voix",
+      "type": "object"
+    },
+    "WhatsApp": {
+      "additionalProperties": false,
+      "description": "Le numéro du client chez Meta (identifiant du numéro dans l'API Cloud).",
+      "properties": {
+        "numero_id": {
+          "pattern": "^\\d{6,30}$",
+          "title": "Numero Id",
+          "type": "string"
+        },
+        "version_graph": {
+          "default": "v26.0",
+          "pattern": "^v\\d+\\.\\d+$",
+          "title": "Version Graph",
+          "type": "string"
+        }
+      },
+      "required": [
+        "numero_id"
+      ],
+      "title": "WhatsApp",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "bonjour": {
+      "anyOf": [
+        {
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Bonjour"
+    },
+    "catalogue": {
+      "anyOf": [
+        {
+          "pattern": "^(demo:[a-z0-9-]{1,60}|https://\\S{4,500})$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Catalogue"
+    },
+    "clone": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Clone"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "collegues": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Collegue"
+      },
+      "default": {},
+      "maxProperties": 8,
+      "title": "Collegues",
+      "type": "object"
+    },
+    "composio": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReglageComposio"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "consignes": {
+      "default": "",
+      "maxLength": 8000,
+      "title": "Consignes",
+      "type": "string"
+    },
+    "entreprise": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Entreprise",
+      "type": "string"
+    },
+    "fil": {
+      "default": false,
+      "title": "Fil",
+      "type": "boolean"
+    },
+    "fuseau": {
+      "default": "Europe/Zurich",
+      "title": "Fuseau",
+      "type": "string"
+    },
+    "gestion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Gestion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "historique": {
+      "$ref": "#/$defs/Historique",
+      "default": {
+        "inactivite": null,
+        "tours": 12
+      }
+    },
+    "humeur": {
+      "default": "aucune",
+      "enum": [
+        "aucune",
+        "complice",
+        "sobre"
+      ],
+      "title": "Humeur",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "langue": {
+      "default": "fr",
+      "pattern": "^[a-z]{2}$",
+      "title": "Langue",
+      "type": "string"
+    },
+    "marche": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Marche"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "memoire": {
+      "$ref": "#/$defs/Memoire",
+      "default": {
+        "montres": 40,
+        "outils": false
+      }
+    },
+    "metier": {
+      "default": "general",
+      "enum": [
+        "general",
+        "immobilier",
+        "clone"
+      ],
+      "title": "Metier",
+      "type": "string"
+    },
+    "modeles": {
+      "$ref": "#/$defs/Modeles",
+      "default": {
+        "effort": null,
+        "fil": null,
+        "jetons": 4096,
+        "oral": null,
+        "principal": "claude-sonnet-5-5",
+        "reflexion": false,
+        "secours": "deepseek-v4-pro",
+        "temperature_oral": null
+      }
+    },
+    "modeles_meta": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ModeleMeta"
+      },
+      "default": {},
+      "title": "Modeles Meta",
+      "type": "object"
+    },
+    "nom_agent": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Nom Agent",
+      "type": "string"
+    },
+    "oral": {
+      "$ref": "#/$defs/Oral",
+      "default": {
+        "consignes": "",
+        "references": null
+      }
+    },
+    "outils": {
+      "default": [],
+      "items": {
+        "enum": [
+          "immobilier",
+          "connecteurs"
+        ],
+        "type": "string"
+      },
+      "title": "Outils",
+      "type": "array"
+    },
+    "photos": {
+      "$ref": "#/$defs/Photos",
+      "default": {
+        "consigne": "",
+        "decrire": false,
+        "max": 5
+      }
+    },
+    "pieces_au_modele": {
+      "default": false,
+      "title": "Pieces Au Modele",
+      "type": "boolean"
+    },
+    "presentation": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Presentation",
+      "type": "string"
+    },
+    "rappels": {
+      "$ref": "#/$defs/ReglageRappels",
+      "default": {
+        "contexte": false,
+        "heure": null
+      }
+    },
+    "reactions": {
+      "default": true,
+      "title": "Reactions",
+      "type": "boolean"
+    },
+    "remplacements": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Remplacement"
+      },
+      "maxItems": 20,
+      "title": "Remplacements",
+      "type": "array"
+    },
+    "reprendre_coupees": {
+      "default": false,
+      "title": "Reprendre Coupees",
+      "type": "boolean"
+    },
+    "roles": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Roles"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "ton": {
+      "default": "chaleureux et professionnel",
+      "maxLength": 200,
+      "title": "Ton",
+      "type": "string"
+    },
+    "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "voix": {
+      "$ref": "#/$defs/Voix",
+      "default": {
+        "balises": [],
+        "imposer_langue": true,
+        "modele": "eleven_v4",
+        "par_langue": {},
+        "serveur": "https://api.elevenlabs.io",
+        "stabilite": 0.5,
+        "transcription": "scribe_v3",
+        "vitesse": 1.0,
+        "voix": null
+      }
+    },
+    "whatsapp": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WhatsApp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "zone": {
+      "enum": [
+        "suisse",
+        "europe",
+        "etats-unis",
+        "client"
+      ],
+      "title": "Zone",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "nom_agent",
+    "zone"
+  ],
+  "title": "Config",
+  "type": "object",
+  "x-clone": {
+    "champs": [
+      "clone",
+      "fuseau",
+      "id",
+      "langue",
+      "metier",
+      "nom_agent",
+      "version",
+      "zone"
+    ],
+    "interdits": [
+      "2014",
+      "2013",
+      "00b7"
+    ],
+    "version": 2,
+    "zones": [
+      "europe",
+      "etats-unis"
+    ]
+  }
+}

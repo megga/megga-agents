@@ -44,6 +44,7 @@ Routes :
   GET  /interne/rappels/{personne}   ses rappels en attente (jeton INTERNE_TOKEN)
   POST /interne/rappels/annuler      {personne, id} annule l'un d'eux (jeton INTERNE_TOKEN)
   GET  /interne/suivi[?depuis=]                 volumes, modèles, échecs (jeton INTERNE_TOKEN)
+  GET  /interne/releve[?jours=]                 le relevé chiffré, jour par jour, sans texte ni numéro (jeton INTERNE_TOKEN)
   GET  /interne/suivi/conversations[?limite=]   les personnes qui ont écrit
   GET  /interne/suivi/conversations/{personne}  ses derniers messages, reçus et envoyés
   GET  /interne/suivi/alertes[?depuis=]         les échecs récents
@@ -122,10 +123,11 @@ def configuration_en_parties(env: dict) -> str | None:
 
 
 def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, services=None, relations=None, memoire=None,
-                     relais=None) -> list:
+                     connecteurs=None, relais=None) -> list:
     """Les outils du noyau (rappels, et la mémoire si Memoire.outils) et ceux des packs que la configuration active ;
     `groupes` : ceux d'un rôle. `services` : ce dont les outils d'annonces ont besoin (packs/immobilier/annonces.py),
-    s'ils sont branchés ; `relations` : les partenaires et les visiteurs (packs/immobilier/relations.py)."""
+    s'ils sont branchés ; `relations` : les partenaires et les visiteurs (packs/immobilier/relations.py) ; `connecteurs` :
+    les outils de Composio du client (noyau/composio.py), sans lesquels le groupe « connecteurs » ne donne rien."""
     du_role = groupes is not None
     groupes = ("rappels", *conf.outils) if groupes is None else groupes
     liste = outils_rappels(rappels, conf.fuseau, conf.rappels.heure) if "rappels" in groupes else []
@@ -142,6 +144,8 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
         if relations is None:
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
         liste += relations.outils(groupes)
+    if "connecteurs" in groupes and connecteurs is not None:
+        liste += connecteurs.outils()
     if "immobilier" in groupes:
         from packs.immobilier import Catalogue, outils as outils_immobilier
 
@@ -263,7 +267,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
           reecrire=None, attente: float = 2.5, seuil_regard: float = 8.0, rappels=None,
           delai_vider: float = 100.0, journal=None, lecture=None, fil=None, cle_licence=None, cle_pilotage=None,
           quitter=None, cles_api=None, agents=None, personnes=None, medias=None, relations=None, differes=None,
-          fil_tenu=None, juger=None, decrire=None, memoire=None) -> FastAPI:
+          fil_tenu=None, juger=None, decrire=None, memoire=None, connecteurs=None) -> FastAPI:
     """Les arguments nommés remplacent les vrais services (essais) ; `cle_licence` et `cle_pilotage`, les clés
     publiques des licences et des ordres de MEGGA ; `quitter`, l'arrêt de l'agent pour relire sa configuration."""
     env = charger(dict(os.environ if env is None else env))
@@ -381,6 +385,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             juger = _juge(conf, cles)
         if decrire is None and conf.photos.decrire:
             decrire = _descripteur(conf, cles)
+        # Les outils de Composio choisis par MEGGA (Config.composio), avec la clé du projet Composio de MEGGA.
+        if connecteurs is None and conf.composio is not None and env.get("COMPOSIO_API_KEY"):
+            from .composio import Composio
+
+            connecteurs = Composio(env["COMPOSIO_API_KEY"], conf.id, conf.composio)
+
         # Les collègues de l'agent (Config.collegues) et le relais qui leur porte ses questions (noyau/echanges.py).
         relais = relais_des_collegues(conf, base, cles, env["DATABASE_URL"], journal)
 
@@ -392,9 +402,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             et le Contexte de chaque tour (le fil ; celui du noyau ; les demandes, les questions, les règles des packs ; ses
             collègues, pour un rôle qui a le groupe « collegues »).
             Refait quand les réglages du client changent ses modèles (packs/immobilier/reglages.py)."""
-            un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire), contexte=ensemble(du_fil, du_noyau))
-            par_role = {nom: construire(c, base, cles,
-                                        outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, relais),
+            un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs), contexte=ensemble(du_fil, du_noyau))
+            par_role = {nom: construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire,
+                                                                         connecteurs, relais=relais),
                                         role=role, nom_role=nom,
                                         contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None,
                                                           des_collegues if "collegues" in role.outils else None))
@@ -809,8 +819,20 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         depuis = date(requete.query_params.get("depuis"))
         tours = await asyncio.to_thread(lecture.tours, depuis)
         totaux = await asyncio.to_thread(journal.totaux, depuis)
+        valeurs = {g: await asyncio.to_thread(journal.valeurs, g, depuis) for g in suivi_agent.DELAIS}
         attente = await asyncio.to_thread(rappels.en_attente) if rappels is not None else 0
-        return suivi_agent.resumer(conf, tours, totaux, attente, depuis)
+        return suivi_agent.resumer(conf, tours, totaux, attente, depuis, valeurs)
+
+    @app.get("/interne/releve")
+    async def interne_releve(requete: Request):
+        if (refus := lisible(requete)) is not None:
+            return refus
+        jours = suivi_agent.jours_utc(borne(requete.query_params.get("jours"), 2, suivi_agent.JOURS_RELEVE), time.time())
+        tours = await asyncio.to_thread(lecture.tours, jours[0][1])
+        journaux = {j: await asyncio.to_thread(journal.totaux, debut, fin) for j, debut, fin in jours}
+        valeurs = {j: {g: await asyncio.to_thread(journal.valeurs, g, debut, fin) for g in suivi_agent.DELAIS} for j, debut, fin in jours}
+        attente = await asyncio.to_thread(rappels.en_attente) if rappels is not None else 0
+        return suivi_agent.releve(conf, tours, journaux, jours, attente, version_image.carte(), valeurs)
 
     @app.get("/interne/suivi/conversations")
     async def interne_conversations(requete: Request):

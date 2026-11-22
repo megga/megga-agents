@@ -1,0 +1,96 @@
+// La route maison : des modèles ouverts, qui voient les données en clair (docs/clone-agent/12 et 13). Au départ,
+// Workers AI de Cloudflare, à la demande (décision de Julien du 22.11.2026, docs/clone-agent/14) ; plus tard, nos
+// propres cartes. Tous parlent le format de discussion « compatible OpenAI » : un seul adaptateur pour tous.
+
+import type { Bloc, Gamme, Message, OutilDef } from "../../commun/modele";
+
+export interface EnvMaison {
+  MAISON_URL: string;
+  MAISON_CLE?: string;
+  MAISON_MODELE_PETIT: string;
+  MAISON_MODELE_GRAND: string;
+}
+
+interface AppelOutil {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+type MessageChat =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: AppelOutil[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+function versChat(systeme: string, fil: Message[]): MessageChat[] {
+  const sortie: MessageChat[] = [{ role: "system", content: systeme }];
+  for (const m of fil) {
+    if (m.role === "clone") {
+      const texte = m.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n");
+      const appels = m.blocs.flatMap((b) =>
+        b.type === "outil" ? [{ id: b.id, type: "function" as const, function: { name: b.nom, arguments: JSON.stringify(b.entree) } }] : [],
+      );
+      sortie.push({ role: "assistant", content: texte || null, ...(appels.length ? { tool_calls: appels } : {}) });
+      continue;
+    }
+    for (const b of m.blocs) {
+      if (b.type === "resultat") sortie.push({ role: "tool", tool_call_id: b.id, content: b.erreur ? `Erreur : ${b.contenu}` : b.contenu });
+      else if (b.type === "texte") sortie.push({ role: "user", content: b.texte });
+    }
+  }
+  return sortie;
+}
+
+export interface SortieMaison {
+  blocs: Bloc[];
+  arret: "fin" | "outils" | "erreur";
+  usage: { entree: number; sortie: number; cache: number };
+}
+
+export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: string, fil: Message[], outils: OutilDef[]): Promise<SortieMaison> {
+  const usage = { entree: 0, sortie: 0, cache: 0 };
+  const corps = {
+    model: gamme === "simple" ? env.MAISON_MODELE_PETIT : env.MAISON_MODELE_GRAND,
+    // La borne que réserve la trésorerie (passerelle/src/index.ts).
+    max_tokens: 8000,
+    messages: versChat(systeme, fil),
+    ...(outils.length ? { tools: outils.map((o) => ({ type: "function", function: { name: o.nom, description: o.description, parameters: o.schema } })) } : {}),
+  };
+  let r: Response;
+  try {
+    r = await fetch(`${env.MAISON_URL.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(env.MAISON_CLE ? { authorization: `Bearer ${env.MAISON_CLE}` } : {}) },
+      body: JSON.stringify(corps),
+    });
+  } catch {
+    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: "réseau" }));
+    return { blocs: [], arret: "erreur", usage };
+  }
+  if (!r.ok) {
+    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: r.status }));
+    return { blocs: [], arret: "erreur", usage };
+  }
+  const d = (await r.json()) as {
+    choices?: { message?: { content?: string | null; tool_calls?: AppelOutil[] }; finish_reason?: string }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const m = d.choices?.[0]?.message;
+  // Sans compte de jetons, une estimation par excès (trois caractères par jeton) : jamais zéro.
+  usage.entree = d.usage?.prompt_tokens ?? Math.ceil(JSON.stringify(corps).length / 3);
+  usage.sortie = d.usage?.completion_tokens ?? Math.ceil(JSON.stringify(m ?? {}).length / 3) + 1;
+  const blocs: Bloc[] = [];
+  if (m?.content) blocs.push({ type: "texte", texte: m.content });
+  for (const a of m?.tool_calls ?? []) {
+    let entree: Record<string, unknown> = {};
+    try {
+      entree = JSON.parse(a.function.arguments || "{}");
+    } catch {
+      // Des arguments illisibles : l'outil les refusera et le dira au modèle.
+    }
+    blocs.push({ type: "outil", id: a.id, nom: a.function.name, entree });
+  }
+  // Une réponse coupée par la borne de jetons n'est pas finie : elle compte comme une erreur, jamais comme une fin.
+  if (d.choices?.[0]?.finish_reason === "length") return { blocs: [], arret: "erreur", usage };
+  return { blocs, arret: blocs.some((b) => b.type === "outil") ? "outils" : "fin", usage };
+}

@@ -12,6 +12,9 @@ La même image que les agents, en service « atelier » (`MEGGA_SERVICE=atelier`
 |---|---|---|
 | MEGGA | `ADMIN_TOKEN` | tous les clients, tous les réglages, forcer une mise en service, reprendre la main |
 | client | délivré par MEGGA, montré une fois | son seul agent : métier, prénom, voix, ton, outils à cocher |
+| client, par la console | `ADMIN_TOKEN` et l'en-tête `X-Megga-Client: <id>` | exactement ce que peut ce client : l'espace client de la console agit en son nom, sans jeton à garder |
+
+Un client ne met jamais en service un brouillon préparé par MEGGA, même la première fois : MEGGA le met en service elle-même. Il peut toujours revenir à une version déjà publiée.
 
 Ce qu'un client ne peut pas toucher est repris tel quel de la version de base. Il ne met pas non plus en service une version qui change ce que MEGGA règle (le numéro WhatsApp, les modèles Meta, la gestion du site, les consignes écrites sur mesure) : revenir à une version d'avant n'est permis au client que si ces réglages sont les mêmes que ceux en service. Un modèle par métier qu'il applique garde les consignes sur mesure de MEGGA. Quand MEGGA reprend la main, le client peut encore préparer et essayer des versions, mais seul MEGGA les met en service.
 
@@ -23,6 +26,8 @@ Un modèle (« gabarit » dans le code) pré-remplit une configuration complète
 |---|---|
 | `generaliste` | accueillir les clients, répondre, retenir, programmer des rappels |
 | `immobilier` | une agence : demandes d'achat, de vente, de location, critères, rappels ; la recherche de biens s'ajoute quand MEGGA branche le catalogue de l'agence |
+
+**Le catalogue** (lot 11) : les 283 agents du dépôt [agency-agents](https://github.com/msitarzewski/agency-agents) (licence MIT, texte gardé dans `atelier/gabarits/LICENCE-agency-agents.txt`) sont aussi des modèles, `atelier/gabarits/catalogue/<catégorie>/<id>.md`, écrits par `scripts/catalogue_agency_agents.py`. Ils se choisissent comme les deux autres (même `gabarit`, mêmes routes) ; `GET /gabarits` les rend après eux, avec `categorie`, `garde_fous` et `source`. Voir `docs/lot11.md`.
 
 Un modèle ne touche jamais à ce qui tient au client (identifiant, entreprise, zone, numéro WhatsApp) ni aux réglages avancés de MEGGA (modèles de langue, catalogue, modèles Meta). Les deux usages passent par le même moteur : le client qui construit son seul agent, et MEGGA pour tous les clients.
 
@@ -69,8 +74,40 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `GET /clients/{id}/cles` | tous | les clés des logiciels du client (entrée par API), sans empreinte |
 | `POST /clients/{id}/cles` | tous | `{logiciel, par_minute?}` : une clé, montrée une fois ; le client : 5 clés en service et 30 par minute au plus, MEGGA jusqu'à 600 ; une fois l'agent en service |
 | `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite |
+| `GET /clients/{id}/composio/comptes` | tous | les comptes que le client a connectés dans Composio (boîte d'outils, état), sans jeton (`docs/composio.md`) |
+| `POST /clients/{id}/composio/lien` | MEGGA | `{auth_config, retour?}` : le lien de Composio où le client connecte lui-même un de ses comptes |
+| `GET /clients/{id}/accueil` | tous | ce que l'agent d'accueil a noté (notes, modèle, prénom, dernier brouillon) et la présentation qu'il en tire |
+| `POST /clients/{id}/accueil` | tous | un tour de conversation avec l'agent d'accueil, en AG-UI (`RunAgentInput`) : la réponse au fil de l'eau |
 
 Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
+
+## L'agent d'accueil des entreprises (lot E1)
+
+Le client ne remplit plus d'écrans : il raconte son entreprise à l'agent d'accueil (`atelier/accueil.py`), qui écrit l'agent du client (décision de Julien du 21.11.2026, `docs/clone-agent/11-espace-client.md`). L'agent d'accueil :
+
+- note ce que le client dit, par sujet : l'activité, les horaires, les services, les demandes fréquentes, les règles, le ton ;
+- cherche le modèle qui colle parmi les 285, propose le généraliste à chaque fois, et ne le choisit qu'avec l'accord du client ;
+- prend le prénom de l'agent ;
+- prépare un brouillon : le modèle (mêmes règles que `POST /gabarit`), le prénom, le ton, et la **présentation** de l'entreprise (`Config.presentation`, 2000 caractères au plus), que l'agent du client relit après ses consignes. Le client l'essaie et le met en service comme tout brouillon.
+
+Il n'écrit rien d'autre : ni les consignes de MEGGA, ni le numéro, ni les modèles de langue. La présentation est aussi un réglage simple du client (`CHAMPS_CLIENT`). Ses notes sont gardées dans l'atelier (`megga_reglages`), sans conversation ; la conversation est une session d'Agno, dont le fil est toujours préfixé par l'identifiant du client. 200 messages par jour et par client au plus. Le modèle : Claude Sonnet 5.5.
+
+De la console, seul le texte du dernier message passe (4000 caractères au plus) : ni image, ni document, ni adresse, ni outils, contexte ou état. Une erreur technique reste dans le journal de l'atelier ; le client lit « Un souci est survenu ». La présentation est relue comme des faits, avant les consignes de MEGGA, qui gardent le dernier mot. Hors Cloudflare (installations chez le client), l'accueil ne prépare rien et une version avec présentation n'est pas mise en service, tant qu'aucune image ne la sert là-bas.
+
+## Les voix et les outils que l'accueil propose (lot E3)
+
+MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais.
+
+- **Les voix** : des voix d'ElevenLabs du compte de MEGGA, avec un nom et une description (Elise seule par défaut). Le client écoute un extrait de chacune (`POST /clients/{id}/voix/{voix}/extrait`, audio/mpeg) : une phrase dite avec son prénom et son entreprise, dans sa langue, jamais un texte venu de la requête. 40 extraits par jour et par client ; gardés en mémoire.
+- **Les outils** : un service où le client branche lui-même son compte (une configuration d'authentification de Composio de MEGGA, `ac_...`, et sa boîte d'outils), et les outils de Composio que son agent reçoit alors. Aucun par défaut. Le lien de branchement (`POST /clients/{id}/outils/{outil}/lien`) ne vaut que pour un outil de la liste ; `GET /clients/{id}/outils` dit lesquels sont déjà branchés. Sans approbations (lot 9.1), MEGGA n'y met que des outils qu'on peut laisser faire à l'agent sans relecture.
+
+L'agent d'accueil propose les voix après le prénom, puis les outils qui collent à ce que demandent les clients ; il appelle ses outils un par un (Claude n'en demande qu'un par réponse). Le brouillon reçoit la voix choisie, et les outils de Composio des seuls comptes déjà branchés, ajoutés à ceux que MEGGA avait donnés ; les autres restent « à brancher ». Ce que l'accueil a ajouté est écrit dans les notes de la version (`accueil`), avec elle, et suit une version faite ailleurs qui garde ces outils : un outil que MEGGA retire de l'offre, ou que le client retire (`retirer_outil`), part au brouillon suivant, même si MEGGA l'avait gardé dans Réglages, et ceux de MEGGA restent. Un client qui perd ainsi un outil met lui-même la version en service. Si Composio ne répond pas ou n'est pas réglé, la préparation est refusée plutôt que de retirer à l'agent des outils qu'il a.
+
+La voix qu'un client règle lui-même est une de l'offre, celle des modèles (Elise), aucune, ou celle qu'il a déjà. `POST /versions` refuse une autre voix au brouillon, qui accepte aussi la voix de sa base. À la mise en service, « celle qu'il a déjà » est seulement celle de la version en service (sinon de la création) : une version dérivée d'un brouillon de MEGGA, ou un retour à une version d'avant dont la voix de MEGGA n'est plus en service, passe donc par MEGGA. L'accueil ne propose que les voix de l'offre, et un choix ne vaut que pour la préparation qui le suit. Un modèle appliqué, ou une préparation de l'accueil sans nouveau choix, ne change pas la voix, pour MEGGA comme pour le client : celle de la base ; pour un client, si sa mise en service la refuserait, celle en service (sinon de la création).
+
+Un client repris en main par MEGGA le sait d'avance (`mise_en_service` : `megga`). Les outils de l'offre ne comptent pas comme un réglage de MEGGA : un client qui en prend un met lui-même son agent en service, même déjà en service. Ses autres réglages de MEGGA sont comparés à la version en service, sinon, à la première mise en service, à celle de la création : un brouillon de MEGGA ne passe pas par une version que le client en dérive. L'accueil dit d'avance qui mettra la version en service (`mise_en_service` : `client` ou `megga`).
+
+Le lien de branchement ramène seulement sur une page de MEGGA (`https://…megga.ai/…`). Un extrait déjà dit se rejoue sans compter ni rappeler ElevenLabs, jamais gardé par le navigateur (le prénom peut changer). Une panne d'un outil de l'accueil reste dans le journal de l'atelier ; le client lit une phrase simple. La porte refuse à l'atelier un envoi de plus de 10 Mo, ou sans longueur annoncée, avant de le réveiller. L'atelier reçoit la clé d'ElevenLabs de la porte (`SECRETS_ATELIER`).
 
 ## L'entrée par API (lot 6.6)
 
@@ -87,8 +124,8 @@ Ce que la console montrera de chaque agent. Rien n'est copié hors du client : l
 | Route | Rôle | Effet |
 |---|---|---|
 | `GET /clients/{id}/suivi?jours=7` | tous | état (version en service, annuaire, conteneur), activité de la période : tours (dont `tours_api`, venus d'un logiciel), tours en échec, recours au secours, personnes, jetons par modèle, voix et vocaux, rappels en attente, refus de débit par API (`api_debit` du journal), `delais` (temps moyen jusqu'aux coches bleues et jusqu'à la réponse, en secondes depuis l'envoi du message, et le nombre de réponses lentes : plus de 30 s pour lire, 120 s pour répondre, notées `reponse_lente` aux alertes) ; **coûts pour MEGGA seulement** |
-| `GET /clients/{id}/conversations` | tous | les personnes qui ont écrit, la plus récente d'abord |
-| `GET /clients/{id}/conversations/{personne}` | tous | (un numéro, ou `api:<logiciel>:<identifiant>`) ses derniers messages, tels qu'elle les a vécus : reçus (texte, vocal transcrit) et envoyés (réponses, vocaux, rappels, messages du noyau), clés et jetons masqués |
+| `GET /clients/{id}/conversations` | client | les personnes qui ont écrit, la plus récente d'abord |
+| `GET /clients/{id}/conversations/{personne}` | client | (un numéro, ou `api:<logiciel>:<identifiant>`) ses derniers messages, tels qu'elle les a vécus : reçus (texte, vocal transcrit) et envoyés (réponses, vocaux, rappels, messages du noyau), clés et jetons masqués |
 | `GET /clients/{id}/alertes?jours=7` | tous | tours, envois, vocaux, voix ou rappels en échec ; envois refusés après coup par Meta (`envoi_refuse`, son code d'erreur) ; messages reçus trop tard pour une réponse (`message_ancien`) ; pannes du conteneur, avec l'heure où elles ont été résolues ; écart avec l'annuaire ; porte ou conteneur injoignable |
 | `GET /tarifs`, `PUT /tarifs` | MEGGA | les tarifs : par million de jetons et par modèle (entrée, sortie, cache), la voix pour 1000 caractères, l'écoute par vocal |
 
@@ -100,9 +137,72 @@ D'où viennent les chiffres :
 
 **Le plafond du jour** : un visiteur, un partenaire ou une personne venue par API a au plus 100 tours de modèle par jour, et tous ensemble 2 000 par client (`noyau/garde.py`, `Plafond`) ; au-delà, une phrase polie, une fois, puis plus rien jusqu'au lendemain (429 par API), et l'alerte `plafond`. Les gestionnaires ne sont jamais arrêtés. Un tour appelle 25 outils au plus.
 
-MEGGA lit les conversations d'un client comme le client lui-même, pour l'aider et reprendre la main (décision de Julien, 15.11.2026).
+**Le relevé chiffré** (20.11.2026) : la console de MEGGA suit tous les clients d'un coup, sans réveiller aucun conteneur et sans jamais voir une conversation.
+
+| Route | Rôle | Effet |
+|---|---|---|
+| `GET /releves?jours=7` | MEGGA | chaque agent, jour par jour (UTC) : tours, tours par API, échecs, secours, personnes, jetons par modèle, totaux du journal, délais (moyenne, médiane et cas lent, 95 % des cas en dessous), outils (appels, échecs, durée totale) ; son coût de chaque jour, l'écart de version, son état au dernier relevé et `silencieux` (actif, sans relevé depuis 40 minutes) ; 92 jours au plus |
+
+D'où il vient :
+- les temps de réponse : la médiane et le cas lent se calculent des délais notés un à un au journal (`delai_lecture`, `delai_reponse`) ; les outils, des appels rangés par Agno dans chaque tour (`run_data.tools`), dont ne sortent que le nom, l'échec et la durée, jamais les arguments ni le résultat ; un nom d'outil non permis garde ses chiffres sous `autre` ;
+- le conteneur le calcule (`GET /interne/releve`, `noyau/suivi.py`, `releve`) : aujourd'hui et hier, d'après les tours d'Agno et le journal, plus les jours manqués depuis le dernier relevé rangé (deux semaines au plus ; le premier relevé reprend deux semaines d'historique) ; aucun texte, nom ni numéro, ni le détail technique du journal ;
+- à son alarme, au plus tous les quarts d'heure, l'objet du client à la porte le lit, le reconstruit champ par champ (`porte/src/releves.js`, `nettoyer` : seulement des nombres et des noms de modèle, de fournisseur, de genre ou de version permis ; un modèle au nom non permis garde ses jetons sous `inconnu`, que les coûts signalent sans tarif) et le range dans l'annuaire (tables `releves` et `etats`, migration `0004`), avec l'état du conteneur (démarré, genre et heure des pannes, sans leur message) ; 400 jours gardés ;
+- l'atelier les lit tous (`GET /admin/releves?jours=&apres=` de la porte, par pages de 50 clients) et ajoute ce que lui seul sait : l'entreprise, la version en service, les coûts aux tarifs de MEGGA.
+
+Un relevé en échec n'arrête pas les rappels et se retente au quart d'heure suivant. Il est gardé à part (`releve_echec` : depuis quand, combien d'essais, le dernier message technique), dans l'état que rend `GET /admin/clients`, jamais parmi les pannes du conteneur : il ne les chasse pas et ne se croit pas réparé quand le conteneur répond. Les installations hors Cloudflare n'y sont pas encore : leur suivi vient toujours de leur pilote.
+
+Les conversations d'un client ne se lisent que par lui : MEGGA suit la santé et les chiffres de chaque agent, jamais ce qui se dit (décision de Julien, 20.11.2026, qui remplace celle du 15.11.2026). Avec le jeton de MEGGA, l'atelier refuse (`403`) avant toute lecture.
+
+Chaque jour du relevé rassemblé porte son coût (`cout`) et son détail poste par poste (`postes` : chaque modèle, la voix, l'écoute), pour l'écran Analyses de la console.
 
 Les coûts reposent sur les prix d'achat de MEGGA : ils ne se montrent qu'à MEGGA, et un modèle sans tarif est signalé (`sans_tarif`) plutôt que compté à zéro sans le dire.
+
+**Les alertes envoyées** (20.11.2026) : une règle se règle en trois temps, comme chez Langfuse, la mesure, les seuils, l'envoi. Toutes les 5 minutes, le déclencheur de la porte (`triggers.crons`) demande à l'atelier d'évaluer chaque règle sur chaque client actif, d'après le relevé chiffré : aucun conteneur réveillé, aucune conversation lue.
+
+| Route | Rôle | Effet |
+|---|---|---|
+| `GET /alertes` | MEGGA | les mesures, les règles (les proposées tant qu'aucune n'est enregistrée), les destinations, adresse d'un webhook masquée, et l'état de chaque règle pour chaque client |
+| `PUT /alertes/regles` | MEGGA | remplace toutes les règles (20 au plus) |
+| `POST /alertes/destinations` | MEGGA | `{id, genre, adresse}` : `courriel`, `slack` (webhook entrant) ou `web` (https, nom d'hôte public) ; la clé de signature d'une adresse web est montrée une fois |
+| `DELETE /alertes/destinations/{id}` | MEGGA | refusé (`409`) tant qu'une règle l'utilise |
+| `POST /alertes/destinations/{id}/essai` | MEGGA | un message d'essai |
+| `POST /alertes/evaluer` | MEGGA | évalue et envoie ; appelée par la porte |
+
+Une règle : une mesure (`silencieux`, `pannes_en_cours`, `ecart`, `taux_echec` en %, `secours`, `tours`, `cout`, `reponses_lentes`, `reponse_p95` (le pire jour de la fenêtre, en secondes), `outils_en_echec`, `plafond`, `envois_en_echec`, et deux signaux de sécurité, `secrets_masques` et `debit_depasse`), une comparaison, un seuil d'alerte et un d'avertissement facultatif, une fenêtre de 1 à 7 jours (1 : le jour en cours, UTC), le traitement de l'absence de données (compter bon, garder l'état d'avant, ou le signaler), les clients visés (tous par défaut), les destinations, un rappel en heures, une pause. L'état de chaque règle pour chaque client est rangé (`megga_alertes_etats`) ; un message part au changement d'état, puis en rappel, jamais en pause. Un envoi en échec est repris aux trois évaluations suivantes.
+
+Un message ne porte que le nom de la règle, celui de l'entreprise, la valeur et le seuil. Le courriel part par la porte (`POST /admin/courriel`, Cloudflare Email Service, expéditeur `COURRIEL_DE`, sur un sous-domaine à ouvrir à Email Sending) ; Slack et les adresses web, par l'atelier. Le corps d'une adresse web est signé : `x-megga-signature` vaut `sha256=` suivi du HMAC de `<x-megga-horodatage>.<corps>` avec sa clé.
+
+**Le pays de chaque client** (20.11.2026), pour la carte du monde de la console : `PUT /clients/{id}/pays` (MEGGA) `{pays: "CH"}` ou `{pays: null}`, un code ISO à deux lettres. C'est un réglage de l'atelier (`megga_reglages`, clé `pays`), pas de la configuration : le changer ne crée aucune version et ne touche aucun conteneur. `GET /clients` et `GET /clients/{id}` le portent.
+
+**Les forfaits et les clients payants** (20.11.2026, décisions de Julien) : l'unité vendue est la conversation (une personne servie sur une journée UTC, les « personnes » du relevé), l'enveloppe vide se recharge seule sous un seuil, Stripe tiendra les paiements, le prix vise trois fois notre coût (`multiplicateur`, un repère, pas un prix). Routes MEGGA (`atelier/routes_forfaits.py`) :
+
+| Route | Effet |
+|---|---|
+| `GET /forfaits`, `PUT /forfaits` | le catalogue : devise, multiplicateur, forfaits (prix mensuel, conversations par mois, remise annuelle en %, paquet de recharge) ; un forfait encore pris ne se retire pas (`409`) |
+| `GET /abonnements` | chaque client abonné et son mois en cours : enveloppe (forfait plus recharges du mois), conversations, reste, proche de l'enveloppe vide (sous son seuil, sinon sous 10 %), revenu, coût, marge ; puis les totaux |
+| `PUT /clients/{id}/abonnement` | forfait, rythme (`mensuel`, `annuel`), statut (`essai`, `actif`, `retard`, `parti`), début (`AAAA-MM-JJ`), seuil de recharge |
+| `DELETE /clients/{id}/abonnement` | retire un abonnement saisi par erreur |
+| `POST /clients/{id}/recharges` | `{conversations, prix}` une recharge achetée hors Stripe |
+
+Le mois d'un abonnement court d'une date anniversaire à la suivante (le 31 tombe au dernier jour d'un mois plus court), même à l'année : un forfait annuel garde une enveloppe par mois, à son prix mensuel moins la remise. Seuls `actif` et `retard` encaissent leur forfait, à partir de leur début ; une recharge compte dans le mois où elle est achetée. Le coût total compte tous les abonnés, essais compris. La marge n'est donnée que si le catalogue et les tarifs sont dans la même devise. Sans Stripe branché, rien ne se recharge seul : le seuil ne fait que signaler le client.
+
+**Stripe** (21.11.2026, `atelier/stripe.py`, `atelier/routes_stripe.py`) : l'API est appelée directement, sans le SDK. Rien ne part chez Stripe que l'entreprise du client, son identifiant, le forfait et les montants.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `POST /clients/{id}/stripe/lien` | MEGGA | le lien de paiement de l'abonnement (Checkout) : le forfait, son prix au mois ou à l'année (le prix mensuel moins la remise, fois douze) ; le client y saisit sa carte |
+| `POST /clients/{id}/stripe/portail` | MEGGA | le portail du client : sa carte, ses factures, la résiliation |
+| `POST /recharges/evaluer` | MEGGA | prélève une recharge pour chaque client actif sous son seuil ; la porte l'appelle toutes les 5 minutes, après les alertes |
+| `POST /stripe` (hors `/atelier`) | Stripe | ses événements, signés (`STRIPE_SIGNATURE`), refusés au-delà de 5 minutes |
+
+Le statut suit Stripe : abonnement payé (`checkout.session.completed`, `invoice.paid`), actif ; paiement refusé (`invoice.payment_failed`, `customer.subscription.updated` en `past_due`), en retard ; résilié (`customer.subscription.deleted`), parti. Une recharge est une facture du paquet de recharge du forfait, prélevée sur la carte de l'abonnement ; elle compte quand elle est payée, une seule fois par facture. Un client déjà abonné par Stripe n'a pas de second lien (`409`, il passerait deux fois à la caisse) : le portail change sa carte ou le résilie. La fin du paiement ne le rend actif que si Stripe le dit payé. Une facture de recharge n'est finalisée que par l'atelier, une fois sa ligne posée, et une recharge à zéro ne compte jamais. Garde-fous : rien sans un seuil choisi, une carte enregistrée et un client actif ; une tentative par heure et par client ; 5 tentatives au plus par mois d'abonnement ; chaque appel porte une clé d'idempotence.
+
+Pour brancher Stripe, Julien :
+1. crée le compte Stripe, puis une clé secrète restreinte (en test d'abord, `sk_test_…`) ;
+2. ajoute le point d'arrivée des événements `https://megga-agents.api-963.workers.dev/stripe`, avec les événements `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, et relève son secret de signature (`whsec_…`) ;
+3. pose les deux dans l'objet de l'atelier : `PUT /admin/atelier/secrets` de la porte, `{"STRIPE_CLE": "…", "STRIPE_SIGNATURE": "…"}`, avec le jeton d'administration ; l'atelier redémarre avec eux.
+
+Les signaux de sécurité viennent du journal du noyau : `secret_masque` quand une réponse portait un secret (masqué avant l'envoi), `debit_depasse` quand des messages sont arrêtés par le débit. Les installations hors Cloudflare n'entrent pas encore dans les alertes.
 
 ## Les installations hors Cloudflare (lot 6.3)
 
@@ -122,7 +222,7 @@ Chez le client (puis en zone suisse), aucun accès entrant : le pilote de l'inst
 - Une image (`MISES_A_JOUR=oui` chez le client, `mises_a_jour` dans l'installation) : `a_appliquer` avance sans changer d'état, et chaque étape arrive au journal (signature vérifiée, base sauvegardée et image remplacée) ; puis `applique` quand l'agent répond sur la nouvelle version, ou `echec` avec retour à l'image d'avant. Le détail : `docs/installation-client.md`, « Les mises à jour de l'image ». MEGGA ne propose jamais une version qui saute une migration (deux versions soutenues).
 - L'écart : l'installation ne sert pas la version en service dans l'atelier, d'après son dernier relevé ; inconnu si l'agent n'a pas répondu à ce relevé (renvoyer la version attend alors le relevé suivant).
 
-**Le suivi** d'une installation vient de son dernier relevé, calculé chez elle toutes les 5 minutes : `jours` vaut 1, 7 ou 30, et la réponse dit quand il a été calculé. Les coûts, pour MEGGA seulement, comme ailleurs. Les alertes y ajoutent l'installation silencieuse ou révoquée, l'agent en panne, la licence expirée, l'écart, et les ordres refusés, en échec ou expirés. Les conversations ne quittent jamais l'installation : `409`, même pour MEGGA.
+**Le suivi** d'une installation vient de son dernier relevé, calculé chez elle toutes les 5 minutes : `jours` vaut 1, 7 ou 30, et la réponse dit quand il a été calculé. Les coûts, pour MEGGA seulement, comme ailleurs. Les alertes y ajoutent l'installation silencieuse ou révoquée, l'agent en panne, la licence expirée, l'écart, et les ordres refusés, en échec ou expirés. Les conversations ne quittent jamais l'installation : `409` pour son client ; MEGGA, lui, ne lit aucune conversation (`403`).
 
 **Le journal** du pilotage (`megga_pilotage`) garde, des deux côtés, chaque clé enregistrée ou révoquée et chaque ordre : déposé, par qui, remis, puis ce qu'il est devenu.
 

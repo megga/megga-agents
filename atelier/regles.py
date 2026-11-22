@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from noyau.config import METIERS, ZONES, Config, manques  # noqa: F401 (manques réexporté)
 
 # Les réglages simples d'un client. « voix » : l'identifiant de la voix ElevenLabs, ou rien.
-CHAMPS_CLIENT = ("metier", "nom_agent", "voix", "ton", "outils")
+CHAMPS_CLIENT = ("metier", "nom_agent", "voix", "ton", "outils", "presentation")
 # Les zones que la porte Cloudflare sert ; les autres passent par le pilotage (lot 6).
 ZONES_PORTE = ("europe", "etats-unis")
 MODELES = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "deepseek-v4-pro")
@@ -34,7 +34,7 @@ class Refus(Exception):
 def catalogue() -> dict:
     """Ce qu'une interface peut proposer, par rôle. Rien n'y est figé côté écrans."""
     return {
-        "metiers": {m: list(o) for m, o in METIERS.items()},
+        "metiers": {m: list(o) for m, o in METIERS.items() if m != "clone"},
         "champs_client": list(CHAMPS_CLIENT),
         "zones": list(ZONES),
         "zones_porte": list(ZONES_PORTE),
@@ -95,6 +95,9 @@ def appliquer(role: str, base: dict, changements: dict, zone_en_service: str | N
 
 def valider(donnees: Any) -> Config:
     """Une configuration validée par le noyau, ou un refus lisible (champ et message)."""
+    if isinstance(donnees, dict) and donnees.get("metier") == "clone":
+        # Le clone naît dans son propre moteur (clone/) : l'atelier des entreprises ne le connaît pas.
+        raise Refus(422, "configuration invalide", [{"champ": "metier", "message": "Choisissez un métier : general ou immobilier."}])
     try:
         return Config.model_validate(donnees)
     except ValidationError as e:
@@ -126,12 +129,12 @@ def numero(valeur: Any, nom: str) -> int | None:
 def consignes_de_gabarit(consignes: str) -> bool:
     """Des consignes vides ou celles d'un modèle par métier : un client peut les remplacer par celles d'un autre modèle.
     Les consignes écrites sur mesure par MEGGA, non."""
-    from .gabarits import GABARITS
+    from .gabarits import CONSIGNES_CONNUES
 
-    return not (consignes or "").strip() or consignes in {g["reglages"]["consignes"] for g in GABARITS.values()}
+    return not (consignes or "").strip() or consignes in CONSIGNES_CONNUES
 
 
-def reglages_de_megga(config: dict) -> dict:
+def reglages_de_megga(config: dict, permis: frozenset[str] | set[str] = frozenset()) -> dict:
     """Ce qu'un client ne règle pas lui-même dans une configuration : tout sauf CHAMPS_CLIENT (la voix choisie, pas ses
     autres réglages), et les consignes si MEGGA les a écrites sur mesure. Comparé avant qu'un client ne mette une version
     en service (relecture du 16.11.2026, I2) : revenir à une version d'avant ne doit pas changer le numéro WhatsApp, les
@@ -141,4 +144,9 @@ def reglages_de_megga(config: dict) -> dict:
     sortie["voix"] = {k: v for k, v in c["voix"].items() if k != "voix"}
     if not consignes_de_gabarit(c.get("consignes", "")):
         sortie["consignes"] = c["consignes"]
+    # Les outils de Composio de l'offre de MEGGA (atelier/propositions.py, `permis`) : le client les prend lui-même.
+    composio = sortie.get("composio")
+    if composio and permis:
+        reste = [s for s in composio.get("outils") or [] if s not in permis]
+        sortie["composio"] = {**composio, "outils": reste} if reste else None
     return sortie

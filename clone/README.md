@@ -1,0 +1,100 @@
+# Le moteur du clone : le prototype
+
+Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [docs/clone-agent/13-architecture-mondiale.md](../docs/clone-agent/13-architecture-mondiale.md) avant d'engager le lot C1 : **une instance par titulaire** (Durable Object), **un moteur en TypeScript**, **une passerelle des modèles** qui seule détient les clés et ne laisse rien sortir en clair, et tout le cycle de vie d'un titulaire, de l'inscription à l'effacement. Rien n'est déployé sans « Fusionne et déploie » de Julien.
+
+## Ce qu'il y a ici
+
+| Fichier | Rôle |
+|---|---|
+| `src/index.ts` | la porte : inscription, sessions, routage vers l'instance, Stripe, relevé, effacement |
+| `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC), débit compté par Cloudflare avant tout réveil (`debit.ts`) |
+| `src/titulaire/instance.ts` | l'instance du titulaire : ce que la porte appelle ; le reste est rangé à côté (`magasin.ts` : base, clé, réglages ; `moteur.ts` : la boucle de l'agent ; `faire.ts` : les actions ; `lectures.ts` ; `echeances.ts`) |
+| `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
+| `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
+| `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction |
+| `src/titulaire/schema.ts` | la base d'une instance : le modèle de soi et le travail du clone |
+| `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`), coût de chaque appel et plafond du jour par fournisseur (`tresorerie.ts`) |
+| `commun/` | le contrat entre l'instance et la passerelle, les offres et les crédits ; la configuration commune avec le noyau Python (`config.ts`, `config.schema.json` exporté par `python -m noyau.config_clone`, les cas de parité `config.cas.json`) |
+| `migrations/` | l'annuaire (D1) : identifiant opaque, pays, zone, offre ; ni nom ni courriel |
+| `test/` | les essais, dans le vrai moteur des Workers, avec un faux fournisseur de modèles |
+
+## Le cycle de vie couvert
+
+| Étape | Route | Ce qui se passe |
+|---|---|---|
+| Naissance | `POST /interne/titulaires` (la console seule, `CLE_CONSOLE`) ; `POST /inscription` en essai seulement | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; rejouée, elle retrouve le même titulaire |
+| Sessions | `POST /interne/session`, `POST /interne/revoquer` (la console seule) | une session de 15 minutes, renouvelée par la console ; révoquer rend caduques toutes celles déjà données |
+| Onboarding | `POST /accueil` | l'agent d'accueil note faits, personnes, corvées, règles ; conversation suivie ; aucun crédit |
+| Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source ; le titulaire corrige ou oublie |
+| Branchement | `POST /comptes` | connecteur `demo` (boîte mail et agenda d'exemple) ; ingestion en arrière-plan sur les modèles maison : contacts, style, exemples |
+| Demandes | `POST /messages` | le clone travaille avec ses outils (mails, agenda, mémoire) ; 1 crédit par tâche |
+| Autonomie | `PUT /autonomie`, `POST /regles` | observer, proposer, agir, par domaine et par genre ; règles dures |
+| À valider | `GET /a-valider`, `POST /a-valider/:id` | oui, non, modifier ; une retouche est mesurée et devient un exemple de style |
+| Mail reçu | `POST /demo/mail-entrant` (essai seulement) | tri par un modèle maison ; une demande venue d'un mail n'est jamais exécutée seule |
+| Pause, confidentialité | `POST /pause`, `POST /confidentialite` | tout en « observer » ; niveau strict : rien ne sort, même pseudonymisé |
+| Journal, notifications | `GET /journal`, `GET /notifications` | ce que le clone a fait ; le point du jour, composé sans modèle |
+| Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
+| Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
+| Export | `GET /export` | tout, lisible |
+| Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
+
+## Ce que les essais prouvent
+
+`npm test` : 90 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+
+- **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
+- **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
+- **la porte et les instances n'appellent jamais l'extérieur** : seule la passerelle le peut, et seule elle a les clés ;
+- **un mail piégé ne fait rien partir**, même quand le titulaire a mis les mails en « agir » ;
+- **le fil envoyé à Claude ne change jamais** d'un tour à l'autre (réflexion préservée) ;
+- **tout est chiffré au repos** dans l'instance, et une valeur chiffrée ne se déchiffre pas chez un autre titulaire ;
+- **l'isolation** entre titulaires, **l'effacement** complet, **le relevé** sans contenu, **les signatures** de Stripe et des sessions.
+
+Les essais ont trouvé, et fait corriger, deux vraies fuites pendant le développement : un prénom collé à un `\n` dans un résultat JSON échappait au sas, et une adresse citée dans un mail piégé passait pour « nommée par le titulaire ».
+
+## Lancer
+
+```bash
+cd clone && npm ci && npm test
+```
+
+```bash
+cd clone && npm run typecheck
+```
+
+En local, avec les deux Workers (il faut d'abord poser les secrets dans `.dev.vars` et `passerelle/.dev.vars`, voir les commentaires des `wrangler.jsonc`) :
+
+```bash
+cd clone && npm run dev
+```
+
+## Déployer
+
+Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Julien. Avant le premier déploiement :
+
+- l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
+- les `namespace_id` 1001, 1002 et 1003 du débit sont réservés à ce Worker dans le compte Cloudflare ;
+- les migrations de l'annuaire sont appliquées avant le code qui les lit (`wrangler d1 migrations apply megga-clone-annuaire --remote`) : sans la colonne `generation` (0002), toute requête avec une session tomberait en erreur ;
+- une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
+- un vrai appel aux modèles maison sur Workers AI (`@cf/openai/gpt-oss-120b`, `/chat/completions` avec des outils) : réponse, appels d'outils et compte de jetons lus comme l'adaptateur `passerelle/src/maison.ts` les attend ; les prix de `passerelle/wrangler.jsonc` relus sur les pages de prix.
+
+## Les choix
+
+- **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.
+- **Claude par le SDK officiel** (`@anthropic-ai/sdk`), modèle `claude-sonnet-5-5` (`claude-opus-5-5` pour une tâche difficile), effort `medium`, cache du système. **Les secours côté serveur sont activés** (`fallbacks: "default"`) : si le modèle refuse pour une raison de sécurité, l'API rejoue la requête sur un modèle de secours ; on peut les retirer dans `passerelle/src/exterieur.ts`.
+- **Les modèles maison** parlent le format de discussion « compatible OpenAI » : Workers AI de Cloudflare au départ (gpt-oss, décision de Julien du 22.11.2026), ou tout hébergeur qui l'expose, sans changer d'adaptateur.
+- **Les juridictions** : en production, chaque instance est créée dans la juridiction de sa zone. Le moteur local ne les connaît pas : en mode `essai` seulement, la porte s'en passe (`src/porte/instances.ts`).
+
+## Ce qui reste avant C1
+
+- **La connexion** : clés d'accès (passkeys) et double authentification ; le prototype ne délivre une session qu'à l'inscription (`POST /connexion` répond 501).
+- **Les vrais connecteurs** : Gmail (notifications push), Google Agenda, Outlook, à la place du connecteur `demo` ; la validation de Google.
+- **L'ingestion par Workflows** pour les grosses boîtes (le prototype passe par les alarmes de l'instance, par lots de 20).
+- **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule, surnoms).
+- **La recherche par le sens** dans le modèle de soi (vecteurs) ; le prototype choisit les exemples les plus récents.
+- **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
+- **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
+- **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
+- **La taille des lots d'ingestion** : un lot de 20 mails dont l'extraction dépasse 8 000 jetons échoue, puis est passé après trois essais ; à mesurer sur de vraies boîtes, et découper le lot plutôt que le passer si c'est fréquent.
+- **L'alerte de la trésorerie** (la dépense du jour au-dessus de la recette du jour, docs/clone-agent/13) : avec la console des clones (C1.6).
+- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; le coût par tâche se compte maintenant (relevé `cout_micro`), reste à le mesurer sur de vrais titulaires et à recaler les plafonds.

@@ -1,0 +1,81 @@
+// La route extérieure : Claude, par l'API de messages d'Anthropic (SDK officiel). Ne reçoit que du pseudonymisé.
+//
+// Le fil reste « append-only » : chaque réponse est ajoutée telle quelle (blocs de réflexion compris), jamais
+// modifiée, comme l'exige la réflexion préservée des modèles 5.5. Les secours côté serveur sont activés
+// (`fallbacks: "default"`) : si le modèle refuse pour une raison de sécurité, l'API rejoue la requête sur un modèle
+// de secours dans le même appel.
+
+import Anthropic from "@anthropic-ai/sdk";
+import type { Bloc, Gamme, OutilDef } from "../../commun/modele";
+
+export interface EnvExterieur {
+  ANTHROPIC_API_KEY: string;
+  ANTHROPIC_BASE_URL?: string;
+  MODELE_STANDARD: string;
+  MODELE_DIFFICILE: string;
+}
+
+export interface Sortie {
+  contenu: Anthropic.Beta.Messages.BetaContentBlock[];
+  blocs: Bloc[];
+  arret: "fin" | "outils" | "refus" | "erreur";
+  usage: { entree: number; sortie: number; cache: number; creation: number };
+}
+
+/** Les blocs neutres d'une réponse : le texte et les appels d'outils ; le reste (réflexion, secours) reste au fil. */
+export function versBlocs(contenu: Anthropic.Beta.Messages.BetaContentBlock[]): Bloc[] {
+  const blocs: Bloc[] = [];
+  for (const b of contenu) {
+    if (b.type === "text") blocs.push({ type: "texte", texte: b.text });
+    else if (b.type === "tool_use") blocs.push({ type: "outil", id: b.id, nom: b.name, entree: (b.input ?? {}) as Record<string, unknown> });
+  }
+  return blocs;
+}
+
+export async function appelerExterieur(
+  env: EnvExterieur,
+  gamme: Gamme,
+  systeme: string,
+  messages: Anthropic.Beta.Messages.BetaMessageParam[],
+  outils: OutilDef[],
+): Promise<Sortie> {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
+  const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
+  const contenu: Anthropic.Beta.Messages.BetaContentBlock[] = [];
+  let suite = messages;
+  // `pause_turn` : le tour s'est interrompu côté serveur ; on renvoie pour qu'il continue (trois fois au plus).
+  for (let essai = 0; essai < 3; essai++) {
+    let reponse: Anthropic.Beta.Messages.BetaMessage;
+    try {
+      reponse = await client.beta.messages.create({
+        model: gamme === "difficile" ? env.MODELE_DIFFICILE : env.MODELE_STANDARD,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort: "medium" },
+        system: [{ type: "text", text: systeme, cache_control: { type: "ephemeral" } }],
+        tools: outils.map((o) => ({ name: o.nom, description: o.description, input_schema: o.schema as Anthropic.Beta.Messages.BetaTool.InputSchema })),
+        messages: suite,
+      });
+    } catch (e) {
+      // Une erreur du fournisseur : son genre seulement, jamais le contenu de la requête.
+      const statut = e instanceof Anthropic.APIError ? e.status : "réseau";
+      console.log(JSON.stringify({ passerelle: "erreur-exterieur", statut }));
+      return { contenu, blocs: versBlocs(contenu), arret: "erreur", usage };
+    }
+    usage.entree += reponse.usage.input_tokens;
+    usage.sortie += reponse.usage.output_tokens;
+    usage.cache += reponse.usage.cache_read_input_tokens ?? 0;
+    // L'écriture du cache est facturée à part (input_tokens ne la compte pas).
+    usage.creation += reponse.usage.cache_creation_input_tokens ?? 0;
+    contenu.push(...reponse.content);
+    if (reponse.stop_reason === "pause_turn") {
+      suite = [...suite, { role: "assistant", content: reponse.content }];
+      continue;
+    }
+    const arret =
+      reponse.stop_reason === "tool_use" ? "outils" : reponse.stop_reason === "refusal" ? "refus" : reponse.stop_reason === "max_tokens" ? "erreur" : "fin";
+    return { contenu, blocs: versBlocs(contenu), arret, usage };
+  }
+  return { contenu, blocs: versBlocs(contenu), arret: "erreur", usage };
+}

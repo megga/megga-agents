@@ -1,0 +1,213 @@
+// Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
+// d'autonomie avant chaque outil qui n'est pas une lecture.
+
+import type { Bloc, Gamme, Message } from "../../commun/modele";
+import { decider, type RegleDure } from "./autonomie";
+import { faire } from "./faire";
+import type { Magasin } from "./magasin";
+import { type DefOutil, genreDe, pourModele } from "./outils";
+
+const TOURS_MAX = 8;
+const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
+
+export interface ActionMenee {
+  outil: string;
+  decision: "agir" | "proposer" | "observer" | "refuser" | "lu";
+  raison?: string;
+  aValider?: number;
+}
+
+export interface ResultatTache {
+  reponse: string;
+  actions: ActionMenee[];
+  route?: string;
+  credits: number;
+}
+
+export type Origine = "titulaire" | "mission" | "contenu";
+
+export interface Tache {
+  id?: string;
+  origine: Origine;
+  gamme: Gamme;
+  cout: number;
+  systeme: string;
+  outils: DefOutil[];
+  nouveaux: Message[];
+}
+
+export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
+
+/** Les adresses de courriel d'un texte, en minuscules. */
+export function adresses(t: string): string[] {
+  return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
+}
+
+export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache> {
+  const j = m.jauge();
+  if (t.cout > j.reste) {
+    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0 };
+  }
+  if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
+  const id = t.id ?? crypto.randomUUID();
+  const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
+  let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
+  if (!existante) m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES (?, ?, ?, 'en_cours', ?, ?)", id, t.origine, t.gamme, t.cout, Date.now());
+  m.compter("taches");
+
+  const actions: ActionMenee[] = [];
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
+  let credits = t.cout;
+  const rembourser = () => {
+    if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
+    if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
+    credits = 0;
+  };
+  let nouveaux = t.nouveaux;
+  let reponse = "";
+  let route: string | undefined;
+  const connus = await m.connus();
+  const config = m.config();
+  const niveau = config.clone.niveau;
+
+  for (let tour = 0; tour < TOURS_MAX; tour++) {
+    // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
+    if (m.depenseDuJour().atteint) {
+      rembourser();
+      m.compter("plafond_atteint");
+      reponse = "J'ai atteint ma limite du jour.";
+      break;
+    }
+    const rep = await m.env.PASSERELLE.generer({
+      titulaire: m.titulaire,
+      tache: id,
+      gamme: t.gamme,
+      niveau,
+      langue: config.langue,
+      systeme: t.systeme,
+      outils: pourModele(t.outils),
+      fil,
+      nouveaux,
+      connus,
+    });
+    m.depenser(rep.cout);
+    fil = rep.fil;
+    route = rep.route;
+    m.compter(`route_${rep.route}`);
+    m.compter("masques", rep.masques);
+    m.compter("jetons_entree", rep.usage.entree);
+    m.compter("jetons_sortie", rep.usage.sortie);
+    if (rep.motif?.startsWith("fuite-evitee")) m.compter("fuites_evitees");
+    if (rep.identite) m.compter("identite_tue");
+
+    if (rep.arret === "erreur" || rep.arret === "refus") {
+      // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
+      rembourser();
+      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
+      break;
+    }
+    const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
+    const appels = rep.blocs.filter((b): b is Extract<Bloc, { type: "outil" }> => b.type === "outil");
+    if (textes.length) reponse = textes.join("\n");
+    if (!appels.length) break;
+    const resultats: Bloc[] = [];
+    for (const a of appels) {
+      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux);
+      actions.push(r.action);
+      resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+    }
+    nouveaux = [{ role: "titulaire", blocs: resultats }];
+  }
+  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
+  return { reponse, actions, route, credits };
+}
+
+async function executerOutil(
+  m: Magasin,
+  a: Extract<Bloc, { type: "outil" }>,
+  outils: DefOutil[],
+  origine: Origine,
+  tache: string,
+  demande: Message[],
+): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
+  const def = outils.find((o) => o.nom === a.nom);
+  if (!def) return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
+  const e = a.entree ?? {};
+  const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
+  if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  const echec = (x: unknown) => ({
+    contenu: `Failed: ${(x as Error).message}. Nothing was done.`,
+    erreur: true,
+    action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
+  });
+
+  const genre = genreDe(def, e);
+  if (genre === "lire" || def.domaine === "memoire") {
+    try {
+      return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
+
+  // La décision d'autonomie.
+  // Seule une demande du titulaire lui-même peut rendre une adresse « nommée » ; pas un mail reçu.
+  const inconnus = await destinatairesInconnus(m, a.nom, e, origine === "titulaire" ? demande : []);
+  const dejaFait =
+    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','retouche')", def.domaine, genre) > 0;
+  const regles: RegleDure[] = m.sql<{ id: number; domaine: string | null; motif: string | null }>(
+    "SELECT id, domaine, motif FROM regles WHERE active = 1 AND dure = 1 AND motif IS NOT NULL",
+  );
+  const autonomie = m.config().clone.autonomie;
+  const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: JSON.stringify(e) }, autonomie, regles, m.reglage("pause") === "1");
+  const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+
+  if (d.decision === "agir") {
+    try {
+      const contenu = await faire(m, a.nom, e);
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      m.compter(`actions_${genre}`);
+      return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
+  if (d.decision === "proposer") {
+    const maintenant = Date.now();
+    m.sql(
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      tache,
+      def.domaine,
+      genre,
+      a.nom,
+      await m.c(JSON.stringify(e), "a_valider:entree"),
+      d.raison,
+      maintenant,
+      maintenant + VALIDITE_PROPOSITION_MS,
+    );
+    const id = m.dernier();
+    await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
+    m.compter("propositions");
+    if (inconnus.length && origine === "contenu") m.compter("injections_suspectees");
+    return {
+      contenu: `Not done yet: waiting in the user's approval queue (item ${id}). Reason: ${d.raison}`,
+      action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },
+    };
+  }
+  m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, d.decision, Date.now());
+  return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
+}
+
+/** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
+async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
+  const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
+  if (!cibles.length) return [];
+  const connus = new Set<string>();
+  for (const c of await m.connus()) if (c.genre === "courriel") connus.add(c.valeur.toLowerCase());
+  for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
+    // Une adresse à qui le titulaire a écrit est connue.
+    if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);
+  }
+  const nommes = demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? adresses(b.texte) : [])));
+  return cibles.filter((c) => !adresses(c).every((x) => connus.has(x) || nommes.includes(x)));
+}
