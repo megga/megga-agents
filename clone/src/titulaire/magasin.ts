@@ -1,0 +1,126 @@
+// Le magasin d'une instance : sa base SQLite, sa clé, ses réglages, ses compteurs et ses échéances.
+//
+// Ce n'est pas le Durable Object lui-même : ses méthodes ne sont donc jamais appelables à distance (RPC). Seules les
+// méthodes publiques de Titulaire (instance.ts) le sont.
+
+import type { Connu } from "../../commun/modele";
+import { type Offre, OFFRES } from "../../commun/offres";
+import type { Env } from "../env";
+import { Coffre } from "./chiffrement";
+
+export type Ligne = Record<string, SqlStorageValue>;
+
+const ZONE_CLE: Record<string, keyof Env> = { europe: "CLE_ZONE_EUROPE", "etats-unis": "CLE_ZONE_ETATS_UNIS" };
+
+export function cleDeZone(env: Env, zone: string): string | undefined {
+  const nom = ZONE_CLE[zone];
+  return nom ? (env[nom] as string | undefined) : undefined;
+}
+
+export class Magasin {
+  private coffre: Coffre | null = null;
+
+  constructor(
+    readonly ctx: DurableObjectState,
+    readonly env: Env,
+  ) {}
+
+  sql<T extends Ligne = Ligne>(requete: string, ...params: SqlStorageValue[]): T[] {
+    return this.ctx.storage.sql.exec<T>(requete, ...params).toArray();
+  }
+
+  /** L'identifiant de la dernière ligne écrite. */
+  dernier(): number {
+    return this.sql<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
+  }
+
+  compte(requete: string, ...params: SqlStorageValue[]): number {
+    return this.sql<{ n: number }>(requete, ...params)[0].n;
+  }
+
+  reglage(cle: string): string | null {
+    return this.sql<{ valeur: string }>("SELECT valeur FROM reglages WHERE cle = ?", cle)[0]?.valeur ?? null;
+  }
+
+  poser(cle: string, valeur: string | number): void {
+    this.sql("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, String(valeur));
+  }
+
+  compter(nom: string, n = 1): void {
+    this.sql("INSERT INTO compteurs (nom, valeur) VALUES (?, ?) ON CONFLICT(nom) DO UPDATE SET valeur = valeur + excluded.valeur", nom, n);
+  }
+
+  get titulaire(): string {
+    const t = this.reglage("titulaire");
+    if (!t) throw new Error("instance non initialisée");
+    return t;
+  }
+
+  private async ouvrir(): Promise<Coffre> {
+    if (this.coffre) return this.coffre;
+    const cleZone = cleDeZone(this.env, this.reglage("zone") ?? "");
+    if (!cleZone) throw new Error("clé de zone absente");
+    this.coffre = await Coffre.ouvrir(cleZone, this.reglage("cle_enveloppee") ?? "", this.titulaire);
+    return this.coffre;
+  }
+
+  /** Chiffrer avec la clé du titulaire ; `ou` (table et champ) entre dans les données associées. */
+  async c(texte: string, ou: string): Promise<string> {
+    return (await this.ouvrir()).chiffrer(texte, ou);
+  }
+
+  async d(scelle: string | null, ou: string): Promise<string> {
+    return scelle ? (await this.ouvrir()).dechiffrer(scelle, ou) : "";
+  }
+
+  /** Oublier la clé en mémoire (après l'effacement). */
+  oublierCle(): void {
+    this.coffre = null;
+  }
+
+  async planifier(genre: string, quand: number, donnees: Record<string, unknown> = {}): Promise<void> {
+    this.sql("INSERT INTO echeances (genre, quand, donnees) VALUES (?, ?, ?)", genre, quand, JSON.stringify(donnees));
+    const prochaine = this.sql<{ q: number }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
+    const actuelle = await this.ctx.storage.getAlarm();
+    if (prochaine && (!actuelle || prochaine < actuelle)) await this.ctx.storage.setAlarm(prochaine);
+  }
+
+  /** Un nouveau mois remet les compteurs du mois à zéro. */
+  periode(): void {
+    const mois = new Date().toISOString().slice(0, 7);
+    if (this.reglage("periode") !== mois) {
+      this.poser("periode", mois);
+      this.poser("credits_utilises", 0);
+      this.poser("recharges", 0);
+      this.poser("mails_tries", 0);
+    }
+  }
+
+  jauge(): { inclus: number; recharges: number; utilises: number; reste: number } {
+    this.periode();
+    const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
+    const recharges = Number(this.reglage("recharges") ?? 0);
+    const utilises = Number(this.reglage("credits_utilises") ?? 0);
+    return { inclus, recharges, utilises, reste: Math.max(0, inclus + recharges - utilises) };
+  }
+
+  async prenom(): Promise<string> {
+    return this.d(this.reglage("prenom_c"), "reglages:prenom");
+  }
+
+  async courriel(): Promise<string> {
+    return this.d(this.reglage("courriel_c"), "reglages:courriel");
+  }
+
+  /** Les valeurs que le sas de la passerelle doit masquer : le titulaire, ses courriels, ses personnes. */
+  async connus(): Promise<Connu[]> {
+    const l: Connu[] = [{ valeur: await this.prenom(), genre: "titulaire" }];
+    const courriel = await this.courriel();
+    if (courriel) l.push({ valeur: courriel, genre: "courriel" });
+    for (const p of this.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes")) {
+      l.push({ valeur: await this.d(p.nom_c, "personnes:nom"), genre: "personne" });
+      if (p.courriel_c) l.push({ valeur: await this.d(p.courriel_c, "personnes:courriel"), genre: "courriel" });
+    }
+    return l;
+  }
+}
