@@ -5,7 +5,7 @@ import { peutEcrireRole, type Acces } from "./acces";
 import { DROITS, estDroit, type Droit } from "./droits";
 import { TA } from "./textes";
 
-// Les rôles de l'équipe : un nom, une description, des droits cochés parmi les treize.
+// Les rôles de l'équipe : un nom, une description, des droits cochés parmi les quinze.
 // Le superadmin (systeme) est fixe ; un rôle encore porté par un membre ne se retire pas. Chaque écriture lit puis écrit
 // dans une même transaction : deux requêtes à la fois ne passent pas entre la vérification et l'écriture.
 
@@ -50,7 +50,7 @@ function lireNom(v: unknown): string {
 
 const lireDescription = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/** Des droits cochés : tous connus, sans doublon, rangés dans l'ordre des treize. */
+/** Des droits cochés : tous connus, sans doublon, rangés dans l'ordre des quinze. */
 function lireDroits(v: unknown): Droit[] {
   if (v === undefined) return [];
   if (!Array.isArray(v) || !v.every(estDroit)) throw new Refus(400, TA.droitInconnu);

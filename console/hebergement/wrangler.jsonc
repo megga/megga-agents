@@ -47,6 +47,7 @@
     "COURRIEL_EXPEDITEUR": "code@notifications.megga.ai"
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET, CONSOLE_BASE_URL, et ATELIER_JETON (facultatif).
-  // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone), et
+  // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone),
+  // CLONE_ADMIN_JETON (son CLE_ADMIN, pour l'écran Clones de l'admin, lot C1.6), et
   // en variable CLONE_URL (posés au déploiement de la porte, lot C1.7).
 }

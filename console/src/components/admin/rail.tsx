@@ -26,7 +26,8 @@ const ICONES: Record<string, LucideIcon> = {
 
 /** /admin n'est actif que sur la vue d'ensemble ; une autre entrée l'est aussi sur ses sous-pages. */
 function actif(chemin: string, href: string): boolean {
-  return href === "/admin" ? chemin === href : chemin === href || chemin.startsWith(href + "/");
+  // Les clones (/admin/clones) sont l'autre moitié de la vue d'ensemble (choix Entreprises ou Clones).
+  return href === "/admin" ? chemin === href || chemin.startsWith("/admin/clones") : chemin === href || chemin.startsWith(href + "/");
 }
 
 /** Un rail à entrées : la tête de la mascotte et son titre, les entrées (on : l'active), le menu du compte en bas. */

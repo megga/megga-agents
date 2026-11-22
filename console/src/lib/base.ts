@@ -1,4 +1,5 @@
 import "server-only";
+import { creerTableRelances } from "./admin/clones";
 import { creerTablesAdmin } from "./admin/tables";
 import { creerTableClone } from "./clone";
 import { creerTablesCode } from "./clone-code";
@@ -27,6 +28,7 @@ export async function preparer(b: Base): Promise<void> {
   await b.executer("CREATE INDEX IF NOT EXISTS agent_utilisateur ON agent (utilisateur)");
   await creerTablesAdmin(b);
   await creerTableClone(b);
+  await creerTableRelances(b);
   await creerTablesCode(b);
 }
 

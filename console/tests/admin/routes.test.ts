@@ -50,6 +50,8 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "comptes/[id]/suspension/route.ts", methodes: ["POST", "DELETE"], droit: "comptes.gerer", params: { id: "inconnu" }, client: false },
   { fichier: "comptes/[id]/sessions/route.ts", methodes: ["DELETE"], droit: "comptes.gerer", params: { id: "inconnu" }, client: false },
   { fichier: "comptes/[id]/double-authentification/route.ts", methodes: ["DELETE"], droit: "comptes.gerer", params: { id: "inconnu" }, client: false },
+  { fichier: "clones/[id]/couper/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
+  { fichier: "clones/[id]/relancer/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
@@ -77,7 +79,7 @@ function fichiersAvecUseServer(dossier: string): string[] {
   return fichiersDe(dossier, (_, c) => /^\s*["']use server["']/m.test(readFileSync(c, "utf8")));
 }
 
-/** Un rôle qui a les treize droits sauf un ; rend son identifiant. */
+/** Un rôle qui a les quinze droits sauf un ; rend son identifiant. */
 async function roleSauf(db: Base, droit: Droit): Promise<string> {
   const id = `sauf-${droit}`;
   await db.ecrire("INSERT INTO admin_role (id, nom, description, droits, systeme, cree_le, modifie_le) VALUES (?, ?, '', ?, 0, '', '')",
