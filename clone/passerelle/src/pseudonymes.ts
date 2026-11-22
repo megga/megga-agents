@@ -154,20 +154,29 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
     (m) => compter(jetonDe(table, m, "ADRESSE")),
   );
 
-  // Un code postal et sa ville (« 69003 Lyon », « CH-1003 Lausanne ») ; jamais une année (« 2026 Paris »).
+  // Un code postal et sa ville (« à 69003 Lyon », « CH-1003 Lausanne », en début de ligne ou après une virgule), sur une
+  // même ligne ; jamais une année (« 2026 Paris »), ni un nombre au milieu d'une phrase (« 1500 Kunden », « 12500 Euros »).
   t = remplacerHorsJetons(
     t,
-    new RegExp(`(?<![${LETTRE}])(?:(?:CH|F|D|B|L)-)?(?!(?:19|20)\\d\\d\\b)\\d{4,5}\\s+${MOT_PROPRE}(?:[\\s-]+${MOT_PROPRE})*`, "gu"),
+    new RegExp(
+      `(?:(?<=(?:^|\\n|,)[ \\t]*)|(?<=(?:^|[^${LETTRE}])(?:à|a|au|en|in|nach|zu|de|from|to)[ \\t]+)|(?<![${LETTRE}])(?=(?:CH|F|D|B|L)-))(?:(?:CH|F|D|B|L)-)?(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]+${MOT_PROPRE}(?:[ \\t-]+${MOT_PROPRE})*`,
+      "gu",
+    ),
     (m) => compter(jetonDe(table, m, "ADRESSE")),
   );
-  // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») ; et toute suite d'au moins
-  // sept chiffres qui n'est ni un téléphone (déjà masqué) ni une date.
+  // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
+  // un montant (« facture 1250.00 € »), ni une quantité (« commande 150 pièces »). Puis toute suite d'au moins sept chiffres
+  // qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage.
+  const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|g|m|km|h|min|jours?|mois)";
   t = remplacerHorsJetons(
     t,
-    /(?<=(?:\bn[°º]|\bno\.?|\bnum[ée]ro|\br[ée]f(?:[ée]rence)?\.?|\bdossier|\bcontrat|\bclient|\bfacture|\bcommande|\bticket|\bcompte|\bpolice|#)\s*(?:client|dossier|contrat|de\s+\w+)?\s*:?\s*)[A-Z0-9][A-Z0-9./-]*\d[A-Z0-9./-]*\d[A-Z0-9-]*/giu,
+    new RegExp(
+      `(?<=(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)\\s*(?:client|dossier|contrat|de\\s+\\w+)?\\s*:?\\s*)(?=(?:[A-Z./-]*\\d){5})(?![\\d\\s]+[.,]\\d{1,2}(?!\\d))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*\\s*${UNITE}(?![${LETTRE}]))`,
+      "giu",
+    ),
     (m) => compter(jetonDe(table, m, "NUMERO")),
   );
-  t = remplacerHorsJetons(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m) => compter(jetonDe(table, m, "NUMERO")));
+  t = remplacerHorsJetons(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m) => (/^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? m : compter(jetonDe(table, m, "NUMERO"))));
   // Les entreprises à forme juridique (« Atelier Martin SARL », « ACME AG »).
   t = remplacerHorsJetons(
     t,

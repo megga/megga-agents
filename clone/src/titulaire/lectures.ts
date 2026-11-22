@@ -113,7 +113,7 @@ export const BUDGET_DOSSIER = 6000;
  * `variable` : le dossier du tour, dans un budget fixe : les personnes concernées d'abord, les exemples d'écriture et les
  * décisions les plus proches de la demande (recherche par le sens, lot C3.3).
  */
-export async function dossier(m: Magasin, demande = ""): Promise<{ stable: string; variable: string }> {
+export async function dossier(m: Magasin, demande = "", parSens = true): Promise<{ stable: string; variable: string }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -144,19 +144,21 @@ export async function dossier(m: Magasin, demande = ""): Promise<{ stable: strin
       : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""} (seen in their emails, not confirmed)`),
   );
 
-  // Les plus proches de la demande ; sans demande, ou sans vecteurs, les meilleurs exemples et les décisions les plus vues.
-  const p2 = await proches(m, demande, ["exemple", "decision", "fait"], 5);
-  const exemplesIds = p2.exemple.length ? p2.exemple : m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 4").map((x) => x.id);
+  // Les plus proches de la demande, complétés par les meilleurs exemples et les décisions les plus vues (sans demande, sans
+  // vecteurs, ou quand l'index n'est pas encore complet).
+  const p2 = parSens ? await proches(m, demande, ["exemple", "decision", "fait"], 5) : { exemple: [], decision: [], fait: [] };
+  const completer = (l: number[], autres: number[], n: number) => [...new Set([...l, ...autres])].slice(0, n);
+  const exemplesIds = completer(p2.exemple, m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 4").map((x) => x.id), 4);
   const exemples = [];
   for (const id of exemplesIds.slice(0, 4)) {
     const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", id)[0];
     if (e) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   }
-  // Une décision observée deux fois au moins : une habitude, jamais une règle.
-  const decisionsIds = p2.decision.length ? p2.decision : m.sql<{ id: number }>("SELECT id FROM decisions WHERE vu >= 2 ORDER BY vu DESC LIMIT 3").map((x) => x.id);
+  // Une décision observée trois fois au moins : une habitude, jamais une règle (un mail isolé, même piégé, n'y suffit pas).
+  const decisionsIds = completer(p2.decision, m.sql<{ id: number }>("SELECT id FROM decisions WHERE vu >= 3 ORDER BY vu DESC LIMIT 3").map((x) => x.id), 3);
   const decisions = [];
-  for (const id of decisionsIds.slice(0, 3)) {
-    const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number }>("SELECT situation_c, choix_c, raison_c, vu FROM decisions WHERE id = ? AND vu >= 2", id)[0];
+  for (const id of decisionsIds) {
+    const x = m.sql<{ situation_c: string; choix_c: string; raison_c: string | null; vu: number }>("SELECT situation_c, choix_c, raison_c, vu FROM decisions WHERE id = ? AND vu >= 3", id)[0];
     if (x)
       decisions.push(
         ligne(`${await m.d(x.situation_c, "decisions:situation")}: ${await m.d(x.choix_c, "decisions:choix")}${x.raison_c ? ` (${await m.d(x.raison_c, "decisions:raison")})` : ""}`),

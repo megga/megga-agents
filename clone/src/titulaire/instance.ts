@@ -29,6 +29,7 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
@@ -702,6 +703,7 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      oublierVecteurs(m);
       // Les questions de la source, et celles qui visent une ligne effacée.
       m.sql("DELETE FROM questions WHERE source = ?", genre);
       m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref NOT IN (SELECT id FROM personnes)");
@@ -768,7 +770,8 @@ export class Titulaire extends DurableObject<Env> {
     if (tries >= OFFRES[(m.reglage("offre") ?? "free") as Offre].mailsTries) return { reponse: "", actions: [], credits: 0 };
     m.poser("mails_tries", tries + 1);
     return this.enSerie(async () => {
-      const d = await lectures.dossier(m, `${x.de}\n${x.sujet}\n${x.corps.slice(0, 2000)}`);
+      // Le tri reste sur les modèles maison : les personnes concernées, sans recherche par le sens.
+      const d = await lectures.dossier(m, `${x.de}\n${x.sujet}`, false);
       return executerTache(m, {
         origine: "contenu",
         gamme: "simple",

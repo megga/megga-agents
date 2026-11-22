@@ -96,7 +96,12 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     lecture: true,
     systeme: recus ? EXTRACTION_RECUS : EXTRACTION,
     outils: [],
-    nouveaux: [texteDe(lus.map((l) => `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: ${l.sujet}\n\n${l.texte}`).join("\n\n---\n\n"))],
+    // Le sujet d'une réponse ou d'un transfert est écrit par un autre : il n'entre pas dans l'extraction des envoyés.
+    nouveaux: [
+      texteDe(
+        lus.map((l) => `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: ${!recus && /^\s*(re|fwd?|tr|aw|wg)\s*:/i.test(l.sujet) ? "(reply)" : l.sujet}\n\n${l.texte}`).join("\n\n---\n\n"),
+      ),
+    ],
     connus: await m.connus(),
   });
   m.depenser(r.cout);

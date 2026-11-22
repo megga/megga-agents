@@ -15,7 +15,7 @@ import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reserv
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
-import { detecter } from "./detecteur";
+import { detecter, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
@@ -77,14 +77,14 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     const PRIX_DETECTION = lirePrix(this.env.PRIX_MAISON_PETIT);
 
     if (route === "exterieur" && this.env.DETECTEUR !== "0") {
-      // 2 bis. Le détecteur d'entités maison, sur les textes que la tâche ne lui a pas encore montrés : le dossier du tour
-      // et les messages (ce qui vient du dehors). La partie stable des consignes, faite du modèle de soi rangé, est
-      // couverte par les valeurs connues et les règles. Indisponible ou au plafond : la tâche reste sur les modèles maison
-      // (le sas échoue fermé).
+      // 2 bis. Le détecteur d'entités maison, sur tous les textes que la tâche ne lui a pas encore montrés : les consignes
+      // (un style ou un fait peut porter un prénom en minuscules), le dossier du tour et les messages. Chaque texte est lu en
+      // entier, par morceaux. Trop long, indisponible ou au plafond : la tâche reste sur les modèles maison (le sas échoue
+      // fermé).
       fil.detectes ??= [];
       fil.lus ??= [];
       const aLire: string[] = [];
-      for (const t of [req.variable ?? "", ...textes(req.nouveaux)]) {
+      for (const t of [req.systeme, req.variable ?? "", ...textes(req.nouveaux)]) {
         if (!t.trim()) continue;
         const e = await empreinte(t);
         if (!fil.lus.includes(e)) {
@@ -94,7 +94,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
       if (aLire.length) {
         const texte = aLire.join("\n\n");
-        const resa = await reserverSur(this.env, "maison", coutMaximal(PRIX_DETECTION, texte.length, 8_000), req.gratuit === true);
+        const resa = await reserverSur(this.env, "maison", coutMaximal(PRIX_DETECTION, texte.length, 8_000 * Math.ceil(texte.length / MORCEAU)), req.gratuit === true);
         if (!resa) {
           route = "maison";
           motif = "detecteur-plafond";

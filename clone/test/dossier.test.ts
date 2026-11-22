@@ -4,6 +4,7 @@
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { DETECTION_MAX, detecter, MORCEAU } from "../passerelle/src/detecteur";
 import { nouvelleTable, pseudonymiser } from "../passerelle/src/pseudonymes";
 import { instanceDe } from "../src/porte/instances";
 import { BUDGET_DOSSIER, dossier } from "../src/titulaire/lectures";
@@ -65,6 +66,48 @@ describe("les vecteurs", () => {
     expect(r).toEqual({ n: 3, genres: ["decision", "exemple", "fait"], clair: false, apres: ["decision", "fait"] });
     expect((await journal()).filter((x) => x.chemin.endsWith("/embeddings"))).toHaveLength(1);
     expect(await dans(titulaire, async (m) => m.sql("SELECT valeur FROM compteurs WHERE nom = 'vecteurs_cout_micro'")[0]?.valeur)).toBeGreaterThan(0);
+  });
+});
+
+describe("les vecteurs effacés", () => {
+  it("s'effacent avec leur source, ne passent jamais à un identifiant réutilisé, et changent avec un fait corrigé", async () => {
+    const { jeton, titulaire } = await inscrire("dossier7@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      await exemple(m, "Ancien exemple sur la menuiserie.");
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?)", await m.c("métier", "faits:attribut"), await m.c("menuisière", "faits:valeur"), Date.now());
+      m.sql("INSERT INTO sources (genre, mois, etat, cree_le, maj_le, depuis, jusqua) VALUES ('gmail_envoyes', 12, 'finie', 0, 0, 0, 0)");
+      await vectoriser(m as never);
+      return { exemple: m.sql("SELECT ref FROM vecteurs WHERE genre = 'exemple'")[0].ref, fait: m.sql("SELECT ref FROM vecteurs WHERE genre = 'fait'")[0].ref };
+    });
+    // La source effacée : son vecteur part aussitôt ; un nouvel exemple au même identifiant n'en hérite pas.
+    await appel("/sources/arreter", jeton, { genre: "gmail_envoyes", effacer: true });
+    const apres = await dans(titulaire, async (m) => {
+      const vides = m.sql("SELECT COUNT(*) AS n FROM vecteurs WHERE genre = 'exemple'")[0].n;
+      await exemple(m, "Nouvel exemple sur les vacances.");
+      return { vides, memeId: m.sql("SELECT MAX(id) AS id FROM exemples")[0].id === r.exemple };
+    });
+    expect(apres).toEqual({ vides: 0, memeId: true });
+    // Le fait corrigé par le titulaire : son ancien vecteur s'efface.
+    const { corrigerPortrait } = await import("../src/titulaire/faire");
+    expect(await dans(titulaire, async (m) => {
+      await corrigerPortrait(m as never, { genre: "fait", id: r.fait, valeur: "ébéniste" });
+      return m.sql("SELECT COUNT(*) AS n FROM vecteurs WHERE genre = 'fait'")[0].n;
+    })).toBe(0);
+  });
+
+  it("une décision vue une seule fois n'a pas de vecteur ; il en faut trois pour entrer dans le dossier", async () => {
+    const { titulaire } = await inscrire("dossier8@exemple.fr");
+    const d = await dans(titulaire, async (m) => {
+      for (const [choix, vu] of [["Refuser poliment", 1], ["Relancer une semaine plus tard", 2], ["Envoyer le devis menuiserie", 3]] as const)
+        m.sql("INSERT INTO decisions (domaine, situation_c, choix_c, source, vu, certitude, cree_le) VALUES ('mails', ?, ?, 'gmail_envoyes', ?, 0.5, ?)", await m.c("Une demande de devis menuiserie", "decisions:situation"), await m.c(choix, "decisions:choix"), vu, Date.now());
+      await vectoriser(m as never);
+      const vus = m.sql("SELECT d.vu FROM vecteurs v JOIN decisions d ON d.id = v.ref WHERE v.genre = 'decision' ORDER BY d.vu").map((x) => x.vu);
+      return { vus, d: (await dossier(m as never, "Une demande de devis menuiserie")).variable };
+    });
+    expect(d.vus).toEqual([2, 3]);
+    expect(d.d).toContain("Envoyer le devis menuiserie");
+    expect(d.d).not.toContain("Relancer");
+    expect(d.d).not.toContain("Refuser");
   });
 });
 
@@ -138,6 +181,41 @@ describe("le sas renforcé", () => {
     expect(await detections()).toHaveLength(1);
   });
 
+  it("relit aussi les consignes stables : un prénom en minuscules dans un fait confirmé ne sort pas", async () => {
+    const { jeton, titulaire } = await inscrire("dossier9@exemple.fr");
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?)", await m.c("associée", "faits:attribut"), await m.c("zéphyrine", "faits:valeur"), Date.now());
+    });
+    expect((await appel("/messages", jeton, { texte: "Prépare le point de la semaine." })).statut).toBe(200);
+    const sortie = JSON.stringify(await versClaude());
+    expect(sortie).toContain("associée");
+    expect(sortie).not.toMatch(/zéphyrine/i);
+  });
+
+  it("lit un long texte en entier, par morceaux qui se chevauchent ; une panne passagère est réessayée", async () => {
+    const appels: string[] = [];
+    let panne = true;
+    const AI = {
+      async run(_modele: string, corps: Json) {
+        const texte = corps.messages.at(-1).content as string;
+        appels.push(texte);
+        if (panne) {
+          panne = false;
+          throw new Error("panne passagère");
+        }
+        const entites = texte.includes("zéphyrine") ? [{ valeur: "zéphyrine", genre: "personne" }] : [{ valeur: "le", genre: "personne" }];
+        return { choices: [{ message: { content: JSON.stringify({ entites }) }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } };
+      },
+    };
+    const long = `${"Voici le contrat, article après article. ".repeat(1200)}Signé par zéphyrine.`;
+    const d = await detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, long);
+    // Le premier essai en panne, puis trois morceaux.
+    expect(appels).toHaveLength(Math.ceil(long.length / (MORCEAU - 200)) + 1);
+    // Un mot courant (« le ») n'est jamais retenu.
+    expect(d.connus).toEqual([{ valeur: "zéphyrine", genre: "personne" }]);
+    await expect(detecter({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" } as never, "x".repeat(DETECTION_MAX + 1))).rejects.toThrow();
+  });
+
   it("échoue fermé : le détecteur en panne, la tâche reste sur les modèles maison", async () => {
     const { jeton } = await inscrire("dossier6@exemple.fr");
     expect((await appel("/messages", jeton, { texte: "DETECTEUR-EN-PANNE : rappelle-moi le rendez-vous." })).statut).toBe(200);
@@ -155,5 +233,11 @@ describe("le sas renforcé", () => {
     expect(t).toBe(
       "Voir [LIEN_1]. Dossier [NUMERO_1], n° client [NUMERO_2], réf. [NUMERO_3]. Livraison à [ADRESSE_1] ou [ADRESSE_2], pour [ORGANISATION_1] et [ORGANISATION_2]. En 2026 Paris bouge ; le 05.11.2026.",
     );
+  });
+
+  it("laisse les montants, les quantités, les années et les horodatages", () => {
+    const t = "La facture 1250.00 € est payée ; la commande 150 pièces ; le compte 300 euros ; client 2026 ; facture 12500 € ; budget 12500 euros ; Total : 4500\nmerci ; nous sommes 2500 ; le 1795389929233 ; montant 1 250,50 €";
+    expect(pseudonymiser(t, nouvelleTable(), []).texte).toBe(t);
+    expect(pseudonymiser("Camille\n1003 Lausanne\nSuisse", nouvelleTable(), []).texte).toBe("Camille\n[ADRESSE_1]\nSuisse");
   });
 });

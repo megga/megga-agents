@@ -22,8 +22,33 @@ export interface Detection {
  * Les entités d'un texte, chacune trouvée telle quelle dans le texte (une valeur inventée n'est jamais retenue). Lève si le
  * modèle maison ne répond pas : le sas échoue fermé, la tâche reste sur les modèles maison.
  */
+/** La taille d'un morceau lu d'un coup ; un long texte est lu en morceaux qui se chevauchent (un nom coupé en deux est relu). */
+export const MORCEAU = 20_000;
+const CHEVAUCHEMENT = 200;
+/** Au-delà, le texte n'est pas lu : la tâche reste sur les modèles maison. */
+export const DETECTION_MAX = 200_000;
+
+/** Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. */
+const TROP_COURANTS = new Set("les des une the and und der die das von pour avec sans dans sur qui que est are was".split(" "));
+
 export async function detecter(env: EnvMaison, texte: string): Promise<Detection> {
-  const s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 40_000) }] }], []);
+  if (texte.length > DETECTION_MAX) throw new Error("texte trop long pour le détecteur");
+  const usage = { entree: 0, sortie: 0, cache: 0 };
+  const connus: Connu[] = [];
+  for (let i = 0; i < texte.length; i += MORCEAU - CHEVAUCHEMENT) {
+    const d = await detecterMorceau(env, texte.slice(i, i + MORCEAU));
+    usage.entree += d.usage.entree;
+    usage.sortie += d.usage.sortie;
+    for (const x of d.connus) if (!connus.some((c) => c.valeur.toLowerCase() === x.valeur.toLowerCase())) connus.push(x);
+    if (i + MORCEAU >= texte.length) break;
+  }
+  return { connus, usage };
+}
+
+async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection> {
+  // Une panne passagère des modèles maison : un second essai, puis le sas échoue fermé.
+  let s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], []);
+  if (s.arret === "erreur") s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], []);
   if (s.arret === "erreur") throw new Error("détecteur indisponible");
   const brut = s.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");
   let lu: { entites?: unknown };
@@ -36,8 +61,8 @@ export async function detecter(env: EnvMaison, texte: string): Promise<Detection
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
     const valeur = typeof e?.valeur === "string" ? e.valeur.trim() : "";
     const genre = GENRES[typeof e?.genre === "string" ? e.genre : ""];
-    // Deux signes au moins, présent tel quel dans le texte (sans tenir compte de la casse).
-    if (!genre || valeur.length < 2 || valeur.length > 120 || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
+    // Trois signes au moins, pas un mot courant, présent tel quel dans le texte (sans tenir compte de la casse).
+    if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
   return { connus, usage: s.usage };
