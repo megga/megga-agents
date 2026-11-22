@@ -260,10 +260,28 @@ test("l'aiguillage : l'espace client sur app.megga.ai, l'admin sur console.megga
     "https://app.megga.ai/connexion",
     "https://app.megga.ai/admin/invitation/abc",
     "https://app.megga.ai/api/admin/invitation",
+    "https://app.megga.ai/api/admin/compte",
+    "https://app.megga.ai/api/admin/compte/mot-de-passe",
+    "https://app.megga.ai/api/admin/compte/sessions",
     "https://app.megga.ai/api/auth/sign-in/email",
     "https://app.megga.ai/administration", // un autre chemin qui commence pareil
   ])
     assert.equal(vers(url), null, url);
   // Sans APP_URL : une seule adresse, rien ne bouge.
   assert.equal(aiguiller(new Request("https://console.megga.ai/accueil/x"), { BETTER_AUTH_URL: "https://console.megga.ai" }), null);
+});
+
+test("la redirection passe avant le cache et avant le conteneur", async () => {
+  let objet = 0;
+  const env = {
+    BETTER_AUTH_URL: "https://console.megga.ai",
+    APP_URL: "https://app.megga.ai",
+    CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async () => (objet++, new Response("console")) }) }) },
+  };
+  const r = await Worker.fetch(new Request("https://app.megga.ai/admin/clients"), env, {});
+  assert.equal(r.status, 308);
+  assert.equal(r.headers.get("location"), "https://console.megga.ai/admin/clients");
+  assert.equal(objet, 0);
+  assert.equal(await (await Worker.fetch(new Request("https://app.megga.ai/accueil/x"), env, {})).text(), "console");
+  assert.equal(objet, 1);
 });

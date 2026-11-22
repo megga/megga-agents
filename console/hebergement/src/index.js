@@ -162,7 +162,7 @@ export function estStatique(requete) {
  * chacun à la bonne adresse :
  *  - sur l'admin, l'espace client (/accueil et son API) part sur app.megga.ai ;
  *  - sur l'espace client, l'admin (/admin et son API) part sur console.megga.ai, sauf la page d'une invitation, qu'un
- *    client ouvre depuis son lien sur l'une ou l'autre adresse.
+ *    client ouvre depuis son lien sur l'une ou l'autre adresse, et les routes de Mon compte (/api/admin/compte).
  * Une redirection (308, la méthode gardée), ou null pour transmettre. Sans APP_URL, rien ne change.
  */
 export function aiguiller(requete, env) {
@@ -178,8 +178,10 @@ export function aiguiller(requete, env) {
   const sous = (racine) => chemin === racine || chemin.startsWith(`${racine}/`);
   const vers = (cible) => Response.redirect(`${cible.origin}${chemin}${url.search}`, 308);
   if (url.host === admin.host && (sous("/accueil") || sous("/api/accueil"))) return vers(app);
-  const invitation = sous("/admin/invitation") || sous("/api/admin/invitation");
-  if (url.host === app.host && !invitation && (sous("/admin") || sous("/api/admin"))) return vers(admin);
+  // Restent ouverts sur app : la page d'une invitation, et les routes de Mon compte (nom, photo, mot de passe, appareils),
+  // que l'espace client appelle depuis sa page Compte.
+  const ouvert = sous("/admin/invitation") || sous("/api/admin/invitation") || sous("/api/admin/compte");
+  if (url.host === app.host && !ouvert && (sous("/admin") || sous("/api/admin"))) return vers(admin);
   return null;
 }
 

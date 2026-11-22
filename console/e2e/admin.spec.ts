@@ -256,9 +256,13 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   // (X-Megga-Client est sur main), donc seule l'adresse de renvoi est vérifiée.
 
   // Par la route elle-même, avec la bonne origine : 403, faute du droit.
-  const refus = await externe.request.post(`${APP}/api/admin/clients/${GARAGE.id}/versions/1/activer`, { headers: { origin: APP }, data: {} });
-  expect(refus.status()).toBe(403);
-  expect((await refus.json()).erreur).toBe(TA.sansDroit);
+  // Depuis le navigateur, sur l'espace client : la résolution de app.localhost est celle de Chromium, pas celle du système.
+  const refus = await externe.evaluate(async (url) => {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    return { statut: r.status, corps: await r.json() };
+  }, `${APP}/api/admin/clients/${GARAGE.id}/versions/1/activer`);
+  expect(refus.statut).toBe(403);
+  expect(refus.corps.erreur).toBe(TA.sansDroit);
   expect(ailleursExterne).toEqual([]);
   expect(ailleurs).toEqual([]);
   await contexte.close();
