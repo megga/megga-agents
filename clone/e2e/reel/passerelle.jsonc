@@ -1,0 +1,27 @@
+{
+  // La passerelle des entretiens simulés réels (lot C2.5, entretiens/) : la vraie Claude (ANTHROPIC_API_KEY dans e2e/reel/.dev.vars,
+  // posé par demarrer.sh reel, dans ce dossier seulement : la porte et le relais, ailleurs, ne la voient pas) et les vrais modèles maison (Workers AI, à distance), avec des plafonds du jour bas.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-passerelle-e2e",
+  "ai": { "binding": "AI", "remote": true },
+  "main": "../../passerelle/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],
+  "vars": {
+    "MODELE_STANDARD": "claude-sonnet-5-5",
+    "MODELE_DIFFICILE": "claude-opus-5-5",
+    "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
+    "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
+    "PRIX_STANDARD": "2,10,0.1",
+    "PRIX_DIFFICILE": "4,20,0.2",
+    "PRIX_MAISON_PETIT": "0.2,0.3,0",
+    "PRIX_MAISON_GRAND": "0.35,0.75,0",
+    "PLAFOND_JOUR_ANTHROPIC": "4",
+    "PLAFOND_JOUR_MAISON": "1",
+    "PART_GRATUIT": "1"
+  }
+}

@@ -18,6 +18,8 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`), coût de chaque appel et plafond du jour par fournisseur (`tresorerie.ts`) |
 | `commun/` | le contrat entre l'instance et la passerelle, les offres et les crédits ; la configuration commune avec le noyau Python (`config.ts`, `config.schema.json` exporté par `python -m noyau.config_clone`, les cas de parité `config.cas.json`) |
 | `migrations/` | l'annuaire (D1) : identifiant opaque, pays, zone, offre ; ni nom ni courriel |
+| `e2e/` | le clone en local pour le parcours de bout en bout de la console et les entretiens simulés (lot C2.5) : `demarrer.sh` lance la porte, la passerelle et le relais avec un faux fournisseur (Claude, modèles maison, Google, courriel), ou la vraie passerelle avec `reel` ([docs/clone-agent/16](../docs/clone-agent/16-essais-c2.md)) |
+| `entretiens/` | les dix entretiens simulés de l'accueil, notés sur le portrait (`--faux` : la mécanique seulement) |
 | `test/` | les essais, dans le vrai moteur des Workers, avec un faux fournisseur de modèles |
 
 ## Le cycle de vie couvert

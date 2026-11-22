@@ -19,7 +19,7 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
 2. **Les débits.** Les `namespace_id` 1001, 1002 et 1003 de `clone/wrangler.jsonc` doivent être libres dans tout le compte de MEGGA Inc. : aucun autre Worker de ce dépôt ne les prend ; le vérifier pour les autres.
 3. **L'adresse de la porte.** `clone.megga.ai`, en `custom_domain` (décision de Julien du 22.11.2026), comme `api.megga.ai` pour la porte des agents ; `workers_dev` et `preview_urls` sont fermés : elle n'a pas d'autre adresse. Elle n'est appelée que par la console, côté serveur.
    Le workflow déploie depuis `main` : l'identifiant de l'annuaire (étape 1) et l'adresse (cette étape) y sont fusionnés avant l'étape 4.
-4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, puis la porte.
+4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, le relais, puis la porte.
 5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` n'est jamais remplacée : la changer perdrait l'adresse de chaque instance. `CLE_ZONE_EUROPE` ne change que par une rotation (plus bas).
 6. **La console.** `CLONE_URL` (l'adresse de l'étape 3) dans les variables de `console/hebergement/wrangler.jsonc`, puis le déploiement de la console (« déployer la console », sur `megga/console-vitesse`).
 7. **La vérification en ligne**, avec un vrai titulaire :
@@ -32,7 +32,7 @@ Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout c
 
 ## Ensuite, à chaque version
 
-Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle et la porte.
+Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle, le relais et la porte. Toujours le clone avant la console : la console nouvelle appelle des routes que l'ancienne porte n'a pas ; pour revenir en arrière, la console d'abord.
 
 ## Changer la clé de zone
 

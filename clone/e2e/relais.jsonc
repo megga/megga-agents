@@ -1,0 +1,17 @@
+{
+  // Le relais du parcours de bout en bout : Google est le faux fournisseur (faux.jsonc), qui revient tout de suite avec un code.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-relais-e2e",
+  "main": "../relais/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "client-essai.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_SECRET": "secret-client-essai",
+    "GOOGLE_RETOUR": "http://app.localhost:3311/api/clone/google",
+    "GOOGLE_COMPTES_URL": "http://127.0.0.1:8788/o/oauth2/v2/auth",
+    "GOOGLE_JETONS_URL": "http://127.0.0.1:8788/token"
+  }
+}

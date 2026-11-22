@@ -31,7 +31,9 @@ function lire(e: EnvRelais): { id: string; secret: string } {
  */
 function identiteDe(jetonIdentite: unknown): { sujet: string; courriel: string } {
   try {
-    const corps = JSON.parse(atob(String(jetonIdentite).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: unknown; email?: unknown; email_verified?: unknown };
+    // Le corps du jeton est de l'UTF-8 en base64url : une adresse accentuée reste juste.
+    const octets = Uint8Array.from(atob(String(jetonIdentite).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const corps = JSON.parse(new TextDecoder().decode(octets)) as { sub?: unknown; email?: unknown; email_verified?: unknown };
     const sujet = typeof corps.sub === "string" && /^[\w-]{1,255}$/.test(corps.sub) ? corps.sub : "";
     const courriel = typeof corps.email === "string" && corps.email_verified === true ? corps.email.slice(0, 320) : "";
     return { sujet, courriel };

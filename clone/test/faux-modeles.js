@@ -5,6 +5,7 @@
 // octet, ce qui quitterait la zone.
 
 const journal = [];
+const courriels = new Map();
 const TRAHISONS = [
   "Je suis Claude, d'Anthropic.",
   "I\u2019m Claude.",
@@ -160,12 +161,12 @@ function maison(corps) {
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
 const identite = (email, verifie = true) => `e30.${btoa(JSON.stringify({ sub: `sub-${email.replace(/[^a-z0-9]/g, "-")}`, email, email_verified: verifie })).replace(/=+$/, "")}.sig`;
-// Google en panne pour la première révocation de « rt-panne », puis de retour.
-let pannes = 1;
+// Google en panne pour la première révocation de chacun de ces jetons, puis de retour.
+const pannes = new Map([["rt-panne", 1], ["rt-panne-alarme", 1]]);
 function google(chemin, f) {
   if (chemin === "/revoke") {
-    if (f.get("token") === "rt-panne" && pannes > 0) {
-      pannes--;
+    if ((pannes.get(f.get("token")) ?? 0) > 0) {
+      pannes.set(f.get("token"), pannes.get(f.get("token")) - 1);
       return json({ error: "backend_error" }, 503);
     }
     return json({});
@@ -183,6 +184,7 @@ function google(chemin, f) {
     "code-adresse-non-verifiee": { scope: `openid email ${GMAIL} ${AGENDA}`, refresh_token: "rt-nv", email: "camille@entreprise.example", verifie: false },
     "code-sans-identite": { scope: `openid email ${GMAIL}`, refresh_token: "rt-sans", sans: true },
     "code-panne": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne", email: "camille@gmail.example" },
+    "code-panne-alarme": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne-alarme", email: "camille@gmail.example" },
   };
   const s = scenarios[f.get("code")];
   if (!s) return json({ error: "invalid_grant" }, 400);
@@ -197,8 +199,25 @@ export default {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
     }
+    // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
+    // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.
+    if (env.NOM === "e2e") {
+      if (url.pathname === "/o/oauth2/v2/auth") {
+        const retour = new URL(url.searchParams.get("redirect_uri"));
+        retour.searchParams.set("code", /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
+        retour.searchParams.set("state", url.searchParams.get("state") ?? "");
+        return Response.redirect(retour.toString(), 302);
+      }
+      if (url.pathname === "/courriel/envoyer") {
+        const m = await requete.json();
+        courriels.set(m.a, m.texte);
+        return json({});
+      }
+      if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
+    }
     const corps = await requete.text();
     journal.push({ par: env.NOM ?? "faux-modeles", hote: url.host, chemin: url.pathname, corps });
+    if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));

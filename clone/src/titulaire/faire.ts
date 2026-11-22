@@ -113,7 +113,9 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       const une = (t: string) => t.replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
       const l = [
         ...p.faits.filter((f) => f.confirme && !f.sensible).map((f) => `fait ${f.id}: ${une(f.attribut)} = ${une(f.valeur)}`),
-        ...p.personnes.filter((x) => x.confirme).map((x) => `personne ${x.id}: ${une(x.nom)}${x.lien ? `, ${une(x.lien)}` : ""}`),
+        // Une personne notée à l'accueil seulement : une personne tirée d'un mail, même confirmée ensuite d'un geste, garde
+        // un nom écrit par quelqu'un d'autre.
+        ...p.personnes.filter((x) => x.confirme && x.source === "accueil").map((x) => `personne ${x.id}: ${une(x.nom)}${x.lien ? `, ${une(x.lien)}` : ""}`),
         ...p.regles.map((r) => `regle ${r.id}: ${une(r.texte)}`),
         ...p.missions.map((x) => `mission ${x.id} (${x.etat}): ${une(x.description)}`),
       ];
