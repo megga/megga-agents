@@ -9,9 +9,8 @@
 | Durable Objects | 10 Go par instance, nombre illimité, juridictions `eu` et `us` garanties | l'instance par titulaire tient, en Europe et aux États-Unis |
 | Workflows | pas de juridiction garantie | aucun contenu dans un Workflow : il ne porte que des identifiants, le travail se fait dans l'instance |
 | Browser Rendering | pas de juridiction garantie | à revoir en C6, pas un sujet de C1 |
-| Workers AI | **pas de traitement garanti dans l'UE** | ne sert pas pour les modèles maison en Europe |
-| Modèles maison en Europe | OVHcloud et IONOS : dans l'UE, rien de gardé, pas d'entraînement | deux candidats pour l'adaptateur du prototype |
-| Claude en Europe | l'API directe n'a **pas d'option UE** ; AWS Bedrock et Google Vertex en ont une, **sans le secours côté serveur** | la voie de Claude est à trancher (plus bas) |
+| Workers AI | **pas de traitement garanti dans l'UE** | retenu par Julien pour les modèles maison (plus bas) |
+| Claude en Europe | l'API directe n'a **pas d'option UE** ; AWS Bedrock et Google Vertex en ont une, **sans le secours côté serveur** | l'API directe est retenue par Julien (plus bas) |
 | workerd (zone Suisse) | stockage sur disque et grappe encore expérimentaux | la zone Suisse reste un lot à part, plus tard |
 
 ## 1. Durable Objects
@@ -66,7 +65,7 @@ Sources : [prix](https://developers.cloudflare.com/browser-rendering/pricing/), 
 
 Sources : [Workers AI, localisation](https://developers.cloudflare.com/data-localization/compatibility/), [Workers AI, données](https://developers.cloudflare.com/workers-ai/platform/data-usage/), [Workers AI, prix](https://developers.cloudflare.com/workers-ai/platform/pricing/), [OVHcloud](https://www.ovhcloud.com/en/public-cloud/ai-endpoints/), [IONOS](https://docs.ionos.com/cloud/ai/ai-model-hub/data-handling), [Mistral, lieu](https://help.mistral.ai/en/articles/347629), [Mistral, conservation](https://docs.mistral.ai/admin/monitor-comply/zero-data-retention), [Nebius](https://docs.tokenfactory.nebius.com/legal/legal-quick-guide).
 
-**Proposition** : OVHcloud d'abord, IONOS en secours. Avant de choisir : le catalogue et les prix de chacun, l'essai de l'adaptateur « compatible OpenAI » du prototype (`clone/passerelle/src/maison.ts`) sur leur API, et le contrat de sous-traitance, signé avant le premier titulaire.
+**Retenu** : Workers AI (plus bas). OVHcloud et IONOS restent les solutions si un titulaire ou la loi exige un traitement dans l'UE.
 
 ## 5. Claude, pour le texte pseudonymisé
 
