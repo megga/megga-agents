@@ -1,5 +1,6 @@
 """Lot E1 : l'agent d'accueil des entreprises écrit l'agent du client à partir de ce qu'il raconte."""
 
+import copy
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ class ModeleScenario(Model):
     vus: list = field(default_factory=list)
 
     def _repondre(self, messages):
-        self.vus.append(messages)
+        self.vus.append([copy.copy(m) for m in messages])  # tels qu'envoyés : un crochet d'après le tour les change
         etape = self.etapes.pop(0) if self.etapes else "D'accord."
         if isinstance(etape, str):
             return ModelResponse(role="assistant", content=etape)
@@ -296,7 +297,13 @@ def test_l_agent_part_des_notes_corrigees_a_l_ecran(atelier):
     t.put(f"/atelier/clients/{IDENTITE['id']}/accueil/reglages", headers=t.client, json={"sujet": "horaires", "texte": "9h-18h"})
     t.modele.etapes = ["D'accord."]
     tour(t, "Bonjour")
-    vu = json.dumps(t.modele.vus[-1], default=str, ensure_ascii=False)
-    assert "9h-18h" in vu and "Current notes" in vu
-    # Dans le message du tour, jamais dans les consignes (fixes pour le cache).
-    assert not any("9h-18h" in c for c in accueil.CONSIGNES)
+    systeme = [m for m in t.modele.vus[-1] if getattr(m, "role", None) == "system"]
+    personne = [m for m in t.modele.vus[-1] if getattr(m, "role", None) == "user"][-1]
+    assert "9h-18h" in str(personne.content) and "Current notes" in str(personne.content)
+    assert systeme and not any("9h-18h" in str(m.content) for m in systeme)  # les consignes restent fixes
+    # Au tour suivant, l'historique ne garde que le texte de la personne, sans les notes d'alors.
+    t.put(f"/atelier/clients/{IDENTITE['id']}/accueil/reglages", headers=t.client, json={"sujet": "horaires", "texte": "10h-19h"})
+    t.modele.etapes = ["D'accord."]
+    tour(t, "Et maintenant ?")
+    vus = [str(m.content) for m in t.modele.vus[-1] if getattr(m, "role", None) == "user"]
+    assert vus[0] == "Bonjour" and "10h-19h" in vus[-1] and not any("9h-18h" in v for v in vus)

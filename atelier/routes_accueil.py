@@ -174,7 +174,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         from agno.agent import Agent
         from agno.os.interfaces.agui.router import run_entity
 
-        from noyau.agent import modele
+        from noyau.agent import CONTEXTE_DU_TOUR, crochet_contexte, modele
 
         c = await bd(client_de, qui, ident)
         if len(json.dumps(corps, ensure_ascii=False)) > CORPS_MAX:
@@ -184,11 +184,12 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         except ValidationError as e:
             raise Refus(400, "un tour AG-UI (RunAgentInput) est attendu") from e
         texte = texte_du_tour(corps)
-        # La personne corrige aussi ses notes à l'écran (Réglages) : l'agent part de celles d'aujourd'hui. Dans le message du
-        # tour, pas dans les consignes, qui restent fixes pour le cache de Claude.
+        # La personne corrige aussi ses notes à l'écran (Réglages) : l'agent part de celles d'aujourd'hui. Comme le Contexte du
+        # tour de l'agent des clients (noyau/agent.py) : après le texte, marqué pour le cache, puis retiré de l'historique
+        # (crochet_contexte) ; les consignes restent fixes.
         notes = (await bd(etat_de, ident))["notes"]
-        avec_notes = (f"[Current notes, which the person can also edit on screen; start from them when you call `noter`: "
-                      f"{json.dumps(notes, ensure_ascii=False)}]\n\n{texte}" if notes else texte)
+        avec_notes = (f"{texte}{CONTEXTE_DU_TOUR}Current notes, which the person can also edit on screen; start from them"
+                      f" when you call `noter`: {json.dumps(notes, ensure_ascii=False)}" if notes else texte)
         jour = time.strftime("%Y-%m-%d")
         n = tours_du_jour.get((ident, jour), 0)
         if n >= TOURS_PAR_JOUR:
@@ -221,6 +222,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             num_history_runs=30,
             markdown=False,
             telemetry=False,
+            post_hooks=[crochet_contexte],
         )
         encodeur = EventEncoder()
 
