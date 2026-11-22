@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DELETE as retirerDouble } from "@/app/api/admin/comptes/[id]/double-authentification/route";
 import { DELETE as deconnecter } from "@/app/api/admin/comptes/[id]/sessions/route";
 import { DELETE as reactiver, POST as suspendre } from "@/app/api/admin/comptes/[id]/suspension/route";
 import { lireJournal } from "@/lib/admin/journal";
@@ -138,5 +139,22 @@ describe("réactiver et déconnecter partout", () => {
   it("le compte d'un membre, par un superadmin : permis", async () => {
     expect((await appeler(deconnecter, "DELETE", { id: "lecteur" }, "chef")).status).toBe(200);
     expect(etat.appels).toEqual([["deleteUserSessions", "lecteur"]]);
+  });
+});
+
+describe("retirer la double authentification", () => {
+  it("sa clé, ses codes et ses sessions effacés, en une fois ; noté au journal ; Lecture refusée", async () => {
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, "c");
+    await etat.db.ecrire('INSERT INTO "twoFactor" (id, secret, "backupCodes", "userId") VALUES (?, ?, ?, ?)', "tf-c", "secret", "codes", "c");
+    await ouvrirSession("c");
+    expect((await appeler(retirerDouble, "DELETE", { id: "c" }, "lecteur")).status).toBe(403);
+    const r = await appeler(retirerDouble, "DELETE", { id: "c" }, "exploitant");
+    expect([r.status, await r.json()]).toEqual([200, { ok: true }]);
+    const u = await etat.db.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', "c");
+    expect(!!u?.v).toBe(false);
+    expect(await etat.db.un('SELECT id FROM "twoFactor" WHERE "userId" = ?', "c")).toBeUndefined();
+    expect((await etatCompte("c")).sessions).toBe(0);
+    expect((await journal())[0]).toEqual(["exploitant", "comptes.sansDoubleAuthentification", "compte:c", "ok", null]);
+    expect((await appeler(retirerDouble, "DELETE", { id: "inconnu" }, "exploitant")).status).toBe(404);
   });
 });

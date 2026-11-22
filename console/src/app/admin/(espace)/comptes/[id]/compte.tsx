@@ -9,13 +9,15 @@ import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulair
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
+import { TS } from "@/lib/admin/textes-securite";
 
 // Les gestes sur un compte de la console, chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou
-// réactiver ; déconnecter partout, s'il a des sessions ouvertes. La page ne les montre qu'au membre qui en a la main.
+// réactiver ; déconnecter partout, s'il a des sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La page
+// ne les montre qu'au membre qui en a la main.
 
 const adresse = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 
-export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom: string; suspendu: boolean; sessions: number }) {
+export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs }: { id: string; nom: string; suspendu: boolean; sessions: number; deuxFacteurs: boolean }) {
   const router = useRouter();
   const [motif, setMotif] = useState("");
   const [fait, setFait] = useState<string | null>(null);
@@ -77,6 +79,16 @@ export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom:
             onConfirmer={() => agir(`${adresse(id)}/sessions`, "DELETE", undefined, TA.sessionsFermees)}
           >
             {TA.deconnecterPartout}
+          </Confirmation>
+        )}
+        {deuxFacteurs && (
+          <Confirmation
+            titre={TS.retirerPour(nom)}
+            effet={TS.effetRetirerPour}
+            bouton={TS.retirer}
+            onConfirmer={() => agir(`${adresse(id)}/double-authentification`, "DELETE", undefined, TS.retiree)}
+          >
+            {TS.retirerDoubleAuthentification}
           </Confirmation>
         )}
       </div>

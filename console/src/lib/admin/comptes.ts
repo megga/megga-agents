@@ -202,6 +202,21 @@ export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurC
 }
 
 /**
+ * Retirer sa double authentification (il a perdu son application et ses codes de secours) : sa clé et ses codes s'effacent,
+ * ses sessions se ferment, en une transaction ; il se reconnecte par son mot de passe. Un compte de clone devra la reposer
+ * avant d'entrer dans son espace (clone-garde.ts).
+ */
+export async function retirerDoubleAuthentification(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
+  await b.transaction(async (tx) => {
+    await exigerCompte(tx, a, id);
+    await tx.ecrire('UPDATE "user" SET "twoFactorEnabled" = ?, "updatedAt" = ? WHERE id = ?', false, maintenant.toISOString(), id);
+    await tx.ecrire('DELETE FROM "twoFactor" WHERE "userId" = ?', id);
+    await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
+  });
+  await revoquerClone(b, id);
+}
+
+/**
  * La console sur la vue d'ensemble : comptes et agents en tout ; messages et inscriptions jour par jour, en jours de Zurich
  * (une inscription à 0 h 30 de Zurich compte ce jour-là). Les comptes inscrits dès la veille UTC du premier jour sont lus,
  * puis rangés par leur jour de Zurich.

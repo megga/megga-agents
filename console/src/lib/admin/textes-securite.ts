@@ -16,6 +16,10 @@ export const TS = {
   codesNotes: "J'ai noté mes codes",
   codesNotesConfirmer: "Avez-vous noté vos codes de secours ?",
   activee: "Double authentification activée.",
+  // Le geste de l'admin sur un compte (Comptes) : pour qui a perdu son application et ses codes de secours.
+  retirerPour: (nom: string) => `Retirer la double authentification de ${nom} ?`,
+  effetRetirerPour: "Sa clé et ses codes de secours ne valent plus. Ses sessions se ferment.",
+  retirerDoubleAuthentification: "Retirer la double authentification",
   retiree: "Double authentification retirée.",
   erreurMotDePasse: "Mot de passe incorrect.",
   erreurCode: "Code incorrect.",

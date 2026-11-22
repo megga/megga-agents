@@ -11,7 +11,8 @@ import { metier } from "@/lib/metiers";
 import { GestesCompte } from "./compte";
 
 // La fiche d'un compte de la console (comptes.voir) : son état, ses agents et leurs messages sur 30 jours, ses sessions
-// ouvertes (l'appareil, jamais l'adresse IP). Les gestes (suspendre, réactiver, déconnecter partout) seulement avec
+// ouvertes (l'appareil, jamais l'adresse IP). Les gestes (suspendre, réactiver, déconnecter partout, retirer la double
+// authentification) seulement avec
 // comptes.gerer et la main sur ce compte (peutAgirSur) : l'écran ne propose pas un geste que la route refusera.
 export default async function PageCompte({ params }: PageProps<"/admin/comptes/[id]">) {
   const { id } = await params;
@@ -40,7 +41,9 @@ export default async function PageCompte({ params }: PageProps<"/admin/comptes/[
         </span>
         {c.suspendu && c.motif && <p className="m-0 text-[14px] wrap-anywhere">{TA.motifSuspension(c.motif)}</p>}
       </header>
-      {(await peutAgirSur(db, a, id)) && <GestesCompte id={id} nom={nom} suspendu={c.suspendu} sessions={f.sessions.length} />}
+      {(await peutAgirSur(db, a, id)) && (
+        <GestesCompte id={id} nom={nom} suspendu={c.suspendu} sessions={f.sessions.length} deuxFacteurs={!!(await db.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', id))?.v} />
+      )}
       <h2 className="m-0 text-[17px] font-extrabold">{TA.sesAgents}</h2>
       <Tableau
         colonnes={[TA.prenom, TA.metier, TA.creeLe, TA.messages30j]}

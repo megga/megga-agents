@@ -11,6 +11,7 @@ import { Tableau } from "@/components/admin/tableau";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
+import { TS } from "@/lib/admin/textes-securite";
 import { compterTour } from "@/lib/admin/usage";
 import { creer } from "@/lib/agents";
 import type { Base } from "@/lib/donnees/base";
@@ -148,7 +149,7 @@ describe("la fiche d'un compte", () => {
     etat.qui = "lecteur";
     expect(elements(await fiche("c"), GestesCompte)).toEqual([]);
     etat.qui = "exploitant";
-    expect(elements(await fiche("c"), GestesCompte)[0].props).toEqual({ id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1 });
+    expect(elements(await fiche("c"), GestesCompte)[0].props).toEqual({ id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: false });
     expect(elements(await fiche("lecteur"), GestesCompte)).toEqual([]); // un membre, sans être superadmin
     expect(elements(await fiche("exploitant"), GestesCompte)).toEqual([]); // le sien
     etat.qui = "chef";
@@ -172,15 +173,17 @@ describe("les gestes sur un compte", () => {
   const bouton = (h: string, texte: string) => new RegExp(`<button[^>]*>${texte}</button>`).exec(h)?.[0] ?? "";
 
   it("« Suspendre » est inactif tant que le motif est vide ; « Déconnecter partout » ne l'est pas", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1 }));
+    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: true }));
     expect(bouton(h, TA.suspendre)).toMatch(/\sdisabled=""/);
     expect(bouton(h, TA.deconnecterPartout)).not.toMatch(/\sdisabled=""/);
+    expect(h).toContain(TS.retirerDoubleAuthentification);
   });
 
   it("un compte suspendu : « Réactiver », actif, sans motif", async () => {
-    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: true, sessions: 0 }));
+    const h = renderToStaticMarkup(createElement(GestesCompte, { id: "c", nom: "Garage du Lac", suspendu: true, sessions: 0, deuxFacteurs: false }));
     expect(bouton(h, TA.reactiver)).not.toMatch(/\sdisabled=""/);
     expect(h).not.toContain(TA.motif + "<");
+    expect(h).not.toContain(TS.retirerDoubleAuthentification);
   });
 });
 

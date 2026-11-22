@@ -195,6 +195,7 @@ export const TA = {
     "comptes.suspendu": "Suspendre un compte",
     "comptes.reactive": "Réactiver un compte",
     "comptes.deconnecte": "Déconnecter partout",
+    "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
     "compte.nom": "Changer son nom",
