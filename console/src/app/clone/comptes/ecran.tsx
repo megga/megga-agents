@@ -14,6 +14,7 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   const relire = useCallback(async () => {
     const e = await lireJson<EtatAccueil>("/api/clone/accueil");
     if (e) setEtat(e);
+    return e;
   }, []);
   // Le retour de Google lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
@@ -52,8 +53,12 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
         fermer={() => setOuvert(false)}
         faire={async () => {
           const r = await poster("/api/clone/comptes/debrancher", {});
-          setNote(!r.ok ? TC.erreurGenerale : r.corps.revoque === true ? TC.debranche : TC.debrancheNonConfirme);
-          await relire();
+          // Un refus alors que Google n'est plus branché : déjà débranché ailleurs (un autre onglet), l'écran relu le montre.
+          // Sinon, ou si l'écran ne se relit pas, le souci est dit : jamais « débranché » sur un écran qui dit le contraire.
+          const relu = await relire();
+          const encore = !!relu?.comptes.some((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+          if (!relu || encore) setNote(TC.erreurGenerale);
+          else setNote(r.ok ? (r.corps.revoque === true ? TC.debranche : TC.debrancheNonConfirme) : null);
         }}
       />
     </>

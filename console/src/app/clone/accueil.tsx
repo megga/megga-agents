@@ -241,10 +241,7 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
       </div>
     );
   }
-  // La clé suit le réglage enregistré : une fois enregistré (ou changé ailleurs), la jauge repart de lui.
-  if (carte.genre === "autonomie") {
-    const enregistre = etat.autonomie[carte.domaine] ?? null;
-    return <Jauge key={String(enregistre)} domaine={carte.domaine} depart={carte.suggestion} etat={etat} relire={relire} dansLeFil />;
-  }
+  // La jauge part de la suggestion de l'agent ; une fois enregistrée, elle garde le choix du titulaire.
+  if (carte.genre === "autonomie") return <Jauge domaine={carte.domaine} depart={carte.suggestion} etat={etat} relire={relire} dansLeFil />;
   return <PortraitVue portrait={portrait} relire={relire} />;
 }

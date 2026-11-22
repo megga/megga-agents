@@ -177,12 +177,26 @@ describe("les routes de l'accueil", () => {
     expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
     expect(retour.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
 
+    // Un autre témoin, ou aucun : retour à l'espace.
+    const ailleurs = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=autre" } }));
+    expect(ailleurs.headers.get("location")).toBe("https://app.megga.ai/clone?compte=branche");
+
+    porte.reponse = { revoque: true };
+    expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: true });
     porte.reponse = { revoque: false };
     expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: false });
     expect(porte.appels.at(-1)).toEqual({ methode: "DELETE", chemin: "/comptes/google", corps: undefined });
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}, "https://pirate.example"))).status).toBe(403);
     porte.statut = 400;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(400);
+    porte.statut = 500;
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(503);
+    etat.titulaire = null;
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(401);
+    // Sans session, le retour de Google mène à la connexion et efface aussi le témoin.
+    const sansSession = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=comptes" } }));
+    expect(sansSession.headers.get("location")).toBe("https://app.megga.ai/connexion");
+    expect(sansSession.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
   });
 
   it("le portrait corrigé d'un geste, et le curseur d'un domaine", async () => {

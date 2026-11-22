@@ -146,7 +146,7 @@ function lignes(p: Portrait, toutesLesMissions: boolean): { titre: string; l: Li
 
 /**
  * Le portrait, par section, avec d'où vient chaque ligne et ce qui reste à confirmer. Corriger et Retirer apparaissent au
- * survol (toujours sur un écran tactile). surEcran : l'écran Portrait (toutes les missions, avec leurs gestes) ; sinon, la
+ * survol (toujours avec un pointeur grossier : un écran tactile). Une seule correction à la fois. surEcran : l'écran Portrait (toutes les missions, avec leurs gestes) ; sinon, la
  * carte du fil de l'accueil.
  */
 export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: Portrait | null; relire: () => Promise<unknown>; surEcran?: boolean }) {
@@ -177,25 +177,31 @@ export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: 
                 <input
                   autoFocus
                   value={edition.valeur}
-                  maxLength={500}
+                  maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="trait h-10 min-w-0 flex-1 rounded-xl bg-bg px-3 text-[15px] outline-none"
                 />
                 <button type="submit" className={PLEIN} disabled={!edition.valeur.trim()}>{TC.enregistrer}</button>
                 <button type="button" className={CONTOUR} onClick={() => setEdition(null)}>{TC.annuler}</button>
+                {souci && <span className={"w-full " + SOUCI}>{souci}</span>}
               </form>
             ) : (
               <div key={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1 hover:bg-hover">
                 <span className="min-w-0 flex-1">{l.texte}</span>
-                {(l.aConfirmer || l.source) && <span className="flex-none text-[12.5px] text-muted-ink">{l.aConfirmer ? TC.aConfirmer : l.source}</span>}
-                <span className="flex flex-none gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-[760px]:opacity-100">
+                {l.source && <span className="flex-none text-[12.5px] text-muted-ink">{l.source}</span>}
+                {l.aConfirmer && <span className="flex-none text-[12.5px] font-semibold text-muted-ink">{TC.aConfirmer}</span>}
+                {l.genre === "mission" && missionDe(l.id)?.etat === "acceptee" && <span className="flex-none text-[12.5px] font-semibold">{TC.acceptee}</span>}
+                <span className="flex flex-none gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
                   {l.valeur !== null && (
                     <button type="button" className="text-[13px] font-semibold text-muted-ink" onClick={() => setEdition({ ligne: l, valeur: l.valeur ?? "" })}>
                       {TC.corriger}
                     </button>
                   )}
-                  <button type="button" className="text-[13px] font-semibold text-muted-ink" onClick={() => setRetirer(l)}>{TC.retirer}</button>
+                  {/* Une mission proposée se refuse sur ses boutons : pas de Retirer, qui ferait presque la même chose. */}
+                  {!(l.genre === "mission" && missionDe(l.id)?.etat === "proposee") && (
+                    <button type="button" className="text-[13px] font-semibold text-muted-ink" onClick={() => setRetirer(l)}>{TC.retirer}</button>
+                  )}
                 </span>
                 {surEcran && l.genre === "mission" && missionDe(l.id)?.etat === "proposee" && (
                   <div className="w-full pt-1">
@@ -207,7 +213,7 @@ export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: 
           )}
         </div>
       ))}
-      {souci && <span className={SOUCI}>{souci}</span>}
+      {souci && !edition && <span className={SOUCI}>{souci}</span>}
       <Confirmer
         question={TC.retirerConfirmer}
         action={TC.retirer}

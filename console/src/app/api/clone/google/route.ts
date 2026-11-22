@@ -10,6 +10,8 @@ import { origines } from "@/lib/hotes";
 /** L'adresse de l'espace client (app.megga.ai), jamais celle de l'admin (console.megga.ai). */
 const espace = (requete: Request) => origines().app ?? new URL(requete.url).origin;
 
+const EFFACER_TEMOIN = `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+
 /** Retour à l'espace, ou à Mes comptes si l'on en est parti (le témoin posé par le lien), qui s'efface. */
 const vers = (requete: Request, resultat: "branche" | "refuse" | "erreur") => {
   const depuisComptes = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_TEMOIN}=comptes`);
@@ -17,13 +19,15 @@ const vers = (requete: Request, resultat: "branche" | "refuse" | "erreur") => {
   u.searchParams.set("compte", resultat);
   return new Response(null, {
     status: 303,
-    headers: { location: u.toString(), "set-cookie": `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax` },
+    headers: { location: u.toString(), "set-cookie": EFFACER_TEMOIN },
   });
 };
 
 export async function GET(requete: Request): Promise<Response> {
   const t = await titulaireDe(requete);
-  if (!t) return Response.redirect(new URL("/connexion", espace(requete)).toString(), 303);
+  // Sans session : la connexion, et le témoin de retour s'efface aussi.
+  if (!t)
+    return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString(), "set-cookie": EFFACER_TEMOIN } });
   const q = new URL(requete.url).searchParams;
   const code = q.get("code") ?? "";
   const etat = q.get("state") ?? "";
