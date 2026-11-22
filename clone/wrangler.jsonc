@@ -7,6 +7,11 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026). Ni
+  // l'adresse workers.dev ni celles des aperçus ne restent ouvertes.
+  "routes": [{ "pattern": "clone.megga.ai", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   "durable_objects": {
     "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
   },
@@ -14,7 +19,7 @@
   // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair. Il se crée dans la
   // juridiction de l'UE (docs/clone-agent/14) : wrangler d1 create megga-clone-annuaire --jurisdiction eu
   "d1_databases": [
-    { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "5f77c656-136f-461d-9982-34292643424e", "migrations_dir": "migrations" }
   ],
   // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
   // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite.

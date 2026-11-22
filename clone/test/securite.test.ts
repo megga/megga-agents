@@ -238,3 +238,19 @@ describe("Stripe relivré et la rotation par l'administration (relecture de C1.7
     expect((await SELF.fetch("https://clone.megga.ai/interne/admin/reenvelopper", { method: "POST", body: "{}" })).status).toBe(401);
   });
 });
+
+describe("une porte sans ses secrets (C1.7c)", () => {
+  it("en ligne, sans ses clés, elle ne répond à rien ; sans secret de Stripe, aucun événement n'est reçu", async () => {
+    const porte = (await import("../src/index")).default;
+    const sans = await porte.fetch(new Request("https://clone.megga.ai/moi"), { ...env, MODE: "production", CLE_SESSION: undefined } as never);
+    expect(sans.status).toBe(503);
+    const { hmac } = await import("../src/titulaire/chiffrement");
+    const corps = JSON.stringify({ id: "evt_faux", type: "invoice.paid", data: { object: { metadata: { titulaire: "t_x", offre: "ultra" } } } });
+    const t = Math.floor(Date.now() / 1000);
+    const r = await porte.fetch(
+      new Request("https://clone.megga.ai/stripe", { method: "POST", headers: { "stripe-signature": `t=${t},v1=${await hmac("undefined", `${t}.${corps}`)}` }, body: corps }),
+      { ...env, STRIPE_SIGNATURE: undefined } as never,
+    );
+    expect(r.status).toBe(404);
+  });
+});
