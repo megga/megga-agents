@@ -3,9 +3,11 @@
 //  - il attend que la console réponde sur /api/sante avant de transmettre (le premier visiteur après la veille attend) ;
 //  - il écrit x-forwarded-for avec l'adresse que Cloudflare a vue (cf-connecting-ip), en écrasant ce que le client a
 //    envoyé : Better Auth compte alors les connexions par visiteur, et personne ne choisit son adresse ;
-//  - si le conteneur ne démarre pas, il répond une page d'attente en français (503), jamais une erreur brute.
+//  - si le conteneur ne démarre pas, il répond une page d'attente en français (503), jamais une erreur brute ;
+//  - il envoie les courriels de la console (CourrielSortant) : le conteneur écrit à http://courriel.interne, que le Worker
+//    intercepte ; l'envoi passe par sa liaison COURRIEL (Email Service), sans jeton ni secret.
 // Sur le modèle de Conteneur dans porte/src/agent.js, sans rien partager avec la porte.
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 const PORT = 3000;
 const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes sans visite
@@ -15,8 +17,11 @@ const NOM = "console"; // un seul objet, donc un seul conteneur
 // Les secrets du Worker remis au conteneur (secrets.sh). Sans les deux premiers, la console ne démarre pas : sans
 // CONSOLE_BASE_URL, elle écrirait dans un fichier SQLite du conteneur, perdu à la veille.
 const SECRETS_REQUIS = ["BETTER_AUTH_SECRET", "CONSOLE_BASE_URL"];
-const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "COURRIEL_JETON", "COURRIEL_COMPTE"];
-const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "COURRIEL_EXPEDITEUR"];
+const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON"];
+const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL"];
+
+/** L'adresse que le conteneur appelle pour envoyer un courriel : elle n'existe que pour lui (interceptOutboundHttp). */
+export const HOTE_COURRIEL = "courriel.interne";
 
 export const PAGE_ATTENTE = `<!doctype html>
 <html lang="fr">
@@ -56,12 +61,16 @@ export function pageAttente() {
   });
 }
 
-/** Ce que le conteneur reçoit : les variables du wrangler.jsonc, le mode invitation, la révision, les secrets posés. */
-export function environnement(env) {
+/**
+ * Ce que le conteneur reçoit : les variables du wrangler.jsonc, le mode invitation, la révision, les secrets posés ; et
+ * l'adresse des courriels, seulement si le Worker sait les intercepter (courriel : la liaison et l'entrée CourrielSortant).
+ */
+export function environnement(env, courriel = false) {
   const manquants = SECRETS_REQUIS.filter((k) => !env[k]);
   if (manquants.length) throw new Error(`secrets manquants : ${manquants.join(", ")}`); // les noms seulement
   const e = { CONSOLE_INSCRIPTION: "invitation" };
   for (const k of [...VARIABLES, ...SECRETS_REQUIS, ...SECRETS_FACULTATIFS]) if (env[k]) e[k] = env[k];
+  if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
   // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas.
   if (env.VERSION?.tag) e.CONSOLE_REVISION = env.VERSION.tag;
   return e;
@@ -129,7 +138,19 @@ export class ConsoleConteneur extends DurableObject {
 
   async demarrer() {
     const c = this.ctx.container;
-    if (!c.running) c.start({ enableInternet: true, env: environnement(this.env) });
+    if (!c.running) {
+      const sortant = this.env.COURRIEL ? this.ctx.exports?.CourrielSortant : undefined;
+      if (this.env.COURRIEL && !sortant) console.error("courriels : l'entrée CourrielSortant manque");
+      // L'adresse des courriels vit autant que ce conteneur : posée avant son démarrage, jamais deux fois, et remise à la
+      // console seulement si elle est posée. Un échec ne coupe pas la console, seulement ses courriels.
+      const courriel = sortant
+        ? await c.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).then(
+            () => true,
+            (e) => (console.error("courriels : interception impossible :", String(e?.name ?? "erreur")), false),
+          )
+        : false;
+      c.start({ enableInternet: true, env: environnement(this.env, courriel) });
+    }
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(PORT);
     let derniere;
@@ -145,6 +166,42 @@ export class ConsoleConteneur extends DurableObject {
       await attendre(200);
     }
     throw new Error("le conteneur ne répond pas", { cause: derniere });
+  }
+}
+
+const texte = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
+const statut = (s) => new Response(null, { status: s });
+
+/**
+ * Un courriel de la console : POST /envoyer { a, sujet, texte, html? }, envoyé par la liaison COURRIEL, de l'adresse
+ * COURRIEL_EXPEDITEUR (la seule que la liaison permet), au nom de MEGGA. 204 envoyé ; 400 mal formé ; 502 refusé. Le
+ * journal ne garde jamais l'adresse ni le contenu.
+ */
+export async function envoyerCourriel(requete, env) {
+  if (requete.method !== "POST" || new URL(requete.url).pathname !== "/envoyer") return statut(404);
+  if (!env.COURRIEL || !env.COURRIEL_EXPEDITEUR) return statut(503);
+  const m = await requete.json().catch(() => null);
+  if (!texte(m?.a, 254) || !/^[^\s@,;:<>()"[\]\\]+@[^\s@,;:<>()"[\]\\]+\.[^\s@,;:<>()"[\]\\]+$/.test(m.a) || !texte(m.sujet, 200) || !texte(m.texte, 10_000)) return statut(400);
+  if (m.html !== undefined && !texte(m.html, 50_000)) return statut(400);
+  try {
+    await env.COURRIEL.send({
+      to: m.a,
+      from: { email: env.COURRIEL_EXPEDITEUR, name: "MEGGA" },
+      subject: m.sujet,
+      text: m.texte,
+      ...(m.html ? { html: m.html } : {}),
+    });
+  } catch (e) {
+    console.error("courriel refusé :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60)); // jamais le message : il peut citer l'adresse
+    return statut(502);
+  }
+  return statut(204);
+}
+
+/** Ce que le conteneur appelle à http://courriel.interne (et lui seul : l'adresse n'existe que pour lui). */
+export class CourrielSortant extends WorkerEntrypoint {
+  fetch(requete) {
+    return envoyerCourriel(requete, this.env);
   }
 }
 
