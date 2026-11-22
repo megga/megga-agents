@@ -12,7 +12,7 @@ import type { Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS, RECHARGE } from "../../commun/offres";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { type Autonomie, type Domaine, DOMAINES, distance, type Genre, GENRES, motifSur, type NiveauAutonomie, NIVEAUX } from "./autonomie";
+import { type Autonomie, type Domaine, DOMAINES, distance, type Genre, GENRES, type NiveauAutonomie, termesDuMotif, NIVEAUX } from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
@@ -167,7 +167,7 @@ export class Titulaire extends DurableObject<Env> {
   async ajouterRegle(r: { texte: string; domaine?: string; motif?: string }): Promise<number> {
     const m = this.m;
     m.titulaire;
-    if (r.motif && !motifSur(r.motif)) throw new Error("motif invalide : illisible ou trop complexe"); // autonomie.ts
+    if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     m.sql("INSERT INTO regles (texte_c, domaine, motif, dure, cree_le) VALUES (?, ?, ?, 1, ?)", await m.c(r.texte, "regles:texte"), r.domaine ?? null, r.motif ?? null, Date.now());
     return m.dernier();
   }

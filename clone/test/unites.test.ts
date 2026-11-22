@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { classer, contientA } from "../passerelle/src/classes";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
-import { autonomieDeDepart, decider, distance, motifSur } from "../src/titulaire/autonomie";
+import { autonomieDeDepart, decider, distance, termesDuMotif } from "../src/titulaire/autonomie";
 import { Coffre, nouvelleCleEnveloppee } from "../src/titulaire/chiffrement";
 import { prochainHoraire } from "../src/titulaire/instance";
 import { zoneDe } from "../src/porte/zones";
@@ -156,9 +156,20 @@ describe("la route maison par la liaison Workers AI", () => {
 });
 
 describe("les motifs de règles", () => {
-  it("refusent les formes qui font exploser le temps, acceptent les motifs ordinaires", () => {
-    for (const ok of ["iban", "paul@exemple\\.fr", "(facture|devis)", "\\bpayer\\b"]) expect(motifSur(ok), ok).toBe(true);
-    for (const non of ["(a+)+$", "(\\w*)*x", "([a-z]+)*@", "(x{1,9}){2,}", "[", "a".repeat(201)]) expect(motifSur(non), non).toBe(false);
+  it("des mots cherchés tels quels, sans majuscules ni accents, dans tout le texte ; jamais une expression régulière", () => {
+    expect(termesDuMotif("Virement|IBAN")).toEqual(["virement", "iban"]);
+    for (const non of ["", "|", "a|virement", "x".repeat(201)]) expect(termesDuMotif(non), non).toBeNull();
+    const a = autonomieDeDepart();
+    const base = { domaine: "mails" as const, genre: "envoyer" as const, origine: "titulaire" as const, inconnus: [], dejaFait: true };
+    const regle = (motif: string) => [{ id: 7, domaine: null, motif }];
+    // Au-delà de 4 000 signes, la règle s'applique encore ; accents et majuscules ignorés.
+    expect(decider({ ...base, texte: `${"x ".repeat(2500)}Le VIRÈMENT part demain` }, a, regle("virement"), false).decision).toBe("refuser");
+    // Un ancien motif d'expression régulière ne fait plus rien exploser : (a+)+$ est cherché tel quel.
+    const debut = Date.now();
+    expect(decider({ ...base, texte: `${"a".repeat(5000)}!` }, a, regle("(a+)+$"), false).decision).not.toBe("refuser");
+    expect(Date.now() - debut).toBeLessThan(200);
+    // Un motif qui ne vaut rien : l'action attend l'accord, elle ne passe jamais seule.
+    expect(decider({ ...base, texte: "bonjour" }, a, regle("|"), false).decision).toBe("observer");
   });
 });
 
