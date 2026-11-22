@@ -29,6 +29,8 @@ export type EtatAccueil = {
   prenom: string | null;
   version: number | null;
   presentation: string;
+  /** Les noms de ce que l'accueil a choisi (le modèle, la voix, les outils), tels que le client les a vus ; absent d'un atelier ancien. */
+  noms?: { modele: string | null; voix: string | null; outils: string[] };
 };
 
 function racine(): string {

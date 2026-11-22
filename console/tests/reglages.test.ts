@@ -1,4 +1,5 @@
-import { isValidElement, type ReactElement } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReglagesEspace from "@/app/accueil/[client]/(pages)/reglages/page";
 import { POST as preparer } from "@/app/api/accueil/[client]/preparer/route";
@@ -118,6 +119,23 @@ describe("les réglages de l'espace", () => {
     etat.qui = "sansvoir";
     await expect(page()).rejects.toThrow("404");
     expect(appels).toEqual([]);
+  });
+
+  it("la page montre aussi le modèle, la voix et les outils choisis dans l'Accueil, par leurs noms", async () => {
+    const page = () => ReglagesEspace({ params: Promise.resolve({ client: CLIENT }) } as never);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: "Immobilier", voix: "Hugo", outils: ["Google Agenda", "Gmail"] } })));
+    const h = renderToStaticMarkup((await page()) as ReactNode);
+    for (const t of [T.modele, "Immobilier", T.voix, "Hugo", T.outils, "Google Agenda, Gmail"]) expect(h, t).toContain(t);
+    // Seulement ce qui est choisi : une voix jamais choisie (ou retirée de l'offre) ne se dit pas ; rien choisi, rien de plus.
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: "Immobilier", voix: null, outils: [] } })));
+    const partiel = renderToStaticMarkup((await page()) as ReactNode);
+    expect(partiel).toContain("Immobilier");
+    expect(partiel).not.toContain(`>${T.voix}<`);
+    expect(partiel).not.toContain(`>${T.outils}<`);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...ETAT, noms: { modele: null, voix: null, outils: [] } })));
+    expect(renderToStaticMarkup((await page()) as ReactNode)).not.toContain(T.choixDansAccueil.replaceAll("'", "&#x27;"));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(ETAT))); // un atelier ancien, sans les noms : rien de plus
+    expect(renderToStaticMarkup((await page()) as ReactNode)).not.toContain(T.voix);
   });
 
   it("un manque se dit en mots du client", () => {
