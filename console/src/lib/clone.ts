@@ -78,22 +78,95 @@ export async function naitre(
 export async function revoquerClone(b: Base, utilisateur: string, env: Env = process.env): Promise<void> {
   const lien = await cloneDe(b, utilisateur);
   if (!lien) return;
+  oublierSession(lien.titulaire);
   await porte("/interne/revoquer", { titulaire: lien.titulaire }, env).catch(() => console.error("révocation du clone impossible"));
 }
 
 /**
- * Un appel au clone d'un titulaire, au nom du titulaire : une session courte demandée à la porte (la console seule le peut),
- * puis la route du clone. Son corps JSON, ou RefusPorte avec le statut de la porte.
+ * Les sessions de la porte, gardées ici (en mémoire du serveur, jamais dans le navigateur) : la porte note chaque nouvelle
+ * session comme une connexion, que le titulaire voit. La console réutilise donc la sienne tant qu'elle vit, la renouvelle
+ * en la présentant (un renouvellement n'est pas une connexion), et n'en demande une neuve qu'au premier appel, après
+ * 15 minutes sans rien, ou sur un refus.
+ */
+const sessions = new Map<string, { jeton: string; fin: number }>();
+const SESSIONS_MAX = 10_000;
+/** Les demandes de session en cours : deux appels simultanés d'un titulaire n'en font qu'une (une seule connexion notée). */
+const enCours = new Map<string, Promise<string>>();
+/** Révoquer ou effacer change l'époque d'un titulaire : une session demandée avant n'est jamais gardée après. */
+const epoques = new Map<string, number>();
+
+function oublierSession(titulaire: string): void {
+  sessions.delete(titulaire);
+  enCours.delete(titulaire);
+  epoques.set(titulaire, (epoques.get(titulaire) ?? 0) + 1);
+}
+
+/** Pour les essais : oublier toutes les sessions gardées. */
+export function oublierSessions(): void {
+  sessions.clear();
+  enCours.clear();
+  epoques.clear();
+}
+
+/** La fin d'une session de la porte, lue dans son jeton (« corps.signature », le corps en JSON base64url). */
+function finDe(jeton: string): number {
+  try {
+    const exp = (JSON.parse(Buffer.from(jeton.split(".")[0], "base64url").toString()) as { exp?: unknown }).exp;
+    if (typeof exp === "number") return exp;
+  } catch {
+    // Un jeton illisible : on le garde peu.
+  }
+  return Date.now() + 60_000;
+}
+
+/** La session d'un titulaire ; `refusee` : celle que le clone vient de refuser, plus jamais présentée ni gardée. */
+function sessionDe(titulaire: string, env: Env, refusee?: string): Promise<string> {
+  if (refusee !== undefined && sessions.get(titulaire)?.jeton === refusee) sessions.delete(titulaire);
+  const gardee = sessions.get(titulaire);
+  if (gardee && gardee.fin - Date.now() > 60_000) return Promise.resolve(gardee.jeton);
+  const deja = enCours.get(titulaire);
+  if (deja) return deja;
+  const epoque = epoques.get(titulaire) ?? 0;
+  const demande = (async () => {
+    const maintenant = Date.now();
+    const precedente = gardee && gardee.fin > maintenant ? { session: gardee.jeton } : {};
+    const { corps: s } = await porte<{ jeton?: string }>("/interne/session", { titulaire, ...precedente }, env);
+    if (!s.jeton) throw new RefusPorte(502, "session absente");
+    // Révoqué ou effacé pendant la demande : la session sert à cet appel, mais n'est pas gardée.
+    if ((epoques.get(titulaire) ?? 0) !== epoque) return s.jeton;
+    sessions.delete(titulaire);
+    if (sessions.size >= SESSIONS_MAX) {
+      for (const [t, x] of sessions) if (x.fin <= maintenant) sessions.delete(t);
+      if (sessions.size >= SESSIONS_MAX) sessions.delete(sessions.keys().next().value!);
+    }
+    sessions.set(titulaire, { jeton: s.jeton, fin: finDe(s.jeton) });
+    return s.jeton;
+  })().finally(() => {
+    if (enCours.get(titulaire) === demande) enCours.delete(titulaire);
+  });
+  enCours.set(titulaire, demande);
+  return demande;
+}
+
+/**
+ * Un appel au clone d'un titulaire, au nom du titulaire : sa session de la porte (la console seule peut la demander), puis
+ * la route du clone. Une session refusée (révoquée ailleurs) est redemandée une fois. Son corps JSON, ou RefusPorte avec
+ * le statut de la porte.
  */
 export async function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
-  const { corps: s } = await porte<{ jeton?: string }>("/interne/session", { titulaire }, env);
-  if (!s.jeton) throw new RefusPorte(502, "session absente");
-  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
-    method: corps === undefined ? "GET" : "POST",
-    headers: { authorization: `Bearer ${s.jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
-    body: corps === undefined ? undefined : JSON.stringify(corps),
-    signal: AbortSignal.timeout(delaiMs),
-  });
+  const appeler = (jeton: string) =>
+    fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
+      method: corps === undefined ? "GET" : "POST",
+      headers: { authorization: `Bearer ${jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
+      body: corps === undefined ? undefined : JSON.stringify(corps),
+      signal: AbortSignal.timeout(delaiMs),
+    });
+  const jeton = await sessionDe(titulaire, env);
+  let r = await appeler(jeton);
+  if (r.status === 401) {
+    await r.body?.cancel();
+    r = await appeler(await sessionDe(titulaire, env, jeton));
+  }
   if (!r.ok) throw new RefusPorte(r.status, `porte ${r.status}`);
   return r.json() as Promise<T>;
 }
@@ -124,6 +197,7 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
+  oublierSession(titulaire);
   await porte("/interne/effacer", { titulaire }, env);
 }
 

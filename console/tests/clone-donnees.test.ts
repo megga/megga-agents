@@ -5,6 +5,7 @@ import { POST as exporter } from "@/app/api/clone/export/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
 import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { optionsAuth } from "@/lib/auth";
+import { auClone, effacerALaPorte, oublierSessions, revoquerClone } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { T } from "@/lib/textes";
@@ -29,6 +30,7 @@ let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
 
 beforeEach(async () => {
+  oublierSessions();
   porte.effacer = 200;
   porte.messages = 200;
   porte.conversation = 200;
@@ -192,3 +194,90 @@ describe("la conversation dans l'app", () => {
   });
 });
 
+
+describe("les sessions de la porte (C1.7c)", () => {
+  const jeton = (exp: number, n: number) => `${Buffer.from(JSON.stringify({ t: "t1", z: "europe", exp })).toString("base64url")}.sig${n}`;
+
+  it("réutilisée tant qu'elle vit ; renouvelée en présentant la précédente ; redemandée neuve sur un refus", async () => {
+    let n = 0;
+    let exp = Date.now() + 15 * 60_000;
+    let refuse = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      const chemin = new URL(url).pathname;
+      porte.appels.push({ chemin, entete: String((init.headers as Record<string, string>)?.authorization ?? ""), ...(init.body ? { corps: String(init.body) } : {}) });
+      if (chemin === "/interne/session") return Response.json({ jeton: jeton(exp, ++n) });
+      if (refuse) {
+        refuse = false;
+        return Response.json({ erreur: "x" }, { status: 401 });
+      }
+      return Response.json({ ok: true });
+    }));
+    await auClone("t1", "/moi");
+    await auClone("t1", "/moi");
+    expect(porte.appels.filter((a) => a.chemin === "/interne/session")).toHaveLength(1);
+    expect(JSON.parse(porte.appels[0].corps!)).toEqual({ titulaire: "t1" });
+
+    // Moins d'une minute de vie : la précédente est présentée, la porte n'y voit pas une connexion.
+    porte.appels.length = 0;
+    exp = Date.now() + 30_000;
+    oublierSessions();
+    await auClone("t1", "/moi");
+    exp = Date.now() + 15 * 60_000;
+    await auClone("t1", "/moi");
+    const renouvellement = porte.appels.filter((a) => a.chemin === "/interne/session")[1];
+    expect(JSON.parse(renouvellement.corps!)).toEqual({ titulaire: "t1", session: expect.stringMatching(/\.sig2$/) });
+
+    // Une session refusée (révoquée ailleurs) : une neuve, sans présenter l'ancienne, et l'appel est rejoué une fois.
+    porte.appels.length = 0;
+    refuse = true;
+    expect(await auClone("t1", "/moi")).toEqual({ ok: true });
+    const neuve = porte.appels.filter((a) => a.chemin === "/interne/session");
+    expect(neuve).toHaveLength(1);
+    expect(JSON.parse(neuve[0].corps!)).toEqual({ titulaire: "t1" });
+    // L'appel rejoué porte la session neuve.
+    expect(porte.appels.filter((a) => a.chemin === "/moi").map((a) => a.entete)).toEqual([expect.stringMatching(/\.sig3$/), `Bearer ${jeton(exp, 4)}`]);
+  });
+
+  it("deux appels simultanés : une seule session ; un second refus n'est pas rejoué", async () => {
+    let n = 0;
+    let refus = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      const chemin = new URL(url).pathname;
+      porte.appels.push({ chemin, entete: String((init.headers as Record<string, string>)?.authorization ?? ""), ...(init.body ? { corps: String(init.body) } : {}) });
+      if (chemin === "/interne/session") {
+        await new Promise((f) => setTimeout(f, 5));
+        return Response.json({ jeton: jeton(Date.now() + 15 * 60_000, ++n) });
+      }
+      if (refus > 0) {
+        refus--;
+        return Response.json({ erreur: "x" }, { status: 401 });
+      }
+      return Response.json({ ok: true });
+    }));
+    await Promise.all([auClone("t1", "/moi"), auClone("t1", "/moi")]);
+    expect(porte.appels.filter((a) => a.chemin === "/interne/session")).toHaveLength(1);
+
+    porte.appels.length = 0;
+    refus = 2;
+    await expect(auClone("t1", "/moi")).rejects.toMatchObject({ statut: 401 });
+    expect(porte.appels.filter((a) => a.chemin === "/moi")).toHaveLength(2);
+  });
+
+  it("révoquer ou effacer oublie la session gardée", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      const chemin = new URL(url).pathname;
+      porte.appels.push({ chemin, entete: "", ...(init.body ? { corps: String(init.body) } : {}) });
+      if (chemin === "/interne/session") return Response.json({ jeton: jeton(Date.now() + 15 * 60_000, ++n) });
+      return Response.json({ ok: true });
+    }));
+    const sessionsDemandees = () => porte.appels.filter((a) => a.chemin === "/interne/session").length;
+    await auClone("t1", "/moi");
+    await revoquerClone(etat.db, id);
+    await auClone("t1", "/moi");
+    expect(sessionsDemandees()).toBe(2);
+    await effacerALaPorte("t1");
+    await auClone("t1", "/moi");
+    expect(sessionsDemandees()).toBe(3);
+  });
+});
