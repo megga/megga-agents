@@ -358,6 +358,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       return reponse(await moi.retourCompte(texte(c.code, "code", 2000), texte(c.etat, "etat", 200)));
     }
+    case "GET /questions":
+      return reponse(await moi.questions());
+    case "POST /questions/repondre": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.id) || typeof c.oui !== "boolean") throw new Error("réponse invalide");
+      await moi.repondreQuestion(c.id as number, c.oui);
+      return reponse({ ok: true });
+    }
     case "DELETE /comptes/google":
       return reponse(await moi.debrancher("google"));
     case "PUT /autonomie/domaine": {

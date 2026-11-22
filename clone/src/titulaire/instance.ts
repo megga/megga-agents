@@ -28,6 +28,7 @@ import {
 } from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
+import { consolider, repondre } from "./consolidation";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
@@ -669,6 +670,9 @@ export class Titulaire extends DurableObject<Env> {
       // Une seule suite d'échéances : celle qui attendait (six heures, une heure) laisse la place à celle-ci, tout de suite.
       m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", g);
       await m.planifier("source", maintenant, { genre: g });
+      // La consolidation de nuit, dès la première source.
+      if (!m.sql("SELECT 1 FROM echeances WHERE genre = 'consolidation'").length)
+        await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, maintenant + 60_000));
     });
   }
 
@@ -687,16 +691,36 @@ export class Titulaire extends DurableObject<Env> {
       if (!effacer) {
         m.sql("UPDATE sources SET etat = 'arretee', maj_le = ? WHERE genre = ?", Date.now(), genre);
         // Les mails lus et pas encore extraits ne gardent pas leur corps pendant l'arrêt.
-        if (genre === "gmail_envoyes") await effacerEnAttente(m);
+        if (genre !== "agenda") await effacerEnAttente(m, genre);
         return;
       }
       m.sql("DELETE FROM mails WHERE source = ?", genre);
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       m.sql("DELETE FROM personnes WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
+      m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
+      m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      m.sql("DELETE FROM questions WHERE source = ? AND etat <> 'repondue'", genre);
       m.sql("DELETE FROM styles WHERE source = ?", genre);
       m.sql("DELETE FROM sources WHERE genre = ?", genre);
       m.compter(`source_effacee_${genre}`);
+    });
+  }
+
+  /** Les questions de la consolidation qui attendent la réponse du titulaire. */
+  async questions(): Promise<{ id: number; genre: string; texte: string; etat: string }[]> {
+    const m = this.m;
+    m.titulaire;
+    const l = [];
+    for (const q of m.sql<{ id: number; genre: string; texte_c: string; etat: string }>("SELECT id, genre, texte_c, etat FROM questions WHERE etat <> 'repondue' ORDER BY id"))
+      l.push({ id: q.id, genre: q.genre, texte: await m.d(q.texte_c, "questions:texte"), etat: q.etat });
+    return l;
+  }
+
+  async repondreQuestion(id: number, oui: boolean): Promise<void> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      repondre(this.m, id, oui);
     });
   }
 
@@ -884,6 +908,12 @@ export class Titulaire extends DurableObject<Env> {
         await this.enSerie(() => lotIngestion(m, String(donnees.fournisseur))).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "source")
         await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource)).catch(() => this.reprendre(e.genre, donnees));
+      else if (e.genre === "consolidation")
+        await this.enSerie(async () => {
+          await consolider(m);
+          // Chaque nuit, à trois heures (heure du titulaire).
+          await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
+        }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ? AND etat = 'en_attente'", Number(donnees.id));
     }

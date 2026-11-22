@@ -10,8 +10,8 @@ import type { Carte } from "./outils";
 
 export async function portrait(m: Magasin) {
   const faits = [];
-  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number }>(
-    "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible FROM faits ORDER BY id",
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number; vu: number }>(
+    "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, vu FROM faits ORDER BY id",
   ))
     faits.push({
       id: f.id,
@@ -21,9 +21,11 @@ export async function portrait(m: Magasin) {
       certitude: f.certitude,
       confirme: !!f.confirme,
       sensible: !!f.sensible,
+      // Le nombre de mails qui le disent (« lu dans 14 de vos mails »).
+      vu: f.vu,
     });
   const personnes = [];
-  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number }>(
+  for (const p of m.sql<{ id: number; nom_c: string; courriel_c: string | null; lien_c: string | null; tutoiement: number; source: string; confirme: number; vu: number; certitude: number }>(
     "SELECT * FROM personnes ORDER BY id",
   ))
     personnes.push({
@@ -34,6 +36,8 @@ export async function portrait(m: Magasin) {
       tutoiement: !!p.tutoiement,
       source: p.source,
       confirme: !!p.confirme,
+      vu: p.vu,
+      certitude: p.certitude,
     });
   const regles = [];
   for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number }>(
@@ -56,7 +60,21 @@ export async function portrait(m: Magasin) {
   const styles = [];
   for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles"))
     styles.push({ contexte: s.contexte, description: await m.d(s.description_c, "styles:description") });
-  return { prenom: await m.prenom(), faits, personnes, regles, missions, styles };
+  const decisions = [];
+  for (const d of m.sql<{ id: number; domaine: string; situation_c: string; choix_c: string; raison_c: string | null; source: string; vu: number; certitude: number }>(
+    "SELECT id, domaine, situation_c, choix_c, raison_c, source, vu, certitude FROM decisions ORDER BY id",
+  ))
+    decisions.push({
+      id: d.id,
+      domaine: d.domaine,
+      situation: await m.d(d.situation_c, "decisions:situation"),
+      choix: await m.d(d.choix_c, "decisions:choix"),
+      raison: d.raison_c ? await m.d(d.raison_c, "decisions:raison") : null,
+      source: d.source,
+      vu: d.vu,
+      certitude: d.certitude,
+    });
+  return { prenom: await m.prenom(), faits, personnes, regles, missions, styles, decisions };
 }
 
 /**
@@ -222,6 +240,9 @@ export async function exporter(m: Magasin) {
     le: new Date(t.cree_le).toISOString(),
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
+  const questions = [];
+  for (const q of m.sql<{ genre: string; texte_c: string; etat: string; cree_le: number }>("SELECT genre, texte_c, etat, cree_le FROM questions ORDER BY id"))
+    questions.push({ genre: q.genre, texte: await m.d(q.texte_c, "questions:texte"), etat: q.etat, le: new Date(q.cree_le).toISOString() });
   return {
     exporte_le: new Date().toISOString(),
     reglages: {
@@ -240,6 +261,7 @@ export async function exporter(m: Magasin) {
     agenda,
     taches,
     connexions,
+    questions,
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
   };

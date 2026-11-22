@@ -9,6 +9,8 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | `src/index.ts` | la porte : inscription, sessions, routage vers l'instance, Stripe, relevé, effacement |
 | `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC), débit compté par Cloudflare avant tout réveil (`debit.ts`) |
 | `src/titulaire/instance.ts` | l'instance du titulaire : ce que la porte appelle ; le reste est rangé à côté (`magasin.ts` : base, clé, réglages ; `moteur.ts` : la boucle de l'agent ; `faire.ts` : les actions ; `lectures.ts` ; `echeances.ts`) |
+| `src/titulaire/extraction.ts` | l'extraction d'un lot de mails (lot C3.2) : la classe A, B ou C de chaque mail, puis les faits, personnes, styles par contexte, exemples tels quels et décisions, contrôlés avant écriture, chacun avec son mail et sa certitude ; un fait qui contredit le titulaire devient une question |
+| `src/titulaire/consolidation.ts` | la consolidation de nuit, sans modèle : doublons fondus, certitudes recalculées, cinq exemples par contexte, trois questions au plus pour le point du jour |
 | `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
 | `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction |
@@ -32,6 +34,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source et la certitude ; le titulaire corrige ou oublie, d'un geste ou en le disant à l'agent d'accueil ; il accepte ou refuse une mission |
 | Branchement | `POST /comptes/lien`, `POST /comptes/retour`, `DELETE /comptes/google` ; `POST /comptes` (démo) | Gmail et l'agenda Google, branchés par le titulaire lui-même (lot C2.2) : le lien de consentement (lecture seule, PKCE, un état à usage unique de 10 minutes gardé dans l'instance), le retour remis par la console et échangé par le relais, les jetons chiffrés ; un accès décoché ou un autre compte Google est refusé et retiré chez Google ; débrancher et tout effacer retirent l'autorisation. Le connecteur `demo` (boîte mail et agenda d'exemple) reste, avec son ingestion sur les modèles maison |
 | Sources | `GET /sources`, `PUT /sources`, `POST /sources/arreter` | ce que le clone lit chez Google, choisi par le titulaire (lot C3.1) : les mails envoyés (12 mois, 2 000 au plus), les reçus (3 mois, en-têtes seulement), l'agenda (6 mois et l'année qui vient), chaque période réglable et figée au choix ; le relais lit par lots, l'instance garde chiffré, extrait sur les modèles maison sans ce que le titulaire cite, puis efface le corps des mails (seuls restent ce qui en est tiré et l'identifiant chez Gmail ; rien n'entre dans la boîte du clone) ; reprise au même point après une panne, jeton renouvelé, compte à rebrancher, plafond d'ingestion de 0,50 $ par titulaire (les corps en attente s'effacent) ; arrêter, ou arrêter et effacer tout ce qui vient d'une source, sauf ce que le titulaire a dit |
+| Questions | `GET /questions`, `POST /questions/repondre` | ce que le clone demande au titulaire (lot C3.2) : une personne lue dans plusieurs mails, un fait lu qui contredit ce qu'il a dit ; trois au plus, posées une fois dans le point du jour ; oui confirme, non oublie |
 | Demandes | `POST /messages` | le clone travaille avec ses outils (mails, agenda, mémoire) ; 1 crédit par tâche |
 | Autonomie | `PUT /autonomie`, `PUT /autonomie/domaine`, `POST /regles` | observer, proposer, agir, par domaine et par genre, ou d'un curseur par domaine (engager reste toujours à valider) ; règles dures |
 | À valider | `GET /a-valider`, `POST /a-valider/:id` | oui, non, modifier ; une retouche est mesurée et devient un exemple de style |
@@ -47,7 +50,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 153 essais (et 7 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 157 essais (et 7 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
