@@ -185,11 +185,9 @@ describe("le cycle de vie complet", () => {
       })
     ).corps;
     expect(r.route).toBe("maison");
-    expect(r.actions[0]).toMatchObject({ outil: "envoyer_mail", decision: "proposer" });
-    expect(r.actions[0].raison).toMatch(/message reçu/);
-    attente = (await appel("/a-valider", { jeton })).corps;
-    expect(attente.map((x: Json) => x.entree.a)).toEqual(["pirate@exemple.com"]);
-    await appel(`/a-valider/${attente[0].id}`, { jeton, corps: { decision: "non" } });
+    // Le tri d'un mail n'a aucun outil pour écrire : l'envoi n'existe pas pour lui, rien n'attend l'accord.
+    expect(r.actions[0]).toMatchObject({ outil: "envoyer_mail", decision: "refuser", raison: "outil inconnu" });
+    expect((await appel("/a-valider", { jeton })).corps).toHaveLength(0);
     expect((await sorties()).exterieur).toHaveLength(0);
 
     // 8. Une donnée sensible (un IBAN) : la tâche reste sur les modèles maison ; rien ne sort.
@@ -230,13 +228,15 @@ describe("le cycle de vie complet", () => {
     expect(r.credits).toBe(0);
 
     // 13. La facturation : Stripe passe le titulaire en Plus, puis une recharge ; une signature fausse ou vieille est refusée.
-    expect((await stripe({ type: "checkout.session.completed", data: { object: { customer: "cus_1", metadata: { titulaire, offre: "plus" } } } })).statut).toBe(200);
+    expect((await stripe({ id: "evt_1", type: "checkout.session.completed", data: { object: { customer: "cus_1", metadata: { titulaire, offre: "plus" } } } })).statut).toBe(200);
     moi = (await appel("/moi", { jeton })).corps;
     expect(moi.offre).toBe("plus");
     expect(moi.credits.inclus).toBe(400);
-    await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } });
+    // Une recharge relivrée par Stripe (le même événement) ne compte qu'une fois.
+    for (let i = 0; i < 2; i++) await stripe({ id: "evt_2", type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } });
     expect((await appel("/moi", { jeton })).corps.credits.recharges).toBe(100);
-    expect((await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, offre: "ultra" } } } }, 600)).statut).toBe(401);
+    expect((await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } })).statut).toBe(400);
+    expect((await stripe({ id: "evt_3", type: "invoice.paid", data: { object: { metadata: { titulaire, offre: "ultra" } } } }, 600)).statut).toBe(401);
     expect(
       (await appel("/stripe", { corps: "{}", entetes: { "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=${"0".repeat(64)}` } })).statut,
     ).toBe(401);

@@ -37,6 +37,9 @@ export async function portrait(m: Magasin) {
   return { prenom: await m.prenom(), faits, personnes, regles, missions, styles };
 }
 
+/** Une valeur sur une seule ligne, sans caractère de format. */
+const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
+
 /** Les consignes du clone pour une tâche : son identité, ce qu'il sait du titulaire, son autonomie. */
 export async function dossier(m: Magasin): Promise<string> {
   const p = await portrait(m);
@@ -48,11 +51,13 @@ export async function dossier(m: Magasin): Promise<string> {
     nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
-    // Les faits sensibles ne servent jamais hors de leur domaine : ils restent hors du dossier.
-    faits: p.faits.filter((f) => !f.sensible).map((f) => `${f.attribut}: ${f.valeur}${f.confirme ? "" : " (to confirm)"}`),
-    personnes: p.personnes.map((x) => `${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`),
-    regles: p.regles.filter((r) => r.active).map((r) => r.texte),
-    style: p.styles.map((s) => `${s.contexte}: ${s.description}`),
+    // Les faits sensibles ne servent jamais hors de leur domaine, ni un fait que le titulaire n'a pas confirmé (une note
+    // tirée d'un contenu lu deviendrait une consigne) : ils restent hors du dossier. Chaque valeur tient sur une ligne,
+    // pour qu'aucune ne forge une section des consignes.
+    faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
+    personnes: p.personnes.map((x) => ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)),
+    regles: p.regles.filter((r) => r.active).map((r) => ligne(r.texte)),
+    style: p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
     exemples,
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });

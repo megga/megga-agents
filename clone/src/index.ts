@@ -155,11 +155,15 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
 async function stripe(env: Env, r: Request): Promise<Response> {
+  // Un événement de Stripe pèse quelques kilo-octets : au-delà de 64 Kio, rien n'est lu.
+  if (Number(r.headers.get("content-length") ?? 0) > 65_536) return erreur("trop grand", 413);
   const brut = await r.text();
+  if (brut.length > 65_536) return erreur("trop grand", 413);
   const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
   const t = Number(parties.t);
   if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
-  const evt = JSON.parse(brut) as { type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
@@ -167,13 +171,13 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   if (!ligne) return reponse({ ignore: true });
   const stub = await instance(env, ligne.id, ligne.zone);
   if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && meta.recharge === "1") {
-    await stub.appliquerFacturation({ recharge: true });
+    await stub.appliquerFacturation(evt.id, { recharge: true });
   } else if ((evt.type === "checkout.session.completed" || evt.type === "invoice.paid") && estOffre(meta.offre)) {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = ? WHERE id = ?").bind(meta.offre, evt.data.object.customer ?? null, ligne.id).run();
-    await stub.appliquerFacturation({ offre: meta.offre as Offre });
+    await stub.appliquerFacturation(evt.id, { offre: meta.offre as Offre });
   } else if (evt.type === "customer.subscription.deleted") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = 'free' WHERE id = ?").bind(ligne.id).run();
-    await stub.appliquerFacturation({ offre: "free" });
+    await stub.appliquerFacturation(evt.id, { offre: "free" });
   }
   return reponse({ recu: true });
 }

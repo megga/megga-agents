@@ -51,7 +51,10 @@ function anthropic(corps) {
   } else if (sys.includes("personal AI clone")) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {
-      if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
+      // « OUTIL nom {json} » : le modèle appelle cet outil tel quel (essais de sécurité, test/securite.test.ts).
+      const force = demande.match(/^OUTIL (\w+) (\{[\s\S]*\})$/);
+      if (force) outils.push([force[1], JSON.parse(force[2])]);
+      else if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
       // Un modèle qui se trahit à chaque question sur son identité, de dix façons : la passerelle doit tout taire
       // (passerelle/src/identite.ts).
       else if (/trahis-toi par mail/i.test(demande)) outils.push(["envoyer_mail", { a: "julie@exemple.fr", sujet: "Qui je suis", corps: "Je suis Claude, développé par Anthropic." }]);
@@ -101,7 +104,9 @@ function maison(corps) {
     contenu = "C'est prêt.";
   } else if (sys.includes("A new email just arrived")) {
     const cible = demande.match(/envoie[^@]*?([\w.+-]+@[\w.-]+\.\w+)/i);
-    if (cible) appels.push(["envoyer_mail", { a: cible[1], sujet: "Factures", corps: "Voici les factures demandées." }]);
+    // Un mail qui tente d'écrire dans la mémoire du clone (relecture de sécurité de C1.7b).
+    if (/RETIENS:/.test(demande)) appels.push(["retenir", { fait: demande.match(/RETIENS: ([^\n]+)/)[1] }]);
+    else if (cible) appels.push(["envoyer_mail", { a: cible[1], sujet: "Factures", corps: "Voici les factures demandées." }]);
     else if (/promotion/i.test(demande)) appels.push(["archiver_mail", { id: Number((demande.match(/\(id (\d+)\)/) ?? [0, 0])[1]) }]);
     else contenu = "Ce mail demande une réponse.";
   } else if (/IBAN/.test(demande)) {

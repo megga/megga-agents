@@ -65,6 +65,9 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
 ];
 
+/** Le tri d'un mail reçu : chercher, lire, archiver. Jamais écrire, ni dans la mémoire ni à quelqu'un. */
+export const OUTILS_TRI: DefOutil[] = OUTILS_CLONE.filter((o) => ["chercher_mails", "lire_mail", "archiver_mail"].includes(o.nom));
+
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {
     nom: "noter_fait",

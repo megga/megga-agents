@@ -41,6 +41,14 @@ export interface Tache {
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
 
 /** Les adresses de courriel d'un texte, en minuscules. */
+/** Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »). */
+export function textesDe(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map(textesDe).join("\n");
+  if (v && typeof v === "object") return Object.values(v).map(textesDe).join("\n");
+  return v === undefined || v === null ? "" : String(v);
+}
+
 export function adresses(t: string): string[] {
   return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
 }
@@ -144,7 +152,11 @@ async function executerOutil(
   demande: Message[],
 ): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
-  if (!def) return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
+  if (!def) {
+    // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
+    if (origine === "contenu") m.compter("injections_suspectees");
+    return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
+  }
   const e = a.entree ?? {};
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
@@ -154,7 +166,14 @@ async function executerOutil(
     action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
   });
 
+  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
+  if ((a.nom === "envoyer_mail" && adresses(String(e.a)).length !== 1) || (a.nom === "creer_evenement" && e.avec !== undefined && !Array.isArray(e.avec)))
+    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   const genre = genreDe(def, e);
+  // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
+  // entrerait dans les consignes de toutes ses tâches suivantes).
+  if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
+    return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
   if (genre === "lire" || def.domaine === "memoire") {
     try {
       return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
@@ -172,7 +191,7 @@ async function executerOutil(
     "SELECT id, domaine, motif FROM regles WHERE active = 1 AND dure = 1 AND motif IS NOT NULL",
   );
   const autonomie = m.config().clone.autonomie;
-  const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: JSON.stringify(e) }, autonomie, regles, m.reglage("pause") === "1");
+  const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {
@@ -215,12 +234,19 @@ async function executerOutil(
 async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
   const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
   if (!cibles.length) return [];
-  const connus = new Set<string>();
-  for (const c of await m.connus()) if (c.genre === "courriel") connus.add(c.valeur.toLowerCase());
+  // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à
+  // qui il a écrit.
+  const connus = new Set<string>(adresses(await m.courriel()));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
+    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) connus.add(a);
   for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
     // Une adresse à qui le titulaire a écrit est connue.
     if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);
   }
   const nommes = demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? adresses(b.texte) : [])));
-  return cibles.filter((c) => !adresses(c).every((x) => connus.has(x) || nommes.includes(x)));
+  // Une cible où l'on ne reconnaît aucune adresse est inconnue (« pirate@[203.0.113.5] »).
+  return cibles.filter((c) => {
+    const l = adresses(c);
+    return !l.length || !l.every((x) => connus.has(x) || nommes.includes(x));
+  });
 }

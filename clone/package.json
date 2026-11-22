@@ -5,6 +5,7 @@
   "scripts": {
     "construire-passerelle": "esbuild passerelle/src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/passerelle/index.js --log-level=warning",
     "test": "npm run construire-passerelle && vitest run && node --test outils/*.test.mjs",
+    "charge": "npm run construire-passerelle && CHARGE=1 vitest run --silent=false",
     "typecheck": "tsc --noEmit",
     "dev": "wrangler dev -c wrangler.jsonc -c passerelle/wrangler.jsonc"
   },

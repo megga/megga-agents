@@ -5,6 +5,8 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
+// L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
+const CHARGE = process.env.CHARGE === "1";
 
 export default defineConfig(async () => ({
   plugins: [
@@ -13,7 +15,7 @@ export default defineConfig(async () => ({
       miniflare: {
         bindings: {
           MODE: "essai",
-          PLACES_GRATUITES: "50",
+          PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           CLE_ANNUAIRE: "cle-annuaire-essai",
           // 32 octets en base64url.
@@ -23,6 +25,7 @@ export default defineConfig(async () => ({
           CLE_ADMIN: "admin-essai",
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
         },
         serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },
         // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
@@ -58,5 +61,9 @@ export default defineConfig(async () => ({
     }),
   ],
   // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
-  test: { setupFiles: ["./test/preparer.ts"], include: ["test/**/*.test.ts"] },
+  test: {
+    setupFiles: ["./test/preparer.ts"],
+    include: CHARGE ? ["charge/**/*.test.ts"] : ["test/**/*.test.ts"],
+    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
+  },
 }));

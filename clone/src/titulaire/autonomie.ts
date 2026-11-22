@@ -45,14 +45,25 @@ export type Decision =
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
-/** Sans accents ni majuscules, sans signes invisibles, et chaque suite de blancs (retour à la ligne, espace insécable) réduite à une espace. */
-const normaliser = (t: string) =>
+/** Les lettres cyrilliques et grecques qui ressemblent à des lettres latines (« virеment » avec un е cyrillique). */
+const SOSIES: Record<string, string> = {
+  а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ԛ: "q", ԝ: "w", ү: "y", һ: "h", ӏ: "l",
+  α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ω: "w", ϲ: "c",
+};
+
+/**
+ * Ce qu'une règle compare : formes de compatibilité ramenées (NFKC : pleine chasse, ligatures), sans accents ni
+ * majuscules, sans aucun caractère de format (invisibles, U+2063, U+2064…), les sosies ramenés à leur lettre latine, et
+ * chaque suite de blancs réduite à une espace.
+ */
+export const normaliser = (t: string) =>
   t
+    .normalize("NFKC")
     .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
+    .replace(/[\p{M}\p{Cf}]/gu, "")
+    .toLowerCase()
+    .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)
+    .replace(/\s+/g, " ");
 
 /**
  * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
