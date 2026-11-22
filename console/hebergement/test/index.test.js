@@ -294,13 +294,50 @@ test("la redirection passe avant le cache et avant le conteneur", async () => {
 test("les courriels : l'adresse interne remise au conteneur et interceptée à chaque démarrage, seulement avec la liaison", async () => {
   const COURRIEL = { send: async () => {} };
   assert.equal(environnement({ ...VARS, ...SECRETS }).COURRIEL_URL, undefined);
-  assert.equal(environnement({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }).COURRIEL_URL, "http://courriel.interne/envoyer");
+  assert.equal(environnement({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }).COURRIEL_URL, undefined);
+  assert.equal(environnement({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }, true).COURRIEL_URL, "http://courriel.interne/envoyer");
   const sans = objet({ ...VARS, ...SECRETS });
   await sans.o.fetch(new Request("https://console.megga.ai/"));
   assert.deepEqual(sans.journal.interceptions, []);
   const avec = objet({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" });
   await avec.o.fetch(new Request("https://console.megga.ai/"));
   assert.deepEqual(avec.journal.interceptions, [[HOTE_COURRIEL, { courriel: { props: {} } }]]);
+  assert.equal(avec.journal.starts[0].env.COURRIEL_URL, "http://courriel.interne/envoyer");
+});
+
+test("les courriels ne coupent jamais la console : interception refusée, entrée absente, objet recréé sur un conteneur en marche", async () => {
+  const COURRIEL = { send: async () => {} };
+  const env = { ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" };
+  const erreurs = [];
+  const avant = console.error;
+  console.error = (...a) => erreurs.push(a.join(" "));
+  try {
+    // L'interception échoue : la console répond quand même.
+    const { c, journal } = conteneur();
+    c.interceptOutboundHttp = async () => {
+      throw new TypeError("refus");
+    };
+    const o = new ConsoleConteneur({ container: c, blockConcurrencyWhile: (f) => f(), exports: { CourrielSortant: (x) => x } }, env);
+    o.attenteMs = 300;
+    assert.equal((await o.fetch(new Request("https://console.megga.ai/"))).status, 200);
+    assert.equal(journal.requetes.length, 1);
+    // Sans l'entrée CourrielSortant : pas d'adresse remise au conteneur, et une trace.
+    const sans = conteneur();
+    const o2 = new ConsoleConteneur({ container: sans.c, blockConcurrencyWhile: (f) => f() }, env);
+    o2.attenteMs = 300;
+    await o2.fetch(new Request("https://console.megga.ai/"));
+    assert.equal(sans.journal.starts[0].env.COURRIEL_URL, undefined);
+    // Un objet recréé sur le conteneur déjà en marche : pas de seconde interception.
+    const enMarche = conteneur();
+    enMarche.c.running = true;
+    const o3 = new ConsoleConteneur({ container: enMarche.c, blockConcurrencyWhile: (f) => f(), exports: { CourrielSortant: (x) => x } }, env);
+    o3.attenteMs = 300;
+    await o3.fetch(new Request("https://console.megga.ai/"));
+    assert.deepEqual(enMarche.journal.interceptions, []);
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual(erreurs, ["courriels : interception impossible : TypeError", "courriels : l'entrée CourrielSortant manque"]);
 });
 
 test("un courriel envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il est mal formé, sans rien dire de son contenu", async () => {
@@ -312,18 +349,20 @@ test("un courriel envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il e
   assert.equal((await poster(bon)).status, 204);
   assert.deepEqual(envois, [{ to: "ondine@exemple.fr", from: { email: "code@notifications.megga.ai", name: "MEGGA" }, subject: "Votre code MEGGA", text: "Votre code : 123456", html: "<p>123456</p>" }]);
   assert.equal((await poster({ ...bon, a: "pas-une-adresse" })).status, 400);
+  assert.equal((await poster({ ...bon, a: "a,b@c.fr" })).status, 400);
   assert.equal((await poster({ ...bon, sujet: "" })).status, 400);
   assert.equal((await poster(bon, "/autre")).status, 404);
   assert.equal((await poster(bon, "/envoyer", { COURRIEL_EXPEDITEUR: "x@y.z" })).status, 503);
   const refus = { ...env, COURRIEL: { send: async () => { throw Object.assign(new Error("ondine@exemple.fr"), { code: "E_SENDER_NOT_VERIFIED" }); } } };
+  const mal = { ...env, COURRIEL: { send: async () => { throw new TypeError("ondine@exemple.fr mal formée"); } } };
   const erreurs = [];
   const avant = console.error;
   console.error = (...a) => erreurs.push(a.join(" "));
   try {
     assert.equal((await poster(bon, "/envoyer", refus)).status, 502);
+    assert.equal((await poster(bon, "/envoyer", mal)).status, 502);
   } finally {
     console.error = avant;
   }
-  assert.deepEqual(erreurs, ["courriel refusé : E_SENDER_NOT_VERIFIED"]);
+  assert.deepEqual(erreurs, ["courriel refusé : E_SENDER_NOT_VERIFIED", "courriel refusé : TypeError"]);
 });
-

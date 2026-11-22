@@ -61,13 +61,16 @@ export function pageAttente() {
   });
 }
 
-/** Ce que le conteneur reçoit : les variables du wrangler.jsonc, le mode invitation, la révision, les secrets posés. */
-export function environnement(env) {
+/**
+ * Ce que le conteneur reçoit : les variables du wrangler.jsonc, le mode invitation, la révision, les secrets posés ; et
+ * l'adresse des courriels, seulement si le Worker sait les intercepter (courriel : la liaison et l'entrée CourrielSortant).
+ */
+export function environnement(env, courriel = false) {
   const manquants = SECRETS_REQUIS.filter((k) => !env[k]);
   if (manquants.length) throw new Error(`secrets manquants : ${manquants.join(", ")}`); // les noms seulement
   const e = { CONSOLE_INSCRIPTION: "invitation" };
   for (const k of [...VARIABLES, ...SECRETS_REQUIS, ...SECRETS_FACULTATIFS]) if (env[k]) e[k] = env[k];
-  if (env.COURRIEL && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
+  if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
   // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas.
   if (env.VERSION?.tag) e.CONSOLE_REVISION = env.VERSION.tag;
   return e;
@@ -135,10 +138,17 @@ export class ConsoleConteneur extends DurableObject {
 
   async demarrer() {
     const c = this.ctx.container;
-    if (!c.running) c.start({ enableInternet: true, env: environnement(this.env) });
-    // Rien ne reste d'un démarrage à l'autre : l'adresse des courriels se reprend à chaque fois.
-    const courriel = this.ctx.exports?.CourrielSortant;
-    if (this.env.COURRIEL && courriel) await c.interceptOutboundHttp(HOTE_COURRIEL, courriel({ props: {} }));
+    if (!c.running) {
+      const sortant = this.env.COURRIEL ? this.ctx.exports?.CourrielSortant : undefined;
+      if (this.env.COURRIEL && !sortant) console.error("courriels : l'entrée CourrielSortant manque");
+      c.start({ enableInternet: true, env: environnement(this.env, !!sortant) });
+      // L'adresse des courriels vit autant que ce conteneur : posée à son démarrage seulement, jamais deux fois. Un échec
+      // ne coupe pas la console, seulement ses courriels.
+      if (sortant)
+        await c.interceptOutboundHttp(HOTE_COURRIEL, sortant({ props: {} })).catch((e) =>
+          console.error("courriels : interception impossible :", String(e?.name ?? "erreur")),
+        );
+    }
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(PORT);
     let derniere;
@@ -169,7 +179,7 @@ export async function envoyerCourriel(requete, env) {
   if (requete.method !== "POST" || new URL(requete.url).pathname !== "/envoyer") return statut(404);
   if (!env.COURRIEL || !env.COURRIEL_EXPEDITEUR) return statut(503);
   const m = await requete.json().catch(() => null);
-  if (!texte(m?.a, 254) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.a) || !texte(m.sujet, 200) || !texte(m.texte, 10_000)) return statut(400);
+  if (!texte(m?.a, 254) || !/^[^\s@,;:<>()"[\]\\]+@[^\s@,;:<>()"[\]\\]+\.[^\s@,;:<>()"[\]\\]+$/.test(m.a) || !texte(m.sujet, 200) || !texte(m.texte, 10_000)) return statut(400);
   if (m.html !== undefined && !texte(m.html, 50_000)) return statut(400);
   try {
     await env.COURRIEL.send({
@@ -180,7 +190,7 @@ export async function envoyerCourriel(requete, env) {
       ...(m.html ? { html: m.html } : {}),
     });
   } catch (e) {
-    console.error("courriel refusé :", String(e?.code ?? e?.message ?? e).slice(0, 100));
+    console.error("courriel refusé :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60)); // jamais le message : il peut citer l'adresse
     return statut(502);
   }
   return statut(204);
