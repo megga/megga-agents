@@ -59,7 +59,7 @@ Ce qu'on en retient pour le clone, à faire confirmer par le juriste :
 - **Chiffrement** : en transit partout ; au repos par titulaire (clé de données chiffrée par une clé de zone, dans un coffre de clés) ; effacement par destruction de la clé.
 - **Secrets** : jamais dans le contexte du modèle ; masqués à la sortie (déjà fait dans le noyau, `secret_masque`).
 - **Journal d'audit** : chaque action du clone, chaque changement d'autonomie, chaque accès d'un humain de MEGGA à une donnée de support, gardé et lisible par le titulaire.
-- **Tests de sécurité** : banc d'injections à chaque PR, test d'isolation entre titulaires à chaque PR, test d'intrusion commandé à un prestataire avant le lancement public (la règle strictement défensive du catalogue s'applique à nous aussi).
+- **Tests de sécurité** : banc d'injections à chaque PR, test d'isolation entre titulaires à chaque PR, test d'intrusion commandé à un prestataire en phase 1 de [13](13-architecture-mondiale.md), puis chaque année (la règle strictement défensive du catalogue s'applique à nous aussi).
 - **Programme de signalement** de failles, avant le lancement public.
 
 ## Les mineurs et les personnes vulnérables
