@@ -3,6 +3,7 @@
 // Ce n'est pas le Durable Object lui-même : ses méthodes ne sont donc jamais appelables à distance (RPC). Seules les
 // méthodes publiques de Titulaire (instance.ts) le sont.
 
+import { type ConfigClone, lireConfig } from "../../commun/config";
 import type { Connu } from "../../commun/modele";
 import { type Offre, OFFRES } from "../../commun/offres";
 import type { Env } from "../env";
@@ -102,6 +103,20 @@ export class Magasin {
     const recharges = Number(this.reglage("recharges") ?? 0);
     const utilises = Number(this.reglage("credits_utilises") ?? 0);
     return { inclus, recharges, utilises, reste: Math.max(0, inclus + recharges - utilises) };
+  }
+
+  /** La configuration du clone (commun/config.ts), la même que lit le noyau Python. */
+  config(): ConfigClone {
+    const c = this.reglage("config");
+    if (!c) throw new Error("instance non initialisée");
+    return JSON.parse(c) as ConfigClone;
+  }
+
+  /** Changer la configuration : elle est revalidée avant d'être gardée. */
+  poserConfig(c: unknown): ConfigClone {
+    const valide = lireConfig(c);
+    this.poser("config", JSON.stringify(valide));
+    return valide;
   }
 
   async prenom(): Promise<string> {

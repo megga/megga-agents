@@ -14,7 +14,8 @@ export async function pointDuJour(m: Magasin): Promise<void> {
   const nonLus = m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0");
   const texte = `Bonjour ${await m.prenom()} ! Depuis hier, j'ai mené ${faits} action${faits > 1 ? "s" : ""}. ${attente} attend${attente > 1 ? "ent" : ""} votre accord, et vous avez ${nonLus} mail${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}.`;
   m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
-  await m.planifier("point_du_jour", prochainHoraire(m.reglage("point_du_jour") ?? "07:30", m.reglage("fuseau") ?? "Europe/Paris", Date.now() + 60_000));
+  const c = m.config();
+  await m.planifier("point_du_jour", prochainHoraire(c.clone.point_du_jour, c.fuseau, Date.now() + 60_000));
 }
 
 /** Un lot d'ingestion : 20 mails envoyés, lus par un modèle maison (données brutes, gamme simple). */

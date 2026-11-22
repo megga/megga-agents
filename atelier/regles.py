@@ -34,7 +34,7 @@ class Refus(Exception):
 def catalogue() -> dict:
     """Ce qu'une interface peut proposer, par rôle. Rien n'y est figé côté écrans."""
     return {
-        "metiers": {m: list(o) for m, o in METIERS.items()},
+        "metiers": {m: list(o) for m, o in METIERS.items() if m != "clone"},
         "champs_client": list(CHAMPS_CLIENT),
         "zones": list(ZONES),
         "zones_porte": list(ZONES_PORTE),

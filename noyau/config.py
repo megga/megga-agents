@@ -16,6 +16,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .composio import ReglageComposio
+from .config_clone import VERSION_CLONE, Clone
+from .config_clone import verifier as verifier_clone
+from .config_marche import DOMAINE, Marche, Region  # noqa: F401  (repris ici : on les importe de noyau.config)
 
 VERSION = 1
 # Une image sert une configuration sans WhatsApp (entrée par API seulement) à partir de la version 2 de
@@ -23,10 +26,10 @@ VERSION = 1
 SANS_WHATSAPP_SCHEMA = 2
 ZONES = ("suisse", "europe", "etats-unis", "client")
 # Les métiers, et les packs d'outils que chacun permet.
-METIERS: dict[str, tuple[str, ...]] = {"general": ("connecteurs",), "immobilier": ("immobilier", "connecteurs")}
+METIERS: dict[str, tuple[str, ...]] = {"general": ("connecteurs",), "immobilier": ("immobilier", "connecteurs"), "clone": ()}
 # Les groupes d'outils qu'un rôle peut recevoir, par métier (en plus des rappels).
 OUTILS_DES_ROLES: dict[str, tuple[str, ...]] = {"general": ("connecteurs",), "immobilier": ("immobilier", "annonces", "partenaires",
-                                                 "visiteurs", "vitrine", "accueil", "marche", "travail", "connecteurs")}
+                                                 "visiteurs", "vitrine", "accueil", "marche", "travail", "connecteurs"), "clone": ()}
 # Les groupes d'outils qui agissent au nom du compte d'un gestionnaire : seulement pour le rôle gestionnaire.
 OUTILS_GESTIONNAIRE = ("annonces", "partenaires", "visiteurs", "marche", "travail")
 # Les groupes qui lisent la gestion du site (packs/immobilier/gestion.py).
@@ -330,44 +333,12 @@ def motif_valide(v: str) -> str:
     return v
 
 
-DOMAINE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}")
-
-
-class Region(Strict):
-    """Les portails d'une région : les grands (la recherche simple), puis les autres (la recherche avancée)."""
-
-    nom: str = Field(min_length=1, max_length=60)
-    simple: tuple[str, ...] = Field(min_length=1, max_length=6)
-    autres: tuple[str, ...] = Field(default=(), max_length=10)
-
-    @field_validator("simple", "autres")
-    @classmethod
-    def domaines(cls, v: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not DOMAINE.fullmatch(d) for d in v):
-            raise ValueError("des domaines de portails (homegate.ch)")
-        return v
-
-
-class Marche(Strict):
-    """Le marché du client (lot 7.5) : ses régions et leurs portails, celle par défaut."""
-
-    regions: dict[str, Region] = Field(min_length=1)
-    defaut: str
-
-    @model_validator(mode="after")
-    def defaut_connu(self):
-        if any(not re.fullmatch(r"[a-z0-9-]{1,30}", k) for k in self.regions):
-            raise ValueError("regions : {identifiant: région}")
-        if self.defaut not in self.regions:
-            raise ValueError("defaut : une des régions")
-        return self
-
-
 class Config(Strict):
     version: int = VERSION
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
     nom_agent: str = Field(min_length=1, max_length=40)
-    entreprise: str = Field(min_length=1, max_length=120)
+    # Vide seulement pour un clone (noyau/config_clone.py), qui n'a pas d'entreprise.
+    entreprise: str = Field(default="", max_length=120, exclude_if=lambda v: v == "")
     zone: Literal["suisse", "europe", "etats-unis", "client"]
     langue: str = Field(default="fr", pattern=r"^[a-z]{2}$")
     fuseau: str = "Europe/Zurich"
@@ -407,7 +378,9 @@ class Config(Strict):
     # message d'encouragement plein de bonne humeur à chaque gestionnaire, qui peut l'arrêter ou changer l'heure.
     bonjour: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     # Le métier de l'agent ; il borne les packs qu'on peut lui activer.
-    metier: Literal["general", "immobilier"] = "general"
+    metier: Literal["general", "immobilier", "clone"] = "general"
+    # La section du métier clone (version 2) ; absente pour les entreprises.
+    clone: Clone | None = Field(default=None, exclude_if=lambda v: v is None)
     # Les packs actifs (« immobilier »), et les outils de Composio choisis par MEGGA (« connecteurs », noyau/composio.py).
     outils: tuple[Literal["immobilier", "connecteurs"], ...] = ()
     composio: ReglageComposio | None = None
@@ -430,6 +403,9 @@ class Config(Strict):
 
     @model_validator(mode="after")
     def outils_du_metier(self):
+        verifier_clone(self)
+        if self.metier != "clone" and not self.entreprise:
+            raise ValueError("entreprise : le nom de l'entreprise")
         hors = [o for o in self.outils if o not in METIERS[self.metier]]
         for r in self.les_roles().values():
             hors += [o for o in r.outils if o not in ("rappels", "memoire") and o not in OUTILS_DES_ROLES[self.metier] and o not in hors]
@@ -462,8 +438,8 @@ class Config(Strict):
     @field_validator("version")
     @classmethod
     def version_connue(cls, v: int) -> int:
-        if v != VERSION:
-            raise ValueError(f"version de configuration {v} inconnue (attendue : {VERSION})")
+        if v not in (VERSION, VERSION_CLONE):
+            raise ValueError(f"version de configuration {v} inconnue (attendue : {VERSION}, ou {VERSION_CLONE} pour un clone)")
         return v
 
     @field_validator("consignes", "presentation", "ton", "nom_agent", "entreprise")

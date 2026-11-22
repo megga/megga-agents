@@ -1,8 +1,8 @@
 // Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
-import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
-import { type Autonomie, decider, type RegleDure } from "./autonomie";
+import type { Bloc, Gamme, Message } from "../../commun/modele";
+import { decider, type RegleDure } from "./autonomie";
 import { faire } from "./faire";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
@@ -60,7 +60,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   let reponse = "";
   let route: string | undefined;
   const connus = await m.connus();
-  const niveau = (m.reglage("niveau") ?? "standard") as Niveau;
+  const niveau = m.config().clone.niveau;
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     const rep = await m.env.PASSERELLE.generer({
@@ -140,7 +140,7 @@ async function executerOutil(
   const regles: RegleDure[] = m.sql<{ id: number; domaine: string | null; motif: string | null }>(
     "SELECT id, domaine, motif FROM regles WHERE active = 1 AND dure = 1 AND motif IS NOT NULL",
   );
-  const autonomie = JSON.parse(m.reglage("autonomie") ?? "{}") as Autonomie;
+  const autonomie = m.config().clone.autonomie;
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: JSON.stringify(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 

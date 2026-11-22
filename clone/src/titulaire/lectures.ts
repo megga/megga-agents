@@ -1,7 +1,6 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
-import type { Autonomie } from "./autonomie";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone } from "./identite";
 import type { Magasin } from "./magasin";
@@ -42,9 +41,10 @@ export async function dossier(m: Magasin): Promise<string> {
   const p = await portrait(m);
   const exemples = [];
   for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(await m.d(e.texte_c, "exemples:texte"));
-  const a = JSON.parse(m.reglage("autonomie") ?? "{}") as Autonomie;
+  const config = m.config();
+  const a = config.clone.autonomie;
   return consignesClone({
-    nomAgent: m.reglage("nom_agent") ?? "Clone",
+    nomAgent: config.nom_agent,
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
     // Les faits sensibles ne servent jamais hors de leur domaine : ils restent hors du dossier.
@@ -102,8 +102,7 @@ export async function exporter(m: Magasin) {
     reglages: {
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
-      niveau: m.reglage("niveau"),
-      autonomie: JSON.parse(m.reglage("autonomie") ?? "{}"),
+      config: m.config(),
       courriel: await m.courriel(),
     },
     portrait: await portrait(m),

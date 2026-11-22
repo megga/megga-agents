@@ -11,7 +11,8 @@ import { DurableObject } from "cloudflare:workers";
 import type { Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS, RECHARGE } from "../../commun/offres";
 import type { Env } from "../env";
-import { type Autonomie, autonomieDeDepart, type Domaine, DOMAINES, distance, type Genre, GENRES, type NiveauAutonomie, NIVEAUX } from "./autonomie";
+import { configDeDepart } from "../../commun/config";
+import { type Autonomie, type Domaine, DOMAINES, distance, type Genre, GENRES, type NiveauAutonomie, NIVEAUX } from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
@@ -78,15 +79,11 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("cle_enveloppee", await nouvelleCleEnveloppee(cleZone, i.titulaire));
     m.poser("prenom_c", await m.c(i.prenom, "reglages:prenom"));
     m.poser("courriel_c", await m.c(i.courriel, "reglages:courriel"));
-    m.poser("nom_agent", "Clone");
+    const config = m.poserConfig(configDeDepart(i));
     m.poser("offre", i.offre);
-    m.poser("autonomie", JSON.stringify(autonomieDeDepart()));
     m.poser("pause", 0);
-    m.poser("niveau", "standard");
-    m.poser("fuseau", i.fuseau ?? "Europe/Paris");
-    m.poser("point_du_jour", i.pointDuJour ?? "07:30");
     m.poser("cree_le", Date.now());
-    await m.planifier("point_du_jour", prochainHoraire(i.pointDuJour ?? "07:30", i.fuseau ?? "Europe/Paris", Date.now()));
+    await m.planifier("point_du_jour", prochainHoraire(config.clone.point_du_jour, config.fuseau, Date.now()));
   }
 
   // ---------- État, réglages ----------
@@ -102,7 +99,7 @@ export class Titulaire extends DurableObject<Env> {
       credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges) * 0.2 },
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
-      niveau: m.reglage("niveau"),
+      niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'"),
     };
@@ -119,16 +116,18 @@ export class Titulaire extends DurableObject<Env> {
   async regler(r: { pause?: boolean; niveau?: Niveau }): Promise<void> {
     this.m.titulaire;
     if (r.pause !== undefined) this.m.poser("pause", r.pause ? 1 : 0);
-    if (r.niveau) this.m.poser("niveau", r.niveau);
+    if (r.niveau) {
+      const c = this.m.config();
+      this.m.poserConfig({ ...c, clone: { ...c.clone, niveau: r.niveau } });
+    }
   }
 
   async reglerAutonomie(domaine: Domaine, genre: Genre, niveau: NiveauAutonomie): Promise<Autonomie> {
     this.m.titulaire;
     if (!DOMAINES.includes(domaine) || !GENRES.includes(genre) || !NIVEAUX.includes(niveau)) throw new Error("réglage d'autonomie inconnu");
-    const a = JSON.parse(this.m.reglage("autonomie") ?? "{}") as Autonomie;
-    a[domaine][genre] = niveau;
-    this.m.poser("autonomie", JSON.stringify(a));
-    return a;
+    const c = this.m.config();
+    const a: Autonomie = { ...c.clone.autonomie, [domaine]: { ...c.clone.autonomie[domaine], [genre]: niveau } };
+    return this.m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } }).clone.autonomie;
   }
 
   async ajouterRegle(r: { texte: string; domaine?: string; motif?: string }): Promise<number> {
