@@ -36,6 +36,7 @@ from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
 TOURS_PAR_JOUR = 200
+PREPARATIONS_PAR_JOUR = 50  # depuis les Réglages : chacune lit Composio (la clé de MEGGA) et écrit une version
 COMPOSIO_DELAI = 8.0  # secondes pour lire les comptes branchés, au début d'un tour
 MODELE = "claude-sonnet-5-5"
 MESSAGE_MAX = 4000  # comme l'essai
@@ -63,6 +64,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
            principal=None, cle_composio: str | None = None, transport_composio=None, refus_client=None,
            voix_gardee=None) -> None:
     tours_du_jour: dict[tuple[str, str], int] = {}  # en mémoire : l'atelier est un seul processus
+    preparations_du_jour: dict[tuple[str, str], int] = {}
     verrous: dict[str, threading.Lock] = defaultdict(threading.Lock)  # l'état d'un client : une écriture à la fois
 
     def etat_de(ident: str) -> dict:
@@ -127,7 +129,9 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
                 if isinstance(texte, str) and not texte.strip():
                     etat["notes"].pop(sujet, None)
                 else:
-                    etat["notes"][sujet] = accueil.propre(texte, accueil.TON_MAX if sujet == accueil.TON else accueil.NOTE_MAX)
+                    t = accueil.propre(texte, accueil.TON_MAX if sujet == accueil.TON else accueil.NOTE_MAX)
+                    # Le ton part dans une ligne des consignes de l'agent : sur une seule ligne, jamais une seconde consigne.
+                    etat["notes"][sujet] = " ".join(t.split()) if sujet == accueil.TON else t
             reglages.ecrire(accueil.cle(ident), etat)
         return etat
 
@@ -141,6 +145,11 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
     async def preparer_depuis_notes(ident: str, qui=Depends(identite)):
         """Le brouillon de ce qui est noté, par le même outil que l'agent d'accueil (ses manques, ses règles, ses verrous)."""
         await bd(client_de, qui, ident)
+        jour = time.strftime("%Y-%m-%d")
+        n = preparations_du_jour.get((ident, jour), 0)
+        if n >= PREPARATIONS_PAR_JOUR:
+            raise Refus(429, f"{PREPARATIONS_PAR_JOUR} préparations par jour au plus : la suite demain")
+        preparations_du_jour[(ident, jour)] = n + 1
         zone = await bd(zone_en_service, ident) or ((await bd(versions.derniere, ident) or {}).get("config") or {}).get("zone")
         offre = await bd(propositions.lire, reglages)
         branchees = await branchees_de(ident, offre)
@@ -149,7 +158,8 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         preparer_agent = next(o for o in outils if o.__name__ == "preparer_agent")
         r = json.loads(await bd(preparer_agent))
         if "erreur" in r:
-            raise Refus(409, r["erreur"])
+            # Un manque se corrige à l'écran (409) ; le reste (une panne, des comptes injoignables) n'est pas de son fait.
+            raise Refus(409 if r["erreur"].startswith("il manque encore") else 503, r["erreur"])
         return r
 
     @r.get("/clients/{ident}/accueil")
@@ -200,7 +210,10 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
         agent = Agent(
             name="Accueil MEGGA",
             model=principal if principal is not None else m,
-            instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}."],
+            instructions=[*accueil.CONSIGNES, f"The business is called {entreprise}.",
+                          # La personne corrige aussi ses notes à l'écran (Réglages) : partir de celles d'aujourd'hui.
+                          "The person can also edit the notes on screen. Current notes, the only ones to start from when"
+                          " you call `noter`: " + json.dumps(etat_de(ident)["notes"], ensure_ascii=False)],
             tools=outils,
             db=db_agno,
             add_history_to_context=True,
