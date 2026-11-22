@@ -1,0 +1,49 @@
+import { T } from "./textes";
+
+// L'espace du client (lot E4.1, docs/clone-agent/11-espace-client.md) : son menu, les trois chiffres de son accueil, et
+// quand une version se remet en service depuis l'écran Versions. Pur, sans serveur : le menu (dans le navigateur), les pages,
+// la route et les essais s'en servent.
+
+/** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
+export type Ecran = "accueil" | "alertes" | "versions";
+
+const ECRANS: { ecran: Ecran; texte: string }[] = [
+  { ecran: "accueil", texte: T.menuAccueil },
+  { ecran: "alertes", texte: T.menuAlertes },
+  { ecran: "versions", texte: T.menuVersions },
+];
+
+/** L'adresse d'un écran de l'espace : l'accueil est la conversation avec l'agent d'accueil (/accueil/[client]). */
+export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {
+  const accueil = `/accueil/${encodeURIComponent(client)}`;
+  return ecran === "accueil" ? accueil : `${accueil}/${ecran}`;
+}
+
+export function entreesEspace(client: string): { ecran: Ecran; href: string; texte: string }[] {
+  return ECRANS.map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
+}
+
+/** L'entrée active : l'accueil sur sa seule adresse ; une autre aussi sur ses sous-pages. */
+export function entreeActive(chemin: string, ecran: Ecran, href: string): boolean {
+  return ecran === "accueil" ? chemin === href : chemin === href || chemin.startsWith(href + "/");
+}
+
+/** Les trois chiffres de l'accueil ; un chiffre que le suivi ne donne pas reste inconnu (null), jamais 0. */
+export type Chiffres = { personnes: number | null; messages: number | null; delai: number | null };
+
+const nombre = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+const objet = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+/**
+ * L'activité du suivi (GET /atelier/clients/{id}/suivi, noyau/suivi.py) : les personnes servies, les tours (un message
+ * répondu chacun) et le temps moyen jusqu'à la réponse, en secondes. Rien d'autre n'en est lu : ni modèles ni coûts.
+ */
+export function chiffresDe(activite: unknown): Chiffres {
+  const a = objet(activite);
+  return { personnes: nombre(a.personnes), messages: nombre(a.tours), delai: nombre(objet(objet(a.delais).reponse).moyenne) };
+}
+
+/** Revenir à une version depuis l'espace : une version publiée, autre que celle en service (une est en service). */
+export function revenirPossible(v: { version: number; etat: string }, enService: number | null): boolean {
+  return enService !== null && v.etat === "publiee" && v.version !== enService;
+}

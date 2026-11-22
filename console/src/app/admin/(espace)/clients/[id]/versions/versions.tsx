@@ -5,26 +5,10 @@ import { useState } from "react";
 import { Confirmation } from "@/components/admin/confirmation";
 import { envoyer } from "@/components/admin/envoyer";
 import { Fait } from "@/components/admin/erreurs";
-import { Tableau } from "@/components/admin/tableau";
 import { TA } from "@/lib/admin/textes";
-import { enTexte, type Difference } from "@/lib/admin/versions";
 
 // Le pilotage d'une version (clients.piloter) : la mettre en service, y revenir, la forcer, ou la relancer après un écart,
-// chacun derrière une confirmation qui dit son effet ; et le tableau de ce qui change d'une configuration à l'autre, partagé
-// par la version ouverte et l'aperçu d'un brouillon (preparer.tsx). La route refait les contrôles : l'écran les suit.
-
-/** Ce qui change d'une configuration à l'autre : le réglage, avant, après (repliés sous le réglage dans un cadre étroit). */
-export function TableauDifferences({ liste }: { liste: Difference[] }) {
-  const valeur = (v: unknown) => <span className="whitespace-pre-wrap wrap-anywhere">{enTexte(v)}</span>;
-  return (
-    <Tableau
-      colonnes={[TA.reglage, TA.avant, TA.apres]}
-      vide={TA.rienNeChange}
-      replier={[1, 2]}
-      lignes={liste.map((d) => [<b key="champ" className="font-bold wrap-anywhere">{d.champ}</b>, valeur(d.avant), valeur(d.apres)])}
-    />
-  );
-}
+// chacun derrière une confirmation qui dit son effet. La route refait les contrôles : l'écran les suit.
 
 type Geste = { titre: string; bouton: string; effet: string; forcer: boolean };
 

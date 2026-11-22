@@ -121,4 +121,19 @@ export const T = {
   outilAjoute: (titre: string) => `Outil ajouté : ${titre}`,
   resteABrancher: "Un compte reste à brancher. Votre agent s'en servira dès qu'il le sera.",
   miseEnServiceMegga: "Cette version change un réglage que MEGGA fait pour vous : MEGGA la mettra en service.",
+
+  // L'espace du client (lot E4.1, nouveau) : le menu autour de l'accueil, l'agent en ligne et ses chiffres, alertes, versions
+  espace: "Votre espace",
+  menuAccueil: "Accueil",
+  menuAlertes: "Alertes",
+  menuVersions: "Versions",
+  enLigne: "En ligne",
+  septJours: "Les 7 derniers jours",
+  personnesServies: "Personnes servies",
+  messagesRepondus: "Messages répondus",
+  delaiReponse: "Délai de réponse moyen",
+  alertesAvantService: "Aucune alerte : votre agent n'est pas encore en service.",
+  revenirEffet: (n: number) => `Votre agent reprend les réglages de la version ${n}. Celle d'aujourd'hui reste dans l'historique.`,
+  revenirParMegga: "MEGGA s'occupe de votre agent en ce moment : revenir à une version passe par MEGGA.",
+  revenirImpossible: "On ne revient qu'à une version publiée, autre que celle en service.",
 } as const;

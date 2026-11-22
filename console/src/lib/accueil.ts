@@ -1,9 +1,11 @@
 import "server-only";
+import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { peut, voitClient, type Acces } from "./admin/acces";
 import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
 import { origineAdmise } from "./admin/garde";
@@ -105,7 +107,7 @@ async function extrait(client: string, voix: string): Promise<ArrayBuffer> {
 }
 
 export const accueil = {
-  client: (client: string) => appel<{ id: string; entreprise: string | null; nom_agent: string | null; version_en_service: number | null }>(client, "", "GET"),
+  client: (client: string) => appel<ClientAtelier & { config: Corps | null }>(client, "", "GET"),
   etat: (client: string) => appel<EtatAccueil>(client, "/accueil", "GET"),
   essai: (client: string, version: number, message: string, conversation: string) =>
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
@@ -114,7 +116,15 @@ export const accueil = {
   lienOutil: (client: string, outil: string, retour: string | null) =>
     appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
   activer: (client: string, version: number) => appel<{ version_en_service: number }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
+  // L'espace du client (lot E4.1) : au nom du client, l'atelier ne rend jamais les coûts (réservés à MEGGA).
+  suivi: (client: string, jours: Jours) => appel<{ activite?: unknown }>(client, `/suivi?jours=${jours}`, "GET"),
+  alertes: (client: string, jours: Jours) => appel<{ periode_jours: number; alertes: Alerte[] }>(client, `/alertes?jours=${jours}`, "GET"),
+  versions: (client: string) => appel<{ versions: Version[] }>(client, "/versions", "GET"),
+  version: (client: string, n: number) => appel<Version>(client, `/versions/${n}`, "GET"),
 };
+
+/** La fiche du client, lue une fois par rendu : la mise en page de l'espace et sa page la demandent chacune (cache de React). */
+export const ficheDuRendu = cache((client: string) => accueil.client(client));
 
 /**
  * Qui peut parler à l'accueil d'un client : un membre en cours, qui voit ce client et peut préparer ses versions. Hors GET,

@@ -1,0 +1,296 @@
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AlertesEspace from "@/app/accueil/[client]/(pages)/alertes/page";
+import VersionsEspace from "@/app/accueil/[client]/(pages)/versions/page";
+import { Revenir } from "@/app/accueil/[client]/(pages)/versions/revenir";
+import { EnLigne } from "@/app/accueil/[client]/en-ligne";
+import EspaceClient from "@/app/accueil/[client]/layout";
+import PageAccueil from "@/app/accueil/[client]/page";
+import { POST as revenir } from "@/app/api/accueil/[client]/versions/[numero]/activer/route";
+import { RailEspace } from "@/components/console/rail-espace";
+import { TA } from "@/lib/admin/textes";
+import type { Base } from "@/lib/donnees/base";
+import { chiffresDe, entreeActive, entreesEspace, revenirPossible } from "@/lib/espace";
+import { T } from "@/lib/textes";
+import { baseEssai, membre } from "./admin/aides";
+
+// L'espace du client (lot E4.1) : son menu, l'accueil d'un agent en service, ses alertes et ses versions, et la route qui revient
+// à une version d'avant. L'atelier est simulé derrière fetch : chaque appel part au nom du client (X-Megga-Client).
+
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null, chemin: "/" }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
+vi.mock("@/lib/auth", async (original) => ({
+  ...(await original<typeof import("@/lib/auth")>()),
+  session: async () => (etat.qui ? { user: { id: etat.qui, email: `${etat.qui}@megga.test`, name: etat.qui } } : null),
+  sessionDe: async (r: Request) => {
+    const qui = r.headers.get("x-essai-qui");
+    return qui ? { user: { id: qui, email: `${qui}@megga.test`, name: qui } } : null;
+  },
+}));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+  notFound: () => {
+    throw new Error("404");
+  },
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+  usePathname: () => etat.chemin,
+}));
+// La conversation (CopilotKit et ses feuilles de style) n'est pas l'objet de ces essais : la page lui passe ses props.
+vi.mock("@/components/console/accueil", () => ({ Accueil: () => null }));
+vi.mock("next/link", async () => {
+  const { createElement } = await import("react");
+  return { default: (p: { href: string; className?: string; "aria-current"?: string; children?: ReactNode }) =>
+    createElement("a", { href: p.href, className: p.className, "aria-current": p["aria-current"] }, p.children) };
+});
+
+const CLIENT = "agence-essai";
+const CONFIG = { id: CLIENT, zone: "europe", ton: "posé", nom_agent: "Léa" };
+const VERSIONS = [
+  { version: 3, etat: "brouillon", auteur: "client", base: 2, essais: 1, cree_le: 1_800_000_200 },
+  { version: 2, etat: "publiee", auteur: "megga", base: 1, essais: 1, cree_le: 1_800_000_100 },
+  { version: 1, etat: "publiee", auteur: "megga", base: null, essais: 0, cree_le: 1_800_000_000 },
+];
+const ALERTES = [
+  { quand: 1_800_000_000, genre: "tour_echec", detail: "RuntimeError" },
+  { quand: 1_800_000_500, genre: "conteneur_transmission", detail: "conteneur arrêté", resolue: null },
+];
+
+type Appel = { methode: string; chemin: string; entetes: Record<string, string> };
+const simule = vi.hoisted(() => ({ appels: [] as Appel[], fiche: {} as Record<string, unknown>, suivi: null as unknown, refus: {} as Record<string, [number, string]> }));
+
+function atelier(url: string, init: RequestInit): Response {
+  const u = new URL(url);
+  const chemin = u.pathname.replace(`/atelier/clients/${CLIENT}`, "") + u.search;
+  simule.appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string> });
+  const refus = simule.refus[chemin];
+  if (refus) return Response.json({ erreur: refus[1] }, { status: refus[0] });
+  if (!u.pathname.startsWith(`/atelier/clients/${CLIENT}`)) return Response.json({ erreur: "client inconnu" }, { status: 404 });
+  if (chemin === "") return Response.json({ id: CLIENT, entreprise: "Agence des Essais", nom_agent: "Léa", version_en_service: 2, derniere_version: 3,
+    gere_par_megga: false, config: CONFIG, ...simule.fiche });
+  if (chemin === "/accueil") return Response.json({ notes: {}, modele: null, prenom: "Léa", version: null, presentation: "" });
+  if (chemin.startsWith("/suivi")) return Response.json(simule.suivi);
+  if (chemin.startsWith("/alertes")) return Response.json({ periode_jours: 7, alertes: ALERTES });
+  if (chemin === "/versions") return Response.json({ versions: VERSIONS });
+  const n = /^\/versions\/(\d+)(\/activer)?$/.exec(chemin);
+  if (n && n[2]) return Response.json({ client: CLIENT, version_en_service: Number(n[1]), retour: true, annuaire: { ok: true, redemarre: true } });
+  const v = n && VERSIONS.find((x) => x.version === Number(n[1]));
+  if (v) return Response.json({ ...v, config: { ...CONFIG, ton: `ton ${v.version}` } });
+  return Response.json({ erreur: "version inconnue" }, { status: 404 });
+}
+
+const SUIVI = { id: CLIENT, version_en_service: 2, periode_jours: 7, couts: { devise: "USD", postes: { modele: 12.34 }, total: 12.34, sans_tarif: [] },
+  activite: { personnes: 3, tours: 42, tours_en_echec: 1, delais: { lecture: { nombre: 42, moyenne: 2 }, reponse: { nombre: 42, moyenne: 7.5 } } } };
+
+beforeEach(async () => {
+  vi.stubEnv("ATELIER_URL", "http://atelier.test");
+  vi.stubEnv("ATELIER_JETON", "jeton-megga");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => atelier(url, init)));
+  simule.appels = [];
+  simule.fiche = {};
+  simule.suivi = SUIVI;
+  simule.refus = {};
+  etat.db = await baseEssai();
+  await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: [CLIENT] });
+  await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
+  await membre(etat.db, { utilisateur: "preparateur", role: "administration" });
+  await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
+  await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'administration'", JSON.stringify(["clients.voir", "versions.preparer"]));
+  etat.qui = "client";
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const html = (n: unknown) => renderToStaticMarkup(n as ReactNode);
+const enHtml = (t: string) => t.replaceAll("'", "&#x27;");
+const params = (client = CLIENT) => Promise.resolve({ client });
+const lectures = () => simule.appels.map((a) => `${a.methode} ${a.chemin}`);
+const auNomDuClient = () => {
+  for (const a of simule.appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
+};
+
+/** Les éléments d'un type dans un arbre rendu, sans rien dessiner. */
+function elements(n: unknown, type: unknown): ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(n)) return n.flatMap((x) => elements(x, type));
+  if (!isValidElement(n)) return [];
+  const el = n as ReactElement<Record<string, unknown>>;
+  return [...(el.type === type ? [el] : []), ...Object.values(el.props).flatMap((v) => elements(v, type))];
+}
+
+describe("le menu de l'espace", () => {
+  it("seulement les écrans livrés : Accueil, Alertes, Versions", () => {
+    expect(entreesEspace(CLIENT).map((e) => [e.texte, e.href])).toEqual([
+      [T.menuAccueil, "/accueil/agence-essai"],
+      [T.menuAlertes, "/accueil/agence-essai/alertes"],
+      [T.menuVersions, "/accueil/agence-essai/versions"],
+    ]);
+    expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
+    expect(entreeActive("/accueil/agence-essai/versions", "accueil", "/accueil/agence-essai")).toBe(false);
+    expect(entreeActive("/accueil/agence-essai/versions", "versions", "/accueil/agence-essai/versions")).toBe(true);
+  });
+
+  it("l'entreprise en titre, l'écran actif ; l'administration pour l'équipe de MEGGA seulement", async () => {
+    etat.chemin = "/accueil/agence-essai/versions";
+    const rail = RailEspace({ client: CLIENT, entreprise: "Agence des Essais", nom: "Client", image: null, megga: false });
+    const h = html(rail);
+    expect(h).toContain("Agence des Essais");
+    expect(h).toMatch(/<a href="\/accueil\/agence-essai\/versions"[^>]*aria-current="page"/);
+    expect(h).not.toMatch(/<a href="\/accueil\/agence-essai"[^>]*aria-current/);
+    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown }> }).compte.props;
+    expect([compte(rail).lien, compte(rail).monCompte]).toEqual([undefined, undefined]);
+    expect(compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true })).lien).toEqual({ href: "/admin", texte: TA.administration });
+  });
+
+  it("la mise en page : 404 hors du périmètre ou sans le droit de préparer, sans appel à l'atelier", async () => {
+    const mise = (client = CLIENT) => EspaceClient({ children: null, params: params(client) } as never);
+    const [r] = elements(await mise(), RailEspace);
+    expect(r.props).toMatchObject({ client: CLIENT, entreprise: "Agence des Essais", megga: false });
+    simule.appels = [];
+    await expect(mise("autre-client")).rejects.toThrow("404");
+    etat.qui = "lecteur";
+    await expect(mise()).rejects.toThrow("404");
+    expect(simule.appels).toEqual([]);
+    etat.qui = "chef";
+    expect(elements(await mise(), RailEspace)[0].props.megga).toBe(true);
+  });
+});
+
+describe("l'accueil d'un agent en service", () => {
+  it("son prénom, en ligne, trois chiffres des 7 derniers jours ; jamais les coûts", async () => {
+    const h = html(await EnLigne({ client: CLIENT, prenom: "Léa" }));
+    for (const t of ["Léa", T.enLigne, T.septJours, T.personnesServies, T.messagesRepondus, T.delaiReponse, ">3<", ">42<", ">7,5 s<"]) expect(h, t).toContain(t);
+    expect(h).not.toContain("12,34");
+    expect(lectures()).toEqual(["GET /suivi?jours=7"]);
+    auNomDuClient();
+  });
+
+  it("un chiffre que le suivi ne donne pas reste inconnu ; le suivi injoignable dit sa phrase, sans « en ligne »", async () => {
+    expect(chiffresDe({ personnes: 2, tours: -1, delais: { reponse: { moyenne: null } } })).toEqual({ personnes: 2, messages: null, delai: null });
+    expect(chiffresDe(null)).toEqual({ personnes: null, messages: null, delai: null });
+    simule.suivi = { activite: { personnes: 1, tours: 4 } };
+    expect(html(await EnLigne({ client: CLIENT, prenom: "Léa" }))).toContain(`>${TA.inconnu}<`);
+    simule.refus = { "/suivi?jours=7": [502, "suivi indisponible : le conteneur du client ne répond pas"] };
+    const h = html(await EnLigne({ client: CLIENT, prenom: "Léa" }));
+    expect(h).toContain(enHtml(T.serviceIndisponible));
+    expect(h).not.toContain(T.enLigne);
+    expect(h).not.toContain("conteneur");
+  });
+
+  it("la page : l'en-tête seulement pour un agent en service, la conversation toujours", async () => {
+    const page = async () => (await PageAccueil({ params: params() } as never)) as ReactElement<{ enTete: ReactNode; entreprise: string }>;
+    const enService = await page();
+    expect(elements(enService.props.enTete, EnLigne)[0].props).toEqual({ client: CLIENT, prenom: "Léa" });
+    simule.fiche = { version_en_service: null };
+    expect((await page()).props.enTete).toBeNull();
+    expect(lectures().filter((l) => l.includes("suivi"))).toEqual([]);
+  });
+});
+
+describe("les alertes de l'espace", () => {
+  const page = (jours?: string, client = CLIENT) => AlertesEspace({ params: params(client), searchParams: Promise.resolve(jours ? { jours } : {}) } as never);
+
+  it("celles de la période, les soucis en cours d'abord ; la période garde l'adresse de l'espace", async () => {
+    const h = html(await page("30"));
+    expect(h.indexOf(TA.genres.conteneur_transmission)).toBeLessThan(h.indexOf(TA.genres.tour_echec));
+    expect(h).toContain(TA.enCours);
+    expect(h).toContain('href="/accueil/agence-essai/alertes?jours=1"');
+    expect(lectures()).toEqual(["GET ", "GET /alertes?jours=30"]);
+    auNomDuClient();
+  });
+
+  it("jamais mis en service : aucune alerte lue ; hors du périmètre : 404, sans appel", async () => {
+    simule.fiche = { version_en_service: null };
+    expect(html(await page())).toContain(enHtml(T.alertesAvantService));
+    expect(lectures()).toEqual(["GET "]);
+    simule.appels = [];
+    await expect(page(undefined, "autre-client")).rejects.toThrow("404");
+    expect(simule.appels).toEqual([]);
+  });
+});
+
+describe("les versions de l'espace", () => {
+  const page = (v?: string) => VersionsEspace({ params: params(), searchParams: Promise.resolve(v ? { v } : {}) } as never);
+  const revenirDe = async (v: string) => elements(await page(v), Revenir)[0]?.props;
+
+  it("l'historique : chaque version s'ouvre dans l'espace ; ni préparer, ni essayer, ni forcer", async () => {
+    const h = html(await page());
+    expect([...h.matchAll(/href="([^"]*\?v=\d+)"/g)].map((m) => m[1])).toEqual([3, 2, 1].map((n) => `/accueil/agence-essai/versions?v=${n}`));
+    for (const t of [TA.preparerBrouillon, TA.essaiTitre(3), TA.forcer, TA.mettreEnService]) expect(h, t).not.toContain(enHtml(t));
+    expect(lectures()).toEqual(["GET ", "GET /versions"]);
+    auNomDuClient();
+  });
+
+  it("revenir : une version publiée autre que celle en service ; ce qui change par rapport à elle", async () => {
+    expect(await revenirDe("1")).toMatchObject({ client: CLIENT, numero: 1, possible: true });
+    expect(html(await page("1"))).toContain(enHtml(TA.changeParRapport(2)));
+    expect((await revenirDe("2"))?.possible).toBe(false);
+    expect((await revenirDe("3"))?.possible).toBe(false);
+    expect(html(await page("3"))).not.toContain(enHtml(TA.revenirVersion));
+  });
+
+  it("MEGGA a repris la main : pas de geste, la raison ; une version inconnue : sa phrase", async () => {
+    simule.fiche = { gere_par_megga: true };
+    expect((await revenirDe("1"))?.possible).toBe(false);
+    expect(html(await page("1"))).toContain(enHtml(T.revenirParMegga));
+    expect(html(await page("9"))).toContain("version inconnue");
+  });
+
+  it("le geste : le bouton seulement s'il est possible", () => {
+    expect(html(createElement(Revenir, { client: CLIENT, numero: 1, possible: false }))).toBe("");
+    expect(html(createElement(Revenir, { client: CLIENT, numero: 1, possible: true }))).toContain(enHtml(TA.revenirVersion));
+    expect(revenirPossible({ version: 1, etat: "publiee" }, null)).toBe(false);
+  });
+});
+
+describe("revenir à une version d'avant (la route)", () => {
+  function requete(qui: string | null, origine = "http://localhost") {
+    return new Request("http://localhost/api/accueil/agence-essai/versions/1/activer", {
+      method: "POST",
+      headers: { origin: origine, ...(qui ? { "x-essai-qui": qui } : {}) },
+      body: "{}",
+    });
+  }
+  const cible = (numero: string, client = CLIENT) => ({ params: Promise.resolve({ client, numero }) });
+
+  it("au nom du client, la version publiée remise en service ; rien d'autre ne revient au navigateur", async () => {
+    const r = await revenir(requete("client"), cible("1"));
+    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1 }]);
+    expect(lectures()).toEqual(["GET ", "GET /versions/1", "POST /versions/1/activer"]);
+    auNomDuClient();
+    const j = await etat.db.un<{ action: string; detail: string; resultat: string }>("SELECT action, detail, resultat FROM admin_journal WHERE qui = ?", "client");
+    expect(j).toMatchObject({ action: "accueil.revenir", resultat: "ok" });
+    expect(JSON.parse(j!.detail)).toEqual({ version: 1 });
+  });
+
+  it("ni un brouillon, ni celle en service : 409, rien n'est mis en service", async () => {
+    for (const n of ["3", "2"]) {
+      const r = await revenir(requete("client"), cible(n));
+      expect([r.status, (await r.json()).erreur]).toEqual([409, T.revenirImpossible]);
+    }
+    expect(simule.appels.filter((a) => a.methode === "POST")).toEqual([]);
+  });
+
+  it("refuse qui n'y a pas droit, avant tout appel ; un membre de MEGGA avec clients.piloter", async () => {
+    expect((await revenir(requete(null), cible("1"))).status).toBe(401);
+    expect((await revenir(requete("client", "https://ailleurs.test"), cible("1"))).status).toBe(403);
+    expect((await revenir(requete("client"), cible("1", "autre-client"))).status).toBe(404);
+    expect((await revenir(requete("lecteur"), cible("1"))).status).toBe(403);
+    expect((await revenir(requete("preparateur"), cible("1"))).status).toBe(403);
+    expect((await revenir(requete("client"), cible("abc"))).status).toBe(400);
+    expect(simule.appels).toEqual([]);
+    expect((await revenir(requete("chef"), cible("1"))).status).toBe(200);
+    auNomDuClient();
+  });
+
+  it("un refus de l'atelier dit sa raison", async () => {
+    const raison = "cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, consignes…) : sa mise en service passe par MEGGA";
+    simule.refus = { "/versions/1/activer": [403, raison] };
+    const r = await revenir(requete("client"), cible("1"));
+    expect([r.status, (await r.json()).erreur]).toEqual([403, raison]);
+  });
+});
