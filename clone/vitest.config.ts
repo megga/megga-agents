@@ -21,6 +21,7 @@ export default defineConfig(async () => ({
           CLE_ZONE_ETATS_UNIS: "HxwdHhsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA",
           STRIPE_SIGNATURE: "whsec_essai",
           CLE_ADMIN: "admin-essai",
+          CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
         serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },

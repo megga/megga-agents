@@ -54,8 +54,11 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 
 const instance = instanceDe;
 
-async function inscription(env: Env, r: Request): Promise<Response> {
-  const c = await lireCorps(r);
+/**
+ * La naissance d'un titulaire : son clone, sa zone, sa place dans l'annuaire. Appelée par la console (/interne/titulaires),
+ * une fois le compte créé et protégé chez elle ; et, en essai seulement, directement (/inscription, avec une session).
+ */
+async function naissance(env: Env, c: Record<string, unknown>, avecSession: boolean): Promise<Response> {
   const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
   if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
   const prenom = texte(c.prenom, "prénom", 40);
@@ -76,6 +79,12 @@ async function inscription(env: Env, r: Request): Promise<Response> {
     }
   }
 
+  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+  // Pour la console, la naissance se rejoue sans dommage : un appel dont la réponse s'est perdue retrouve le même titulaire.
+  if (!avecSession) {
+    const deja = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE empreinte_courriel = ? AND etat = 'actif'").bind(empreinte).first<{ id: string; zone: string }>();
+    if (deja) return reponse({ titulaire: deja.id, zone: deja.zone, deja: true });
+  }
   const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
   if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
 
@@ -84,7 +93,6 @@ async function inscription(env: Env, r: Request): Promise<Response> {
   const pris = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free' AND cree_le >= ?").bind(debutMois).first<{ n: number }>();
   if ((pris?.n ?? 0) >= Number(env.PLACES_GRATUITES)) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
 
-  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
   const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
   try {
     await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) VALUES (?, ?, ?, ?, 'free', ?)")
@@ -100,7 +108,48 @@ async function inscription(env: Env, r: Request): Promise<Response> {
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
   }
-  return reponse({ titulaire, zone: choix.zone.nom, jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) }, 201);
+  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) } : {}) }, 201);
+}
+
+/**
+ * La console seule : un jeton qu'elle seule détient (CLE_CONSOLE, 32 caractères au moins). Les comptes des titulaires vivent
+ * chez elle (mot de passe, double authentification) ; la porte ne connaît que l'identifiant opaque qu'elle lui a donné.
+ * Ce secret donne tout pouvoir sur les titulaires : il ne vit que dans les secrets de Cloudflare des deux côtés, jamais dans un
+ * journal ; une signature de chaque requête (horodatage et corps) est à ajouter si la console change d'hébergeur.
+ */
+async function consoleAutorisee(env: Env, r: Request): Promise<boolean> {
+  if (!env.CLE_CONSOLE || env.CLE_CONSOLE.length < 32) {
+    console.log(JSON.stringify({ porte: "cle-console-absente" }));
+    return false;
+  }
+  const entete = r.headers.get("authorization") ?? "";
+  if (!entete.startsWith("Bearer ")) return false;
+  return egal(await hmac(env.CLE_CONSOLE, entete.slice(7)), await hmac(env.CLE_CONSOLE, env.CLE_CONSOLE));
+}
+
+/** Les sessions données à la console sont courtes : elle les renouvelle tant que son compte est connecté. */
+const SESSION_CONSOLE_MS = 15 * 60_000;
+
+type Ligne = { id: string; zone: string; generation: number };
+const ligneActive = (env: Env, titulaire: string) =>
+  env.ANNUAIRE.prepare("SELECT id, zone, generation FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
+
+/**
+ * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
+ * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
+ */
+async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoquer" | "effacer"): Promise<Response> {
+  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  if (geste === "session") return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+  if (geste === "revoquer") {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
+    return reponse({ revoque: true });
+  }
+  const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
+  await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+  return reponse(recu);
 }
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
@@ -154,17 +203,30 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     if (d === "trop") return tropVite();
   }
-  if (r.method === "POST" && chemin === "/inscription") return inscription(env, r);
+  // L'inscription directe ne sert qu'aux essais : en ligne, un titulaire naît par la console, compte protégé d'abord.
+  if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
+    if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
+    // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
+    // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
+    if (env.MODE !== "essai" && !(await env.DEBIT_NAISSANCES.limit({ key: "console" })).success) {
+      console.log(JSON.stringify({ porte: "naissances-trop-vite" }));
+      return tropVite();
+    }
+    return naissance(env, await lireCorps(r), false);
+  }
   if (r.method === "POST" && chemin === "/connexion")
-    return erreur("La connexion se fera par clé d'accès (passkey) et double authentification, au lot C1. Le prototype ne délivre une session qu'à l'inscription.", 501);
+    return erreur("introuvable", 404);
   if (r.method === "POST" && chemin === "/stripe") return stripe(env, r);
   if (r.method === "GET" && chemin === "/interne/releves") return releves(env, r);
 
   const session = await verifier(env.CLE_SESSION, (r.headers.get("authorization") ?? "").replace(/^Bearer /, "") || null);
   if (!session) return erreur("session absente ou expirée", 401);
   if (!(await parTitulaire(env, session.t))) return tropVite();
-  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(session.t).first<{ id: string; zone: string }>();
-  if (!ligne || ligne.zone !== session.z) return erreur("compte introuvable", 401);
+  const ligne = await ligneActive(env, session.t);
+  // Une session d'une génération passée (révoquée par la console) ne vaut plus rien.
+  if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
   const moi = await instance(env, ligne.id, ligne.zone);
   const cle = `${r.method} ${chemin.replace(/\/\d+$/, "/:id")}`;
   const id = Number(chemin.split("/").pop());

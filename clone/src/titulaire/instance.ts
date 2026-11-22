@@ -310,9 +310,8 @@ export class Titulaire extends DurableObject<Env> {
     return lectures.exporter(this.m);
   }
 
-  /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. */
+  /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
   async effacer(): Promise<{ efface: true; le: string }> {
-    this.m.titulaire;
     return this.enSerie(async () => {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();

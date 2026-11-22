@@ -9,6 +9,8 @@ export interface Env {
   /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
   DEBIT_ADRESSE: RateLimit;
   DEBIT_TITULAIRE: RateLimit;
+  /** Les naissances demandées par la console, toutes ensemble : 5 par minute. */
+  DEBIT_NAISSANCES: RateLimit;
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
@@ -19,4 +21,6 @@ export interface Env {
   CLE_ZONE_ETATS_UNIS?: string;
   STRIPE_SIGNATURE: string;
   CLE_ADMIN: string;
+  /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
+  CLE_CONSOLE?: string;
 }
