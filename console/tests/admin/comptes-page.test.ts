@@ -210,8 +210,10 @@ describe("le bloc Console de la vue d'ensemble", () => {
     expect(etat.appels).toEqual([]);
   });
 
-  it("sans comptes.voir (un externe, un membre limité aux clients) : ni tuile, ni total, ni barres", async () => {
-    for (const qui of ["suiveur", "invite"]) {
+  it("sans comptes.voir (un membre limité aux clients) : ni tuile, ni total, ni barres ; un externe : son espace", async () => {
+    etat.qui = "invite";
+    await expect(vue()).rejects.toThrow("redirect:/accueil/garage-essai");
+    for (const qui of ["suiveur"]) {
       etat.qui = qui;
       const arbre = await vue();
       const h = await html(arbre);
