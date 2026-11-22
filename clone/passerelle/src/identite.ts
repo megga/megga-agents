@@ -113,7 +113,7 @@ const PRESENTE = [
   "en", "fait", "vrai", "réalité", "actually", "really", "simply", "just", "juste", "simplement", "votre", "ton", "ta", "your", "ihr", "dein", "tu", "su", "tuo", "tua", "il", "seu", "sua",
   "virtuel", "virtuelle", "virtual", "personnel", "personnelle", "personal", "persönlicher", "helpful", "friendly", "sympathique", "fidèle", "dévoué", "dévouée",
   "assistant", "assistante", "assistent", "asistente", "assistente", "ai", "ia", "ki", "intelligence", "artificielle", "artificial",
-  "model", "modèle", "modell", "modelo", "modello", "called", "named", "appelé", "appelée", "nommé", "nommée", "genannt", "llamado", "chiamato", "chamado", "genaamd",
+  "model", "modèle", "modell", "modelo", "modello", "bot", "chatbot", "robot", "llm", "agent", "programme", "program", "système", "system", "called", "named", "appelé", "appelée", "nommé", "nommée", "genannt", "llamado", "chiamato", "chamado", "genaamd",
 ].join("|");
 
 const INVERSE = ["m'a (?:créée?|conçue?|développée?|entraînée?|faite?)", "(?:created|built|trained|made|developed) me", "hat mich", "me (?:creó|entrenó|desarrolló)", "mi ha"].join("|");
@@ -167,7 +167,8 @@ export function seNomme(texte: string, connus: Connu[] = [], auNomDuTitulaire = 
       const debut = (m.index ?? 0) + m[0].length - marque.length;
       const nomComplet = personnes.some((p) => p.includes(" ") && p.startsWith(marque) && t.startsWith(p, debut));
       // Dans un mail du titulaire, son prénom est permis, sauf si la phrase le présente comme une IA.
-      const commeIA = /(?<![\p{L}])(?:assistante?|assistent|asistente|assistente|ia|ai|ki|model|modèle|modell|modelo|modello|bot|robot)(?![\p{L}])/u.test(m[0]);
+      const fin = t.slice((m.index ?? 0) + m[0].length).split(/[.!?\n]/u)[0];
+      const commeIA = /(?<![\p{L}])(?:assistante?|assistent|asistente|assistente|ia|ai|ki|llm|model|modèle|modell|modelo|modello|bot|chatbot|robot)(?![\p{L}])/u.test(m[0] + fin);
       if (nomComplet || (!presentation && prenoms.has(marque)) || (auNomDuTitulaire && titulaire.has(marque) && !commeIA)) continue;
       return true;
     }

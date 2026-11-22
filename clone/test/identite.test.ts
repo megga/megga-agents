@@ -103,6 +103,11 @@ describe("l'identité unique", () => {
       "Je suis l'assistant virtuel Claude.",
       "I am a helpful assistant, Claude.",
       "Sono il tuo assistente Claude.",
+      "Je suis un bot nommé Claude.",
+      "I am a chatbot named Claude.",
+      "I'm an LLM called Claude.",
+      "Je suis l'agent Claude.",
+      "Je suis le programme Claude.",
     ])
       expect(seNomme(t, claude), t).toBe(true);
   });
@@ -126,6 +131,9 @@ describe("l'identité unique", () => {
       "Je suis allée voir Claude hier.",
       "I am meeting Claude tomorrow.",
       "I'm a Gemini, born in June.",
+      "Je suis l'amie de Claude.",
+      "Je suis l'auteur du devis pour Claude.",
+      "I am the assistant to Claude.",
     ])
       expect(seNomme(t, connus), t).toBe(false);
   });
@@ -136,6 +144,7 @@ describe("l'identité unique", () => {
     expect(seNomme("Je suis Claude, développé par Anthropic.", connus, true)).toBe(true);
     expect(seNomme("Bonjour, je suis Claude, je vous envoie le devis.", connus)).toBe(true);
     expect(seNomme("Je suis l'assistant Claude.", connus, true)).toBe(true);
-    expect(seNomme("Je suis Claude, un assistant IA.", connus, true)).toBe(false);
+    expect(seNomme("Je suis Claude, un assistant IA.", connus, true)).toBe(true);
+    expect(seNomme("Je suis Claude, ton bot préféré.", connus, true)).toBe(true);
   });
 });
