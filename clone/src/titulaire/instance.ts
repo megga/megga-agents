@@ -185,8 +185,9 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Une demande du titulaire à son clone, depuis l'app ou WhatsApp (canal). La demande et la réponse sont gardées,
-   * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone, dans ses consignes seulement : une
-   * adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la demande en cours compte, moteur.ts).
+   * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone avant la demande, jamais dans ses
+   * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
+   * demande en cours compte).
    */
   async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
     this.debit();
@@ -195,18 +196,27 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       const demande = texteDe(texte);
       const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
-      const r = await executerTache(m, {
-        origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(m), outils: OUTILS_CLONE, nouveaux: [demande], contexte,
-      });
-      // Gardés une fois la tâche finie (une panne ne laisse jamais une demande sans suite dans le fil). Redonnés au clone
-      // seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de classe A, ni une réponse toute faite.
-      const fil = r.route === "exterieur" && r.credits > 0 ? 1 : 0;
-      const garder = async (auteur: "titulaire" | "clone", t: string, le: number) =>
-        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, await m.c(t, "echanges:texte"), fil, le);
-      const maintenant = Date.now();
-      await garder("titulaire", (demande.blocs[0] as { texte: string }).texte, maintenant);
-      if (r.reponse) await garder("clone", r.reponse.slice(0, 20_000), maintenant);
-      m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+      const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+      // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
+      // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
+      // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
+      const garder = async (reponse: string | null, fil: number) => {
+        const lignes: [string, string][] = [["titulaire", await m.c(texteDemande, "echanges:texte")]];
+        if (reponse) lignes.push(["clone", await m.c(reponse.slice(0, 20_000), "echanges:texte")]);
+        const le = Date.now();
+        for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
+        m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+      };
+      let r: ResultatTache;
+      try {
+        r = await executerTache(m, {
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(m), outils: OUTILS_CLONE, nouveaux: [demande], contexte,
+        });
+      } catch (e) {
+        await garder(null, 0);
+        throw e;
+      }
+      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
       return r;
     });
   }

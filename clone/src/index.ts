@@ -305,6 +305,8 @@ export default {
       const m = e instanceof Error ? e.message : String(e);
       // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
       // reste ne montre aucun détail.
+      // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
+      if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
