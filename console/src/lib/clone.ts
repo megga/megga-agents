@@ -167,7 +167,8 @@ export async function auClone<T>(titulaire: string, chemin: string, corps?: unkn
     await r.body?.cancel();
     r = await appeler(await sessionDe(titulaire, env, jeton));
   }
-  if (!r.ok) throw new RefusPorte(r.status, `porte ${r.status}`);
+  // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
+  if (!r.ok) throw new RefusPorte(r.status, ((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? `porte ${r.status}`);
   return r.json() as Promise<T>;
 }
 

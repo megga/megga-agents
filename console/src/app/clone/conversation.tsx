@@ -11,11 +11,17 @@ import { TC } from "@/lib/textes-clone";
 
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string };
 
-async function lire(avant?: number | string): Promise<Echange[] | null> {
+/**
+ * Une page de la conversation : les échanges à montrer, et, d'après la page brute, s'il y en a de plus anciens et d'où
+ * remonter. Une réponse de l'accueil faite seulement de cartes (lot C2.3) n'a pas de texte : rien à montrer ici, mais elle
+ * compte pour la page (sinon « plus anciens » disparaîtrait, ou la remontée tournerait sur place).
+ */
+async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
   const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store" }).catch(() => null);
   if (!r?.ok) return null;
-  // Une réponse de l'accueil faite seulement de cartes (lot C2.3) n'a pas de texte : rien à montrer ici.
-  return ((await r.json()) as { echanges: Echange[] }).echanges.filter((e) => e.texte.trim());
+  const brut = ((await r.json().catch(() => null)) as { echanges: Echange[] } | null)?.echanges;
+  if (!brut) return null;
+  return { l: brut.filter((e) => e.texte.trim()), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
 export function Conversation() {
@@ -36,13 +42,15 @@ export function Conversation() {
   const incertain = useRef(false);
   const envois = useRef(0);
   const enAttente = useRef(new Map<string, { t: string; connu: number }>());
+  const plusAncien = useRef<number | string | null>(null);
 
   useEffect(() => {
-    void lire().then((l) => {
+    void lire().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
-      if (l) {
-        setEchanges((e) => [...l, ...e.filter((x) => typeof x.id === "string")]);
-        setPlusAnciens(l.length >= 50);
+      if (page) {
+        plusAncien.current = page.premier;
+        setEchanges((e) => [...page.l, ...e.filter((x) => typeof x.id === "string")]);
+        setPlusAnciens(page.plein);
       } else setErreur(TC.erreurGenerale);
       setCharge(true);
     });
@@ -60,15 +68,18 @@ export function Conversation() {
   }, [echanges.length, attend]);
 
   const remonter = useCallback(async () => {
-    const premier = echanges[0];
-    if (!premier || remonte.current) return;
+    // D'où remonter : le plus ancien échange lu à la porte, même s'il n'est pas montré.
+    const depuis = plusAncien.current ?? echanges[0]?.id;
+    if (!depuis || remonte.current) return;
     remonte.current = true;
-    const l = await lire(premier.id);
+    const page = await lire(depuis);
     remonte.current = false;
     // L'erreur d'un message en attente de réponse reste ; une autre s'efface après une remontée réussie.
-    if (!l) return setErreur((e) => e ?? TC.erreurGenerale);
+    if (!page) return setErreur((e) => e ?? TC.erreurGenerale);
     setErreur((e) => (e === TC.sansReponse ? e : null));
-    setPlusAnciens(l.length >= 50);
+    setPlusAnciens(page.plein);
+    if (page.premier !== null) plusAncien.current = page.premier;
+    const l = page.l;
     if (!l.length) return;
     hauteurAvant.current = defile.current?.scrollHeight ?? null;
     setEchanges((e) => [...l, ...e]);
@@ -80,7 +91,7 @@ export function Conversation() {
    * (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du clone la suit.
    */
   async function fusionner(t: string, connu: number): Promise<{ trouve: boolean; repondu: boolean }> {
-    const l = await lire();
+    const l = (await lire())?.l;
     if (!l) return { trouve: false, repondu: false };
     // Chaque envoi pas encore retrouvé à la porte (reconnu à son texte, après ce qui était connu à son envoi) : retrouvé,
     // ses bulles locales s'en vont ; sinon, elles restent visibles (un message jamais arrivé ne disparaît pas en silence).

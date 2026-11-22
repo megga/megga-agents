@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireAccueil } from "@/app/api/clone/accueil/route";
-import { POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
+import { GET as copilotkitLire, POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
 import { POST as regler } from "@/app/api/clone/autonomie/route";
 import { POST as lien } from "@/app/api/clone/comptes/lien/route";
 import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
@@ -95,7 +95,8 @@ describe("la route de CopilotKit", () => {
     porte.reponse = undefined;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const u = new URL(url);
-      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte-secrete" });
+      // Une session par titulaire : chacune doit aller au clone de son titulaire, et à lui seul.
+      if (u.pathname === "/interne/session") return Response.json({ jeton: `session-porte-secrete-${JSON.parse(String(init.body)).titulaire}` });
       porte.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: { autorisation: new Headers(init.headers).get("authorization"), corps: JSON.parse(String(init.body)) } });
       const ev = (e: object) => `data: ${JSON.stringify(e)}\n\n`;
       const flux = [ev({ type: "RUN_STARTED", threadId: "t", runId: "r" }), ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }), ev({ type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Bonjour" }), ev({ type: "TEXT_MESSAGE_END", messageId: "m" }), ev({ type: "RUN_FINISHED", threadId: "t", runId: "r" })].join("");
@@ -114,9 +115,12 @@ describe("la route de CopilotKit", () => {
       expect(r.texte).not.toContain("session-porte-secrete");
     }
     expect(porte.appels.map((a) => [a.chemin, (a.corps as { autorisation: string }).autorisation])).toEqual([
-      ["/accueil/agui", "Bearer session-porte-secrete"],
-      ["/accueil/agui", "Bearer session-porte-secrete"],
+      ["/accueil/agui", "Bearer session-porte-secrete-t_a"],
+      ["/accueil/agui", "Bearer session-porte-secrete-t_b"],
     ]);
+    // Sans session de la console : rien, pas même la description de l'agent.
+    etat.titulaire = null;
+    expect((await copilotkitLire(new Request("https://app.megga.ai/api/clone/copilotkit/info"))).status).toBe(401);
   });
 });
 
@@ -139,6 +143,9 @@ describe("les routes de l'accueil", () => {
     expect(await r.json()).toEqual({ url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" });
     expect(porte.appels.at(-1)).toEqual({ methode: "POST", chemin: "/comptes/lien", corps: { service: "gmail" } });
     porte.reponse = { url: "https://pirate.example/" };
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).status).toBe(503);
+    // Le même début de texte, une autre origine : refusé.
+    porte.reponse = { url: "https://accounts.google.com.pirate.example/o/oauth2/v2/auth" };
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).status).toBe(503);
     porte.statut = 400;
     expect(await (await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).json()).toEqual({ erreur: TC.erreurBranchement });
@@ -204,6 +211,13 @@ describe("les routes de l'accueil", () => {
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, supprimer: true }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "personne", id: 3, valeur: "  associée  " }))).status).toBe(200);
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "secret", id: 2, supprimer: true }))).status).toBe(400);
+    // Un secret refusé par la porte se dit comme tel.
+    porte.statut = 400;
+    porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
+    expect(await (await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, valeur: "mdp : chat123" }))).json()).toEqual({ erreur: TC.erreurSecret });
+    porte.statut = 200;
+    porte.reponse = {};
+    porte.appels.pop();
     expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 0, supprimer: true }))).status).toBe(400);
     porte.reponse = { mails: "agir", agenda: "proposer", administratif: "proposer" };
     expect(await (await regler(ecrit("/api/clone/autonomie", { domaine: "mails", niveau: "agir" }))).json()).toEqual({ autonomie: porte.reponse });

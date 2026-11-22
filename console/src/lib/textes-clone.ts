@@ -59,6 +59,7 @@ export const TC = {
   compteBranche: "Compte branché.",
   compteRefuse: "Compte non branché.",
   erreurBranchement: "Branchement impossible.",
+  erreurSecret: "Jamais de mot de passe ni de code.",
   accepter: "Accepter",
   refuser: "Refuser",
   accepterConfirmer: "Accepter cette mission ?",

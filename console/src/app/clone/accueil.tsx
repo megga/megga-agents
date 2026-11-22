@@ -34,6 +34,9 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   const [etat, setEtat] = useState<EtatAccueil>(etatInitial);
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [charge, setCharge] = useState(false);
+  // Un tour, du message envoyé au fil relu à la porte : pendant ce temps, on peut écrire la suite, mais rien ne part (Entrée
+  // ne fait rien, et le bouton d'envoi est éteint).
+  const [tour, setTour] = useState(false);
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const envoi = useRef(false);
@@ -63,13 +66,16 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   // Une erreur du tour (la porte la dit par un code stable), et chaque carte dès qu'elle arrive : le portrait est relu
   // pour qu'une mission proposée s'affiche aussitôt.
   const codeErreur = useRef<string | null>(null);
+  const relireBientot = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     const abonnement = agent.subscribe({
       onRunErrorEvent: ({ event }: { event: { code?: string } }) => {
         codeErreur.current = event.code ?? "erreur";
       },
+      // Une relecture pour toutes les cartes d'un même instant : un tour qui en pose plusieurs n'en fait qu'une ou deux.
       onToolCallResultEvent: () => {
-        void relire();
+        clearTimeout(relireBientot.current);
+        relireBientot.current = setTimeout(() => void relire(), 250);
       },
     } as never);
     return () => abonnement.unsubscribe();
@@ -77,6 +83,12 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
 
   // Le fil, relu à la porte une fois l'agent prêt : la porte fait foi, rien n'est gardé dans le navigateur.
   const restaure = useRef(false);
+  // L'agent jamais prêt (la porte injoignable au démarrage) : un souci au bout de 10 secondes, jamais un écran muet.
+  useEffect(() => {
+    if (isReady) return;
+    const minuteur = setTimeout(() => setSouci(TC.erreurGenerale), 10_000);
+    return () => clearTimeout(minuteur);
+  }, [isReady]);
   // eslint-disable-next-line react-hooks/immutability -- l'agent reprend le fil de la porte (plus bas)
   useEffect(() => {
     if (!isReady || restaure.current) return;
@@ -106,8 +118,18 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
 
   async function envoyer() {
     const t = texte.trim();
-    if (!t || enCours || !isReady || !charge || envoi.current) return;
+    if (!t || enCours || tour || !isReady || !charge || envoi.current) return;
     envoi.current = true;
+    setTour(true);
+    try {
+      await faireTour(t);
+    } finally {
+      envoi.current = false;
+      setTour(false);
+    }
+  }
+
+  async function faireTour(t: string) {
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setSouci(null);
@@ -117,16 +139,21 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     codeErreur.current = null;
     // CopilotKit ne lève pas : une erreur arrive par l'abonnement (RUN_ERROR), ou par un tour sans rien de neuf.
     await copilotkit.runAgent({ agent }).catch(() => undefined);
-    envoi.current = false;
     const rien = !(agent.messages as MessageAgui[]).slice(avant).some((m) => m.role === "assistant" || m.role === "tool");
     // Posé par l'abonnement pendant le tour.
     const code: string | null = (codeErreur.current as string | null) ?? (rien ? "erreur" : null);
+    // La porte fait foi : le fil est relu quand elle n'a pas gardé le message tel qu'il est à l'écran (une erreur, ou un
+    // message retiré parce qu'il contenait un secret). Sinon, rien ne bouge : les cartes arrivées restent où elles sont.
+    const derniers = await lireJson<{ echanges: Echange[] }>("/api/clone/conversation");
+    const garde = derniers?.echanges.filter((x) => x.canal === "accueil" && x.auteur === "titulaire").at(-1)?.texte;
+    // Le fil pas relu : on le dit, plutôt que de laisser à l'écran un message que la porte a peut-être remplacé.
+    if ((code || garde !== t) && !(await resynchroniser())) setSouci(TC.erreurGenerale);
     if (code) {
-      // La porte fait foi : le fil est relu, un message qu'elle n'a pas gardé disparaît, et le texte revient au champ.
-      await resynchroniser();
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
       else if (code !== "termine") setSouci(TC.erreurGenerale);
-      if (code !== "termine") setTexte(t);
+      // Le texte revient au champ, sans écraser ce qui a été tapé depuis, et seulement si la porte ne l'a pas gardé : renvoyé,
+      // il serait deux fois dans le fil.
+      if (code !== "termine" && garde !== t) setTexte((avant) => avant || t);
     }
     const e = await relire();
     // L'accueil terminé : l'espace passe à la conversation avec le clone, dans le même fil.
@@ -189,7 +216,7 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
               }
             }}
           />
-          <button type="submit" aria-label={TC.envoyer} title={TC.envoyer} disabled={!texte.trim() || enCours || !isReady || !charge}
+          <button type="submit" aria-label={TC.envoyer} title={TC.envoyer} disabled={!texte.trim() || enCours || tour || !isReady || !charge}
             className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:opacity-40">
             <Fleche className="size-[18px]" />
           </button>
@@ -241,7 +268,9 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
       </div>
     );
   }
-  // La jauge part de la suggestion de l'agent ; une fois enregistrée, elle garde le choix du titulaire.
-  if (carte.genre === "autonomie") return <Jauge domaine={carte.domaine} depart={carte.suggestion} etat={etat} relire={relire} dansLeFil />;
+  // La jauge part du réglage enregistré, et de la suggestion de l'agent seulement s'il n'y en a pas : jamais l'écran ne
+  // montre autre chose que ce qui est réglé, même après une réouverture.
+  if (carte.genre === "autonomie")
+    return <Jauge domaine={carte.domaine} depart={etat.autonomie[carte.domaine] ?? carte.suggestion} etat={etat} relire={relire} dansLeFil />;
   return <PortraitVue portrait={portrait} relire={relire} />;
 }

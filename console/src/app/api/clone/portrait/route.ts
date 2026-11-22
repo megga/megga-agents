@@ -35,6 +35,8 @@ export async function POST(requete: Request): Promise<Response> {
     return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
+    // Un secret refusé par la porte se dit comme tel ; un autre refus, comme un champ à revoir.
+    if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     return statut === 400 ? refus(400, TC.erreurChamps) : refus(503);
   }
 }
