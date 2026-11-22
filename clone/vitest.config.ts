@@ -43,7 +43,7 @@ export default defineConfig(async () => ({
               MAISON_MODELE_GRAND: "grand",
               PRIX_STANDARD: "2,10,0.1",
               PRIX_DIFFICILE: "4,20,0.2",
-              PRIX_MAISON_PETIT: "0.35,0.75,0",
+              PRIX_MAISON_PETIT: "0.2,0.3,0",
               PRIX_MAISON_GRAND: "0.35,0.75,0",
               PLAFOND_JOUR_ANTHROPIC: "50",
               PLAFOND_JOUR_MAISON: "20",
@@ -57,5 +57,6 @@ export default defineConfig(async () => ({
       },
     }),
   ],
-  test: { setupFiles: ["./test/preparer.ts"] },
+  // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
+  test: { setupFiles: ["./test/preparer.ts"], include: ["test/**/*.test.ts"] },
 }));

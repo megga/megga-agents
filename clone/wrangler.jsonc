@@ -33,6 +33,6 @@
     // « essai » ouvre la route de démonstration /demo/mail-entrant ; jamais en production.
     "MODE": "production"
   }
-  // Secrets (wrangler secret put) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ZONE_ETATS_UNIS,
-  // STRIPE_SIGNATURE, CLE_ADMIN, CLE_CONSOLE (le jeton de la console, 32 caractères au moins).
+  // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
+  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée) et STRIPE_SIGNATURE (offres payantes).
 }

@@ -45,13 +45,45 @@ export type Decision =
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
+/** Sans accents ni majuscules, sans signes invisibles, et chaque suite de blancs (retour à la ligne, espace insécable) réduite à une espace. */
+const normaliser = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+/**
+ * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
+ * dans tout le texte, sans tenir compte des majuscules ni des accents. Jamais une expression régulière : une recherche de
+ * mots ne peut pas faire exploser le temps (relecture de C1.7a). 200 signes au plus ; null si le motif ne vaut rien.
+ */
+export function termesDuMotif(motif: string): string[] | null {
+  if (motif.length > 200) return null;
+  const termes = motif.split("|").map((x) => normaliser(x).trim());
+  // L'ancienne syntaxe (parenthèses, \b, ^, $, *, +, ?, crochets) ne chercherait rien d'utile : refusée.
+  return termes.length && termes.every((x) => x.length >= 2 && !/[()\\[\]^$*+?]/.test(x)) ? termes : null;
+}
+
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
   if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
 
+  const texte = normaliser(a.texte);
+  let illisible: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
-    if (r.motif && new RegExp(r.motif, "iu").test(a.texte)) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (!r.motif) continue;
+    const termes = termesDuMotif(r.motif);
+    // Un motif qui ne vaut rien (écrit avant cette règle) est noté ; les autres règles sont lues jusqu'au bout (un refus
+    // l'emporte), puis l'action attend l'accord du titulaire : elle ne passe jamais seule.
+    if (!termes) {
+      illisible ??= r.id;
+      continue;
+    }
+    if (termes.some((t) => texte.includes(t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
+  if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
   if (a.genre === "engager") return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };

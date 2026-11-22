@@ -42,7 +42,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 107 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 110 essais (et 6 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -72,29 +72,22 @@ cd clone && npm run dev
 
 ## Déployer
 
-Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Julien. Avant le premier déploiement :
-
-- l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
-- les `namespace_id` 1001, 1002 et 1003 du débit sont réservés à ce Worker dans le compte Cloudflare ;
-- les migrations de l'annuaire sont appliquées avant le code qui les lit (`wrangler d1 migrations apply megga-clone-annuaire --remote`) : sans la colonne `generation` (0002), toute requête avec une session tomberait en erreur ;
-- une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
-- un vrai appel aux modèles maison sur Workers AI (`@cf/openai/gpt-oss-120b`, `/chat/completions` avec des outils) : réponse, appels d'outils et compte de jetons lus comme l'adaptateur `passerelle/src/maison.ts` les attend ; les prix de `passerelle/wrangler.jsonc` relus sur les pages de prix.
+Rien n'est déployé sans « Fusionne et déploie » de Julien. La marche à suivre, une seule fois puis à chaque version : [docs/clone-agent/15-deploiement.md](../docs/clone-agent/15-deploiement.md) (l'annuaire en UE, les débits, le workflow « déployer le clone », `secrets.sh`, la vérification en ligne).
 
 ## Les choix
 
 - **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.
 - **Claude par le SDK officiel** (`@anthropic-ai/sdk`), modèle `claude-sonnet-5-5` (`claude-opus-5-5` pour une tâche difficile), effort `medium`, cache du système. **Les secours côté serveur sont activés** (`fallbacks: "default"`) : si le modèle refuse pour une raison de sécurité, l'API rejoue la requête sur un modèle de secours ; on peut les retirer dans `passerelle/src/exterieur.ts`.
-- **Les modèles maison** parlent le format de discussion « compatible OpenAI » : Workers AI de Cloudflare au départ (gpt-oss, décision de Julien du 22.11.2026), ou tout hébergeur qui l'expose, sans changer d'adaptateur.
+- **Les modèles maison** parlent le format de discussion « compatible OpenAI » : Workers AI de Cloudflare au départ (gpt-oss, décision de Julien du 22.11.2026), par la liaison `AI` de la passerelle, sans jeton (vérifiée par un vrai appel le 22.11.2026 : réponse, appels d'outils et usage au format attendu) ; ou tout hébergeur qui l'expose, par `MAISON_URL`, sans changer d'adaptateur. Attention : avec la liaison, `npm run dev` appelle le vrai Workers AI du compte (connexion à wrangler, facturé).
 - **Les juridictions** : en production, chaque instance est créée dans la juridiction de sa zone. Le moteur local ne les connaît pas : en mode `essai` seulement, la porte s'en passe (`src/porte/instances.ts`).
 
 ## Ce qui reste avant C1
 
-- **La connexion** : clés d'accès (passkeys) et double authentification ; le prototype ne délivre une session qu'à l'inscription (`POST /connexion` répond 501).
+- **La connexion** : clés d'accès (passkeys) et double authentification ; le prototype ne délivre une session qu'à l'inscription (`POST /connexion` répond 404).
 - **Les vrais connecteurs** : Gmail (notifications push), Google Agenda, Outlook, à la place du connecteur `demo` ; la validation de Google.
 - **L'ingestion par Workflows** pour les grosses boîtes (le prototype passe par les alarmes de l'instance, par lots de 20).
 - **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule, surnoms).
 - **La recherche par le sens** dans le modèle de soi (vecteurs) ; le prototype choisit les exemples les plus récents.
-- **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
 - **La taille des lots d'ingestion** : un lot de 20 mails dont l'extraction dépasse 8 000 jetons échoue, puis est passé après trois essais ; à mesurer sur de vraies boîtes, et découper le lot plutôt que le passer si c'est fréquent.
 - **L'alerte de la trésorerie** (la dépense du jour au-dessus de la recette du jour, docs/clone-agent/13) : avec la console des clones (C1.6).

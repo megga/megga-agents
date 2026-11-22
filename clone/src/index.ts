@@ -276,7 +276,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /regles": {
       const c = await lireCorps(r);
-      return reponse({ id: await moi.ajouterRegle({ texte: texte(c.texte, "texte", 500), domaine: typeof c.domaine === "string" ? c.domaine : undefined, motif: typeof c.motif === "string" ? c.motif.slice(0, 200) : undefined }) }, 201);
+      return reponse({ id: await moi.ajouterRegle({ texte: texte(c.texte, "texte", 500), domaine: typeof c.domaine === "string" ? c.domaine : undefined, motif: typeof c.motif === "string" ? c.motif : undefined }) }, 201);
     }
     case "POST /messages":
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));

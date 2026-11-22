@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { classer, contientA } from "../passerelle/src/classes";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
-import { autonomieDeDepart, decider, distance } from "../src/titulaire/autonomie";
+import { autonomieDeDepart, decider, distance, termesDuMotif } from "../src/titulaire/autonomie";
 import { Coffre, nouvelleCleEnveloppee } from "../src/titulaire/chiffrement";
 import { prochainHoraire } from "../src/titulaire/instance";
 import { zoneDe } from "../src/porte/zones";
@@ -123,3 +123,66 @@ describe("les zones et les horaires", () => {
     expect(new Date(prochainHoraire("07:30", "Europe/Paris", Date.UTC(2026, 6, 1, 3))).toISOString()).toBe("2026-07-01T05:30:00.000Z");
   });
 });
+
+describe("la route maison par la liaison Workers AI", () => {
+  it("passe par env.AI sans jeton, jamais un contenu null, et lit le texte, les outils et l'usage", async () => {
+    const { appelerMaison } = await import("../passerelle/src/maison");
+    const recus: Record<string, unknown>[] = [];
+    const AI = {
+      run: async (modele: string, entree: Record<string, unknown>) => {
+        recus.push({ modele, ...entree });
+        return {
+          choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "retenir", arguments: '{"fait":"thé"}' } }] }, finish_reason: "tool_calls" }],
+          usage: { prompt_tokens: 12, completion_tokens: 5 },
+        };
+      },
+    };
+    const fil = [
+      { role: "titulaire" as const, blocs: [{ type: "texte" as const, texte: "Retiens que j'aime le thé." }] },
+      { role: "clone" as const, blocs: [{ type: "outil" as const, id: "a", nom: "retenir", entree: { fait: "x" } }] },
+      { role: "titulaire" as const, blocs: [{ type: "resultat" as const, id: "a", contenu: "ok" }] },
+    ];
+    const s = await appelerMaison({ AI, MAISON_MODELE_PETIT: "petit", MAISON_MODELE_GRAND: "grand" }, "standard", "Consignes.", fil, [
+      { nom: "retenir", description: "Retenir.", schema: { type: "object", properties: {} } },
+    ]);
+    expect(recus[0].modele).toBe("grand");
+    const messages = recus[0].messages as { role: string; content: unknown }[];
+    expect(messages.find((m) => m.role === "assistant")?.content).toBe("");
+    expect(s).toEqual({ blocs: [{ type: "outil", id: "c1", nom: "retenir", entree: { fait: "thé" } }], arret: "outils", usage: { entree: 12, sortie: 5, cache: 0 } });
+    // Une panne de la liaison : une erreur, sans le message (il peut citer la demande).
+    const panne = await appelerMaison({ AI: { run: async () => { throw new Error("texte de la demande"); } }, MAISON_MODELE_PETIT: "p", MAISON_MODELE_GRAND: "g" }, "simple", "x", fil, []);
+    expect(panne.arret).toBe("erreur");
+  });
+});
+
+describe("les motifs de règles", () => {
+  it("des mots cherchés tels quels, sans majuscules ni accents, dans tout le texte ; jamais une expression régulière", () => {
+    expect(termesDuMotif("Virement|IBAN")).toEqual(["virement", "iban"]);
+    for (const non of ["", "|", "a|virement", "x".repeat(201), "(facture|devis)", "\\bpayer\\b", "^iban$"]) expect(termesDuMotif(non), non).toBeNull();
+    const a = autonomieDeDepart();
+    const base = { domaine: "mails" as const, genre: "envoyer" as const, origine: "titulaire" as const, inconnus: [], dejaFait: true };
+    const regle = (motif: string) => [{ id: 7, domaine: null, motif }];
+    // Au-delà de 4 000 signes, la règle s'applique encore ; accents et majuscules ignorés.
+    expect(decider({ ...base, texte: `${"x ".repeat(2500)}Le VIRÈMENT part demain` }, a, regle("virement"), false).decision).toBe("refuser");
+    // Un ancien motif d'expression régulière ne fait plus rien exploser : (a+)+$ est cherché tel quel.
+    const debut = Date.now();
+    expect(decider({ ...base, texte: `${"a".repeat(5000)}!` }, a, regle("(a+)+$"), false).decision).not.toBe("refuser");
+    expect(Date.now() - debut).toBeLessThan(200);
+    // Un motif qui ne vaut rien : l'action attend l'accord, elle ne passe jamais seule ; un refus d'une autre règle l'emporte.
+    expect(decider({ ...base, texte: "bonjour" }, a, regle("|"), false).decision).toBe("observer");
+    expect(decider({ ...base, texte: "un virement" }, a, [{ id: 1, domaine: null, motif: "|" }, { id: 2, domaine: null, motif: "virement" }], false).decision).toBe("refuser");
+    expect(decider({ ...base, genre: "lire", texte: "bonjour" }, a, regle("|"), false).decision).not.toBe("observer");
+    // Blancs et signes invisibles ne font pas échapper à une règle.
+    for (const t of ["numéro de\ncarte", "numéro de\u00a0carte", "numéro  de carte", "vire\u200bment"])
+      expect(decider({ ...base, texte: t }, a, regle("numéro de carte|virement"), false).decision, JSON.stringify(t)).toBe("refuser");
+  });
+});
+
+describe("la route maison, une réponse d'un autre format", () => {
+  it("est une erreur, jamais une réponse vide", async () => {
+    const { appelerMaison } = await import("../passerelle/src/maison");
+    const s = await appelerMaison({ AI: { run: async () => ({ response: "texte" }) }, MAISON_MODELE_PETIT: "p", MAISON_MODELE_GRAND: "g" }, "simple", "x", [], []);
+    expect(s.arret).toBe("erreur");
+  });
+});
+
