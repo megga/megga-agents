@@ -24,11 +24,11 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 |---|---|---|
 | Naissance | `POST /interne/titulaires` (la console seule, `CLE_CONSOLE`) ; `POST /inscription` en essai seulement | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; rejouée, elle retrouve le même titulaire |
 | Sessions | `POST /interne/session`, `POST /interne/revoquer` (la console seule) | une session de 15 minutes, renouvelée par la console ; révoquer rend caduques toutes celles déjà données |
-| Onboarding | `POST /accueil` | l'agent d'accueil note faits, personnes, corvées, règles ; conversation suivie ; aucun crédit |
-| Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source ; le titulaire corrige ou oublie |
+| Onboarding | `POST /accueil`, `GET /accueil` | l'agent d'accueil (lot C2.1) ouvre la conversation sans modèle, note faits, personnes, corvées et règles, propose les missions tirées des corvées, le bouton de branchement d'un compte, le portrait et le curseur d'autonomie, en cartes gardées avec sa réponse ; un seul fil avec la conversation du clone ; aucun crédit ; un message qui contient un mot de passe, un code ou un numéro de carte est remplacé avant tout (`src/titulaire/secrets.ts`) ; `GET /accueil` dit où il en est, pour la reprise |
+| Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source et la certitude ; le titulaire corrige ou oublie, d'un geste ou en le disant à l'agent d'accueil ; il accepte ou refuse une mission |
 | Branchement | `POST /comptes` | connecteur `demo` (boîte mail et agenda d'exemple) ; ingestion en arrière-plan sur les modèles maison : contacts, style, exemples |
 | Demandes | `POST /messages` | le clone travaille avec ses outils (mails, agenda, mémoire) ; 1 crédit par tâche |
-| Autonomie | `PUT /autonomie`, `POST /regles` | observer, proposer, agir, par domaine et par genre ; règles dures |
+| Autonomie | `PUT /autonomie`, `PUT /autonomie/domaine`, `POST /regles` | observer, proposer, agir, par domaine et par genre, ou d'un curseur par domaine (engager reste toujours à valider) ; règles dures |
 | À valider | `GET /a-valider`, `POST /a-valider/:id` | oui, non, modifier ; une retouche est mesurée et devient un exemple de style |
 | Mail reçu | `POST /demo/mail-entrant` (essai seulement) | tri par un modèle maison ; une demande venue d'un mail n'est jamais exécutée seule |
 | Pause, confidentialité | `POST /pause`, `POST /confidentialite` | tout en « observer » ; niveau strict : rien ne sort, même pseudonymisé |
@@ -42,7 +42,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 124 essais (et 6 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 129 essais (et 6 pour `secrets.sh`, sous Node), dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;

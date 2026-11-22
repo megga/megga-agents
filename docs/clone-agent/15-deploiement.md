@@ -27,7 +27,7 @@ La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte 
    - l'export, puis l'effacement ;
    - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
 
-Le schéma des instances n'a pas de migration : rien n'est encore en ligne (la revue de C1.7b a renommé des colonnes). Une fois des titulaires en ligne, tout changement du schéma passera par `VERSION_SCHEMA` et une migration.
+Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil.
 
 ## Ensuite, à chaque version
 

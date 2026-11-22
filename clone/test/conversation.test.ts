@@ -32,12 +32,15 @@ beforeEach(async () => {
 describe("la conversation", () => {
   it("garde chaque demande et chaque réponse, dans l'ordre, et la redonne au clone", async () => {
     const { jeton } = await inscrire("conv1@exemple.fr");
-    expect((await appel("/conversation", jeton)).corps).toEqual([]);
+    // Un titulaire neuf : la conversation commence par l'ouverture de l'agent d'accueil, écrite sans modèle.
+    expect((await appel("/conversation", jeton)).corps).toEqual([expect.objectContaining({ auteur: "clone", canal: "accueil", texte: expect.stringMatching(/^Bonjour /) })]);
     expect((await appel("/messages", jeton, { texte: "Je préfère les réunions le matin." })).statut).toBe(200);
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     expect((await appel("/messages", jeton, { texte: "Et le vendredi, rien après midi." })).statut).toBe(200);
 
-    const c = (await appel("/conversation", jeton)).corps as Json[];
+    const tout = (await appel("/conversation", jeton)).corps as Json[];
+    expect(tout[0].canal).toBe("accueil");
+    const c = tout.slice(1);
     expect(c.map((e) => [e.auteur, e.canal])).toEqual([
       ["titulaire", "app"],
       ["clone", "app"],
@@ -53,7 +56,7 @@ describe("la conversation", () => {
     expect(corps.messages[0].content[0].text).toMatch(/^<conversation_history>[\s\S]*\[\d{4}-\d{2}-\d{2}\] Owner: Je préfère les réunions le matin\.[\s\S]*<\/conversation_history>$/);
 
     // Remonter : les messages d'avant un identifiant.
-    expect(((await appel(`/conversation?avant=${c[2].id}`, jeton)).corps as Json[]).map((e) => e.id)).toEqual([c[0].id, c[1].id]);
+    expect(((await appel(`/conversation?avant=${c[2].id}`, jeton)).corps as Json[]).map((e) => e.id)).toEqual([tout[0].id, c[0].id, c[1].id]);
   });
 
   it("exportée avec le reste ; jamais lue par un autre titulaire, ni sans session", async () => {
@@ -61,7 +64,8 @@ describe("la conversation", () => {
     const b = await inscrire("conv3@exemple.fr");
     await appel("/messages", a.jeton, { texte: "Mon code de porte est dans le tiroir." });
     expect(((await appel("/export", a.jeton)).corps as Json).conversation.map((e: Json) => e.texte)).toContain("Mon code de porte est dans le tiroir.");
-    expect((await appel("/conversation", b.jeton)).corps).toEqual([]);
+    // L'autre titulaire n'a que l'ouverture de son propre accueil.
+    expect(((await appel("/conversation", b.jeton)).corps as Json[]).map((e) => e.canal)).toEqual(["accueil"]);
     // En base, rien en clair.
     const brut = await runInDurableObject(await instanceDe(env, a.titulaire, "europe"), async (_o, etat) =>
       etat.storage.sql.exec("SELECT texte_c FROM echanges").toArray().map((l) => String(l.texte_c)).join("\n"));

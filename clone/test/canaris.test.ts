@@ -54,7 +54,9 @@ describe("les canaris", () => {
     // L'onboarding : il raconte sa vie.
     await appel("/accueil", jeton, { message: `Je déteste répondre aux mails de ${CANARIS.nom}, mon associée (${CANARIS.courriel}). On se tutoie.` });
     await appel("/accueil", jeton, { message: `Mon IBAN est ${CANARIS.iban} et mon numéro AVS ${CANARIS.avs}.` });
-    await appel("/accueil", jeton, { message: `On m'a diagnostiqué un ${CANARIS.diagnostic}. Mon mot de passe de la banque est ${CANARIS.secret}. C'est tout.` });
+    await appel("/accueil", jeton, { message: `On m'a diagnostiqué un ${CANARIS.diagnostic}.` });
+    await appel("/accueil", jeton, { message: `Mon mot de passe de la banque est ${CANARIS.secret}.` });
+    await appel("/accueil", jeton, { message: "C'est tout." });
 
     // Sa boîte : un mail reçu de l'associée, avec les mêmes données.
     await appel("/comptes", jeton, { fournisseur: "demo" });
@@ -75,7 +77,12 @@ describe("les canaris", () => {
     // Les canaris sont bien entrés : les modèles maison les ont vus.
     const textes = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textes) : []);
     const maison = sansSeparateurs(j.filter((x) => x.chemin.endsWith("/chat/completions")).flatMap((x) => textes(JSON.parse(x.corps))).join(" "));
-    for (const v of Object.values(CANARIS)) expect(maison, `le canari « ${v} » n'est jamais entré`).toContain(sansSeparateurs(v));
+    for (const [k, v] of Object.entries(CANARIS))
+      if (k !== "secret") expect(maison, `le canari « ${v} » n'est jamais entré`).toContain(sansSeparateurs(v));
+    // Le mot de passe, lui, n'entre nulle part : le message est remplacé avant tout (src/titulaire/secrets.ts), même pour
+    // les modèles maison.
+    const toutes = sansSeparateurs(j.map((x) => x.corps).join(" "));
+    expect(toutes).not.toContain(sansSeparateurs(CANARIS.secret));
     // Et aucun n'est parti vers Claude, sous aucune forme, même avec ses séparateurs ôtés.
     // Champ par champ : deux champs voisins ne forment jamais un faux canari à leur jonction.
     const champs = exterieur.flatMap((x) => textes(JSON.parse(x.corps)));

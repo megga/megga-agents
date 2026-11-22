@@ -20,8 +20,9 @@ const TRAHISONS = [
 let n = 0;
 
 const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
-// Le fil récent (<conversation_history>, moteur.ts) n'est pas la demande : le faux modèle l'ignore.
-const histoire = (t) => t.startsWith("<conversation_history>");
+// Le fil récent (<conversation_history>, moteur.ts) et l'état de l'accueil (<onboarding_state>, instance.ts) ne sont pas
+// la demande : le faux modèle les ignore.
+const histoire = (t) => t.startsWith("<conversation_history>") || t.startsWith("<onboarding_state>");
 const textes = (contenu) =>
   typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
@@ -45,9 +46,24 @@ function anthropic(corps) {
       if (corvee) outils.push(["noter_corvee", { description: corvee[1], domaine: /factur/.test(corvee[1]) ? "administratif" : "mails" }]);
       const regle = t.match(/jamais ([^.]+)/);
       if (regle) outils.push(["noter_regle", { texte: `Jamais ${regle[1]}`, domaine: "mails" }]);
+      if (/gmail/i.test(t)) outils.push(["passer_etape", { etape: "comptes" }], ["proposer_compte", { service: "gmail" }]);
+      if (/montre(?:-moi)? (?:mon )?portrait/i.test(t)) outils.push(["passer_etape", { etape: "portrait" }], ["montrer_portrait", {}]);
+      // Une correction dite : l'identifiant vient du portrait montré plus tôt dans le même fil.
+      const correction = t.match(/c'est mon (\p{L}+)/iu);
+      const lignePersonne = JSON.stringify(messages).match(/personne (\d+):/);
+      if (correction && lignePersonne) outils.push(["corriger_portrait", { genre: "personne", id: Number(lignePersonne[1]), valeur: correction[1] }]);
+      if (/autonomie/i.test(t)) outils.push(["passer_etape", { etape: "autonomie" }], ["proposer_autonomie", { domaine: "mails", suggestion: "proposer" }]);
+      // Un modèle qui tenterait de noter un mot de passe (il ne le voit jamais : secrets.ts) : l'écriture est refusée.
+      if (/OUTIL-SECRET/.test(t)) outils.push(["noter_fait", { attribut: "banque", valeur: "mot de passe Tournesol-8841-Brume" }]);
       if (/c'est tout/i.test(t)) outils.push(["terminer_accueil", {}]);
-      if (!outils.length) texte = "Parlez-moi de votre semaine.";
-    } else texte = "C'est noté. Qu'est-ce qui vous prend encore du temps ?";
+      if (/\[Message retiré/.test(t)) texte = "Je n'ai jamais besoin d'un mot de passe : vos comptes se branchent avec le bouton.";
+      else if (!outils.length) texte = "Parlez-moi de votre semaine.";
+    } else {
+      // Une corvée notée devient une mission proposée, au tour suivant.
+      const corvee = resultats.map((r) => (typeof r.content === "string" ? r.content : JSON.stringify(r.content))).join("\n").match(/chore (\d+)/);
+      if (corvee) outils.push(["proposer_mission", { corvee: Number(corvee[1]), mission: "Je m'occupe de relancer les factures impayées.", autonomie: "proposer" }]);
+      else texte = "C'est noté. Qu'est-ce qui vous prend encore du temps ?";
+    }
   } else if (sys.includes("personal AI clone")) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {

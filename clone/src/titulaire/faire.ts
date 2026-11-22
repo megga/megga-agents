@@ -1,7 +1,11 @@
 // Faire vraiment une action, dans le connecteur ou dans le modèle de soi. La décision d'autonomie est déjà prise
 // (moteur.ts) : ici, on exécute.
 
+import { DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
+import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
+import { ETAPES, SERVICES } from "./outils";
+import { contientSecret } from "./secrets";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   const maintenant = Date.now();
@@ -70,6 +74,66 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
       return "Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.";
     case "noter_fait":
+    case "noter_personne":
+    case "noter_corvee":
+    case "noter_regle":
+    case "corriger_portrait":
+      // Jamais un mot de passe, un code ni un numéro de carte dans le modèle de soi (secrets.ts), même écrit par le modèle.
+      if (contientSecret(Object.values(e).map(String).join("\n"))) throw new Error("a password, code or card number is never recorded");
+      return noter(m, outil, e, s, maintenant);
+    case "proposer_compte": {
+      const service = s("service") as (typeof SERVICES)[number];
+      if (!SERVICES.includes(service)) throw new Error("unknown service");
+      if (m.sql("SELECT 1 FROM comptes WHERE fournisseur = ? AND etat = 'branche'", service).length) return "Already connected.";
+      m.cartes.push({ genre: "compte", service });
+      return "The connect button is on screen. The user connects the account themselves; you will be told when it is done.";
+    }
+    case "proposer_mission": {
+      const autonomie = s("autonomie") as NiveauAutonomie;
+      if (!NIVEAUX.includes(autonomie)) throw new Error("unknown autonomy level");
+      const id = Number(e.corvee);
+      if (!m.sql("SELECT 1 FROM missions WHERE id = ?", id).length) throw new Error("no such chore");
+      m.sql("UPDATE missions SET description_c = ?, autonomie = ?, etat = 'proposee' WHERE id = ?", await m.c(s("mission").slice(0, 500), "missions:description"), autonomie, id);
+      if (!m.cartes.some((c) => c.genre === "mission" && c.id === id)) m.cartes.push({ genre: "mission", id });
+      return "Shown as a card: the user accepts or declines it.";
+    }
+    case "montrer_portrait": {
+      const p = await portrait(m);
+      if (!m.cartes.some((c) => c.genre === "portrait")) m.cartes.push({ genre: "portrait" });
+      m.marquer("accueil_portrait_s", m.depuisNaissance());
+      const l = [
+        ...p.faits.map((f) => `fait ${f.id}: ${f.attribut} = ${f.valeur}`),
+        ...p.personnes.map((x) => `personne ${x.id}: ${x.nom}${x.lien ? `, ${x.lien}` : ""}`),
+        ...p.regles.map((r) => `regle ${r.id}: ${r.texte}`),
+        ...p.missions.map((x) => `mission ${x.id} (${x.etat}): ${x.description}`),
+      ];
+      return `Shown on screen.\n${l.join("\n")}`;
+    }
+    case "proposer_autonomie": {
+      const domaine = s("domaine") as (typeof DOMAINES_CURSEUR)[number];
+      const suggestion = s("suggestion") as NiveauAutonomie;
+      if (!DOMAINES_CURSEUR.includes(domaine) || !NIVEAUX.includes(suggestion)) throw new Error("unknown domain or level");
+      if (!m.cartes.some((c) => c.genre === "autonomie" && c.domaine === domaine)) m.cartes.push({ genre: "autonomie", domaine, suggestion });
+      return "The slider is on screen. The user sets it themselves.";
+    }
+    case "passer_etape": {
+      const etape = s("etape") as (typeof ETAPES)[number];
+      if (!ETAPES.includes(etape)) throw new Error("unknown step");
+      m.poser("accueil_etape", etape);
+      return "Done.";
+    }
+    case "terminer_accueil":
+      m.poser("accueil_termine", 1);
+      m.poser("accueil_etape", "fin");
+      return "Onboarding finished.";
+  }
+  throw new Error("unknown tool");
+}
+
+/** Les écritures de l'agent d'accueil dans le modèle de soi : ce que le titulaire a dit, donc confirmé. */
+async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (k: string) => string, maintenant: number): Promise<string> {
+  switch (outil) {
+    case "noter_fait":
       m.sql(
         "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)",
         await m.c(s("attribut").slice(0, 80), "faits:attribut"),
@@ -88,15 +152,47 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         maintenant,
       );
       return "Noted.";
-    case "noter_corvee":
-      m.sql("INSERT INTO missions (description_c, domaine, cree_le) VALUES (?, ?, ?)", await m.c(s("description"), "missions:description"), s("domaine") || "mails", maintenant);
-      return "Noted as a proposed mission.";
+    case "noter_corvee": {
+      const domaine = DOMAINES_CURSEUR.includes(s("domaine") as "mails") ? s("domaine") : "mails";
+      const corvee = await m.c(s("description").slice(0, 500), "missions:corvee");
+      m.sql(
+        "INSERT INTO missions (description_c, corvee_c, domaine, frequence, etat, cree_le) VALUES (?, ?, ?, ?, 'corvee', ?)",
+        await m.c(s("description").slice(0, 500), "missions:description"),
+        corvee,
+        domaine,
+        e.frequence ? s("frequence").slice(0, 40) : null,
+        maintenant,
+      );
+      return `Noted as chore ${m.dernier()}.`;
+    }
     case "noter_regle":
       m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), e.domaine ? s("domaine") : null, maintenant);
       return "Noted.";
-    case "terminer_accueil":
-      m.poser("accueil_termine", 1);
-      return "Onboarding finished.";
+    case "corriger_portrait":
+      await corrigerPortrait(m, { genre: s("genre") as "fait", id: Number(e.id), valeur: e.valeur === undefined ? undefined : s("valeur").slice(0, 2000), supprimer: e.supprimer === true });
+      return "Corrected.";
   }
   throw new Error("unknown tool");
+}
+
+/** Les états d'une mission que le titulaire peut poser. */
+export const ETATS_MISSION = ["proposee", "acceptee", "refusee"] as const;
+
+/** Corriger ou oublier un élément du portrait, d'un geste dans l'app ou en le disant à l'agent d'accueil : c'est confirmé. */
+export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
+  const table = ({ fait: "faits", personne: "personnes", regle: "regles", mission: "missions" } as const)[c.genre];
+  if (!table) throw new Error("genre inconnu");
+  if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
+  if (c.supprimer) {
+    m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    return;
+  }
+  if (!c.valeur) throw new Error("valeur attendue");
+  if (c.genre === "fait") m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+  else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
+  else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
+  else {
+    if (!ETATS_MISSION.includes(c.valeur as "acceptee")) throw new Error("état de mission inconnu");
+    m.sql("UPDATE missions SET etat = ? WHERE id = ?", c.valeur, c.id);
+  }
 }

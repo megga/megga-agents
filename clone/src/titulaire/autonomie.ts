@@ -20,6 +20,26 @@ export function autonomieDeDepart(): Autonomie {
   return Object.fromEntries(DOMAINES.map((d) => [d, parDomaine()])) as Autonomie;
 }
 
+/** Les domaines qui ont un curseur à l'écran (la mémoire n'en a pas : elle ne s'écrit que sur la demande du titulaire). */
+export const DOMAINES_CURSEUR = ["mails", "agenda", "administratif"] as const satisfies readonly Domaine[];
+
+/**
+ * Le curseur d'un domaine, à trois positions (docs/clone-agent/03, « Régler l'autonomie ») : observer (lit et résume, ne
+ * prépare rien), proposer (prépare tout, attend le oui), agir et rendre compte. Engager reste toujours à valider.
+ */
+export function niveauxDuCurseur(n: NiveauAutonomie): Record<Genre, NiveauAutonomie> {
+  if (n === "observer") return { lire: "agir", preparer: "observer", agir: "observer", envoyer: "observer", engager: "observer" };
+  if (n === "agir") return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "agir", engager: "proposer" };
+  return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "proposer", engager: "proposer" };
+}
+
+/** La position du curseur d'un domaine, lue dans son réglage genre par genre : le départ prudent est « proposer ». */
+export function positionDuCurseur(g: Record<Genre, NiveauAutonomie>): NiveauAutonomie {
+  if (g.envoyer === "agir") return "agir";
+  if (g.preparer === "observer") return "observer";
+  return "proposer";
+}
+
 export interface Action {
   domaine: Domaine;
   genre: Genre;
