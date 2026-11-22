@@ -80,6 +80,12 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
 
   // Le fil, relu à la porte une fois l'agent prêt : la porte fait foi, rien n'est gardé dans le navigateur.
   const restaure = useRef(false);
+  // L'agent jamais prêt (la porte injoignable au démarrage) : un souci au bout de 10 secondes, jamais un écran muet.
+  useEffect(() => {
+    if (isReady) return;
+    const minuteur = setTimeout(() => setSouci(TC.erreurGenerale), 10_000);
+    return () => clearTimeout(minuteur);
+  }, [isReady]);
   // eslint-disable-next-line react-hooks/immutability -- l'agent reprend le fil de la porte (plus bas)
   useEffect(() => {
     if (!isReady || restaure.current) return;
@@ -137,7 +143,8 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     // message retiré parce qu'il contenait un secret). Sinon, rien ne bouge : les cartes arrivées restent où elles sont.
     const derniers = await lireJson<{ echanges: Echange[] }>("/api/clone/conversation");
     const garde = derniers?.echanges.filter((x) => x.canal === "accueil" && x.auteur === "titulaire").at(-1)?.texte;
-    if (code || garde !== t) await resynchroniser();
+    // Le fil pas relu : on le dit, plutôt que de laisser à l'écran un message que la porte a peut-être remplacé.
+    if ((code || garde !== t) && !(await resynchroniser())) setSouci(TC.erreurGenerale);
     if (code) {
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
       else if (code !== "termine") setSouci(TC.erreurGenerale);
@@ -257,7 +264,9 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
       </div>
     );
   }
-  // La jauge part de la suggestion de l'agent ; une fois enregistrée, elle garde le choix du titulaire.
-  if (carte.genre === "autonomie") return <Jauge domaine={carte.domaine} depart={carte.suggestion} etat={etat} relire={relire} dansLeFil />;
+  // La jauge part du réglage enregistré, et de la suggestion de l'agent seulement s'il n'y en a pas : jamais l'écran ne
+  // montre autre chose que ce qui est réglé, même après une réouverture.
+  if (carte.genre === "autonomie")
+    return <Jauge domaine={carte.domaine} depart={etat.autonomie[carte.domaine] ?? carte.suggestion} etat={etat} relire={relire} dansLeFil />;
   return <PortraitVue portrait={portrait} relire={relire} />;
 }

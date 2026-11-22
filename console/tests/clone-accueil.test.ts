@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireAccueil } from "@/app/api/clone/accueil/route";
-import { POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
+import { GET as copilotkitLire, POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
 import { POST as regler } from "@/app/api/clone/autonomie/route";
 import { POST as lien } from "@/app/api/clone/comptes/lien/route";
 import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
@@ -95,7 +95,8 @@ describe("la route de CopilotKit", () => {
     porte.reponse = undefined;
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const u = new URL(url);
-      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte-secrete" });
+      // Une session par titulaire : chacune doit aller au clone de son titulaire, et à lui seul.
+      if (u.pathname === "/interne/session") return Response.json({ jeton: `session-porte-secrete-${JSON.parse(String(init.body)).titulaire}` });
       porte.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: { autorisation: new Headers(init.headers).get("authorization"), corps: JSON.parse(String(init.body)) } });
       const ev = (e: object) => `data: ${JSON.stringify(e)}\n\n`;
       const flux = [ev({ type: "RUN_STARTED", threadId: "t", runId: "r" }), ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }), ev({ type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Bonjour" }), ev({ type: "TEXT_MESSAGE_END", messageId: "m" }), ev({ type: "RUN_FINISHED", threadId: "t", runId: "r" })].join("");
@@ -114,9 +115,12 @@ describe("la route de CopilotKit", () => {
       expect(r.texte).not.toContain("session-porte-secrete");
     }
     expect(porte.appels.map((a) => [a.chemin, (a.corps as { autorisation: string }).autorisation])).toEqual([
-      ["/accueil/agui", "Bearer session-porte-secrete"],
-      ["/accueil/agui", "Bearer session-porte-secrete"],
+      ["/accueil/agui", "Bearer session-porte-secrete-t_a"],
+      ["/accueil/agui", "Bearer session-porte-secrete-t_b"],
     ]);
+    // Sans session de la console : rien, pas même la description de l'agent.
+    etat.titulaire = null;
+    expect((await copilotkitLire(new Request("https://app.megga.ai/api/clone/copilotkit/info"))).status).toBe(401);
   });
 });
 
