@@ -700,7 +700,10 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
-      m.sql("DELETE FROM questions WHERE source = ? AND etat <> 'repondue'", genre);
+      // Les questions de la source, et celles qui visent une ligne effacée.
+      m.sql("DELETE FROM questions WHERE source = ?", genre);
+      m.sql("DELETE FROM questions WHERE genre = 'personne' AND ref NOT IN (SELECT id FROM personnes)");
+      m.sql("DELETE FROM questions WHERE genre = 'conflit' AND ref NOT IN (SELECT id FROM faits)");
       m.sql("DELETE FROM styles WHERE source = ?", genre);
       m.sql("DELETE FROM sources WHERE genre = ?", genre);
       m.compter(`source_effacee_${genre}`);
@@ -712,7 +715,7 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     const l = [];
-    for (const q of m.sql<{ id: number; genre: string; texte_c: string; etat: string }>("SELECT id, genre, texte_c, etat FROM questions WHERE etat <> 'repondue' ORDER BY id"))
+    for (const q of m.sql<{ id: number; genre: string; texte_c: string; etat: string }>("SELECT id, genre, texte_c, etat FROM questions ORDER BY id"))
       l.push({ id: q.id, genre: q.genre, texte: await m.d(q.texte_c, "questions:texte"), etat: q.etat });
     return l;
   }
@@ -720,7 +723,7 @@ export class Titulaire extends DurableObject<Env> {
   async repondreQuestion(id: number, oui: boolean): Promise<void> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      repondre(this.m, id, oui);
+      await repondre(this.m, id, oui);
     });
   }
 

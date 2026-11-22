@@ -131,6 +131,8 @@ function maison(corps) {
       if (/\?/.test(bloc)) attente.push(n);
     }
     contenu = JSON.stringify({ personnes, services, attente });
+  } else if (sys.includes("Extract from these emails") && dernier.content.includes("ILLISIBLE")) {
+    contenu = "Je ne sais pas.";
   } else if (sys.includes("Extract from these emails")) {
     const personnes = [];
     const faits = [];
@@ -143,6 +145,11 @@ function maison(corps) {
       if (p) p.mails.push(n);
       else if (m) personnes.push({ nom: m[1], courriel: m[2], lien: "client", tutoiement: /\bSalut\b/.test(bloc), mails: [n] });
       if (/Écrit à Lyon/.test(bloc)) faits.push({ attribut: "ville", valeur: "Lyon", mail: n });
+      // Un modèle qui se répète : le même fait, la même personne, plusieurs fois pour un seul mail.
+      if (/DOUBLER/.test(bloc)) {
+        faits.push({ attribut: "ville", valeur: "Lyon", mail: n }, { attribut: "ville", valeur: "Lyon", mail: n });
+        personnes.push({ nom: m[1], courriel: m[2], mails: [n, n, n] });
+      }
       const phrase = bloc.match(/Voici le devis \d+\. Écrit à Lyon\./);
       if (phrase && exemples.length < 3) exemples.push({ mail: n, registre: "pro", texte: phrase[0] });
       // Un exemple inventé (pas dans le mail) : jamais gardé.

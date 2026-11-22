@@ -13,13 +13,12 @@ export async function pointDuJour(m: Magasin): Promise<void> {
   const attente = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'");
   const nonLus = m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0 AND source IS NULL");
   let texte = `Bonjour ${await m.prenom()} ! Depuis hier, j'ai mené ${faits} action${faits > 1 ? "s" : ""}. ${attente} attend${attente > 1 ? "ent" : ""} votre accord, et vous avez ${nonLus} mail${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}.`;
-  // Les questions de la consolidation, trois au plus, chacune posée une fois.
-  const questions = m.sql<{ id: number; texte_c: string }>("SELECT id, texte_c FROM questions WHERE etat = 'nouvelle' ORDER BY id LIMIT 3");
+  // Les questions de la consolidation, trois au plus, annoncées une fois (leur texte reste dans les questions, qui
+  // s'effacent avec leur source).
+  const questions = m.sql<{ id: number }>("SELECT id FROM questions WHERE etat = 'nouvelle' ORDER BY id LIMIT 3");
   if (questions.length) {
-    const l = [];
-    for (const [i, q] of questions.entries()) l.push(`${i + 1}. ${await m.d(q.texte_c, "questions:texte")}`);
-    texte += `\n\n${questions.length > 1 ? "Mes questions" : "Ma question"} :\n${l.join("\n")}`;
-    for (const q of questions) m.sql("UPDATE questions SET etat = 'posee' WHERE id = ?", q.id);
+    texte += ` J'ai ${questions.length > 1 ? `${questions.length} questions` : "une question"} pour vous.`;
+    for (const q of questions) m.sql("UPDATE questions SET etat = 'posee', cree_le = ? WHERE id = ?", Date.now(), q.id);
   }
   m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   const c = m.config();
@@ -103,6 +102,8 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     return;
   }
   if (payante && m.depenseDuJour().atteint) return plus_tard(6 * 3600_000);
+  // Les envoyés d'abord : ce sont eux qui font la ressemblance, et le plafond d'ingestion est commun.
+  if (recus && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes' AND etat = 'en_cours'").length) return plus_tard(15 * 60_000);
 
   // D'abord les mails déjà lus et pas encore extraits (une extraction reportée) : jamais deux lectures pour un lot.
   if (payante) {

@@ -8,7 +8,7 @@ import { comptesBranches } from "./comptes";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 
-export async function portrait(m: Magasin) {
+export async function portrait(m: Magasin, avecDecisions = true) {
   const faits = [];
   for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; source: string; certitude: number; confirme: number; sensible: number; vu: number }>(
     "SELECT id, attribut_c, valeur_c, source, certitude, confirme, sensible, vu FROM faits ORDER BY id",
@@ -62,7 +62,7 @@ export async function portrait(m: Magasin) {
     styles.push({ contexte: s.contexte, description: await m.d(s.description_c, "styles:description") });
   const decisions = [];
   for (const d of m.sql<{ id: number; domaine: string; situation_c: string; choix_c: string; raison_c: string | null; source: string; vu: number; certitude: number }>(
-    "SELECT id, domaine, situation_c, choix_c, raison_c, source, vu, certitude FROM decisions ORDER BY id",
+    `SELECT id, domaine, situation_c, choix_c, raison_c, source, vu, certitude FROM decisions ${avecDecisions ? "" : "WHERE 0"} ORDER BY id`,
   ))
     decisions.push({
       id: d.id,
@@ -103,9 +103,10 @@ const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim
 
 /** Les consignes du clone pour une tâche : son identité, ce qu'il sait du titulaire, son autonomie. */
 export async function dossier(m: Magasin): Promise<string> {
-  const p = await portrait(m);
+  const p = await portrait(m, false);
+  // Les meilleurs exemples (la consolidation les note), puis les plus récents.
   const exemples = [];
-  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY id DESC LIMIT 3")) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
+  for (const e of m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples ORDER BY qualite DESC, id DESC LIMIT 3")) exemples.push(exemple(await m.d(e.texte_c, "exemples:texte")));
   const config = m.config();
   const a = config.clone.autonomie;
   return consignesClone({
@@ -118,7 +119,8 @@ export async function dossier(m: Magasin): Promise<string> {
     faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
     // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés ; les vingt
     // plus récentes au plus (après des milliers de mails, il y en aurait des centaines à chaque tâche).
-    personnes: [...p.personnes.filter((x) => x.confirme), ...p.personnes.filter((x) => !x.confirme).slice(-PERSONNES_DEDUITES)].map((x) =>
+    // Jamais une personne lue seulement dans des mails reçus : son nom est écrit par l'expéditeur.
+    personnes: [...p.personnes.filter((x) => x.confirme), ...p.personnes.filter((x) => !x.confirme && x.source !== "gmail_recus").slice(-PERSONNES_DEDUITES)].map((x) =>
       x.confirme
         ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
         : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""}`),

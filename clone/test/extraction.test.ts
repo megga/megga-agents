@@ -106,7 +106,7 @@ describe("l'extraction riche", () => {
       await extraireLot(m as never, lot(m) as never, false);
     });
     let q = (await appel("/questions", jeton)).corps as Json[];
-    expect(q).toEqual([{ id: expect.any(Number), genre: "conflit", texte: "Vous m'avez dit « ville : Paris », un mail dit « Lyon ». Le mail a raison ?", etat: "nouvelle" }]);
+    expect(q).toEqual([{ id: expect.any(Number), genre: "conflit", texte: "Vous m'avez dit « ville : Paris ». Un mail dit « Lyon ». Je remplace ?", etat: "nouvelle" }]);
     let faits = (await appel("/portrait", jeton)).corps.faits.filter((f: Json) => f.attribut === "ville");
     expect(faits.map((f: Json) => [f.valeur, f.confirme])).toEqual([["Paris", true], ["Lyon", false]]);
     expect((await appel("/questions/repondre", jeton, { id: q[0].id, oui: true })).statut).toBe(200);
@@ -115,6 +115,91 @@ describe("l'extraction riche", () => {
     q = (await appel("/questions", jeton)).corps;
     expect(q).toEqual([]);
     expect((await appel("/questions/repondre", jeton, { id: 999, oui: true })).statut).toBe(400);
+  });
+
+  it("deux mails contredisent le même fait : un oui efface l'autre question ; un non ne revient jamais", async () => {
+    const { jeton, titulaire } = await inscrire("extraction4@exemple.fr");
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?)", await m.c("ville", "faits:attribut"), await m.c("Genève", "faits:valeur"), Date.now());
+      await mailEnvoye(m, "Voici le devis 1. Écrit à Lyon.");
+      await extraireLot(m as never, lot(m) as never, false);
+    });
+    let q = (await appel("/questions", jeton)).corps as Json[];
+    expect(q).toHaveLength(1);
+    // Non : Lyon s'efface, et un nouveau mail qui le redit ne le fait pas revenir.
+    await appel("/questions/repondre", jeton, { id: q[0].id, oui: false });
+    await dans(titulaire, async (m) => {
+      await mailEnvoye(m, "Voici le devis 2. Écrit à Lyon.");
+      await extraireLot(m as never, lot(m) as never, false);
+    });
+    expect((await appel("/questions", jeton)).corps).toEqual([]);
+    expect((await appel("/portrait", jeton)).corps.faits.map((f: Json) => f.valeur)).toEqual(["Genève"]);
+    // Deux conflits sur le même fait : le premier oui remplace, l'autre question s'efface.
+    await dans(titulaire, async (m) => {
+      for (const v of ["Paris", "Berne"])
+        m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le, ref, vu) VALUES (?, ?, 'gmail_envoyes', 0.3, 0, ?, 1, 1)", await m.c("ville", "faits:attribut"), await m.c(v, "faits:valeur"), Date.now());
+      const geneve = m.sql("SELECT id FROM faits WHERE confirme = 1")[0].id;
+      for (const x of m.sql("SELECT id FROM faits WHERE confirme = 0"))
+        m.sql("INSERT INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', ?, ?, ?, 'gmail_envoyes', ?)", x.id, geneve, await m.c("?", "questions:texte"), Date.now());
+    });
+    q = (await appel("/questions", jeton)).corps;
+    expect(q).toHaveLength(2);
+    await appel("/questions/repondre", jeton, { id: q[0].id, oui: true });
+    expect((await appel("/questions", jeton)).corps).toEqual([]);
+    expect((await appel("/portrait", jeton)).corps.faits.filter((f: Json) => f.confirme).map((f: Json) => f.valeur)).toEqual(["Paris"]);
+  });
+
+  it("vu compte des mails distincts, même quand le modèle se répète ; une sortie illisible n'efface rien avant trois essais", async () => {
+    const { titulaire } = await inscrire("extraction5@exemple.fr");
+    const r = await dans(titulaire, async (m) => {
+      await mailEnvoye(m, "DOUBLER Voici le devis 1. Écrit à Lyon.");
+      await extraireLot(m as never, lot(m) as never, false);
+      const vus = { fait: m.sql("SELECT vu FROM faits")[0].vu, personne: m.sql("SELECT vu FROM personnes")[0].vu };
+      const id = await mailEnvoye(m, "ILLISIBLE");
+      const essais = [];
+      for (let i = 0; i < 3; i++) essais.push(await extraireLot(m as never, lot(m) as never, false));
+      const corps = async () => m.d(m.sql("SELECT corps_c FROM mails WHERE id = ?", id)[0].corps_c, "mails:corps");
+      return { vus, essais, corps: await corps(), lu: m.sql("SELECT lu_par_ingestion FROM mails WHERE id = ?", id)[0].lu_par_ingestion };
+    });
+    expect(r).toEqual({ vus: { fait: 1, personne: 1 }, essais: ["reporte", "reporte", "fait"], corps: "", lu: 1 });
+  });
+
+  it("une personne lue dans un reçu puis dans un envoyé tient aux envoyés : effacer les reçus ne l'emporte pas", async () => {
+    const { jeton, titulaire } = await inscrire("extraction7@exemple.fr");
+    await dans(titulaire, async (m) => {
+      m.sql(
+        "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, source) VALUES ('recu', ?, ?, ?, ?, ?, 1, 0, 'r-1', 'gmail_recus')",
+        await m.c("Paul Durand <paul@exemple.fr>", "mails:de"),
+        await m.c("camille@gmail.example", "mails:a"),
+        await m.c("Bonjour", "mails:sujet"),
+        await m.c("Bonjour Camille.", "mails:corps"),
+        Date.now(),
+      );
+      await extraireLot(m as never, lot(m) as never, true);
+      await mailEnvoye(m, "Voici le devis 1. Écrit à Lyon.");
+      await extraireLot(m as never, lot(m) as never, false);
+      m.sql("INSERT INTO sources (genre, mois, etat, cree_le, maj_le, depuis, jusqua) VALUES ('gmail_recus', 3, 'finie', 0, 0, 0, 0)");
+      m.sql("INSERT INTO questions (genre, ref, texte_c, source, cree_le) VALUES ('personne', 999, ?, 'gmail_recus', ?)", await m.c("?", "questions:texte"), Date.now());
+    });
+    expect((await appel("/sources/arreter", jeton, { genre: "gmail_recus", effacer: true })).statut).toBe(200);
+    const p = (await appel("/portrait", jeton)).corps.personnes as Json[];
+    expect(p.map((x) => [x.courriel, x.source, x.vu])).toEqual([["paul@exemple.fr", "gmail_envoyes", 2]]);
+    expect((await appel("/questions", jeton)).corps).toEqual([]);
+  });
+
+  it("un expéditeur de mails reçus n'entre jamais dans les consignes du clone, ni dans une question", async () => {
+    const { jeton, titulaire } = await inscrire("extraction6@exemple.fr");
+    await brancher(jeton);
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(titulaire);
+    const d = await dans(titulaire, async (m) => {
+      m.sql("UPDATE personnes SET vu = 50");
+      await consolider(m as never);
+      return (await import("../src/titulaire/lectures")).dossier(m as never);
+    });
+    expect(d).not.toContain("EDF");
+    expect(d).not.toContain("julie@exemple.fr");
+    expect((await appel("/questions", jeton)).corps).toEqual([]);
   });
 });
 
@@ -130,23 +215,45 @@ describe("la consolidation de nuit", () => {
       // Deux doublons : la même adresse (une autre écriture du nom), le même nom sans adresse ; et des exemples en trop.
       for (const [nom, courriel] of [["Paul D.", "PAUL@exemple.fr"], ["Marc Petit", null], ["marc petit", null], ["Léa", "lea@exemple.fr"], ["Zoé", "zoe@exemple.fr"]])
         m.sql(
-          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, 'gmail_envoyes', 0, ?, 4, 0.76)",
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, 'gmail_envoyes', 0, ?, 4, 0.1)",
           await m.c(nom as string, "personnes:nom"),
           courriel ? await m.c(courriel, "personnes:courriel") : null,
+          Date.now(),
+        );
+      // Une personne confirmée, et un doublon déduit d'elle : la confirmée reste, le doublon s'y fond.
+      for (const confirme of [1, 0])
+        m.sql(
+          "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 2, 1)",
+          await m.c("Anne", "personnes:nom"),
+          await m.c("anne@exemple.fr", "personnes:courriel"),
+          confirme ? "accueil" : "gmail_envoyes",
+          confirme,
           Date.now(),
         );
       for (let i = 0; i < 4; i++)
         m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail:pro', ?, 'gmail_envoyes', ?, ?)", await m.c(`Exemple ${i}`, "exemples:texte"), Date.now(), i / 10);
     });
+    const paulAvant = await dans(titulaire, async (m) => {
+      for (const x of m.sql("SELECT nom_c, vu FROM personnes")) if ((await m.d(x.nom_c, "personnes:nom")) === "Paul Durand") return x.vu as number;
+      return 0;
+    });
     await jouer(titulaire, "consolidation", 1);
     const apres = await dans(titulaire, async (m) => ({
       paul: m.sql("SELECT vu FROM personnes WHERE source = 'gmail_envoyes'").length,
+      personnes: Object.fromEntries(
+        await Promise.all(m.sql("SELECT nom_c, vu, certitude, confirme FROM personnes").map(async (x) => [await m.d(x.nom_c, "personnes:nom"), [x.vu, x.certitude, x.confirme]])),
+      ),
       exemples: m.sql("SELECT COUNT(*) AS n FROM exemples WHERE contexte = 'mail:pro'")[0].n,
       questions: m.sql("SELECT genre, etat FROM questions"),
       suivante: m.sql("SELECT quand FROM echeances WHERE genre = 'consolidation'")[0]?.quand,
     }));
-    // Paul et Paul D. ne font qu'un, Marc Petit aussi : 2 + 5 - 2 personnes.
+    // Paul et Paul D. ne font qu'un, Marc Petit aussi : 2 + 5 - 2 personnes ; Anne, confirmée, garde sa ligne.
     expect(apres.paul).toBe(5);
+    expect(apres.personnes["Paul Durand"][0]).toBe(paulAvant + 4);
+    expect(apres.personnes["Marc Petit"]).toEqual([8, certitudeDe(8), 0]);
+    expect(apres.personnes["Léa"]).toEqual([4, certitudeDe(4), 0]);
+    expect(apres.personnes.Anne).toEqual([2, 1, 1]);
+    expect(Object.keys(apres.personnes)).toHaveLength(6);
     expect(apres.exemples).toBe(5);
     expect(apres.questions).toHaveLength(3);
     expect(apres.questions.every((q: Json) => q.genre === "personne" && q.etat === "nouvelle")).toBe(true);
@@ -158,20 +265,22 @@ describe("la consolidation de nuit", () => {
         await pointDuJour(m as never);
         return m.d(m.sql("SELECT texte_c FROM notifications ORDER BY id DESC LIMIT 1")[0].texte_c, "notifications:texte");
       });
-    const premier = await point();
-    expect(premier).toContain("Mes questions :\n1. ");
-    expect(premier).toMatch(/je l'ai lu dans \d+ de vos mails\. C'est juste \?/);
-    expect(await point()).not.toContain("Mes questions");
+    expect(await point()).toContain("J'ai 3 questions pour vous.");
+    expect(await point()).not.toContain("question");
     // Répondre : oui confirme la personne, non l'oublie.
     const q = (await appel("/questions", jeton)).corps as Json[];
-    expect(q.every((x) => x.etat === "posee")).toBe(true);
+    expect(q.every((x) => x.etat === "posee" && /je l'ai lu dans \d+ de vos mails\. C'est juste \?$/.test(x.texte))).toBe(true);
     await appel("/questions/repondre", jeton, { id: q[0].id, oui: true });
     await appel("/questions/repondre", jeton, { id: q[1].id, oui: false });
     const p = (await appel("/portrait", jeton)).corps.personnes as Json[];
-    expect(p.filter((x) => x.confirme)).toHaveLength(1);
-    expect(p).toHaveLength(4);
-    // Une nuit de plus : les questions répondues ne reviennent pas, une nouvelle peut venir.
+    expect(p.filter((x) => x.confirme)).toHaveLength(2);
+    expect(p).toHaveLength(5);
+    // Une nuit de plus : les questions répondues ne reviennent pas (ni la personne refusée, même relue), d'autres viennent.
+    const refusee = q[1].texte.split(" : ")[0];
     await dans(titulaire, async (m) => consolider(m as never));
-    expect((await appel("/questions", jeton)).corps.length).toBeLessThanOrEqual(3);
+    const apres2 = (await appel("/questions", jeton)).corps as Json[];
+    expect(apres2.map((x) => x.id)).not.toContain(q[0].id);
+    expect(apres2.some((x) => x.texte.startsWith(refusee))).toBe(false);
+    expect(apres2.some((x) => x.texte.startsWith(q[0].texte.split(" : ")[0]))).toBe(false);
   });
 });
