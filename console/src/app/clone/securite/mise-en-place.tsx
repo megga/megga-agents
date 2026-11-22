@@ -9,13 +9,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { cleDe } from "@/lib/cle-totp";
 import { TC } from "@/lib/textes-clone";
-
-/** La clé secrète lisible d'une adresse otpauth:// (pour la saisir à la main), par groupes de quatre. */
-function cleDe(uri: string): string {
-  const secret = new URL(uri).searchParams.get("secret") ?? "";
-  return secret.replace(/(.{4})/g, "$1 ").trim();
-}
 
 /**
  * Trois temps : le mot de passe (Better Auth le redemande pour poser la double authentification), le code QR à scanner puis le

@@ -195,11 +195,14 @@ export const TA = {
     "comptes.suspendu": "Suspendre un compte",
     "comptes.reactive": "Réactiver un compte",
     "comptes.deconnecte": "Déconnecter partout",
+    "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
     "compte.nom": "Changer son nom",
     "compte.motDePasse": "Changer son mot de passe",
     "compte.autresAppareils": "Déconnecter ses autres appareils",
+    "compte.doubleAuthentification": "Activer sa double authentification",
+    "compte.sansDoubleAuthentification": "Retirer sa double authentification",
   } as Record<string, string>,
 
   // Les onglets d'un client

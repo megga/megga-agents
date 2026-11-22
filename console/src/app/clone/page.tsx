@@ -2,8 +2,9 @@ import { Tete } from "@/components/console/tete";
 import { gardeClone } from "@/lib/clone-garde";
 import { TC } from "@/lib/textes-clone";
 import { Deconnexion } from "./deconnexion";
+import { MesDonnees } from "./donnees";
 
-// L'espace du clone (lot C1.4b) : la porte d'entrée. La conversation avec le clone arrive au lot C1.5, « Mes données » au C1.4c.
+// L'espace du clone (lot C1.4b) : la porte d'entrée, et Mes données (C1.4c). La conversation avec le clone arrive au lot C1.5.
 export default async function EspaceClone() {
   const e = await gardeClone();
   return (
@@ -12,6 +13,9 @@ export default async function EspaceClone() {
       <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TC.espaceTitre}</h1>
       <p className="m-0 text-[15px] text-muted-ink">{e.prenom}</p>
       <Deconnexion />
+      <div className="mt-6">
+        <MesDonnees />
+      </div>
     </main>
   );
 }

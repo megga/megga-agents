@@ -10,6 +10,7 @@ import { cloneDe, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./c
 import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
+import { noter } from "./admin/journal";
 import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import type { Base } from "./donnees/base";
@@ -98,7 +99,21 @@ export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).m
 /** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
 const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/revoke-sessions", "/revoke-other-sessions"];
 
-/** Les seuls chemins par lesquels un compte de clone ouvre une session : son mot de passe, puis sa double authentification. */
+const avecDoubleAuthentification = async (b: Base, utilisateur: string) =>
+  !!(await b.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', utilisateur))?.v;
+
+/** Au journal de l'admin, pour un membre seulement : la double authentification activée (premier code vérifié) ou retirée. */
+async function noterDoubleAuthentification(b: Base, u: { id: string; email: string; twoFactorEnabled?: unknown }, chemin: string | undefined): Promise<void> {
+  const action = chemin === "/two-factor/verify-totp" && u.twoFactorEnabled ? "compte.doubleAuthentification" : chemin === "/two-factor/disable" ? "compte.sansDoubleAuthentification" : null;
+  if (!action) return;
+  try {
+    if (await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", u.id)) await noter(b, { qui: u.id, courriel: u.email, action, cible: null, resultat: "ok", detail: null });
+  } catch (e) {
+    console.error("journal de l'admin :", e);
+  }
+}
+
+/** Les seuls chemins par lesquels un compte de clone (ou à double authentification) ouvre une session : son mot de passe, puis son code. */
 export const sessionDeClonePermise = (chemin: string) =>
   ["/sign-in/email", "/sign-up/email", "/change-password"].includes(chemin) || chemin.startsWith("/two-factor/");
 
@@ -129,14 +144,19 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             return u.image ? { data: { ...u, image: null } } : undefined;
           },
         },
-        update: { before: async (u, ctx) => verifierImageEcrite(u, ctx as Parameters<typeof verifierImageEcrite>[1]) },
+        update: {
+          before: async (u, ctx) => verifierImageEcrite(u, ctx as Parameters<typeof verifierImageEcrite>[1]),
+          after: async (u, ctx) => noterDoubleAuthentification(b, u, ctx?.path),
+        },
       },
       session: {
         create: {
-          // Un compte de clone n'ouvre de session que par son mot de passe (et sa double authentification, obligatoire) :
-          // jamais par Google ou Microsoft, ni par aucun autre chemin qui la contournerait.
+          // Un compte de clone, ou tout compte qui a posé sa double authentification, n'ouvre de session que par son mot de
+          // passe puis son code : jamais par Google ou Microsoft, ni par aucun autre chemin qui contournerait le code.
           before: async (s, ctx) => {
-            if (ctx?.path && !sessionDeClonePermise(ctx.path) && (await cloneDe(b, s.userId))) throw new APIError("FORBIDDEN", { code: "CLONE_SANS_SOCIAL", message: T.erreurGenerale });
+            if (!ctx?.path || sessionDeClonePermise(ctx.path)) return;
+            if ((await cloneDe(b, s.userId)) || (await avecDoubleAuthentification(b, s.userId)))
+              throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },

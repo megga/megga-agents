@@ -30,7 +30,15 @@ export async function creerTablesCode(b: Base): Promise<void> {
 
 /** Une demande de code de plus pour cette adresse IP et ce courriel ; false au-delà de 5 dans l'heure pour l'un ou l'autre. */
 export async function demandePermise(b: Base, ip: string, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
-  const cles = [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)];
+  return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)], maintenant);
+}
+
+/** Un essai de mot de passe de plus pour ce compte (l'effacement d'un clone) ; false au-delà de 5 dans l'heure. */
+export async function essaiPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`essai:${utilisateur}`, env)], maintenant);
+}
+
+async function permis(b: Base, cles: string[], maintenant: Date): Promise<boolean> {
   const depuis = new Date(maintenant.getTime() - 3600_000).toISOString();
   return b.transaction(async (tx) => {
     await tx.ecrire("DELETE FROM clone_demande WHERE le < ?", depuis);

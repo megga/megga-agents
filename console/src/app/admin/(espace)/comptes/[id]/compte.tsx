@@ -9,13 +9,23 @@ import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulair
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
+import { TS } from "@/lib/admin/textes-securite";
 
 // Les gestes sur un compte de la console, chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou
-// réactiver ; déconnecter partout, s'il a des sessions ouvertes. La page ne les montre qu'au membre qui en a la main.
+// réactiver ; déconnecter partout, s'il a des sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La page
+// ne les montre qu'au membre qui en a la main.
 
 const adresse = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 
-export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom: string; suspendu: boolean; sessions: number }) {
+export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main = true }: {
+  id: string;
+  nom: string;
+  suspendu: boolean;
+  sessions: number;
+  deuxFacteurs: boolean;
+  /** Suspendre et déconnecter : non pour un autre superadmin, dont seul le retrait de la double authentification est permis. */
+  main?: boolean;
+}) {
   const router = useRouter();
   const [motif, setMotif] = useState("");
   const [fait, setFait] = useState<string | null>(null);
@@ -38,7 +48,7 @@ export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom:
   return (
     <section className={cadre}>
       <h2 className={titreBloc}>{TA.gestesCompte}</h2>
-      {!suspendu && (
+      {main && !suspendu && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="compte-motif" className={etiquette}>{TA.motif}</Label>
           <Input id="compte-motif" value={motif} maxLength={200} autoComplete="off" onChange={(e) => setMotif(e.target.value)} className={champ} />
@@ -46,7 +56,7 @@ export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom:
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {suspendu ? (
+        {!main ? null : suspendu ? (
           <Confirmation
             titre={TA.reactiverTitre(nom)}
             effet={TA.effetReactiver}
@@ -69,7 +79,7 @@ export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom:
             {TA.suspendre}
           </Confirmation>
         )}
-        {sessions > 0 && (
+        {main && sessions > 0 && (
           <Confirmation
             titre={TA.deconnecterTitre(nom)}
             effet={TA.effetDeconnecter}
@@ -77,6 +87,16 @@ export function GestesCompte({ id, nom, suspendu, sessions }: { id: string; nom:
             onConfirmer={() => agir(`${adresse(id)}/sessions`, "DELETE", undefined, TA.sessionsFermees)}
           >
             {TA.deconnecterPartout}
+          </Confirmation>
+        )}
+        {deuxFacteurs && (
+          <Confirmation
+            titre={TS.retirerPour(nom)}
+            effet={TS.effetRetirerPour}
+            bouton={TS.retirer}
+            onConfirmer={() => agir(`${adresse(id)}/double-authentification`, "DELETE", undefined, TS.retiree)}
+          >
+            {TS.retirerDoubleAuthentification}
           </Confirmation>
         )}
       </div>

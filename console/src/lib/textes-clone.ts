@@ -44,6 +44,14 @@ export const TC = {
   seDeconnecter: "Se déconnecter",
   seDeconnecterConfirmer: "Se déconnecter ?",
   annuler: "Annuler",
+  // Mes données
+  mesDonnees: "Mes données",
+  telecharger: "Télécharger mes données",
+  telechargerConfirmer: "Télécharger toutes vos données ?",
+  telechargerBouton: "Télécharger",
+  effacer: "Effacer mon clone",
+  effacerConfirmer: "Effacer votre clone et toutes ses données ?",
+  effacerBouton: "Effacer",
   // Les refus
   erreurChamps: "Vérifiez les champs.",
   erreurMajeur: "Le clone est réservé aux adultes.",
@@ -54,6 +62,6 @@ export const TC = {
   erreurMotDePasse: "Mot de passe incorrect.",
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
   listeAttente: "Vous êtes sur la liste d'attente.",
-  erreurTropDeDemandes: "Trop de demandes. Réessayez dans une heure.",
+  erreurTropDeDemandes: "Trop de demandes.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
 } as const;

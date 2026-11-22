@@ -81,6 +81,34 @@ export async function revoquerClone(b: Base, utilisateur: string, env: Env = pro
   await porte("/interne/revoquer", { titulaire: lien.titulaire }, env).catch(() => console.error("révocation du clone impossible"));
 }
 
+/** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte, avec une session courte donnée à la console). */
+export async function exporterALaPorte(titulaire: string, env: Env = process.env): Promise<unknown> {
+  const { corps } = await porte<{ jeton?: string }>("/interne/session", { titulaire }, env);
+  if (!corps.jeton) throw new RefusPorte(502, "session absente");
+  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}/export`, { headers: { authorization: `Bearer ${corps.jeton}` }, signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw new RefusPorte(r.status, `porte ${r.status}`);
+  return r.json();
+}
+
+/**
+ * Le compte d'un clone, effacé de la console : ses sessions, ses accès, sa double authentification, sa photo, son lien au
+ * clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ */
+export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
+  await b.transaction(async (tx) => {
+    for (const sql of [
+      'DELETE FROM session WHERE "userId" = ?',
+      'DELETE FROM account WHERE "userId" = ?',
+      'DELETE FROM "twoFactor" WHERE "userId" = ?',
+      "DELETE FROM compte_connexion WHERE utilisateur = ?",
+      "DELETE FROM compte_photo WHERE utilisateur = ?",
+      "DELETE FROM clone_compte WHERE utilisateur = ?",
+      'DELETE FROM "user" WHERE id = ?',
+    ])
+      await tx.ecrire(sql, utilisateur);
+  });
+}
+
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
   await porte("/interne/effacer", { titulaire }, env);
