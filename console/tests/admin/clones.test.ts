@@ -21,11 +21,12 @@ vi.mock("@/lib/auth", async (original) => ({
   },
 }));
 
-const porte = { coupe: false, appels: [] as string[] };
+const porte = { coupe: false, panne: false, appels: [] as string[] };
 const ID = "t_abcdef123456";
 
 beforeEach(async () => {
   porte.coupe = false;
+  porte.panne = false;
   porte.appels.length = 0;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_ADMIN_JETON", "cle-admin-essai");
@@ -36,6 +37,7 @@ beforeEach(async () => {
     if (u.pathname === "/interne/admin/titulaire")
       return u.searchParams.get("id") === ID ? Response.json({ titulaire: ID, zone: "europe", pays: "FR", offre: "free", inscrit_le: "x", vu_le: null, coupe: porte.coupe, releve: {} }) : new Response(null, { status: 404 });
     if (u.pathname === "/interne/admin/couper") return (porte.coupe = true), Response.json({ coupe: true });
+    if (u.pathname === "/interne/admin/relancer" && porte.panne) return new Response(null, { status: 500 });
     if (u.pathname === "/interne/admin/relancer") return (porte.coupe = false), Response.json({ coupe: false });
     return new Response(null, { status: 404 });
   }));
@@ -128,6 +130,7 @@ describe("les clones dans l'admin", () => {
     await etat.db.ecrire("DELETE FROM admin_semis");
     await creerTablesAdmin(etat.db);
     expect(await droits("exploitation")).toEqual(["clients.voir", "clones.voir", "clones.gerer"]);
+    expect(await droits("administration")).toEqual(expect.arrayContaining(["clones.voir", "clones.gerer"]));
     expect(await droits("lecture")).not.toContain("clones.voir");
     // Retirés ensuite à l'écran, ils ne reviennent pas.
     await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'exploitation'", JSON.stringify(["clients.voir"]));
@@ -139,5 +142,20 @@ describe("les clones dans l'admin", () => {
     vi.stubEnv("CLONE_ADMIN_JETON", "");
     const r = await appeler(couper, "exploitant");
     expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([503, TCA.porteAbsente]);
+  });
+
+  it("une porte en panne pendant la confirmation rend la demande ; deux demandes simultanées n'en gardent qu'une", async () => {
+    porte.coupe = true;
+    await demander("exploitant");
+    porte.panne = true;
+    expect((await confirmer("second")).status).toBe(502);
+    porte.panne = false;
+    expect(await etat.db.un<{ demande_par: string }>("SELECT demande_par FROM admin_clone_relance")).toEqual({ demande_par: "exploitant" });
+    expect(await (await confirmer("second")).json()).toEqual({ geste: "confirmer" });
+    porte.coupe = true;
+    const [x, y] = await Promise.all([demander("exploitant"), demander("second")]);
+    expect([x.status, y.status].sort()).toEqual([200, 409]);
+    porte.coupe = false;
+    expect((await confirmer("chef")).status).toBe(409); // le clone n'est plus coupé
   });
 });

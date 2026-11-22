@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Barres } from "@/components/admin/barres";
 import { Carte } from "@/components/admin/carte";
 import { Bandeau } from "@/components/admin/erreurs";
@@ -142,7 +143,8 @@ export default async function VueEnsemble({ searchParams }: PageProps<"/admin">)
   const moteur = peut(a, "clients.voir");
   const comptes = peut(a, "comptes.voir"); // jamais à un externe (droitsEffectifs)
   const clones = peut(a, "clones.voir");
-  if (!moteur && !comptes) return clones ? <>{titre}<ChoixPopulation actif="/admin" /></> : titre;
+  // Rien côté entreprises, mais les clones : leur écran directement.
+  if (!moteur && !comptes) return clones ? redirect("/admin/clones") : titre;
   const jours = joursDe((await searchParams).jours);
   return (
     <>

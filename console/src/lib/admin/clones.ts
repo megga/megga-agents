@@ -114,10 +114,16 @@ export async function relancerClone(b: Base, a: Acces, titulaire: string, geste:
   const d = await demandeDeRelance(b, titulaire, maintenant);
   if (geste === "demander") {
     if (d) throw new Refus(409, TCA.dejaDemandee);
-    await b.ecrire(
-      "INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO UPDATE SET demande_par = excluded.demande_par, demande_le = excluded.demande_le",
+    // Une demande qui ne vaut plus (expirée, d'un membre retiré) laisse la place ; deux demandes simultanées : la première
+    // seule s'écrit, l'autre reçoit 409.
+    const perimee = await b.un<{ demande_par: string; demande_le: string }>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+    if (perimee)
+      await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, perimee.demande_par, perimee.demande_le);
+    const { changements } = await b.ecrire(
+      "INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO NOTHING",
       titulaire, a.utilisateur, maintenant.toISOString(),
     );
+    if (changements !== 1) throw new Refus(409, TCA.dejaDemandee);
     return;
   }
   if (!d) throw new Refus(409, TCA.plusDeDemande);

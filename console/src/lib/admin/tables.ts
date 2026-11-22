@@ -92,7 +92,7 @@ async function semisUniques(b: Base): Promise<void> {
       for (const d of ["clones.voir", "clones.gerer"]) droits.add(d);
       await tx.ecrire("UPDATE admin_role SET droits = ? WHERE id = ?", JSON.stringify([...droits]), id);
     }
-    await tx.ecrire("INSERT INTO admin_semis (nom) VALUES ('clones-c16')");
+    await tx.ecrire("INSERT INTO admin_semis (nom) VALUES ('clones-c16') ON CONFLICT DO NOTHING");
   });
 }
 

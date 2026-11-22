@@ -25,6 +25,22 @@ const jour = (iso: string) => new Intl.DateTimeFormat("fr-CH", { day: "2-digit",
 // L'offre et l'état sont déjà dans la fiche : le relevé ne les répète pas.
 const DEJA_DANS_LA_FICHE = new Set(["offre", "coupe"]);
 
+/** Le nom d'une mesure du relevé, en français ; une mesure inconnue garde son nom. */
+function nomMesure(k: string): string {
+  if (TCA.mesures[k]) return TCA.mesures[k];
+  if (k.startsWith("actions_")) return TCA.actions(k.slice(8));
+  if (k.startsWith("validations_")) return TCA.validations(k.slice(12));
+  return k;
+}
+
+/** Sa valeur : le coût en dollars (compté en millionièmes), l'instance prête par oui ou non, sinon le nombre. */
+function valeurMesure(k: string, v: number | string): string {
+  if (typeof v !== "number") return String(v);
+  if (k === "cout_micro") return TA.montantEn(v / 1_000_000, "USD");
+  if (k === "initialise") return v ? TCA.oui : TCA.non;
+  return TA.nombre(v);
+}
+
 function Repartition({ titre, colonne, valeurs, nom }: { titre: string; colonne: string; valeurs: Record<string, number>; nom: (c: string) => string }) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -40,7 +56,8 @@ function Repartition({ titre, colonne, valeurs, nom }: { titre: string; colonne:
 
 async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: string }) {
   const b = await pret();
-  const d = gerer ? await demandeDeRelance(b, f.titulaire) : null;
+  // Une demande ne compte que pour un clone encore coupé (une relance faite mais dont la réponse s'est perdue la laisse).
+  const d = gerer && f.coupe ? await demandeDeRelance(b, f.titulaire) : null;
   const qui = d && d.par !== moi ? ((await b.un<{ name: string | null; email: string }>('SELECT name, email FROM "user" WHERE id = ?', d.par)) ?? null) : null;
   return (
     <section className={cadre}>
@@ -63,7 +80,7 @@ async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: st
         vide={TCA.releveVide}
         lignes={Object.entries(f.releve)
           .filter(([k]) => !DEJA_DANS_LA_FICHE.has(k))
-          .map(([k, v]) => [<span key="k">{TCA.mesures[k] ?? k}</span>, <span key="v" className="tabular-nums">{typeof v === "number" ? TA.nombre(v) : String(v)}</span>])}
+          .map(([k, v]) => [<span key="k">{nomMesure(k)}</span>, <span key="v" className="tabular-nums">{valeurMesure(k, v)}</span>])}
       />
       {d && <p className="m-0 text-[13.5px] font-semibold text-muted-ink">{TCA.demandeePar(d.par === moi ? TCA.vous : qui?.name || qui?.email || d.par)}</p>}
       {gerer && <GestesClone id={f.titulaire} coupe={f.coupe} demandeParAutre={!!d && d.par !== moi} demandeParMoi={!!d && d.par === moi} />}
@@ -73,8 +90,9 @@ async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: st
 
 export default async function PageClones({ searchParams }: PageProps<"/admin/clones">) {
   const a = await gardePage("clones.voir");
+  const entreprises = peut(a, "clients.voir") || peut(a, "comptes.voir");
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TA.vueEnsemble}</h1>;
-  if (!clonesBranches()) return (<>{titre}<ChoixPopulation actif="/admin/clones" /><Bandeau etat="warn">{TCA.porteAbsente}</Bandeau></>);
+  if (!clonesBranches()) return (<>{titre}<ChoixPopulation actif="/admin/clones" entreprises={entreprises} /><Bandeau etat="warn">{TCA.porteAbsente}</Bandeau></>);
   const brut = (await searchParams).id;
   const id = typeof brut === "string" && brut ? identifiant(brut) : null;
   let t, f: Fiche | null = null, souci: string | null = null;
@@ -86,7 +104,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
   return (
     <>
       {titre}
-      <ChoixPopulation actif="/admin/clones" />
+      <ChoixPopulation actif="/admin/clones" entreprises={entreprises} />
       {souci && <Bandeau>{souci}</Bandeau>}
       {t && (
         <>
