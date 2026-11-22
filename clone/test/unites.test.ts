@@ -158,7 +158,7 @@ describe("la route maison par la liaison Workers AI", () => {
 describe("les motifs de règles", () => {
   it("des mots cherchés tels quels, sans majuscules ni accents, dans tout le texte ; jamais une expression régulière", () => {
     expect(termesDuMotif("Virement|IBAN")).toEqual(["virement", "iban"]);
-    for (const non of ["", "|", "a|virement", "x".repeat(201)]) expect(termesDuMotif(non), non).toBeNull();
+    for (const non of ["", "|", "a|virement", "x".repeat(201), "(facture|devis)", "\\bpayer\\b", "^iban$"]) expect(termesDuMotif(non), non).toBeNull();
     const a = autonomieDeDepart();
     const base = { domaine: "mails" as const, genre: "envoyer" as const, origine: "titulaire" as const, inconnus: [], dejaFait: true };
     const regle = (motif: string) => [{ id: 7, domaine: null, motif }];
@@ -168,8 +168,13 @@ describe("les motifs de règles", () => {
     const debut = Date.now();
     expect(decider({ ...base, texte: `${"a".repeat(5000)}!` }, a, regle("(a+)+$"), false).decision).not.toBe("refuser");
     expect(Date.now() - debut).toBeLessThan(200);
-    // Un motif qui ne vaut rien : l'action attend l'accord, elle ne passe jamais seule.
+    // Un motif qui ne vaut rien : l'action attend l'accord, elle ne passe jamais seule ; un refus d'une autre règle l'emporte.
     expect(decider({ ...base, texte: "bonjour" }, a, regle("|"), false).decision).toBe("observer");
+    expect(decider({ ...base, texte: "un virement" }, a, [{ id: 1, domaine: null, motif: "|" }, { id: 2, domaine: null, motif: "virement" }], false).decision).toBe("refuser");
+    expect(decider({ ...base, genre: "lire", texte: "bonjour" }, a, regle("|"), false).decision).not.toBe("observer");
+    // Blancs et signes invisibles ne font pas échapper à une règle.
+    for (const t of ["numéro de\ncarte", "numéro de\u00a0carte", "numéro  de carte", "vire\u200bment"])
+      expect(decider({ ...base, texte: t }, a, regle("numéro de carte|virement"), false).decision, JSON.stringify(t)).toBe("refuser");
   });
 });
 
