@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Barres } from "@/components/admin/barres";
 import { Carte } from "@/components/admin/carte";
 import { Bandeau } from "@/components/admin/erreurs";
@@ -16,6 +17,7 @@ import { agregerReleves, completer, type Sante } from "@/lib/admin/releves";
 import { joursDe, texteGenre } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 import { pret } from "@/lib/base";
+import { espaceDArrivee } from "@/lib/accueil";
 
 // La vue d'ensemble. Le bloc du moteur (clients.voir) : la période, les tuiles, les tours et le coût jour par jour, la santé de
 // chaque client, la pire d'abord, puis les clients par pays sur la carte du monde ; tout vient du relevé chiffré (une lecture
@@ -137,6 +139,9 @@ async function BlocConsole({ jours }: { jours: Jours }) {
 
 export default async function VueEnsemble({ searchParams }: PageProps<"/admin">) {
   const a = await gardePage();
+  // Un client (externe, une seule entreprise) n'arrive jamais ici : son espace, après la connexion comme après l'invitation.
+  const espace = espaceDArrivee(a);
+  if (espace) redirect(espace);
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TA.vueEnsemble}</h1>;
   const moteur = peut(a, "clients.voir");
   const comptes = peut(a, "comptes.voir"); // jamais à un externe (droitsEffectifs)

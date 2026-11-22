@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Console } from "@/components/console/console";
+import { espaceDArrivee } from "@/lib/accueil";
 import { accesDe } from "@/lib/admin/membres";
 import { lister } from "@/lib/agents";
 import { session } from "@/lib/auth";
@@ -14,7 +15,11 @@ export default async function Accueil() {
   if (!s) redirect("/connexion");
   // Membre de l'admin : exactement ceux à qui /admin s'ouvre (gardePage), pour que le menu ne mène jamais à une page 404.
   const b = await pret();
-  const membre = (await accesDe(b, s.user)) !== undefined;
+  const acces = await accesDe(b, s.user);
+  // Un client (externe, une seule entreprise) : l'espace de son entreprise, comme depuis /admin.
+  const espace = acces ? espaceDArrivee(acces) : null;
+  if (espace) redirect(espace);
+  const membre = acces !== undefined;
   return <Console entreprise={s.user.name || s.user.email} image={s.user.image ?? null} agentsInitiaux={await lister(b, s.user.id)} membre={membre} />;
 }
 
