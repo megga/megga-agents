@@ -83,12 +83,12 @@ describe("l'inscription", () => {
 });
 
 describe("la session", () => {
-  it("refuse une session absente, falsifiée ou d'un compte effacé, et n'offre pas encore de connexion par mot de passe", async () => {
+  it("refuse une session absente, falsifiée ou d'un compte effacé, et ne connecte personne elle-même (la console le fait)", async () => {
     expect((await appel("/moi")).statut).toBe(401);
     const { corps } = await inscrire("e@exemple.fr");
     const [c, sig] = corps.jeton.split(".");
     expect((await appel("/moi", { jeton: `${c}.${sig.replace(/^./, sig[0] === "a" ? "b" : "a")}` })).statut).toBe(401);
-    expect((await appel("/connexion", { corps: {} })).statut).toBe(501);
+    expect((await appel("/connexion", { corps: {} })).statut).toBe(404);
   });
 });
 

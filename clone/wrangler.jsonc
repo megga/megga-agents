@@ -33,5 +33,5 @@
     "MODE": "production"
   }
   // Secrets (wrangler secret put) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ZONE_ETATS_UNIS,
-  // STRIPE_SIGNATURE, CLE_ADMIN.
+  // STRIPE_SIGNATURE, CLE_ADMIN, CLE_CONSOLE (le jeton de la console, 32 caractères au moins).
 }

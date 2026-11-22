@@ -54,8 +54,11 @@ const texte = (v: unknown, nom: string, max = 4000): string => {
 
 const instance = instanceDe;
 
-async function inscription(env: Env, r: Request): Promise<Response> {
-  const c = await lireCorps(r);
+/**
+ * La naissance d'un titulaire : son clone, sa zone, sa place dans l'annuaire. Appelée par la console (/interne/titulaires),
+ * une fois le compte créé et protégé chez elle ; et, en essai seulement, directement (/inscription, avec une session).
+ */
+async function naissance(env: Env, c: Record<string, unknown>, avecSession: boolean): Promise<Response> {
   const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
   if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
   const prenom = texte(c.prenom, "prénom", 40);
@@ -100,7 +103,25 @@ async function inscription(env: Env, r: Request): Promise<Response> {
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
   }
-  return reponse({ titulaire, zone: choix.zone.nom, jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) }, 201);
+  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) } : {}) }, 201);
+}
+
+/**
+ * La console seule : un jeton qu'elle seule détient (CLE_CONSOLE, 32 caractères au moins). Les comptes des titulaires vivent
+ * chez elle (mot de passe, double authentification) ; la porte ne connaît que l'identifiant opaque qu'elle lui a donné.
+ */
+async function consoleAutorisee(env: Env, r: Request): Promise<boolean> {
+  const jeton = (r.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  if (!env.CLE_CONSOLE || env.CLE_CONSOLE.length < 32 || !jeton) return false;
+  return egal(await hmac(env.CLE_CONSOLE, jeton), await hmac(env.CLE_CONSOLE, env.CLE_CONSOLE));
+}
+
+/** Une session de la porte pour un titulaire actif, demandée par la console pour le compte qu'elle vient de vérifier. */
+async function sessionPourConsole(env: Env, r: Request): Promise<Response> {
+  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone) });
 }
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
@@ -154,9 +175,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     if (d === "trop") return tropVite();
   }
-  if (r.method === "POST" && chemin === "/inscription") return inscription(env, r);
+  // L'inscription directe ne sert qu'aux essais : en ligne, un titulaire naît par la console, compte protégé d'abord.
+  if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
+  if (r.method === "POST" && (chemin === "/interne/titulaires" || chemin === "/interne/session")) {
+    if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    return chemin === "/interne/titulaires" ? naissance(env, await lireCorps(r), false) : sessionPourConsole(env, r);
+  }
   if (r.method === "POST" && chemin === "/connexion")
-    return erreur("La connexion se fera par clé d'accès (passkey) et double authentification, au lot C1. Le prototype ne délivre une session qu'à l'inscription.", 501);
+    return erreur("La connexion se fait par la console (app.megga.ai), qui demande ensuite une session à la porte.", 404);
   if (r.method === "POST" && chemin === "/stripe") return stripe(env, r);
   if (r.method === "GET" && chemin === "/interne/releves") return releves(env, r);
 

@@ -19,4 +19,6 @@ export interface Env {
   CLE_ZONE_ETATS_UNIS?: string;
   STRIPE_SIGNATURE: string;
   CLE_ADMIN: string;
+  /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
+  CLE_CONSOLE?: string;
 }
