@@ -19,9 +19,9 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Column, Float, Integer, String, delete, insert, select, update
+from sqlalchemy import Column, Float, Integer, String, Text, delete, insert, inspect, select, text, update
 
-from noyau.stockage import _table
+from noyau.stockage import SCHEMA, _table
 
 CLE = "forfaits"
 STATUTS = ("essai", "actif", "retard", "parti")
@@ -116,10 +116,11 @@ class Abonnements:
             "megga_abonnements",
             Column("client", String(63), primary_key=True),
             Column("valeur", String(2000), nullable=False),
-            # Les identifiants Stripe du client, quand le paiement sera branché.
-            Column("stripe", String(500), nullable=True),
+            # Les identifiants Stripe du client et l'état de ses paiements (session, recharges, abonnements résiliés) : sans borne.
+            Column("stripe", Text, nullable=True),
             Column("maj_le", Float, nullable=False),
         )
+        self._elargir_stripe()
         _, self._r = _table(
             url,
             "megga_recharges",
@@ -161,6 +162,16 @@ class Abonnements:
             c.execute(insert(self._r).values(**r))
         return r
 
+    def _elargir_stripe(self) -> None:
+        """Une base créée quand la colonne stripe était un VARCHAR(500) : sous Postgres, elle passe en text (les lignes
+        restent, l'image précédente la lit toujours). SQLite ne borne pas la longueur."""
+        if self._e.dialect.name != "postgresql":
+            return
+        cols = {c["name"]: c["type"] for c in inspect(self._e).get_columns("megga_abonnements", schema=SCHEMA)}
+        if "stripe" in cols and getattr(cols["stripe"], "length", None) is not None:
+            with self._e.begin() as c:
+                c.execute(text(f'ALTER TABLE "{SCHEMA}".megga_abonnements ALTER COLUMN stripe TYPE text'))
+
     def stripe(self, client: str) -> dict:
         """Ce que l'atelier garde de Stripe pour ce client : client, abonnement, recharge en cours, recharges du mois."""
         with self._e.connect() as c:
@@ -188,8 +199,8 @@ class Abonnements:
             if garde is not None and not garde(actuel):
                 return None
             nouveau = {**actuel, **(champs(actuel) if callable(champs) else champs)}
-            c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(nouveau), maj_le=time.time()))
-        return nouveau
+            fait = c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(nouveau), maj_le=time.time()))
+        return nouveau if fait.rowcount else None  # un client retiré entre-temps : rien d'écrit
 
     def par_client_stripe(self, client_stripe: str) -> str | None:
         """Notre client d'après l'identifiant de son client chez Stripe."""

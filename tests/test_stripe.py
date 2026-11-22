@@ -24,7 +24,8 @@ class FauxStripe:
     def __init__(self):
         self.appels, self.payer = [], "paid"
         self.fermer, self.etat, self.annuler = 200, "open", 200  # les réponses de expire, de GET session et de DELETE
-        self.pendant_session = None  # appelé pendant la création d'une session : un webhook qui arrive au même moment
+        self.pendant_session = None
+        self.creer = 200  # la réponse de la création d'une session  # appelé pendant la création d'une session : un webhook qui arrive au même moment
 
     def __call__(self, r: httpx.Request):
         corps = {k: v[0] for k, v in parse_qs(r.content.decode()).items()}
@@ -33,6 +34,8 @@ class FauxStripe:
         if p == "/v1/customers":
             return httpx.Response(200, json={"id": "cus_1"})
         if p == "/v1/checkout/sessions":
+            if self.creer != 200:
+                return httpx.Response(self.creer, json={"error": {"message": "indisponible"}})
             if self.pendant_session:
                 self.pendant_session()
             n = sum(1 for _, q, _, _ in self.appels if q == "/v1/checkout/sessions")
@@ -310,3 +313,30 @@ def test_une_session_en_cours_ailleurs_n_en_ouvre_pas_une_seconde(atelier, tmp_p
     base.fusionner_stripe("exemple", {"reservee": time.time() - routes_stripe.RESERVEE_S - 1})  # abandonnée
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 200
     assert base.stripe("exemple").get("reservee") is None  # libérée après la création
+
+
+def test_les_ecritures_gardees(atelier, tmp_path):
+    """Réservation rendue après une erreur de Stripe ; la résiliation d'un autre abonnement, ou d'un abonnement étranger,
+    ne touche pas le client ; l'échec d'une ancienne facture de recharge n'efface pas la recharge en cours."""
+    from atelier.forfaits import Abonnements
+
+    t = atelier
+    base = Abonnements(f"sqlite:///{tmp_path}/a.db")
+    client = {**MEGGA, "x-megga-client": "exemple"}
+    t.stripe.creer = 500
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 502
+    assert base.stripe("exemple").get("reservee") is None  # rendue malgré l'erreur
+    t.stripe.creer = 200
+    # Sans abonnement relié, la résiliation d'un abonnement qui n'est pas de nos liens ne le fait pas partir.
+    evenement(t, "customer.subscription.deleted", {"id": "sub_9", "customer": "cus_1", "metadata": {}})
+    assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["abonnement"]["statut"] == "essai"
+    evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
+                                               "payment_status": "paid", "metadata": {"client": "exemple", "forfait": "essentiel"}})
+    evenement(t, "customer.subscription.deleted", {"id": "sub_2", "customer": "cus_1", "metadata": {"forfait": "essentiel"}})
+    c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
+    assert c["abonnement"]["statut"] == "actif" and c["stripe"]["relie"]
+    base.fusionner_stripe("exemple", {"recharge_en_cours": {"facture": "in_neuve", "quand": time.time()}})
+    evenement(t, "invoice.payment_failed", {"id": "in_vieille", "customer": "cus_1", "metadata": {"type": "recharge", "client": "exemple"}})
+    assert base.stripe("exemple")["recharge_en_cours"]["facture"] == "in_neuve"
+    evenement(t, "invoice.payment_failed", {"id": "in_neuve", "customer": "cus_1", "metadata": {"type": "recharge", "client": "exemple"}})
+    assert base.stripe("exemple")["recharge_en_cours"] is None
