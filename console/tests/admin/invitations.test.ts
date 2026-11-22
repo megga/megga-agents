@@ -105,7 +105,21 @@ describe("une invitation", () => {
     expect(invitation).toMatchObject({ role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-12-31", creeePar: "s" });
     const large = await creerInvitation(db, s, { ...corps, role: "administration", perimetre: "tous" }, T0);
     expect(await refusAsync(() => retirerInvitation(db, m, large.invitation.id, T0))).toMatchObject({ statut: 403, message: TA.escalade });
-    await retirerInvitation(db, m, invitation.id, T0);
+    // L'invitation d'un externe en attente : un superadmin seul la retire, comme son accès une fois acceptée.
+    expect(await refusAsync(() => retirerInvitation(db, m, invitation.id, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    await retirerInvitation(db, s, invitation.id, T0);
+  });
+
+  it("un ancien externe ne redevient membre interne que par un superadmin", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const petit = await creerRole(db, s, { nom: "Petit", droits: ["clients.voir"] });
+    const m = await membre(db, { utilisateur: "m", role: gestion.id, perimetre: ["a1"] });
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-11-19" });
+    const corps = { courriel: "x@megga.test", role: petit.id, externe: false, perimetre: ["a1"], finAcces: null };
+    const apres = new Date("2026-12-01T10:00:00Z"); // son accès d'externe est fini
+    expect(await refusAsync(() => creerInvitation(db, m, corps, apres))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect((await creerInvitation(db, s, corps, apres)).invitation).toMatchObject({ externe: false });
   });
 
   it("tient son rôle : il ne se retire pas tant qu'elle est en attente", async () => {

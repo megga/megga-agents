@@ -87,6 +87,10 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
     const externe = c.externe === true;
     // Un externe lit les conversations de son entreprise (l'espace du client) : seul un superadmin l'invite (Julien, 22.11.2026).
     if (externe && a && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
+    // Un ancien externe (arrivé en fin d'accès) ne redevient pas membre interne par l'invitation d'un autre qu'un superadmin.
+    if (a && !a.superadmin && (await tx.un(
+      `SELECT 1 AS n FROM admin_membre m JOIN "user" u ON u.id = m.utilisateur WHERE m.externe = 1 AND lower(u.email) = ?`, courriel,
+    ))) throw new Refus(403, TA.clientParSuperadmin);
     const regle = regleMembre(role.id, externe, lirePerimetre(c.perimetre ?? "tous", externe), lireFinAcces(c.finAcces ?? null));
     // Le rôle donné, relu dans la transaction, contre l'accès de l'auteur lu par garde pour cette requête.
     if (a && !aPuDonner(a, role, regle.perimetre)) throw new Refus(403, TA.escalade);
@@ -134,13 +138,14 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
   });
 }
 
-/** Sans être superadmin, on ne retire que l'invitation qu'on aurait pu faire. */
+/** Sans être superadmin, on ne retire que l'invitation qu'on aurait pu faire, jamais celle d'un externe. */
 export function retirerInvitation(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
   return b.transaction(async (tx) => {
     const l = await tx.un<Ligne>(`SELECT * FROM admin_invitation WHERE id = ? AND ${EN_ATTENTE}`, id, maintenant.toISOString());
     if (!l) throw new Refus(404, TA.invitationInvalide);
     const i = versInvitation(l);
     if (!aPuDonner(a, await lireRole(tx, i.role), i.perimetre)) throw new Refus(403, TA.escalade);
+    if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
     await tx.ecrire("UPDATE admin_invitation SET retiree_le = ? WHERE id = ?", maintenant.toISOString(), id);
   });
 }
