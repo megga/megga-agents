@@ -137,6 +137,9 @@ export const accueil = {
     appel<EtatAccueil>(client, "/accueil/reglages", "PUT", corps),
   preparer: (client: string) =>
     appel<{ version: number; manques?: string[]; a_brancher?: string[]; mise_en_service?: string }>(client, "/accueil/preparer", "POST", {}),
+  // L'abonnement (lot E4.3) : sans revenu, coût ni marge ; le paiement et le portail chez Stripe, pour le client seul.
+  abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
+  lienStripe: (client: string, quoi: "lien" | "portail") => appel<{ url?: unknown }>(client, `/stripe/${quoi}`, "POST", {}),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),
@@ -147,6 +150,18 @@ export const accueil = {
 
 /** Les conversations lues au plus (la liste) ; au-delà, l'écran dit qu'il montre les plus récentes. */
 export const LIMITE_CONVERSATIONS = 100;
+
+/** L'abonnement tel que le client le voit (GET /atelier/clients/{id}/abonnement). */
+export type Abonnement = {
+  forfait: string | null;
+  rythme: string;
+  statut: string;
+  prix_du_mois: number | null;
+  devise: string;
+  enveloppe: number;
+  consommees: number | null;
+  stripe: { relie: boolean };
+};
 
 /** La fiche du client, lue une fois par rendu : la mise en page de l'espace et sa page la demandent chacune (cache de React). */
 export const ficheDuRendu = cache((client: string) => accueil.client(client));

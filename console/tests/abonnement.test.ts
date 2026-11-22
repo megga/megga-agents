@@ -1,0 +1,119 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AbonnementEspace from "@/app/accueil/[client]/(pages)/abonnement/page";
+import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
+import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
+import type { Base } from "@/lib/donnees/base";
+import { adresseStripe, entreesEspace } from "@/lib/espace";
+import { T } from "@/lib/textes";
+import { baseEssai, membre } from "./admin/aides";
+
+// L'abonnement de l'espace du client (lot E4.3) : lu au nom du client, sans revenu ni coût ; son paiement et son portail
+// chez Stripe, au client seul, jamais à l'équipe de MEGGA ; le navigateur ne part que vers une adresse de Stripe.
+
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
+vi.mock("@/lib/auth", async (original) => ({
+  ...(await original<typeof import("@/lib/auth")>()),
+  session: async () => (etat.qui ? { user: { id: etat.qui, email: `${etat.qui}@megga.test`, name: etat.qui } } : null),
+  sessionDe: async (r: Request) => {
+    const qui = r.headers.get("x-essai-qui");
+    return qui ? { user: { id: qui, email: `${qui}@megga.test`, name: qui } } : null;
+  },
+}));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+  notFound: () => {
+    throw new Error("404");
+  },
+}));
+
+const CLIENT = "agence-essai";
+const ABONNEMENT = { client: CLIENT, forfait: "Essentiel", rythme: "mensuel", statut: "actif", prix_du_mois: 290, devise: "USD",
+  mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false } };
+const simule = { abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
+const appels: { methode: string; chemin: string; entetes: Record<string, string> }[] = [];
+
+beforeEach(async () => {
+  appels.length = 0;
+  simule.abonnement = ABONNEMENT;
+  simule.url = "https://checkout.stripe.com/c/pay/cs_essai";
+  simule.statut = 200;
+  vi.stubEnv("ATELIER_URL", "http://atelier.test");
+  vi.stubEnv("ATELIER_JETON", "jeton-megga");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
+    appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string> });
+    if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
+    if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
+    return Response.json(simule.abonnement);
+  }));
+  etat.db = await baseEssai();
+  await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: [CLIENT] });
+  await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
+  await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'administration'", JSON.stringify(["clients.voir", "versions.preparer"]));
+  etat.qui = "client";
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const html = (n: unknown) => renderToStaticMarkup(n as ReactNode);
+const page = () => AbonnementEspace({ params: Promise.resolve({ client: CLIENT }) } as never);
+const requete = (qui: string | null, origine = "http://localhost") =>
+  new Request(`http://localhost/api/accueil/${CLIENT}/stripe/lien`, { method: "POST", headers: { origin: origine, ...(qui ? { "x-essai-qui": qui } : {}) } });
+const cible = (quoi: string, client = CLIENT) => ({ params: Promise.resolve({ client, quoi }) });
+function geste(n: unknown): ReactElement<{ quoi: string }> | null {
+  if (Array.isArray(n)) return n.map(geste).find(Boolean) ?? null;
+  if (!isValidElement(n)) return null;
+  const el = n as ReactElement<Record<string, unknown>>;
+  return el.type === GesteStripe ? (el as ReactElement<{ quoi: string }>) : Object.values(el.props).map(geste).find(Boolean) ?? null;
+}
+
+describe("l'abonnement de l'espace", () => {
+  it("au client seul dans le menu", () => {
+    expect(entreesEspace(CLIENT).map((e) => e.ecran)).toContain("abonnement");
+    expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).not.toContain("abonnement");
+  });
+
+  it("le forfait, le statut, le mois et le prix, lus au nom du client ; payer, puis gérer son paiement", async () => {
+    const arbre = await page();
+    const h = html(arbre);
+    for (const t of ["Essentiel, mensuel", T.statuts.actif, "42 sur 200"]) expect(h, t).toContain(t);
+    expect(geste(arbre)?.props.quoi).toBe("lien");
+    simule.abonnement = { ...ABONNEMENT, stripe: { relie: true } };
+    expect(geste(await page())?.props.quoi).toBe("portail");
+    for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
+  });
+
+  it("sans abonnement, une phrase ; à l'équipe de MEGGA, la page n'existe pas", async () => {
+    simule.statut = 404;
+    expect(html(await page())).toContain(T.sansAbonnement.replaceAll("'", "&#x27;"));
+    etat.qui = "chef";
+    appels.length = 0;
+    await expect(page()).rejects.toThrow("404");
+    expect(appels).toEqual([]);
+  });
+
+  it("la route : au nom du client, une adresse de Stripe seulement ; refusée à MEGGA et ailleurs, avant tout appel", async () => {
+    const r = await stripe(requete("client"), cible("lien"));
+    expect([r.status, await r.json()]).toEqual([200, { url: "https://checkout.stripe.com/c/pay/cs_essai" }]);
+    expect(appels.map((a) => `${a.methode} ${a.chemin}`)).toEqual(["POST /stripe/lien"]);
+    appels.length = 0;
+    expect((await stripe(requete("chef"), cible("lien"))).status).toBe(403);
+    expect((await stripe(requete("client"), cible("autre"))).status).toBe(404);
+    expect((await stripe(requete("client"), cible("lien", "autre-client"))).status).toBe(404);
+    expect((await stripe(requete(null), cible("lien"))).status).toBe(401);
+    expect((await stripe(requete("client", "https://ailleurs.test"), cible("portail"))).status).toBe(403);
+    expect(appels).toEqual([]);
+    simule.url = "https://pieges.test/stripe";
+    expect((await stripe(requete("client"), cible("portail"))).status).toBe(502);
+    expect(adresseStripe("https://billing.stripe.com/p/session/x")).toBe("https://billing.stripe.com/p/session/x");
+    expect(adresseStripe("https://checkout.stripe.com.pieges.test/")).toBeNull();
+  });
+});

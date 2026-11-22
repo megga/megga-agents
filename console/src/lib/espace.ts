@@ -5,7 +5,7 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions";
+export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions" | "abonnement";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
@@ -13,7 +13,11 @@ const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "alertes", texte: T.menuAlertes },
   { ecran: "reglages", texte: T.menuReglages },
   { ecran: "versions", texte: T.menuVersions },
+  { ecran: "abonnement", texte: T.menuAbonnement },
 ];
+
+/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, son paiement). */
+const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "abonnement"];
 
 /** L'adresse d'un écran de l'espace : l'accueil est la conversation avec l'agent d'accueil (/accueil/[client]). */
 export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {
@@ -21,9 +25,14 @@ export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {
   return ecran === "accueil" ? accueil : `${accueil}/${ecran}`;
 }
 
-/** megga : un membre de l'équipe de MEGGA ; les conversations ne s'ouvrent qu'au client, son entrée n'apparaît pas. */
+/** megga : un membre de l'équipe de MEGGA ; les écrans du client seul n'apparaissent pas. */
 export function entreesEspace(client: string, megga = false): { ecran: Ecran; href: string; texte: string }[] {
-  return ECRANS.filter((e) => !(megga && e.ecran === "conversations")).map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
+  return ECRANS.filter((e) => !(megga && AU_CLIENT_SEUL.includes(e.ecran))).map((e) => ({ ...e, href: cheminEspace(client, e.ecran) }));
+}
+
+/** Une adresse de Stripe où le navigateur peut partir : le paiement ou le portail, jamais une autre. */
+export function adresseStripe(url: unknown): string | null {
+  return typeof url === "string" && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(url) ? url : null;
 }
 
 /** Une personne qui a écrit à l'agent : un numéro, ou api:<logiciel>:<identifiant> (noyau/suivi.py, PERSONNE). */

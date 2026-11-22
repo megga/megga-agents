@@ -193,4 +193,18 @@ export const T = {
   manqueEncore: (liste: string) => `Il manque encore ${liste}.`,
   manques: { activite: "l'activité", modele: "le modèle", prenom: "le prénom" } as Record<string, string>,
   modeleDansAccueil: "Le modèle se choisit en parlant, dans l'Accueil.",
+  // L'abonnement du client (lot E4.3, nouveau) : à lui seul ; son paiement et son portail chez Stripe
+  menuAbonnement: "Abonnement",
+  sansAbonnement: "Aucun abonnement pour l'instant : MEGGA vous le propose.",
+  forfait: "Forfait",
+  statutAbonnement: "Statut",
+  conversationsDuMois: "Conversations ce mois-ci",
+  prixParMois: "Prix par mois",
+  conversationsSur: (n: string, total: string) => `${n} sur ${total}`,
+  statuts: { essai: "Essai", actif: "Actif", retard: "Paiement en retard", parti: "Résilié" } as Record<string, string>,
+  rythmes: { mensuel: "mensuel", annuel: "annuel" } as Record<string, string>,
+  payerCarte: "Payer par carte",
+  gererPaiement: "Gérer mon paiement",
+  gererPaiementDetail: "Votre carte, vos factures, la résiliation : chez Stripe.",
+  ouvertureStripe: "Ouverture de Stripe",
 } as const;
