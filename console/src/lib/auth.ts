@@ -4,6 +4,8 @@ import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
+import { twoFactor } from "better-auth/plugins/two-factor";
+import { ENTETE_CLONE, jetonInscriptionClone } from "./clone";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
@@ -63,7 +65,11 @@ async function noterSansBloquer(b: Base, utilisateur: string): Promise<void> {
  * invitation en attente ne suffit pas, sinon qui connaît l'adresse d'un invité prendrait son compte avant lui. L'invitation
  * n'est pas consommée ici : elle s'accepte ensuite par sa route (POST /api/admin/invitation).
  */
-async function verifierInvitation(b: Base, courriel: string, ctx: { path?: string; headers?: Headers } | null): Promise<void> {
+async function verifierInvitation(b: Base, courriel: string, ctx: { path?: string; headers?: Headers } | null, env: Env): Promise<void> {
+  // L'inscription d'un clone, faite par la route du serveur (/api/clone/inscription) : son jeton ne quitte jamais le serveur.
+  const clone = ctx?.path === INSCRIPTION_COURRIEL ? ctx.headers?.get(ENTETE_CLONE) : null;
+  const attendu = jetonInscriptionClone(env);
+  if (clone && attendu && clone === attendu) return;
   const jeton = ctx?.path === INSCRIPTION_COURRIEL ? ctx.headers?.get(ENTETE_INVITATION) : null;
   if (jeton && (await invitationPour(b, jeton, courriel))) return;
   throw new APIError("FORBIDDEN", { code: "INSCRIPTION_SUR_INVITATION", message: T.inscriptionSurInvitation });
@@ -111,7 +117,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         // sans refuser l'inscription ; la photo se pose ensuite depuis Mon compte.
         create: {
           before: async (u, ctx) => {
-            if (!ouverte) await verifierInvitation(b, u.email, ctx);
+            if (!ouverte) await verifierInvitation(b, u.email, ctx, env);
             return u.image ? { data: { ...u, image: null } } : undefined;
           },
         },
@@ -120,7 +126,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       session: { create: { after: async (s) => noterSansBloquer(b, s.userId) } },
     },
     disabledPaths: CHEMINS_ADMIN_FERMES,
-    plugins: [admin({ bannedUserMessage: T.compteSuspendu }), nextCookies()],
+    // La double authentification (code à 6 chiffres d'une application) : obligatoire pour un clone (lib/clone.ts, pages du
+    // clone), proposée aux entreprises dans Mon compte.
+    plugins: [admin({ bannedUserMessage: T.compteSuspendu }), twoFactor({ issuer: "MEGGA" }), nextCookies()],
   };
 }
 

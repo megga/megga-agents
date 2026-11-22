@@ -249,6 +249,8 @@ test("l'aiguillage : l'espace client sur app.megga.ai, l'admin sur console.megga
   };
   assert.deepEqual(vers("https://console.megga.ai/accueil/four-seasons/compte?x=1"), [308, "https://app.megga.ai/accueil/four-seasons/compte?x=1"]);
   assert.deepEqual(vers("https://console.megga.ai/api/accueil/four-seasons", "POST"), [308, "https://app.megga.ai/api/accueil/four-seasons"]);
+  assert.deepEqual(vers("https://console.megga.ai/clone/inscription"), [308, "https://app.megga.ai/clone/inscription"]);
+  assert.deepEqual(vers("https://console.megga.ai/api/clone/inscription", "POST"), [308, "https://app.megga.ai/api/clone/inscription"]);
   assert.deepEqual(vers("https://app.megga.ai/admin/clients"), [308, "https://console.megga.ai/admin/clients"]);
   assert.deepEqual(vers("https://app.megga.ai/api/admin/comptes"), [308, "https://console.megga.ai/api/admin/comptes"]);
   // Ce qui reste où il est : l'admin sur l'admin, l'espace sur l'espace, l'invitation et la connexion partout.

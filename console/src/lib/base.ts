@@ -1,5 +1,6 @@
 import "server-only";
 import { creerTablesAdmin } from "./admin/tables";
+import { creerTableClone } from "./clone";
 import { migrer } from "./auth";
 import { ouvrirBase, type Base } from "./donnees/base";
 
@@ -24,6 +25,7 @@ export async function preparer(b: Base): Promise<void> {
   )`);
   await b.executer("CREATE INDEX IF NOT EXISTS agent_utilisateur ON agent (utilisateur)");
   await creerTablesAdmin(b);
+  await creerTableClone(b);
 }
 
 /** La base de la console, ouverte une fois ; ses tables sont prêtes après pret(). */

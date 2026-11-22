@@ -1,0 +1,85 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { Base } from "./donnees/base";
+
+// Le clone d'un compte (lot C1.4b). Le compte vit ici (Better Auth : mot de passe, double authentification) ; le clone vit
+// dans la porte du clone (clone/, Cloudflare), qui ne connaît qu'un identifiant opaque. La console seule lui parle, avec son
+// jeton (CLONE_JETON, le CLE_CONSOLE de la porte), jamais le navigateur.
+
+type Env = Record<string, string | undefined>;
+
+/** La porte du clone est-elle branchée ? Sinon, tout l'espace du clone répond « pas encore ouvert ». */
+export function cloneBranche(env: Env = process.env): boolean {
+  return !!env.CLONE_URL && (env.CLONE_JETON?.length ?? 0) >= 32;
+}
+
+export async function creerTableClone(b: Base): Promise<void> {
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_compte (
+    utilisateur TEXT PRIMARY KEY,
+    titulaire TEXT NOT NULL UNIQUE,
+    zone TEXT NOT NULL,
+    cree_le TEXT NOT NULL
+  )`);
+}
+
+export type Lien = { titulaire: string; zone: string };
+
+export async function cloneDe(b: Base, utilisateur: string): Promise<Lien | undefined> {
+  return b.un<Lien>("SELECT titulaire, zone FROM clone_compte WHERE utilisateur = ?", utilisateur);
+}
+
+export async function lier(b: Base, utilisateur: string, l: Lien): Promise<void> {
+  await b.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, ?, ?)", utilisateur, l.titulaire, l.zone, new Date().toISOString());
+}
+
+export class RefusPorte extends Error {
+  constructor(
+    readonly statut: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Un appel à la porte, borné à 10 secondes ; son statut et son corps JSON, ou RefusPorte. */
+export async function porte<T>(chemin: string, corps: unknown, env: Env = process.env): Promise<{ statut: number; corps: T }> {
+  if (!cloneBranche(env)) throw new RefusPorte(503, "porte non branchée");
+  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${env.CLONE_JETON}` },
+    body: JSON.stringify(corps),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const c = (await r.json().catch(() => ({}))) as T & { erreur?: string };
+  if (!r.ok) throw new RefusPorte(r.status, c.erreur ?? `porte ${r.status}`);
+  return { statut: r.status, corps: c };
+}
+
+/** La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). */
+export async function naitre(
+  d: { courriel: string; prenom: string; pays: string; accordUe: boolean },
+  env: Env = process.env,
+): Promise<Lien | { attente: string }> {
+  const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string }>(
+    "/interne/titulaires",
+    { courriel: d.courriel, prenom: d.prenom, pays: d.pays, accord_ue: d.accordUe, consentements: { traitement: true, comptes: true } },
+    env,
+  );
+  if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
+  return { titulaire: corps.titulaire, zone: corps.zone };
+}
+
+/** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
+export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/effacer", { titulaire }, env);
+}
+
+/**
+ * Le jeton qui marque une inscription de clone faite par cette console (route /api/clone/inscription) : Better Auth la laisse
+ * passer même quand l'inscription est sur invitation. Il vient du secret de Better Auth, sans jamais quitter le serveur.
+ */
+export function jetonInscriptionClone(env: Env = process.env): string | null {
+  return env.BETTER_AUTH_SECRET ? createHash("sha256").update(`inscription-clone:${env.BETTER_AUTH_SECRET}`).digest("base64url") : null;
+}
+
+export const ENTETE_CLONE = "x-megga-inscription-clone";
