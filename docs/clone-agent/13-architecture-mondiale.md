@@ -46,8 +46,8 @@ flowchart TB
   T --> F
   T --> G
   W --> G
-  G -->|données brutes| OM[Modèles ouverts à la demande<br/>dans la zone, payés au jeton]
-  G -->|texte pseudonymisé seulement| EX[Modèle extérieur<br/>Claude, voie de la zone]
+  G -->|données brutes| OM[Modèles ouverts à la demande<br/>Workers AI, payés au jeton]
+  G -->|texte pseudonymisé seulement| EX[Modèle extérieur<br/>Claude, API de la plateforme]
   T --> CO[Connecteurs directs<br/>Gmail, Agenda, Outlook]
 ```
 
@@ -94,8 +94,8 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 | Annuaire | D1 (déjà là, en juridiction UE) | à l'usage | aucun |
 | Fichiers | R2 en juridiction | au Go stocké, sans frais de sortie | aucun |
 | Navigateur (C6) | Browser Rendering de Cloudflare, ou un conteneur à la demande | à l'heure de navigateur | aucun |
-| Modèles ouverts (données brutes, classe A) | modèles servis à la demande dans la zone (Workers AI, ou un hébergeur européen d'inférence au jeton) | au jeton | aucun |
-| Modèle extérieur (texte pseudonymisé) | Claude, par la voie de la zone | au jeton | aucun |
+| Modèles ouverts (données brutes, classe A) | Workers AI | au jeton | aucun |
+| Modèle extérieur (texte pseudonymisé) | Claude, par l'API de la plateforme Claude | au jeton | aucun |
 | Connecteurs Gmail, Agenda, Outlook | notre code, dans l'instance | rien (les API sont gratuites) | la validation de Google, voir la feuille de route |
 | Longue traîne des connecteurs | Composio | à l'appel | forfait gratuit d'abord |
 | Paiements | Stripe, avec le calcul des taxes du monde entier | au pourcentage | aucun |
@@ -107,7 +107,7 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 
 [12-confidentialite.md](12-confidentialite.md) prévoyait deux cartes graphiques par zone, environ 10 800 $ par mois : une avance que l'on n'a pas. La règle de confidentialité ne change pas ; seul le moyen change, par étapes :
 
-1. **Au départ** : les modèles ouverts sont servis **à la demande, au jeton**, par un hébergeur d'infrastructure dans la zone, sous contrat de sous-traitance, sans conservation ni entraînement. Ce n'est pas un éditeur de modèles qui lit les données : c'est le même statut que l'hébergeur de la base. Candidats : Workers AI de Cloudflare (déjà notre hébergeur ; modèles ouverts comme gpt-oss, Qwen, Whisper ; **la tenue de la juridiction UE est à vérifier**), et en Europe un hébergeur souverain d'inférence au jeton. Le choix se fait en C1 sur trois critères : la zone, l'absence de conservation, le prix.
+1. **Au départ** : les modèles ouverts sont servis **à la demande, au jeton**, par Workers AI de Cloudflare, déjà notre hébergeur, sans conservation ni entraînement ([14](14-verifications-c1.md)). Ce n'est pas un éditeur de modèles qui lit les données : c'est le même statut que l'hébergeur de la base.
 2. **Au seuil** : quand la facture mensuelle de ces modèles dans une zone dépasse le coût de deux cartes dédiées (environ 3 600 $ par mois), on passe à nos propres cartes dans cette zone. C'est alors moins cher, et c'est payé par les clients déjà là.
 3. **Plus tard** : l'informatique confidentielle (enclaves sur les cartes graphiques, attestées), pour la zone Suisse et l'offre Ultra.
 
@@ -186,7 +186,7 @@ Résultats du 22.11.2026 : [14-verifications-c1.md](14-verifications-c1.md).
 
 ## Questions pour Julien
 
-1. Le moteur du clone en TypeScript, dans une instance par titulaire, plutôt qu'en Python dans des pools ?
+1. Tranchée le 22.11.2026 ([14](14-verifications-c1.md)) : le moteur en TypeScript, une instance par titulaire.
 2. La règle de déclenchement des coûts fixes (couverts une fois et demie par la marge) et la valve du gratuit.
-3. Les modèles ouverts à la demande chez un hébergeur au départ, puis nos cartes au seuil : d'accord avec 12 ?
+3. Tranchée en partie le 22.11.2026 ([14](14-verifications-c1.md)) : Workers AI au départ. Reste : nos cartes au seuil.
 4. Le calendrier des certifications (ISO 27001 en phase 2) et la question de l'hébergement des données de santé.

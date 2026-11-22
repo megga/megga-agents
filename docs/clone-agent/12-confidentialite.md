@@ -4,9 +4,7 @@ Exigence de Thomas (21.11.2026) : le clone traitera des données sensibles ; ell
 
 ## La stratégie en une phrase
 
-**Les données brutes du titulaire ne quittent jamais sa cellule (ou sa machine) : elles sont traitées par des modèles que MEGGA fait tourner elle-même dans la zone ; un modèle extérieur ne reçoit que du texte pseudonymisé, jamais les données les plus sensibles, et toujours par une seule porte de sortie qui l'impose.**
-
-**Décidé par Julien le 22.11.2026** ([14](14-verifications-c1.md)) : les modèles maison tournent sur Workers AI de Cloudflare, sans garantie de traitement dans la zone, et Claude passe par l'API de la plateforme Claude. Le sas, les classes et la passerelle unique restent.
+**Les données brutes du titulaire ne vont jamais à un modèle extérieur : elles sont traitées par des modèles ouverts, sur Workers AI de Cloudflare au départ (décision de Julien, [14](14-verifications-c1.md)) ; un modèle extérieur ne reçoit que du texte pseudonymisé, jamais les données les plus sensibles, et toujours par une seule porte de sortie qui l'impose.**
 
 Quatre pièces :
 
@@ -72,7 +70,7 @@ Avant tout appel à un modèle extérieur, le sas (dans la passerelle, dans la z
 flowchart LR
   AG[Agent du clone<br/>pool, dans la zone] --> PG{Passerelle des modèles<br/>seule sortie permise}
   PG --> CL[Classement<br/>A, B ou C]
-  CL -->|A : sensible| MM[Modèles maison<br/>dans la zone]
+  CL -->|A : sensible| MM[Modèles maison<br/>Workers AI]
   CL -->|B : personnelle| CH{La tâche demande-t-elle<br/>un modèle extérieur ?}
   CH -->|non| MM
   CH -->|oui| SAS[Sas : pseudonymiser]
@@ -117,13 +115,13 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
 **Garanti par construction** : aucun texte brut du titulaire, ni aucune donnée de classe A, ne part vers un modèle extérieur ; un conteneur compromis ne peut pas contourner la passerelle ; un fournisseur ne peut pas relier les tâches d'un titulaire par les jetons.
 
 **À dire honnêtement** :
-- **La pseudonymisation n'est pas l'anonymisation au sens du RGPD** : MEGGA garde la correspondance, donc les données restent personnelles pour nous, et le fournisseur extérieur reste un sous-traitant sous contrat (accord de traitement, aucune conservation, aucun entraînement, voie de la zone). La CJUE a jugé en 2025 (affaire du Conseil de résolution unique) que des données pseudonymisées peuvent ne pas être personnelles pour un destinataire qui n'a aucun moyen raisonnable de ré-identifier : un argument fort pour nous, **à faire confirmer par le juriste**.
+- **La pseudonymisation n'est pas l'anonymisation au sens du RGPD** : MEGGA garde la correspondance, donc les données restent personnelles pour nous, et le fournisseur extérieur reste un sous-traitant sous contrat (accord de traitement, aucune conservation, aucun entraînement). La CJUE a jugé en 2025 (affaire du Conseil de résolution unique) que des données pseudonymisées peuvent ne pas être personnelles pour un destinataire qui n'a aucun moyen raisonnable de ré-identifier : un argument fort pour nous, **à faire confirmer par le juriste**.
 - **Aucune détection n'est parfaite** : un nom mal écrit, un surnom, un détail très singulier peut passer. D'où le classement prudent, la classe A qui ne sort jamais, le refus en cas de doute, et les essais ci-dessous.
 - **La qualité a un prix** : un modèle extérieur qui voit `[PERSONNE_1]` écrit presque aussi bien, mais pas toujours (un prénom porte un ton, une culture). Le jeu « Qui a écrit ça ? » (03) mesure l'écart, tâche par tâche.
 
 ## Ce que ça coûte
 
-> **Mis à jour par [13-architecture-mondiale.md](13-architecture-mondiale.md)** : sans trésorerie à avancer, les modèles maison commencent **à la demande, au jeton**, chez un hébergeur d'infrastructure dans la zone, sous contrat, sans conservation ni entraînement. Les cartes ci-dessous ne sont louées qu'au seuil, quand la facture mensuelle des modèles d'une zone dépasse leur coût. La règle de confidentialité ne change pas.
+> **Mis à jour par [13-architecture-mondiale.md](13-architecture-mondiale.md)** : sans trésorerie à avancer, les modèles maison commencent **à la demande, au jeton**, sur Workers AI ([14](14-verifications-c1.md)), sous contrat, sans conservation ni entraînement. Les cartes ci-dessous ne sont louées qu'au seuil, quand la facture mensuelle des modèles d'une zone dépasse leur coût. La règle de confidentialité ne change pas.
 
 | Poste | Ordre de grandeur (hypothèses, à mesurer en C1) |
 |---|---|
@@ -147,7 +145,7 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
 | Lot | Ajout |
 |---|---|
 | C1 | la passerelle unique, la sortie réseau fermée des conteneurs, les trois classes dans le schéma, le journal sans contenu, les canaris |
-| C1 | le premier pool de modèles maison dans la zone Europe (classement, détection, embeddings, transcription, tâches simples) |
+| C1 | les modèles maison sur Workers AI (classement, détection, embeddings, transcription, tâches simples) |
 | C3 | le sas de pseudonymisation et de ré-identification, le classement à l'ingestion, la généralisation des détails qui identifient |
 | C4 | les niveaux Standard et Strict, le journal de confidentialité dans l'app, la règle WhatsApp |
 | C6 | les règles du navigateur (recettes sans modèle, masquage des captures, sites sensibles en vision maison) |

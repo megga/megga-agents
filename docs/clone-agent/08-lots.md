@@ -93,7 +93,7 @@ flowchart LR
 - **Fini quand** : sur un mois d'essai, la distance d'édition baisse et le taux sans retouche monte, semaine après semaine.
 - **Essais** : une correction répétée devient une règle ; une contradiction devient une question, jamais un écrasement ; un oubli efface aussi ce qui en a été déduit.
 
-**Version publique 1** : après C5, sur décision de Julien. Avant : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix fixé sur les coûts mesurés.
+**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Avant l'ouverture : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix fixé sur les coûts mesurés.
 
 ## C6. Le navigateur dans le cloud
 
@@ -128,7 +128,7 @@ flowchart LR
 
 ### Avant C1 (Julien)
 
-Les questions 1, 2 et 5 sont tranchées le 22.11.2026 : [14-verifications-c1.md](14-verifications-c1.md).
+Tranchés le 22.11.2026 ([14-verifications-c1.md](14-verifications-c1.md)) : le moteur (question 1) et la voie des modèles (question 5, en partie).
 
 1. **L'architecture mondiale à l'usage** ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : une instance Durable Object par titulaire, le moteur du clone en TypeScript (le repli Python est 09), la règle de déclenchement des coûts fixes, la valve du gratuit, la feuille de route organique.
 2. **Le secours de modèle d'un clone** : pas DeepSeek par défaut ; un autre Claude ou Claude par une autre voie ?

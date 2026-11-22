@@ -88,4 +88,4 @@ Sources : [schéma de configuration](https://github.com/cloudflare/workerd/blob/
 1. **Le moteur du clone** : TypeScript, une instance par titulaire (13).
 2. **Les modèles maison** : Workers AI de Cloudflare, pour la performance et le prix. Le traitement n'est donc pas garanti dans l'UE (section 4) : la règle de 12 change en conséquence.
 3. **Claude** : l'API de la plateforme Claude, avec le secours côté serveur `fallbacks`. Le texte pseudonymisé est traité hors de l'UE : la règle de 13 (« sans sortir de la région ») change en conséquence.
-4. **La production de C1 est ouverte** : on travaille directement sur la version publique. Les conditions que [08-lots.md](08-lots.md) pose avant la version publique (test d'intrusion, AIPD, conditions d'utilisation relues, validation de Google) sont donc à placer avant la mise en production de C1.
+4. **La production de C1 est ouverte** : on travaille directement sur la version publique. Les conditions de la version publique ([08-lots.md](08-lots.md)) passent donc avant la mise en production de C1.
