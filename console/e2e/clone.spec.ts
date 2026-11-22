@@ -42,6 +42,8 @@ async function confirmer(page: Page, action: string) {
 }
 
 test("de l'inscription au portrait et au premier compte branché, sans aide, en moins de 15 minutes", async ({ page }) => {
+  // 20 minutes avant que Playwright ne coupe : au-delà de 15, c'est bien la mesure qui échoue, pas le délai du parcours.
+  test.setTimeout(20 * 60_000);
   const debut = Date.now();
 
   // L'inscription : le compte, le code reçu par courriel, puis la double authentification, passée.
@@ -128,6 +130,7 @@ test("de l'inscription au portrait et au premier compte branché, sans aide, en 
   // Les écrans du menu : le portrait, les comptes, l'autonomie, qui disent la même chose que l'accueil.
   await reprise.goto(`${APP}/clone/portrait`);
   await expect(reprise.getByTestId("portrait")).toContainText("Marc Dupont, frère");
+  await expect(reprise.locator("body")).not.toContainText("Tournesol");
   await expect(reprise.getByTestId("portrait")).toContainText("relancer les factures");
   await reprise.goto(`${APP}/clone/comptes`);
   await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");

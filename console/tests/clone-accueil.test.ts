@@ -140,6 +140,9 @@ describe("les routes de l'accueil", () => {
     expect(porte.appels.at(-1)).toEqual({ methode: "POST", chemin: "/comptes/lien", corps: { service: "gmail" } });
     porte.reponse = { url: "https://pirate.example/" };
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).status).toBe(503);
+    // Le même début de texte, une autre origine : refusé.
+    porte.reponse = { url: "https://accounts.google.com.pirate.example/o/oauth2/v2/auth" };
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).status).toBe(503);
     porte.statut = 400;
     expect(await (await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).json()).toEqual({ erreur: TC.erreurBranchement });
   });

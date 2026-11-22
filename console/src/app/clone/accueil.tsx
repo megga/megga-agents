@@ -34,7 +34,8 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   const [etat, setEtat] = useState<EtatAccueil>(etatInitial);
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [charge, setCharge] = useState(false);
-  // Un tour, du message envoyé au fil relu à la porte : pendant ce temps, on n'envoie rien de plus (le texte reste au champ).
+  // Un tour, du message envoyé au fil relu à la porte : pendant ce temps, on peut écrire la suite, mais rien ne part (Entrée
+  // ne fait rien, et le bouton d'envoi est éteint).
   const [tour, setTour] = useState(false);
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
@@ -132,14 +133,16 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     const rien = !(agent.messages as MessageAgui[]).slice(avant).some((m) => m.role === "assistant" || m.role === "tool");
     // Posé par l'abonnement pendant le tour.
     const code: string | null = (codeErreur.current as string | null) ?? (rien ? "erreur" : null);
-    // La porte fait foi : le fil est relu après chaque tour (un message retiré parce qu'il contenait un secret s'y voit
-    // remplacé ; un message qu'elle n'a pas gardé disparaît).
-    await resynchroniser();
+    // La porte fait foi : le fil est relu quand elle n'a pas gardé le message tel qu'il est à l'écran (une erreur, ou un
+    // message retiré parce qu'il contenait un secret). Sinon, rien ne bouge : les cartes arrivées restent où elles sont.
+    const derniers = await lireJson<{ echanges: Echange[] }>("/api/clone/conversation");
+    const garde = derniers?.echanges.filter((x) => x.canal === "accueil" && x.auteur === "titulaire").at(-1)?.texte;
+    if (code || garde !== t) await resynchroniser();
     if (code) {
-      // Le texte revient au champ.
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
       else if (code !== "termine") setSouci(TC.erreurGenerale);
-      if (code !== "termine") setTexte(t);
+      // Le texte revient au champ, sans écraser ce qui a été tapé depuis.
+      if (code !== "termine") setTexte((avant) => avant || t);
     }
     const e = await relire();
     // L'accueil terminé : l'espace passe à la conversation avec le clone, dans le même fil.

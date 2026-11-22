@@ -10,9 +10,10 @@ import { TC } from "@/lib/textes-clone";
 // Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. Chaque geste passe par une
 // confirmation (règle de Julien).
 
+/** Une lecture qui ne lève jamais : null sur une panne, un refus ou un corps illisible. */
 export async function lireJson<T>(chemin: string): Promise<T | null> {
   const r = await fetch(chemin, { cache: "no-store" }).catch(() => null);
-  return r?.ok ? ((await r.json()) as T) : null;
+  return r?.ok ? ((await r.json().catch(() => null)) as T | null) : null;
 }
 
 export async function poster(chemin: string, corps: unknown): Promise<{ ok: boolean; corps: Record<string, unknown> }> {
