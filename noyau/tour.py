@@ -409,6 +409,8 @@ class Conversations(Envois, Autour):
         await self._decrire_photos(parties, photos, images)
         entendu = "\n".join(parties).strip()
         bienvenue = self._bienvenue(role, brut or entendu, messages[-1].profil) if premier else ""
+        if bienvenue and not accueils.est_salutation(brut):
+            bienvenue = accueils.presentation(bienvenue)
         if bienvenue:
             await self._ecrire(personne, bienvenue)
             if accueils.est_salutation(brut):  # à une simple salutation, l'accueil seul
@@ -555,6 +557,8 @@ class Conversations(Envois, Autour):
                 await self._sans_echec(self._noter(personne, time.time()))
                 self._noter_fil(personne, "recu", "texte", texte)
                 bienvenue = self._bienvenue(role, texte) if premier else ""
+                if bienvenue and not accueils.est_salutation(texte):
+                    bienvenue = accueils.presentation(bienvenue)
                 if bienvenue and accueils.est_salutation(texte):
                     brute, echec = bienvenue, False
                 else:
