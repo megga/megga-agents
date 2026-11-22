@@ -1,5 +1,5 @@
 // Le Worker megga-console : il porte la console MEGGA (console/Dockerfile) dans un seul conteneur, en juridiction UE,
-// derrière console.megga.ai. Il transmet tout au conteneur, et fait trois choses de plus :
+// derrière console.megga.ai (l'admin de MEGGA) et app.megga.ai (la partie client, voir aiguiller). Il transmet tout au conteneur, et fait trois choses de plus :
 //  - il attend que la console réponde sur /api/sante avant de transmettre (le premier visiteur après la veille attend) ;
 //  - il écrit x-forwarded-for avec l'adresse que Cloudflare a vue (cf-connecting-ip), en écrasant ce que le client a
 //    envoyé : Better Auth compte alors les connexions par visiteur, et personne ne choisit son adresse ;
@@ -16,7 +16,7 @@ const NOM = "console"; // un seul objet, donc un seul conteneur
 // CONSOLE_BASE_URL, elle écrirait dans un fichier SQLite du conteneur, perdu à la veille.
 const SECRETS_REQUIS = ["BETTER_AUTH_SECRET", "CONSOLE_BASE_URL"];
 const SECRETS_FACULTATIFS = ["ATELIER_JETON"];
-const VARIABLES = ["BETTER_AUTH_URL", "ATELIER_URL"];
+const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL"];
 
 export const PAGE_ATTENTE = `<!doctype html>
 <html lang="fr">
@@ -156,6 +156,33 @@ export function estStatique(requete) {
   return requete.method === "GET" && new URL(requete.url).pathname.startsWith("/_next/static/");
 }
 
+/**
+ * Les deux adresses de la console (décision de Julien du 22.11.2026) : console.megga.ai (BETTER_AUTH_URL) est réservée à
+ * MEGGA, app.megga.ai (APP_URL) porte toute la partie client. Le même conteneur sert les deux ; ce tri en amont envoie
+ * chacun à la bonne adresse :
+ *  - sur l'admin, l'espace client (/accueil et son API) part sur app.megga.ai ;
+ *  - sur l'espace client, l'admin (/admin et son API) part sur console.megga.ai, sauf la page d'une invitation, qu'un
+ *    client ouvre depuis son lien sur l'une ou l'autre adresse.
+ * Une redirection (308, la méthode gardée), ou null pour transmettre. Sans APP_URL, rien ne change.
+ */
+export function aiguiller(requete, env) {
+  let app, admin;
+  try {
+    app = new URL(env.APP_URL);
+    admin = new URL(env.BETTER_AUTH_URL);
+  } catch {
+    return null;
+  }
+  const url = new URL(requete.url);
+  const chemin = url.pathname;
+  const sous = (racine) => chemin === racine || chemin.startsWith(`${racine}/`);
+  const vers = (cible) => Response.redirect(`${cible.origin}${chemin}${url.search}`, 308);
+  if (url.host === admin.host && (sous("/accueil") || sous("/api/accueil"))) return vers(app);
+  const invitation = sous("/admin/invitation") || sous("/api/admin/invitation");
+  if (url.host === app.host && !invitation && (sous("/admin") || sous("/api/admin"))) return vers(admin);
+  return null;
+}
+
 async function versObjet(requete, env) {
   try {
     return await env.CONSOLE.jurisdiction("eu").getByName(NOM).fetch(requete);
@@ -168,6 +195,8 @@ async function versObjet(requete, env) {
 const worker = {
   /** Tout part au conteneur unique de la console, en juridiction UE ; les fichiers de construction, depuis le cache. */
   async fetch(requete, env, ctx) {
+    const redirection = aiguiller(requete, env);
+    if (redirection) return redirection;
     const cache = globalThis.caches?.default;
     if (!cache || !estStatique(requete)) return versObjet(requete, env);
     const garde = await cache.match(requete);

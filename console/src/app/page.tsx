@@ -6,19 +6,26 @@ import { accesDe } from "@/lib/admin/membres";
 import { lister } from "@/lib/agents";
 import { session } from "@/lib/auth";
 import { pret } from "@/lib/base";
+import { entetes, surApp, versApp, versConsole } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
 
 export default async function Accueil() {
   await connection(); // à la requête seulement : l'accès à l'admin se compare à l'heure du moment
-  if (!serveurAgents()) redirect("/admin"); // pas encore d'équipe d'agents (en ligne) : l'admin seul
+  const h = await entetes();
+  const app = surApp(h);
+  // Sur l'admin sans équipe d'agents (en ligne) : l'admin seul. L'espace client passe d'abord par la session.
+  if (!app && !serveurAgents()) redirect("/admin");
   const s = await session();
   if (!s) redirect("/connexion");
   // Membre de l'admin : exactement ceux à qui /admin s'ouvre (gardePage), pour que le menu ne mène jamais à une page 404.
   const b = await pret();
   const acces = await accesDe(b, s.user);
-  // Un client (externe, une seule entreprise) : l'espace de son entreprise, comme depuis /admin.
+  // Un client (externe, une seule entreprise) : l'espace de son entreprise, sur app.megga.ai, comme depuis /admin.
   const espace = acces ? espaceDArrivee(acces) : null;
-  if (espace) redirect(espace);
+  if (espace) redirect(versApp(espace, h));
+  // Sur l'espace client, qui n'y a pas d'espace va à l'admin, sur console.megga.ai.
+  if (app) redirect(versConsole("/admin", h));
+  if (!serveurAgents()) redirect("/admin");
   const membre = acces !== undefined;
   return <Console entreprise={s.user.name || s.user.email} image={s.user.image ?? null} agentsInitiaux={await lister(b, s.user.id)} membre={membre} />;
 }

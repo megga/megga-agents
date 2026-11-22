@@ -98,6 +98,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
   const ouverte = inscriptionOuverte(env);
   return {
     appName: "MEGGA",
+    // Les deux adresses de la même console : l'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts).
+    trustedOrigins: [env.BETTER_AUTH_URL, env.APP_URL].filter((u): u is string => !!u),
     database: b.pourAuth() as BetterAuthOptions["database"],
     emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
     socialProviders: fournisseurs(env),

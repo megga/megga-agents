@@ -50,12 +50,12 @@ const INTROUVABLE = T.pageIntrouvable;
 /** Le modèle d'essai de l'atelier répond ainsi (ModeleEssai, agents/serveur.py). */
 const REPONSE_ESSAI = "Bien reçu";
 
-/** Les requêtes de la page hors de la console (ni localhost ni 127.0.0.1) : il ne doit y en avoir aucune. */
+/** Les requêtes de la page hors de la console (ni localhost, ni son espace client app.localhost, ni 127.0.0.1) : aucune. */
 function requetesAilleurs(page: Page): string[] {
   const ailleurs: string[] = [];
   page.on("request", (r) => {
     const h = new URL(r.url()).hostname;
-    if (!["localhost", "127.0.0.1"].includes(h) && !r.url().startsWith("data:")) ailleurs.push(r.url());
+    if (!["localhost", "app.localhost", "127.0.0.1"].includes(h) && !r.url().startsWith("data:")) ailleurs.push(r.url());
   });
   return ailleurs;
 }
@@ -229,19 +229,25 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   expect(await tableauxQuiDefilent(page)).toEqual([]);
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // L'externe, dans son propre navigateur : il rejoint par le lien.
+  // L'externe, dans son propre navigateur : il rejoint par le lien, qui mène à l'espace client (app.localhost, comme
+  // app.megga.ai en ligne), et il y reste connecté.
+  const APP = new URL(baseURL!).origin.replace("//localhost", "//app.localhost");
+  expect(lien.startsWith(`${APP}/admin/invitation/`), lien).toBe(true);
   const contexte = await navigateur(browser, baseURL);
   const externe = await contexte.newPage();
   const ailleursExterne = requetesAilleurs(externe);
   // Un client d'une seule entreprise arrive dans l'espace de celle-ci, jamais dans la vue d'ensemble ; /admin l'y renvoie aussi.
-  await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`/accueil/${GARAGE.id}$`));
-  await externe.goto("/admin");
-  await expect(externe).toHaveURL(new RegExp(`/accueil/${GARAGE.id}$`));
+  await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+  await externe.goto(`${APP}/admin`);
+  await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+  // L'adresse de l'admin (sans session ici) ne lui ouvre rien : la connexion.
+  await externe.goto("/admin/clients");
+  await expect(externe).toHaveURL(/\/connexion/);
 
   // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
   for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte"]) {
-    await externe.goto(adresse);
-    await expect(externe, adresse).toHaveURL(new RegExp(`/accueil/${GARAGE.id}$`));
+    await externe.goto(`${APP}${adresse}`);
+    await expect(externe, adresse).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
     await expect(rail(externe)).toHaveCount(0);
     await expect(externe.getByText(BOULANGERIE.entreprise)).toHaveCount(0);
   }
@@ -250,7 +256,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   // (X-Megga-Client est sur main), donc seule l'adresse de renvoi est vérifiée.
 
   // Par la route elle-même, avec la bonne origine : 403, faute du droit.
-  const refus = await externe.request.post(`/api/admin/clients/${GARAGE.id}/versions/1/activer`, { headers: { origin: baseURL! }, data: {} });
+  const refus = await externe.request.post(`${APP}/api/admin/clients/${GARAGE.id}/versions/1/activer`, { headers: { origin: APP }, data: {} });
   expect(refus.status()).toBe(403);
   expect((await refus.json()).erreur).toBe(TA.sansDroit);
   expect(ailleursExterne).toEqual([]);

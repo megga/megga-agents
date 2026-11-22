@@ -48,7 +48,8 @@ export function Rejoindre({ etat, jeton, courriel }: { etat: Etat; jeton: string
       body: JSON.stringify({ jeton }),
     });
     if (r.ok) {
-      router.replace("/admin");
+      // « / » : l'espace du client sur app.megga.ai, ou l'admin pour un membre de MEGGA (app/page.tsx).
+      router.replace("/");
       router.refresh();
       return true;
     }

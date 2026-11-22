@@ -74,7 +74,8 @@ export function Invitations({ invitations, roles, defaut, tousPermis, externePer
           tousPermis={tousPermis}
           externePermis={externePermis}
           onCreee={(chemin) => {
-            setLien(window.location.origin + chemin);
+            // Le lien d'un client est déjà complet (l'espace client, app.megga.ai) ; celui d'un membre est relatif à l'admin.
+            setLien(/^https?:\/\//.test(chemin) ? chemin : window.location.origin + chemin);
             router.refresh();
           }}
         />
