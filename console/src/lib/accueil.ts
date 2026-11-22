@@ -12,6 +12,7 @@ export { entetesClient };
 import { gardePage, origineAdmise } from "./admin/garde";
 import { accesDe } from "./admin/membres";
 import { TA } from "./admin/textes";
+import { cheminEspace } from "./espace";
 import { T } from "./textes";
 
 // L'accueil des entreprises (lot E2) : la console parle à l'agent d'accueil de l'atelier (atelier/routes_accueil.py) au nom
@@ -181,6 +182,16 @@ export function exigerEspace(a: Acces): void {
 }
 
 /** Un écran de l'espace : sa mise en page et chacune de ses pages ; sinon 404. */
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
+ * l'espace la lui ouvre (externe, clients.voir et versions.preparer). Sinon null : la vue d'ensemble de l'admin, comme avant.
+ */
+export function espaceDArrivee(a: Acces): string | null {
+  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
+  if (!peut(a, "clients.voir") || !peut(a, DROIT_ACCUEIL)) return null;
+  return cheminEspace(a.perimetre[0]);
+}
+
 export async function gardeEspace(client: string): Promise<Acces> {
   const a = await gardePage("clients.voir", client);
   if (!peut(a, DROIT_ACCUEIL)) notFound();
