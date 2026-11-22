@@ -33,6 +33,27 @@ export async function comptesBranches(m: Magasin): Promise<{ service: string; et
   return l;
 }
 
+/**
+ * Un jeton d'accès valable une minute au moins (lot C3.1) : le gardé, ou un neuf par le relais. null si l'autorisation n'existe
+ * plus chez Google (le titulaire l'a retirée) : le compte passe « à rebrancher », et rien ne se lit plus.
+ */
+export async function accesGoogle(m: Magasin): Promise<string | null> {
+  const j = await jetonsGoogle(m);
+  if (!j) return null;
+  if (j.expire - Date.now() > 60_000) return j.acces;
+  if (!j.renouvellement) return null;
+  const neuf = await m.env.RELAIS.renouvelerGoogle(j.renouvellement);
+  if (!neuf) {
+    m.sql("UPDATE comptes SET etat = 'a_rebrancher' WHERE fournisseur = 'google'");
+    m.compter("google_a_rebrancher");
+    return null;
+  }
+  // Les accès qu'il couvre encore, tels que Google les dit (le titulaire peut en avoir retiré un).
+  const portees = j.portees.filter((p) => neuf.portees.length === 0 || neuf.portees.includes(p));
+  m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, acces: neuf.acces, expire: neuf.expire, portees }), "comptes:google"));
+  return neuf.acces;
+}
+
 export async function estBranche(m: Magasin, service: string): Promise<boolean> {
   return (await comptesBranches(m)).some((c) => c.service === service && c.etat === "branche");
 }

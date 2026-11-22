@@ -6,7 +6,7 @@
 // un code ni une adresse de courriel.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type JetonsGoogle, PORTEES, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { type EvenementLu, type JetonsGoogle, type MailLu, PORTEES, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 
 export interface EnvRelais {
   GOOGLE_CLIENT_ID?: string;
@@ -16,6 +16,52 @@ export interface EnvRelais {
   /** L'écran de consentement et l'adresse des jetons : ceux de Google, sauf dans les essais. */
   GOOGLE_COMPTES_URL: string;
   GOOGLE_JETONS_URL: string;
+  /** Les API de Gmail et de l'agenda : celles de Google, sauf dans les essais. */
+  GOOGLE_GMAIL_URL: string;
+  GOOGLE_AGENDA_URL: string;
+}
+
+/** Le corps d'un mail, en texte : la partie texte, sinon la partie HTML sans ses balises ; borné. */
+const CORPS_MAX = 20_000;
+type Partie = { mimeType?: string; body?: { data?: string }; parts?: Partie[] };
+
+function decoder64(b: string): string {
+  const octets = Uint8Array.from(atob(b.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(octets);
+}
+
+function corpsDe(p: Partie | undefined): string {
+  const toutes: Partie[] = [];
+  const parcourir = (x: Partie | undefined) => {
+    if (!x) return;
+    toutes.push(x);
+    for (const y of x.parts ?? []) parcourir(y);
+  };
+  parcourir(p);
+  const texte = toutes.find((x) => x.mimeType === "text/plain" && x.body?.data);
+  if (texte?.body?.data) return decoder64(texte.body.data).slice(0, CORPS_MAX);
+  const html = toutes.find((x) => x.mimeType === "text/html" && x.body?.data);
+  if (html?.body?.data)
+    return decoder64(html.body.data)
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/[ \t]+/g, " ")
+      .trim()
+      .slice(0, CORPS_MAX);
+  return "";
+}
+
+async function lireApi<T>(url: string, acces: string): Promise<T> {
+  const r = await fetch(url, { headers: { authorization: `Bearer ${acces}` }, signal: AbortSignal.timeout(DELAI) });
+  console.log(JSON.stringify({ relais: "google-lecture", statut: r.status }));
+  if (r.status === 401) throw new Error("accès refusé par Google");
+  if (!r.ok) throw new Error(`Google non disponible (${r.status})`);
+  return r.json() as Promise<T>;
 }
 
 const DELAI = 10_000;
@@ -83,6 +129,70 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       expire: Date.now() + Math.max(0, Number(c.expires_in) || 0) * 1000,
       portees: String(c.scope ?? "").split(/\s+/).filter(Boolean),
       ...identiteDe(c.id_token),
+    };
+  }
+
+  async renouvelerGoogle(renouvellement: string): Promise<{ acces: string; expire: number; portees: string[] } | null> {
+    const { id, secret } = lire(this.env);
+    if (!renouvellement || renouvellement.length > 4000) return null;
+    const r = await fetch(this.env.GOOGLE_JETONS_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: id, client_secret: secret, refresh_token: renouvellement, grant_type: "refresh_token" }),
+      signal: AbortSignal.timeout(DELAI),
+    });
+    const c = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    console.log(JSON.stringify({ relais: "google-renouvellement", statut: r.status }));
+    // L'autorisation retirée chez Google (par le titulaire, ou expirée) : plus de jeton, le compte est à rebrancher.
+    if (r.status === 400 && c.error === "invalid_grant") return null;
+    if (!r.ok || typeof c.access_token !== "string") throw new Error("Google non disponible");
+    return {
+      acces: c.access_token,
+      expire: Date.now() + Math.max(0, Number(c.expires_in) || 0) * 1000,
+      portees: String(c.scope ?? "").split(/\s+/).filter(Boolean),
+    };
+  }
+
+  async lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }> {
+    if (!d.acces || d.recherche.length > 500) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    const q = new URLSearchParams({ q: d.recherche, maxResults: String(Math.min(20, Math.max(1, d.nombre ?? 20))) });
+    if (d.page) q.set("pageToken", d.page);
+    const liste = await lireApi<{ messages?: { id: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(`${base}/gmail/v1/users/me/messages?${q}`, d.acces);
+    const mails: MailLu[] = [];
+    for (const m of liste.messages ?? []) {
+      type Message = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: Partie & { headers?: { name: string; value: string }[] } };
+      const x = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=full`, d.acces);
+      const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
+      mails.push({
+        id: x.id,
+        fil: x.threadId,
+        sens: x.labelIds?.includes("SENT") ? "envoye" : "recu",
+        de: entete("from").slice(0, 300),
+        a: [entete("to"), entete("cc")].filter(Boolean).join(", ").slice(0, 1000),
+        sujet: entete("subject").slice(0, 300),
+        date: Number(x.internalDate) || Date.now(),
+        corps: corpsDe(x.payload),
+      });
+    }
+    return { mails, suivante: liste.nextPageToken ?? null, estimation: Number(liste.resultSizeEstimate) || mails.length };
+  }
+
+  async lotAgenda(d: { acces: string; depuis: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }> {
+    if (!d.acces || Number.isNaN(Date.parse(d.depuis))) throw new Error("demande invalide");
+    const q = new URLSearchParams({ timeMin: new Date(d.depuis).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "100" });
+    if (d.page) q.set("pageToken", d.page);
+    type Evenement = { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; attendees?: { email?: string }[] };
+    const r = await lireApi<{ items?: Evenement[]; nextPageToken?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces);
+    return {
+      evenements: (r.items ?? []).map((e) => ({
+        id: e.id,
+        titre: (e.summary ?? "").slice(0, 300),
+        debut: e.start?.dateTime ?? e.start?.date ?? "",
+        fin: e.end?.dateTime ?? e.end?.date ?? "",
+        avec: (e.attendees ?? []).map((a) => a.email ?? "").filter(Boolean).slice(0, 50),
+      })),
+      suivante: r.nextPageToken ?? null,
     };
   }
 

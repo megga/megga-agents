@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 2;
+export const VERSION_SCHEMA = 3;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -17,7 +17,28 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE missions ADD COLUMN autonomie TEXT",
     "ALTER TABLE echanges ADD COLUMN cartes TEXT",
   ],
+  // C3.1 : les mails et les événements lus chez Google (leur identifiant là-bas, leur fil, leur source), et les sources
+  // choisies par le titulaire.
+  3: [
+    "ALTER TABLE mails ADD COLUMN externe TEXT",
+    "ALTER TABLE mails ADD COLUMN fil TEXT",
+    "ALTER TABLE mails ADD COLUMN source TEXT",
+    "ALTER TABLE evenements ADD COLUMN externe TEXT",
+    "ALTER TABLE evenements ADD COLUMN source TEXT",
+  ],
 };
+
+/** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
+export const INDEX = `
+CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
+`;
+
+/** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
+export const PREUVES: [number, string, string][] = [
+  [1, "missions", "corvee_c"],
+  [2, "mails", "externe"],
+];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
@@ -62,10 +83,20 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.
 CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT NULL, jetons_c TEXT, ingestion TEXT NOT NULL DEFAULT '{}', cree_le INTEGER NOT NULL);
+-- Les mails : ceux de la boîte d'exemple (demo), et ceux lus chez Gmail (C3.1), dont le corps est effacé dès l'extraction
+-- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original.
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
-  le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL);
+  le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,
+  externe TEXT, fil TEXT, source TEXT);
+CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL,
+  externe TEXT, source TEXT);
+
+-- Les sources que le titulaire a choisies (C3.1) : où l'ingestion en est, en nombres. etat : en_cours, finie, arretee,
+-- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google).
+CREATE TABLE IF NOT EXISTS sources (
+  genre TEXT PRIMARY KEY, mois INTEGER NOT NULL, etat TEXT NOT NULL, page TEXT, lus INTEGER NOT NULL DEFAULT 0,
+  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);

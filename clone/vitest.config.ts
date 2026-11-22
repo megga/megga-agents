@@ -66,6 +66,8 @@ export default defineConfig(async () => ({
               GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
               GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
               GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
+              GOOGLE_GMAIL_URL: "https://gmail.google.example",
+              GOOGLE_AGENDA_URL: "https://agenda.google.example",
             },
             outboundService: "faux-modeles",
           },

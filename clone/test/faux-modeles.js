@@ -171,6 +171,12 @@ function google(chemin, f) {
     }
     return json({});
   }
+  // Le renouvellement d'un jeton d'accès (lot C3.1) : « rt-revoque », une autorisation retirée chez Google.
+  if (chemin === "/token" && f.get("grant_type") === "refresh_token") {
+    if (f.get("client_secret") !== "secret-client-essai") return json({ error: "invalid_client" }, 401);
+    if (f.get("refresh_token") === "rt-revoque") return json({ error: "invalid_grant" }, 400);
+    return json({ access_token: `at-neuf-${f.get("refresh_token")}`, expires_in: 3599, scope: `openid email ${GMAIL} ${AGENDA}` });
+  }
   if (chemin !== "/token" || f.get("grant_type") !== "authorization_code" || !f.get("code_verifier") || f.get("client_secret") !== "secret-client-essai")
     return json({ error: "invalid_request" }, 400);
   const scenarios = {
@@ -190,6 +196,62 @@ function google(chemin, f) {
   if (!s) return json({ error: "invalid_grant" }, 400);
   const { email, verifie, sans, ...reste } = s;
   return json({ access_token: `at-${f.get("code")}`, expires_in: 3599, token_type: "Bearer", ...(sans ? {} : { id_token: identite(email, verifie !== false) }), ...reste });
+}
+
+// Un faux Gmail et un faux Agenda (lot C3.1) : 25 mails envoyés (deux pages de 20), 3 reçus, dont un en HTML, 2 événements.
+const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const ENVOYES = Array.from({ length: 25 }, (_, i) => ({
+  id: `env-${i}`,
+  threadId: `fil-${i}`,
+  labelIds: ["SENT"],
+  internalDate: String(Date.UTC(2026, 9, 1 + i)),
+  payload: {
+    mimeType: "multipart/alternative",
+    headers: [
+      { name: "From", value: "Camille Martin <camille@gmail.example>" },
+      { name: "To", value: i % 2 ? "Julie Martin <julie@exemple.fr>" : "Paul Durand <paul@exemple.fr>" },
+      { name: "Subject", value: `Devis ${i}` },
+    ],
+    parts: [{ mimeType: "text/plain", body: { data: b64(`${i % 2 ? "Salut Julie" : "Bonjour Paul"},\n\nVoici le devis ${i}. Écrit à Lyon.\n\nBelle journée,\nCamille`) } }],
+  },
+}));
+const RECUS = Array.from({ length: 3 }, (_, i) => ({
+  id: `recu-${i}`,
+  threadId: `fil-r${i}`,
+  labelIds: ["INBOX"],
+  internalDate: String(Date.UTC(2026, 10, 1 + i)),
+  payload: {
+    mimeType: i === 0 ? "text/html" : "text/plain",
+    headers: [
+      { name: "From", value: "Julie Martin <julie@exemple.fr>" },
+      { name: "To", value: "camille@gmail.example" },
+      { name: "Subject", value: `Question ${i}` },
+    ],
+    body: { data: b64(i === 0 ? "<p>Bonjour <b>Camille</b>,</p><script>alert(1)</script><p>Le devis&nbsp;?</p>" : `Bonjour Camille, la question ${i}.`) },
+  },
+}));
+const EVENEMENTS = [
+  { id: "ev-1", summary: "Rendez-vous avec Julie", start: { dateTime: "2026-12-01T09:00:00+01:00" }, end: { dateTime: "2026-12-01T10:00:00+01:00" }, attendees: [{ email: "julie@exemple.fr" }] },
+  { id: "ev-2", summary: "Congés", start: { date: "2026-12-20" }, end: { date: "2026-12-27" } },
+];
+function apiGoogle(url, autorisation) {
+  if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
+  const q = url.searchParams;
+  if (url.pathname === "/calendar/v3/calendars/primary/events") return json({ items: EVENEMENTS });
+  const un = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
+  if (un) {
+    const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
+    return m ? json(m) : json({ error: { code: 404 } }, 404);
+  }
+  if (url.pathname === "/gmail/v1/users/me/messages") {
+    // « in:sent », mais pas « -in:sent » (les reçus).
+    const tous = /(^|\s)in:sent/.test(q.get("q") ?? "") ? ENVOYES : RECUS;
+    const debut = Number(q.get("pageToken") ?? 0);
+    const max = Number(q.get("maxResults") ?? 20);
+    const page = tous.slice(debut, debut + max);
+    return json({ messages: page.map((m) => ({ id: m.id })), resultSizeEstimate: tous.length, ...(debut + max < tous.length ? { nextPageToken: String(debut + max) } : {}) });
+  }
+  return json({ error: { code: 404 } }, 404);
 }
 
 export default {
@@ -222,6 +284,7 @@ export default {
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
+    if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "");
     return new Response("introuvable", { status: 404 });
   },
 };

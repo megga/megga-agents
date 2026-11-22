@@ -340,6 +340,18 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /comptes":
       return reponse(await moi.brancher(texte((await lireCorps(r)).fournisseur, "fournisseur", 40)), 201);
+    case "GET /sources":
+      return reponse(await moi.sources());
+    case "PUT /sources": {
+      const c = await lireCorps(r);
+      await moi.choisirSource(texte(c.genre, "genre", 40), c.mois === undefined ? undefined : Number(c.mois));
+      return reponse(await moi.sources());
+    }
+    case "POST /sources/arreter": {
+      const c = await lireCorps(r);
+      await moi.arreterSource(texte(c.genre, "genre", 40), c.effacer === true);
+      return reponse(await moi.sources());
+    }
     case "POST /comptes/lien":
       return reponse(await moi.lienCompte(texte((await lireCorps(r)).service, "service", 40)));
     case "POST /comptes/retour": {

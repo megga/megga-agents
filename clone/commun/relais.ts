@@ -30,11 +30,40 @@ export interface JetonsGoogle {
   sujet: string;
 }
 
+/** Un mail lu chez Gmail (lot C3.1) : ce qui sert à l'extraction, rien d'autre ; le corps en texte, borné. */
+export interface MailLu {
+  /** L'identifiant du mail chez Gmail : il reste quand le corps est effacé, pour retrouver l'original. */
+  id: string;
+  fil: string;
+  sens: "envoye" | "recu";
+  de: string;
+  a: string;
+  sujet: string;
+  /** En millisecondes. */
+  date: number;
+  corps: string;
+}
+
+/** Un événement lu dans Google Agenda. */
+export interface EvenementLu {
+  id: string;
+  titre: string;
+  debut: string;
+  fin: string;
+  avec: string[];
+}
+
 export interface RelaisRpc {
   /** L'adresse de l'écran de consentement de Google, pour un service, avec l'état et le défi PKCE de l'instance. */
   lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string }): Promise<string>;
   /** Le code rendu par Google, échangé contre les jetons (avec le vérificateur PKCE). */
   echangerGoogle(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
+  /** Un jeton d'accès neuf, d'après le jeton de longue durée ; null si l'autorisation n'existe plus chez Google. */
+  renouvelerGoogle(renouvellement: string): Promise<{ acces: string; expire: number; portees: string[] } | null>;
+  /** Un lot de mails Gmail (une recherche Gmail, 20 au plus), et la page suivante. */
+  lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }>;
+  /** Un lot d'événements de l'agenda principal, à partir d'une date, et la page suivante. */
+  lotAgenda(d: { acces: string; depuis: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
   revoquerGoogle(jeton: string): Promise<boolean>;
 }

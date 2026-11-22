@@ -5,6 +5,7 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
+import { VERSION_SCHEMA } from "../src/titulaire/schema";
 import { autonomieDeDepart, decider, niveauxDuCurseur } from "../src/titulaire/autonomie";
 import { contientSecret, RETIRE, sansSecret } from "../src/titulaire/secrets";
 
@@ -229,7 +230,7 @@ describe("l'accueil", () => {
     expect((await appel("/conversation", ancien.jeton)).corps).toEqual([]);
   });
 
-  it("une instance née en version 1 passe en version 2 sans rien perdre", async () => {
+  it("une instance née en version 1 passe à la dernière version sans rien perdre", async () => {
     const { jeton, titulaire } = await inscrire("accueil4@exemple.fr");
     await dire(jeton, "Je déteste relancer les factures impayées.");
     const stub = await instanceDe(env, titulaire, "europe");
@@ -240,7 +241,7 @@ describe("l'accueil", () => {
       etat.storage.sql.exec("UPDATE reglages SET valeur = '1' WHERE cle = 'schema'");
       (o as unknown as { migrer(): void }).migrer();
     });
-    expect((await brut(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'"))[0].valeur).toBe("2");
+    expect((await brut(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'"))[0].valeur).toBe(String(VERSION_SCHEMA));
     const portrait = (await appel("/portrait", jeton)).corps;
     expect(portrait.missions).toEqual([expect.objectContaining({ description: expect.stringMatching(/relancer les factures/), corvee: null })]);
     expect(((await appel("/conversation", jeton)).corps as Json[]).length).toBe(3);

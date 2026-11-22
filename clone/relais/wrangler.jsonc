@@ -15,7 +15,10 @@
     // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.
     "GOOGLE_RETOUR": "https://app.megga.ai/api/clone/google",
     "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",
-    "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token"
+    "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token",
+    // La lecture des mails et de l'agenda (lot C3.1).
+    "GOOGLE_GMAIL_URL": "https://gmail.googleapis.com",
+    "GOOGLE_AGENDA_URL": "https://www.googleapis.com"
   }
   // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien).
 }

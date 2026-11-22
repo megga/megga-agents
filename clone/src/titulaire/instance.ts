@@ -28,7 +28,7 @@ import {
 } from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
-import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
+import { type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 import { auHasard, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
@@ -37,7 +37,7 @@ import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
-import { MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "./schema";
+import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
@@ -71,6 +71,7 @@ export class Titulaire extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(SCHEMA);
       this.migrer();
+      ctx.storage.sql.exec(INDEX);
     });
   }
 
@@ -80,12 +81,23 @@ export class Titulaire extends DurableObject<Env> {
    */
   private migrer(): void {
     let v = Number(this.m.reglage("schema") ?? 0);
-    // Pas encore née, mais construite sous la version 1 (une naissance qui a échoué puis sera rejouée) : ses tables sont
-    // déjà là, sans les colonnes de la version 2.
-    if (!v && !this.m.sql("SELECT 1 FROM pragma_table_info('missions') WHERE name = 'corvee_c'").length) v = 1;
+    // Pas encore née, mais construite sous une version passée (une naissance qui a échoué puis sera rejouée) : ses tables
+    // sont déjà là, sans les colonnes des versions suivantes. La première colonne qui manque dit sa version.
+    if (!v)
+      for (const [version, table, colonne] of PREUVES)
+        if (!this.m.sql(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`, colonne).length) {
+          v = version;
+          break;
+        }
     if (!v || v >= VERSION_SCHEMA) return;
     this.ctx.storage.transactionSync(() => {
-      for (let n = v + 1; n <= VERSION_SCHEMA; n++) for (const q of MIGRATIONS[n] ?? []) this.ctx.storage.sql.exec(q);
+      for (let n = v + 1; n <= VERSION_SCHEMA; n++)
+        for (const q of MIGRATIONS[n] ?? []) {
+          // Une colonne déjà là (une migration reprise à moitié, une version mal lue) est passée : jamais une instance bloquée.
+          const ajout = q.match(/^ALTER TABLE (\w+) ADD COLUMN (\w+)/);
+          if (ajout && this.m.sql(`SELECT 1 FROM pragma_table_info('${ajout[1]}') WHERE name = ?`, ajout[2]).length) continue;
+          this.ctx.storage.sql.exec(q);
+        }
       // Une instance pas encore née reste sans version : elle naîtra avec la dernière.
       if (this.m.reglage("schema")) this.m.poser("schema", VERSION_SCHEMA);
     });
@@ -588,6 +600,79 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  // ---------- Les sources de l'ingestion, choisies par le titulaire (lot C3.1) ----------
+
+  /** Chaque source possible : son service, s'il est branché, et, si elle est choisie, où en est sa lecture (des nombres). */
+  async sources() {
+    const m = this.m;
+    m.titulaire;
+    const services = new Set<string>(servicesDe(await jetonsGoogle(m)));
+    const lignes = new Map(
+      m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number }>("SELECT genre, mois, etat, lus, estimation FROM sources").map((l) => [l.genre, l]),
+    );
+    return (Object.keys(SOURCES) as GenreSource[]).map((genre) => {
+      const l = lignes.get(genre);
+      return {
+        genre,
+        service: SOURCES[genre].service,
+        branche: services.has(SOURCES[genre].service),
+        moisParDefaut: SOURCES[genre].mois,
+        ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation } : { etat: "non_choisie" }),
+      };
+    });
+  }
+
+  /**
+   * Choisir une source, avec sa période (des mois, 24 au plus) : la lecture commence, par lots, en arrière-plan. Une source
+   * arrêtée, au plafond ou à rebrancher repart de là où elle en était.
+   */
+  async choisirSource(genre: string, mois?: number): Promise<void> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!(genre in SOURCES)) throw new Error("source inconnue");
+      const g = genre as GenreSource;
+      if (!(servicesDe(await jetonsGoogle(m)) as string[]).includes(SOURCES[g].service)) throw new Error("compte introuvable : branchez-le d'abord");
+      const duree = mois === undefined ? SOURCES[g].mois : Math.trunc(mois);
+      if (!Number.isFinite(duree) || duree < 1 || duree > 24) throw new Error("période invalide : de 1 à 24 mois");
+      const maintenant = Date.now();
+      m.sql(
+        "INSERT INTO sources (genre, mois, etat, cree_le, maj_le) VALUES (?, ?, 'en_cours', ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', maj_le = excluded.maj_le",
+        g,
+        duree,
+        maintenant,
+        maintenant,
+      );
+      m.compter(`source_choisie_${g}`);
+      await m.planifier("source", maintenant, { genre: g });
+    });
+  }
+
+  /**
+   * Arrêter une source ; avec effacer, tout ce qui en vient s'efface aussi : les mails et les événements gardés, les
+   * personnes qu'elle a fait connaître et que le titulaire n'a pas confirmées, ses exemples, et le style tiré des mails
+   * envoyés (docs/clone-agent/04, « Oublier »). Ce que le titulaire a dit ou confirmé reste.
+   */
+  async arreterSource(genre: string, effacer: boolean): Promise<void> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!(genre in SOURCES)) throw new Error("source inconnue");
+      if (!m.sql("SELECT 1 FROM sources WHERE genre = ?", genre).length) throw new Error("source introuvable");
+      if (!effacer) {
+        m.sql("UPDATE sources SET etat = 'arretee', maj_le = ? WHERE genre = ?", Date.now(), genre);
+        return;
+      }
+      m.sql("DELETE FROM mails WHERE source = ?", genre);
+      m.sql("DELETE FROM evenements WHERE source = ?", genre);
+      m.sql("DELETE FROM personnes WHERE source = ? AND confirme = 0", genre);
+      m.sql("DELETE FROM exemples WHERE source = ?", genre);
+      if (genre === "gmail_envoyes") m.sql("DELETE FROM styles WHERE contexte = 'mail'");
+      m.sql("DELETE FROM sources WHERE genre = ?", genre);
+      m.compter(`source_effacee_${genre}`);
+    });
+  }
+
   /**
    * Débrancher Google : l'autorisation retirée chez Google, puis les jetons effacés ici. Si Google ne répond pas, le jeton
    * est gardé pour réessayer (comptes.ts, revoquer), et la réponse le dit.
@@ -761,6 +846,7 @@ export class Titulaire extends DurableObject<Env> {
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
       if (e.genre === "point_du_jour") await pointDuJour(m);
       else if (e.genre === "ingestion") await this.enSerie(() => lotIngestion(m, String(donnees.fournisseur)));
+      else if (e.genre === "source") await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ? AND etat = 'en_attente'", Number(donnees.id));
     }
