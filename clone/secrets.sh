@@ -60,7 +60,13 @@ paire() {
   fi
   valeur=$(hasard)
   printf '%s' "$valeur" | poser "$porte_nom" "${PORTE[@]}"
-  printf '%s' "$valeur" | poser "$console_nom" "${CONSOLE[@]}"
+  # La porte a la nouvelle clé : si la console ne la reçoit pas, la paire est désaccordée (401 partout) et une relance
+  # simple la croirait entière. On le dit, et on arrête.
+  if ! printf '%s' "$valeur" | poser "$console_nom" "${CONSOLE[@]}"; then
+    unset valeur
+    echo "$porte_nom est posé sur la porte, mais $console_nom n'a pas pu l'être sur la console : relancez secrets.sh --nouvelles-cles-console." >&2
+    exit 1
+  fi
   unset valeur
   echo "→ $porte_nom (porte) et $console_nom (console) tirés ensemble et posés"
 }

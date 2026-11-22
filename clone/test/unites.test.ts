@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { classer, contientA } from "../passerelle/src/classes";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
-import { autonomieDeDepart, decider, distance } from "../src/titulaire/autonomie";
+import { autonomieDeDepart, decider, distance, motifSur } from "../src/titulaire/autonomie";
 import { Coffre, nouvelleCleEnveloppee } from "../src/titulaire/chiffrement";
 import { prochainHoraire } from "../src/titulaire/instance";
 import { zoneDe } from "../src/porte/zones";
@@ -154,3 +154,19 @@ describe("la route maison par la liaison Workers AI", () => {
     expect(panne.arret).toBe("erreur");
   });
 });
+
+describe("les motifs de règles", () => {
+  it("refusent les formes qui font exploser le temps, acceptent les motifs ordinaires", () => {
+    for (const ok of ["iban", "paul@exemple\\.fr", "(facture|devis)", "\\bpayer\\b"]) expect(motifSur(ok), ok).toBe(true);
+    for (const non of ["(a+)+$", "(\\w*)*x", "([a-z]+)*@", "(x{1,9}){2,}", "[", "a".repeat(201)]) expect(motifSur(non), non).toBe(false);
+  });
+});
+
+describe("la route maison, une réponse d'un autre format", () => {
+  it("est une erreur, jamais une réponse vide", async () => {
+    const { appelerMaison } = await import("../passerelle/src/maison");
+    const s = await appelerMaison({ AI: { run: async () => ({ response: "texte" }) }, MAISON_MODELE_PETIT: "p", MAISON_MODELE_GRAND: "g" }, "simple", "x", [], []);
+    expect(s.arret).toBe("erreur");
+  });
+});
+

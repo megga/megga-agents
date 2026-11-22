@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Un seul déploiement à la fois : deux lancements ne se croisent jamais, migrations comprises.
+concurrency:
+  group: deployer-clone
+  cancel-in-progress: false
+
 jobs:
   deployer:
     if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}

@@ -85,7 +85,12 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
     console.log(JSON.stringify({ passerelle: "erreur-maison", statut: e instanceof Error ? e.name : "réseau" }));
     return { blocs: [], arret: "erreur", usage };
   }
-  const m = d.choices?.[0]?.message;
+  // Une réponse d'un autre format (sans choices) n'est pas une réponse vide : c'est une erreur, jamais une fin.
+  if (!Array.isArray(d?.choices) || !d.choices.length) {
+    console.log(JSON.stringify({ passerelle: "erreur-maison", statut: "format" }));
+    return { blocs: [], arret: "erreur", usage };
+  }
+  const m = d.choices[0]?.message;
   // Sans compte de jetons, une estimation par excès (trois caractères par jeton) : jamais zéro.
   usage.entree = d.usage?.prompt_tokens ?? Math.ceil(JSON.stringify(corps).length / 3);
   usage.sortie = d.usage?.completion_tokens ?? Math.ceil(JSON.stringify(m ?? {}).length / 3) + 1;

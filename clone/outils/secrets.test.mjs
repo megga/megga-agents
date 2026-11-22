@@ -18,7 +18,7 @@ echo "$*" >> "$DOSSIER/journal"
 case "$*" in *passerelle*) cible=passerelle ;; *megga-console*) cible=console ;; *) cible=porte ;; esac
 case "$1 $2" in
   "secret list") [ -n "\${LISTE_EN_PANNE-}" ] && exit 1; v="EXISTANTS_$cible"; printf '%s' "\${!v:-[]}" ;;
-  "secret put") cat > "$DOSSIER/put-$cible-$3" ;;
+  "secret put") v="ECHEC_PUT_$cible"; [ -n "\${!v-}" ] && { cat > /dev/null; exit 1; }; cat > "$DOSSIER/put-$cible-$3" ;;
   *) exit 8 ;;
 esac
 `;
@@ -99,3 +99,11 @@ test("même lancé avec bash -x, aucune valeur ne s'affiche ; sans les Workers, 
   assert.deepEqual(p.poses, {});
   assert.equal(lancer({ args: ["--autre"] }).statut, 2);
 });
+
+test("la console ne reçoit pas sa clé : arrêt, avec ce qu'il faut faire, sans valeur affichée", () => {
+  const r = lancer({ env: { ECHEC_PUT_console: "1" } });
+  assert.equal(r.statut, 1);
+  assert.match(r.sortie, /CLE_CONSOLE est posé sur la porte, mais CLONE_JETON n'a pas pu l'être sur la console : relancez secrets\.sh --nouvelles-cles-console\./);
+  rienAffiche(r);
+});
+

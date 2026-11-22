@@ -45,12 +45,29 @@ export type Decision =
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
+/**
+ * Un motif de règle sûr : lisible, 200 signes au plus, et sans groupe répété qui contient lui-même une répétition
+ * (« (a+)+ », « (\w*)* ») : la forme qui fait exploser le temps d'une expression régulière sur un texte piégé.
+ */
+export function motifSur(motif: string): boolean {
+  if (motif.length > 200 || /\([^)]*[+*}][^)]*\)\s*[+*{]/.test(motif)) return false;
+  try {
+    new RegExp(motif, "iu");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Le texte comparé aux motifs : 4 000 signes au plus (le temps d'une expression régulière croît avec lui). */
+const TEXTE_MOTIF = 4000;
+
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
   if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
 
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
-    if (r.motif && new RegExp(r.motif, "iu").test(a.texte)) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (r.motif && motifSur(r.motif) && new RegExp(r.motif, "iu").test(a.texte.slice(0, TEXTE_MOTIF))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
