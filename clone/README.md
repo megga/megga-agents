@@ -22,7 +22,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 | Étape | Route | Ce qui se passe |
 |---|---|---|
-| Inscription | `POST /inscription` | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; une session signée |
+| Naissance | `POST /interne/titulaires` (la console seule, `CLE_CONSOLE`), puis `POST /interne/session` ; `POST /inscription` en essai seulement | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; une session signée |
 | Onboarding | `POST /accueil` | l'agent d'accueil note faits, personnes, corvées, règles ; conversation suivie ; aucun crédit |
 | Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source ; le titulaire corrige ou oublie |
 | Branchement | `POST /comptes` | connecteur `demo` (boîte mail et agenda d'exemple) ; ingestion en arrière-plan sur les modèles maison : contacts, style, exemples |
@@ -39,7 +39,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 82 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 85 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
