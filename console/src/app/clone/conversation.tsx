@@ -23,6 +23,7 @@ export function Conversation() {
   const [charge, setCharge] = useState(false);
   const [texte, setTexte] = useState("");
   const [attend, setAttend] = useState(false);
+  const [synchro, setSynchro] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [annonce, setAnnonce] = useState("");
   const fond = useRef<HTMLDivElement>(null);
@@ -68,9 +69,24 @@ export function Conversation() {
     setEchanges((e) => [...l, ...e]);
   }, [echanges]);
 
+  /**
+   * La conversation relue à la porte, qui fait foi, et fusionnée à ce qui est à l'écran : les messages d'après le plus
+   * grand identifiant connu à l'envoi. Si la demande envoyée y est (reconnue à son texte), ils remplacent les bulles locales
+   * (rien de l'historique remonté ne se perd) ; sinon, la bulle reste. Vrai si une réponse du clone la suit.
+   */
+  async function fusionner(t: string, connu: number): Promise<boolean> {
+    const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
+    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
+    if (demande < 0) return false;
+    setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
+    return nouveaux.slice(demande).some((x) => x.auteur === "clone");
+  }
+
   async function envoyer() {
     const t = texte.trim();
-    if (!t || attend) return;
+    if (!t || attend || synchro) return;
+    // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
+    const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setErreur(null);
@@ -83,6 +99,10 @@ export function Conversation() {
       setAttend(false);
       setAnnonce(corps.reponse);
       setEchanges((e) => [...e, { id: `local-${Date.now()}-r`, auteur: "clone", texte: corps.reponse! }]);
+      // Puis les identifiants de la porte, avant le message suivant.
+      setSynchro(true);
+      await fusionner(t, connu);
+      setSynchro(false);
       return;
     }
     // Un refus clair (texte refusé, trop de messages) : rien n'est parti. Sinon (délai, panne, réponse vide), la porte a pu
@@ -92,17 +112,11 @@ export function Conversation() {
       setAnnonce("");
       return setErreur(corps?.erreur ?? TC.erreurGenerale);
     }
-    // La relecture est fusionnée à ce qui est à l'écran (rien de l'historique remonté ne se perd) : la bulle locale reste
-    // tant que la porte n'a pas enregistré la demande, et l'erreur reste tant qu'aucune réponse ne la suit.
-    const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
-    const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
+    // La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la suit.
+    const repondu = await fusionner(t, connu);
     setAttend(false);
     setAnnonce("");
-    // La demande envoyée, reconnue à son texte (la dernière qui le porte) : jamais une plus ancienne, gardée sous un
-    // identifiant local après son succès, ni un message venu d'un autre canal.
-    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
-    if (demande >= 0) setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
-    if (demande < 0 || !nouveaux.slice(demande).some((x) => x.auteur === "clone")) setErreur(TC.sansReponse);
+    if (!repondu) setErreur(TC.sansReponse);
   }
 
   function taille(el: HTMLTextAreaElement) {
@@ -174,7 +188,7 @@ export function Conversation() {
             type="submit"
             aria-label={TC.envoyer}
             title={TC.envoyer}
-            disabled={!texte.trim() || attend}
+            disabled={!texte.trim() || attend || synchro}
             className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:opacity-40"
           >
             <Fleche className="size-[18px]" />
