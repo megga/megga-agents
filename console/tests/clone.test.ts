@@ -213,7 +213,8 @@ describe("le code envoyé au courriel", () => {
     expect(deux.filter(Boolean)).toHaveLength(1);
     expect(await verifierCode(etat.db, "u@exemple.fr", bon)).toBeNull();
     const autre = await nouveauCode(etat.db, "u@exemple.fr");
-    for (let i = 0; i < 5; i++) await verifierCode(etat.db, "u@exemple.fr", "999999");
+    await Promise.all(Array.from({ length: 20 }, () => verifierCode(etat.db, "u@exemple.fr", "999999")));
     expect(await verifierCode(etat.db, "u@exemple.fr", autre)).toBeNull();
+    expect((await etat.db.un<{ essais: number }>("SELECT essais FROM clone_code WHERE courriel = 'u@exemple.fr'"))?.essais).toBe(5);
   });
 });

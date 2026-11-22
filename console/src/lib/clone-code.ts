@@ -55,20 +55,20 @@ export async function nouveauCode(b: Base, courriel: string, env: Env = process.
 export type CodeConsomme = { courriel: string; empreinte: string; expire_le: string };
 
 /**
- * Le code est-il le bon ? Un bon code est consommé, une seule fois même pour deux demandes simultanées (la suppression le
- * dit) ; un mauvais compte un essai ; au-delà de 5, ou expiré, plus rien ne vaut. Le code consommé, ou null.
+ * Le code est-il le bon ? Chaque essai est d'abord réservé en une seule écriture (5 au plus, même envoyés tous en même temps),
+ * puis comparé. Un bon code est consommé, une seule fois même pour deux demandes simultanées (la suppression le dit) ; expiré,
+ * ou après 5 essais, plus rien ne vaut. Le code consommé, ou null.
  */
 export async function verifierCode(b: Base, courriel: string, code: string, env: Env = process.env, maintenant = new Date()): Promise<CodeConsomme | null> {
-  const l = await b.un<{ empreinte: string; expire_le: string; essais: number }>("SELECT empreinte, expire_le, essais FROM clone_code WHERE courriel = ?", courriel);
-  if (!l || l.expire_le < maintenant.toISOString() || Number(l.essais) >= ESSAIS) return null;
+  const reserve = await b.ecrire("UPDATE clone_code SET essais = essais + 1 WHERE courriel = ? AND essais < ? AND expire_le > ?", courriel, ESSAIS, maintenant.toISOString());
+  if (reserve.changements !== 1) return null;
+  const l = await b.un<{ empreinte: string; expire_le: string }>("SELECT empreinte, expire_le FROM clone_code WHERE courriel = ?", courriel);
+  if (!l) return null;
   const attendu = Buffer.from(l.empreinte);
   const recu = Buffer.from(empreinte(`${courriel}:${code.replace(/\s/g, "")}`, env));
-  if (attendu.length === recu.length && timingSafeEqual(attendu, recu)) {
-    const { changements } = await b.ecrire("DELETE FROM clone_code WHERE courriel = ? AND empreinte = ?", courriel, l.empreinte);
-    return changements === 1 ? { courriel, empreinte: l.empreinte, expire_le: l.expire_le } : null;
-  }
-  await b.ecrire("UPDATE clone_code SET essais = essais + 1 WHERE courriel = ?", courriel);
-  return null;
+  if (attendu.length !== recu.length || !timingSafeEqual(attendu, recu)) return null;
+  const { changements } = await b.ecrire("DELETE FROM clone_code WHERE courriel = ? AND empreinte = ?", courriel, l.empreinte);
+  return changements === 1 ? { courriel, empreinte: l.empreinte, expire_le: l.expire_le } : null;
 }
 
 /** Rendre un code consommé quand la porte n'a pas répondu (panne, trop de naissances) : il vaut encore, sans en redemander. */
