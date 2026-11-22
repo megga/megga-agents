@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
+import { cloneBranche } from "@/lib/clone";
 import { entetes, surApp } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
 import { Connexion } from "./connexion";
@@ -15,7 +16,9 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
   const retour = retourSur(p.retour, surApp(await entetes()) || serveurAgents() ? "/" : "/admin");
   if (await session()) redirect(retour);
   const erreur = p.error === undefined || p.error === "" ? null : messageErreur(p.error); // ?error= vide : comme sans paramètre
-  return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} />;
+  // Sur l'espace client, avec la porte du clone branchée : le lien vers l'inscription d'un clone.
+  const clone = surApp(await entetes()) && cloneBranche();
+  return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} />;
 }
 
 // Page propre à chaque compte : rendue à la demande, après la vérification de la session.

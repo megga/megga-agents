@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
 
 import { messageErreur } from "./erreurs";
 
@@ -22,11 +23,13 @@ const RETOUR_ERREUR = "/connexion";
  * Google ou Microsoft (page.tsx), montrée dès l'ouverture. inscription : l'inscription est ouverte (inscriptionOuverte) ;
  * sinon, l'écran ne propose pas de créer un compte (un compte se crée depuis un lien d'invitation).
  */
-export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null, inscription: inscriptionPossible }: {
+export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null, inscription: inscriptionPossible, clone = false }: {
   fournisseurs: ("google" | "microsoft")[];
   retour: string;
   erreur?: string | null;
   inscription: boolean;
+  /** Le lien vers l'inscription d'un clone (l'espace client, la porte branchée). */
+  clone?: boolean;
 }) {
   const [mode, setMode] = useState<"connexion" | "inscription">("connexion");
   const [entreprise, setEntreprise] = useState("");
@@ -43,7 +46,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     setErreur(null);
     if (inscription && motDePasse.length < 8) return setErreur(T.erreurMotDePasse);
     setEtape("envoi");
-    const { error } = inscription
+    const { data, error } = inscription
       ? await authClient.signUp.email({ name: entreprise.trim(), email: courriel.trim(), password: motDePasse })
       : await authClient.signIn.email({ email: courriel.trim(), password: motDePasse });
     if (error) {
@@ -51,6 +54,8 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
       setEtape("repos");
       return;
     }
+    // La double authentification : la connexion finit sur /connexion/code (le client de Better Auth y mène).
+    if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) return;
     setEtape("connecte");
     // Une seule navigation : la page suivante est rendue à la demande, avec la nouvelle session (pas de refresh en plus).
     router.replace(retour);
@@ -119,6 +124,11 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
           </Button>
         </form>
 
+        {clone && !inscription && (
+          <p className="mt-5 mb-0 text-center text-[13.5px] text-muted-ink">
+            <a href="/clone/inscription" className="font-bold text-ink hover:underline">{TC.titre}</a>
+          </p>
+        )}
         {inscriptionPossible && (
           <p className="mt-5 mb-0 text-center text-[13.5px] text-muted-ink">
             {inscription ? T.dejaUnCompte : T.pasDeCompte}{" "}

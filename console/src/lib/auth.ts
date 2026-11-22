@@ -1,9 +1,12 @@
 import "server-only";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
-import { APIError } from "better-auth/api";
+import { timingSafeEqual } from "node:crypto";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
+import { twoFactor } from "better-auth/plugins/two-factor";
+import { cloneDe, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./clone";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
@@ -63,7 +66,11 @@ async function noterSansBloquer(b: Base, utilisateur: string): Promise<void> {
  * invitation en attente ne suffit pas, sinon qui connaît l'adresse d'un invité prendrait son compte avant lui. L'invitation
  * n'est pas consommée ici : elle s'accepte ensuite par sa route (POST /api/admin/invitation).
  */
-async function verifierInvitation(b: Base, courriel: string, ctx: { path?: string; headers?: Headers } | null): Promise<void> {
+async function verifierInvitation(b: Base, courriel: string, ctx: { path?: string; headers?: Headers } | null, env: Env): Promise<void> {
+  // L'inscription d'un clone, faite par la route du serveur (/api/clone/inscription) : son jeton ne quitte jamais le serveur.
+  const clone = ctx?.path === INSCRIPTION_COURRIEL ? ctx.headers?.get(ENTETE_CLONE) : null;
+  const attendu = jetonInscriptionClone(env);
+  if (clone && attendu && clone.length === attendu.length && timingSafeEqual(Buffer.from(clone), Buffer.from(attendu))) return;
   const jeton = ctx?.path === INSCRIPTION_COURRIEL ? ctx.headers?.get(ENTETE_INVITATION) : null;
   if (jeton && (await invitationPour(b, jeton, courriel))) return;
   throw new APIError("FORBIDDEN", { code: "INSCRIPTION_SUR_INVITATION", message: T.inscriptionSurInvitation });
@@ -88,6 +95,13 @@ function verifierImageEcrite(u: Record<string, unknown>, ctx: { context?: { sess
  */
 export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).map((e) => e.path);
 
+/** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
+const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/revoke-sessions", "/revoke-other-sessions"];
+
+/** Les seuls chemins par lesquels un compte de clone ouvre une session : son mot de passe, puis sa double authentification. */
+export const sessionDeClonePermise = (chemin: string) =>
+  ["/sign-in/email", "/sign-up/email", "/change-password"].includes(chemin) || chemin.startsWith("/two-factor/");
+
 /**
  * Les options de Better Auth sur une base donnée (celle de la console par défaut, une base en mémoire dans les essais).
  * L'extension admin refuse toute nouvelle session à un compte suspendu (BANNED_USER, T.compteSuspendu) ; nextCookies reste
@@ -111,16 +125,42 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         // sans refuser l'inscription ; la photo se pose ensuite depuis Mon compte.
         create: {
           before: async (u, ctx) => {
-            if (!ouverte) await verifierInvitation(b, u.email, ctx);
+            if (!ouverte) await verifierInvitation(b, u.email, ctx, env);
             return u.image ? { data: { ...u, image: null } } : undefined;
           },
         },
         update: { before: async (u, ctx) => verifierImageEcrite(u, ctx as Parameters<typeof verifierImageEcrite>[1]) },
       },
-      session: { create: { after: async (s) => noterSansBloquer(b, s.userId) } },
+      session: {
+        create: {
+          // Un compte de clone n'ouvre de session que par son mot de passe (et sa double authentification, obligatoire) :
+          // jamais par Google ou Microsoft, ni par aucun autre chemin qui la contournerait.
+          before: async (s, ctx) => {
+            if (ctx?.path && !sessionDeClonePermise(ctx.path) && (await cloneDe(b, s.userId))) throw new APIError("FORBIDDEN", { code: "CLONE_SANS_SOCIAL", message: T.erreurGenerale });
+          },
+          after: async (s) => noterSansBloquer(b, s.userId),
+        },
+      },
+    },
+    // Après un changement qui touche la sécurité du compte (mot de passe, double authentification retirée, sessions révoquées),
+    // toutes les sessions de la porte de son clone sont révoquées aussi (lib/clone.ts). Sans clone, rien.
+    // À la déconnexion, la session est lue avant (après, elle n'existe plus).
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-out") return;
+        const s = await getSessionFromCtx(ctx).catch(() => null);
+        if (s) await revoquerClone(b, s.user.id);
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (!CHEMINS_REVOCATION.includes(ctx.path)) return;
+        const id = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;
+        if (id) await revoquerClone(b, id);
+      }),
     },
     disabledPaths: CHEMINS_ADMIN_FERMES,
-    plugins: [admin({ bannedUserMessage: T.compteSuspendu }), nextCookies()],
+    // La double authentification (code à 6 chiffres d'une application) : obligatoire pour un clone (lib/clone-garde.ts). Pour
+    // les entreprises, Mon compte la proposera (lot C1.4c) ; d'ici là, rien ne change pour leurs comptes.
+    plugins: [admin({ bannedUserMessage: T.compteSuspendu }), twoFactor({ issuer: "MEGGA" }), nextCookies()],
   };
 }
 

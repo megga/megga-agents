@@ -7,6 +7,7 @@ import { estObjet } from "./champs";
 import { enCours, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
+import { revoquerClone } from "@/lib/clone";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -185,6 +186,7 @@ export async function suspendre(b: Base, a: Acces, id: string, corps: unknown, m
       true, motif, maintenant.toISOString(), id);
     await tx.ecrire('DELETE FROM session WHERE "userId" = ?', id);
   });
+  await revoquerClone(b, id); // les sessions de la porte de son clone aussi, après la transaction
 }
 
 export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
@@ -196,6 +198,7 @@ export async function reactiver(b: Base, a: Acces, id: string, ad: AdaptateurCom
 export async function deconnecter(b: Base, a: Acces, id: string, ad: AdaptateurComptes): Promise<void> {
   await exigerCompte(b, a, id);
   await ad.deleteUserSessions(id);
+  await revoquerClone(b, id);
 }
 
 /**
