@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);
 
+-- Chaque connexion du titulaire (une session ouverte par la console, hors renouvellement), que lui seul peut lire :
+-- une session ouverte par quelqu'un d'autre que lui laisse une trace qu'il voit.
+CREATE TABLE IF NOT EXISTS connexions (id INTEGER PRIMARY KEY, le INTEGER NOT NULL);
+
 -- Les événements de Stripe déjà appliqués : Stripe relivre un événement, qui ne doit jamais compter deux fois.
 CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL);
 `;

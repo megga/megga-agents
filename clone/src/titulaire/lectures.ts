@@ -120,18 +120,20 @@ export async function aValider(m: Magasin) {
   return l;
 }
 
-export async function journal(m: Magasin) {
+/** Le journal, du plus récent au plus ancien : les `limite` dernières lignes (toutes pour l'export). */
+export async function journal(m: Magasin, limite = 100) {
   const l = [];
   for (const e of m.sql<{ id: number; domaine: string; genre: string; resume_c: string; resultat: string; distance: number | null; le: number }>(
-    "SELECT * FROM episodes ORDER BY id DESC LIMIT 100",
+    "SELECT * FROM episodes ORDER BY id DESC LIMIT ?",
+    limite,
   ))
     l.push({ id: e.id, domaine: e.domaine, genre: e.genre, resume: await m.d(e.resume_c, "episodes:resume"), resultat: e.resultat, distance: e.distance, le: new Date(e.le).toISOString() });
   return l;
 }
 
-export async function notifications(m: Magasin) {
+export async function notifications(m: Magasin, limite = 50) {
   const l = [];
-  for (const n of m.sql<{ id: number; texte_c: string; lue: number; le: number }>("SELECT * FROM notifications ORDER BY id DESC LIMIT 50"))
+  for (const n of m.sql<{ id: number; texte_c: string; lue: number; le: number }>("SELECT * FROM notifications ORDER BY id DESC LIMIT ?", limite))
     l.push({ id: n.id, texte: await m.d(n.texte_c, "notifications:texte"), lue: !!n.lue, le: new Date(n.le).toISOString() });
   return l;
 }
@@ -151,6 +153,19 @@ export async function exporter(m: Magasin) {
     });
   const exemples = [];
   for (const e of m.sql<{ contexte: string; texte_c: string; source: string }>("SELECT * FROM exemples")) exemples.push({ contexte: e.contexte, texte: await m.d(e.texte_c, "exemples:texte"), source: e.source });
+  const agenda = [];
+  for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT * FROM evenements ORDER BY id"))
+    agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
+  // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
+  // et son contenu est déjà dans la conversation, le journal et les mails.
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number }>("SELECT id, origine, etat, credits, cree_le FROM taches ORDER BY cree_le").map((t) => ({
+    id: t.id,
+    origine: t.origine,
+    etat: t.etat,
+    credits: t.credits,
+    le: new Date(t.cree_le).toISOString(),
+  }));
+  const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
   return {
     exporte_le: new Date().toISOString(),
     reglages: {
@@ -161,11 +176,14 @@ export async function exporter(m: Magasin) {
     },
     portrait: await portrait(m),
     exemples,
-    journal: await journal(m),
+    journal: await journal(m, -1),
     a_valider: await aValider(m),
-    notifications: await notifications(m),
+    notifications: await notifications(m, -1),
     conversation: await conversation(m, ECHANGES_GARDES),
     mails,
+    agenda,
+    taches,
+    connexions,
   };
 }
 

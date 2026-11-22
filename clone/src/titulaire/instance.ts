@@ -113,6 +113,19 @@ export class Titulaire extends DurableObject<Env> {
     };
   }
 
+  /** Une connexion : notée (les 100 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
+  async noterConnexion(): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.sql("INSERT INTO connexions (le) VALUES (?)", Date.now());
+    m.sql("DELETE FROM connexions WHERE id <= (SELECT MAX(id) FROM connexions) - 100");
+  }
+
+  async connexions(): Promise<string[]> {
+    this.m.titulaire;
+    return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
+  }
+
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
   async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<void> {
     const m = this.m;

@@ -140,10 +140,17 @@ const ligneActive = (env: Env, titulaire: string) =>
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
 async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoquer" | "effacer"): Promise<Response> {
-  const titulaire = texte((await lireCorps(r)).titulaire, "titulaire", 64);
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
   const ligne = await ligneActive(env, titulaire);
   if (!ligne) return erreur("titulaire introuvable", 404);
-  if (geste === "session") return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+  if (geste === "session") {
+    // Un renouvellement présente la session encore valide du même titulaire ; toute autre ouverture est une connexion,
+    // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
+    const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
+    if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
+    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+  }
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
     return reponse({ revoque: true });
@@ -295,6 +302,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       const avant = Number(url.searchParams.get("avant"));
       return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
     }
+    case "GET /connexions":
+      return reponse(await moi.connexions());
     case "GET /journal":
       return reponse(await moi.journal());
     case "GET /notifications":
