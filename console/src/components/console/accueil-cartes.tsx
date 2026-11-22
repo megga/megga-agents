@@ -80,7 +80,7 @@ export function CarteAccueil({ carte, client, prenom, active, onDire }: {
 type Echange = { id: string; role: "user" | "assistant"; texte: string };
 
 /** L'agent préparé : on lui écrit comme un client (l'essai de l'atelier), puis on le met en service. */
-function Essai({ client, version, prenom, manques, aBrancher, parMegga, active }: {
+export function Essai({ client, version, prenom, manques, aBrancher, parMegga, active }: {
   client: string;
   version: number;
   prenom: string;

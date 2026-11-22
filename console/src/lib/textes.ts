@@ -182,4 +182,15 @@ export const T = {
   envoye: "Envoyé",
   genresMessage: { vocal: "Vocal", rappel: "Rappel", modele: "Modèle WhatsApp" } as Record<string, string>,
   conversationsChezVous: "Vos conversations restent sur votre installation : elles se lisent chez vous.",
+  // Les réglages du client (lot E4.2, nouveau) : ce que l'agent d'accueil a noté, modifiable d'un geste
+  menuReglages: "Réglages",
+  modifier: "Modifier",
+  enregistrer: "Enregistrer",
+  annuler: "Annuler",
+  rienNote: "Rien n'est encore noté : racontez votre entreprise dans l'Accueil.",
+  preparerReglages: "Préparer l'agent avec ces réglages",
+  preparationEnCours: "Préparation en cours",
+  manqueEncore: (liste: string) => `Il manque encore ${liste}.`,
+  manques: { activite: "l'activité", modele: "le modèle", prenom: "le prénom" } as Record<string, string>,
+  modeleDansAccueil: "Le modèle se choisit en parlant, dans l'Accueil.",
 } as const;
