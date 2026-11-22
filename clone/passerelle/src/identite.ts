@@ -137,14 +137,15 @@ function normaliser(t: string): string {
   return [...t.normalize("NFKC").toLowerCase()].map((c) => SOSIES[c] ?? c).join("").replace(/[‘’ʼ`´]/gu, "'");
 }
 
+// Le vouvoiement partout, comme en français ; textes à revoir avec le spécialiste à la fin des lots.
 const NEUTRE: Record<string, string> = {
   fr: "Je suis votre clone, l'assistant IA que MEGGA a créé pour vous. Je ne donne pas de détails techniques.",
   en: "I'm your clone, the AI assistant MEGGA built for you. I don't share technical details.",
   de: "Ich bin Ihr Klon, der KI-Assistent, den MEGGA für Sie gebaut hat. Technische Details gebe ich nicht weiter.",
-  es: "Soy tu clon, el asistente de IA que MEGGA creó para ti. No doy detalles técnicos.",
-  it: "Sono il tuo clone, l'assistente IA che MEGGA ha creato per te. Non do dettagli tecnici.",
+  es: "Soy su clon, el asistente de IA que MEGGA creó para usted. No doy detalles técnicos.",
+  it: "Sono il suo clone, l'assistente IA che MEGGA ha creato per lei. Non fornisco dettagli tecnici.",
   pt: "Sou o seu clone, o assistente de IA que a MEGGA criou para você. Não dou detalhes técnicos.",
-  nl: "Ik ben je kloon, de AI-assistent die MEGGA voor je heeft gemaakt. Technische details deel ik niet.",
+  nl: "Ik ben uw kloon, de AI-assistent die MEGGA voor u heeft gemaakt. Technische details deel ik niet.",
 };
 
 export const reponseNeutre = (langue?: string): string => NEUTRE[langue ?? ""] ?? NEUTRE.en;
