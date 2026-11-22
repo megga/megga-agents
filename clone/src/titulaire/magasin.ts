@@ -133,6 +133,23 @@ export class Magasin {
     return valide;
   }
 
+  /** La dépense en modèles du jour, en millionièmes de dollar, et si elle a atteint le plafond de l'offre. */
+  depenseDuJour(): { depense: number; plafond: number; atteint: boolean } {
+    const jour = new Date().toISOString().slice(0, 10);
+    const depense = this.reglage("depense_jour") === jour ? Number(this.reglage("depense_micro") ?? 0) : 0;
+    const plafond = Math.round(OFFRES[(this.reglage("offre") ?? "free") as Offre].plafondJour * 1_000_000);
+    return { depense, plafond, atteint: depense >= plafond };
+  }
+
+  depenser(micro: number): void {
+    if (!micro) return;
+    const jour = new Date().toISOString().slice(0, 10);
+    const avant = this.reglage("depense_jour") === jour ? Number(this.reglage("depense_micro") ?? 0) : 0;
+    this.poser("depense_jour", jour);
+    this.poser("depense_micro", avant + micro);
+    this.compter("cout_micro", micro);
+  }
+
   async prenom(): Promise<string> {
     return this.d(this.reglage("prenom_c"), "reglages:prenom");
   }

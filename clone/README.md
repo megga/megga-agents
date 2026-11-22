@@ -13,7 +13,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
 | `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction |
 | `src/titulaire/schema.ts` | la base d'une instance : le modèle de soi et le travail du clone |
-| `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`) |
+| `passerelle/` | la passerelle des modèles, un Worker sans adresse publique : classement, sas de pseudonymisation, route maison ou extérieure, contrôle de sortie, aucune technique nommée dans les réponses (`identite.ts`), coût de chaque appel et plafond du jour par fournisseur (`tresorerie.ts`) |
 | `commun/` | le contrat entre l'instance et la passerelle, les offres et les crédits ; la configuration commune avec le noyau Python (`config.ts`, `config.schema.json` exporté par `python -m noyau.config_clone`, les cas de parité `config.cas.json`) |
 | `migrations/` | l'annuaire (D1) : identifiant opaque, pays, zone, offre ; ni nom ni courriel |
 | `test/` | les essais, dans le vrai moteur des Workers, avec un faux fournisseur de modèles |
@@ -39,7 +39,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 73 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 82 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -74,12 +74,13 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
 - les `namespace_id` 1001 et 1002 du débit sont réservés à ce Worker dans le compte Cloudflare ;
 - une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
+- un vrai appel aux modèles maison sur Workers AI (`@cf/openai/gpt-oss-120b`, `/chat/completions` avec des outils) : réponse, appels d'outils et compte de jetons lus comme l'adaptateur `passerelle/src/maison.ts` les attend ; les prix de `passerelle/wrangler.jsonc` relus sur les pages de prix.
 
 ## Les choix
 
 - **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.
 - **Claude par le SDK officiel** (`@anthropic-ai/sdk`), modèle `claude-sonnet-5-5` (`claude-opus-5-5` pour une tâche difficile), effort `medium`, cache du système. **Les secours côté serveur sont activés** (`fallbacks: "default"`) : si le modèle refuse pour une raison de sécurité, l'API rejoue la requête sur un modèle de secours ; on peut les retirer dans `passerelle/src/exterieur.ts`.
-- **Les modèles maison** parlent le format de discussion « compatible OpenAI », que la plupart des hébergeurs de modèles ouverts exposent : un seul adaptateur, l'hébergeur se choisit en C1.
+- **Les modèles maison** parlent le format de discussion « compatible OpenAI » : Workers AI de Cloudflare au départ (gpt-oss, décision de Julien du 22.11.2026), ou tout hébergeur qui l'expose, sans changer d'adaptateur.
 - **Les juridictions** : en production, chaque instance est créée dans la juridiction de sa zone. Le moteur local ne les connaît pas : en mode `essai` seulement, la porte s'en passe (`src/porte/instances.ts`).
 
 ## Ce qui reste avant C1
@@ -92,4 +93,6 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
-- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; reste le coût par tâche, et le branchement de `passerelle/src/maison.ts` sur Workers AI.
+- **La taille des lots d'ingestion** : un lot de 20 mails dont l'extraction dépasse 8 000 jetons échoue, puis est passé après trois essais ; à mesurer sur de vraies boîtes, et découper le lot plutôt que le passer si c'est fréquent.
+- **L'alerte de la trésorerie** (la dépense du jour au-dessus de la recette du jour, docs/clone-agent/13) : avec la console des clones (C1.6).
+- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; le coût par tâche se compte maintenant (relevé `cout_micro`), reste à le mesurer sur de vrais titulaires et à recaler les plafonds.

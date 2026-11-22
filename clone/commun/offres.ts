@@ -7,17 +7,19 @@ export type Offre = "free" | "plus" | "pro" | "ultra" | "local";
 
 export interface DefOffre {
   credits: number;
+  /** Le plafond de dépense en modèles par jour, en dollars : un garde-fou contre une boucle, pas un tarif. À recaler sur les coûts mesurés. */
+  plafondJour: number;
   mailsTries: number;
   tachesSimultanees: number;
 }
 
 export const OFFRES: Record<Offre, DefOffre> = {
-  free: { credits: 25, mailsTries: 300, tachesSimultanees: 1 },
-  plus: { credits: 400, mailsTries: 2000, tachesSimultanees: 1 },
-  pro: { credits: 2000, mailsTries: 6000, tachesSimultanees: 3 },
-  ultra: { credits: 4500, mailsTries: 10000, tachesSimultanees: 10 },
+  free: { plafondJour: 0.5, credits: 25, mailsTries: 300, tachesSimultanees: 1 },
+  plus: { plafondJour: 3, credits: 400, mailsTries: 2000, tachesSimultanees: 1 },
+  pro: { plafondJour: 15, credits: 2000, mailsTries: 6000, tachesSimultanees: 3 },
+  ultra: { plafondJour: 30, credits: 4500, mailsTries: 10000, tachesSimultanees: 10 },
   // Local : le renfort cloud, compté au coût réel ; ce que fait la machine ne compte pas.
-  local: { credits: 75, mailsTries: Number.MAX_SAFE_INTEGER, tachesSimultanees: 1 },
+  local: { plafondJour: 2, credits: 75, mailsTries: Number.MAX_SAFE_INTEGER, tachesSimultanees: 1 },
 };
 
 export const POIDS = { tache: 1, difficile: 5 } as const;

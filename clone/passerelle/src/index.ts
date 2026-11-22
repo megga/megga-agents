@@ -11,11 +11,14 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Bloc, Classe, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
+import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, reserverSur } from "./tresorerie";
+
+export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
 import { appelerMaison, type EnvMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
-type Env = EnvExterieur & EnvMaison;
+type Env = EnvExterieur & EnvMaison & EnvTresorerie;
 
 /** Le fil d'une tâche : opaque pour l'instance, qui le garde chiffré. */
 interface Fil {
@@ -86,23 +89,64 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
     }
 
+    // 4 bis. La trésorerie : l'appel réserve son coût le plus haut. Claude au plafond, la tâche passe aux modèles
+    // maison ; les modèles maison au plafond, rien ne part.
+    const PRIX_EXT = lirePrix(req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD);
+    const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
+    let reserve: string | null = null;
+    if (route === "exterieur") {
+      // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel).
+      reserve = await reserverSur(this.env, "anthropic", coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000));
+      if (!reserve) {
+        route = "maison";
+        motif = "plafond-fournisseur";
+        masques = 0;
+      }
+    }
+    let maisonFermee = false;
+    if (route === "maison") {
+      reserve = await reserverSur(this.env, "maison", coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000));
+      maisonFermee = !reserve;
+      masques = 0;
+    }
+
     let blocs: Bloc[];
     let arret: ReponseModele["arret"];
     let usage: ReponseModele["usage"];
-    if (route === "exterieur") {
-      fil.route = "exterieur";
-      fil.natif.push(...ajouts);
-      const s = await appelerExterieur(this.env, req.gamme, systemeSortant, fil.natif, req.outils);
-      if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
-      // 5. Le retour, ré-identifié.
-      const f = (x: string) => reidentifier(x, fil.table);
-      blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
-      ({ arret, usage } = s);
-    } else {
-      fil.route = "maison";
-      const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
-      ({ blocs, arret, usage } = s);
+    // Un appel interrompu (une réponse illisible, une panne) règle sa réservation avant de remonter : au coût de
+    // l'appel s'il a eu lieu, à zéro sinon.
+    let paye = 0;
+    try {
+      if (route === "exterieur") {
+        fil.route = "exterieur";
+        fil.natif.push(...ajouts);
+        const s = await appelerExterieur(this.env, req.gamme, systemeSortant, fil.natif, req.outils);
+        paye = cout(PRIX_EXT, s.usage);
+        if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
+        // 5. Le retour, ré-identifié.
+        const f = (x: string) => reidentifier(x, fil.table);
+        blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
+        ({ arret, usage } = s);
+      } else if (maisonFermee) {
+        // Les modèles maison aussi au plafond : rien ne part.
+        fil.route = "maison";
+        motif = "plafond-maison";
+        blocs = [];
+        arret = "erreur";
+        usage = { entree: 0, sortie: 0, cache: 0 };
+      } else {
+        fil.route = "maison";
+        const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
+        paye = cout(PRIX_MAISON, s.usage);
+        ({ blocs, arret, usage } = s);
+      }
+    } catch (e) {
+      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye);
+      throw e;
     }
+    // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
+    const depense = cout(route === "exterieur" ? PRIX_EXT : PRIX_MAISON, usage);
+    if (reserve || depense) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, depense);
     // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
     // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
     const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);
@@ -115,8 +159,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (blocs.length) fil.neutre.push({ role: "clone", blocs });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, identite: tu.tu }));
-    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, masques, motif, identite: tu.tu };
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, cout: depense, identite: tu.tu }));
+    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu };
   }
 }
 

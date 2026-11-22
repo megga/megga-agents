@@ -56,6 +56,13 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   m.compter("taches");
 
   const actions: ActionMenee[] = [];
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
+  let credits = t.cout;
+  const rembourser = () => {
+    if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
+    if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
+    credits = 0;
+  };
   let nouveaux = t.nouveaux;
   let reponse = "";
   let route: string | undefined;
@@ -64,6 +71,13 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   const niveau = config.clone.niveau;
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
+    // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
+    if (m.depenseDuJour().atteint) {
+      rembourser();
+      m.compter("plafond_atteint");
+      reponse = "J'ai atteint ma limite du jour.";
+      break;
+    }
     const rep = await m.env.PASSERELLE.generer({
       titulaire: m.titulaire,
       tache: id,
@@ -76,6 +90,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       nouveaux,
       connus,
     });
+    m.depenser(rep.cout);
     fil = rep.fil;
     route = rep.route;
     m.compter(`route_${rep.route}`);
@@ -87,8 +102,8 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
 
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
-      if (t.cout) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - t.cout));
-      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment. Je réessaierai.";
+      rembourser();
+      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
@@ -104,7 +119,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
   m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
-  return { reponse, actions, route, credits: t.cout };
+  return { reponse, actions, route, credits };
 }
 
 async function executerOutil(
