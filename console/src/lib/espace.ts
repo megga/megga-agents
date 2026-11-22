@@ -53,6 +53,11 @@ export function enLigneDe(suivi: unknown): boolean {
   return i.silencieuse !== true && i.revoquee == null && objet(i.agent).ok !== false;
 }
 
+/** Le genre d'une alerte en mots du client ; un genre inconnu ne montre jamais son code. */
+export function alerteClient(genre: string): string {
+  return Object.hasOwn(T.alertes, genre) ? T.alertes[genre] : T.autreAlerte;
+}
+
 /** Revenir à une version depuis l'espace : une version publiée, autre que celle en service (une est en service). */
 export function revenirPossible(v: { version: number; etat: string }, enService: number | null): boolean {
   return enService !== null && v.etat === "publiee" && v.version !== enService;

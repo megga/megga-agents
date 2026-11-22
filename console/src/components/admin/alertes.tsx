@@ -17,13 +17,15 @@ function EtatAlerte({ alerte }: { alerte: Alerte }) {
   return null;
 }
 
-export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail = true }: {
+export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail = true, libelle = texteGenre }: {
   alertes: (Alerte & { client: string; nom?: string })[];
   jours: Jours;
   /** La colonne du client (son nom montré, sinon son identifiant) : sur l'écran de tous seulement. */
   avecClient?: boolean;
   /** La colonne du détail, technique (l'annuaire, les jetons, les codes de Meta) : pas dans l'espace du client. */
   avecDetail?: boolean;
+  /** Le genre dit en clair : les mots de l'admin, ceux du client dans son espace. */
+  libelle?: (genre: string) => string;
 }) {
   const colonnes = [TA.quoi, TA.quand, ...(avecClient ? [TA.client] : []), ...(avecDetail ? [TA.detail] : [])];
   return (
@@ -33,7 +35,7 @@ export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail 
       replier={colonnes.map((_, i) => i).slice(1)}
       lignes={alertes.map((a) => [
         <span key="quoi" className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <b className="font-bold">{texteGenre(a.genre)}</b>
+          <b className="font-bold">{libelle(a.genre)}</b>
           <EtatAlerte alerte={a} />
         </span>,
         <span key="quand" className="whitespace-nowrap">{TA.moment(a.quand)}</span>,

@@ -5,11 +5,11 @@ import { ChoixPeriode } from "@/components/admin/periode";
 import { accueil, ficheDuRendu, gardeEspace } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { joursDe, trierAlertes } from "@/lib/admin/suivi";
-import { cheminEspace } from "@/lib/espace";
+import { alerteClient, cheminEspace } from "@/lib/espace";
 import { T } from "@/lib/textes";
 
 // Les alertes du client (lot E4.1), comme l'onglet Alertes de sa fiche dans l'admin : celles de la période, les soucis en
-// cours d'abord, puis la plus récente ; lues au nom du client, sans leur détail technique (réservé à MEGGA). Jamais mis en
+// cours d'abord, puis la plus récente ; lues au nom du client, dites en ses mots, sans leur détail technique (réservé à MEGGA). Jamais mis en
 // service, il n'en a pas : l'atelier dirait « conteneur injoignable » d'un conteneur qui n'existe pas encore. Une lecture
 // refusée est dite simplement.
 export default async function AlertesEspace({ params, searchParams }: PageProps<"/accueil/[client]/alertes">) {
@@ -42,7 +42,7 @@ export default async function AlertesEspace({ params, searchParams }: PageProps<
     <>
       {titre}
       <ChoixPeriode jours={jours} chemin={cheminEspace(client, "alertes")} />
-      <TableauAlertes alertes={trierAlertes(r.alertes.map((a) => ({ ...a, client })), "quand")} jours={jours} avecDetail={false} />
+      <TableauAlertes alertes={trierAlertes(r.alertes.map((a) => ({ ...a, client })), "quand")} jours={jours} avecDetail={false} libelle={alerteClient} />
     </>
   );
 }

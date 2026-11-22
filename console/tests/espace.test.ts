@@ -18,7 +18,7 @@ import { POST as extrait } from "@/app/api/accueil/[client]/voix/[voix]/route";
 import { RailEspace } from "@/components/console/rail-espace";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
-import { chiffresDe, enLigneDe, entreeActive, entreesEspace, revenirPossible } from "@/lib/espace";
+import { alerteClient, chiffresDe, enLigneDe, entreeActive, entreesEspace, revenirPossible } from "@/lib/espace";
 import { T } from "@/lib/textes";
 import { baseEssai, membre, roleVide } from "./admin/aides";
 
@@ -237,7 +237,11 @@ describe("les alertes de l'espace", () => {
 
   it("celles de la période, les soucis en cours d'abord ; la période garde l'adresse de l'espace", async () => {
     const h = html(await page("30"));
-    expect(h.indexOf(TA.genres.conteneur_transmission)).toBeLessThan(h.indexOf(TA.genres.tour_echec));
+    expect(h.indexOf(enHtml(T.alertes.conteneur_transmission))).toBeLessThan(h.indexOf(T.alertes.tour_echec));
+    // Les mots du client, jamais ceux de l'admin ; un genre inconnu sans son code.
+    for (const t of [TA.genres.conteneur_transmission, TA.genres.tour_echec]) expect(h, t).not.toContain(t);
+    expect(alerteClient("xyz_interne")).toBe(T.autreAlerte);
+    for (const g of Object.keys(TA.genres)) expect(Object.hasOwn(T.alertes, g), g).toBe(true);
     expect(h).toContain(TA.enCours);
     expect(h).toContain('href="/accueil/agence-essai/alertes?jours=1"');
     expect(lectures()).toEqual(["GET ", "GET /alertes?jours=30"]);
