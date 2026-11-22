@@ -33,11 +33,12 @@ export function niveauxDuCurseur(n: NiveauAutonomie): Record<Genre, NiveauAutono
   return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "proposer", engager: "proposer" };
 }
 
-/** La position du curseur d'un domaine, lue dans son réglage genre par genre : le départ prudent est « proposer ». */
-export function positionDuCurseur(g: Record<Genre, NiveauAutonomie>): NiveauAutonomie {
-  if (g.envoyer === "agir") return "agir";
-  if (g.preparer === "observer") return "observer";
-  return "proposer";
+/**
+ * La position du curseur d'un domaine, lue dans son réglage genre par genre (le départ prudent est « proposer ») ; null
+ * pour un réglage fait genre par genre qui ne correspond à aucune des trois positions.
+ */
+export function positionDuCurseur(g: Record<Genre, NiveauAutonomie>): NiveauAutonomie | null {
+  return NIVEAUX.find((n) => GENRES.every((x) => niveauxDuCurseur(n)[x] === g[x])) ?? null;
 }
 
 export interface Action {
@@ -131,7 +132,11 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
-  if (a.genre === "engager") return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  // Un domaine en « observer » ne prépare rien, pas même un engagement.
+  if (a.genre === "engager") {
+    if (autonomie[a.domaine]?.engager === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+    return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  }
 
   const niveau = autonomie[a.domaine]?.[a.genre] ?? "proposer";
   if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };

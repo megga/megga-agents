@@ -250,7 +250,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le curseur d'un domaine (observer, proposer, agir), réglé par le titulaire depuis l'app. */
-  async reglerCurseur(domaine: string, niveau: string): Promise<Record<string, NiveauAutonomie>> {
+  async reglerCurseur(domaine: string, niveau: string): Promise<Record<string, NiveauAutonomie | null>> {
     const m = this.m;
     m.titulaire;
     if (!DOMAINES_CURSEUR.includes(domaine as "mails") || !NIVEAUX.includes(niveau as NiveauAutonomie)) throw new Error("réglage d'autonomie inconnu");
@@ -259,7 +259,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.curseurs();
   }
 
-  private curseurs(): Record<string, NiveauAutonomie> {
+  private curseurs(): Record<string, NiveauAutonomie | null> {
     const a = this.m.config().clone.autonomie;
     return Object.fromEntries(DOMAINES_CURSEUR.map((d) => [d, positionDuCurseur(a[d])]));
   }
@@ -267,16 +267,19 @@ export class Titulaire extends DurableObject<Env> {
   // ---------- Le cycle de vie, côté titulaire ----------
 
   /**
-   * Le premier message de l'agent d'accueil, écrit sans modèle au début de la conversation, une seule fois : tant que
-   * l'accueil n'est pas terminé et qu'il n'a encore rien dit.
+   * Le premier message de l'agent d'accueil, écrit sans modèle, une seule fois dans la vie du clone, et seulement en tête
+   * d'une conversation vide : jamais à la suite d'un fil déjà commencé (un titulaire né avant C2.1 qui a parlé à son
+   * clone), ni de nouveau quand les plus anciens messages s'effacent.
    */
   private async ouvrirAccueil(): Promise<void> {
     const m = this.m;
-    const ouvert = () => m.reglage("accueil_termine") === "1" || m.sql("SELECT 1 FROM echanges WHERE canal = 'accueil' LIMIT 1").length > 0;
+    const ouvert = () => m.reglage("accueil_ouvert") === "1" || m.reglage("accueil_termine") === "1" || m.sql("SELECT 1 FROM echanges LIMIT 1").length > 0;
     if (ouvert()) return;
     const ouverture = await m.c((OUVERTURE[m.config().langue] ?? OUVERTURE.fr)(await m.prenom()), "echanges:texte");
     // Relu après le chiffrement : deux lectures simultanées n'écrivent jamais deux ouvertures.
-    if (!ouvert()) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('clone', 'accueil', ?, 0, ?)", ouverture, Date.now());
+    if (ouvert()) return;
+    m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES ('clone', 'accueil', ?, 0, ?)", ouverture, Date.now());
+    m.poser("accueil_ouvert", 1);
   }
 
   /** Où en est l'accueil : pour l'app (la reprise après un abandon) et, résumé, pour l'agent d'accueil à chaque message. */
@@ -307,6 +310,7 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
       await this.ouvrirAccueil();
+      m.poser("accueil_ouvert", 1);
       const tours = Number(m.reglage("accueil_tours") ?? 0) + 1;
       m.poser("accueil_tours", tours);
       if (tours >= ACCUEIL_MAX) m.poser("accueil_termine", 1);
@@ -356,7 +360,10 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const demande = texteDe(texte);
+      // Un mot de passe, un code ou un numéro de carte n'est jamais gardé ni lu, ici non plus (secrets.ts).
+      const { texte: garde, retire } = sansSecret(texte, m.config().langue);
+      if (retire) m.compter("secrets_retires");
+      const demande = texteDe(garde);
       const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
@@ -400,7 +407,8 @@ export class Titulaire extends DurableObject<Env> {
     if (fournisseur !== "demo") throw new Error("connecteur non disponible dans le prototype");
     if (m.sql("SELECT 1 FROM comptes WHERE fournisseur = ?", fournisseur).length) throw new Error("compte déjà branché");
     m.sql("INSERT INTO comptes (fournisseur, etat, cree_le) VALUES (?, 'branche', ?)", fournisseur, Date.now());
-    m.marquer("accueil_compte_s", m.depuisNaissance());
+    // La durée jusqu'au premier compte branché, pendant l'accueil seulement : après, elle ne mesurerait que l'âge du clone.
+    if (m.reglage("accueil_termine") !== "1") m.marquer("accueil_compte_s", m.depuisNaissance());
     const mails = boiteDemo(await m.prenom(), await m.courriel());
     for (const x of mails) {
       m.sql(

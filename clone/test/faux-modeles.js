@@ -54,6 +54,11 @@ function anthropic(corps) {
       if (correction && lignePersonne) outils.push(["corriger_portrait", { genre: "personne", id: Number(lignePersonne[1]), valeur: correction[1] }]);
       if (/autonomie/i.test(t)) outils.push(["passer_etape", { etape: "autonomie" }], ["proposer_autonomie", { domaine: "mails", suggestion: "proposer" }]);
       // Un modèle qui tenterait de noter un mot de passe (il ne le voit jamais : secrets.ts) : l'écriture est refusée.
+      // Un modèle qui tenterait de corriger, ou de reproposer, une ligne choisie par son numéro (relecture de C2.1).
+      const force = t.match(/CORRIGE-PERSONNE (\d+)/);
+      if (force) outils.push(["corriger_portrait", { genre: "personne", id: Number(force[1]), valeur: "associé" }]);
+      const repropose = t.match(/REPROPOSE (\d+)/);
+      if (repropose) outils.push(["proposer_mission", { corvee: Number(repropose[1]), mission: "Autre chose.", autonomie: "agir" }]);
       if (/OUTIL-SECRET/.test(t)) outils.push(["noter_fait", { attribut: "banque", valeur: "mot de passe Tournesol-8841-Brume" }]);
       if (/c'est tout/i.test(t)) outils.push(["terminer_accueil", {}]);
       if (/\[Message retiré/.test(t)) texte = "Je n'ai jamais besoin d'un mot de passe : vos comptes se branchent avec le bouton.";
