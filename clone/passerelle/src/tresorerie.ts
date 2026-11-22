@@ -51,22 +51,22 @@ export function cout(prix: Prix, u: Usage): number {
 }
 
 /**
- * Le coût le plus haut qu'un appel puisse avoir : toute la requête en entrée (un jeton par caractère au plus, écrite
+ * Le coût le plus haut qu'un appel puisse avoir : toute la requête en entrée (un jeton pour deux caractères, écrite
  * au prix de l'écriture du cache), et `sortieMax` jetons en sortie.
  */
 export function coutMaximal(prix: Prix, caracteres: number, sortieMax: number): number {
-  return cout(prix, { entree: 0, sortie: sortieMax, cache: 0, creation: caracteres });
+  return cout(prix, { entree: 0, sortie: sortieMax, cache: 0, creation: Math.ceil(caracteres / 2) });
 }
 
-/** Une réservation oubliée (un appel interrompu sans règlement) expire au bout de dix minutes. */
-const EXPIRATION_MS = 10 * 60_000;
+/** Une réservation oubliée (un appel interrompu sans règlement) expire au bout de vingt minutes, plus que le pire appel. */
+const EXPIRATION_MS = 20 * 60_000;
 
 const jour = () => new Date().toISOString().slice(0, 10);
 
 interface Compte {
   jour: string;
   depense: number;
-  reservations: { montant: number; le: number }[];
+  reservations: { id: string; montant: number; le: number }[];
 }
 
 const reserve = (c: Compte) => c.reservations.reduce((s, r) => s + r.montant, 0);
@@ -80,18 +80,19 @@ export class Tresorerie extends DurableObject {
     return { ...c, reservations: vivantes };
   }
 
-  /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond. */
-  async reserver(estimation: number, plafond: number): Promise<boolean> {
+  /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond : l'identifiant de la réservation, ou null. */
+  async reserver(estimation: number, plafond: number): Promise<string | null> {
     const c = await this.compte();
-    if (c.depense + reserve(c) + estimation > plafond) return false;
-    await this.ctx.storage.put("compte", { ...c, reservations: [...c.reservations, { montant: estimation, le: Date.now() }] });
-    return true;
+    if (c.depense + reserve(c) + estimation > plafond) return null;
+    const id = crypto.randomUUID();
+    await this.ctx.storage.put("compte", { ...c, reservations: [...c.reservations, { id, montant: estimation, le: Date.now() }] });
+    return id;
   }
 
-  /** Remplacer une réservation par le coût réel de l'appel. */
-  async regler(estimation: number, reel: number): Promise<number> {
+  /** Remplacer une réservation (par son identifiant ; null s'il n'y en a pas eu) par le coût réel de l'appel. */
+  async regler(id: string | null, reel: number): Promise<number> {
     const c = await this.compte();
-    const i = c.reservations.findIndex((r) => r.montant === estimation);
+    const i = id ? c.reservations.findIndex((r) => r.id === id) : -1;
     const reservations = i >= 0 ? [...c.reservations.slice(0, i), ...c.reservations.slice(i + 1)] : c.reservations;
     const n = { ...c, reservations, depense: c.depense + Math.max(0, Math.round(reel)) };
     await this.ctx.storage.put("compte", n);
@@ -113,20 +114,20 @@ export const plafondMicro = (dollars: string | undefined): number => {
 export const tresorerie = (env: EnvTresorerie, f: Fournisseur) => env.TRESORERIE.get(env.TRESORERIE.idFromName(f));
 
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
-export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number): Promise<boolean> {
+export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number): Promise<string | null> {
   try {
     return await tresorerie(env, f).reserver(estimation, plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON));
   } catch {
     console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "lecture" }));
-    return false;
+    return null;
   }
 }
 
 /** Régler après un appel déjà fait : une panne est consignée et réessayée une fois, la réponse n'est jamais perdue. */
-export async function reglerSur(env: EnvTresorerie, f: Fournisseur, estimation: number, reel: number): Promise<void> {
+export async function reglerSur(env: EnvTresorerie, f: Fournisseur, reservation: string | null, reel: number): Promise<void> {
   for (let essai = 0; essai < 2; essai++) {
     try {
-      await tresorerie(env, f).regler(estimation, reel);
+      await tresorerie(env, f).regler(reservation, reel);
       return;
     } catch {
       console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "ecriture", essai }));

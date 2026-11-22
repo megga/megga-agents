@@ -38,15 +38,15 @@ describe("le coût", () => {
     expect(plafondMicro("beaucoup")).toBe(0);
     // L'écriture du cache compte 1,25 fois l'entrée.
     expect(cout(lirePrix("2,10,0.1"), { entree: 0, sortie: 0, cache: 0, creation: 1000 })).toBe(2500);
-    expect(coutMaximal(lirePrix("4,20,0.2"), 3000, 16_000)).toBe(15_000 + 320_000);
+    expect(coutMaximal(lirePrix("4,20,0.2"), 3000, 16_000)).toBe(7500 + 320_000);
   });
 
   it("la réservation : des appels simultanés ne dépassent jamais le plafond ensemble", async () => {
     const c = env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName("essai-reservation"));
     const reponses = await Promise.all(Array.from({ length: 10 }, () => c.reserver(300_000, 1_000_000)));
     expect(reponses.filter(Boolean)).toHaveLength(3);
-    await c.regler(300_000, 100_000);
-    expect(await c.reserver(300_000, 1_000_000)).toBe(true);
+    await c.regler(reponses.find(Boolean) ?? null, 100_000);
+    expect(await c.reserver(300_000, 1_000_000)).toBeTruthy();
     expect(await c.etat()).toMatchObject({ depense: 100_000, reserve: 900_000 });
   });
 
@@ -77,14 +77,14 @@ describe("les plafonds", () => {
 
   it("Claude au plafond : la tâche passe aux modèles maison ; les deux au plafond, rien ne part", async () => {
     const { jeton } = await inscrire("fournisseur@exemple.fr");
-    await caisse("anthropic").regler(0, 60_000_000);
+    await caisse("anthropic").regler(null, 60_000_000);
     await appel("/messages", jeton, { texte: "Bonjour." });
     let j = await journal();
     expect(vers(j, "exterieur")).toHaveLength(0);
     expect(vers(j, "maison").length).toBeGreaterThan(0);
 
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
-    await caisse("maison").regler(0, 30_000_000);
+    await caisse("maison").regler(null, 30_000_000);
     const r = await appel("/messages", jeton, { texte: "Bonjour." });
     expect(r.reponse).toMatch(/pas pu terminer/);
     expect(r.credits).toBe(0);

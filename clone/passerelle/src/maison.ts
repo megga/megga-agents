@@ -90,5 +90,7 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
     }
     blocs.push({ type: "outil", id: a.id, nom: a.function.name, entree });
   }
+  // Une réponse coupée par la borne de jetons n'est pas finie : elle compte comme une erreur, jamais comme une fin.
+  if (d.choices?.[0]?.finish_reason === "length") return { blocs: [], arret: "erreur", usage };
   return { blocs, arret: blocs.some((b) => b.type === "outil") ? "outils" : "fin", usage };
 }

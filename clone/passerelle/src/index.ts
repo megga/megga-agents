@@ -93,34 +93,35 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // maison ; les modèles maison au plafond, rien ne part.
     const PRIX_EXT = lirePrix(req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD);
     const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
-    let reserve = 0;
+    let reserve: string | null = null;
     if (route === "exterieur") {
       // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel).
-      reserve = coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000);
-      if (!(await reserverSur(this.env, "anthropic", reserve))) {
+      reserve = await reserverSur(this.env, "anthropic", coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 16_000));
+      if (!reserve) {
         route = "maison";
         motif = "plafond-fournisseur";
         masques = 0;
-        reserve = 0;
       }
     }
     let maisonFermee = false;
     if (route === "maison") {
-      reserve = coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000);
-      maisonFermee = !(await reserverSur(this.env, "maison", reserve));
+      reserve = await reserverSur(this.env, "maison", coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000));
+      maisonFermee = !reserve;
       masques = 0;
-      if (maisonFermee) reserve = 0;
     }
 
     let blocs: Bloc[];
     let arret: ReponseModele["arret"];
     let usage: ReponseModele["usage"];
-    // Un appel interrompu (une réponse illisible, une panne) libère sa réservation avant de remonter.
+    // Un appel interrompu (une réponse illisible, une panne) règle sa réservation avant de remonter : au coût de
+    // l'appel s'il a eu lieu, à zéro sinon.
+    let paye = 0;
     try {
       if (route === "exterieur") {
         fil.route = "exterieur";
         fil.natif.push(...ajouts);
         const s = await appelerExterieur(this.env, req.gamme, systemeSortant, fil.natif, req.outils);
+        paye = cout(PRIX_EXT, s.usage);
         if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
         // 5. Le retour, ré-identifié.
         const f = (x: string) => reidentifier(x, fil.table);
@@ -136,10 +137,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       } else {
         fil.route = "maison";
         const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
+        paye = cout(PRIX_MAISON, s.usage);
         ({ blocs, arret, usage } = s);
       }
     } catch (e) {
-      if (reserve) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, 0);
+      if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye);
       throw e;
     }
     // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
