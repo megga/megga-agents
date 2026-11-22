@@ -360,8 +360,13 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
-      const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+      const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
       if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
+      // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée : plus rien ne part, seul « non » reste.
+      if (v.expire_le < Date.now() && decision !== "non") {
+        m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ?", id);
+        throw new Error("proposition déjà expirée");
+      }
       // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
       if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;

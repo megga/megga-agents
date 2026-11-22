@@ -139,3 +139,38 @@ describe("la rotation de la clé de zone (revue de C1.7b)", () => {
     expect((await appel("/moi", jeton)).statut).toBe(200);
   });
 });
+
+describe("la valve et les propositions expirées (revue de C1.7b)", () => {
+  it("des naissances simultanées ne prennent jamais plus que les places gratuites", async () => {
+    const porte = (await import("../src/index")).default;
+    const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
+    const pris = Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free' AND cree_le >= ?").bind(debutMois).first("n"));
+    const e = { ...env, PLACES_GRATUITES: String(pris + 3) };
+    const statuts = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        porte
+          .fetch(
+            new Request("https://clone.megga.ai/inscription", {
+              method: "POST",
+              body: JSON.stringify({ courriel: `valve-${i}@exemple.fr`, prenom: "Ana", pays: "FR", consentements: { traitement: true, comptes: true } }),
+            }),
+            e,
+          )
+          .then((r) => r.status),
+      ),
+    );
+    expect(statuts.filter((s) => s === 201)).toHaveLength(3);
+    expect(statuts.filter((s) => s === 202)).toHaveLength(7);
+  });
+
+  it("une proposition expirée ne se valide plus, même avant l'alarme", async () => {
+    const { jeton, titulaire } = await inscrire("expire@exemple.fr");
+    const a = await outil(jeton, "envoyer_mail", { a: "inconnu@exemple.net", sujet: "x", corps: "y" });
+    expect(a.decision).toBe("proposer");
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (_o, ctx) => {
+      ctx.storage.sql.exec("UPDATE a_valider SET expire_le = 0");
+    });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
+    expect((await appel("/a-valider", jeton)).corps).toHaveLength(0);
+  });
+});

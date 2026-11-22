@@ -89,19 +89,21 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
   if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
 
-  // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »).
+  // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »), dans la
+  // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places.
   const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
-  const pris = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free' AND cree_le >= ?").bind(debutMois).first<{ n: number }>();
-  if ((pris?.n ?? 0) >= Number(env.PLACES_GRATUITES)) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
-
   const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  let ecrit: D1Result;
   try {
-    await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) VALUES (?, ?, ?, ?, 'free', ?)")
-      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now())
+    ecrit = await env.ANNUAIRE.prepare(
+      "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
+    )
+      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), debutMois, Number(env.PLACES_GRATUITES))
       .run();
   } catch {
     throw new Refus("Un compte existe déjà pour ce courriel.", 409);
   }
+  if (!ecrit.meta.changes) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
   try {
     const stub = await instance(env, titulaire, choix.zone.nom);
     await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: "free", fuseau });
