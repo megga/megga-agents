@@ -21,6 +21,7 @@ export async function POST(requete: Request): Promise<Response> {
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("message au clone :", statut);
-    return statut === 429 ? refus(429, TC.erreurTropVite) : refus(503);
+    if (statut === 429) return refus(429, TC.erreurTropVite);
+    return statut === 400 ? refus(400, TC.erreurChamps) : refus(503);
   }
 }

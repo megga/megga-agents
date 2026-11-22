@@ -47,7 +47,8 @@ export const TC = {
   ecrire: "Écrire à votre clone",
   envoyer: "Envoyer",
   plusAnciens: "Messages plus anciens",
-  sansReponse: "Pas de réponse. Réessayez.",
+  sansReponse: "Pas encore de réponse.",
+  enAttente: "Votre clone écrit",
   reglages: "Réglages",
   // Mes données
   telecharger: "Télécharger mes données",
@@ -67,6 +68,6 @@ export const TC = {
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
   listeAttente: "Vous êtes sur la liste d'attente.",
   erreurTropDeDemandes: "Trop de demandes.",
-  erreurTropVite: "Trop de messages. Patientez une minute.",
+  erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
 } as const;

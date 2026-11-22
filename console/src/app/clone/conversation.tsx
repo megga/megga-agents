@@ -6,7 +6,8 @@ import { Tete } from "@/components/console/tete";
 import { TC } from "@/lib/textes-clone";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
-// /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026).
+// /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026). Après un échec,
+// la conversation est relue à la porte, qui fait foi : un message déjà traité n'est jamais à renvoyer.
 
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string };
 
@@ -23,14 +24,19 @@ export function Conversation() {
   const [texte, setTexte] = useState("");
   const [attend, setAttend] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [annonce, setAnnonce] = useState("");
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
-  const enHaut = useRef(false);
+  const defile = useRef<HTMLDivElement>(null);
+  // Une remontée en cours ; et, après elle, la hauteur d'avant, pour garder sous les yeux le message qu'on lisait.
+  const remonte = useRef(false);
+  const hauteurAvant = useRef<number | null>(null);
 
   useEffect(() => {
     void lire().then((l) => {
+      // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
       if (l) {
-        setEchanges(l);
+        setEchanges((e) => [...l, ...e.filter((x) => typeof x.id === "string")]);
         setPlusAnciens(l.length >= 50);
       } else setErreur(TC.erreurGenerale);
       setCharge(true);
@@ -39,8 +45,10 @@ export function Conversation() {
   }, []);
 
   useLayoutEffect(() => {
-    if (enHaut.current) {
-      enHaut.current = false;
+    const d = defile.current;
+    if (hauteurAvant.current !== null && d) {
+      d.scrollTop += d.scrollHeight - hauteurAvant.current;
+      hauteurAvant.current = null;
       return;
     }
     fond.current?.scrollIntoView({ block: "end" });
@@ -48,12 +56,16 @@ export function Conversation() {
 
   const remonter = useCallback(async () => {
     const premier = echanges[0];
-    if (!premier) return;
+    if (!premier || remonte.current) return;
+    remonte.current = true;
     const l = await lire(premier.id);
+    remonte.current = false;
     if (!l) return setErreur(TC.erreurGenerale);
-    enHaut.current = true;
-    setEchanges((e) => [...l, ...e]);
+    setErreur(null);
     setPlusAnciens(l.length >= 50);
+    if (!l.length) return;
+    hauteurAvant.current = defile.current?.scrollHeight ?? null;
+    setEchanges((e) => [...l, ...e]);
   }, [echanges]);
 
   async function envoyer() {
@@ -64,11 +76,27 @@ export function Conversation() {
     setErreur(null);
     setEchanges((e) => [...e, { id: `local-${Date.now()}`, auteur: "titulaire", texte: t }]);
     setAttend(true);
+    setAnnonce(TC.enAttente);
     const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte: t }) }).catch(() => null);
     const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string } | null;
+    if (r?.ok && corps?.reponse) {
+      setAttend(false);
+      setAnnonce(corps.reponse);
+      setEchanges((e) => [...e, { id: `local-${Date.now()}-r`, auteur: "clone", texte: corps.reponse! }]);
+      return;
+    }
+    // Un refus clair (texte refusé, trop de messages) : rien n'est parti. Sinon (délai, panne, réponse vide), la porte a pu
+    // traiter le message : on relit la conversation, qui fait foi, plutôt que d'inviter à le renvoyer.
+    if (r && (r.status === 400 || r.status === 429)) {
+      setAttend(false);
+      setAnnonce("");
+      return setErreur(corps?.erreur ?? TC.erreurGenerale);
+    }
+    const l = await lire();
     setAttend(false);
-    if (!r?.ok || !corps?.reponse) return setErreur(corps?.erreur ?? TC.sansReponse);
-    setEchanges((e) => [...e, { id: `local-${Date.now()}-r`, auteur: "clone", texte: corps.reponse! }]);
+    setAnnonce("");
+    if (l) setEchanges(l);
+    if (!l || l.at(-1)?.auteur !== "clone") setErreur(TC.sansReponse);
   }
 
   function taille(el: HTMLTextAreaElement) {
@@ -78,7 +106,8 @@ export function Conversation() {
 
   return (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-3 max-[760px]:px-3.5" aria-live="polite">
+      <p className="sr-only" aria-live="polite">{annonce}</p>
+      <div ref={defile} className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-3 max-[760px]:px-3.5">
         <div className="mx-auto flex max-w-[760px] flex-col gap-[18px]">
           {plusAnciens && (
             <button type="button" onClick={() => void remonter()} className="self-center rounded-full px-3 py-1 text-[12.5px] font-semibold text-muted-ink hover:bg-hover">
