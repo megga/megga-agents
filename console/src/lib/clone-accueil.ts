@@ -1,0 +1,128 @@
+// L'accueil du clone tel qu'il s'affiche (lot C2.3, docs/clone-agent/03) : les bulles de la conversation et les cartes que
+// l'agent d'accueil pose (la porte les envoie en AG-UI comme des appels d'outils « carte_… », clone/src/titulaire/instance.ts).
+// Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
+
+export const SERVICES = ["gmail", "google_agenda"] as const;
+export const DOMAINES = ["mails", "agenda", "administratif"] as const;
+export const NIVEAUX = ["observer", "proposer", "agir"] as const;
+export type Service = (typeof SERVICES)[number];
+export type Domaine = (typeof DOMAINES)[number];
+export type Niveau = (typeof NIVEAUX)[number];
+
+export type Carte =
+  | { genre: "compte"; service: Service }
+  | { genre: "mission"; id: number }
+  | { genre: "portrait" }
+  | { genre: "autonomie"; domaine: Domaine; suggestion: Niveau };
+
+/** Où en est l'accueil (GET /accueil de la porte). */
+export type EtatAccueil = {
+  etape: string;
+  termine: boolean;
+  restants: number;
+  portraitMontre: boolean;
+  comptes: { service: string; etat: string; compte?: string }[];
+  autonomie: Record<string, Niveau | null>;
+};
+
+/** Le portrait (GET /portrait de la porte). */
+export type Portrait = {
+  prenom: string;
+  faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean }[];
+  personnes: { id: number; nom: string; courriel: string; lien: string | null; tutoiement: boolean; source: string; confirme: boolean }[];
+  regles: { id: number; texte: string; domaine: string | null; active: boolean }[];
+  missions: { id: number; description: string; corvee: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }[];
+  styles: { contexte: string; description: string }[];
+};
+
+/** Un échange gardé par la porte (GET /conversation). */
+export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: unknown[] };
+
+export type Element =
+  | { id: string; genre: "bulle"; role: "user" | "assistant"; texte: string }
+  | { id: string; genre: "carte"; carte: Carte };
+
+type Appel = { id?: unknown; function?: { name?: unknown; arguments?: unknown } };
+export type MessageAgui = { id: string; role: string; content?: unknown; toolCalls?: Appel[]; toolCallId?: unknown };
+
+const entier = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+
+/** Une carte lue telle que la porte l'envoie, vérifiée champ par champ ; sinon rien. */
+export function carteDe(v: unknown): Carte | null {
+  let o: unknown = v;
+  if (typeof v === "string") {
+    try {
+      o = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (!o || typeof o !== "object") return null;
+  const c = o as Record<string, unknown>;
+  if (c.genre === "compte" && SERVICES.includes(c.service as Service)) return { genre: "compte", service: c.service as Service };
+  if (c.genre === "mission" && entier(c.id)) return { genre: "mission", id: c.id };
+  if (c.genre === "portrait") return { genre: "portrait" };
+  if (c.genre === "autonomie" && DOMAINES.includes(c.domaine as Domaine) && NIVEAUX.includes(c.suggestion as Niveau))
+    return { genre: "autonomie", domaine: c.domaine as Domaine, suggestion: c.suggestion as Niveau };
+  return null;
+}
+
+function texteDe(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((p) => (p && typeof p === "object" && "text" in p ? String((p as { text: unknown }).text ?? "") : "")).join("");
+  return "";
+}
+
+/** Les bulles et les cartes, dans l'ordre de la conversation. */
+export function elements(messages: readonly MessageAgui[]): Element[] {
+  const sortie: Element[] = [];
+  const appels = new Set<string>();
+  for (const m of messages) for (const a of m.toolCalls ?? []) if (typeof a.id === "string" && String(a.function?.name ?? "").startsWith("carte_")) appels.add(a.id);
+  for (const m of messages) {
+    if (m.role === "user" || m.role === "assistant") {
+      const texte = texteDe(m.content);
+      if (texte.trim()) sortie.push({ id: m.id, genre: "bulle", role: m.role, texte });
+    } else if (m.role === "tool" && typeof m.toolCallId === "string" && appels.has(m.toolCallId)) {
+      const carte = carteDe(m.content);
+      if (carte) sortie.push({ id: m.id, genre: "carte", carte });
+    }
+  }
+  return sortie;
+}
+
+/**
+ * La conversation gardée par la porte, mise au format des messages d'AG-UI : l'écran se recharge sur ce que le clone a
+ * gardé, jamais sur un fil gardé dans le navigateur. Une réponse avec des cartes devient ses appels d'outils, puis le texte.
+ */
+export function versMessages(echanges: readonly Echange[]): MessageAgui[] {
+  const l: MessageAgui[] = [];
+  for (const e of echanges) {
+    if (e.auteur === "titulaire") {
+      l.push({ id: `e${e.id}`, role: "user", content: e.texte });
+      continue;
+    }
+    const cartes = (e.cartes ?? []).map(carteDe).filter((c): c is Carte => !!c);
+    if (cartes.length) {
+      const appels = cartes.map((c, i) => ({ id: `e${e.id}-${i}`, type: "function", function: { name: `carte_${c.genre}`, arguments: JSON.stringify(c) } }));
+      l.push({ id: `e${e.id}-appels`, role: "assistant", content: "", toolCalls: appels });
+      cartes.forEach((c, i) => l.push({ id: `e${e.id}-r${i}`, role: "tool", toolCallId: `e${e.id}-${i}`, content: JSON.stringify(c) }));
+    }
+    if (e.texte.trim()) l.push({ id: `e${e.id}`, role: "assistant", content: e.texte });
+  }
+  return l;
+}
+
+/** Pour chaque carte, seule la dernière de son genre et de son objet est active (un curseur, un compte, le portrait). */
+export function actives(els: readonly Element[]): Set<string> {
+  const sortie = new Set<string>();
+  const vus = new Set<string>();
+  for (let i = els.length - 1; i >= 0; i--) {
+    const e = els[i];
+    if (e.genre !== "carte") continue;
+    const c = e.carte;
+    const cle = c.genre === "compte" ? `compte:${c.service}` : c.genre === "mission" ? `mission:${c.id}` : c.genre === "autonomie" ? `autonomie:${c.domaine}` : c.genre;
+    if (!vus.has(cle)) sortie.add(e.id);
+    vus.add(cle);
+  }
+  return sortie;
+}

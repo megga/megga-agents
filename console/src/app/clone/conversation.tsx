@@ -14,7 +14,8 @@ type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: stri
 async function lire(avant?: number | string): Promise<Echange[] | null> {
   const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store" }).catch(() => null);
   if (!r?.ok) return null;
-  return ((await r.json()) as { echanges: Echange[] }).echanges;
+  // Une réponse de l'accueil faite seulement de cartes (lot C2.3) n'a pas de texte : rien à montrer ici.
+  return ((await r.json()) as { echanges: Echange[] }).echanges.filter((e) => e.texte.trim());
 }
 
 export function Conversation() {
