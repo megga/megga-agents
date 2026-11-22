@@ -177,6 +177,19 @@ class Abonnements:
         with self._e.begin() as c:
             c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(valeur), maj_le=time.time()))
 
+    def fusionner_stripe(self, client: str, champs: dict, garde=None) -> dict | None:
+        """Change seulement ces champs, relus et écrits dans une même transaction (ligne verrouillée) : une écriture
+        concurrente (le webhook pendant un lien) n'est jamais effacée. garde(actuel) faux : rien n'est écrit, None."""
+        t = self._a
+        with self._e.begin() as c:
+            v = c.execute(select(t.c.stripe).where(t.c.client == client).with_for_update()).scalar()
+            actuel = json.loads(v) if v else {}
+            if garde is not None and not garde(actuel):
+                return None
+            nouveau = {**actuel, **champs}
+            c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(nouveau), maj_le=time.time()))
+        return nouveau
+
     def par_client_stripe(self, client_stripe: str) -> str | None:
         """Notre client d'après l'identifiant de son client chez Stripe."""
         with self._e.connect() as c:

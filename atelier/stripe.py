@@ -121,6 +121,10 @@ class Stripe:
         """Ferme une session de paiement encore ouverte : elle ne peut plus être payée."""
         await self._appel("POST", f"/checkout/sessions/{session}/expire")
 
+    async def etat_session(self, session: str) -> str:
+        """L'état d'une session de paiement : open, complete ou expired."""
+        return str((await self._appel("GET", f"/checkout/sessions/{session}")).get("status") or "")
+
     async def annuler_abonnement(self, abonnement: str) -> None:
         """Annule un abonnement tout de suite (un second, payé par erreur) : plus aucun prélèvement ; le remboursement reste à MEGGA."""
         await self._appel("DELETE", f"/subscriptions/{abonnement}")

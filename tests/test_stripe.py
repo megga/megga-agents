@@ -23,6 +23,8 @@ SECRET = "whsec_essai"
 class FauxStripe:
     def __init__(self):
         self.appels, self.payer = [], "paid"
+        self.fermer, self.etat, self.annuler = 200, "open", 200  # les réponses de expire, de GET session et de DELETE
+        self.pendant_session = None  # appelé pendant la création d'une session : un webhook qui arrive au même moment
 
     def __call__(self, r: httpx.Request):
         corps = {k: v[0] for k, v in parse_qs(r.content.decode()).items()}
@@ -31,10 +33,19 @@ class FauxStripe:
         if p == "/v1/customers":
             return httpx.Response(200, json={"id": "cus_1"})
         if p == "/v1/checkout/sessions":
-            return httpx.Response(200, json={"id": "cs_1", "url": "https://checkout.stripe.com/c/pay/cs_1"})
+            if self.pendant_session:
+                self.pendant_session()
+            n = sum(1 for _, q, _, _ in self.appels if q == "/v1/checkout/sessions")
+            return httpx.Response(200, json={"id": f"cs_{n}", "url": f"https://checkout.stripe.com/c/pay/cs_{n}"})
         if p.startswith("/v1/checkout/sessions/") and p.endswith("/expire"):
+            if self.fermer != 200:
+                return httpx.Response(self.fermer, json={"error": {"message": "Only open sessions can be expired."}})
             return httpx.Response(200, json={"id": p.split("/")[4], "status": "expired"})
+        if r.method == "GET" and p.startswith("/v1/checkout/sessions/"):
+            return httpx.Response(200, json={"id": p.split("/")[4], "status": self.etat})
         if r.method == "DELETE" and p.startswith("/v1/subscriptions/"):
+            if self.annuler != 200:
+                return httpx.Response(self.annuler, json={"error": {"message": "indisponible"}})
             return httpx.Response(200, json={"id": p.split("/")[3], "status": "canceled"})
         if p == "/v1/billing_portal/sessions":
             return httpx.Response(200, json={"url": "https://billing.stripe.com/p/session/1"})
@@ -212,11 +223,18 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     assert portail["return_url"] == retour["retour"]
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409  # pas de second abonnement
     # Un second abonnement payé malgré tout n'écrase jamais le premier ; résilier l'autre ne touche pas le sien.
-    evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_2",
-                                               "payment_status": "paid", "metadata": {"client": "exemple"}})
+    t.stripe.annuler = 500  # Stripe en panne : le webhook répond 503, Stripe renverra l'événement
+    second = {"mode": "subscription", "customer": "cus_1", "subscription": "sub_2", "payment_status": "paid",
+              "metadata": {"client": "exemple", "forfait": "essentiel"}}
+    assert evenement(t, "checkout.session.completed", second).status_code == 503
+    t.stripe.annuler = 200
+    assert evenement(t, "checkout.session.completed", second).status_code == 200
     # Il est annulé tout de suite chez Stripe (plus aucun prélèvement) ; le premier abonnement n'est jamais touché.
     annules = [(m, p) for m, p, _, _ in t.stripe.appels if m == "DELETE"]
-    assert annules == [("DELETE", "/v1/subscriptions/sub_2")]
+    assert annules == [("DELETE", "/v1/subscriptions/sub_2")] * 2
+    # Un abonnement d'un autre produit (sans forfait de nos liens) n'est jamais annulé.
+    evenement(t, "checkout.session.completed", {**second, "subscription": "sub_3", "metadata": {"client": "exemple"}})
+    assert len([m for m, _, _, _ in t.stripe.appels if m == "DELETE"]) == 2
     evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_2", "metadata": {}})
     evenement(t, "customer.subscription.updated", {"id": "sub_2", "customer": "cus_1", "status": "past_due", "metadata": {}})
     evenement(t, "customer.subscription.deleted", {"id": "sub_2", "customer": "cus_1", "metadata": {}})
@@ -229,6 +247,26 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
         assert t.post(f"/atelier/clients/exemple/{chemin}", headers=chez_autre).status_code == 404
     assert t.get("/atelier/clients/exemple/abonnement", headers=chez_autre).status_code == 404
     assert t.get("/atelier/clients/autre-client/abonnement", headers=chez_autre).status_code == 404  # aucun abonnement
+
+
+def test_une_session_deja_payee_n_en_ouvre_pas_une_autre_et_le_webhook_n_est_jamais_efface(atelier):
+    t = atelier
+    client = {**MEGGA, "x-megga-client": "exemple"}
+    t.post("/atelier/clients/exemple/stripe/lien", headers=client)
+    # Le forfait change ; l'ancienne session, déjà payée, ne se ferme plus : 409, aucune nouvelle session.
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "rythme": "mensuel", "statut": "essai", "debut": AUJOURDHUI})
+    t.stripe.fermer, t.stripe.etat = 400, "complete"
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409
+    t.stripe.etat = "open"  # pas fermée et toujours payable (Stripe en panne) : refus aussi, jamais deux sessions payables
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 502
+    assert len([p for _, p, _, _ in t.stripe.appels if p == "/v1/checkout/sessions"]) == 1
+    # Fermée de son côté (expirée) : une nouvelle session ; le webhook qui relie un abonnement au même moment reste écrit.
+    t.stripe.etat = "expired"
+    t.stripe.pendant_session = lambda: evenement(t, "checkout.session.completed", {
+        "mode": "subscription", "customer": "cus_1", "subscription": "sub_1", "payment_status": "paid", "metadata": {"client": "exemple"}})
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 200
+    c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
+    assert c["stripe"]["relie"]
 
 
 def test_un_client_qui_paie_autrement_ne_paie_pas_par_carte(atelier):
