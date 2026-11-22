@@ -36,7 +36,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import { MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "./schema";
-import { sansSecret } from "./secrets";
+import { REPONSE_RETIRE, sansSecret } from "./secrets";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
@@ -77,11 +77,15 @@ export class Titulaire extends DurableObject<Env> {
    * instance pas encore née n'a pas de version ; elle naîtra avec la dernière.
    */
   private migrer(): void {
-    const v = Number(this.m.reglage("schema") ?? 0);
+    let v = Number(this.m.reglage("schema") ?? 0);
+    // Pas encore née, mais construite sous la version 1 (une naissance qui a échoué puis sera rejouée) : ses tables sont
+    // déjà là, sans les colonnes de la version 2.
+    if (!v && !this.m.sql("SELECT 1 FROM pragma_table_info('missions') WHERE name = 'corvee_c'").length) v = 1;
     if (!v || v >= VERSION_SCHEMA) return;
     this.ctx.storage.transactionSync(() => {
       for (let n = v + 1; n <= VERSION_SCHEMA; n++) for (const q of MIGRATIONS[n] ?? []) this.ctx.storage.sql.exec(q);
-      this.m.poser("schema", VERSION_SCHEMA);
+      // Une instance pas encore née reste sans version : elle naîtra avec la dernière.
+      if (this.m.reglage("schema")) this.m.poser("schema", VERSION_SCHEMA);
     });
   }
 
@@ -273,7 +277,9 @@ export class Titulaire extends DurableObject<Env> {
    */
   private async ouvrirAccueil(): Promise<void> {
     const m = this.m;
-    const ouvert = () => m.reglage("accueil_ouvert") === "1" || m.reglage("accueil_termine") === "1" || m.sql("SELECT 1 FROM echanges LIMIT 1").length > 0;
+    // Un accueil commencé avant C2.1 (sa tâche existe, sans rien dans la conversation) est déjà ouvert.
+    const ouvert = () =>
+      m.reglage("accueil_ouvert") === "1" || m.reglage("accueil_termine") === "1" || !!m.reglage("tache_accueil") || m.sql("SELECT 1 FROM echanges LIMIT 1").length > 0;
     if (ouvert()) return;
     const ouverture = await m.c((OUVERTURE[m.config().langue] ?? OUVERTURE.fr)(await m.prenom()), "echanges:texte");
     // Relu après le chiffrement : deux lectures simultanées n'écrivent jamais deux ouvertures.
@@ -282,13 +288,18 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("accueil_ouvert", 1);
   }
 
+  /** L'étape de l'accueil ; « fin » dès qu'il est terminé, quelle qu'en soit la raison (fini, ou plus de messages). */
+  private etapeAccueil(): string {
+    return this.m.reglage("accueil_termine") === "1" ? "fin" : (this.m.reglage("accueil_etape") ?? "connaissance");
+  }
+
   /** Où en est l'accueil : pour l'app (la reprise après un abandon) et, résumé, pour l'agent d'accueil à chaque message. */
   async etatAccueil() {
     const m = this.m;
     m.titulaire;
     const comptes = m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes ORDER BY cree_le").map((c) => ({ service: c.fournisseur, etat: c.etat }));
     return {
-      etape: m.reglage("accueil_etape") ?? "connaissance",
+      etape: this.etapeAccueil(),
       termine: m.reglage("accueil_termine") === "1",
       restants: Math.max(0, ACCUEIL_MAX - Number(m.reglage("accueil_tours") ?? 0)),
       portraitMontre: m.sql("SELECT 1 FROM compteurs WHERE nom = 'accueil_portrait_s'").length > 0,
@@ -338,14 +349,16 @@ export class Titulaire extends DurableObject<Env> {
       try {
         r = await executerTache(m, { id, origine: "titulaire", gamme: "standard", cout: 0, systeme: ACCUEIL, outils: OUTILS_ACCUEIL, nouveaux: [texteDe(garde)], contexte });
       } catch (x) {
+        // Ce que les outils ont déjà fait reste, et ses cartes avec : une mission proposée garde sa carte dans le fil.
+        const cartes = m.cartes;
         m.cartes = [];
-        await garder(null, []);
+        await garder(null, cartes);
         throw x;
       }
       const cartes = m.cartes;
       m.cartes = [];
       await garder(r.reponse || null, cartes);
-      return { ...r, cartes, etape: m.reglage("accueil_etape") ?? "connaissance", termine: m.reglage("accueil_termine") === "1" };
+      return { ...r, cartes, etape: this.etapeAccueil(), termine: m.reglage("accueil_termine") === "1" };
     });
   }
 
@@ -360,9 +373,10 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      // Un mot de passe, un code ou un numéro de carte n'est jamais gardé ni lu, ici non plus (secrets.ts).
-      const { texte: garde, retire } = sansSecret(texte, m.config().langue);
-      if (retire) m.compter("secrets_retires");
+      // Un mot de passe, un code ou un numéro de carte n'est jamais gardé ni lu, ici non plus (secrets.ts) : le message
+      // retiré n'est donné à aucun modèle, et rien n'est facturé.
+      const langue = m.config().langue;
+      const { texte: garde, retire } = sansSecret(texte, langue);
       const demande = texteDe(garde);
       const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
       const texteDemande = (demande.blocs[0] as { texte: string }).texte;
@@ -376,6 +390,12 @@ export class Titulaire extends DurableObject<Env> {
         for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
         m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       };
+      if (retire) {
+        m.compter("secrets_retires");
+        const reponse = REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr;
+        await garder(reponse, 0);
+        return { reponse, actions: [], credits: 0 };
+      }
       let r: ResultatTache;
       try {
         r = await executerTache(m, {

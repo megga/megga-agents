@@ -125,24 +125,38 @@ describe("l'accueil", () => {
     expect(((await appel("/portrait", jeton)).corps as Json).faits).toEqual([]);
     expect((await dire(jeton, "Je déteste aussi trier mes mails.")).route).toBe("exterieur");
     // Ni par la conversation avec le clone, ni par une correction du portrait.
-    await appel("/messages", jeton, { texte: "Au fait, mon mdp c'est chat123." });
+    const credits = (await appel("/moi", jeton)).corps.credits.reste;
+    const retire = (await appel("/messages", jeton, { texte: "Au fait, mon mdp c'est chat123." })).corps;
+    // Écrit sans modèle, et rien n'est facturé.
+    expect(retire).toMatchObject({ reponse: "Je ne garde jamais un secret : votre message a été retiré.", credits: 0 });
+    expect((await appel("/moi", jeton)).corps.credits.reste).toBe(credits);
     const derniers = ((await appel("/conversation", jeton)).corps as Json[]).filter((e) => e.canal === "app" && e.auteur === "titulaire");
     expect(derniers.map((e) => e.texte)).toEqual([RETIRE.fr]);
     expect(JSON.stringify(await journal())).not.toContain("chat123");
-    const corvee = ((await appel("/portrait", jeton)).corps as Json).missions[0];
-    expect((await appel("/portrait/corriger", jeton, { genre: "fait", id: corvee.id, valeur: "password: hunter2" })).statut).toBe(400);
+    // Une correction faite dans l'app, sur un vrai fait : le secret est refusé, le fait reste tel quel.
+    await dire(jeton, "Je suis graphiste.");
+    const fait = ((await appel("/portrait", jeton)).corps as Json).faits[0];
+    const refus = await appel("/portrait/corriger", jeton, { genre: "fait", id: fait.id, valeur: "password: hunter2" });
+    expect(refus).toMatchObject({ statut: 400, corps: { erreur: expect.stringMatching(/secret/) } });
+    expect(((await appel("/portrait", jeton)).corps as Json).faits[0].valeur).toBe("graphiste indépendante");
   });
 
   it("reconnaît les secrets sans prendre une phrase ordinaire pour un secret", () => {
-    for (const t of ["mon mdp c'est chat123", "password: hunter2", "le code d'accès est 1234", "sk-abcdefghijklmnop1234", "5555 5555 5555 4444"]) expect(contientSecret(t), t).toBe(true);
-    for (const t of [
-      "Je déteste réinitialiser mes mots de passe tous les mois.",
-      "Le pin des Landes pousse vite.",
-      "Je reçois un OTP à chaque connexion, c'est pénible.",
-      "Ma commande 1234567812345670 est arrivée.",
-      "Je déteste relancer les factures.", "Mon associé, Marc, 06 12 34 56 78.", "Rendez-vous le 12/03/2026 à 14 h.", "https://exemple.fr/annonce/appartement-3-pieces-lyon-2024-tres-lumineux-proche-metro"])
-      expect(contientSecret(t), t).toBe(false);
-    expect(sansSecret("password: x", "en").texte).toBe(RETIRE.en);
+    const secrets = [
+      "mon mdp c'est chat123", "password: hunter2", "le code d'accès est 1234", "code d’accès : 4821", "sk-abcdefghijklmnop1234", "5555 5555 5555 4444", "4222222222222",
+      "Mon mot de passe de la banque est Tournesol-8841-Brume.", "mon mot de passe c'est tournesol", "identifiant jdupont, mot de passe Soleil", "mon mdp gmail cest Tournesol8841",
+      "le code de ma carte est 4821", "voici le code reçu par SMS : 482913", "le code wifi est Tournesol-88", "Voilà mon code PIN 4821.",
+    ];
+    for (const t of secrets) expect(contientSecret(t), t).toBe(true);
+    const phrases = [
+      "Je déteste réinitialiser mes mots de passe tous les mois.", "Mon problème, c'est les mots de passe : j'en ai 200 à gérer", "Les mots de passe : je les oublie tout le temps",
+      "Le mot de passe est-il obligatoire ?", "Le code PIN est-il nécessaire ?", "Quel est mon mot de passe ?", "Le mot de passe est oublié tout le temps.", "J'ai 300 mots de passe 2024…",
+      "RDV avec le Dr Pin 14h30", "Le pin des Landes pousse vite.", "Je reçois un OTP à chaque connexion, c'est pénible.", "mon code postal est 69001",
+      "Ma commande 1234567812345670 est arrivée.", "Mon associé, Marc, 06 12 34 56 78.", "Rendez-vous le 12/03/2026 à 14 h.",
+      "https://exemple.fr/annonce/appartement-3-pieces-lyon-2024-tres-lumineux-proche-metro", "docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdEF/edit",
+    ];
+    for (const t of phrases) expect(contientSecret(t), t).toBe(false);
+    expect(sansSecret("password: hunter2", "en").texte).toBe(RETIRE.en);
   });
 
   it("reprend là où le titulaire s'est arrêté, sans rien perdre ni répéter", async () => {
@@ -193,15 +207,24 @@ describe("l'accueil", () => {
   it("le curseur : observer ne prépare rien, pas même un engagement ; un réglage fin n'a pas de position", async () => {
     const { jeton } = await inscrire("accueil6@exemple.fr");
     await appel("/autonomie/domaine", jeton, { domaine: "administratif", niveau: "observer" }, "PUT");
-    expect(decider({ domaine: "administratif", genre: "engager", origine: "titulaire", inconnus: [], dejaFait: true, texte: "payer" }, { ...autonomieDeDepart(), administratif: niveauxDuCurseur("observer") }, [], false).decision).toBe("observer");
+    // La configuration posée par le curseur, telle que le moteur la lit.
+    const autonomie = ((await appel("/export", jeton)).corps as Json).reglages.config.clone.autonomie;
+    expect(autonomie.administratif).toEqual(niveauxDuCurseur("observer"));
+    expect(decider({ domaine: "administratif", genre: "engager", origine: "titulaire", inconnus: [], dejaFait: true, texte: "payer" }, autonomie, [], false).decision).toBe("observer");
+    expect(decider({ domaine: "agenda", genre: "engager", origine: "titulaire", inconnus: [], dejaFait: true, texte: "payer" }, autonomieDeDepart(), [], false).decision).toBe("proposer");
     await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "observer" }, "PUT");
     expect((await appel("/accueil", jeton)).corps.autonomie).toEqual({ mails: null, agenda: "proposer", administratif: "observer" });
   });
 
-  it("n'ouvre pas l'accueil à la suite d'une conversation déjà commencée", async () => {
+  it("n'ouvre pas l'accueil à la suite d'une conversation déjà commencée, ni d'un accueil commencé avant C2.1", async () => {
     const { jeton } = await inscrire("accueil7@exemple.fr");
     await appel("/messages", jeton, { texte: "Bonjour." });
     expect(((await appel("/conversation", jeton)).corps as Json[]).map((e) => e.canal)).toEqual(["app", "app"]);
+    const ancien = await inscrire("accueil8@exemple.fr");
+    await runInDurableObject(await instanceDe(env, ancien.titulaire, "europe"), async (_o, e) => {
+      e.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('tache_accueil', 'ancienne'), ('accueil_tours', '3')");
+    });
+    expect((await appel("/conversation", ancien.jeton)).corps).toEqual([]);
   });
 
   it("une instance née en version 1 passe en version 2 sans rien perdre", async () => {
@@ -219,5 +242,18 @@ describe("l'accueil", () => {
     const portrait = (await appel("/portrait", jeton)).corps;
     expect(portrait.missions).toEqual([expect.objectContaining({ description: expect.stringMatching(/relancer les factures/), corvee: null })]);
     expect(((await appel("/conversation", jeton)).corps as Json[]).length).toBe(3);
+
+    // Pas encore née mais construite sous la version 1 (une naissance qui a échoué) : ses tables sont mises à niveau, et
+    // elle reste sans version jusqu'à sa naissance.
+    const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v1"));
+    await runInDurableObject(vierge, async (o, etat) => {
+      for (const q of ["ALTER TABLE missions DROP COLUMN corvee_c", "ALTER TABLE missions DROP COLUMN frequence", "ALTER TABLE missions DROP COLUMN autonomie", "ALTER TABLE echanges DROP COLUMN cartes"])
+        etat.storage.sql.exec(q);
+      (o as unknown as { migrer(): void }).migrer();
+      const colonnes = etat.storage.sql.exec("SELECT name FROM pragma_table_info('missions')").toArray().map((c) => c.name);
+      expect(colonnes).toEqual(expect.arrayContaining(["corvee_c", "frequence", "autonomie"]));
+      expect(etat.storage.sql.exec("SELECT name FROM pragma_table_info('echanges')").toArray().map((c) => c.name)).toContain("cartes");
+      expect(etat.storage.sql.exec("SELECT COUNT(*) AS n FROM reglages WHERE cle = 'schema'").one().n).toBe(0);
+    });
   });
 });

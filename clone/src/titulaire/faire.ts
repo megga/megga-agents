@@ -70,6 +70,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Created.";
     case "retenir":
+      // Jamais un secret dans le modèle de soi, même en note à confirmer (un code lu dans un mail).
+      if (contientSecret(s("fait"))) throw new Error("a secret is never recorded");
       m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, cree_le) VALUES (?, ?, 'clone', 0.8, 0, ?)", await m.c("note", "faits:attribut"), await m.c(s("fait"), "faits:valeur"), maintenant);
       // Une note du clone n'entre dans ses consignes qu'une fois confirmée par le titulaire, dans son portrait.
       return "Saved as a note to confirm: tell the user it will be used once they confirm it in their portrait.";
@@ -181,6 +183,8 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       const genre = s("genre");
       if (genre === "fait" && !m.sql("SELECT 1 FROM faits WHERE id = ? AND confirme = 1 AND sensible = 0", Number(e.id)).length) throw new Error("no such line");
       if (genre === "personne" && !m.sql("SELECT 1 FROM personnes WHERE id = ? AND confirme = 1", Number(e.id)).length) throw new Error("no such line");
+      // Une mission s'accepte ou se refuse sur sa carte, par le titulaire seul : jamais par l'agent.
+      if (genre === "mission") throw new Error("missions are accepted or declined by the user on their card");
       await corrigerPortrait(m, { genre: genre as "fait", id: Number(e.id), valeur: e.valeur === undefined ? undefined : s("valeur").slice(0, 2000), supprimer: e.supprimer === true });
       return "Corrected.";
     }

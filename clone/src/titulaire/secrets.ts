@@ -6,24 +6,60 @@
 // valeur : un message entier est en jeu ici, pas un souvenir.
 
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
-// Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « le pin des Landes »
-// un arbre.
-const MOT = String.raw`(?:mots? de passe|mdp|password|passwort|passcode|contrase[ñn]a|code d'acc[eè]s|code secret|code de connexion|code pin|pin|otp)`;
-const AVEC_VALEUR = [
-  // Le mot, quatre mots au plus, puis « est », « : » ou « = », puis une valeur avec un chiffre ou un signe.
-  new RegExp(String.raw`\b${MOT}\b(?:\s+[^\s:=]+){0,4}?\s*(?:\b(?:est|c'est|sera|is|ist|es)\b|[:=])\s*["«'“]?(?=[^\s"»'”]*[\d@#$%&*!?+=_-])[^\s"»'”]{3,}`, "i"),
-  // Après « : » ou « = », n'importe quelle valeur : « password: hunter ».
-  new RegExp(String.raw`\b${MOT}\b\s*[:=]\s*\S+`, "i"),
-  // Le mot puis directement une valeur avec des chiffres : « code PIN 4821 », « mot de passe Tournesol-8841 ».
-  new RegExp(String.raw`\b${MOT}\b\s+["«'“]?(?=\S*\d)[^\s"»'”]{4,}`, "i"),
-];
+// Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
+// je les oublie » une plainte, « le Dr Pin à 14h30 » un rendez-vous, « le mot de passe est-il obligatoire ? » une question.
+
+/** Les mots qui ne laissent aucun doute : la valeur peut les suivre directement (« code PIN 4821 »). */
+const FORTS = String.raw`mot de passe|mdp|password|passwort|passcode|contrase[ñn]a|otp|code (?:d'acc[eè]s|secret|de connexion|pin|wi-?fi|de v[ée]rification|de validation|de confirmation|de s[ée]curit[ée]|de (?:ma |la )?carte|re[çc]u|sms|à usage unique)`;
+/** Les mêmes au pluriel, et « pin » ou « code » seuls : seulement avec « est », « : » ou « = », et une valeur à chiffres. */
+const FAIBLES = String.raw`mots de passe|passwords|pin|code`;
+const MOT = new RegExp(String.raw`\b(?:(${FORTS})|(${FAIBLES}))\b`, "gi");
+/** Ce que « code » désigne sans être un secret. */
+const CODES_PUBLICS = /\b(?:postal|promo|promotionnel|source|naf|ape|couleur|barre|barres|route|civil|p[ée]nal|travail|vestimentaire)\b/i;
+/** Ce qui suit « : » ou « est » sans être une valeur : la suite d'une phrase. */
+const MOTS_VIDES = new Set(["je", "j", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "le", "la", "les", "un", "une", "des", "du", "de", "à", "a", "au", "aux", "pas", "plus", "trop", "très", "tout", "tous", "toujours", "jamais", "souvent", "obligatoire", "nécessaire", "oublié", "perdu", "faux", "bon", "mauvais", "simple", "compliqué", "the", "a", "an", "not", "too", "always", "never", "required", "wrong"]);
+
+const chiffre = (v: string) => /\d/.test(v);
+/** La valeur est-elle la fin de la phrase (rien qu'une ponctuation après) ? */
+const finDePhrase = (suite: string) => /^\s*(?:[.!?…,;)\]]|$)/.test(suite);
+
+function valeurApres(t: string, i: number, fort: boolean): boolean {
+  const reste = t.slice(i, i + 120);
+  // Avec « est », « c'est », « : » ou « = », après quatre mots au plus : « mot de passe de la banque est … ».
+  const avec = reste.match(/^((?:\s+[^\s:=.,;!?]+){0,4}?)(?:\s+(?:est|c'est|cest|sera|is|ist|es)\s+|\s*[:=]\s*)["«'“]?([^\s"»'”]+)(.*)$/i);
+  if (avec) {
+    const entre = avec[1];
+    const v = avec[2].replace(/[.,;!?…)\]]+$/, "");
+    if (!fort && CODES_PUBLICS.test(entre)) return false;
+    if (v.length >= 3 && !v.startsWith("-") && !MOTS_VIDES.has(v.toLowerCase()) && !/^[jlnmtsd]'/i.test(v)) {
+      if (chiffre(v) || /[@#$%&*!?+=_-]/.test(v)) return true;
+      // Des lettres seules : une valeur seulement si la phrase s'arrête là (« mon mot de passe c'est tournesol »).
+      if (fort && finDePhrase(avec[3])) return true;
+    }
+  }
+  if (!fort) return false;
+  // Directement après le mot : « code PIN 4821 », « mot de passe Soleil ».
+  const direct = reste.match(/^\s+["«'“]?([^\s"»'”]+)(.*)$/);
+  if (!direct) return false;
+  const v = direct[1].replace(/[.,;!?…)\]]+$/, "");
+  if (v.length < 4 || MOTS_VIDES.has(v.toLowerCase())) return false;
+  return chiffre(v) ? /[A-Za-z]|^\d{4,8}$/.test(v) || v.length >= 6 : /^\p{Lu}/u.test(v) && finDePhrase(direct[2]);
+}
+
+function motSuiviDeValeur(t: string): boolean {
+  for (const m of t.matchAll(MOT)) if (valeurApres(t, m.index + m[0].length, !!m[1])) return true;
+  return false;
+}
+
 const CLES = [/\bsk-[A-Za-z0-9_-]{16,}/, /\b(?:xi|sk|pk|rk)_[A-Za-z0-9]{20,}/, /\bEAA[A-Za-z0-9]{30,}/, /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S+/i];
 /** Une longue suite de lettres ET de chiffres, sans espace : un jeton, pas un mot. */
 const JETON = /\b(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}\b/;
+/** Une adresse de page, avec ou sans « https:// » : ses identifiants longs ne sont pas des jetons. */
+const ADRESSE = /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/[^\s?#]*/gi;
 
-/** Numéro de carte : 15 ou 16 chiffres, commençant par 2 à 6 comme les cartes, et clé de Luhn. */
+/** Numéro de carte : 13 à 19 chiffres (comme la passerelle), commençant par 2 à 6 comme les cartes, et clé de Luhn. */
 function carte(t: string): boolean {
-  for (const m of t.matchAll(/\b(?:\d[ .-]?){14,15}\d\b/g)) {
+  for (const m of t.matchAll(/\b(?:\d[ .-]?){12,18}\d\b/g)) {
     const s = m[0].replace(/\D/g, "");
     if (!/^[2-6]/.test(s)) continue;
     let somme = 0;
@@ -46,10 +82,17 @@ export const RETIRE: Record<string, string> = {
   en: "[Message removed: it contained a secret.]",
 };
 
+/** La réponse du clone à un message retiré, écrite sans modèle : rien n'est lu, rien n'est facturé. */
+export const REPONSE_RETIRE: Record<string, string> = {
+  fr: "Je ne garde jamais un secret : votre message a été retiré.",
+  en: "I never keep a secret: your message was removed.",
+};
+
 /** Un message contient-il un secret ? */
-export function contientSecret(t: string): boolean {
-  const sansAdresses = t.replace(/https?:\/\/[^\s?#]+/gi, " ");
-  return AVEC_VALEUR.some((r) => r.test(t)) || CLES.some((r) => r.test(t)) || JETON.test(sansAdresses) || carte(t);
+export function contientSecret(brut: string): boolean {
+  // L'apostrophe des claviers Apple (’) vaut l'autre.
+  const t = brut.normalize("NFC").replace(/[’‘`]/g, "'");
+  return motSuiviDeValeur(t) || CLES.some((r) => r.test(t)) || JETON.test(t.replace(ADRESSE, " ")) || carte(t);
 }
 
 /** Le message tel qu'il sera gardé et lu : en entier, ou remplacé s'il contient un secret. */
