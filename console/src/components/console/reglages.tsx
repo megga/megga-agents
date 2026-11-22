@@ -22,10 +22,12 @@ async function envoyer(url: string, methode: "PUT" | "POST", corps: object): Pro
 }
 
 /** Une ligne des réglages : son titre, sa valeur, et sur un geste, le champ pour la changer. */
-function Ligne({ titre, valeur, long, onEnregistrer }: {
+function Ligne({ titre, valeur, long, max, onEnregistrer }: {
   titre: string;
   valeur: string;
   long: boolean;
+  /** La longueur que l'atelier garde (le ton : 200, une note : 600, le prénom : 40). */
+  max: number;
   onEnregistrer: (texte: string) => Promise<string | null>;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -54,9 +56,9 @@ function Ligne({ titre, valeur, long, onEnregistrer }: {
       {ouvert ? (
         <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void enregistrer(); }}>
           {long ? (
-            <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={3} maxLength={600} aria-label={titre} className={classeChamp} />
+            <textarea value={texte} onChange={(e) => setTexte(e.target.value)} rows={3} maxLength={max} aria-label={titre} className={classeChamp} />
           ) : (
-            <input value={texte} onChange={(e) => setTexte(e.target.value)} maxLength={40} aria-label={titre} className={classeChamp} />
+            <input value={texte} onChange={(e) => setTexte(e.target.value)} maxLength={max} aria-label={titre} className={classeChamp} />
           )}
           <div className="flex gap-2">
             <button type="submit" disabled={occupe} className="rounded-full bg-marque px-4 py-1.5 text-[14px] font-bold text-on-marque disabled:opacity-50">{T.enregistrer}</button>
@@ -104,9 +106,9 @@ export function Reglages({ client, etatInitial }: { client: string; etatInitial:
   return (
     <div className="flex flex-col gap-3">
       {rien && <p className="m-0 text-[14px] text-muted-ink">{T.rienNote}</p>}
-      <Ligne key={"prenom-" + (etat.prenom ?? "")} titre={T.prenom} valeur={etat.prenom ?? ""} long={false} onEnregistrer={(t) => regler({ prenom: t })} />
+      <Ligne key={"prenom-" + (etat.prenom ?? "")} titre={T.prenom} valeur={etat.prenom ?? ""} long={false} max={40} onEnregistrer={(t) => regler({ prenom: t })} />
       {SUJETS.map((s) => (
-        <Ligne key={s + "-" + (etat.notes[s] ?? "")} titre={T.sujets[s]} valeur={etat.notes[s] ?? ""} long onEnregistrer={(t) => regler({ sujet: s, texte: t })} />
+        <Ligne key={s + "-" + (etat.notes[s] ?? "")} titre={T.sujets[s]} valeur={etat.notes[s] ?? ""} long max={s === "ton" ? 200 : 600} onEnregistrer={(t) => regler({ sujet: s, texte: t })} />
       ))}
       {pret ? (
         <Essai key={pret.version} client={client} version={pret.version} prenom={etat.prenom ?? ""} manques={pret.manques} aBrancher={pret.aBrancher}
