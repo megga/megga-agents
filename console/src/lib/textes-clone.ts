@@ -40,12 +40,17 @@ export const TC = {
   codeSecours: "Utiliser un code de secours",
   codeSecoursChamp: "Code de secours",
   // L'espace
-  espaceTitre: "Votre clone",
   seDeconnecter: "Se déconnecter",
   seDeconnecterConfirmer: "Se déconnecter ?",
   annuler: "Annuler",
+  // La conversation
+  ecrire: "Écrire à votre clone",
+  envoyer: "Envoyer",
+  plusAnciens: "Messages plus anciens",
+  sansReponse: "Pas encore de réponse.",
+  enAttente: "Votre clone écrit",
+  reglages: "Réglages",
   // Mes données
-  mesDonnees: "Mes données",
   telecharger: "Télécharger mes données",
   telechargerConfirmer: "Télécharger toutes vos données ?",
   telechargerBouton: "Télécharger",
@@ -63,5 +68,6 @@ export const TC = {
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
   listeAttente: "Vous êtes sur la liste d'attente.",
   erreurTropDeDemandes: "Trop de demandes.",
+  erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
 } as const;
