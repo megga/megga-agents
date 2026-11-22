@@ -130,6 +130,7 @@ def test_l_accueil_fait_choisir_la_voix_et_les_outils(atelier):
     etat = t.get(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client).json()
     assert etat["voix"] == "AbCdEfGhIj0123456789" and etat["outils"] == ["agenda", "courriel"] and etat["version"] == 2
     assert etat["voix_a_poser"] is False  # posée par cette préparation : la suivante ne la repose pas sans nouveau choix
+    assert etat["noms"]["voix"] == "Hugo" and etat["noms"]["outils"] == ["Google Agenda", "Gmail"]  # Réglages (lot E4)
     config = t.get(f"/atelier/clients/{IDENTITE['id']}/versions/2", headers=t.client).json()["config"]
     assert config["voix"]["voix"] == "AbCdEfGhIj0123456789"
     # Seul le compte déjà branché (Gmail, d'après le faux Composio) donne ses outils ; l'agenda reste à brancher.
