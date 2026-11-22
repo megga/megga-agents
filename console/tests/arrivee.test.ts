@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
+import CoquilleAdmin from "@/app/admin/(espace)/layout";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import Racine from "@/app/page";
 import { espaceDArrivee, gardeEspace } from "@/lib/accueil";
@@ -47,12 +48,14 @@ afterEach(() => {
 });
 
 const page = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
+const coquille = () => CoquilleAdmin({ children: null } as never);
 
 describe("l'arrivée d'un client", () => {
   it("un client d'une seule entreprise : son espace, jamais la vue d'ensemble", async () => {
     await membre(etat.db, { utilisateur: "fleuriste", role: "administration", externe: true, perimetre: ["fleuriste-geneve"] });
     etat.qui = "fleuriste";
-    await expect(page()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
+    // Toute page de l'admin (sa coquille) le renvoie à son espace, avant d'en dessiner le rail.
+    await expect(coquille()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
     // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
     await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
     vi.stubEnv("AGENTS_URL", "http://agents.test");

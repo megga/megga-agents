@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { RailAdmin } from "@/components/admin/rail";
+import { espaceDArrivee } from "@/lib/accueil";
 import { entreesRail } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
 import { imageDe } from "@/lib/admin/photo";
@@ -9,6 +11,9 @@ import { serveurAgents } from "@/lib/serveur-agents";
 // chaque page le revérifie elle-même avec son droit (une mise en page ne se rejoue pas à la navigation).
 export default async function CoquilleAdmin({ children }: LayoutProps<"/admin">) {
   const a = await gardePage();
+  // Un client d'une seule entreprise n'a rien dans l'admin : toute page le renvoie à son espace, avant d'en dessiner le rail.
+  const espace = espaceDArrivee(a);
+  if (espace) redirect(espace);
   return (
     <div className="flex h-dvh">
       <RailAdmin entrees={entreesRail(a)} nom={a.nom || a.courriel} image={await imageDe(await pret(), a.utilisateur)} consoleAgents={serveurAgents() !== null} />
