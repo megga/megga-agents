@@ -32,19 +32,21 @@ def jpeg_factice(largeur: int, hauteur: int, composantes: int = 3) -> bytes:
 
 def pdf_avec_images() -> bytes:
     """Un PDF avec quatre images : une photo JPEG, une photo en pixels (Flate), une vignette et une image grise."""
-    objets = []
-
-    def image(dico: str, flux: bytes):
-        objets.append(f"<< /Type /XObject /Subtype /Image {dico} /Length {len(flux)} >>".encode() + b"\nstream\n" + flux + b"\nendstream")
-
-    image("/Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600))
     pixels = bytes([10, 120, 200]) * (700 * 500)
-    image("/Width 700 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", zlib.compress(pixels))
-    image("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(100, 100))
-    image("/Width 800 /Height 600 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600, 1))
+    return pdf_de([
+        ("/Width 800 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600)),
+        ("/Width 700 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", zlib.compress(pixels)),
+        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(100, 100)),
+        ("/Width 800 /Height 600 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", jpeg_factice(800, 600, 1)),
+    ])
+
+
+def pdf_de(images: list[tuple[str, bytes]]) -> bytes:
+    """Un PDF fait de ces images (leur dictionnaire, leur flux)."""
     corps = b"%PDF-1.7\n"
-    for i, o in enumerate(objets, 1):
-        corps += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    for i, (dico, flux) in enumerate(images, 1):
+        corps += (f"{i} 0 obj\n<< /Type /XObject /Subtype /Image {dico} /Length {len(flux)} >>".encode()
+                  + b"\nstream\n" + flux + b"\nendstream\nendobj\n")
     return corps + b"%%EOF\n"
 
 
@@ -56,6 +58,32 @@ def test_les_photos_d_une_plaquette():
     png = fiches.octets_image(pdf, images[1])
     assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (700, 500)
     assert fiches.dimensions_jpeg(jpeg_factice(1024, 768)) == (1024, 768, 3)
+
+
+def test_les_photos_d_une_plaquette_de_reportlab():
+    """La plaquette de Greg du 22.11.2026, faite par ReportLab : chaque image passe en texte (ASCII85) avant son filtre,
+    et plus aucune photo n'en sortait."""
+    zeros = b"\xff\xe1" + struct.pack(">H", 2 + 40) + bytes(40)  # des « z » dans le texte, avant les dimensions
+    jpeg = b"\xff\xd8" + zeros + jpeg_factice(1600, 900)[2:-2] + bytes(range(256)) * 600 + b"\xff\xd9"  # plus long que l'en-tête lu
+    pixels = bytes([10, 120, 200]) * (700 * 500)
+
+    def texte(d: bytes) -> bytes:  # comme ReportLab : des lignes, puis ~>
+        return base64.a85encode(d, wrapcol=72) + b"~>"
+
+    pdf = pdf_de([
+        ("/Width 1600 /Height 900 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /DCTDecode ]", texte(jpeg)),
+        ("/Width 700 /Height 500 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /FlateDecode ]", texte(zlib.compress(pixels))),
+        ("/Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [ /ASCII85Decode /DCTDecode ]", texte(jpeg_factice(100, 100))),
+    ])
+    assert b"z" in texte(jpeg)[:200] and len(texte(jpeg)) > 131072
+    images = fiches.images_du_pdf(pdf)
+    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 1600, 900), ("flate", 700, 500)]
+    assert fiches.octets_image(pdf, images[0]) == jpeg
+    png = fiches.octets_image(pdf, images[1])
+    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (700, 500)
+    # Un texte qui ferait plus de 25 Mo une fois décodé (des « z ») est refusé sans remplir la mémoire.
+    with pytest.raises(ValueError):
+        fiches.octets_image(b"z" * 7_000_000, {"debut": 0, "fin": 7_000_000, "mode": "jpeg", "ascii85": True})
 
 
 def test_la_fiche_libre_et_anonyme():

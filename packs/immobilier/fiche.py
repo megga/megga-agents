@@ -5,7 +5,7 @@ service `fiche/` de l'image, appelé comme un processus (une demande JSON en ent
 sort du conteneur. Le modèle de fiche du client (ses polices, son logo) se règle dans Config.gestion.fiche.
 
 Les photos d'une plaquette : les images du PDF qui ont l'air de photos (ni petites, ni allongées, ni grises,
-ni en double), en JPEG tel quel ou en PNG refait de leurs pixels.
+ni en double), en JPEG tel quel ou en PNG refait de leurs pixels, même passées en texte (ASCII85, chez ReportLab).
 """
 
 from __future__ import annotations
@@ -179,6 +179,9 @@ def images_du_pdf(o: bytes) -> list[dict]:
             continue
         f = re.search(r"/Filter\s*(\[[^\]]*\]|/\w+)", dico)
         filtres = ",".join(re.findall(r"/\w+", f.group(1))) if f else ""
+        # ReportLab passe chaque image en texte (ASCII85) avant son filtre : la plaquette de Greg du 22.11.2026.
+        texte = filtres.startswith("/ASCII85Decode")
+        filtres = filtres.removeprefix("/ASCII85Decode").removeprefix(",")
         mode = {"/DCTDecode": "jpeg", "/FlateDecode,/DCTDecode": "flate-jpeg", "/FlateDecode": "flate"}.get(filtres)
         if not mode:
             continue
@@ -200,7 +203,11 @@ def images_du_pdf(o: bytes) -> list[dict]:
         largeur, hauteur = _entier(dico, "Width", o, cache) or 0, _entier(dico, "Height", o, cache) or 0
         n = _canaux(dico, o, cache)
         if mode == "jpeg":
-            j = dimensions_jpeg(o[debut:min(fin, debut + 65536)])
+            try:
+                entete = _ascii85(o[debut:min(fin, debut + 131072)], entier=False) if texte else o[debut:min(fin, debut + 65536)]
+            except ValueError:
+                continue
+            j = dimensions_jpeg(entete)
             if not j or j[2] not in (3, 4):
                 continue
             largeur, hauteur, n = j
@@ -213,6 +220,8 @@ def images_du_pdf(o: bytes) -> list[dict]:
             continue
         vues.add(signature)
         image = {"debut": debut, "fin": fin, "mode": mode, "largeur": largeur, "hauteur": hauteur}
+        if texte:
+            image["ascii85"] = True
         if mode == "flate":
             pred = _entier(dico, "Predictor", o, cache) or 1
             image.update(predicteur=pred, png=pred >= 10 and (_entier(dico, "Columns", o, cache) or largeur) == largeur
@@ -243,9 +252,25 @@ def _decompresser(brut: bytes, maximum: int) -> bytes:
     return sortie
 
 
+def _ascii85(brut: bytes, maximum: int = IMAGE_MAX, entier: bool = True) -> bytes:
+    """Un flux /ASCII85Decode en octets, borné comme _decompresser. Avec entier=False, le début d'un flux seulement :
+    sa dernière suite de signes, coupée, est laissée."""
+    s = re.sub(rb"[\x00\t\n\x0c\r ]+", b"", brut).removeprefix(b"<~").partition(b"~>")[0]
+    if not entier:
+        i = 0
+        while i + (pas := 1 if s[i:i + 1] == b"z" else 5) <= len(s):
+            i += pas
+        s = s[:i]
+    if 4 * (len(s) + 4 * s.count(b"z")) // 5 > maximum:
+        raise ValueError("image du PDF trop lourde une fois décodée")
+    return base64.a85decode(s)
+
+
 def octets_image(pdf: bytes, im: dict) -> bytes:
     """Les octets d'une image du PDF, en JPEG ou en PNG."""
     brut = pdf[im["debut"]:im["fin"]]
+    if im.get("ascii85"):
+        brut = _ascii85(brut)
     if im["mode"] == "jpeg":
         return brut
     if im["mode"] == "flate-jpeg":
