@@ -93,10 +93,11 @@ describe("les gestes de la console sur un titulaire", () => {
 
 it("en ligne, une console qui fait naître trop vite reçoit 429, sans rien créer", async () => {
   const refuse = { limit: async () => ({ success: false }) };
+  const avant = Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires").first("n"));
   const r = await porte.fetch(
     new Request("https://clone.megga.ai/interne/titulaires", { method: "POST", headers: { authorization: `Bearer ${JETON}` }, body: JSON.stringify(corps("vite@exemple.fr")) }),
     { ...env, MODE: "production", DEBIT_NAISSANCES: refuse as unknown as RateLimit },
   );
   expect(r.status).toBe(429);
-  expect(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE pays = 'FR' AND cree_le > ?").bind(Date.now() - 1000).first("n")).toBe(0);
+  expect(Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires").first("n"))).toBe(avant);
 });
