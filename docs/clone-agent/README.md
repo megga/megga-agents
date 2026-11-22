@@ -53,6 +53,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [11-offre-locale.md](11-offre-locale.md) | l'offre Local hybride (orchestrateur, renfort cloud, veilleur), et l'identité unique du clone sur toutes les offres |
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
+| [14-revue.md](14-revue.md) | la revue de l'architecture (22.11.2026) : les modèles utilisés aujourd'hui, un modèle selon l'offre, et le challenge sur la solidité, la fiabilité, la robustesse, la rentabilité et l'attractivité |
 
 ## Les principes qui ne bougent pas
 
