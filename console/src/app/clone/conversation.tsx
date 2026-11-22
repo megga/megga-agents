@@ -92,11 +92,15 @@ export function Conversation() {
       setAnnonce("");
       return setErreur(corps?.erreur ?? TC.erreurGenerale);
     }
-    const l = await lire();
+    // La relecture est fusionnée à ce qui est à l'écran (rien de l'historique remonté ne se perd) : la bulle locale reste
+    // tant que la porte n'a pas enregistré la demande, et l'erreur reste tant qu'aucune réponse ne la suit.
+    const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
+    const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
     setAttend(false);
     setAnnonce("");
-    if (l) setEchanges(l);
-    if (!l || l.at(-1)?.auteur !== "clone") setErreur(TC.sansReponse);
+    const demande = nouveaux.findIndex((x) => x.auteur === "titulaire");
+    if (demande >= 0) setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
+    if (demande < 0 || !nouveaux.slice(demande).some((x) => x.auteur === "clone")) setErreur(TC.sansReponse);
   }
 
   function taille(el: HTMLTextAreaElement) {
