@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TC } from "@/lib/textes-clone";
 
-// Mes données (lot C1.4c) : télécharger tout ce que le clone garde, ou l'effacer avec le compte. Chaque geste se confirme ;
-// l'effacement redemande le mot de passe.
+// Mes données (lot C1.4c) : télécharger tout ce que le clone garde, ou l'effacer avec le compte. Chaque geste se confirme et
+// redemande le mot de passe.
 
 const DISCRET = "h-10 rounded-full px-5";
 
@@ -37,12 +37,13 @@ export function MesDonnees() {
     setMotDePasse("");
   };
 
-  async function telecharger() {
+  async function telecharger(e: React.FormEvent) {
+    e.preventDefault();
     setEnvoi(true);
     setErreur(null);
-    const r = await fetch("/api/clone/export", { method: "POST" }).catch(() => null);
+    const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ motDePasse }) }).catch(() => null);
     setEnvoi(false);
-    if (!r?.ok) return setErreur(TC.erreurGenerale);
+    if (!r?.ok) return setErreur(((await r?.json().catch(() => null)) as { erreur?: string } | null)?.erreur ?? TC.erreurGenerale);
     const url = URL.createObjectURL(await r.blob());
     const lien = Object.assign(document.createElement("a"), { href: url, download: "mon-clone.json" });
     document.body.append(lien);
@@ -63,6 +64,13 @@ export function MesDonnees() {
     router.refresh();
   }
 
+  const champMotDePasse = (id: string) => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
+      <Input id={id} type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
+    </div>
+  );
+
   return (
     <section aria-labelledby="mes-donnees" className="flex flex-col items-center gap-2.5">
       <h2 id="mes-donnees" className="m-0 text-[13px] font-semibold text-muted-ink">{TC.mesDonnees}</h2>
@@ -72,19 +80,19 @@ export function MesDonnees() {
       </div>
 
       <Fenetre ouvert={geste === "telecharger"} fermer={fermer} titre={TC.telechargerConfirmer}>
-        <Erreur texte={erreur} />
-        <div className="mt-2 flex gap-2">
-          <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-          <Button type="button" disabled={envoi} className="h-10 flex-1 rounded-full font-bold" onClick={telecharger}>{TC.telechargerBouton}</Button>
-        </div>
+        <form onSubmit={telecharger} className="flex flex-col gap-3">
+          {champMotDePasse("telecharger-mot-de-passe")}
+          <Erreur texte={erreur} />
+          <div className="mt-1 flex gap-2">
+            <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
+            <Button type="submit" disabled={envoi || !motDePasse} className="h-10 flex-1 rounded-full font-bold">{TC.telechargerBouton}</Button>
+          </div>
+        </form>
       </Fenetre>
 
       <Fenetre ouvert={geste === "effacer"} fermer={fermer} titre={TC.effacerConfirmer}>
         <form onSubmit={effacer} className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="effacer-mot-de-passe" className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
-            <Input id="effacer-mot-de-passe" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
-          </div>
+          {champMotDePasse("effacer-mot-de-passe")}
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>

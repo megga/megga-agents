@@ -58,13 +58,16 @@ const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" 
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
-  it("l'export : au titulaire seul, double authentification posée, même origine ; tout ce que garde le clone", async () => {
-    expect((await appel(exporter, "/api/clone/export")).status).toBe(401); // sans double authentification
+  it("l'export : au titulaire seul, double authentification posée, même origine, mot de passe ; tout ce que garde le clone", async () => {
+    const bon = { motDePasse: MOT_DE_PASSE };
+    expect((await appel(exporter, "/api/clone/export", bon)).status).toBe(401); // sans double authentification
     await deuxFacteurs();
-    expect((await appel(exporter, "/api/clone/export", undefined, { origin: "https://ailleurs.test" })).status).toBe(403);
-    expect((await appel(exporter, "/api/clone/export", undefined, { cookie: "" })).status).toBe(401);
+    expect((await appel(exporter, "/api/clone/export", bon, { origin: "https://ailleurs.test" })).status).toBe(403);
+    expect((await appel(exporter, "/api/clone/export", bon, { cookie: "" })).status).toBe(401);
+    expect((await appel(exporter, "/api/clone/export", { motDePasse: "faux-mot-de-passe" })).status).toBe(400);
+    expect((await appel(exporter, "/api/clone/export")).status).toBe(400);
     expect(porte.appels).toEqual([]);
-    const r = await appel(exporter, "/api/clone/export");
+    const r = await appel(exporter, "/api/clone/export", bon);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toContain("mon-clone.json");
     expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
