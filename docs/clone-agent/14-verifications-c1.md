@@ -60,7 +60,7 @@ Sources : [prix](https://developers.cloudflare.com/browser-rendering/pricing/), 
 | **Workers AI** (Cloudflare) | **non garanti** | oui | oui | gpt-oss-120b à 0,35 $ et 0,75 $ le million de jetons (entrée et sortie) |
 | **OVHcloud AI Endpoints** | UE | oui (seule la facturation est gardée) | oui | API compatible OpenAI ; modèles et prix : non vérifiés |
 | **IONOS AI Model Hub** | Allemagne | oui (rien sur disque, aucun journal du contenu) | oui | API, modèles et prix : non vérifiés |
-| Mistral | UE par défaut | seulement sur demande, accord non garanti | par défaut sur l'API payante, à confirmer | modèles Mistral seulement |
+| Mistral | EEE par défaut, transferts possibles selon les fonctions | seulement sur demande, accord non garanti | par défaut sur l'API payante, à confirmer | modèles Mistral seulement |
 | Nebius | région non garantie (points d'accès publics) | à activer | oui | |
 | Scaleway | non vérifié (pages refusées à la lecture) | non vérifié | non vérifié | |
 
