@@ -22,7 +22,8 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 | Étape | Route | Ce qui se passe |
 |---|---|---|
-| Naissance | `POST /interne/titulaires` (la console seule, `CLE_CONSOLE`), puis `POST /interne/session` ; `POST /inscription` en essai seulement | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; une session signée |
+| Naissance | `POST /interne/titulaires` (la console seule, `CLE_CONSOLE`) ; `POST /inscription` en essai seulement | deux accords exigés ; zone d'après le pays (Europe ouverte ; Suisse en Europe avec son accord ; le reste en liste d'attente) ; valve du gratuit ; l'instance naît avec sa clé ; rejouée, elle retrouve le même titulaire |
+| Sessions | `POST /interne/session`, `POST /interne/revoquer` (la console seule) | une session de 15 minutes, renouvelée par la console ; révoquer rend caduques toutes celles déjà données |
 | Onboarding | `POST /accueil` | l'agent d'accueil note faits, personnes, corvées, règles ; conversation suivie ; aucun crédit |
 | Portrait | `GET /portrait`, `POST /portrait/corriger` | ce que le clone sait, avec la source ; le titulaire corrige ou oublie |
 | Branchement | `POST /comptes` | connecteur `demo` (boîte mail et agenda d'exemple) ; ingestion en arrière-plan sur les modèles maison : contacts, style, exemples |
@@ -35,11 +36,11 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
 | Export | `GET /export` | tout, lisible |
-| Effacement | `DELETE /compte` | l'instance vidée (clé comprise), l'annuaire aussi |
+| Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
 
 ## Ce que les essais prouvent
 
-`npm test` : 85 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 89 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;

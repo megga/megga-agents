@@ -34,8 +34,8 @@ describe("la console seule fait naître un titulaire", () => {
     const moi = await SELF.fetch("https://clone.megga.ai/moi", { headers: { authorization: `Bearer ${s.jeton}` } });
     expect(((await moi.json()) as { titulaire: string }).titulaire).toBe(n.titulaire);
     expect((await interne("/interne/session", { titulaire: "t_inconnu" })).status).toBe(404);
-    // Un second compte au même courriel est refusé, comme à l'inscription.
-    expect((await interne("/interne/titulaires", corps("Console@exemple.fr"))).status).toBe(409);
+    // Le même courriel, rejoué par la console : le même titulaire (une réponse perdue ne laisse pas d'orphelin).
+    expect(((await (await interne("/interne/titulaires", corps("Console@exemple.fr"))).json()) as { titulaire: string }).titulaire).toBe(n.titulaire);
   });
 
   it("en ligne, l'inscription directe n'existe pas", async () => {
@@ -44,5 +44,46 @@ describe("la console seule fait naître un titulaire", () => {
       { ...env, MODE: "production" },
     );
     expect(r.status).toBe(404);
+  });
+});
+
+describe("les gestes de la console sur un titulaire", () => {
+  const naitre = async (courriel: string) => (await (await interne("/interne/titulaires", corps(courriel))).json()) as { titulaire: string; deja?: boolean };
+  const session = async (titulaire: string) => ((await (await interne("/interne/session", { titulaire })).json()) as { jeton: string }).jeton;
+  const moi = (jeton: string) => SELF.fetch("https://clone.megga.ai/moi", { headers: { authorization: `Bearer ${jeton}` } });
+
+  it("une naissance rejouée retrouve le même titulaire, sans en créer un second", async () => {
+    const avant = Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires").first("n"));
+    const a = await naitre("rejoue@exemple.fr");
+    const b = await naitre("Rejoue@exemple.fr");
+    expect(b).toMatchObject({ titulaire: a.titulaire, deja: true });
+    expect(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires").first("n")).toBe(avant + 1);
+  });
+
+  it("révoquer rend caduques toutes les sessions déjà données ; une nouvelle session marche", async () => {
+    const { titulaire } = await naitre("revoque@exemple.fr");
+    const vieille = await session(titulaire);
+    expect((await moi(vieille)).status).toBe(200);
+    expect((await interne("/interne/revoquer", { titulaire })).status).toBe(200);
+    expect((await moi(vieille)).status).toBe(401);
+    expect((await moi(await session(titulaire))).status).toBe(200);
+  });
+
+  it("effacer supprime l'instance et la ligne de l'annuaire ; plus aucune session", async () => {
+    const { titulaire } = await naitre("efface@exemple.fr");
+    const jeton = await session(titulaire);
+    const r = await interne("/interne/effacer", { titulaire });
+    expect(((await r.json()) as { efface: boolean }).efface).toBe(true);
+    expect(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE id = ?").bind(titulaire).first("n")).toBe(0);
+    expect((await moi(jeton)).status).toBe(401);
+    expect((await interne("/interne/session", { titulaire })).status).toBe(404);
+  });
+
+  it("le secret seul, sans « Bearer », ne passe pas ; un pays fermé met en liste d'attente", async () => {
+    const r = await SELF.fetch("https://clone.megga.ai/interne/titulaires", { method: "POST", headers: { authorization: JETON }, body: JSON.stringify(corps("x@exemple.fr")) });
+    expect(r.status).toBe(401);
+    const attente = await interne("/interne/titulaires", { ...corps("japon@exemple.jp"), pays: "JP" });
+    expect(attente.status).toBe(202);
+    expect(((await attente.json()) as { liste_attente: boolean }).liste_attente).toBe(true);
   });
 });

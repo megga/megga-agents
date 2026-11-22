@@ -1,6 +1,6 @@
-// Les jetons de session du prototype : signés (HMAC-SHA256), courts, liés au titulaire et à sa zone.
-// En production (lot C1), la connexion passe par les clés d'accès (passkeys) et la double authentification ;
-// ce jeton n'en est que la session qui suit.
+// Les jetons de session de la porte : signés (HMAC-SHA256), courts, liés au titulaire, à sa zone et à la génération de ses
+// sessions (révoquées d'un coup quand elle augmente). La connexion elle-même (mot de passe, double authentification) se fait
+// dans la console, qui demande ensuite une session courte à la porte et la renouvelle.
 
 import { b64, deB64, egal, hmac } from "../titulaire/chiffrement";
 
@@ -10,10 +10,11 @@ export interface Session {
   t: string; // titulaire
   z: string; // zone
   exp: number;
+  g?: number; // génération des sessions du titulaire (0 si absente)
 }
 
-export async function signer(cle: string, t: string, z: string, maintenant = Date.now()): Promise<string> {
-  const corps = b64(new TextEncoder().encode(JSON.stringify({ t, z, exp: maintenant + DUREE_MS } satisfies Session)));
+export async function signer(cle: string, t: string, z: string, maintenant = Date.now(), o: { g?: number; dureeMs?: number } = {}): Promise<string> {
+  const corps = b64(new TextEncoder().encode(JSON.stringify({ t, z, exp: maintenant + (o.dureeMs ?? DUREE_MS), g: o.g ?? 0 } satisfies Session)));
   return `${corps}.${await hmac(cle, `session:${corps}`)}`;
 }
 
