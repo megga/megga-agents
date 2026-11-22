@@ -34,6 +34,7 @@ describe("la console de MEGGA côté Clones", () => {
     const t = (await appel("/interne/admin/totaux", { jeton: ADMIN })).corps;
     expect(t).toMatchObject({ titulaires: 2, inscrits_jour: 2, inscrits_7j: 2, actifs_jour: 1, actifs_7j: 1, coupes: 0, par_zone: {}, par_pays: {}, par_offre: { free: 2 } });
     expect(JSON.stringify(t)).not.toMatch(/t_|Camille|@/);
+    expect([t.par_offre, t.par_pays]).toEqual([{ free: 2 }, {}]);
   });
 
   it("la fiche : par identifiant opaque, des nombres et l'état ; jamais le portrait ni le journal", async () => {

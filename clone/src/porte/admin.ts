@@ -27,7 +27,7 @@ function parCle(l: Compte[], seuil = SEUIL): Record<string, number> {
     if (x.n < seuil) autres += x.n;
     else r[x.cle] = x.n;
   }
-  if (autres >= seuil) r.autres = autres;
+  if (autres > 0 && autres >= seuil) r.autres = autres;
   return r;
 }
 
