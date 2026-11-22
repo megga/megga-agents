@@ -65,6 +65,7 @@ class FaussesConversations:
 
     async def envoyer_de_soi_meme(self, personne, messages, usage, variables=None, langue="", garder=True):
         self.envois.append((personne, messages, usage))
+        self.variables = variables
         return self.etat
 
 
@@ -151,6 +152,7 @@ def test_une_demande_transmise_a_julien(monde):
     assert "Demande transmise à Julien" in run(o["transmettre_demande"]("Ajouter un champ « vue » aux annonces", Tour(GREG, "t1")))
     (vers, messages, usage), = services.conversations.envois
     assert vers == JULIEN and usage == "demande" and "Ajouter un champ « vue » aux annonces" in messages[0]["texte"]
+    assert len(services.conversations.variables) == 3 and services.conversations.variables[2] == f"{GREG} par WhatsApp"
     # Hors des 24 heures : gardée, et dite comme telle
     services.conversations.etat = "attente"
     assert "prochain message" in run(o["transmettre_demande"]("Autre chose", Tour(GREG, "t2")))

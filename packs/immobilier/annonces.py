@@ -677,7 +677,8 @@ def outils(s: Services) -> list:
                 "Demande un oui explicite ; n'appelle confirmer_action qu'au message suivant, après ce oui.")
 
     async def supprimer_annonce(slug: str, run_context: RunContext) -> str:
-        """Prépare de supprimer définitivement une annonce (seulement s'il dit « définitivement ») ; confirmer_action à son oui.
+        """Prépare de supprimer définitivement une annonce (seulement s'il demande explicitement de l'effacer elle-même) ;
+        confirmer_action à son oui.
 
         Args:
             slug: l'identifiant de l'annonce.
@@ -1716,7 +1717,9 @@ def outils(s: Services) -> list:
         de = prenom_du_courtier(s) if s.personnes.compte(personne) else ""
         agent = getattr(getattr(s.conversations, "conf", None), "nom_agent", "") or "l’assistante"
         texte = f"*Demande transmise par {agent}*\n\n{('De ' + de + ' : ') if de else ''}« {demande} »"
-        etat = await s.conversations.envoyer_de_soi_meme(numero, [{"texte": texte}], "demande", [f"demande « {court(demande, 150)} »", de or "l'équipe"])
+        # Le modèle « demande » (hors des 24 heures) a trois variables : l'objet, de qui, le contact.
+        etat = await s.conversations.envoyer_de_soi_meme(numero, [{"texte": texte}], "demande",
+                                                         [f"demande « {court(demande, 150)} »", de or agent, f"{personne} par WhatsApp"])
         if etat == "libre":
             return f"Demande transmise à {relais} par WhatsApp. Dis-le en une phrase."
         if etat in ("modele", "attente"):
