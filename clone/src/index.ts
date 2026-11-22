@@ -6,6 +6,7 @@ import { fuseauConnu } from "../commun/config";
 import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { signer, verifier } from "./porte/session";
+import { parAdresse, parTitulaire } from "./porte/debit";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -140,6 +141,8 @@ async function releves(env: Env, r: Request): Promise<Response> {
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
+  const tropVite = () => reponse({ erreur: "trop de requêtes : réessayez dans une minute" }, 429);
+  if (r.method === "POST" && (chemin === "/inscription" || chemin === "/connexion" || chemin === "/stripe") && !(await parAdresse(env, r))) return tropVite();
   if (r.method === "POST" && chemin === "/inscription") return inscription(env, r);
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("La connexion se fera par clé d'accès (passkey) et double authentification, au lot C1. Le prototype ne délivre une session qu'à l'inscription.", 501);
@@ -148,6 +151,7 @@ async function route(env: Env, r: Request): Promise<Response> {
 
   const session = await verifier(env.CLE_SESSION, (r.headers.get("authorization") ?? "").replace(/^Bearer /, "") || null);
   if (!session) return erreur("session absente ou expirée", 401);
+  if (!(await parTitulaire(env, session.t))) return tropVite();
   const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(session.t).first<{ id: string; zone: string }>();
   if (!ligne || ligne.zone !== session.z) return erreur("compte introuvable", 401);
   const moi = await instance(env, ligne.id, ligne.zone);

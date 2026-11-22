@@ -11,9 +11,16 @@
     "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Titulaire"] }],
-  // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair.
+  // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair. Il se crée dans la
+  // juridiction de l'UE (docs/clone-agent/14) : wrangler d1 create megga-clone-annuaire --jurisdiction eu
   "d1_databases": [
     { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
+  // vient sans session (inscription, Stripe), par titulaire ensuite.
+  "ratelimits": [
+    { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
   "services": [{ "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" }],

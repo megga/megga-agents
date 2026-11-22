@@ -7,7 +7,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Fichier | Rôle |
 |---|---|
 | `src/index.ts` | la porte : inscription, sessions, routage vers l'instance, Stripe, relevé, effacement |
-| `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC) |
+| `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC), débit compté par Cloudflare avant tout réveil (`debit.ts`) |
 | `src/titulaire/instance.ts` | l'instance du titulaire : ce que la porte appelle ; le reste est rangé à côté (`magasin.ts` : base, clé, réglages ; `moteur.ts` : la boucle de l'agent ; `faire.ts` : les actions ; `lectures.ts` ; `echeances.ts`) |
 | `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
@@ -39,7 +39,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 59 essais, dont le cycle complet en 20 étapes, les 37 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 73 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -83,6 +83,5 @@ cd clone && npm run dev
 - **La recherche par le sens** dans le modèle de soi (vecteurs) ; le prototype choisit les exemples les plus récents.
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
-- **Le débit** par titulaire est tenu en mémoire de l'instance (remis à zéro à son réveil).
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
 - **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; reste le coût par tâche, et le branchement de `passerelle/src/maison.ts` sur Workers AI.
