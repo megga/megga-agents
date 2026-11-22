@@ -57,7 +57,7 @@ describe("l'arrivée d'un client", () => {
     etat.qui = "fleuriste";
     // Toute page de l'admin (sa coquille) le renvoie à son espace, avant d'en dessiner le rail.
     await expect(coquille()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-    // Et chaque page, avant d'en rien calculer (gardePage) : son compte, une fiche de client, l'équipe.
+    // Et chaque page, avant d'en rien calculer (gardePage) : ici, son compte.
     await expect(CompteAdmin()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
     // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
     await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
