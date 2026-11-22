@@ -48,8 +48,13 @@ export function Rejoindre({ etat, jeton, courriel }: { etat: Etat; jeton: string
       body: JSON.stringify({ jeton }),
     });
     if (r.ok) {
-      router.replace("/admin");
-      router.refresh();
+      // L'arrivée décidée par la route : l'espace du client (app.megga.ai) ou l'admin (console.megga.ai).
+      const { arrivee } = (await r.json().catch(() => ({}))) as { arrivee?: unknown };
+      const cible = typeof arrivee === "string" && (arrivee.startsWith("/") || /^https?:\/\//.test(arrivee)) ? arrivee : "/admin";
+      if (cible.startsWith("/")) {
+        router.replace(cible);
+        router.refresh();
+      } else window.location.assign(cible);
       return true;
     }
     const corps = await r.json().catch(() => ({}));

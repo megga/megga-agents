@@ -13,6 +13,7 @@ import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { accesDe } from "./membres";
 import { TA } from "./textes";
+import { entetes, surApp, versApp } from "@/lib/hotes";
 
 // Le seul point de contrôle de l'admin : chaque route de /api/admin est exportée par garde, gardeMembre ou gardeSession,
 // chaque page appelle gardePage. Rien n'est décidé par l'écran seul ; un droit retiré vaut à la requête suivante.
@@ -45,10 +46,13 @@ export function origineAdmise(requete: Request, env: Record<string, string | und
   const origine = requete.headers.get("origin");
   if (!origine) return false;
   const admises = [new URL(requete.url).origin];
-  try {
-    if (env.BETTER_AUTH_URL) admises.push(new URL(env.BETTER_AUTH_URL).origin);
-  } catch {
-    // une adresse illisible n'admet rien de plus
+  // L'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts) : les deux adresses de la même console.
+  for (const url of [env.BETTER_AUTH_URL, env.APP_URL]) {
+    try {
+      if (url) admises.push(new URL(url).origin);
+    } catch {
+      // une adresse illisible n'admet rien de plus
+    }
   }
   return admises.includes(origine);
 }
@@ -196,7 +200,7 @@ export async function gardePage(droit?: Droit, client?: string): Promise<Acces> 
   const a = await gardeMembrePage(droit, client);
   // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
   const espace = espaceDArrivee(a);
-  if (espace) redirect(espace);
+  if (espace) redirect(versApp(espace, await entetes()));
   return a;
 }
 
@@ -204,7 +208,8 @@ export async function gardePage(droit?: Droit, client?: string): Promise<Acces> 
 export async function gardeMembrePage(droit?: Droit, client?: string): Promise<Acces> {
   await connection();
   const s = await session();
-  if (!s) redirect("/connexion?retour=/admin");
+  // Sur l'espace client, la connexion ramène à « / », qui mène à l'espace ; sur l'admin, à /admin.
+  if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/connexion?retour=/admin");
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;

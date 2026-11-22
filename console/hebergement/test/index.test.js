@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import Worker, { ConsoleConteneur, environnement, PAGE_ATTENTE } from "../src/index.js";
+import Worker, { aiguiller, ConsoleConteneur, environnement, PAGE_ATTENTE } from "../src/index.js";
 
 const SECRETS = { BETTER_AUTH_SECRET: "secret-auth", CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console" };
 const VARS = { BETTER_AUTH_URL: "https://console.megga.ai", ATELIER_URL: "https://megga-agents.api-963.workers.dev" };
@@ -172,14 +172,18 @@ test("le Worker remet tout à l'objet unique de la console, en UE ; injoignable,
   }
 });
 
-test("la configuration : une seule origine, en UE, un seul conteneur", () => {
+test("la configuration : deux origines (l'admin et la partie client), en UE, un seul conteneur", () => {
   const texte = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   const config = JSON.parse(texte.replace(/^\s*\/\/.*$/gm, ""));
   assert.equal(config.name, "megga-console");
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
-  assert.deepEqual(config.routes, [{ pattern: "console.megga.ai", custom_domain: true }]);
+  assert.deepEqual(config.routes, [
+    { pattern: "console.megga.ai", custom_domain: true },
+    { pattern: "app.megga.ai", custom_domain: true },
+  ]);
   assert.equal(config.vars.BETTER_AUTH_URL, "https://console.megga.ai");
+  assert.equal(config.vars.APP_URL, "https://app.megga.ai");
   assert.deepEqual(config.containers, [{ class_name: "ConsoleConteneur", image: "../Dockerfile", image_build_context: "..",
     instance_type: "basic", max_instances: 1, constraints: { jurisdiction: "eu" } }]);
   assert.doesNotMatch(texte, /BETTER_AUTH_SECRET"\s*:|CONSOLE_BASE_URL"\s*:|postgres:\/\//); // aucun secret dans le fichier
@@ -235,4 +239,49 @@ test("les fichiers de construction se servent depuis le cache de Cloudflare", as
   } finally {
     delete globalThis.caches;
   }
+});
+
+test("l'aiguillage : l'espace client sur app.megga.ai, l'admin sur console.megga.ai, l'invitation sur les deux", () => {
+  const env = { BETTER_AUTH_URL: "https://console.megga.ai", APP_URL: "https://app.megga.ai" };
+  const vers = (url, methode = "GET") => {
+    const r = aiguiller(new Request(url, { method: methode }), env);
+    return r ? [r.status, r.headers.get("location")] : null;
+  };
+  assert.deepEqual(vers("https://console.megga.ai/accueil/four-seasons/compte?x=1"), [308, "https://app.megga.ai/accueil/four-seasons/compte?x=1"]);
+  assert.deepEqual(vers("https://console.megga.ai/api/accueil/four-seasons", "POST"), [308, "https://app.megga.ai/api/accueil/four-seasons"]);
+  assert.deepEqual(vers("https://app.megga.ai/admin/clients"), [308, "https://console.megga.ai/admin/clients"]);
+  assert.deepEqual(vers("https://app.megga.ai/api/admin/comptes"), [308, "https://console.megga.ai/api/admin/comptes"]);
+  // Ce qui reste où il est : l'admin sur l'admin, l'espace sur l'espace, l'invitation et la connexion partout.
+  for (const url of [
+    "https://console.megga.ai/admin",
+    "https://console.megga.ai/connexion",
+    "https://app.megga.ai/accueil/four-seasons",
+    "https://app.megga.ai/",
+    "https://app.megga.ai/connexion",
+    "https://app.megga.ai/admin/invitation/abc",
+    "https://app.megga.ai/api/admin/invitation",
+    "https://app.megga.ai/api/admin/compte",
+    "https://app.megga.ai/api/admin/compte/mot-de-passe",
+    "https://app.megga.ai/api/admin/compte/sessions",
+    "https://app.megga.ai/api/auth/sign-in/email",
+    "https://app.megga.ai/administration", // un autre chemin qui commence pareil
+  ])
+    assert.equal(vers(url), null, url);
+  // Sans APP_URL : une seule adresse, rien ne bouge.
+  assert.equal(aiguiller(new Request("https://console.megga.ai/accueil/x"), { BETTER_AUTH_URL: "https://console.megga.ai" }), null);
+});
+
+test("la redirection passe avant le cache et avant le conteneur", async () => {
+  let objet = 0;
+  const env = {
+    BETTER_AUTH_URL: "https://console.megga.ai",
+    APP_URL: "https://app.megga.ai",
+    CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async () => (objet++, new Response("console")) }) }) },
+  };
+  const r = await Worker.fetch(new Request("https://app.megga.ai/admin/clients"), env, {});
+  assert.equal(r.status, 308);
+  assert.equal(r.headers.get("location"), "https://console.megga.ai/admin/clients");
+  assert.equal(objet, 0);
+  assert.equal(await (await Worker.fetch(new Request("https://app.megga.ai/accueil/x"), env, {})).text(), "console");
+  assert.equal(objet, 1);
 });

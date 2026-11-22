@@ -15,6 +15,7 @@ import {
 } from "./membres";
 import { lireRole } from "./roles";
 import { TA } from "./textes";
+import { origines } from "@/lib/hotes";
 
 // Les invitations : un lien /admin/invitation/<jeton>, montré une fois ; la base n'en garde que l'empreinte (SHA-256).
 // Valable 7 jours, une seule fois, retirable. Inconnue, expirée, acceptée ou retirée : la même réponse, 404.
@@ -104,7 +105,10 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
       a?.utilisateur ?? null, maintenant.toISOString(),
     );
     const invitation = versInvitation((await tx.un<Ligne>("SELECT * FROM admin_invitation WHERE id = ?", id))!);
-    return { invitation, jeton, lien: `/admin/invitation/${jeton}` };
+    // Le lien d'un client (externe) mène à l'espace client (APP_URL) : il y rejoint et y reste connecté, sans passer par
+    // l'admin ni se reconnecter. Celui d'un membre de MEGGA reste relatif, sur l'admin.
+    const app = externe ? origines().app : null;
+    return { invitation, jeton, lien: `${app ?? ""}/admin/invitation/${jeton}` };
   });
 }
 

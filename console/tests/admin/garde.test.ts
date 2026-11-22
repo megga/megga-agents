@@ -250,6 +250,14 @@ describe("la garde des routes", () => {
     expect(origineAdmise(avec("https://console.megga.test"), { BETTER_AUTH_URL: "https://console.megga.test/" })).toBe(true);
     expect(origineAdmise(avec("https://console.megga.test"), { BETTER_AUTH_URL: "pas une adresse" })).toBe(false);
   });
+
+  it("admet aussi l'espace client (APP_URL), la seconde adresse de la même console", async () => {
+    const avec = (origine: string) => new Request("http://container/api/accueil/x", { method: "POST", headers: { origin: origine } });
+    const env = { BETTER_AUTH_URL: "https://console.megga.test", APP_URL: "https://app.megga.test" };
+    expect(origineAdmise(avec("https://app.megga.test"), env)).toBe(true);
+    expect(origineAdmise(avec("https://console.megga.test"), env)).toBe(true);
+    expect(origineAdmise(avec("https://autre.megga.test"), env)).toBe(false);
+  });
 });
 
 describe("la garde des pages", () => {
