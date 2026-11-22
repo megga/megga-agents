@@ -73,9 +73,10 @@ export async function appelerMaison(env: EnvMaison, gamme: Gamme, systeme: strin
     choices?: { message?: { content?: string | null; tool_calls?: AppelOutil[] }; finish_reason?: string }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
   };
-  usage.entree = d.usage?.prompt_tokens ?? 0;
-  usage.sortie = d.usage?.completion_tokens ?? 0;
   const m = d.choices?.[0]?.message;
+  // Sans compte de jetons, une estimation par excès (trois caractères par jeton) : jamais zéro.
+  usage.entree = d.usage?.prompt_tokens ?? Math.ceil(JSON.stringify(corps).length / 3);
+  usage.sortie = d.usage?.completion_tokens ?? Math.ceil(JSON.stringify(m ?? {}).length / 3) + 1;
   const blocs: Bloc[] = [];
   if (m?.content) blocs.push({ type: "texte", texte: m.content });
   for (const a of m?.tool_calls ?? []) {

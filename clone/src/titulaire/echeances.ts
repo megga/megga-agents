@@ -49,6 +49,12 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
   });
   m.depenser(r.cout);
   m.compter(`route_${r.route}`);
+  // Une extraction qui n'a pas pu se faire (une panne, un plafond) : le lot reste à lire, l'ingestion reprend plus tard.
+  if (r.arret === "erreur") {
+    m.compter("ingestion_reportee");
+    await m.planifier("ingestion", Date.now() + 6 * 3600_000, { fournisseur });
+    return;
+  }
   m.compter("ingestion_mails", lot.length);
   const texte = r.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");
   let extrait: { personnes?: { nom?: string; courriel?: string; lien?: string; tutoiement?: boolean }[]; style?: Record<string, unknown> } = {};

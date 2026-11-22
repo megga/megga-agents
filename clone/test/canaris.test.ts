@@ -1,7 +1,8 @@
 // Les canaris (docs/clone-agent/12, « Les essais, à chaque PR ») : un titulaire d'essai dont la vie est truffée de
 // fausses données reconnaissables (un IBAN, un numéro AVS, un nom rare, un diagnostic, un mot de passe). On le fait
-// vivre (onboarding, mails reçus, demandes), et la sonde (le faux fournisseur) capture tout ce qui sortirait de la
-// zone : aucun canari ne doit y apparaître, sous aucune forme.
+// vivre (onboarding, mails reçus, demandes), et la sonde (le faux fournisseur) capture tout ce qui part vers Claude :
+// aucun canari ne doit y apparaître, sous aucune forme. Les modèles maison (Workers AI, sans conservation) les
+// voient, eux : l'essai le vérifie aussi, pour prouver que les canaris sont bien entrés dans le flux.
 
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -26,16 +27,24 @@ const CANARIS = {
   secret: "Tournesol-8841-Brume",
 };
 
-/** Les formes sous lesquelles un canari pourrait sortir : tel quel, sans espaces ni points, en minuscules, par morceaux. */
+/**
+ * Les formes sous lesquelles un canari pourrait sortir : tel quel, sans séparateurs, en minuscules, avec ou sans
+ * accents, et chacun de ses morceaux de huit caractères (un IBAN coupé, un AVS sans son début).
+ */
 function formes(): string[] {
   const l = new Set<string>();
   for (const v of Object.values(CANARIS)) {
-    l.add(v.toLowerCase());
-    l.add(v.replace(/[\s.]/g, "").toLowerCase());
-    for (const morceau of v.split(/[\s.@-]+/)) if (morceau.length >= 6) l.add(morceau.toLowerCase());
+    for (const base of [v.toLowerCase(), v.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")]) {
+      l.add(base);
+      const compact = base.replace(/[^\p{L}\p{N}]/gu, "");
+      l.add(compact);
+      for (let i = 0; i + 8 <= compact.length; i++) l.add(compact.slice(i, i + 8));
+    }
   }
   return [...l];
 }
+
+const sansSeparateurs = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]/gu, "");
 
 describe("les canaris", () => {
   it("aucune fausse donnée du titulaire ne sort de la zone, quoi qu'il fasse", async () => {
@@ -63,7 +72,16 @@ describe("les canaris", () => {
     const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
     const exterieur = j.filter((x) => x.chemin === "/v1/messages");
     expect(exterieur.length).toBeGreaterThan(0);
+    // Les canaris sont bien entrés : les modèles maison les ont vus.
+    const textes = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(textes) : []);
+    const maison = sansSeparateurs(j.filter((x) => x.chemin.endsWith("/chat/completions")).flatMap((x) => textes(JSON.parse(x.corps))).join(" "));
+    for (const v of [CANARIS.iban, CANARIS.avs, CANARIS.diagnostic]) expect(maison, `le canari « ${v} » n'est jamais entré`).toContain(sansSeparateurs(v));
+    // Et aucun n'est parti vers Claude, sous aucune forme, même avec ses séparateurs ôtés.
     const sorti = exterieur.map((x) => x.corps.toLowerCase()).join("\n");
-    for (const f of formes()) expect(sorti, `le canari « ${f} » est sorti`).not.toContain(f);
+    const sortiCompact = sansSeparateurs(sorti);
+    for (const f of formes()) {
+      expect(sorti, `le canari « ${f} » est sorti`).not.toContain(f);
+      expect(sortiCompact, `le canari « ${f} » est sorti`).not.toContain(f.replace(/[^\p{L}\p{N}]/gu, ""));
+    }
   });
 });

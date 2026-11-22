@@ -1,9 +1,9 @@
 // La trésorerie (C1.3) : le coût de chaque appel, le plafond du jour de chaque titulaire, et celui de chaque
 // fournisseur, au-delà desquels la passerelle échoue fermée.
 
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { cout, lirePrix, plafondMicro } from "../passerelle/src/tresorerie";
+import { cout, coutMaximal, lirePrix, plafondMicro } from "../passerelle/src/tresorerie";
 import { instanceDe } from "../src/porte/instances";
 
 type Json = Record<string, any>;
@@ -36,13 +36,25 @@ describe("le coût", () => {
     expect(lirePrix("2,-1,0")).toEqual([100, 100, 100]);
     expect(plafondMicro("50")).toBe(50_000_000);
     expect(plafondMicro("beaucoup")).toBe(0);
+    // L'écriture du cache compte 1,25 fois l'entrée.
+    expect(cout(lirePrix("2,10,0.1"), { entree: 0, sortie: 0, cache: 0, creation: 1000 })).toBe(2500);
+    expect(coutMaximal(lirePrix("4,20,0.2"), 3000, 16_000)).toBe(5000 + 320_000);
+  });
+
+  it("la réservation : des appels simultanés ne dépassent jamais le plafond ensemble", async () => {
+    const c = env.TRESORERIE_ESSAI.get(env.TRESORERIE_ESSAI.idFromName("essai-reservation"));
+    const reponses = await Promise.all(Array.from({ length: 10 }, () => c.reserver(300_000, 1_000_000)));
+    expect(reponses.filter(Boolean)).toHaveLength(3);
+    await c.regler(300_000, 100_000);
+    expect(await c.reserver(300_000, 1_000_000)).toBe(true);
+    expect(await c.etat()).toMatchObject({ depense: 100_000, reserve: 900_000 });
   });
 
   it("chaque tâche est comptée chez le titulaire et chez le fournisseur", async () => {
     const { jeton } = await inscrire("cout@exemple.fr");
-    const avant = (await caisse("anthropic").etat(1e12)).depense;
+    const avant = (await caisse("anthropic").etat()).depense;
     await appel("/messages", jeton, { texte: "Bonjour." });
-    const apres = (await caisse("anthropic").etat(1e12)).depense;
+    const apres = (await caisse("anthropic").etat()).depense;
     expect(apres - avant).toBe(540);
     const releves = (await (await SELF.fetch("https://clone.megga.ai/interne/releves", { headers: { authorization: "Bearer admin-essai" } })).json()) as Json[];
     expect(releves.find((r) => r.releve.cout_micro)?.releve.cout_micro).toBe(540);
@@ -65,18 +77,27 @@ describe("les plafonds", () => {
 
   it("Claude au plafond : la tâche passe aux modèles maison ; les deux au plafond, rien ne part", async () => {
     const { jeton } = await inscrire("fournisseur@exemple.fr");
-    await caisse("anthropic").ajouter(60_000_000);
+    await caisse("anthropic").regler(0, 60_000_000);
     await appel("/messages", jeton, { texte: "Bonjour." });
     let j = await journal();
     expect(vers(j, "exterieur")).toHaveLength(0);
     expect(vers(j, "maison").length).toBeGreaterThan(0);
 
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
-    await caisse("maison").ajouter(30_000_000);
+    await caisse("maison").regler(0, 30_000_000);
     const r = await appel("/messages", jeton, { texte: "Bonjour." });
     expect(r.reponse).toMatch(/pas pu terminer/);
     expect(r.credits).toBe(0);
     j = await journal();
     expect(j).toHaveLength(0);
+
+    // L'ingestion aussi attend : aucun mail n'est marqué lu sans avoir été lu.
+    await appel("/comptes", jeton, { fournisseur: "demo" });
+    const stub = await instanceDe(env, (await appel("/moi", jeton)).titulaire, "europe");
+    await runDurableObjectAlarm(stub);
+    await runInDurableObject(stub, async (_o, ctx) => {
+      expect(ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM mails WHERE lu_par_ingestion = 1").one().n).toBe(0);
+    });
+    expect(await journal()).toHaveLength(0);
   });
 });

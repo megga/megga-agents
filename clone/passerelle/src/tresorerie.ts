@@ -1,9 +1,15 @@
 // La trésorerie de la passerelle (docs/clone-agent/13, « La trésorerie ») : le coût de chaque appel, et un plafond de
 // dépense par fournisseur et par jour. Au-delà, la passerelle échoue fermée : Claude plafonné, la tâche passe aux
-// modèles maison ; les modèles maison plafonnés, la tâche attend.
+// modèles maison ; les modèles maison plafonnés, rien ne part.
+//
+// Chaque appel réserve d'abord son coût le plus haut possible, dans le Durable Object du fournisseur (qui ne traite
+// qu'une requête à la fois) : des appels simultanés ne peuvent pas dépasser le plafond ensemble. Après l'appel, la
+// réservation est remplacée par le coût réel.
 //
 // Les prix sont des réglages (dollars par million de jetons : entrée, sortie, lecture du cache), recalés sur les
-// factures. Le coût se compte en millionièmes de dollar, en entiers.
+// factures ; l'écriture du cache compte 1,25 fois l'entrée. Le coût se compte en millionièmes de dollar, en entiers.
+// Une seule trésorerie par déploiement de la passerelle : si la passerelle est un jour déployée par zone, le plafond
+// devient un plafond par zone.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -24,39 +30,67 @@ export interface EnvTresorerie {
 export interface Usage {
   entree: number;
   sortie: number;
+  /** Jetons lus dans le cache. */
   cache: number;
+  /** Jetons écrits dans le cache. */
+  creation?: number;
 }
 
+export type Prix = [number, number, number];
+
 /** « 2,10,0.1 » : entrée, sortie, cache. Un prix illisible compte au plus cher, jamais à zéro. */
-export function lirePrix(brut: string | undefined): [number, number, number] {
+export function lirePrix(brut: string | undefined): Prix {
   const p = (brut ?? "").split(",").map((x) => Number(x.trim()));
   if (p.length !== 3 || p.some((x) => !Number.isFinite(x) || x < 0)) return [100, 100, 100];
-  return p as [number, number, number];
+  return p as Prix;
 }
 
 /** Le coût d'un appel, en millionièmes de dollar : jetons fois dollars par million, soit des millionièmes. */
-export function cout(prix: [number, number, number], u: Usage): number {
-  return Math.ceil(u.entree * prix[0] + u.sortie * prix[1] + u.cache * prix[2]);
+export function cout(prix: Prix, u: Usage): number {
+  return Math.ceil(u.entree * prix[0] + u.sortie * prix[1] + u.cache * prix[2] + (u.creation ?? 0) * prix[0] * 1.25);
+}
+
+/**
+ * Le coût le plus haut qu'un appel puisse avoir : toute la requête en entrée (environ trois caractères par jeton,
+ * écrite au prix de l'écriture du cache), et `sortieMax` jetons en sortie.
+ */
+export function coutMaximal(prix: Prix, caracteres: number, sortieMax: number): number {
+  return cout(prix, { entree: 0, sortie: sortieMax, cache: 0, creation: Math.ceil(caracteres / 3) });
 }
 
 const jour = () => new Date().toISOString().slice(0, 10);
 
-/** Une instance par fournisseur : la dépense du jour, comptée en série (un Durable Object ne se croise pas). */
+interface Compte {
+  jour: string;
+  depense: number;
+  reserve: number;
+}
+
+/** Une instance par fournisseur : la dépense et les réservations du jour, comptées en série. */
 export class Tresorerie extends DurableObject {
-  async etat(plafondMicro: number): Promise<{ ouvert: boolean; depense: number }> {
-    const d = await this.depense();
-    return { ouvert: d < plafondMicro, depense: d };
+  private async compte(): Promise<Compte> {
+    const c = await this.ctx.storage.get<Compte>("compte");
+    return c && c.jour === jour() ? c : { jour: jour(), depense: 0, reserve: 0 };
   }
 
-  async ajouter(micro: number): Promise<number> {
-    const d = (await this.depense()) + Math.max(0, Math.round(micro));
-    await this.ctx.storage.put({ jour: jour(), depense: d });
-    return d;
+  /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond. */
+  async reserver(estimation: number, plafond: number): Promise<boolean> {
+    const c = await this.compte();
+    if (c.depense + c.reserve + estimation > plafond) return false;
+    await this.ctx.storage.put("compte", { ...c, reserve: c.reserve + estimation });
+    return true;
   }
 
-  private async depense(): Promise<number> {
-    const [j, d] = [await this.ctx.storage.get<string>("jour"), await this.ctx.storage.get<number>("depense")];
-    return j === jour() ? (d ?? 0) : 0;
+  /** Remplacer une réservation par le coût réel de l'appel. */
+  async regler(estimation: number, reel: number): Promise<number> {
+    const c = await this.compte();
+    const n = { ...c, reserve: Math.max(0, c.reserve - estimation), depense: c.depense + Math.max(0, Math.round(reel)) };
+    await this.ctx.storage.put("compte", n);
+    return n.depense;
+  }
+
+  async etat(): Promise<Compte> {
+    return this.compte();
   }
 }
 
@@ -67,3 +101,25 @@ export const plafondMicro = (dollars: string | undefined): number => {
 };
 
 export const tresorerie = (env: EnvTresorerie, f: Fournisseur) => env.TRESORERIE.get(env.TRESORERIE.idFromName(f));
+
+/** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
+export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number): Promise<boolean> {
+  try {
+    return await tresorerie(env, f).reserver(estimation, plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON));
+  } catch {
+    console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "lecture" }));
+    return false;
+  }
+}
+
+/** Régler après un appel déjà fait : une panne est consignée et réessayée une fois, la réponse n'est jamais perdue. */
+export async function reglerSur(env: EnvTresorerie, f: Fournisseur, estimation: number, reel: number): Promise<void> {
+  for (let essai = 0; essai < 2; essai++) {
+    try {
+      await tresorerie(env, f).regler(estimation, reel);
+      return;
+    } catch {
+      console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "ecriture", essai }));
+    }
+  }
+}

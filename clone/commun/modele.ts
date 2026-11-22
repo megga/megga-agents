@@ -70,7 +70,7 @@ export interface ReponseModele {
   /** La réponse du modèle, ré-identifiée : texte et appels d'outils en clair. */
   blocs: Bloc[];
   fil: string;
-  usage: { entree: number; sortie: number; cache: number };
+  usage: { entree: number; sortie: number; cache: number; creation?: number };
   /** Le coût de l'appel, en millionièmes de dollar (passerelle/src/tresorerie.ts). */
   cout: number;
   /** Combien d'éléments ont été masqués avant un envoi extérieur, pour le journal de confidentialité. */

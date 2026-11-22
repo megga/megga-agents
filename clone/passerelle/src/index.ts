@@ -11,7 +11,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Bloc, Classe, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
-import { cout, type EnvTresorerie, lirePrix, plafondMicro, tresorerie } from "./tresorerie";
+import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, reserverSur } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
@@ -50,8 +50,6 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     else if (req.gamme === "simple") motif = "travail-simple";
     else if (req.niveau === "strict") motif = "niveau-strict";
     else if (fil.classe === "A") motif = `classe-A:${c.raisons.join(",") || "deja-vue"}`;
-    // Le plafond du jour de Claude atteint : la tâche passe aux modèles maison, jamais au-delà du plafond.
-    else if (!(await tresorerie(this.env, "anthropic").etat(plafondMicro(this.env.PLAFOND_JOUR_ANTHROPIC))).ouvert) motif = "plafond-fournisseur";
 
     let masques = 0;
     let route: Route = motif ? "maison" : "exterieur";
@@ -91,6 +89,27 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
     }
 
+    // 4 bis. La trésorerie : l'appel réserve son coût le plus haut. Claude au plafond, la tâche passe aux modèles
+    // maison ; les modèles maison au plafond, rien ne part.
+    const PRIX_EXT = lirePrix(req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD);
+    const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
+    let reserve = 0;
+    if (route === "exterieur") {
+      // Jusqu'à trois réponses de 16 000 jetons (pause_turn, exterieur.ts).
+      reserve = coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, fil.natif, ajouts, req.outils]).length, 3 * 16_000);
+      if (!(await reserverSur(this.env, "anthropic", reserve))) {
+        route = "maison";
+        motif = "plafond-fournisseur";
+        reserve = 0;
+      }
+    }
+    let maisonFermee = false;
+    if (route === "maison") {
+      reserve = coutMaximal(PRIX_MAISON, JSON.stringify([req.systeme, fil.neutre, req.outils]).length, 8_000);
+      maisonFermee = !(await reserverSur(this.env, "maison", reserve));
+      if (maisonFermee) reserve = 0;
+    }
+
     let blocs: Bloc[];
     let arret: ReponseModele["arret"];
     let usage: ReponseModele["usage"];
@@ -103,8 +122,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const f = (x: string) => reidentifier(x, fil.table);
       blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
       ({ arret, usage } = s);
-    } else if (!(await tresorerie(this.env, "maison").etat(plafondMicro(this.env.PLAFOND_JOUR_MAISON))).ouvert) {
-      // Les modèles maison aussi au plafond : rien ne part, la tâche attend.
+    } else if (maisonFermee) {
+      // Les modèles maison aussi au plafond : rien ne part.
       fil.route = "maison";
       motif = "plafond-maison";
       blocs = [];
@@ -115,12 +134,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
       ({ blocs, arret, usage } = s);
     }
-    // 5 bis. Le coût de l'appel, compté chez son fournisseur.
-    const prix = lirePrix(
-      route === "exterieur" ? (req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD) : req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND,
-    );
-    const depense = cout(prix, usage);
-    if (depense) await tresorerie(this.env, route === "exterieur" ? "anthropic" : "maison").ajouter(depense);
+    // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
+    const depense = cout(route === "exterieur" ? PRIX_EXT : PRIX_MAISON, usage);
+    if (reserve || depense) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, depense);
     // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
     // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
     const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);

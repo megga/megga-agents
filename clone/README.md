@@ -74,6 +74,7 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
 - les `namespace_id` 1001 et 1002 du débit sont réservés à ce Worker dans le compte Cloudflare ;
 - une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
+- un vrai appel aux modèles maison sur Workers AI (`@cf/openai/gpt-oss-120b`, `/chat/completions` avec des outils) : réponse, appels d'outils et compte de jetons lus comme l'adaptateur `passerelle/src/maison.ts` les attend ; les prix de `passerelle/wrangler.jsonc` relus sur les pages de prix.
 
 ## Les choix
 
@@ -92,4 +93,5 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
+- **L'alerte de la trésorerie** (la dépense du jour au-dessus de la recette du jour, docs/clone-agent/13) : avec la console des clones (C1.6).
 - **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; le coût par tâche se compte maintenant (relevé `cout_micro`), reste à le mesurer sur de vrais titulaires et à recaler les plafonds.

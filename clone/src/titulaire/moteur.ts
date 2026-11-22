@@ -56,9 +56,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   m.compter("taches");
 
   const actions: ActionMenee[] = [];
-  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire.
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
   let credits = t.cout;
   const rembourser = () => {
+    if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
     if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
     credits = 0;
   };
@@ -74,7 +75,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     if (m.depenseDuJour().atteint) {
       rembourser();
       m.compter("plafond_atteint");
-      reponse = "J'ai atteint ma limite du jour. Je reprends demain.";
+      reponse = "J'ai atteint ma limite du jour.";
       break;
     }
     const rep = await m.env.PASSERELLE.generer({
@@ -102,7 +103,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
       rembourser();
-      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment. Je réessaierai.";
+      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));

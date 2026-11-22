@@ -19,7 +19,7 @@ export interface Sortie {
   contenu: Anthropic.Beta.Messages.BetaContentBlock[];
   blocs: Bloc[];
   arret: "fin" | "outils" | "refus" | "erreur";
-  usage: { entree: number; sortie: number; cache: number };
+  usage: { entree: number; sortie: number; cache: number; creation: number };
 }
 
 /** Les blocs neutres d'une réponse : le texte et les appels d'outils ; le reste (réflexion, secours) reste au fil. */
@@ -40,7 +40,7 @@ export async function appelerExterieur(
   outils: OutilDef[],
 ): Promise<Sortie> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2 });
-  const usage = { entree: 0, sortie: 0, cache: 0 };
+  const usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
   const contenu: Anthropic.Beta.Messages.BetaContentBlock[] = [];
   let suite = messages;
   // `pause_turn` : le tour s'est interrompu côté serveur ; on renvoie pour qu'il continue (trois fois au plus).
@@ -66,6 +66,8 @@ export async function appelerExterieur(
     usage.entree += reponse.usage.input_tokens;
     usage.sortie += reponse.usage.output_tokens;
     usage.cache += reponse.usage.cache_read_input_tokens ?? 0;
+    // L'écriture du cache est facturée à part (input_tokens ne la compte pas).
+    usage.creation += reponse.usage.cache_creation_input_tokens ?? 0;
     contenu.push(...reponse.content);
     if (reponse.stop_reason === "pause_turn") {
       suite = [...suite, { role: "assistant", content: reponse.content }];
