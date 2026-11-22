@@ -40,7 +40,8 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   const router = useRouter();
   const [texte, setTexte] = useState("");
   const [souci, setSouci] = useState<string | null>(retour === "erreur" ? TC.erreurGenerale : null);
-  const [note, setNote] = useState<string | null>(retour === "branche" ? TC.compteBranche : retour === "refuse" ? TC.compteRefuse : null);
+  // Un compte branché se voit sur sa carte ; seul un refus se dit à part.
+  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.compteRefuse : null);
   const [etat, setEtat] = useState<EtatAccueil>(etatInitial);
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [charge, setCharge] = useState(false);
@@ -55,6 +56,36 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     return e;
   }, []);
 
+  /** Le fil de l'accueil relu à la porte, qui fait foi : jusqu'à 4 pages de 50 (un accueil a 80 tours au plus). */
+  const resynchroniser = useCallback(async (): Promise<boolean> => {
+    let tout: Echange[] = [];
+    let avant: number | undefined;
+    for (let page = 0; page < 4; page++) {
+      const c = await lireJson<{ echanges: Echange[] }>(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`);
+      if (!c) return false;
+      tout = [...c.echanges, ...tout];
+      if (c.echanges.length < 50 || !c.echanges.some((e) => e.canal === "accueil")) break;
+      avant = c.echanges[0].id;
+    }
+    agent.setMessages(versMessages(tout.filter((e) => e.canal === "accueil")) as never);
+    return true;
+  }, [agent]);
+
+  // Une erreur du tour (la porte la dit par un code stable), et chaque carte dès qu'elle arrive : le portrait est relu
+  // pour qu'une mission proposée s'affiche aussitôt.
+  const codeErreur = useRef<string | null>(null);
+  useEffect(() => {
+    const abonnement = agent.subscribe({
+      onRunErrorEvent: ({ event }: { event: { code?: string } }) => {
+        codeErreur.current = event.code ?? "erreur";
+      },
+      onToolCallResultEvent: () => {
+        void relire();
+      },
+    } as never);
+    return () => abonnement.unsubscribe();
+  }, [agent, relire]);
+
   // Le fil, relu à la porte une fois l'agent prêt : la porte fait foi, rien n'est gardé dans le navigateur.
   const restaure = useRef(false);
   // eslint-disable-next-line react-hooks/immutability -- l'agent reprend le fil de la porte (plus bas)
@@ -62,19 +93,16 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     if (!isReady || restaure.current) return;
     restaure.current = true;
     void (async () => {
-      const c = await lireJson<{ echanges: Echange[] }>("/api/clone/conversation");
-      if (c) {
-        // L'agent de CopilotKit reprend le fil gardé par la porte : une écriture voulue sur l'objet que rend useAgent.
-        // eslint-disable-next-line react-hooks/immutability -- une écriture voulue sur l'objet que rend useAgent
-        agent.threadId = "accueil";
-        agent.setMessages(versMessages(c.echanges.filter((e) => e.canal === "accueil")) as never);
-      } else setSouci(TC.erreurGenerale);
+      // Un fil par ouverture : la console n'en garde aucun, la porte sait seule de qui il s'agit.
+      // eslint-disable-next-line react-hooks/immutability -- une écriture voulue sur l'objet que rend useAgent
+      agent.threadId = `accueil-${crypto.randomUUID()}`;
+      if (!(await resynchroniser())) setSouci(TC.erreurGenerale);
       await relire();
       setCharge(true);
     })();
     if (retour) router.replace("/clone");
     if (window.matchMedia?.("(pointer: fine)").matches) zone.current?.focus();
-  }, [isReady, agent, relire, retour, router]);
+  }, [isReady, agent, relire, resynchroniser, retour, router]);
 
   const messages = agent.messages as MessageAgui[];
   const els = elements(messages);
@@ -96,12 +124,20 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     setSouci(null);
     setNote(null);
     agent.addMessage({ id: crypto.randomUUID(), role: "user", content: t } as never);
-    try {
-      await copilotkit.runAgent({ agent });
-    } catch {
-      setSouci(TC.erreurGenerale);
-    } finally {
-      envoi.current = false;
+    const avant = agent.messages.length;
+    codeErreur.current = null;
+    // CopilotKit ne lève pas : une erreur arrive par l'abonnement (RUN_ERROR), ou par un tour sans rien de neuf.
+    await copilotkit.runAgent({ agent }).catch(() => undefined);
+    envoi.current = false;
+    const rien = !(agent.messages as MessageAgui[]).slice(avant).some((m) => m.role === "assistant" || m.role === "tool");
+    // Posé par l'abonnement pendant le tour.
+    const code: string | null = (codeErreur.current as string | null) ?? (rien ? "erreur" : null);
+    if (code) {
+      // La porte fait foi : le fil est relu, un message qu'elle n'a pas gardé disparaît, et le texte revient au champ.
+      await resynchroniser();
+      if (code === "trop_vite") setSouci(TC.erreurTropVite);
+      else if (code !== "termine") setSouci(TC.erreurGenerale);
+      if (code !== "termine") setTexte(t);
     }
     const e = await relire();
     // L'accueil terminé : l'espace passe à la conversation avec le clone, dans le même fil.
@@ -121,7 +157,7 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
               ) : (
                 <Bulle key={e.id} texte={e.texte} />
               )
-            ) : actif.has(e.id) || e.carte.genre === "mission" ? (
+            ) : actif.has(e.id) ? (
               <CarteAccueilClone key={e.id} carte={e.carte} etat={etat} portrait={portrait} occupe={enCours} relire={relire} />
             ) : null,
           )}
@@ -228,7 +264,8 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
   if (carte.genre === "compte") return <CarteCompte service={carte.service} etat={etat} occupe={occupe} />;
   if (carte.genre === "mission") return <CarteMission id={carte.id} portrait={portrait} relire={relire} />;
   // La clé suit le réglage enregistré : une fois enregistré (ou changé ailleurs), la jauge repart de lui.
-  if (carte.genre === "autonomie") return <CarteAutonomie key={String(etat.autonomie[carte.domaine])} domaine={carte.domaine} etat={etat} relire={relire} />;
+  if (carte.genre === "autonomie")
+    return <CarteAutonomie key={String(etat.autonomie[carte.domaine])} domaine={carte.domaine} suggestion={carte.suggestion} etat={etat} relire={relire} />;
   return <CartePortrait portrait={portrait} relire={relire} />;
 }
 
@@ -308,12 +345,14 @@ function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
     { titre: TC.sections.faits, l: p.faits.map((f) => ({ genre: "fait" as const, id: f.id, texte: `${f.attribut} : ${f.valeur}`, aConfirmer: !f.confirme })) },
     { titre: TC.sections.personnes, l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, aConfirmer: !x.confirme })) },
     { titre: TC.sections.regles, l: p.regles.filter((r) => r.active).map((r) => ({ genre: "regle" as const, id: r.id, texte: r.texte, aConfirmer: false })) },
-    { titre: TC.sections.missions, l: p.missions.filter((x) => x.etat !== "refusee").map((x) => ({ genre: "mission" as const, id: x.id, texte: x.description, aConfirmer: x.etat !== "acceptee" })) },
+    // Une mission encore proposée a sa carte dans le fil : le portrait ne montre que celles acceptées.
+    { titre: TC.sections.missions, l: p.missions.filter((x) => x.etat === "acceptee").map((x) => ({ genre: "mission" as const, id: x.id, texte: x.description, aConfirmer: false })) },
   ].filter((s) => s.l.length);
 }
 
 function CartePortrait({ portrait, relire }: { portrait: Portrait | null; relire: () => Promise<unknown> }) {
   const [retirer, setRetirer] = useState<Ligne | null>(null);
+  const [souci, setSouci] = useState<string | null>(null);
   if (!portrait) return null;
   const sections = lignes(portrait);
   return (
@@ -337,13 +376,15 @@ function CartePortrait({ portrait, relire }: { portrait: Portrait | null; relire
           ))}
         </div>
       ))}
+      {souci && <span className="text-[14px] text-muted-ink">{souci}</span>}
       <Confirmer
         question={TC.retirerConfirmer}
         action={TC.retirer}
         ouvert={retirer !== null}
         fermer={() => setRetirer(null)}
         faire={async () => {
-          if (retirer) await poster("/api/clone/portrait", { genre: retirer.genre, id: retirer.id, supprimer: true });
+          setSouci(null);
+          if (retirer && !(await poster("/api/clone/portrait", { genre: retirer.genre, id: retirer.id, supprimer: true })).ok) setSouci(TC.erreurGenerale);
           await relire();
         }}
       />
@@ -351,10 +392,13 @@ function CartePortrait({ portrait, relire }: { portrait: Portrait | null; relire
   );
 }
 
-/** Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse ; enregistrée après confirmation. */
-function CarteAutonomie({ domaine, etat, relire }: { domaine: string; etat: EtatAccueil; relire: () => Promise<unknown> }) {
+/**
+ * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Elle part de la suggestion de l'agent ;
+ * rien ne change avant « Enregistrer » et sa confirmation.
+ */
+function CarteAutonomie({ domaine, suggestion, etat, relire }: { domaine: string; suggestion: Niveau; etat: EtatAccueil; relire: () => Promise<unknown> }) {
   const enregistre = etat.autonomie[domaine] ?? null;
-  const [choix, setChoix] = useState<Niveau | null>(enregistre);
+  const [choix, setChoix] = useState<Niveau | null>(suggestion);
   const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   const i = choix ? NIVEAUX.indexOf(choix) : -1;

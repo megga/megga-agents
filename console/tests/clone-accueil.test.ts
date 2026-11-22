@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireAccueil } from "@/app/api/clone/accueil/route";
+import { POST as copilotkit } from "@/app/api/clone/copilotkit/[[...chemin]]/route";
 import { POST as regler } from "@/app/api/clone/autonomie/route";
 import { POST as lien } from "@/app/api/clone/comptes/lien/route";
 import { GET as retourGoogle } from "@/app/api/clone/google/route";
@@ -26,7 +27,9 @@ beforeEach(() => {
   porte.reponse = {};
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
-  vi.stubEnv("BETTER_AUTH_URL", "https://app.megga.ai");
+  // L'admin et l'espace client : deux adresses de la même console.
+  vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+  vi.stubEnv("APP_URL", "https://app.megga.ai");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url);
     if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
@@ -86,6 +89,36 @@ describe("le fil de l'accueil", () => {
   });
 });
 
+describe("la route de CopilotKit", () => {
+  it("relaie le tour à la porte avec la session du titulaire, sans jamais la rendre au navigateur, et sans rien garder", async () => {
+    porte.reponse = undefined;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte-secrete" });
+      porte.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: { autorisation: new Headers(init.headers).get("authorization"), corps: JSON.parse(String(init.body)) } });
+      const ev = (e: object) => `data: ${JSON.stringify(e)}\n\n`;
+      const flux = [ev({ type: "RUN_STARTED", threadId: "t", runId: "r" }), ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }), ev({ type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Bonjour" }), ev({ type: "TEXT_MESSAGE_END", messageId: "m" }), ev({ type: "RUN_FINISHED", threadId: "t", runId: "r" })].join("");
+      return new Response(flux, { headers: { "content-type": "text/event-stream" } });
+    }));
+    const tourDe = async (titulaire: string) => {
+      etat.titulaire = titulaire;
+      const r = await copilotkit(ecrit("/api/clone/copilotkit/agent/accueil/run", { threadId: "accueil-1", runId: "r1", messages: [{ id: "u1", role: "user", content: "Bonjour" }], tools: [], context: [], state: {}, forwardedProps: {} }));
+      return { statut: r.status, texte: await r.text() };
+    };
+    // Deux titulaires, le même identifiant de fil : chacun a son tour (aucun fil gardé ni partagé dans la console).
+    for (const t of ["t_a", "t_b"]) {
+      const r = await tourDe(t);
+      expect(r.statut).toBe(200);
+      expect(r.texte).toContain("Bonjour");
+      expect(r.texte).not.toContain("session-porte-secrete");
+    }
+    expect(porte.appels.map((a) => [a.chemin, (a.corps as { autorisation: string }).autorisation])).toEqual([
+      ["/accueil/agui", "Bearer session-porte-secrete"],
+      ["/accueil/agui", "Bearer session-porte-secrete"],
+    ]);
+  });
+});
+
 describe("les routes de l'accueil", () => {
   it("au titulaire de la session seul, et une écriture seulement depuis la console", async () => {
     etat.titulaire = null;
@@ -93,6 +126,8 @@ describe("les routes de l'accueil", () => {
     etat.titulaire = "t_essai";
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }, "https://pirate.example"))).status).toBe(403);
     expect((await regler(ecrit("/api/clone/autonomie", { domaine: "mails", niveau: "agir" }, "https://pirate.example"))).status).toBe(403);
+    expect((await corriger(ecrit("/api/clone/portrait", { genre: "fait", id: 2, supprimer: true }, "https://pirate.example"))).status).toBe(403);
+    expect((await copilotkit(ecrit("/api/clone/copilotkit/agent/accueil/run", { messages: [] }, "https://pirate.example"))).status).toBe(403);
     expect(porte.appels).toEqual([]);
   });
 
