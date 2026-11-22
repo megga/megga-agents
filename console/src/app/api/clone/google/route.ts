@@ -1,5 +1,6 @@
 import { auClone, RefusPorte } from "@/lib/clone";
 import { titulaireDe } from "@/lib/clone-session";
+import { RETOUR_TEMOIN } from "@/lib/clone-accueil";
 import { origines } from "@/lib/hotes";
 
 // Le retour de l'écran de consentement de Google (lot C2.3) : l'adresse déclarée dans le client OAuth de MEGGA
@@ -9,10 +10,15 @@ import { origines } from "@/lib/hotes";
 /** L'adresse de l'espace client (app.megga.ai), jamais celle de l'admin (console.megga.ai). */
 const espace = (requete: Request) => origines().app ?? new URL(requete.url).origin;
 
+/** Retour à l'espace, ou à Mes comptes si l'on en est parti (le témoin posé par le lien), qui s'efface. */
 const vers = (requete: Request, resultat: "branche" | "refuse" | "erreur") => {
-  const u = new URL("/clone", espace(requete));
+  const depuisComptes = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_TEMOIN}=comptes`);
+  const u = new URL(depuisComptes ? "/clone/comptes" : "/clone", espace(requete));
   u.searchParams.set("compte", resultat);
-  return Response.redirect(u.toString(), 303);
+  return new Response(null, {
+    status: 303,
+    headers: { location: u.toString(), "set-cookie": `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax` },
+  });
 };
 
 export async function GET(requete: Request): Promise<Response> {
