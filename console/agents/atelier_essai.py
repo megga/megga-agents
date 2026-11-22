@@ -1,6 +1,7 @@
 """L'atelier d'essai local de l'admin MEGGA : le vrai atelier (`atelier.app.creer`) sur SQLite, devant une porte simulée.
 
-La porte invente l'activité, les alertes et les clés de six clients fictifs (aucune conversation : MEGGA n'en lit jamais), sur les modèles
+La porte invente l'activité, les alertes, les clés et deux conversations fictives de six clients (l'atelier ne les rend qu'au
+client lui-même : MEGGA n'en lit jamais), sur les modèles
 de FaussePorte (tests/test_lot5.py), PorteSuivie (tests/test_suivi.py) et PorteAuxCles (tests/test_lot6_api.py).
 L'un d'eux tourne hors Cloudflare : son pilote inventé envoie des relevés signés par `noyau.pilotage.entetes`,
 comme `releve_signe` (tests/test_lot6_pilote.py). Il ne sert qu'au développement et aux essais de bout en bout ;
@@ -80,6 +81,12 @@ PAR_JOUR = {
     "garage-essai": {"tours": 9, "tours_api": 0, "secours": 1, "personnes": 4, "rappels": 0, "voix": 0, "entendus": 1, "dits": 0},
     "agence-essai": {"tours": 6, "tours_api": 0, "secours": 0, "personnes": 3, "rappels": 2, "voix": 0, "entendus": 0, "dits": 0},
     "chalet-essai": {"tours": 4, "tours_api": 1, "secours": 0, "personnes": 2, "rappels": 0, "voix": 0, "entendus": 0, "dits": 0},
+}
+
+# Deux conversations fictives, les mêmes pour chaque client (aucun vrai numéro) : lues seulement au nom du client.
+CONVERSATIONS = {
+    "+41790000001": [("recu", "Bonjour, êtes-vous ouverts dimanche ?"), ("envoye", "Bonjour ! Oui, de 8 h à 12 h.")],
+    "api:caisse:ticket-42": [("recu", "Le client demande un devis."), ("envoye", "Je lui envoie le devis tout de suite.")],
 }
 
 # Le journal du noyau : (genre, il y a combien d'heures, détail). Seul le garage a des échecs.
@@ -186,6 +193,13 @@ class PorteEssai:
         maintenant = time.time()
         if chemin == "":
             return activite(ident, float(params.get("depuis") or 0), maintenant)
+        if chemin == "/conversations":
+            return {"conversations": [{"personne": p, "messages": len(m), "derniere": maintenant - 600 * (i + 1)}
+                                      for i, (p, m) in enumerate(CONVERSATIONS.items())]}
+        if chemin.startswith("/conversations/"):
+            personne = chemin.removeprefix("/conversations/")
+            return {"personne": personne, "messages": [{"quand": maintenant - 700 + 30 * k, "sens": s, "genre": "texte", "texte": t}
+                                                       for k, (s, t) in enumerate(CONVERSATIONS.get(personne, []))]}
         if chemin == "/alertes":
             return {"alertes": [a for a in echecs(ident, maintenant) if a["quand"] >= float(params.get("depuis") or 0)]}
         raise PorteErreur(404, "introuvable")

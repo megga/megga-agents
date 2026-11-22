@@ -2,6 +2,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AlertesEspace from "@/app/accueil/[client]/(pages)/alertes/page";
+import ConversationsEspace from "@/app/accueil/[client]/(pages)/conversations/page";
 import VersionsEspace from "@/app/accueil/[client]/(pages)/versions/page";
 import { Revenir } from "@/app/accueil/[client]/(pages)/versions/revenir";
 import { EnLigne } from "@/app/accueil/[client]/en-ligne";
@@ -84,6 +85,10 @@ function atelier(url: string, init: RequestInit): Response {
   if (chemin.startsWith("/suivi")) return Response.json(simule.suivi);
   if (chemin.startsWith("/alertes")) return Response.json({ periode_jours: 7, alertes: ALERTES });
   if (chemin === "/versions") return Response.json({ versions: VERSIONS });
+  if (chemin.startsWith("/conversations?")) return Response.json({ conversations: [{ personne: "+41790000001", messages: 4, derniere: 1_800_000_000 }] });
+  if (chemin.startsWith("/conversations/")) return Response.json({ personne: decodeURIComponent(chemin.split("/")[2].split("?")[0]),
+    messages: [{ quand: 1_800_000_000, sens: "recu", genre: "texte", texte: "Avez-vous une table ce soir ?" },
+      { quand: 1_800_000_010, sens: "envoye", genre: "texte", texte: "Oui, à 20 h." }] });
   const n = /^\/versions\/(\d+)(\/activer)?$/.exec(chemin);
   if (n && n[2]) return Response.json({ client: CLIENT, version_en_service: Number(n[1]), retour: true, annuaire: { ok: true, redemarre: true }, ...simule.activer });
   const v = n && VERSIONS.find((x) => x.version === Number(n[1]));
@@ -137,12 +142,14 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 }
 
 describe("le menu de l'espace", () => {
-  it("seulement les écrans livrés : Accueil, Alertes, Versions", () => {
+  it("seulement les écrans livrés ; Conversations au client seul, jamais à l'équipe de MEGGA", () => {
     expect(entreesEspace(CLIENT).map((e) => [e.texte, e.href])).toEqual([
       [T.menuAccueil, "/accueil/agence-essai"],
+      [T.menuConversations, "/accueil/agence-essai/conversations"],
       [T.menuAlertes, "/accueil/agence-essai/alertes"],
       [T.menuVersions, "/accueil/agence-essai/versions"],
     ]);
+    expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "versions"]);
     expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
     expect(entreeActive("/accueil/agence-essai/versions", "accueil", "/accueil/agence-essai")).toBe(false);
     expect(entreeActive("/accueil/agence-essai/versions", "versions", "/accueil/agence-essai/versions")).toBe(true);
@@ -404,5 +411,49 @@ describe("la règle de l'espace, aussi pour les routes de l'Accueil", () => {
     expect(simule.appels).toEqual([]);
     const client = new Request("http://localhost/api/accueil/agence-essai", { headers: { "x-essai-qui": "client" } });
     expect((await lireEtat(client, p())).status).toBe(200);
+  });
+});
+
+describe("les conversations de l'espace", () => {
+  const page = (p?: string) => ConversationsEspace({ params: params(), searchParams: Promise.resolve(p ? { p } : {}) } as never);
+
+  it("au client : les personnes, puis les échanges de celle qu'il ouvre, lus en son nom", async () => {
+    const h = html(await page("+41790000001"));
+    for (const t of ['href="/accueil/agence-essai/conversations?p=%2B41790000001"', "Avez-vous une table ce soir", "Oui, à 20 h.", T.recu, T.envoye]) expect(h, t).toContain(t);
+    expect(lectures()).toEqual(["GET ", "GET /conversations?limite=100", "GET /conversations/%2B41790000001?limite=100"]);
+    auNomDuClient();
+    // Un échange qui ne s'ouvre pas : rien (personne inconnue) ou la phrase simple (une panne).
+    simule.refus = { "/conversations/%2B41790000001?limite=100": [404, "personne inconnue"] };
+    expect(html(await page("+41790000001"))).not.toContain(enHtml(T.serviceIndisponible));
+    simule.refus = { "/conversations/%2B41790000001?limite=100": [502, "panne"] };
+    expect(html(await page("+41790000001"))).toContain(enHtml(T.serviceIndisponible));
+    simule.refus = {};
+  });
+
+  it("jamais à l'équipe de MEGGA, même superadmin : 404, sans appel à l'atelier", async () => {
+    for (const qui of ["chef", "preparateur"]) {
+      etat.qui = qui;
+      await expect(page(), qui).rejects.toThrow("404");
+      await expect(page("+41790000001"), qui).rejects.toThrow("404");
+    }
+    expect(simule.appels).toEqual([]);
+    etat.chemin = "/accueil/agence-essai/alertes";
+    const menu = html(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
+    expect(menu).toContain("/accueil/agence-essai/alertes");
+    expect(menu).not.toContain("/conversations");
+  });
+
+  it("jamais mis en service, hors Cloudflare, une panne, une personne mal formée", async () => {
+    simule.fiche = { version_en_service: null };
+    expect(html(await page())).toContain(enHtml(T.conversationsAvantService));
+    simule.fiche = {};
+    simule.refus = { "/conversations?limite=100": [409, "les conversations d'une installation hors Cloudflare ne la quittent jamais"] };
+    expect(html(await page())).toContain(enHtml(T.conversationsChezVous));
+    simule.refus = { "/conversations?limite=100": [502, "suivi indisponible"] };
+    expect(html(await page())).toContain(enHtml(T.serviceIndisponible));
+    simule.refus = {};
+    simule.appels = [];
+    await page("../jetons");
+    expect(lectures().filter((l) => l.includes("jetons"))).toEqual([]);
   });
 });

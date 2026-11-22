@@ -132,7 +132,16 @@ export const accueil = {
   alertes: (client: string, jours: Jours) => appel<{ periode_jours: number; alertes: Alerte[] }>(client, `/alertes?jours=${jours}`, "GET"),
   versions: (client: string) => appel<{ versions: Version[] }>(client, "/versions", "GET"),
   version: (client: string, n: number) => appel<Version>(client, `/versions/${n}`, "GET"),
+  // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
+  conversations: (client: string) =>
+    appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),
+  echanges: (client: string, personne: string) =>
+    appel<{ personne: string; messages: { quand: number | null; sens: string; genre: string; texte: string }[] }>(client,
+      `/conversations/${encodeURIComponent(personne)}?limite=100`, "GET"),
 };
+
+/** Les conversations lues au plus (la liste) ; au-delà, l'écran dit qu'il montre les plus récentes. */
+export const LIMITE_CONVERSATIONS = 100;
 
 /** La fiche du client, lue une fois par rendu : la mise en page de l'espace et sa page la demandent chacune (cache de React). */
 export const ficheDuRendu = cache((client: string) => accueil.client(client));
