@@ -1,5 +1,5 @@
 import { Refus } from "@/lib/agents";
-import { accueil, DROIT_ACCUEIL, exigerEspace } from "@/lib/accueil";
+import { accueil, DROIT_ACCUEIL, etatVu, exigerEspace } from "@/lib/accueil";
 import { estObjet } from "@/lib/admin/champs";
 import { garde } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
@@ -23,6 +23,6 @@ export const PUT = garde(
   },
   async ({ acces, params, corps }) => {
     exigerEspace(acces);
-    return accueil.regler(params.client, corpsDe(corps));
+    return etatVu(await accueil.regler(params.client, corpsDe(corps)));
   },
 );

@@ -12,6 +12,7 @@ export { entetesClient };
 import { gardePage, origineAdmise } from "./admin/garde";
 import { accesDe } from "./admin/membres";
 import { TA } from "./admin/textes";
+import type { EtatVu } from "@/components/console/accueil-cartes";
 import { cheminEspace } from "./espace";
 import { T } from "./textes";
 
@@ -29,6 +30,10 @@ export type EtatAccueil = {
   prenom: string | null;
   version: number | null;
   presentation: string;
+  /** L'identifiant ElevenLabs de la voix choisie, les outils choisis : lus côté serveur seulement (etatVu ne les garde pas). */
+  voix?: string | null;
+  voix_a_poser?: boolean;
+  outils?: string[];
   /** Les noms de ce que l'accueil a choisi (le modèle, la voix, les outils), tels que le client les a vus ; absent d'un atelier ancien. */
   noms?: { modele: string | null; voix: string | null; outils: string[] };
 };
@@ -170,6 +175,14 @@ export type Abonnement = {
   /** Gérer son paiement chez Stripe : un abonnement chez Stripe, ou résilié après en avoir eu un. */
   peut_gerer: boolean;
 };
+
+/**
+ * Ce que le navigateur reçoit de l'état d'accueil : les notes, le modèle, le prénom, la version. Jamais l'identifiant de la
+ * voix (ElevenLabs), ni les outils de l'offre, ni la présentation : la page n'en a pas besoin.
+ */
+export function etatVu(e: EtatAccueil): EtatVu {
+  return { notes: e.notes, modele: e.modele, prenom: e.prenom, version: e.version };
+}
 
 /** La fiche du client, lue une fois par rendu : la mise en page de l'espace et sa page la demandent chacune (cache de React). */
 export const ficheDuRendu = cache((client: string) => accueil.client(client));

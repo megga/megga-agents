@@ -81,7 +81,9 @@ function atelier(url: string, init: RequestInit): Response {
   if (!u.pathname.startsWith(`/atelier/clients/${CLIENT}`)) return Response.json({ erreur: "client inconnu" }, { status: 404 });
   if (chemin === "") return Response.json({ id: CLIENT, entreprise: "Agence des Essais", nom_agent: "Léa", version_en_service: 2, derniere_version: 3,
     gere_par_megga: false, config: CONFIG, ...simule.fiche });
-  if (chemin === "/accueil") return Response.json({ notes: {}, modele: null, prenom: "Léa", version: null, presentation: "" });
+  if (chemin === "/accueil") {
+    return Response.json({ notes: {}, modele: null, prenom: "Léa", version: null, presentation: "", voix: "AbCdEfGhIj0123456789", voix_a_poser: true, outils: ["agenda"] });
+  }
   if (chemin.startsWith("/suivi")) return Response.json(simule.suivi);
   if (chemin.startsWith("/alertes")) return Response.json({ periode_jours: 7, alertes: ALERTES });
   if (chemin === "/versions") return Response.json({ versions: VERSIONS });
@@ -225,8 +227,10 @@ describe("l'accueil d'un agent en service", () => {
   });
 
   it("la page : l'en-tête seulement pour un agent en service, la conversation toujours ; l'atelier injoignable, une phrase", async () => {
-    const page = async () => (await PageAccueil({ params: params() } as never)) as ReactElement<{ enTete: ReactNode; entreprise: string }>;
+    const page = async () => (await PageAccueil({ params: params() } as never)) as ReactElement<{ enTete: ReactNode; entreprise: string; etatInitial: unknown }>;
     const enService = await page();
+    // Au navigateur : ni l'identifiant de la voix, ni les outils, ni la présentation.
+    expect(enService.props.etatInitial).toEqual({ notes: {}, modele: null, prenom: "Léa", version: null });
     expect(elements(enService.props.enTete, EnLigne)[0].props).toEqual({ client: CLIENT, prenom: "Léa" });
     simule.fiche = { version_en_service: null };
     expect((await page()).props.enTete).toBeNull();
