@@ -438,7 +438,9 @@ describe("les conversations de l'espace", () => {
     }
     expect(simule.appels).toEqual([]);
     etat.chemin = "/accueil/agence-essai/alertes";
-    expect(html(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }))).not.toContain("/conversations");
+    const menu = html(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
+    expect(menu).toContain("/accueil/agence-essai/alertes");
+    expect(menu).not.toContain("/conversations");
   });
 
   it("jamais mis en service, hors Cloudflare, une panne, une personne mal formée", async () => {
