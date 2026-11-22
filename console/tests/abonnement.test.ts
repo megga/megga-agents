@@ -34,9 +34,10 @@ vi.mock("next/navigation", () => ({
 
 const CLIENT = "agence-essai";
 const ABONNEMENT = { client: CLIENT, forfait: "Essentiel", rythme: "mensuel", statut: "actif", prix_du_mois: 290, devise: "USD",
-  mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false } };
+  mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false },
+  peut_payer: true, peut_gerer: false };
 const simule = { abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
-const appels: { methode: string; chemin: string; entetes: Record<string, string> }[] = [];
+const appels: { methode: string; chemin: string; entetes: Record<string, string>; corps: unknown }[] = [];
 
 beforeEach(async () => {
   appels.length = 0;
@@ -47,7 +48,7 @@ beforeEach(async () => {
   vi.stubEnv("ATELIER_JETON", "jeton-megga");
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const chemin = new URL(url).pathname.replace(`/atelier/clients/${CLIENT}`, "");
-    appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string> });
+    appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
     if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
     if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
     return Response.json(simule.abonnement);
@@ -86,8 +87,13 @@ describe("l'abonnement de l'espace", () => {
     const h = html(arbre);
     for (const t of ["Essentiel, mensuel", T.statuts.actif, "42 sur 200"]) expect(h, t).toContain(t);
     expect(geste(arbre)?.props.quoi).toBe("lien");
-    simule.abonnement = { ...ABONNEMENT, stripe: { relie: true } };
+    simule.abonnement = { ...ABONNEMENT, stripe: { relie: true }, peut_payer: false, peut_gerer: true };
     expect(geste(await page())?.props.quoi).toBe("portail");
+    // Payé autrement (virement), ou rien à gérer : aucun bouton ; l'annuel dit qu'il se paie à l'année.
+    simule.abonnement = { ...ABONNEMENT, rythme: "annuel", peut_payer: false, peut_gerer: false };
+    const sans = await page();
+    expect(geste(sans)).toBeNull();
+    expect(html(sans)).toContain(T.prixParMoisAnnuel.replaceAll("'", "&#x27;"));
     for (const a of appels) expect(a.entetes).toMatchObject({ authorization: "Bearer jeton-megga", "x-megga-client": CLIENT });
   });
 
@@ -104,6 +110,11 @@ describe("l'abonnement de l'espace", () => {
     const r = await stripe(requete("client"), cible("lien"));
     expect([r.status, await r.json()]).toEqual([200, { url: "https://checkout.stripe.com/c/pay/cs_essai" }]);
     expect(appels.map((a) => `${a.methode} ${a.chemin}`)).toEqual(["POST /stripe/lien"]);
+    expect(appels[0].corps).toEqual({}); // hors https, aucune adresse de retour : celle de MEGGA
+    appels.length = 0;
+    vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+    await stripe(requete("client", "https://console.megga.ai"), cible("portail"));
+    expect(appels[0].corps).toEqual({ retour: `https://console.megga.ai/accueil/${CLIENT}/abonnement` });
     appels.length = 0;
     expect((await stripe(requete("chef"), cible("lien"))).status).toBe(403);
     expect((await stripe(requete("client"), cible("autre"))).status).toBe(404);

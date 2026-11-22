@@ -31,6 +31,16 @@ export function entreesEspace(client: string, megga = false): { ecran: Ecran; hr
 }
 
 /** Une adresse de Stripe où le navigateur peut partir : le paiement ou le portail, jamais une autre. */
+/** Au retour de Stripe, l'écran Abonnement du client : l'adresse publique de la console (BETTER_AUTH_URL), en https seulement. */
+export function retourAbonnement(client: string, env: Record<string, string | undefined> = process.env): string | null {
+  try {
+    const origine = new URL(env.BETTER_AUTH_URL ?? "").origin;
+    return origine.startsWith("https://") ? `${origine}/accueil/${encodeURIComponent(client)}/abonnement` : null;
+  } catch {
+    return null;
+  }
+}
+
 export function adresseStripe(url: unknown): string | null {
   return typeof url === "string" && /^https:\/\/(checkout|billing)\.stripe\.com\//.test(url) ? url : null;
 }

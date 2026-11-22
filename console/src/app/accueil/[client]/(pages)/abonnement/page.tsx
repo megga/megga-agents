@@ -9,7 +9,7 @@ import { T } from "@/lib/textes";
 import { GesteStripe } from "./stripe";
 
 // L'abonnement du client (lot E4.3) : son forfait, son statut, ses conversations du mois et le prix, en tuiles de l'admin ;
-// puis payer par carte, ou gérer son paiement chez Stripe. Au client seul : l'équipe de MEGGA a ses gestes dans l'admin.
+// puis payer par carte, ou gérer son paiement chez Stripe, selon ce que l'atelier permet (peut_payer, peut_gerer). Au client seul : l'équipe de MEGGA a ses gestes dans l'admin.
 // Lu au nom du client : jamais le revenu, le coût ni la marge de MEGGA.
 
 const ETAT: Record<string, Etat> = { essai: "faint", actif: "ok", retard: "accent", parti: "faint" };
@@ -38,9 +38,9 @@ export default async function AbonnementEspace({ params }: PageProps<"/accueil/[
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
         <Tuile titre={T.forfait} valeur={forfait} />
         <Tuile titre={T.conversationsDuMois} valeur={conversations} />
-        <Tuile titre={T.prixParMois} valeur={r.prix_du_mois === null ? TA.inconnu : TA.montantEn(r.prix_du_mois, r.devise)} />
+        <Tuile titre={r.rythme === "annuel" ? T.prixParMoisAnnuel : T.prixParMois} valeur={r.prix_du_mois === null ? TA.inconnu : TA.montantEn(r.prix_du_mois, r.devise)} />
       </div>
-      <GesteStripe client={client} quoi={r.stripe.relie ? "portail" : "lien"} />
+      {r.peut_gerer ? <GesteStripe client={client} quoi="portail" /> : r.peut_payer && <GesteStripe client={client} quoi="lien" />}
     </>
   );
 }
