@@ -10,9 +10,9 @@ import { Label } from "@/components/ui/label";
 import { TC } from "@/lib/textes-clone";
 
 // Mes données (lot C1.4c) : télécharger tout ce que le clone garde, ou l'effacer avec le compte. Chaque geste se confirme et
-// redemande le mot de passe.
+// redemande le mot de passe. Les fenêtres s'ouvrent depuis le menu de l'espace (menu.tsx).
 
-const DISCRET = "h-10 rounded-full px-5";
+export type GesteDonnees = "telecharger" | "effacer";
 
 function Fenetre({ ouvert, fermer, titre, children }: { ouvert: boolean; fermer: () => void; titre: string; children: React.ReactNode }) {
   return (
@@ -25,14 +25,13 @@ function Fenetre({ ouvert, fermer, titre, children }: { ouvert: boolean; fermer:
   );
 }
 
-export function MesDonnees() {
+export function FenetresDonnees({ geste, fermer: fermerMenu }: { geste: GesteDonnees | null; fermer: () => void }) {
   const router = useRouter();
-  const [geste, setGeste] = useState<"telecharger" | "effacer" | null>(null);
   const [motDePasse, setMotDePasse] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const fermer = () => {
-    setGeste(null);
+    fermerMenu();
     setErreur(null);
     setMotDePasse("");
   };
@@ -72,13 +71,7 @@ export function MesDonnees() {
   );
 
   return (
-    <section aria-labelledby="mes-donnees" className="flex flex-col items-center gap-2.5">
-      <h2 id="mes-donnees" className="m-0 text-[13px] font-semibold text-muted-ink">{TC.mesDonnees}</h2>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button type="button" variant="outline" className={DISCRET} onClick={() => setGeste("telecharger")}>{TC.telecharger}</Button>
-        <Button type="button" variant="outline" className={DISCRET} onClick={() => setGeste("effacer")}>{TC.effacer}</Button>
-      </div>
-
+    <>
       <Fenetre ouvert={geste === "telecharger"} fermer={fermer} titre={TC.telechargerConfirmer}>
         <form onSubmit={telecharger} className="flex flex-col gap-3">
           {champMotDePasse("telecharger-mot-de-passe")}
@@ -100,6 +93,6 @@ export function MesDonnees() {
           </div>
         </form>
       </Fenetre>
-    </section>
+    </>
   );
 }

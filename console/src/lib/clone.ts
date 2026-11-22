@@ -81,13 +81,26 @@ export async function revoquerClone(b: Base, utilisateur: string, env: Env = pro
   await porte("/interne/revoquer", { titulaire: lien.titulaire }, env).catch(() => console.error("révocation du clone impossible"));
 }
 
-/** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte, avec une session courte donnée à la console). */
-export async function exporterALaPorte(titulaire: string, env: Env = process.env): Promise<unknown> {
-  const { corps } = await porte<{ jeton?: string }>("/interne/session", { titulaire }, env);
-  if (!corps.jeton) throw new RefusPorte(502, "session absente");
-  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}/export`, { headers: { authorization: `Bearer ${corps.jeton}` }, signal: AbortSignal.timeout(20_000) });
+/**
+ * Un appel au clone d'un titulaire, au nom du titulaire : une session courte demandée à la porte (la console seule le peut),
+ * puis la route du clone. Son corps JSON, ou RefusPorte avec le statut de la porte.
+ */
+export async function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+  const { corps: s } = await porte<{ jeton?: string }>("/interne/session", { titulaire }, env);
+  if (!s.jeton) throw new RefusPorte(502, "session absente");
+  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
+    method: corps === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${s.jeton}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+    signal: AbortSignal.timeout(delaiMs),
+  });
   if (!r.ok) throw new RefusPorte(r.status, `porte ${r.status}`);
-  return r.json();
+  return r.json() as Promise<T>;
+}
+
+/** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */
+export function exporterALaPorte(titulaire: string, env: Env = process.env): Promise<unknown> {
+  return auClone(titulaire, "/export", undefined, env);
 }
 
 /**
