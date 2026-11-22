@@ -21,6 +21,9 @@ describe("le débit", () => {
   it("IPv6 : tout un préfixe /64 compte pour une seule adresse", async () => {
     expect(cleAdresse("2001:db8:1:2::abcd")).toBe(cleAdresse("2001:0db8:0001:0002:ffff:1:2:3"));
     expect(cleAdresse("2001:db8:1:3::1")).not.toBe(cleAdresse("2001:db8:1:2::1"));
+    expect(cleAdresse("::ffff:1.2.3.4")).toBe("1.2.3.4");
+    expect(cleAdresse("64:ff9b::5.6.7.8")).toBe("5.6.7.8");
+    expect(cleAdresse("::ffff:1.2.3.4")).not.toBe(cleAdresse("::ffff:5.6.7.8"));
     const statuts = [];
     for (let i = 0; i < 21; i++) statuts.push((await poster("/inscription", {}, { "cf-connecting-ip": `2001:db8:9:9::${i + 1}` })).status);
     expect(statuts[20]).toBe(429);

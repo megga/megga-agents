@@ -12,6 +12,9 @@ import { hmac } from "../titulaire/chiffrement";
 
 /** La clé d'une adresse : IPv4 entière, IPv6 réduite à son préfixe /64 (un client en change à chaque requête). */
 export function cleAdresse(adresse: string): string {
+  // Une IPv4 portée par une IPv6 (::ffff:1.2.3.4, 64:ff9b::1.2.3.4) : c'est l'IPv4 qui désigne le client.
+  const ipv4 = adresse.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (ipv4) return ipv4[1];
   if (!adresse.includes(":")) return adresse;
   const [tete, queue = ""] = adresse.split("::");
   const groupes = [...tete.split(":").filter(Boolean)];
@@ -22,7 +25,8 @@ export function cleAdresse(adresse: string): string {
 
 /** « passe », « trop » (429), ou « sans-adresse » : hors essai, Cloudflare donne toujours l'adresse. */
 export async function parAdresse(env: Env, r: Request): Promise<"passe" | "trop" | "sans-adresse"> {
-  const adresse = r.headers.get("cf-connecting-ip");
+  // Avec la « Pseudo IPv4 » de Cloudflare, cf-connecting-ip porte une fausse IPv4 : la vraie IPv6 est à côté.
+  const adresse = r.headers.get("cf-connecting-ipv6") ?? r.headers.get("cf-connecting-ip");
   if (!adresse) return env.MODE === "essai" ? "passe" : "sans-adresse";
   return (await env.DEBIT_ADRESSE.limit({ key: await hmac(env.CLE_ANNUAIRE, `adresse:${cleAdresse(adresse)}`) })).success ? "passe" : "trop";
 }
