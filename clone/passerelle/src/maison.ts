@@ -1,7 +1,6 @@
-// La route maison : des modèles ouverts, servis dans la zone du titulaire, qui voient les données en clair
-// (docs/clone-agent/12 et 13). Au départ, servis à la demande par un hébergeur d'inférence de la zone ; plus tard,
-// par nos propres cartes. Les deux parlent le format de discussion « compatible OpenAI », que la plupart des
-// hébergeurs de modèles ouverts exposent : un seul adaptateur pour tous.
+// La route maison : des modèles ouverts, qui voient les données en clair (docs/clone-agent/12 et 13). Au départ,
+// Workers AI de Cloudflare, à la demande (décision de Julien du 22.11.2026, docs/clone-agent/14) ; plus tard, nos
+// propres cartes. Tous parlent le format de discussion « compatible OpenAI » : un seul adaptateur pour tous.
 
 import type { Bloc, Gamme, Message, OutilDef } from "../../commun/modele";
 

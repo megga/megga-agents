@@ -79,7 +79,7 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 
 - **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.
 - **Claude par le SDK officiel** (`@anthropic-ai/sdk`), modèle `claude-sonnet-5-5` (`claude-opus-5-5` pour une tâche difficile), effort `medium`, cache du système. **Les secours côté serveur sont activés** (`fallbacks: "default"`) : si le modèle refuse pour une raison de sécurité, l'API rejoue la requête sur un modèle de secours ; on peut les retirer dans `passerelle/src/exterieur.ts`.
-- **Les modèles maison** parlent le format de discussion « compatible OpenAI », que la plupart des hébergeurs de modèles ouverts exposent : un seul adaptateur, l'hébergeur se choisit en C1.
+- **Les modèles maison** parlent le format de discussion « compatible OpenAI » : Workers AI de Cloudflare au départ (gpt-oss, décision de Julien du 22.11.2026), ou tout hébergeur qui l'expose, sans changer d'adaptateur.
 - **Les juridictions** : en production, chaque instance est créée dans la juridiction de sa zone. Le moteur local ne les connaît pas : en mode `essai` seulement, la porte s'en passe (`src/porte/instances.ts`).
 
 ## Ce qui reste avant C1
@@ -92,4 +92,4 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
-- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; reste le coût par tâche, et le branchement de `passerelle/src/maison.ts` sur Workers AI.
+- **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; le coût par tâche se compte maintenant (relevé `cout_micro`), reste à le mesurer sur de vrais titulaires et à recaler les plafonds.
