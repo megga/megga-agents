@@ -62,8 +62,9 @@ export function Conversation() {
     remonte.current = true;
     const l = await lire(premier.id);
     remonte.current = false;
-    if (!l) return setErreur(TC.erreurGenerale);
-    setErreur(null);
+    // L'erreur d'un message en attente de réponse reste ; une autre s'efface après une remontée réussie.
+    if (!l) return setErreur((e) => e ?? TC.erreurGenerale);
+    setErreur((e) => (e === TC.sansReponse ? e : null));
     setPlusAnciens(l.length >= 50);
     if (!l.length) return;
     hauteurAvant.current = defile.current?.scrollHeight ?? null;
@@ -83,43 +84,60 @@ export function Conversation() {
     return { trouve: true, repondu: nouveaux.slice(demande).some((x) => x.auteur === "clone") };
   }
 
+  /** Après une réponse qui tarde : la porte est relue toutes les 20 secondes, 2 minutes au plus, jusqu'à la réponse. */
+  function guetter(t: string, connu: number, reste = 6) {
+    if (reste <= 0) return;
+    setTimeout(() => {
+      void fusionner(t, connu).then(({ repondu }) => {
+        if (repondu) setErreur((e) => (e === TC.sansReponse ? null : e));
+        else guetter(t, connu, reste - 1);
+      });
+    }, 20_000);
+  }
+
   async function envoyer() {
     const t = texte.trim();
-    if (!t || attend || synchro) return;
+    if (!t || !charge || attend || synchro) return;
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
     const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
+    const local = `local-${Date.now()}`;
     setTexte("");
     if (zone.current) zone.current.style.height = "auto";
     setErreur(null);
-    setEchanges((e) => [...e, { id: `local-${Date.now()}`, auteur: "titulaire", texte: t }]);
+    setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t }]);
     setAttend(true);
     setAnnonce(TC.enAttente);
     const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte: t }) }).catch(() => null);
     const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string } | null;
-    if (r?.ok && corps?.reponse) {
+    // Un refus clair (texte refusé, trop de messages) : rien n'est parti. La bulle s'efface et le texte revient au champ.
+    if (r && (r.status === 400 || r.status === 429)) {
       setAttend(false);
-      setAnnonce(corps.reponse);
-      setEchanges((e) => [...e, { id: `local-${Date.now()}-r`, auteur: "clone", texte: corps.reponse! }]);
-      // Puis les identifiants de la porte, avant le message suivant.
+      setAnnonce("");
+      setEchanges((e) => e.filter((x) => x.id !== local));
+      setTexte(t);
+      return setErreur(corps?.erreur ?? TC.erreurGenerale);
+    }
+    if (r?.ok) {
+      // Le tour est fini (une réponse vide aussi : seules des actions) ; puis les identifiants de la porte, avant le suivant.
+      setAttend(false);
+      setAnnonce(corps?.reponse ?? "");
+      if (corps?.reponse) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps.reponse! }]);
       setSynchro(true);
       // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
       incertain.current = !(await fusionner(t, connu)).trouve;
       setSynchro(false);
       return;
     }
-    // Un refus clair (texte refusé, trop de messages) : rien n'est parti. Sinon (délai, panne, réponse vide), la porte a pu
-    // traiter le message : on relit la conversation, qui fait foi, plutôt que d'inviter à le renvoyer.
-    if (r && (r.status === 400 || r.status === 429)) {
-      setAttend(false);
-      setAnnonce("");
-      return setErreur(corps?.erreur ?? TC.erreurGenerale);
-    }
-    // La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la suit. Après
-    // une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur.
+    // Sinon (délai, panne), la porte a pu traiter le message : on relit la conversation, qui fait foi, plutôt que d'inviter à
+    // le renvoyer. La bulle reste tant que la porte n'a pas enregistré la demande, et l'erreur tant qu'aucune réponse ne la
+    // suit ; puis la porte est guettée. Après une relecture manquée, rien n'est déduit : la bulle reste, avec l'erreur.
     const repondu = !incertain.current && (await fusionner(t, connu)).repondu;
     setAttend(false);
     setAnnonce("");
-    if (!repondu) setErreur(TC.sansReponse);
+    if (!repondu) {
+      setErreur(TC.sansReponse);
+      if (!incertain.current) guetter(t, connu);
+    }
   }
 
   function taille(el: HTMLTextAreaElement) {
@@ -191,7 +209,7 @@ export function Conversation() {
             type="submit"
             aria-label={TC.envoyer}
             title={TC.envoyer}
-            disabled={!texte.trim() || attend || synchro}
+            disabled={!texte.trim() || !charge || attend || synchro}
             className="grid size-10 flex-none place-items-center rounded-full bg-marque text-on-marque transition-opacity disabled:opacity-40"
           >
             <Fleche className="size-[18px]" />

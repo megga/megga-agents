@@ -8,6 +8,7 @@ import { optionsAuth } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
 
 // Mes données d'un clone (lot C1.4c) : l'export et l'effacement, au titulaire seul ; et la double authentification des
@@ -22,7 +23,7 @@ vi.mock("@/lib/auth", async (original) => {
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
 
-const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
+const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
 let cookie = "";
 let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
@@ -30,6 +31,7 @@ const MOT_DE_PASSE = "un-bon-mot-de-passe";
 beforeEach(async () => {
   porte.effacer = 200;
   porte.messages = 200;
+  porte.conversation = 200;
   porte.message = "titulaire introuvable";
   porte.appels.length = 0;
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
@@ -38,6 +40,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const chemin = new URL(url).pathname;
     porte.appels.push({ chemin: chemin + new URL(url).search, entete: String((init.headers as Record<string, string>)?.authorization ?? ""), ...(init.body ? { corps: String(init.body) } : {}) });
+    if (chemin === "/conversation" && porte.conversation !== 200) return Response.json({ erreur: "x" }, { status: porte.conversation });
     if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }]);
     if (chemin === "/messages")
       return porte.messages === 200 ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1 }) : Response.json({ erreur: "x" }, { status: porte.messages });
@@ -158,10 +161,20 @@ describe("la conversation dans l'app", () => {
     expect(((await r.json()) as { echanges: { texte: string }[] }).echanges[0].texte).toBe("Bonjour");
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/session", "/conversation?avant=42"]);
     expect(porte.appels[1].entete).toBe("Bearer jeton-court");
+    // Un « avant » qui n'est pas un entier positif n'est jamais transmis ; une porte en panne, un refus simple.
+    porte.appels.length = 0;
+    await lire("?avant=abc");
+    await lire("?avant=-1");
+    expect(porte.appels.filter((a) => a.chemin.startsWith("/conversation")).map((a) => a.chemin)).toEqual(["/conversation", "/conversation"]);
+    porte.conversation = 500;
+    const panne = await lire();
+    expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
   });
 
   it("un message : même origine, texte requis ; seule la réponse revient ; trop vite, un refus clair", async () => {
+    expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" })).status).toBe(401); // sans double authentification
     await deuxFacteurs();
+    expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" }, { cookie: "" })).status).toBe(401);
     expect((await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" }, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect((await appel(ecrire, "/api/clone/messages", { texte: "   " })).status).toBe(400);
     expect((await appel(ecrire, "/api/clone/messages", { texte: "x".repeat(4001) })).status).toBe(400);
@@ -169,7 +182,11 @@ describe("la conversation dans l'app", () => {
     expect([r.status, await r.json()]).toEqual([200, { reponse: "Bonjour Ondine." }]);
     expect(porte.appels.at(-1)).toMatchObject({ chemin: "/messages", corps: JSON.stringify({ texte: "Bonjour" }) });
     porte.messages = 429;
-    expect((await appel(ecrire, "/api/clone/messages", { texte: "Encore" })).status).toBe(429);
+    const vite = await appel(ecrire, "/api/clone/messages", { texte: "Encore" });
+    expect([vite.status, ((await vite.json()) as { erreur: string }).erreur]).toEqual([429, TC.erreurTropVite]);
+    porte.messages = 400;
+    const refuse = await appel(ecrire, "/api/clone/messages", { texte: "Encore" });
+    expect([refuse.status, ((await refuse.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurGenerale]);
     porte.messages = 500;
     expect((await appel(ecrire, "/api/clone/messages", { texte: "Encore" })).status).toBe(503);
   });
