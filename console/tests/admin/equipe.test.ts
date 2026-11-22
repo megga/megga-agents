@@ -159,6 +159,11 @@ describe("les membres", () => {
     }
     expect(await refusAsync(() => retirerMembre(db, m, "s", T0))).toMatchObject({ statut: 403, message: TA.escalade });
     expect(await refusAsync(() => retirerMembre(db, m, "g", T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    // Un externe (un client, qui lit les conversations de son entreprise) : un superadmin seul change ou retire son accès.
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"] });
+    expect(await refusAsync(() => modifierMembre(db, m, "x", { finAcces: "2026-12-31" }, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await refusAsync(() => retirerMembre(db, m, "x", T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await modifierMembre(db, s, "x", { finAcces: "2026-12-31" }, T0)).toMatchObject({ externe: true, finAcces: "2026-12-31" });
     expect(await modifierMembre(db, m, "n", { perimetre: ["a1"], finAcces: "2026-12-31" }, T0)).toMatchObject({ perimetre: ["a1"], finAcces: "2026-12-31" });
     await retirerMembre(db, m, "n", T0);
     expect(await membreEnCours(db, "n", T0)).toBeUndefined();

@@ -206,6 +206,7 @@ export function modifierMembre(b: Base, a: Acces, utilisateur: string, corps: un
   const c = (corps && typeof corps === "object" ? corps : {}) as Record<string, unknown>;
   return b.transaction(async (tx) => {
     const cible = await membreAToucher(tx, a, utilisateur);
+    if (cible.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin); // comme l'inviter
     const role = c.role === undefined ? undefined : await roleExistant(tx, c.role);
     const perimetre = c.perimetre === undefined ? cible.perimetre : lirePerimetre(c.perimetre, cible.externe);
     if (!aPuDonner(a, role ?? (await lireRole(tx, cible.role)), perimetre)) throw new Refus(403, TA.escalade);
@@ -223,6 +224,7 @@ export function modifierMembre(b: Base, a: Acces, utilisateur: string, corps: un
 export function retirerMembre(b: Base, a: Acces, utilisateur: string, maintenant = new Date()): Promise<void> {
   return b.transaction(async (tx) => {
     const cible = await membreAToucher(tx, a, utilisateur);
+    if (cible.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin); // comme l'inviter
     await exigerAutreSuperadmin(tx, cible, maintenant);
     await tx.ecrire("DELETE FROM admin_membre WHERE utilisateur = ?", utilisateur);
   });

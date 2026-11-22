@@ -27,7 +27,7 @@ export default async function PageMembres() {
       finAcces: m.finAcces,
       finAccesLisible: m.finAcces ? TA.jour(m.finAcces) : TA.sansFin,
       derniereConnexion: m.derniereConnexion ? TA.instant(m.derniereConnexion) : TA.pasEncoreNotee,
-      modifiable: peutToucherMembre(a, m) && aPuDonner(a, role, m.perimetre),
+      modifiable: peutToucherMembre(a, m) && aPuDonner(a, role, m.perimetre) && (!m.externe || a.superadmin),
     };
   });
   return (

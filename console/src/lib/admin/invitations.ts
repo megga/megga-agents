@@ -85,6 +85,8 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
     const courriel = lireCourriel(c.courriel);
     const role = await roleExistant(tx, c.role);
     const externe = c.externe === true;
+    // Un externe lit les conversations de son entreprise (l'espace du client) : seul un superadmin l'invite (Julien, 22.11.2026).
+    if (externe && a && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
     const regle = regleMembre(role.id, externe, lirePerimetre(c.perimetre ?? "tous", externe), lireFinAcces(c.finAcces ?? null));
     // Le rôle donné, relu dans la transaction, contre l'accès de l'auteur lu par garde pour cette requête.
     if (a && !aPuDonner(a, role, regle.perimetre)) throw new Refus(403, TA.escalade);

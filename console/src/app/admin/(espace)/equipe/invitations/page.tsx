@@ -35,6 +35,7 @@ export default async function PageInvitations() {
         roles={donnables.map((r) => ({ id: r.id, nom: r.nom }))}
         defaut={roleLePlusEtroit(donnables)}
         tousPermis={a.perimetre === "tous"}
+        externePermis={a.superadmin}
       />
     </>
   );
