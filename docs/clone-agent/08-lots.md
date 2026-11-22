@@ -93,7 +93,7 @@ flowchart LR
 - **Fini quand** : sur un mois d'essai, la distance d'édition baisse et le taux sans retouche monte, semaine après semaine.
 - **Essais** : une correction répétée devient une règle ; une contradiction devient une question, jamais un écrasement ; un oubli efface aussi ce qui en a été déduit.
 
-**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Avant l'ouverture : test d'intrusion par un prestataire, validation Google des accès Gmail, AIPD faite, conditions d'utilisation relues, prix provisoire (recalé sur les coûts mesurés après C4).
+**Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Elle suit la phase 0 de [13-architecture-mondiale.md](13-architecture-mondiale.md) (décision de Julien du 22.11.2026) : Free seul, Gmail en mode non vérifié (100 utilisateurs au plus). Avant l'ouverture : AIPD faite, conditions d'utilisation relues. Les offres payantes viennent avec les crédits de C4, au prix recalé sur les coûts mesurés ; le test d'intrusion et la validation Google des accès Gmail, en phase 1.
 
 ## C6. Le navigateur dans le cloud
 

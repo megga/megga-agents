@@ -157,7 +157,7 @@ Chaque phase s'ouvre sur un **déclencheur mesuré**, pas sur une date. **Règle
 
 | Phase | Déclencheur | Ce qui s'ouvre | Coûts fixes ajoutés |
 |---|---|---|---|
-| **0. Les premiers** | lancement | UE seulement ; Free sur invitation et Plus ; mails et agenda (Gmail en mode non vérifié : Google limite alors l'app à 100 utilisateurs, ce qui suffit) ; modèles ouverts à la demande et Claude pseudonymisé | quelques dizaines de dollars par mois d'infrastructure ; juriste et assurance cyber (hors serveurs) |
+| **0. Les premiers** | lancement | UE seulement ; Free (places ouvertes par la valve), Plus avec les crédits de C4 ; mails et agenda (Gmail en mode non vérifié : Google limite alors l'app à 100 utilisateurs, ce qui suffit) ; modèles ouverts à la demande et Claude pseudonymisé | quelques dizaines de dollars par mois d'infrastructure ; juriste et assurance cyber (hors serveurs) |
 | **1. Le produit tient** | environ 100 payants, ou la limite des 100 utilisateurs de Gmail | validation de sécurité de Google (accès restreints à Gmail) ; États-Unis ; Pro avec le navigateur à la demande (C6) ; test d'intrusion ; page publique de sécurité | la validation annuelle de Google, le test d'intrusion |
 | **2. La croissance** | environ 1 000 payants | pays suivants, un par un (Royaume-Uni, Canada, Australie, Japon...) ; voix (C7) ; Local (C8) ; ISO 27001 lancée | certification, plateformes de voix en offre entreprise |
 | **3. L'échelle** | environ 10 000 payants, ou une facture de modèles ouverts au-dessus de 3 600 $ par mois dans une zone | nos propres cartes graphiques dans cette zone ; zone Suisse quand ses payants la couvrent ; Ultra et avatar (C9) ; SOC 2 | cartes graphiques par zone, zone Suisse |
