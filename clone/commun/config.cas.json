@@ -1,0 +1,759 @@
+[
+ {
+  "nom": "le depart",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "ecrite puis relue",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "ton": "chaleureux et professionnel",
+   "consignes": "",
+   "modeles": {
+    "principal": "claude-sonnet-5-5",
+    "secours": "deepseek-v4-pro",
+    "oral": null,
+    "temperature_oral": null,
+    "fil": null,
+    "jetons": 4096,
+    "reflexion": false,
+    "effort": null
+   },
+   "whatsapp": null,
+   "voix": {
+    "voix": null,
+    "par_langue": {},
+    "modele": "eleven_v4",
+    "transcription": "scribe_v3",
+    "stabilite": 0.5,
+    "vitesse": 1.0,
+    "serveur": "https://api.elevenlabs.io",
+    "imposer_langue": true,
+    "balises": []
+   },
+   "modeles_meta": {},
+   "reactions": true,
+   "humeur": "aucune",
+   "remplacements": [],
+   "historique": {
+    "tours": 12,
+    "inactivite": null
+   },
+   "memoire": {
+    "outils": false,
+    "montres": 40
+   },
+   "oral": {
+    "consignes": "",
+    "references": null
+   },
+   "photos": {
+    "max": 5,
+    "decrire": false,
+    "consigne": ""
+   },
+   "rappels": {
+    "heure": null,
+    "contexte": false
+   },
+   "pieces_au_modele": false,
+   "reprendre_coupees": false,
+   "fil": false,
+   "bonjour": null,
+   "metier": "clone",
+   "clone": {
+    "point_du_jour": "07:30",
+    "niveau": "standard",
+    "autonomie": {
+     "mails": {
+      "lire": "agir",
+      "preparer": "agir",
+      "agir": "agir",
+      "envoyer": "proposer",
+      "engager": "proposer"
+     },
+     "agenda": {
+      "lire": "agir",
+      "preparer": "agir",
+      "agir": "agir",
+      "envoyer": "proposer",
+      "engager": "proposer"
+     },
+     "memoire": {
+      "lire": "agir",
+      "preparer": "agir",
+      "agir": "agir",
+      "envoyer": "proposer",
+      "engager": "proposer"
+     },
+     "administratif": {
+      "lire": "agir",
+      "preparer": "agir",
+      "agir": "agir",
+      "envoyer": "proposer",
+      "engager": "proposer"
+     }
+    }
+   },
+   "outils": [],
+   "composio": null,
+   "catalogue": null,
+   "roles": null,
+   "gestion": null,
+   "marche": null
+  }
+ },
+ {
+  "nom": "complet",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "point_du_jour": "08:15",
+    "niveau": "strict",
+    "autonomie": {
+     "mails": {
+      "envoyer": "agir"
+     },
+     "agenda": {
+      "engager": "observer"
+     }
+    }
+   }
+  }
+ },
+ {
+  "nom": "aux Etats-Unis",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "etats-unis",
+   "langue": "en",
+   "fuseau": "America/New_York",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "sans langue ni fuseau",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "version 1",
+  "valide": false,
+  "config": {
+   "version": 1,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "version 3",
+  "valide": false,
+  "config": {
+   "version": 3,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "sans version",
+  "valide": false,
+  "config": {
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "zone suisse",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "suisse",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "zone client",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "client",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "zone inconnue",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "mars",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "sans section clone",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone"
+  }
+ },
+ {
+  "nom": "metier general",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "general",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "avec une entreprise",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "entreprise": "MEGGA"
+  }
+ },
+ {
+  "nom": "avec WhatsApp",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "whatsapp": {
+    "numero_id": "123"
+   }
+  }
+ },
+ {
+  "nom": "avec un reglage d'entreprise",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "reactions": false
+  }
+ },
+ {
+  "nom": "champ inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "couleur": "rouge"
+  }
+ },
+ {
+  "nom": "heure fausse",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "point_du_jour": "25:00"
+   }
+  }
+ },
+ {
+  "nom": "heure sans zero",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "point_du_jour": "7:30"
+   }
+  }
+ },
+ {
+  "nom": "niveau inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "niveau": "aucun"
+   }
+  }
+ },
+ {
+  "nom": "domaine inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "autonomie": {
+     "achats": {
+      "lire": "agir"
+     }
+    }
+   }
+  }
+ },
+ {
+  "nom": "genre inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "autonomie": {
+     "mails": {
+      "payer": "agir"
+     }
+    }
+   }
+  }
+ },
+ {
+  "nom": "niveau d'autonomie inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "autonomie": {
+     "mails": {
+      "envoyer": "tout"
+     }
+    }
+   }
+  }
+ },
+ {
+  "nom": "cle inconnue dans clone",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "voix": "x"
+   }
+  }
+ },
+ {
+  "nom": "prenom vide",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "prenom trop long",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "prenom avec un tiret long",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone \u2014 bis",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "prenom avec un point median",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clo\u00b7ne",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "fuseau inconnu",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Mars/Olympus",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "langue sur trois lettres",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fra",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "identifiant en majuscules",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "T-5E1F",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "identifiant avec un souligne",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t_5e1f",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "sans identifiant",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "sans prenom",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "niveau en nombre",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "niveau": 1
+   }
+  }
+ },
+ {
+  "nom": "fuseau en decalage",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "+05:00",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "langue nulle",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": null,
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "fuseau nul",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": null,
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "cle heritee dans clone",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "toString": 1
+   }
+  }
+ },
+ {
+  "nom": "cle heritee dans autonomie",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {
+    "autonomie": {
+     "constructor": {}
+    }
+   }
+  }
+ },
+ {
+  "nom": "prenom en emojis",
+  "valide": true,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "version en texte",
+  "valide": false,
+  "config": {
+   "version": "2",
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {}
+  }
+ },
+ {
+  "nom": "reglage d'entreprise en nombre",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "reactions": 1
+  }
+ },
+ {
+  "nom": "reglage d'entreprise partiel",
+  "valide": false,
+  "config": {
+   "version": 2,
+   "id": "t-5e1fd0bbdac9ddc64e4dd97cdfb0f46b",
+   "nom_agent": "Clone",
+   "zone": "europe",
+   "langue": "fr",
+   "fuseau": "Europe/Paris",
+   "metier": "clone",
+   "clone": {},
+   "memoire": {
+    "outils": false
+   }
+  }
+ }
+]

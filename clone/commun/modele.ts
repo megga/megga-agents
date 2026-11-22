@@ -52,6 +52,10 @@ export interface RequeteModele {
   /** Ce qui s'ajoute au fil : le message du titulaire, ou les résultats des outils. En clair. */
   nouveaux: Message[];
   connus: Connu[];
+  /** La langue du titulaire (code à deux lettres), pour la réponse neutre de l'identité. */
+  langue?: string;
+  /** Une extraction, lue par le moteur et jamais montrée ni envoyée : la passerelle n'y contrôle pas l'identité. */
+  lecture?: boolean;
   /** Des textes marqués sensibles par l'instance (faits sensibles, sources marquées) : classe A d'office. */
   sensibles?: string[];
 }
@@ -71,6 +75,8 @@ export interface ReponseModele {
   masques: number;
   /** Pourquoi la tâche est restée sur les modèles maison, quand c'est le cas. */
   motif?: string;
+  /** Une réponse qui nommait la technique a été remplacée par la réponse neutre (passerelle/src/identite.ts). */
+  identite?: boolean;
 }
 
 /** Ce que la passerelle expose, par une liaison de service : rien d'autre. */

@@ -10,6 +10,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Bloc, Classe, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
+import { reponseNeutre, taire } from "./identite";
 import { appelerExterieur, type EnvExterieur } from "./exterieur";
 import { appelerMaison, type EnvMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
@@ -102,11 +103,20 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       const s = await appelerMaison(this.env, req.gamme, req.systeme, fil.neutre, req.outils);
       ({ blocs, arret, usage } = s);
     }
+    // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
+    // jamais montrée ni envoyée, n'est pas contrôlée. Le fil garde la réponse neutre : le modèle la relit ensuite.
+    const tu = req.lecture ? { blocs, tu: false } : taire(blocs, req.langue, req.connus);
+    if (tu.tu) {
+      blocs = tu.blocs;
+      arret = "fin";
+      const dernier = fil.natif.at(-1);
+      if (route === "exterieur" && dernier?.role === "assistant") fil.natif[fil.natif.length - 1] = { role: "assistant", content: [{ type: "text", text: reponseNeutre(req.langue) }] };
+    }
     if (blocs.length) fil.neutre.push({ role: "clone", blocs });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage }));
-    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, masques, motif };
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, identite: tu.tu }));
+    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, masques, motif, identite: tu.tu };
   }
 }
 
