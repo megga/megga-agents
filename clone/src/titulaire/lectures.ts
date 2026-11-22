@@ -49,7 +49,7 @@ function exemple(t: string): string {
     if (/^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|-{2,}\s*(?:Original|Message d'origine)|De ?:|From ?:)/i.test(l)) break;
     if (!/^\s*>/.test(l)) garde.push(l);
   }
-  return ligne(garde.join(" / ").replace(/(?:\s*\/\s*)+$/, "")).slice(0, 600);
+  return ligne(garde.join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
 }
 
 /** Une valeur sur une seule ligne, sans caractère de format. */

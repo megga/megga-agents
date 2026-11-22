@@ -60,7 +60,7 @@ export function adresses(t: string): string[] {
  */
 export function adresseSeule(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const m = v.trim().match(/^(?:[^<>"@,;:]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
+  const m = v.trim().match(/^(?:[^<>"@,;:\p{Cc}]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
   return m ? (m[1] ?? m[2]).toLowerCase() : null;
 }
 

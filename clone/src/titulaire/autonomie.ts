@@ -52,9 +52,9 @@ const SOSIES: Record<string, string> = {
 };
 
 /**
- * Ce qu'une règle compare : les seules lettres et chiffres, des deux côtés. Formes de compatibilité ramenées (NFKC :
- * pleine chasse, ligatures), sans accents ni majuscules, les sosies ramenés à leur lettre latine ; tout le reste
- * (blancs, ponctuation, invisibles, remplissages, U+2800) disparaît : « v.ire\u2063ment » est « virement ».
+ * Ce qu'une règle compare : des mots de lettres et de chiffres, séparés par une espace. Formes de compatibilité ramenées
+ * (NFKC : pleine chasse, ligatures), sans accents ni majuscules, sans invisibles ni remplissages, les sosies ramenés à
+ * leur lettre latine ; tout autre signe (blancs, ponctuation, U+2800) sépare deux mots.
  */
 export const normaliser = (t: string) =>
   t
@@ -63,7 +63,18 @@ export const normaliser = (t: string) =>
     .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
     .toLowerCase()
     .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)
-    .replace(/[^\p{L}\p{N}]/gu, "");
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Au-delà de cette longueur, un terme est aussi cherché sans séparateurs (« v.ire-ment ») : plus court, il se trouverait à cheval sur deux mots (« tva » dans « est vachement »). */
+const COMPACT_MIN = 6;
+
+/** Un terme trouvé dans un texte normalisé : en mots entiers, ou, s'il est assez long, sans aucun séparateur. */
+function trouve(texte: string, compact: string, terme: string): boolean {
+  if (` ${texte} `.includes(` ${terme} `)) return true;
+  const t = terme.replaceAll(" ", "");
+  return t.length >= COMPACT_MIN && compact.includes(t);
+}
 
 /**
  * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
@@ -76,13 +87,14 @@ export function termesDuMotif(motif: string): string[] | null {
   // L'ancienne syntaxe (parenthèses, \b, ^, $, *, +, ?, crochets) ne chercherait rien d'utile : refusée.
   if (bruts.some((x) => /[()\\[\]^$*+?]/.test(x))) return null;
   const termes = bruts.map(normaliser);
-  return termes.every((x) => x.length >= 2) ? termes : null;
+  return termes.every((x) => x.replaceAll(" ", "").length >= 2) ? termes : null;
 }
 
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
   if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
 
   const texte = normaliser(a.texte);
+  const compact = texte.replaceAll(" ", "");
   let illisible: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
@@ -94,7 +106,7 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
       illisible ??= r.id;
       continue;
     }
-    if (termes.some((t) => texte.includes(t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (termes.some((t) => trouve(texte, compact, t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 

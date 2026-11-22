@@ -83,6 +83,8 @@ async function ok(r: Response): Promise<Record<string, unknown>> {
 it(`${N} titulaires : nés, endormis, réveillés, sans erreur ni mélange`, async () => {
   const lignes: string[] = [];
 
+  const debut = Date.now();
+
   // 1. Naissance : l'annuaire, l'instance et sa clé, puis une session.
   const naissance = await vague("naissance", N, async (i) => {
     const n = await ok(
@@ -116,6 +118,8 @@ it(`${N} titulaires : nés, endormis, réveillés, sans erreur ni mélange`, asy
   const pas = Math.max(1, Math.floor(N / ECHANTILLON));
   const travail = await vague("demande", ECHANTILLON, async (i) => {
     const t = titulaires[i * pas];
+    // Une session de la console vit 15 minutes : elle la renouvelle en présentant la précédente, comme la console.
+    if (Date.now() - debut > 10 * 60_000) t.jeton = String((await ok(await interne("/interne/session", { titulaire: t.titulaire, session: t.jeton }))).jeton);
     await ok(await appel("/messages", t.jeton, { texte: "Je préfère les réunions le matin." }));
   });
   lignes.push(rapport(travail.m));

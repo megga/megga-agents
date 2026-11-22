@@ -73,6 +73,10 @@ describe("la sécurité du clone (revue de C1.7b)", () => {
       "v.ire-ment",
     ])
       expect(await outil(jeton, "envoyer_mail", { a: "regle@exemple.fr", sujet: "Bonjour", corps }), JSON.stringify(corps)).toMatchObject({ decision: "refuser", raison: expect.stringMatching(/règles/) });
+    // Un terme n'est jamais trouvé à cheval sur deux mots.
+    await appel("/regles", jeton, { texte: "Jamais de TVA", motif: "tva|rh" });
+    for (const corps of ["C'est vachement bien.", "Un cher hibou."])
+      expect(await outil(jeton, "envoyer_mail", { a: "regle@exemple.fr", sujet: "Bonjour", corps }), corps).not.toMatchObject({ decision: "refuser" });
   });
 });
 
@@ -92,7 +96,9 @@ describe("le sas et la classe A (revue de C1.7b)", () => {
       expect(reidentifier(r.texte, table)).toBe(texte);
     }
     // Une date, même suivie d'une heure, n'est pas un téléphone ; un mot courant après « Me » ou « M » n'est pas un nom.
-    for (const t of ["Le 2026-12-01 ou le 01-12-2026.", "Le 01-02-2026 14 heures.", "Le 05.11.2026 10.30.", "Me voici de retour.", "Taille M pour le pull."])
+    // Une date suivie d'un téléphone : la date reste, le téléphone est masqué.
+    expect(pseudonymiser("RDV le 05-11-2026 06 12 34 56 78 merci", nouvelleTable(), []).texte).toBe("RDV le 05-11-2026 [TELEPHONE_1] merci");
+    for (const t of ["Taille M. Ensuite on verra.", "Le 2026-12-01 ou le 01-12-2026.", "Le 01-02-2026 14 heures.", "Le 05.11.2026 10.30.", "Me voici de retour.", "Taille M pour le pull."])
       expect(pseudonymiser(t, nouvelleTable(), []).texte, t).toBe(t);
     expect(pseudonymiser("Dr Martin confirme.", nouvelleTable(), []).texte).toBe("Dr [PERSONNE_1] confirme.");
   });
