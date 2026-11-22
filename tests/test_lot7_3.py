@@ -83,7 +83,40 @@ def test_les_photos_d_une_plaquette_de_reportlab():
     assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (700, 500)
     # Un texte qui ferait plus de 25 Mo une fois décodé (des « z ») est refusé sans remplir la mémoire.
     with pytest.raises(ValueError):
-        fiches.octets_image(b"z" * 7_000_000, {"debut": 0, "fin": 7_000_000, "mode": "jpeg", "ascii85": True})
+        fiches.octets_image(b"z" * 7_000_000, {"debut": 0, "fin": 7_000_000, "mode": "jpeg", "texte": "/ASCII85Decode"})
+
+
+def test_une_photo_passee_en_hexadecimal():
+    jpeg = jpeg_factice(1200, 800)[:-2] + bytes(range(256)) * 300 + b"\xff\xd9"
+    texte = b"\n".join(jpeg.hex().encode()[k:k + 80] for k in range(0, 2 * len(jpeg), 80)) + b">"
+    pdf = pdf_de([("/Width 1200 /Height 800 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode]", texte)])
+    images = fiches.images_du_pdf(pdf)
+    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 1200, 800)]
+    assert fiches.octets_image(pdf, images[0]) == jpeg
+
+
+PROTEGES = Path(__file__).parent / "donnees" / "pdf-proteges"
+
+
+@pytest.mark.parametrize("nom", ["pypdf-rc4-40", "pypdf-rc4-128", "pypdf-aes-128", "pypdf-aes-256", "apple"])
+def test_les_photos_d_une_plaquette_protegee(nom):
+    """Relecture du 22.11.2026 : une plaquette qui s'ouvre sans mot de passe mais protégée contre la copie ou la
+    modification a ses flux chiffrés ; plus aucune photo n'en sortait. Les PDF d'essai : une photo de 800 x 600,
+    protégée par pypdf 7.1.0 (RC4 40 et 128 bits, AES 128 et 256 bits) et par Aperçu (PDFKit d'Apple)."""
+    pdf = (PROTEGES / f"{nom}.pdf").read_bytes()
+    assert b"/Encrypt" in pdf
+    images = fiches.images_du_pdf(pdf)
+    assert [(i["mode"], i["largeur"], i["hauteur"]) for i in images] == [("jpeg", 800, 600)]
+    photo = fiches.octets_image(pdf, images[0])
+    assert fiches.dimensions_jpeg(photo) == (800, 600, 3) and photo.endswith(b"\xff\xd9")
+    if nom.startswith("pypdf"):  # la même photo que dans le PDF ouvert d'origine
+        ouvert = (PROTEGES / "ouvert.pdf").read_bytes()
+        assert photo == fiches.octets_image(ouvert, fiches.images_du_pdf(ouvert)[0])
+
+
+def test_une_plaquette_qui_demande_un_mot_de_passe():
+    with pytest.raises(ValueError, match="mot de passe pour s'ouvrir"):
+        fiches.images_du_pdf((PROTEGES / "mot-de-passe.pdf").read_bytes())
 
 
 def test_la_fiche_libre_et_anonyme():
