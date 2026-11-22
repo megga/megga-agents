@@ -41,7 +41,7 @@ Ses chiffres viennent du relevé chiffré : chaque agent envoie ses nombres tout
 | Les clients payants | MEGGA abonne une entreprise et lui envoie son lien de paiement | le titulaire s'abonne seul : la console suit des cohortes (en essai, payant, parti) et les options (voix, avatar, zone Suisse, app ordinateur) | C1, prix après C4 |
 | Les gestes de MEGGA | créer un client, régler l'avancé, reprendre la main, forcer une version | sur un clone, MEGGA ne règle rien et ne lit rien : elle peut seulement le couper, ou entrer par un accès de support que le titulaire a ouvert lui-même | C1, C4 |
 
-Pour le clone, les pools et les cellules de [09-infrastructure.md](09-infrastructure.md) sont remplacés par une instance par titulaire ([13-architecture-mondiale.md](13-architecture-mondiale.md)) : la santé se lit alors en instances actives, endormies et en erreur, par zone.
+Pools et cellules viennent de [09-infrastructure.md](09-infrastructure.md). Pour le clone, [13-architecture-mondiale.md](13-architecture-mondiale.md) les remplace par une instance par titulaire : les lignes de ce fichier qui en parlent sont à reprendre avec les écrans des clones, en C1.
 
 ## Les écrans, un par un
 

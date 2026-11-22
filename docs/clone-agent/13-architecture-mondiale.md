@@ -90,7 +90,7 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 |---|---|---|---|
 | Entrée, routage, débit | Workers (la porte) | à la requête | 5 $ par mois pour le compte Workers payant |
 | Instance du titulaire | Durable Objects, stockage SQLite | à la requête, à la durée active, au Go stocké | aucun |
-| Tâches longues (ingestion de 2 000 mails, consolidation de nuit) | Workflows (exécution durable, reprise après panne) | à l'usage | aucun |
+| Tâches longues (ingestion de 2 000 mails, consolidation de nuit) | Workflows (exécution durable, reprise après panne), sans contenu : voir [14](14-verifications-c1.md) | à l'usage | aucun |
 | Annuaire | D1 (déjà là, en juridiction UE) | à l'usage | aucun |
 | Fichiers | R2 en juridiction | au Go stocké, sans frais de sortie | aucun |
 | Navigateur (C6) | Browser Rendering de Cloudflare, ou un conteneur à la demande | à l'heure de navigateur | aucun |
