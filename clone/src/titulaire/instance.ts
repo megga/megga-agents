@@ -144,7 +144,8 @@ export class Titulaire extends DurableObject<Env> {
       m.poser("pause", 1);
     } else {
       m.poser("pause", m.reglage("pause_avant_coupe") === "1" ? 1 : 0);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand > ? AND genre <> 'expiration'", Date.now(), Date.now());
+      // Seules les échéances repoussées pendant la coupure (d'une heure au plus) reprennent tout de suite.
+      m.sql("UPDATE echeances SET quand = ? WHERE quand > ? AND quand <= ? AND genre <> 'expiration'", Date.now(), Date.now(), Date.now() + 3600_000);
       const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
       if (prochaine) await this.ctx.storage.setAlarm(prochaine);
     }
@@ -295,6 +296,8 @@ export class Titulaire extends DurableObject<Env> {
       Date.now(),
     );
     const id = m.dernier();
+    // Coupé par MEGGA : le mail est gardé, ni trié ni compté dans le quota de l'offre.
+    if (m.reglage("coupe_megga") === "1") return { reponse: "", actions: [], credits: 0 };
     if (tries >= OFFRES[(m.reglage("offre") ?? "free") as Offre].mailsTries) return { reponse: "", actions: [], credits: 0 };
     m.poser("mails_tries", tries + 1);
     return this.enSerie(async () =>
