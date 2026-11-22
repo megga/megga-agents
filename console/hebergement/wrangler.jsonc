@@ -33,6 +33,9 @@
   "exports": {
     "ConsoleConteneur": { "type": "durable-object", "storage": "sqlite" }
   },
+  // Les courriels de la console (le code envoyé à l'inscription d'un clone) : Email Service, sans jeton. La liaison n'envoie
+  // que de cette adresse (domaine notifications.megga.ai ouvert à l'envoi) ; le conteneur passe par CourrielSortant.
+  "send_email": [{ "name": "COURRIEL", "allowed_sender_addresses": ["code@notifications.megga.ai"] }],
   // L'étiquette de la version déployée (wrangler deploy --tag <commit>) : /api/sante la rend (CONSOLE_REVISION).
   "version_metadata": { "binding": "VERSION" },
   // ATELIER_URL : l'atelier derrière la porte ; la console y ajoute /atelier.
@@ -40,9 +43,10 @@
     "BETTER_AUTH_URL": "https://console.megga.ai",
     // La partie client (décision de Julien du 22.11.2026) : l'espace des entreprises et celui des clones.
     "APP_URL": "https://app.megga.ai",
-    "ATELIER_URL": "https://megga-agents.api-963.workers.dev"
+    "ATELIER_URL": "https://megga-agents.api-963.workers.dev",
+    "COURRIEL_EXPEDITEUR": "code@notifications.megga.ai"
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET, CONSOLE_BASE_URL, et ATELIER_JETON (facultatif).
-  // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone),
-  // COURRIEL_JETON et COURRIEL_COMPTE (Email Service de Cloudflare) ; et en variables, CLONE_URL et COURRIEL_EXPEDITEUR.
+  // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone), et
+  // en variable CLONE_URL (posés au déploiement de la porte, lot C1.7).
 }

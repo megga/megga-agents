@@ -20,6 +20,7 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
 | `BETTER_AUTH_SECRET` | secret, tiré au hasard | `secrets.sh` |
 | `CONSOLE_BASE_URL` | secret : l'adresse de la base Neon | `secrets.sh` |
 | `ATELIER_JETON` | secret, facultatif : le jeton MEGGA de l'atelier | `secrets.sh` |
+| `COURRIEL_URL` | `http://courriel.interne/envoyer` : les courriels, remis au Worker, qui les envoie par sa liaison `COURRIEL` (Email Service, sans jeton), de `code@notifications.megga.ai` | le Worker |
 
 Sans `BETTER_AUTH_SECRET` ou sans `CONSOLE_BASE_URL`, le Worker ne démarre pas le conteneur et répond la page d'attente : la console n'écrit jamais dans un fichier du conteneur, perdu à la veille.
 
