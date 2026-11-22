@@ -7,7 +7,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Fichier | Rôle |
 |---|---|
 | `src/index.ts` | la porte : inscription, sessions, routage vers l'instance, Stripe, relevé, effacement |
-| `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC) |
+| `src/porte/` | sessions signées, zones par pays, adresse des instances (HMAC), débit compté par Cloudflare avant tout réveil (`debit.ts`) |
 | `src/titulaire/instance.ts` | l'instance du titulaire : ce que la porte appelle ; le reste est rangé à côté (`magasin.ts` : base, clé, réglages ; `moteur.ts` : la boucle de l'agent ; `faire.ts` : les actions ; `lectures.ts` ; `echeances.ts`) |
 | `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
@@ -39,7 +39,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 
 ## Ce que les essais prouvent
 
-`npm test` : 59 essais, dont le cycle complet en 20 étapes, les 37 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 73 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -67,6 +67,14 @@ En local, avec les deux Workers (il faut d'abord poser les secrets dans `.dev.va
 cd clone && npm run dev
 ```
 
+## Déployer
+
+Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Julien. Avant le premier déploiement :
+
+- l'annuaire se crée dans l'UE (`wrangler d1 create megga-clone-annuaire --jurisdiction eu`), et `wrangler d1 info megga-clone-annuaire` doit montrer cette juridiction avant de brancher son identifiant dans `wrangler.jsonc` ;
+- les `namespace_id` 1001 et 1002 du débit sont réservés à ce Worker dans le compte Cloudflare ;
+- une première inscription d'essai, puis l'instance lue dans le tableau de bord de Cloudflare : elle doit être en juridiction `eu`.
+
 ## Les choix
 
 - **Pas de SDK d'agents** : la boucle de l'agent est la nôtre (une centaine de lignes dans `instance.ts`), parce qu'entre deux tours la passerelle pseudonymise et ré-identifie, et que chaque action passe par la décision d'autonomie. Les Managed Agents d'Anthropic, qui hébergent la boucle chez eux, ne sont pas retenus pour la même raison : les données en clair ne doivent pas sortir de la zone.
@@ -83,6 +91,5 @@ cd clone && npm run dev
 - **La recherche par le sens** dans le modèle de soi (vecteurs) ; le prototype choisit les exemples les plus récents.
 - **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
-- **Le débit** par titulaire est tenu en mémoire de l'instance (remis à zéro à son réveil).
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
 - **Les mesures réelles** : limites et prix vérifiés ([14](../docs/clone-agent/14-verifications-c1.md)) ; reste le coût par tâche, et le branchement de `passerelle/src/maison.ts` sur Workers AI.

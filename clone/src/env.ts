@@ -6,6 +6,9 @@ export interface Env {
   ANNUAIRE: D1Database;
   /** La passerelle des modèles : un autre Worker, joint par une liaison de service ; il a seul les clés. */
   PASSERELLE: PasserelleRpc;
+  /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
+  DEBIT_ADRESSE: RateLimit;
+  DEBIT_TITULAIRE: RateLimit;
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
