@@ -126,7 +126,7 @@ def test_lien_puis_paiement(atelier):
     evenement(t, "invoice.paid", {"customer": "cus_1", "metadata": {}})
     assert t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]["abonnement"]["statut"] == "actif"
     assert t.post("/atelier/clients/exemple/stripe/portail", headers=MEGGA).json()["url"].startswith("https://billing.stripe.com/")
-    evenement(t, "customer.subscription.deleted", {"customer": "cus_1", "metadata": {}})
+    evenement(t, "customer.subscription.deleted", {"id": "sub_1", "customer": "cus_1", "metadata": {}})
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["abonnement"]["statut"] == "parti" and not c["stripe"]["relie"]
 
@@ -277,3 +277,36 @@ def test_un_client_qui_paie_autrement_ne_paie_pas_par_carte(atelier):
     t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI})
     assert not t.get("/atelier/clients/exemple/abonnement", headers=client).json()["peut_payer"]
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 409
+
+
+def test_un_ancien_paiement_rejoue_apres_une_resiliation_ne_reactive_rien(atelier):
+    t = atelier
+    paye = {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1", "payment_status": "paid",
+            "metadata": {"client": "exemple", "forfait": "essentiel"}}
+    evenement(t, "checkout.session.completed", paye)
+    evenement(t, "customer.subscription.deleted", {"id": "sub_1", "customer": "cus_1", "metadata": {}})
+    # Stripe renvoie encore, des heures plus tard, le paiement et la facture de l'abonnement résilié.
+    evenement(t, "checkout.session.completed", paye)
+    evenement(t, "invoice.paid", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}})
+    c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
+    assert c["abonnement"]["statut"] == "parti" and not c["stripe"]["relie"]
+    assert not [m for m, _, _, _ in t.stripe.appels if m == "DELETE"]  # déjà résilié : rien à annuler
+
+
+def test_une_session_en_cours_ailleurs_n_en_ouvre_pas_une_seconde(atelier, tmp_path, monkeypatch):
+    """Un autre processus de l'atelier crée la session (réservation en base) : on l'attend, jamais une seconde à côté ;
+    une réservation abandonnée (processus tombé) n'est plus tenue après RESERVEE_S."""
+    from atelier import routes_stripe
+    from atelier.forfaits import Abonnements
+
+    monkeypatch.setattr(routes_stripe, "ATTENTES", 1)
+    t = atelier
+    base = Abonnements(f"sqlite:///{tmp_path}/a.db")
+    client = {**MEGGA, "x-megga-client": "exemple"}
+    base.fusionner_stripe("exemple", {"reservee": time.time()})  # l'autre processus est en train de créer
+    r = t.post("/atelier/clients/exemple/stripe/lien", headers=client)
+    assert r.status_code == 409 and "réessayez" in r.json()["erreur"]
+    assert not [p for _, p, _, _ in t.stripe.appels if p == "/v1/checkout/sessions"]
+    base.fusionner_stripe("exemple", {"reservee": time.time() - routes_stripe.RESERVEE_S - 1})  # abandonnée
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client).status_code == 200
+    assert base.stripe("exemple").get("reservee") is None  # libérée après la création
