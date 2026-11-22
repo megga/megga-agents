@@ -41,13 +41,13 @@ function valeurMesure(k: string, v: number | string): string {
   return TA.nombre(v);
 }
 
-function Repartition({ titre, colonne, valeurs, nom }: { titre: string; colonne: string; valeurs: Record<string, number>; nom: (c: string) => string }) {
+function Repartition({ titre, colonne, valeurs, nom, vide = TCA.vide }: { titre: string; colonne: string; valeurs: Record<string, number>; nom: (c: string) => string; vide?: string }) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <h2 className="m-0 text-[17px] font-extrabold">{titre}</h2>
       <Tableau
         colonnes={[colonne, TCA.nombre]}
-        vide={TCA.vide}
+        vide={vide}
         lignes={parNombre(valeurs).map(([c, n]) => [<b key="c" className="font-bold">{nom(c)}</b>, <span key="n" className="tabular-nums">{TA.nombre(n)}</span>])}
       />
     </section>
@@ -118,8 +118,9 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
             <Tuile titre={TCA.placesGratuites} valeur={TA.nombre(t.places_gratuites)} />
           </div>
           <div className="grid gap-5 min-[1000px]:grid-cols-3">
-            <Repartition titre={TCA.parZone} colonne={TCA.zone} valeurs={t.par_zone} nom={(c) => ZONES[c] ?? c} />
-            <Repartition titre={TCA.parPays} colonne={TCA.pays} valeurs={t.par_pays} nom={(c) => (c === "autres" ? ZONES.autres : nomPays(c))} />
+            {/* La porte tait les zones et les pays de moins de 5 titulaires (clone/src/porte/admin.ts) : vides, ils n'en ont pas zéro. */}
+            <Repartition titre={TCA.parZone} colonne={TCA.zone} valeurs={t.par_zone} nom={(c) => ZONES[c] ?? c} vide={t.titulaires > 0 ? TCA.moinsDeCinq : TCA.vide} />
+            <Repartition titre={TCA.parPays} colonne={TCA.pays} valeurs={t.par_pays} nom={(c) => (c === "autres" ? ZONES.autres : nomPays(c))} vide={t.titulaires > 0 ? TCA.moinsDeCinq : TCA.vide} />
             <Repartition titre={TCA.parOffre} colonne={TCA.offre} valeurs={t.par_offre} nom={nomOffre} />
           </div>
         </>
