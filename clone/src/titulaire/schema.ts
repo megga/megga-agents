@@ -32,8 +32,9 @@ CREATE TABLE IF NOT EXISTS a_valider (
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);
--- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré.
-CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, le INTEGER NOT NULL);
+-- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
+-- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A).
+CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 

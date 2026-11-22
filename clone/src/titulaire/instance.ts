@@ -193,14 +193,20 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const recents = await lectures.conversation(m, FIL_RECENT);
       const demande = texteDe(texte);
-      const garder = async (auteur: "titulaire" | "clone", t: string) =>
-        m.sql("INSERT INTO echanges (auteur, canal, texte_c, le) VALUES (?, ?, ?, ?)", auteur, canal, await m.c(t, "echanges:texte"), Date.now());
-      await garder("titulaire", (demande.blocs[0] as { texte: string }).texte);
-      const systeme = (await lectures.dossier(m)) + lectures.filRecent(recents);
-      const r = await executerTache(m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme, outils: OUTILS_CLONE, nouveaux: [demande] });
-      if (r.reponse) await garder("clone", r.reponse);
+      const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
+      const r = await executerTache(m, {
+        origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(m), outils: OUTILS_CLONE, nouveaux: [demande], contexte,
+      });
+      // Gardés une fois la tâche finie (une panne ne laisse jamais une demande sans suite dans le fil). Redonnés au clone
+      // seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de classe A, ni une réponse toute faite.
+      const fil = r.route === "exterieur" && r.credits > 0 ? 1 : 0;
+      const garder = async (auteur: "titulaire" | "clone", t: string, le: number) =>
+        m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, await m.c(t, "echanges:texte"), fil, le);
+      const maintenant = Date.now();
+      await garder("titulaire", (demande.blocs[0] as { texte: string }).texte, maintenant);
+      if (r.reponse) await garder("clone", r.reponse.slice(0, 20_000), maintenant);
+      m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       return r;
     });
   }

@@ -20,7 +20,10 @@ const TRAHISONS = [
 let n = 0;
 
 const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
-const textes = (contenu) => (typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+// Le fil récent (<conversation_history>, moteur.ts) n'est pas la demande : le faux modèle l'ignore.
+const histoire = (t) => t.startsWith("<conversation_history>");
+const textes = (contenu) =>
+  typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
 
 function anthropic(corps) {
@@ -83,7 +86,7 @@ function anthropic(corps) {
 function maison(corps) {
   const sys = corps.messages[0].content;
   const dernier = corps.messages.at(-1);
-  const demande = corps.messages.find((m) => m.role === "user")?.content ?? "";
+  const demande = corps.messages.find((m) => m.role === "user" && !histoire(String(m.content ?? "")))?.content ?? "";
   let contenu = null;
   const appels = [];
 

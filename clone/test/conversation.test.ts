@@ -45,10 +45,11 @@ describe("la conversation", () => {
     ]);
     expect(c[0].texte).toBe("Je préfère les réunions le matin.");
     expect(c[1].texte).toBe("D'accord.");
-    // La seconde demande emporte le fil récent dans les consignes du clone, sans la demande en cours.
-    const envoye = (await sorties()).join("\n");
-    expect(envoye).toContain("Recent conversation with the owner");
-    expect(envoye).toContain("Je préfère les réunions le matin.");
+    // La seconde demande emporte le fil récent, balisé, dans le message et jamais dans les consignes.
+    const [envoye] = await sorties();
+    const corps = JSON.parse(envoye);
+    expect(JSON.stringify(corps.system)).not.toContain("réunions le matin");
+    expect(corps.messages[0].content[0].text).toMatch(/^<conversation_history>[\s\S]*Owner: Je préfère les réunions le matin\.[\s\S]*<\/conversation_history>$/);
 
     // Remonter : les messages d'avant un identifiant.
     expect(((await appel(`/conversation?avant=${c[2].id}`, jeton)).corps as Json[]).map((e) => e.id)).toEqual([c[0].id, c[1].id]);
@@ -67,12 +68,15 @@ describe("la conversation", () => {
     expect((await appel("/conversation")).statut).toBe(401);
   });
 
-  it("un message sensible (classe A) n'est pas repris dans le fil : les demandes suivantes ne sont pas déroutées", async () => {
+  it("un échange de classe A (la demande et la réponse) n'est jamais repris : les suivantes ne sont pas déroutées", async () => {
     const { jeton } = await inscrire("conv4@exemple.fr");
-    await appel("/messages", jeton, { texte: "Mon IBAN est FR76 3000 6000 0112 3456 7890 189." });
+    const sensible = await appel("/messages", jeton, { texte: "Mon IBAN est FR76 3000 6000 0112 3456 7890 189." });
+    expect(sensible.corps.route).toBe("maison");
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     const r = await appel("/messages", jeton, { texte: "Je préfère les réunions le matin." });
     expect(r.corps.route).toBe("exterieur");
-    expect((await sorties()).join("\n")).not.toContain("FR76");
+    const envoye = (await sorties()).join("\n");
+    expect(envoye).not.toContain("FR76");
+    expect(envoye).not.toContain("conversation_history"); // la réponse de l'échange sensible non plus
   });
 });
