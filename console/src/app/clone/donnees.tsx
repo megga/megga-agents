@@ -45,8 +45,10 @@ export function MesDonnees() {
     if (!r?.ok) return setErreur(TC.erreurGenerale);
     const url = URL.createObjectURL(await r.blob());
     const lien = Object.assign(document.createElement("a"), { href: url, download: "mon-clone.json" });
+    document.body.append(lien);
     lien.click();
-    URL.revokeObjectURL(url);
+    lien.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
     fermer();
   }
 

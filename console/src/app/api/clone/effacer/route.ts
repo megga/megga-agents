@@ -2,11 +2,12 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { essaiPermis } from "@/lib/clone-code";
 import { TC } from "@/lib/textes-clone";
 
 // Effacer mon clone (lot C1.4c), mot de passe à l'appui : d'abord le clone à la porte (son instance, sa clé, sa ligne de
 // l'annuaire), puis le compte ici. Si la porte ne répond pas, rien n'est effacé. Un clone déjà effacé à la porte (404) laisse
-// effacer le compte. La réponse ferme la session de ce navigateur.
+// effacer le compte. La réponse ferme la session de ce navigateur. 5 essais de mot de passe par heure.
 
 const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
@@ -18,6 +19,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!s || !lien) return refus(401, TC.erreurGenerale);
   const c = (await requete.json().catch(() => null)) as { motDePasse?: unknown } | null;
   const motDePasse = typeof c?.motDePasse === "string" ? c.motDePasse : "";
+  if (!(await essaiPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
   const bon = motDePasse
     ? await auth()
         .api.verifyPassword({ body: { password: motDePasse }, headers: requete.headers })
@@ -28,11 +30,14 @@ export async function POST(requete: Request): Promise<Response> {
   try {
     await effacerALaPorte(lien.titulaire);
   } catch (e) {
-    if (!(e instanceof RefusPorte && e.statut === 404)) {
+    // Seule la porte qui dit ne plus connaître ce titulaire laisse effacer le compte : un autre 404 (une adresse mal posée)
+    // laisserait le clone orphelin.
+    if (!(e instanceof RefusPorte && e.statut === 404 && e.message === "titulaire introuvable")) {
       console.error("effacement du clone :", e instanceof RefusPorte ? e.statut : "panne");
       return refus(503, TC.erreurGenerale);
     }
   }
+  await b.ecrire("DELETE FROM clone_compte WHERE utilisateur = ?", s.user.id); // le clone n'est plus : rien à révoquer à la porte
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true });
   await effacerCompte(b, s.user.id);
   const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });

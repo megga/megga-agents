@@ -13,7 +13,8 @@ import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
 
 // La double authentification dans Mon compte (lot C1.4c) : proposée, jamais imposée. Activer : le mot de passe, le code QR
-// et le premier code, puis les codes de secours. Retirer : le mot de passe. Chaque geste se confirme.
+// et le premier code, puis les codes de secours ; les autres appareils sont alors déconnectés (une session déjà ouverte ailleurs
+// n'a pas donné de code). Retirer : le mot de passe. Chaque geste se confirme.
 
 const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
 
@@ -51,6 +52,7 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
     geste(async () => {
       const { error } = await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
       if (error) return TS.erreurCode;
+      await authClient.revokeOtherSessions();
       setUri(null);
       setCode("");
       return null;
@@ -88,8 +90,11 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
           <Input id="double-code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={champ} />
         </div>
         <ErreursChamps erreur={erreur} />
-        <div>
+        <div className="flex gap-2">
           <button type="submit" disabled={envoi || !code} className={bouton}>{TS.verifier}</button>
+          <button type="button" onClick={() => (setUri(null), setSecours(null), setCode(""), setErreur(null))} className="rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover">
+            {TS.annuler}
+          </button>
         </div>
       </form>
     );

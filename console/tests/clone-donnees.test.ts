@@ -4,6 +4,7 @@ import { POST as effacer } from "@/app/api/clone/effacer/route";
 import { POST as exporter } from "@/app/api/clone/export/route";
 import { optionsAuth } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
+import { messageErreur } from "@/app/connexion/erreurs";
 import { T } from "@/lib/textes";
 import { baseEssai, membre } from "./admin/aides";
 
@@ -19,13 +20,14 @@ vi.mock("@/lib/auth", async (original) => {
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
 
-const porte = { effacer: 200, appels: [] as { chemin: string; entete: string }[] };
+const porte = { effacer: 200, message: "titulaire introuvable", appels: [] as { chemin: string; entete: string }[] };
 let cookie = "";
 let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
 
 beforeEach(async () => {
   porte.effacer = 200;
+  porte.message = "titulaire introuvable";
   porte.appels.length = 0;
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("CLONE_URL", "http://porte.test");
@@ -35,7 +37,7 @@ beforeEach(async () => {
     porte.appels.push({ chemin, entete: String((init.headers as Record<string, string>)?.authorization ?? "") });
     if (chemin === "/interne/session") return Response.json({ jeton: "jeton-court" });
     if (chemin === "/export") return Response.json({ portrait: { faits: ["aime le thé"] } });
-    if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: "x" }, { status: porte.effacer });
+    if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: porte.message }, { status: porte.effacer });
     return Response.json({ revoque: true });
   }));
   etat.db = await baseEssai();
@@ -89,10 +91,22 @@ describe("Mes données", () => {
     }
   });
 
-  it("un clone déjà effacé à la porte (404) laisse effacer le compte", async () => {
+  it("un clone déjà effacé à la porte laisse effacer le compte ; un autre 404 (une adresse mal posée) non", async () => {
     porte.effacer = 404;
+    porte.message = "introuvable";
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect(await compteExiste()).toBe(true);
+    porte.message = "titulaire introuvable";
     expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
+  });
+
+  it("5 essais de mot de passe par heure, pas plus", async () => {
+    const statuts = [];
+    for (let i = 0; i < 6; i++) statuts.push((await appel(effacer, "/api/clone/effacer", { motDePasse: "faux-mot-de-passe" })).status);
+    expect(statuts).toEqual([400, 400, 400, 400, 400, 429]);
+    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(429);
+    expect(await compteExiste()).toBe(true);
   });
 });
 
@@ -108,6 +122,7 @@ describe("la double authentification d'une entreprise", () => {
     await expect(avant("/sign-in/social", id)).rejects.toThrow();
     await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
     await expect(avant("/two-factor/verify-totp", id)).resolves.toBeUndefined();
+    expect(messageErreur("MOT_DE_PASSE_ET_CODE")).toBe(T.connexionParMotDePasse);
   });
 
   it("activée puis retirée, notée au journal pour un membre seulement", async () => {

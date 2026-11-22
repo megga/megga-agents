@@ -11,6 +11,7 @@ export const TS = {
   cle: "Clé",
   code: "Code à 6 chiffres",
   verifier: "Vérifier",
+  annuler: "Annuler",
   codesSecours: "Codes de secours",
   codesNotes: "J'ai noté mes codes",
   codesNotesConfirmer: "Avez-vous noté vos codes de secours ?",
