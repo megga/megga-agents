@@ -262,6 +262,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
       return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
     }
+    case "GET /conversation": {
+      const avant = Number(url.searchParams.get("avant"));
+      return reponse(await moi.conversation(Number.isInteger(avant) && avant > 0 ? avant : undefined));
+    }
     case "GET /journal":
       return reponse(await moi.journal());
     case "GET /notifications":
@@ -301,6 +305,8 @@ export default {
       const m = e instanceof Error ? e.message : String(e);
       // Les erreurs venues de l'instance (réglage inconnu, proposition déjà traitée…) sont des refus lisibles ; le
       // reste ne montre aucun détail.
+      // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
+      if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);

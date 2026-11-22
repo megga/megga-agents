@@ -28,6 +28,8 @@ export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
 
 const MESSAGES_PAR_MINUTE = 30;
+/** Les derniers messages redonnés au clone à chaque demande, pour qu'il suive la conversation. */
+const FIL_RECENT = 12;
 
 export interface Initialisation {
   titulaire: string;
@@ -181,12 +183,51 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  /** Une demande du titulaire à son clone. */
-  async message(texte: string): Promise<ResultatTache> {
+  /**
+   * Une demande du titulaire à son clone, depuis l'app ou WhatsApp (canal). La demande et la réponse sont gardées,
+   * chiffrées, dans la conversation ; les derniers échanges sont redonnés au clone avant la demande, jamais dans ses
+   * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
+   * demande en cours compte).
+   */
+  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
     this.debit();
-    return this.enSerie(async () =>
-      executerTache(this.m, { origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(this.m), outils: OUTILS_CLONE, nouveaux: [texteDe(texte)] }),
-    );
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const demande = texteDe(texte);
+      const contexte = lectures.filRecent(await lectures.conversation(m, FIL_RECENT, undefined, true));
+      const texteDemande = (demande.blocs[0] as { texte: string }).texte;
+      // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
+      // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
+      // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
+      const garder = async (reponse: string | null, fil: number) => {
+        const lignes: [string, string][] = [["titulaire", await m.c(texteDemande, "echanges:texte")]];
+        if (reponse) lignes.push(["clone", await m.c(reponse.slice(0, 20_000), "echanges:texte")]);
+        const le = Date.now();
+        for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
+        m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
+      };
+      let r: ResultatTache;
+      try {
+        r = await executerTache(m, {
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: await lectures.dossier(m), outils: OUTILS_CLONE, nouveaux: [demande], contexte,
+        });
+      } catch (e) {
+        await garder(null, 0);
+        // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
+        // renvoyer. La porte répond 500.
+        console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
+        throw new Error("panne de la tâche");
+      }
+      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
+      return r;
+    });
+  }
+
+  /** La conversation : les 50 derniers messages, ou ceux d'avant un identifiant (pour remonter). */
+  async conversation(avant?: number) {
+    this.m.titulaire;
+    return lectures.conversation(this.m, 50, avant);
   }
 
   /** Brancher un compte. Prototype : le connecteur « demo » ; Gmail, Agenda, Outlook viendront en connecteurs directs. */

@@ -35,12 +35,13 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Journal, notifications | `GET /journal`, `GET /notifications` | ce que le clone a fait ; le point du jour, composé sans modèle |
 | Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
+| Conversation | `POST /messages`, `GET /conversation` (`?avant=` pour remonter) | chaque demande et chaque réponse gardées chiffrées (2 000 messages au plus) ; les 12 derniers redonnés au clone avant la demande, balisés comme contexte, jamais dans ses consignes, et seulement ceux d'une tâche partie vers l'extérieur (jamais de classe A) |
 | Export | `GET /export` | tout, lisible |
 | Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
 
 ## Ce que les essais prouvent
 
-`npm test` : 90 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
+`npm test` : 98 essais, dont le cycle complet en 20 étapes, les 46 essais de parité de la configuration et les vingt questions sur le modèle (`test/identite.test.ts`). À chaque étape, le faux fournisseur note tout ce qui sortirait de la zone, et l'essai vérifie :
 
 - **aucun nom, prénom, courriel ni IBAN en clair vers Claude** : seulement des jetons (`[PERSONNE_1]`, `[TITULAIRE]`…), ré-identifiés au retour ;
 - **une donnée sensible (un IBAN) reste sur les modèles maison**, et le niveau strict n'envoie rien dehors ;
@@ -92,7 +93,6 @@ Rien n'est déployé avant la fin de C1 et sans « Fusionne et déploie » de Ju
 - **L'ingestion par Workflows** pour les grosses boîtes (le prototype passe par les alarmes de l'instance, par lots de 20).
 - **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule, surnoms).
 - **La recherche par le sens** dans le modèle de soi (vecteurs) ; le prototype choisit les exemples les plus récents.
-- **La suite d'une conversation** : chaque demande au clone est une tâche neuve (l'onboarding, lui, est suivi).
 - **Les motifs de règles** saisis par le titulaire sont des expressions régulières : à borner (temps d'exécution) avant la production.
 - **La console** : les écrans de l'onboarding, du portrait et de « À valider » restent à brancher sur ces routes.
 - **La taille des lots d'ingestion** : un lot de 20 mails dont l'extraction dépasse 8 000 jetons échoue, puis est passé après trois essais ; à mesurer sur de vraies boîtes, et découper le lot plutôt que le passer si c'est fréquent.

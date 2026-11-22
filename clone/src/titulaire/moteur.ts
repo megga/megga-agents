@@ -34,6 +34,8 @@ export interface Tache {
   systeme: string;
   outils: DefOutil[];
   nouveaux: Message[];
+  /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
+  contexte?: string;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -63,7 +65,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
     credits = 0;
   };
-  let nouveaux = t.nouveaux;
+  // Le fil récent passe avant la demande, dans le même message, hors des consignes : il n'a jamais leur confiance.
+  let nouveaux = t.contexte && t.nouveaux.length
+    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
+    : t.nouveaux;
   let reponse = "";
   let route: string | undefined;
   const connus = await m.connus();
