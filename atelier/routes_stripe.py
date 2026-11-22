@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, Request
@@ -88,6 +89,10 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         abonnements.ecrire_stripe(client, {**s, "recharge_en_cours": None,
                                            "recharge_echec": {"quand": time.time(), "facture": o.get("id")}})
         return "recharge refusée"
+    # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
+    dorigine = o.get("id") if genre.startswith("customer.subscription.") else o.get("subscription")
+    if s.get("abonnement") and dorigine and dorigine != s["abonnement"]:
+        return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif")
         return "mois payé"
@@ -102,8 +107,6 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
             abonnements.statut(client, "actif")
         return f"abonnement {etat}"
     if genre == "customer.subscription.deleted":
-        if s.get("abonnement") and o.get("id") and o.get("id") != s["abonnement"]:
-            return "autre abonnement résilié"  # pas celui du client : son abonnement reste
         abonnements.ecrire_stripe(client, {**s, "abonnement": None})
         abonnements.statut(client, "parti")
         return "abonnement résilié"
@@ -113,6 +116,7 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            stripe: Stripe | None, secret: str | None) -> None:
     verrou = asyncio.Lock()
+    sessions: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # par client, à part des recharges
 
     def branche() -> Stripe:
         if stripe is None:
@@ -136,31 +140,33 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         a = (await bd(abonnements.tous)).get(ident)
         if a is None:
             raise Refus(409, "aucun abonnement : choisissez d'abord un forfait")
-        if qui.role == "client" and a.statut in ("actif", "retard"):
-            raise Refus(409, "votre abonnement est réglé autrement : écrivez à MEGGA pour payer par carte")
         if (await bd(abonnements.stripe, ident)).get("abonnement"):
             # Un second lien créerait un second abonnement, payé deux fois : le portail change la carte ou résilie.
             raise Refus(409, "déjà abonné par Stripe : passez par le portail du client")
+        if qui.role == "client" and a.statut in ("actif", "retard"):
+            raise Refus(409, "votre abonnement est réglé autrement : écrivez à MEGGA pour payer par carte")
         catalogue = await bd(lire_catalogue, reglages)
         f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
         if f is None:
             raise Refus(409, "forfait retiré")
         annuel = a.rythme == "annuel"
         prix = round(prix_du_mois(f, a.rythme) * (12 if annuel else 1), 2)
-        async with verrou:  # deux clics, deux onglets : une seule session de paiement ouverte à la fois
+        retour = retour_client(qui, ident, corps, catalogue.retour_paiement)
+        # La session ne resert que pour le même achat : un forfait, un rythme ou un prix changé entre-temps en ouvre une autre.
+        achat = {"forfait": f.id, "rythme": a.rythme, "prix": prix, "devise": catalogue.devise, "retour": retour}
+        async with sessions[ident]:  # deux clics, deux onglets : une seule session de paiement ouverte à la fois
             s = await bd(abonnements.stripe, ident)
             ouverte = s.get("session") or {}
-            if ouverte.get("url") and ouverte.get("expire", 0) > time.time() + 60:
+            if ouverte.get("url") and ouverte.get("expire", 0) > time.time() + 60 and ouverte.get("achat") == achat:
                 return {"client": ident, "url": ouverte["url"]}
             try:
                 s = await client_stripe(ident, c.get("description"))
                 expire = int(time.time()) + SESSION_S
                 url = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
-                                                      catalogue.devise, annuel, retour_client(qui, ident, corps, catalogue.retour_paiement),
-                                                      f.id, expire)
+                                                      catalogue.devise, annuel, retour, f.id, expire)
             except StripeErreur as e:
                 raise erreur(e) from e
-            await bd(abonnements.ecrire_stripe, ident, {**s, "session": {"url": url, "expire": expire}})
+            await bd(abonnements.ecrire_stripe, ident, {**s, "session": {"url": url, "expire": expire, "achat": achat}})
         return {"client": ident, "url": url}
 
     @r.post("/clients/{ident}/stripe/portail")

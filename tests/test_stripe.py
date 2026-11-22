@@ -191,6 +191,10 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     assert t.post("/atelier/clients/exemple/stripe/lien", headers=client, json=retour).json()["url"] == premier
     sessions = [c for m, p, c, _ in t.stripe.appels if p == "/v1/checkout/sessions"]
     assert len(sessions) == 1 and sessions[0]["success_url"] == retour["retour"] and int(sessions[0]["expires_at"]) > time.time()
+    # Un rythme changé par MEGGA entre-temps : une autre session, au nouveau prix ; l'ancienne ne resert plus.
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "rythme": "mensuel", "statut": "essai", "debut": AUJOURDHUI})
+    assert t.post("/atelier/clients/exemple/stripe/lien", headers=client, json=retour).status_code == 200
+    assert len([p for _, p, _, _ in t.stripe.appels if p == "/v1/checkout/sessions"]) == 2
     # Une adresse de retour qui n'est pas son écran : celle de MEGGA.
     t.post("/atelier/clients/exemple/stripe/portail", headers=client, json={"retour": "https://pieges.test/x"})
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1",
@@ -204,6 +208,8 @@ def test_le_client_voit_son_abonnement_et_paie_lui_meme(atelier):
     # Un second abonnement payé malgré tout n'écrase jamais le premier ; résilier l'autre ne touche pas le sien.
     evenement(t, "checkout.session.completed", {"mode": "subscription", "customer": "cus_1", "subscription": "sub_2",
                                                "payment_status": "paid", "metadata": {"client": "exemple"}})
+    evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_2", "metadata": {}})
+    evenement(t, "customer.subscription.updated", {"id": "sub_2", "customer": "cus_1", "status": "past_due", "metadata": {}})
     evenement(t, "customer.subscription.deleted", {"id": "sub_2", "customer": "cus_1", "metadata": {}})
     c = t.get("/atelier/abonnements", headers=MEGGA).json()["clients"][0]
     assert c["stripe"]["relie"] and c["abonnement"]["statut"] == "actif"
