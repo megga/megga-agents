@@ -22,7 +22,7 @@ def test_le_schema_partage_est_a_jour():
 
 def test_le_schema_ne_porte_aucun_caractere_interdit():
     texte = SCHEMA.read_text(encoding="utf-8")
-    assert not any(c in texte for c in "—–·")
+    assert not any(c in texte for c in "\u2014\u2013\u00b7")
 
 
 @pytest.mark.parametrize("cas", CAS, ids=[c["nom"] for c in CAS])
