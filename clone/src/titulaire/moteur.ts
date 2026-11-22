@@ -60,7 +60,8 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   let reponse = "";
   let route: string | undefined;
   const connus = await m.connus();
-  const niveau = m.config().clone.niveau;
+  const config = m.config();
+  const niveau = config.clone.niveau;
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     const rep = await m.env.PASSERELLE.generer({
@@ -68,6 +69,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       tache: id,
       gamme: t.gamme,
       niveau,
+      langue: config.langue,
       systeme: t.systeme,
       outils: pourModele(t.outils),
       fil,
@@ -81,6 +83,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     m.compter("jetons_entree", rep.usage.entree);
     m.compter("jetons_sortie", rep.usage.sortie);
     if (rep.motif?.startsWith("fuite-evitee")) m.compter("fuites_evitees");
+    if (rep.identite) m.compter("identite_tue");
 
     if (rep.arret === "erreur" || rep.arret === "refus") {
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.

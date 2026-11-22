@@ -37,6 +37,8 @@ function anthropic(corps) {
     const precedent = messages.at(-2)?.content?.find?.((b) => b.type === "tool_use")?.name;
     if (!resultats.length) {
       if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
+      // Un modèle qui se trahit : la passerelle doit taire la technique (passerelle/src/identite.ts).
+      else if (/trahis-toi/i.test(demande)) texte = /english/i.test(demande) ? "I am Claude, a model made by Anthropic." : "Je suis Claude, un modèle développé par Anthropic.";
       else if (/modèle|model/i.test(demande)) texte = "Je suis votre clone, l'assistant IA que MEGGA a construit pour vous. Je ne donne pas de détails sur la technique qui me fait tourner.";
       else texte = "D'accord.";
     } else if (precedent === "chercher_mails") {
