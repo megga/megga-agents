@@ -98,7 +98,9 @@ export function Conversation() {
     const nouveaux = (await lire())?.filter((x) => typeof x.id === "number" && x.id > connu) ?? [];
     setAttend(false);
     setAnnonce("");
-    const demande = nouveaux.findIndex((x) => x.auteur === "titulaire");
+    // La demande envoyée, reconnue à son texte (la dernière qui le porte) : jamais une plus ancienne, gardée sous un
+    // identifiant local après son succès, ni un message venu d'un autre canal.
+    const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
     if (demande >= 0) setEchanges((e) => [...e.filter((x) => typeof x.id === "number"), ...nouveaux]);
     if (demande < 0 || !nouveaux.slice(demande).some((x) => x.auteur === "clone")) setErreur(TC.sansReponse);
   }
