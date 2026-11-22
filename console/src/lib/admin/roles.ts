@@ -62,12 +62,29 @@ async function exigerNomLibre(b: Base, nom: string, sauf: string | null): Promis
   if (l && l.id !== sauf) throw new Refus(409, TA.nomPris);
 }
 
-/** Un rôle fixe ou inconnu ne se change pas ; sans être superadmin, on ne touche qu'à un rôle dont on a déjà tous les droits. */
-async function roleAEcrire(b: Base, a: Acces, id: string): Promise<Role> {
+/**
+ * Les rôles portés par un externe (un membre, même arrivé en fin d'accès, ou une invitation en attente) : changer leurs droits
+ * change ce que le client voit dans son espace, conversations comprises ; un superadmin seul y touche (22.11.2026).
+ */
+export async function rolesDExternes(b: Base, maintenant = new Date()): Promise<Set<string>> {
+  const lignes = await b.tous<{ role: string }>(
+    `SELECT role FROM admin_membre WHERE externe = 1
+     UNION SELECT role FROM admin_invitation WHERE externe = 1 AND acceptee_le IS NULL AND retiree_le IS NULL AND valable_jusqua >= ?`,
+    maintenant.toISOString(),
+  );
+  return new Set(lignes.map((l) => l.role));
+}
+
+/**
+ * Un rôle fixe ou inconnu ne se change pas ; sans être superadmin, on ne touche qu'à un rôle dont on a déjà tous les droits,
+ * et jamais à celui d'un externe.
+ */
+async function roleAEcrire(b: Base, a: Acces, id: string, maintenant: Date): Promise<Role> {
   const role = await lireRole(b, id);
   if (role?.systeme) throw new Refus(403, TA.roleFixe);
   if (!role) throw new Refus(404, TA.roleInconnu);
   if (!peutEcrireRole(a, role.droits, id)) throw new Refus(403, TA.escalade);
+  if (!a.superadmin && (await rolesDExternes(b, maintenant)).has(id)) throw new Refus(403, TA.clientParSuperadmin);
   return role;
 }
 
@@ -90,7 +107,7 @@ export function creerRole(b: Base, a: Acces, corps: unknown, maintenant = new Da
 export function modifierRole(b: Base, a: Acces, id: string, corps: unknown, maintenant = new Date()): Promise<Role> {
   const c = objet(corps);
   return b.transaction(async (tx) => {
-    const role = await roleAEcrire(tx, a, id);
+    const role = await roleAEcrire(tx, a, id, maintenant);
     const nom = c.nom === undefined ? role.nom : lireNom(c.nom);
     const description = c.description === undefined ? role.description : lireDescription(c.description);
     const droits = c.droits === undefined ? role.droits : lireDroits(c.droits);
@@ -105,7 +122,7 @@ export function modifierRole(b: Base, a: Acces, id: string, corps: unknown, main
 /** Un rôle porté par un membre, ou nommé par une invitation en attente (ni acceptée, ni retirée, ni expirée), reste. */
 export function retirerRole(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<void> {
   return b.transaction(async (tx) => {
-    const role = await roleAEcrire(tx, a, id);
+    const role = await roleAEcrire(tx, a, id, maintenant);
     const invite = await tx.un(
       "SELECT 1 AS n FROM admin_invitation WHERE role = ? AND acceptee_le IS NULL AND retiree_le IS NULL AND valable_jusqua >= ?",
       id, maintenant.toISOString(),

@@ -368,6 +368,7 @@ export const TA = {
   superadminSuspendu: "Ce compte est suspendu : réactivez-le avant de le nommer superadmin.",
   externePerimetre: "Un externe suit au moins un client, nommé un par un.",
   externeSuperadmin: "Un externe ne peut pas être superadmin.",
+  clientParSuperadmin: "Seul un superadmin invite un externe ou change son accès.",
   perimetreInvalide: "Périmètre invalide : tous les clients, ou une liste d'identifiants de clients.",
   finAccesInvalide: "Fin d'accès invalide : une date au format AAAA-MM-JJ.",
   courrielInvalide: "Courriel invalide.",

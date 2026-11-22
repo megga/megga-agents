@@ -159,6 +159,23 @@ describe("les membres", () => {
     }
     expect(await refusAsync(() => retirerMembre(db, m, "s", T0))).toMatchObject({ statut: 403, message: TA.escalade });
     expect(await refusAsync(() => retirerMembre(db, m, "g", T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    // Un externe (un client, qui lit les conversations de son entreprise) : un superadmin seul change ou retire son accès.
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"] });
+    expect(await refusAsync(() => modifierMembre(db, m, "x", { finAcces: "2026-12-31" }, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await refusAsync(() => retirerMembre(db, m, "x", T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect(await modifierMembre(db, s, "x", { finAcces: "2026-12-31" }, T0)).toMatchObject({ externe: true, finAcces: "2026-12-31" });
+    // Son rôle non plus : changer ses droits changerait ce qu'il voit dans son espace. Le superadmin, lui, le peut.
+    const tous = await membre(db, { utilisateur: "t", role: gestion.id }); // gère l'équipe, sur tous les clients
+    expect(await refusAsync(() => modifierRole(db, tous, petit.id, { droits: ["clients.voir"], nom: "Client" }, T0)))
+      .toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    const autre = await creerRole(db, s, { nom: "Autre", droits: ["clients.voir"] });
+    expect((await modifierRole(db, tous, autre.id, { nom: "Autre rôle" }, T0)).nom).toBe("Autre rôle"); // sans externe : permis
+    expect((await modifierRole(db, s, petit.id, { nom: "Petit client" }, T0)).nom).toBe("Petit client");
+    // Même arrivé en fin d'accès, il reste protégé ; le superadmin le retire.
+    await modifierMembre(db, s, "x", { finAcces: "2026-11-19" }, T0);
+    const apres = new Date("2026-12-01T10:00:00Z");
+    expect(await refusAsync(() => retirerMembre(db, m, "x", apres))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    await retirerMembre(db, s, "x", apres);
     expect(await modifierMembre(db, m, "n", { perimetre: ["a1"], finAcces: "2026-12-31" }, T0)).toMatchObject({ perimetre: ["a1"], finAcces: "2026-12-31" });
     await retirerMembre(db, m, "n", T0);
     expect(await membreEnCours(db, "n", T0)).toBeUndefined();

@@ -23,7 +23,7 @@ export default async function PageInvitations() {
       perimetre: perimetreVu(a, i.perimetre),
       finAccesLisible: i.finAcces ? TA.jour(i.finAcces) : TA.sansFin,
       valableJusqua: TA.instant(i.valableJusqua),
-      retirable: aPuDonner(a, role, i.perimetre),
+      retirable: aPuDonner(a, role, i.perimetre) && (!i.externe || a.superadmin),
     };
   });
   return (
@@ -35,6 +35,7 @@ export default async function PageInvitations() {
         roles={donnables.map((r) => ({ id: r.id, nom: r.nom }))}
         defaut={roleLePlusEtroit(donnables)}
         tousPermis={a.perimetre === "tous"}
+        externePermis={a.superadmin}
       />
     </>
   );

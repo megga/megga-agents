@@ -31,11 +31,13 @@ export type InvitationVue = {
 };
 
 /** defaut : le rôle proposé d'abord, le plus étroit (roleLePlusEtroit). */
-export function Invitations({ invitations, roles, defaut, tousPermis }: {
+export function Invitations({ invitations, roles, defaut, tousPermis, externePermis }: {
   invitations: InvitationVue[];
   roles: RoleChoix[];
   defaut: string | undefined;
   tousPermis: boolean;
+  /** Inviter un externe : un superadmin seul (la bibliothèque le refuse aussi, lib/admin/invitations.ts). */
+  externePermis: boolean;
 }) {
   const router = useRouter();
   const [lien, setLien] = useState<string | null>(null);
@@ -70,6 +72,7 @@ export function Invitations({ invitations, roles, defaut, tousPermis }: {
           roles={roles}
           defaut={defaut}
           tousPermis={tousPermis}
+          externePermis={externePermis}
           onCreee={(chemin) => {
             setLien(window.location.origin + chemin);
             router.refresh();
@@ -88,10 +91,11 @@ export function Invitations({ invitations, roles, defaut, tousPermis }: {
   );
 }
 
-function NouvelleInvitation({ roles, defaut, tousPermis, onCreee }: {
+function NouvelleInvitation({ roles, defaut, tousPermis, externePermis, onCreee }: {
   roles: RoleChoix[];
   defaut: string | undefined;
   tousPermis: boolean;
+  externePermis: boolean;
   onCreee: (lien: string) => void;
 }) {
   const { avant, fenetre } = useDemande();
@@ -151,10 +155,12 @@ function NouvelleInvitation({ roles, defaut, tousPermis, onCreee }: {
           </select>
         </div>
       </div>
-      <label className="flex items-center gap-2 text-[14px] font-semibold">
-        <input type="checkbox" checked={externe} onChange={(e) => setExterne(e.target.checked)} className="size-4 accent-marque" />
-        {TA.externeCase}
-      </label>
+      {externePermis && (
+        <label className="flex items-center gap-2 text-[14px] font-semibold">
+          <input type="checkbox" checked={externe} onChange={(e) => setExterne(e.target.checked)} className="size-4 accent-marque" />
+          {TA.externeCase}
+        </label>
+      )}
       {externe && <ExterneGarde />}
       {!superadmin && (
         <div className="grid gap-3.5 min-[761px]:grid-cols-2">

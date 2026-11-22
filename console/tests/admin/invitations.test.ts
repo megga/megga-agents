@@ -91,17 +91,35 @@ describe("une invitation", () => {
     expect(await refusAsync(() => creerInvitation(db, m, { ...corps, role: "superadmin" }, T0))).toMatchObject({ statut: 403, message: TA.escalade });
     expect(await refusAsync(() => creerInvitation(db, m, { ...corps, role: "lecture" }, T0))).toMatchObject({ statut: 403, message: TA.escalade });
     expect(await refusAsync(() => creerInvitation(db, m, { ...corps, role: petit.id, perimetre: ["b2"] }, T0))).toMatchObject({ statut: 403, message: TA.escalade });
-    expect((await refusAsync(() => creerInvitation(db, m, { ...corps, role: petit.id, externe: true, perimetre: "tous" }, T0))).statut).toBe(400);
+    expect((await refusAsync(() => creerInvitation(db, s, { ...corps, role: petit.id, externe: true, perimetre: "tous" }, T0))).statut).toBe(400);
     expect(await refusAsync(() => creerInvitation(db, s, { ...corps, role: "superadmin", externe: true, perimetre: ["a1"] }, T0)))
       .toMatchObject({ statut: 400, message: TA.externeSuperadmin });
     expect(await refusAsync(() => creerInvitation(db, s, { ...corps, role: "absent" }, T0))).toMatchObject({ statut: 400, message: TA.roleInconnu });
     expect(await refusAsync(() => creerInvitation(db, s, { ...corps, role: petit.id, finAcces: "demain" }, T0)))
       .toMatchObject({ statut: 400, message: TA.finAccesInvalide });
-    const { invitation } = await creerInvitation(db, m, { ...corps, role: petit.id, externe: true, finAcces: "2026-12-31" }, T0);
-    expect(invitation).toMatchObject({ role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-12-31", creeePar: "m" });
+    // Un externe lit les conversations de son entreprise : seul un superadmin l'invite (22.11.2026) ; un autre gère les internes.
+    expect(await refusAsync(() => creerInvitation(db, m, { ...corps, role: petit.id, externe: true, finAcces: "2026-12-31" }, T0)))
+      .toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect((await creerInvitation(db, m, { ...corps, role: petit.id }, T0)).invitation).toMatchObject({ externe: false, creeePar: "m" });
+    const { invitation } = await creerInvitation(db, s, { ...corps, role: petit.id, externe: true, finAcces: "2026-12-31" }, T0);
+    expect(invitation).toMatchObject({ role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-12-31", creeePar: "s" });
     const large = await creerInvitation(db, s, { ...corps, role: "administration", perimetre: "tous" }, T0);
     expect(await refusAsync(() => retirerInvitation(db, m, large.invitation.id, T0))).toMatchObject({ statut: 403, message: TA.escalade });
-    await retirerInvitation(db, m, invitation.id, T0);
+    // L'invitation d'un externe en attente : un superadmin seul la retire, comme son accès une fois acceptée.
+    expect(await refusAsync(() => retirerInvitation(db, m, invitation.id, T0))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    await retirerInvitation(db, s, invitation.id, T0);
+  });
+
+  it("un ancien externe ne redevient membre interne que par un superadmin", async () => {
+    const s = await membre(db, { utilisateur: "s", role: "superadmin" });
+    const gestion = await creerRole(db, s, { nom: "Gestion", droits: ["clients.voir", "equipe.gerer"] });
+    const petit = await creerRole(db, s, { nom: "Petit", droits: ["clients.voir"] });
+    const m = await membre(db, { utilisateur: "m", role: gestion.id, perimetre: ["a1"] });
+    await membre(db, { utilisateur: "x", role: petit.id, externe: true, perimetre: ["a1"], finAcces: "2026-11-19" });
+    const corps = { courriel: "x@megga.test", role: petit.id, externe: false, perimetre: ["a1"], finAcces: null };
+    const apres = new Date("2026-12-01T10:00:00Z"); // son accès d'externe est fini
+    expect(await refusAsync(() => creerInvitation(db, m, corps, apres))).toMatchObject({ statut: 403, message: TA.clientParSuperadmin });
+    expect((await creerInvitation(db, s, corps, apres)).invitation).toMatchObject({ externe: false });
   });
 
   it("tient son rôle : il ne se retire pas tant qu'elle est en attente", async () => {
