@@ -89,7 +89,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       const service = s("service") as (typeof SERVICES)[number];
       if (!SERVICES.includes(service)) throw new Error("unknown service");
       if (await estBranche(m, service)) return "Already connected.";
-      m.cartes.push({ genre: "compte", service });
+      m.carte({ genre: "compte", service });
       return "The connect button is on screen. The user connects the account themselves; you will be told when it is done.";
     }
     case "proposer_mission": {
@@ -100,12 +100,12 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       if (!Number.isInteger(id) || !m.sql("SELECT 1 FROM missions WHERE id = ? AND etat IN ('corvee', 'proposee')", id).length) throw new Error("no such chore");
       if (contientSecret(s("mission"))) throw new Error("a secret is never recorded");
       m.sql("UPDATE missions SET description_c = ?, autonomie = ?, etat = 'proposee' WHERE id = ?", await m.c(s("mission").slice(0, 500), "missions:description"), autonomie, id);
-      if (!m.cartes.some((c) => c.genre === "mission" && c.id === id)) m.cartes.push({ genre: "mission", id });
+      m.carte({ genre: "mission", id });
       return "Shown as a card: the user accepts or declines it.";
     }
     case "montrer_portrait": {
       const p = await portrait(m);
-      if (!m.cartes.some((c) => c.genre === "portrait")) m.cartes.push({ genre: "portrait" });
+      m.carte({ genre: "portrait" });
       if (m.reglage("accueil_termine") !== "1") m.marquer("accueil_portrait_s", m.depuisNaissance());
       // Au modèle, seulement ce que le titulaire a dit ou confirmé : jamais ce qu'un modèle a tiré d'un contenu lu (une
       // personne d'un mail reçu, une note du clone), qui pourrait porter des consignes ; jamais un fait sensible (classe A,
@@ -123,7 +123,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       const domaine = s("domaine") as (typeof DOMAINES_CURSEUR)[number];
       const suggestion = s("suggestion") as NiveauAutonomie;
       if (!DOMAINES_CURSEUR.includes(domaine) || !NIVEAUX.includes(suggestion)) throw new Error("unknown domain or level");
-      if (!m.cartes.some((c) => c.genre === "autonomie" && c.domaine === domaine)) m.cartes.push({ genre: "autonomie", domaine, suggestion });
+      m.carte({ genre: "autonomie", domaine, suggestion });
       return "The slider is on screen. The user sets it themselves.";
     }
     case "passer_etape": {

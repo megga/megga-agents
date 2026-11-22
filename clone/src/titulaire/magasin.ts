@@ -24,6 +24,16 @@ export class Magasin {
   private coffre: Coffre | null = null;
   /** Les cartes que l'agent d'accueil fait apparaître pendant un tour (un tour à la fois : instance.ts, enSerie). */
   cartes: Carte[] = [];
+  /** Qui veut voir chaque carte dès qu'elle est posée (le flux AG-UI de l'accueil), pendant ce tour seulement. */
+  surCarte?: (c: Carte) => void;
+
+  /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
+  carte(c: Carte): void {
+    if (this.cartes.some((x) => JSON.stringify(x) === JSON.stringify(c) || (x.genre === c.genre && (c.genre === "portrait" || (c.genre === "autonomie" && x.genre === "autonomie" && x.domaine === c.domaine)))))
+      return;
+    this.cartes.push(c);
+    this.surCarte?.(c);
+  }
 
   constructor(
     readonly ctx: DurableObjectState,

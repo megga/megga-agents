@@ -60,8 +60,8 @@ async function lireBorne(r: Request, max: number): Promise<string> {
   return new TextDecoder().decode(tout);
 }
 
-async function lireCorps(r: Request): Promise<Record<string, unknown>> {
-  const brut = await lireBorne(r, CORPS_MAX);
+async function lireCorps(r: Request, max = CORPS_MAX): Promise<Record<string, unknown>> {
+  const brut = await lireBorne(r, max);
   if (!brut) return {};
   try {
     const v = JSON.parse(brut);
@@ -315,6 +315,18 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.etat());
     case "POST /accueil":
       return reponse(await moi.accueil(texte((await lireCorps(r)).message, "message")));
+    case "POST /accueil/agui": {
+      // L'accueil en AG-UI (lot C2.3) : la console y branche CopilotKit, avec la session du titulaire. Seul le dernier
+      // message du titulaire compte ; le reste de la conversation est gardé ici, jamais repris de la console.
+      // CopilotKit renvoie toute la conversation à chaque tour : 80 messages d'accueil au plus, cartes comprises.
+      const c = await lireCorps(r, 1024 * 1024);
+      const derniers = Array.isArray(c.messages) ? (c.messages as { role?: unknown; content?: unknown }[]).filter((x) => x?.role === "user") : [];
+      const contenu = derniers.at(-1)?.content;
+      const brut = typeof contenu === "string" ? contenu : Array.isArray(contenu) ? contenu.map((p) => (p && typeof p === "object" && (p as { type?: unknown }).type === "text" ? String((p as { text?: unknown }).text ?? "") : "")).join("") : "";
+      const id = (v: unknown) => (typeof v === "string" && /^[\w-]{1,100}$/.test(v) ? v : crypto.randomUUID());
+      const flux = await moi.accueilFlux(texte(brut.trim(), "message"), { threadId: id(c.threadId), runId: id(c.runId) });
+      return new Response(flux, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+    }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
     case "GET /portrait":
