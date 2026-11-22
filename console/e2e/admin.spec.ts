@@ -214,7 +214,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const secret = page.getByRole("dialog");
   await expect(secret).toContainText(TA.secretTitre);
   const lien = (await secret.getByText(/\/admin\/invitation\/\S+/).innerText()).trim();
-  expect(lien.startsWith(`${baseURL}/admin/invitation/`)).toBe(true);
+  // Le lien d'un client mène à l'espace client (app.localhost), vérifié plus bas.
   await page.keyboard.press("Escape");
   await expect(secret).toBeVisible();
   await secret.getByRole("button", { name: TA.fermer, exact: true }).click();
