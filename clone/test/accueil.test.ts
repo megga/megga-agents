@@ -216,10 +216,12 @@ describe("l'accueil", () => {
     expect((await appel("/accueil", jeton)).corps.autonomie).toEqual({ mails: null, agenda: "proposer", administratif: "observer" });
   });
 
-  it("n'ouvre pas l'accueil à la suite d'une conversation déjà commencée, ni d'un accueil commencé avant C2.1", async () => {
+  it("ouvre l'accueil d'un titulaire qui n'a parlé qu'à son clone, mais pas d'un accueil commencé avant C2.1", async () => {
+    // Un titulaire né avant C2 : l'écran de l'accueil ne montre que le canal accueil, il y trouve l'ouverture.
     const { jeton } = await inscrire("accueil7@exemple.fr");
     await appel("/messages", jeton, { texte: "Bonjour." });
-    expect(((await appel("/conversation", jeton)).corps as Json[]).map((e) => e.canal)).toEqual(["app", "app"]);
+    expect(((await appel("/conversation", jeton)).corps as Json[]).map((e) => e.canal)).toEqual(["app", "app", "accueil"]);
+    expect(((await appel("/conversation", jeton)).corps as Json[]).map((e) => e.canal)).toEqual(["app", "app", "accueil"]);
     const ancien = await inscrire("accueil8@exemple.fr");
     await runInDurableObject(await instanceDe(env, ancien.titulaire, "europe"), async (_o, e) => {
       e.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('tache_accueil', 'ancienne'), ('accueil_tours', '3')");

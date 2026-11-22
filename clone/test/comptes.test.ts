@@ -2,7 +2,7 @@
 // PKCE), le retour échangé par le relais, les jetons chiffrés dans l'instance, l'accès décoché, un autre compte, le
 // débranchement et l'effacement qui retirent l'autorisation chez Google. Google est le faux fournisseur (faux-modeles.js).
 
-import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 
@@ -164,6 +164,22 @@ describe("les comptes Google", () => {
     ({ etat } = await lien(jeton, "google_agenda"));
     expect((await versGoogle()).map((x) => [x.chemin, new URLSearchParams(x.corps).get("token")])).toEqual([["/revoke", "rt-panne"]]);
     expect((await appel("/comptes/retour", jeton, { code: "code-agenda", etat })).corps).toEqual({ services: ["google_agenda"] });
+  });
+
+  it("une révocation en attente est réessayée seule, par l'alarme, même si le titulaire ne revient pas", async () => {
+    const { jeton, titulaire } = await inscrire("comptes9@exemple.fr");
+    // Le faux Google refuse la première révocation de « rt-panne-alarme », à cet essai seul.
+    const { etat } = await lien(jeton, "gmail");
+    await appel("/comptes/retour", jeton, { code: "code-panne-alarme", etat });
+    expect((await appel("/comptes/google", jeton, undefined, "DELETE")).corps).toEqual({ revoque: false });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const stub = await instanceDe(env, titulaire, "europe");
+    // L'échéance, avancée à maintenant ; l'alarme la joue.
+    await runInDurableObject(stub, async (_o, e) => e.storage.sql.exec("UPDATE echeances SET quand = 0 WHERE genre = 'revocations'"));
+    await runDurableObjectAlarm(stub);
+    expect((await versGoogle()).map((x) => [x.chemin, new URLSearchParams(x.corps).get("token")])).toEqual([["/revoke", "rt-panne-alarme"]]);
+    const reste = await runInDurableObject(stub, async (_o, e) => e.storage.sql.exec("SELECT COUNT(*) AS n FROM reglages WHERE cle = 'google_a_revoquer_c'").one().n);
+    expect(reste).toBe(0);
   });
 
   it("tout effacer retire aussi l'autorisation chez Google", async () => {

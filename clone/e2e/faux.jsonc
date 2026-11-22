@@ -4,5 +4,7 @@
   "name": "megga-clone-faux-e2e",
   "main": "../test/faux-modeles.js",
   "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
   "vars": { "NOM": "e2e" }
 }

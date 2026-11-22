@@ -30,7 +30,7 @@ import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { lotIngestion, pointDuJour, prochainHoraire } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, comptesBranches, defiDe, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
+import { auHasard, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
@@ -38,7 +38,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import { MIGRATIONS, SCHEMA, VERSION_SCHEMA } from "./schema";
-import { REPONSE_RETIRE, sansSecret } from "./secrets";
+import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
 export type { ActionMenee, ResultatTache } from "./moteur";
 export { prochainHoraire } from "./echeances";
@@ -232,6 +232,7 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
+    if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
     m.sql(
       "INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, ?, ?, 1, ?)",
       await m.c(r.texte, "regles:texte"),
@@ -273,15 +274,19 @@ export class Titulaire extends DurableObject<Env> {
   // ---------- Le cycle de vie, côté titulaire ----------
 
   /**
-   * Le premier message de l'agent d'accueil, écrit sans modèle, une seule fois dans la vie du clone, et seulement en tête
-   * d'une conversation vide : jamais à la suite d'un fil déjà commencé (un titulaire né avant C2.1 qui a parlé à son
-   * clone), ni de nouveau quand les plus anciens messages s'effacent.
+   * Le premier message de l'agent d'accueil, écrit sans modèle, une seule fois dans la vie du clone : jamais de nouveau
+   * quand les plus anciens messages s'effacent, ni pour un accueil commencé avant C2.1.
    */
   private async ouvrirAccueil(): Promise<void> {
     const m = this.m;
     // Un accueil commencé avant C2.1 (sa tâche existe, sans rien dans la conversation) est déjà ouvert.
+    // Un titulaire né avant C2 qui n'a parlé qu'à son clone (canal app) a aussi droit à son accueil : l'écran de l'accueil ne
+    // montre que le canal accueil, il y voit l'ouverture, jamais un fil vide.
     const ouvert = () =>
-      m.reglage("accueil_ouvert") === "1" || m.reglage("accueil_termine") === "1" || !!m.reglage("tache_accueil") || m.sql("SELECT 1 FROM echanges LIMIT 1").length > 0;
+      m.reglage("accueil_ouvert") === "1" ||
+      m.reglage("accueil_termine") === "1" ||
+      !!m.reglage("tache_accueil") ||
+      m.sql("SELECT 1 FROM echanges WHERE canal = 'accueil' LIMIT 1").length > 0;
     if (ouvert()) return;
     const ouverture = await m.c((OUVERTURE[m.config().langue] ?? OUVERTURE.fr)(await m.prenom()), "echanges:texte");
     // Relu après le chiffrement : deux lectures simultanées n'écrivent jamais deux ouvertures.
@@ -368,7 +373,8 @@ export class Titulaire extends DurableObject<Env> {
         const m = x instanceof Error ? x.message : "";
         ev({ type: "RUN_ERROR", code: m.startsWith("trop de messages") ? "trop_vite" : m.includes("déjà terminé") ? "termine" : "erreur", message: "accueil" });
       } finally {
-        await w.close().catch(() => undefined);
+        // Sans attendre : une console partie sans lire la fin ne laisse aucune promesse en suspens.
+        void w.close().catch(() => undefined);
       }
     })();
     return readable;
@@ -512,6 +518,10 @@ export class Titulaire extends DurableObject<Env> {
    * le précédent.
    */
   async lienCompte(service: string): Promise<{ url: string }> {
+    return this.enSerie(() => this.lienCompteEnSerie(service));
+  }
+
+  private async lienCompteEnSerie(service: string): Promise<{ url: string }> {
     const m = this.m;
     m.titulaire;
     if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
@@ -545,7 +555,7 @@ export class Titulaire extends DurableObject<Env> {
       // autre compte Google que celui déjà branché est refusé. Dans les deux cas, la nouvelle autorisation est retirée.
       if (!j.sujet || (avant && avant.sujet !== j.sujet)) {
         // Sans identifiant, ce peut être le compte déjà branché : sa révocation emporterait aussi ce qui l'est déjà.
-        if (!avant || j.sujet) await revoquer(m, nouveau);
+        if (!avant || j.sujet) await revoquer(m, nouveau, j.sujet);
         throw new Error(j.sujet ? "autorisation invalide : un autre compte Google est déjà branché" : "autorisation invalide : compte Google illisible");
       }
       // Seulement les accès demandés ici et ceux que ce titulaire a déjà donnés dans cette instance, et encore valables :
@@ -555,7 +565,7 @@ export class Titulaire extends DurableObject<Env> {
       // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là
       // (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
       if (!portees.includes(PORTEES[a.service])) {
-        if (!avant) await revoquer(m, nouveau);
+        if (!avant) await revoquer(m, nouveau, j.sujet);
         throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       }
       const garde: JetonsGardes = {
@@ -590,7 +600,7 @@ export class Titulaire extends DurableObject<Env> {
       const j = await jetonsGoogle(m);
       if (!j) throw new Error("compte introuvable");
       await reessayerRevocations(m);
-      const revoque = await revoquer(m, j.renouvellement ?? j.acces);
+      const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
       m.compter("debranchements");
       return { revoque };
@@ -640,6 +650,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
       if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
+      if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
       // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée : plus rien ne part, seul « non » reste.
       if (v.expire_le < Date.now() && decision !== "non") {
         m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ?", id);
@@ -718,7 +729,7 @@ export class Titulaire extends DurableObject<Env> {
       let google: "retire" | "non_confirme" | undefined;
       if (j) {
         const avant = await reessayerRevocations(this.m).catch(() => false);
-        google = (await revoquer(this.m, j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
+        google = (await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
       }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -750,6 +761,7 @@ export class Titulaire extends DurableObject<Env> {
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
       if (e.genre === "point_du_jour") await pointDuJour(m);
       else if (e.genre === "ingestion") await this.enSerie(() => lotIngestion(m, String(donnees.fournisseur)));
+      else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ? AND etat = 'en_attente'", Number(donnees.id));
     }
     const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;

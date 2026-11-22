@@ -4,6 +4,8 @@
   "name": "megga-clone-passerelle-e2e",
   "main": "../passerelle/src/index.ts",
   "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],

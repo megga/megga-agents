@@ -37,36 +37,62 @@ export async function estBranche(m: Magasin, service: string): Promise<boolean> 
   return (await comptesBranches(m)).some((c) => c.service === service && c.etat === "branche");
 }
 
+type ARevoquer = { jeton: string; sujet: string };
+
 /**
- * Retirer une autorisation chez Google. Sans confirmation (Google ou le relais en panne), le jeton est gardé, chiffré, pour
- * réessayer au prochain branchement ou débranchement : une autorisation oubliée chez Google reviendrait avec le prochain
- * consentement (include_granted_scopes).
+ * Retirer une autorisation chez Google. Sans confirmation (Google ou le relais en panne), le jeton est gardé, chiffré, avec
+ * le compte qu'il ouvre, et une alarme réessaie (une heure, puis de plus en plus loin, un jour au plus) : une autorisation
+ * oubliée chez Google reviendrait avec le prochain consentement (include_granted_scopes).
  */
-export async function revoquer(m: Magasin, jeton: string): Promise<boolean> {
+export async function revoquer(m: Magasin, jeton: string, sujet: string): Promise<boolean> {
   const ok = await m.env.RELAIS.revoquerGoogle(jeton).catch(() => false);
   if (!ok) {
     const l = await aRevoquer(m);
-    l.push(jeton);
-    m.poser("google_a_revoquer_c", await m.c(JSON.stringify(l.slice(-10)), "reglages:google_a_revoquer"));
+    if (l.length >= 100) m.compter("revocations_perdues");
+    l.push({ jeton, sujet });
+    await garderARevoquer(m, l.slice(-100));
     m.compter("revocations_en_attente");
+    await m.planifier("revocations", Date.now() + 3600_000, { essai: 1 });
   }
   return ok;
 }
 
-async function aRevoquer(m: Magasin): Promise<string[]> {
+async function aRevoquer(m: Magasin): Promise<ARevoquer[]> {
   const c = m.reglage("google_a_revoquer_c");
-  return c ? (JSON.parse(await m.d(c, "reglages:google_a_revoquer")) as string[]) : [];
+  if (!c) return [];
+  const l = JSON.parse(await m.d(c, "reglages:google_a_revoquer")) as (ARevoquer | string)[];
+  // Une liste d'avant (des jetons seuls) : un compte inconnu.
+  return l.map((x) => (typeof x === "string" ? { jeton: x, sujet: "" } : x));
 }
 
-/** Réessayer les révocations en attente ; vrai s'il n'en reste aucune. */
+async function garderARevoquer(m: Magasin, l: ARevoquer[]): Promise<void> {
+  if (l.length) m.poser("google_a_revoquer_c", await m.c(JSON.stringify(l), "reglages:google_a_revoquer"));
+  else m.sql("DELETE FROM reglages WHERE cle = 'google_a_revoquer_c'");
+}
+
+/**
+ * Réessayer les révocations en attente ; vrai s'il n'en reste aucune. Jamais celles du compte branché en ce moment : chez
+ * Google, l'ancien jeton et le nouveau tiennent à la même autorisation, et la retirer débrancherait le compte. Le titulaire
+ * qui rebranche ce compte y a de nouveau consenti : elles sont abandonnées.
+ */
 export async function reessayerRevocations(m: Magasin): Promise<boolean> {
   const l = await aRevoquer(m);
   if (!l.length) return true;
-  const reste: string[] = [];
-  for (const j of l) if (!(await m.env.RELAIS.revoquerGoogle(j).catch(() => false))) reste.push(j);
-  if (reste.length) m.poser("google_a_revoquer_c", await m.c(JSON.stringify(reste), "reglages:google_a_revoquer"));
-  else m.sql("DELETE FROM reglages WHERE cle = 'google_a_revoquer_c'");
+  const branche = (await jetonsGoogle(m))?.sujet;
+  const reste: ARevoquer[] = [];
+  for (const x of l) {
+    if (branche && x.sujet === branche) continue;
+    if (!(await m.env.RELAIS.revoquerGoogle(x.jeton).catch(() => false))) reste.push(x);
+  }
+  await garderARevoquer(m, reste);
   return !reste.length;
+}
+
+/** L'échéance « revocations » : réessayer, et se replanifier plus loin s'il en reste. */
+export async function echeanceRevocations(m: Magasin, essai: number): Promise<void> {
+  if (await reessayerRevocations(m)) return;
+  const prochain = Math.min(86_400_000, 3600_000 * 2 ** Math.min(essai, 5));
+  await m.planifier("revocations", Date.now() + prochain, { essai: essai + 1 });
 }
 
 const b64url = (o: Uint8Array) => btoa(String.fromCharCode(...o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

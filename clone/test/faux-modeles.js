@@ -161,12 +161,12 @@ function maison(corps) {
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
 const identite = (email, verifie = true) => `e30.${btoa(JSON.stringify({ sub: `sub-${email.replace(/[^a-z0-9]/g, "-")}`, email, email_verified: verifie })).replace(/=+$/, "")}.sig`;
-// Google en panne pour la première révocation de « rt-panne », puis de retour.
-let pannes = 1;
+// Google en panne pour la première révocation de chacun de ces jetons, puis de retour.
+const pannes = new Map([["rt-panne", 1], ["rt-panne-alarme", 1]]);
 function google(chemin, f) {
   if (chemin === "/revoke") {
-    if (f.get("token") === "rt-panne" && pannes > 0) {
-      pannes--;
+    if ((pannes.get(f.get("token")) ?? 0) > 0) {
+      pannes.set(f.get("token"), pannes.get(f.get("token")) - 1);
       return json({ error: "backend_error" }, 503);
     }
     return json({});
@@ -184,6 +184,7 @@ function google(chemin, f) {
     "code-adresse-non-verifiee": { scope: `openid email ${GMAIL} ${AGENDA}`, refresh_token: "rt-nv", email: "camille@entreprise.example", verifie: false },
     "code-sans-identite": { scope: `openid email ${GMAIL}`, refresh_token: "rt-sans", sans: true },
     "code-panne": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne", email: "camille@gmail.example" },
+    "code-panne-alarme": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne-alarme", email: "camille@gmail.example" },
   };
   const s = scenarios[f.get("code")];
   if (!s) return json({ error: "invalid_grant" }, 400);

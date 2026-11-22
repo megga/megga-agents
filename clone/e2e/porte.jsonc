@@ -6,6 +6,8 @@
   "name": "megga-clone-e2e",
   "main": "../src/index.ts",
   "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Titulaire"] }],

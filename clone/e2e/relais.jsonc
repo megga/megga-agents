@@ -4,6 +4,8 @@
   "name": "megga-clone-relais-e2e",
   "main": "../relais/src/index.ts",
   "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "GOOGLE_CLIENT_ID": "client-essai.apps.googleusercontent.com",
