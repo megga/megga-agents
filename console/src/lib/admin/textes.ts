@@ -133,6 +133,8 @@ export const TA = {
     "tarifs.regler": "Changer les tarifs",
     "comptes.voir": "Voir les comptes de la console",
     "comptes.gerer": "Suspendre un compte",
+    "clones.voir": "Voir les clones, en nombres",
+    "clones.gerer": "Couper ou relancer un clone",
     "equipe.gerer": "Gérer l'équipe",
     "journal.voir": "Lire le journal",
     "alertes.regler": "Régler les alertes envoyées",
@@ -195,6 +197,8 @@ export const TA = {
     "comptes.suspendu": "Suspendre un compte",
     "comptes.reactive": "Réactiver un compte",
     "comptes.deconnecte": "Déconnecter partout",
+    "clones.coupe": "Couper un clone",
+    "clones.relance": "Relancer un clone",
     "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",
@@ -341,6 +345,7 @@ export const TA = {
   groupeCouts: "Coûts",
   groupeComptes: "Comptes",
   groupeEquipe: "Équipe",
+  groupeClones: "Clones",
 
   // Les rôles fixes et de départ
   roleSuperadmin: "Superadmin",

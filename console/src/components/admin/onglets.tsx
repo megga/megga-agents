@@ -9,9 +9,9 @@ export function avecPeriode(onglets: { href: string; texte: string; periode?: bo
   return onglets.map((o) => ({ href: o.periode && garde ? `${o.href}?jours=${jours}` : o.href, texte: o.texte }));
 }
 
-export function Onglets({ onglets, actif }: { onglets: { href: string; texte: string }[]; actif: string }) {
+export function Onglets({ onglets, actif, nom }: { onglets: { href: string; texte: string }[]; actif: string; nom?: string }) {
   return (
-    <nav className="flex max-w-full flex-wrap gap-1 pb-1">
+    <nav aria-label={nom} className="flex max-w-full flex-wrap gap-1 pb-1">
       {onglets.map((o) => (
         <Link
           key={o.href}

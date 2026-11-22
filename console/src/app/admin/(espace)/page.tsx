@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Barres } from "@/components/admin/barres";
 import { Carte } from "@/components/admin/carte";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Pastille, type Etat } from "@/components/admin/pastille";
 import { ChoixPeriode } from "@/components/admin/periode";
+import { ChoixPopulation } from "@/components/admin/population";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
 import { peut, type Acces } from "@/lib/admin/acces";
@@ -140,11 +142,14 @@ export default async function VueEnsemble({ searchParams }: PageProps<"/admin">)
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TA.vueEnsemble}</h1>;
   const moteur = peut(a, "clients.voir");
   const comptes = peut(a, "comptes.voir"); // jamais à un externe (droitsEffectifs)
-  if (!moteur && !comptes) return titre;
+  const clones = peut(a, "clones.voir");
+  // Rien côté entreprises, mais les clones : leur écran directement.
+  if (!moteur && !comptes) return clones ? redirect("/admin/clones") : titre;
   const jours = joursDe((await searchParams).jours);
   return (
     <>
       {titre}
+      {clones && <ChoixPopulation actif="/admin" />}
       {comptes && <ChoixPeriode jours={jours} chemin="/admin" />}
       {moteur && <BlocMoteur jours={jours} a={a} periode={!comptes} />}
       {comptes && <BlocConsole jours={jours} />}

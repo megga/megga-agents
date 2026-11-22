@@ -17,7 +17,7 @@ const NOM = "console"; // un seul objet, donc un seul conteneur
 // Les secrets du Worker remis au conteneur (secrets.sh). Sans les deux premiers, la console ne démarre pas : sans
 // CONSOLE_BASE_URL, elle écrirait dans un fichier SQLite du conteneur, perdu à la veille.
 const SECRETS_REQUIS = ["BETTER_AUTH_SECRET", "CONSOLE_BASE_URL"];
-const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON"];
+const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON"];
 const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL"];
 
 /** L'adresse que le conteneur appelle pour envoyer un courriel : elle n'existe que pour lui (interceptOutboundHttp). */
