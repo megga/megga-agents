@@ -136,4 +136,6 @@ export const T = {
   revenirEffet: (n: number) => `Votre agent reprend les réglages de la version ${n}. Celle d'aujourd'hui reste dans l'historique.`,
   revenirParMegga: "MEGGA s'occupe de votre agent en ce moment : revenir à une version passe par MEGGA.",
   revenirImpossible: "On ne revient qu'à une version publiée, autre que celle en service.",
+  revenirOrdre: (n: number) => `La version ${n} est en service. Votre installation l'appliquera dans les prochaines minutes.`,
+  parVous: "Vous",
 } as const;

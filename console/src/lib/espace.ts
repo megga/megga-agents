@@ -43,6 +43,16 @@ export function chiffresDe(activite: unknown): Chiffres {
   return { personnes: nombre(a.personnes), messages: nombre(a.tours), delai: nombre(objet(objet(a.delais).reponse).moyenne) };
 }
 
+/**
+ * L'agent en ligne d'après son suivi. Hors Cloudflare, l'atelier le tire du dernier relevé de l'installation (installation) :
+ * muette, révoquée ou son agent en panne, elle n'est pas en ligne et ses chiffres sont anciens. Sans installation (les zones
+ * de la porte), un suivi lu est celui de l'instant : le conteneur a répondu.
+ */
+export function enLigneDe(suivi: unknown): boolean {
+  const i = objet(objet(suivi).installation);
+  return i.silencieuse !== true && i.revoquee == null && objet(i.agent).ok !== false;
+}
+
 /** Revenir à une version depuis l'espace : une version publiée, autre que celle en service (une est en service). */
 export function revenirPossible(v: { version: number; etat: string }, enService: number | null): boolean {
   return enService !== null && v.etat === "publiee" && v.version !== enService;

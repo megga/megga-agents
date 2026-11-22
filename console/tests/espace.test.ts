@@ -11,9 +11,9 @@ import { POST as revenir } from "@/app/api/accueil/[client]/versions/[numero]/ac
 import { RailEspace } from "@/components/console/rail-espace";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
-import { chiffresDe, entreeActive, entreesEspace, revenirPossible } from "@/lib/espace";
+import { chiffresDe, enLigneDe, entreeActive, entreesEspace, revenirPossible } from "@/lib/espace";
 import { T } from "@/lib/textes";
-import { baseEssai, membre } from "./admin/aides";
+import { baseEssai, membre, roleVide } from "./admin/aides";
 
 // L'espace du client (lot E4.1) : son menu, l'accueil d'un agent en service, ses alertes et ses versions, et la route qui revient
 // à une version d'avant. L'atelier est simulé derrière fetch : chaque appel part au nom du client (X-Megga-Client).
@@ -60,9 +60,11 @@ const ALERTES = [
 ];
 
 type Appel = { methode: string; chemin: string; entetes: Record<string, string> };
-const simule = vi.hoisted(() => ({ appels: [] as Appel[], fiche: {} as Record<string, unknown>, suivi: null as unknown, refus: {} as Record<string, [number, string]> }));
+const simule = vi.hoisted(() => ({ appels: [] as Appel[], fiche: {} as Record<string, unknown>, suivi: null as unknown,
+  refus: {} as Record<string, [number, string]>, activer: {} as Record<string, unknown>, panne: false }));
 
 function atelier(url: string, init: RequestInit): Response {
+  if (simule.panne) throw new TypeError("fetch failed"); // l'atelier injoignable
   const u = new URL(url);
   const chemin = u.pathname.replace(`/atelier/clients/${CLIENT}`, "") + u.search;
   simule.appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string> });
@@ -76,7 +78,7 @@ function atelier(url: string, init: RequestInit): Response {
   if (chemin.startsWith("/alertes")) return Response.json({ periode_jours: 7, alertes: ALERTES });
   if (chemin === "/versions") return Response.json({ versions: VERSIONS });
   const n = /^\/versions\/(\d+)(\/activer)?$/.exec(chemin);
-  if (n && n[2]) return Response.json({ client: CLIENT, version_en_service: Number(n[1]), retour: true, annuaire: { ok: true, redemarre: true } });
+  if (n && n[2]) return Response.json({ client: CLIENT, version_en_service: Number(n[1]), retour: true, annuaire: { ok: true, redemarre: true }, ...simule.activer });
   const v = n && VERSIONS.find((x) => x.version === Number(n[1]));
   if (v) return Response.json({ ...v, config: { ...CONFIG, ton: `ton ${v.version}` } });
   return Response.json({ erreur: "version inconnue" }, { status: 404 });
@@ -93,12 +95,17 @@ beforeEach(async () => {
   simule.fiche = {};
   simule.suivi = SUIVI;
   simule.refus = {};
+  simule.activer = {};
+  simule.panne = false;
   etat.db = await baseEssai();
   await membre(etat.db, { utilisateur: "client", role: "administration", externe: true, perimetre: [CLIENT] });
   await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
   await membre(etat.db, { utilisateur: "preparateur", role: "administration" });
   await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
   await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'administration'", JSON.stringify(["clients.voir", "versions.preparer"]));
+  // Préparer sans voir les clients : l'admin ne lui ouvre aucune fiche, l'espace non plus.
+  await membre(etat.db, { utilisateur: "sansvoir", role: await roleVide(etat.db) });
+  await etat.db.ecrire("UPDATE admin_role SET droits = ? WHERE id = 'vide'", JSON.stringify(["versions.preparer"]));
   etat.qui = "client";
 });
 afterEach(() => {
@@ -146,14 +153,16 @@ describe("le menu de l'espace", () => {
     expect(compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true })).lien).toEqual({ href: "/admin", texte: TA.administration });
   });
 
-  it("la mise en page : 404 hors du périmètre ou sans le droit de préparer, sans appel à l'atelier", async () => {
+  it("la mise en page : 404 hors du périmètre, sans voir le client ou sans pouvoir préparer, sans appel à l'atelier", async () => {
     const mise = (client = CLIENT) => EspaceClient({ children: null, params: params(client) } as never);
     const [r] = elements(await mise(), RailEspace);
     expect(r.props).toMatchObject({ client: CLIENT, entreprise: "Agence des Essais", megga: false });
     simule.appels = [];
     await expect(mise("autre-client")).rejects.toThrow("404");
-    etat.qui = "lecteur";
-    await expect(mise()).rejects.toThrow("404");
+    for (const qui of ["lecteur", "sansvoir"]) {
+      etat.qui = qui;
+      await expect(mise(), qui).rejects.toThrow("404");
+    }
     expect(simule.appels).toEqual([]);
     etat.qui = "chef";
     expect(elements(await mise(), RailEspace)[0].props.megga).toBe(true);
@@ -174,20 +183,45 @@ describe("l'accueil d'un agent en service", () => {
     expect(chiffresDe(null)).toEqual({ personnes: null, messages: null, delai: null });
     simule.suivi = { activite: { personnes: 1, tours: 4 } };
     expect(html(await EnLigne({ client: CLIENT, prenom: "Léa" }))).toContain(`>${TA.inconnu}<`);
-    simule.refus = { "/suivi?jours=7": [502, "suivi indisponible : le conteneur du client ne répond pas"] };
-    const h = html(await EnLigne({ client: CLIENT, prenom: "Léa" }));
-    expect(h).toContain(enHtml(T.serviceIndisponible));
-    expect(h).not.toContain(T.enLigne);
-    expect(h).not.toContain("conteneur");
+    // Un refus, même une phrase de l'atelier (hors Cloudflare : 409), ou l'atelier injoignable : la phrase simple.
+    for (const [quoi, regler] of [["502", () => (simule.refus = { "/suivi?jours=7": [502, "suivi indisponible : le conteneur ne répond pas"] })],
+      ["409", () => (simule.refus = { "/suivi?jours=7": [409, "suivi indisponible : pas encore de suivi"] })],
+      ["injoignable", () => (simule.panne = true)]] as const) {
+      regler();
+      const h = html(await EnLigne({ client: CLIENT, prenom: "Léa" }));
+      expect(h, quoi).toContain(enHtml(T.serviceIndisponible));
+      expect(h, quoi).not.toContain(T.enLigne);
+      expect(h, quoi).not.toMatch(/suivi|atelier|conteneur/i);
+    }
   });
 
-  it("la page : l'en-tête seulement pour un agent en service, la conversation toujours", async () => {
+  it("hors Cloudflare, une installation muette, révoquée ou son agent en panne : ni « en ligne » ni chiffres anciens", async () => {
+    const installation = { silencieuse: false, revoquee: null, agent: { ok: true } };
+    expect(enLigneDe({ activite: {}, installation })).toBe(true);
+    expect(enLigneDe({ activite: {} })).toBe(true);
+    for (const autre of [{ silencieuse: true }, { revoquee: 1_800_000_000 }, { agent: { ok: false } }]) {
+      expect(enLigneDe({ installation: { ...installation, ...autre } }), JSON.stringify(autre)).toBe(false);
+      simule.suivi = { ...SUIVI, installation: { ...installation, ...autre } };
+      const h = html(await EnLigne({ client: CLIENT, prenom: "Léa" }));
+      expect(h).toContain(enHtml(T.serviceIndisponible));
+      for (const t of [T.enLigne, T.septJours, ">42<"]) expect(h, t).not.toContain(t);
+    }
+  });
+
+  it("la page : l'en-tête seulement pour un agent en service, la conversation toujours ; l'atelier injoignable, une phrase", async () => {
     const page = async () => (await PageAccueil({ params: params() } as never)) as ReactElement<{ enTete: ReactNode; entreprise: string }>;
     const enService = await page();
     expect(elements(enService.props.enTete, EnLigne)[0].props).toEqual({ client: CLIENT, prenom: "Léa" });
     simule.fiche = { version_en_service: null };
     expect((await page()).props.enTete).toBeNull();
     expect(lectures().filter((l) => l.includes("suivi"))).toEqual([]);
+    simule.refus = { "/accueil": [500, "porte non réglée (PORTE_URL)"] };
+    expect(html(await page())).toContain(enHtml(T.serviceIndisponible));
+    simule.refus = {};
+    simule.panne = true;
+    expect(html(await page())).toContain(enHtml(T.serviceIndisponible));
+    etat.qui = "sansvoir";
+    await expect(page()).rejects.toThrow("404");
   });
 });
 
@@ -201,6 +235,17 @@ describe("les alertes de l'espace", () => {
     expect(h).toContain('href="/accueil/agence-essai/alertes?jours=1"');
     expect(lectures()).toEqual(["GET ", "GET /alertes?jours=30"]);
     auNomDuClient();
+    // Le détail est technique (l'annuaire, les jetons, les codes de Meta) : à MEGGA seulement.
+    for (const t of [TA.detail, "RuntimeError", "conteneur arrêté"]) expect(h, t).not.toContain(t);
+  });
+
+  it("une lecture refusée : la phrase simple ; sans voir le client : 404", async () => {
+    simule.refus = { "/alertes?jours=7": [502, "suivi indisponible : la porte n'a pas répondu"] };
+    const h = html(await page());
+    expect(h).toContain(enHtml(T.serviceIndisponible));
+    expect(h).not.toContain("porte");
+    etat.qui = "sansvoir";
+    await expect(page()).rejects.toThrow("404");
   });
 
   it("jamais mis en service : aucune alerte lue ; hors du périmètre : 404, sans appel", async () => {
@@ -217,12 +262,21 @@ describe("les versions de l'espace", () => {
   const page = (v?: string) => VersionsEspace({ params: params(), searchParams: Promise.resolve(v ? { v } : {}) } as never);
   const revenirDe = async (v: string) => elements(await page(v), Revenir)[0]?.props;
 
-  it("l'historique : chaque version s'ouvre dans l'espace ; ni préparer, ni essayer, ni forcer", async () => {
+  it("l'historique : chaque version s'ouvre dans l'espace, préparée par MEGGA ou par vous", async () => {
     const h = html(await page());
     expect([...h.matchAll(/href="([^"]*\?v=\d+)"/g)].map((m) => m[1])).toEqual([3, 2, 1].map((n) => `/accueil/agence-essai/versions?v=${n}`));
-    for (const t of [TA.preparerBrouillon, TA.essaiTitre(3), TA.forcer, TA.mettreEnService]) expect(h, t).not.toContain(enHtml(t));
+    expect(h).toContain(`>${T.parVous}<`);
+    expect(h).not.toContain(TA.parLeClient);
     expect(lectures()).toEqual(["GET ", "GET /versions"]);
     auNomDuClient();
+    etat.qui = "chef";
+    expect(html(await page())).toContain(TA.parLeClient);
+  });
+
+  it("un brouillon ouvert : ni préparer, ni essayer, ni forcer, ni mettre en service", async () => {
+    const h = html(await page("3"));
+    expect(h).toContain(TA.versionNumero(3));
+    for (const t of [TA.preparerBrouillon, TA.essaiTitre(3), TA.forcer, TA.mettreEnService, TA.revenirVersion]) expect(h, t).not.toContain(enHtml(t));
   });
 
   it("revenir : une version publiée autre que celle en service ; ce qui change par rapport à elle", async () => {
@@ -233,16 +287,29 @@ describe("les versions de l'espace", () => {
     expect(html(await page("3"))).not.toContain(enHtml(TA.revenirVersion));
   });
 
-  it("MEGGA a repris la main : pas de geste, la raison ; une version inconnue : sa phrase", async () => {
+  it("le geste pour le client, ou un membre de MEGGA avec clients.piloter ; sans ce droit, aucun bouton qui ne fait rien", async () => {
+    etat.qui = "preparateur";
+    expect((await revenirDe("1"))?.possible).toBe(false);
+    expect(html(await page("1"))).not.toContain(enHtml(TA.revenirVersion));
+    etat.qui = "chef";
+    expect((await revenirDe("1"))?.possible).toBe(true);
+  });
+
+  it("MEGGA a repris la main : pas de geste, la raison ; une version inconnue n'ouvre rien ; une lecture refusée, la phrase", async () => {
     simule.fiche = { gere_par_megga: true };
     expect((await revenirDe("1"))?.possible).toBe(false);
     expect(html(await page("1"))).toContain(enHtml(T.revenirParMegga));
-    expect(html(await page("9"))).toContain("version inconnue");
+    const inconnue = html(await page("9"));
+    expect(inconnue).not.toContain("version inconnue");
+    expect(inconnue).not.toContain(enHtml(T.serviceIndisponible));
+    simule.refus = { "/versions": [502, "base injoignable"] };
+    expect(html(await page())).toContain(enHtml(T.serviceIndisponible));
   });
 
   it("le geste : le bouton seulement s'il est possible", () => {
-    expect(html(createElement(Revenir, { client: CLIENT, numero: 1, possible: false }))).toBe("");
-    expect(html(createElement(Revenir, { client: CLIENT, numero: 1, possible: true }))).toContain(enHtml(TA.revenirVersion));
+    const geste = (possible: boolean) => html(createElement(Revenir, { client: CLIENT, numero: 1, possible, enService: 2 }));
+    expect(geste(false)).toBe("");
+    expect(geste(true)).toContain(enHtml(TA.revenirVersion));
     expect(revenirPossible({ version: 1, etat: "publiee" }, null)).toBe(false);
   });
 });
@@ -259,12 +326,18 @@ describe("revenir à une version d'avant (la route)", () => {
 
   it("au nom du client, la version publiée remise en service ; rien d'autre ne revient au navigateur", async () => {
     const r = await revenir(requete("client"), cible("1"));
-    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1 }]);
+    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1, ordre: false }]);
     expect(lectures()).toEqual(["GET ", "GET /versions/1", "POST /versions/1/activer"]);
     auNomDuClient();
     const j = await etat.db.un<{ action: string; detail: string; resultat: string }>("SELECT action, detail, resultat FROM admin_journal WHERE qui = ?", "client");
     expect(j).toMatchObject({ action: "accueil.revenir", resultat: "ok" });
     expect(JSON.parse(j!.detail)).toEqual({ version: 1 });
+  });
+
+  it("hors Cloudflare : un ordre part à l'installation, la réponse le dit", async () => {
+    simule.activer = { annuaire: { zone: "client", porte: false }, pilotage: { ordre: 7, installation: true } };
+    const r = await revenir(requete("client"), cible("1"));
+    expect([r.status, await r.json()]).toEqual([200, { version_en_service: 1, ordre: true }]);
   });
 
   it("ni un brouillon, ni celle en service : 409, rien n'est mis en service", async () => {
@@ -281,6 +354,7 @@ describe("revenir à une version d'avant (la route)", () => {
     expect((await revenir(requete("client"), cible("1", "autre-client"))).status).toBe(404);
     expect((await revenir(requete("lecteur"), cible("1"))).status).toBe(403);
     expect((await revenir(requete("preparateur"), cible("1"))).status).toBe(403);
+    expect((await revenir(requete("sansvoir"), cible("1"))).status).toBe(403);
     expect((await revenir(requete("client"), cible("abc"))).status).toBe(400);
     expect(simule.appels).toEqual([]);
     expect((await revenir(requete("chef"), cible("1"))).status).toBe(200);

@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import { RailEspace } from "@/components/console/rail-espace";
-import { DROIT_ACCUEIL, ficheDuRendu } from "@/lib/accueil";
+import { ficheDuRendu, gardeEspace } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
-import { gardePage } from "@/lib/admin/garde";
 import { imageDe } from "@/lib/admin/photo";
 import { pret } from "@/lib/base";
 
@@ -11,7 +10,7 @@ import { pret } from "@/lib/base";
 // mise en page ne se rejoue pas à la navigation). L'atelier injoignable : le menu se contente de l'identifiant du client.
 export default async function EspaceClient({ children, params }: LayoutProps<"/accueil/[client]">) {
   const { client } = await params;
-  const a = await gardePage(DROIT_ACCUEIL, client);
+  const a = await gardeEspace(client);
   if (!atelierBranche()) notFound();
   const fiche = await ouRefus(ficheDuRendu(client));
   if (fiche instanceof RefusChamps && fiche.statut === 404) notFound();

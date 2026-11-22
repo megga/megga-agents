@@ -1,4 +1,5 @@
 import "server-only";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { sessionDe } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireEr
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
-import { origineAdmise } from "./admin/garde";
+import { gardePage, origineAdmise } from "./admin/garde";
 import { accesDe } from "./admin/membres";
 import { TA } from "./admin/textes";
 import { T } from "./textes";
@@ -40,7 +41,10 @@ export function urlAccueil(client: string): string {
   return `${racine()}/clients/${encodeURIComponent(client)}/accueil`;
 }
 
-/** Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. */
+/**
+ * Un appel à l'atelier au nom du client, borné comme ceux de l'admin ; un refus de l'atelier garde sa phrase. Une panne
+ * (atelier injoignable ou muet) est dite simplement au client ; le journal du serveur garde la vraie cause.
+ */
 async function appel<T>(client: string, chemin: string, methode: "GET" | "POST", corps?: unknown, attente = ATTENTE_MS): Promise<T> {
   const arret = new AbortController();
   const minuterie = setTimeout(() => arret.abort(), attente);
@@ -68,12 +72,15 @@ async function appel<T>(client: string, chemin: string, methode: "GET" | "POST",
       throw refus;
     }
     const lu: unknown = await r.json().catch(() => null);
-    if (!lu || typeof lu !== "object") throw new RefusChamps(502, TA.atelierRefus);
+    if (!lu || typeof lu !== "object") {
+      console.error("accueil : réponse illisible de l'atelier");
+      throw new RefusChamps(502, T.serviceIndisponible);
+    }
     return lu as T;
   } catch (e) {
     if (e instanceof RefusChamps) throw e;
     console.error("accueil :", arret.signal.aborted ? "pas de réponse à temps" : "atelier injoignable");
-    throw new RefusChamps(arret.signal.aborted ? 504 : 502, arret.signal.aborted ? TA.atelierLent : TA.atelierInjoignable);
+    throw new RefusChamps(arret.signal.aborted ? 504 : 502, T.serviceIndisponible);
   } finally {
     clearTimeout(minuterie);
   }
@@ -115,9 +122,12 @@ export const accueil = {
   outils: (client: string) => appel<{ outils: { id: string; titre: string; description: string; branche: boolean }[] }>(client, "/outils", "GET"),
   lienOutil: (client: string, outil: string, retour: string | null) =>
     appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
-  activer: (client: string, version: number) => appel<{ version_en_service: number }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
-  // L'espace du client (lot E4.1) : au nom du client, l'atelier ne rend jamais les coûts (réservés à MEGGA).
-  suivi: (client: string, jours: Jours) => appel<{ activite?: unknown }>(client, `/suivi?jours=${jours}`, "GET"),
+  // pilotage : hors Cloudflare, un ordre signé part à l'installation, qui l'applique à son prochain relevé.
+  activer: (client: string, version: number) =>
+    appel<{ version_en_service: number; pilotage?: { ordre?: unknown } }>(client, `/versions/${version}/activer`, "POST", {}, ATTENTE_ACTIVER_MS),
+  // L'espace du client (lot E4.1) : au nom du client, l'atelier ne rend jamais les coûts (réservés à MEGGA). installation :
+  // hors Cloudflare, l'état de son dernier relevé.
+  suivi: (client: string, jours: Jours) => appel<{ activite?: unknown; installation?: unknown }>(client, `/suivi?jours=${jours}`, "GET"),
   alertes: (client: string, jours: Jours) => appel<{ periode_jours: number; alertes: Alerte[] }>(client, `/alertes?jours=${jours}`, "GET"),
   versions: (client: string) => appel<{ versions: Version[] }>(client, "/versions", "GET"),
   version: (client: string, n: number) => appel<Version>(client, `/versions/${n}`, "GET"),
@@ -125,6 +135,16 @@ export const accueil = {
 
 /** La fiche du client, lue une fois par rendu : la mise en page de l'espace et sa page la demandent chacune (cache de React). */
 export const ficheDuRendu = cache((client: string) => accueil.client(client));
+
+/**
+ * Qui ouvre l'espace d'un client (lot E4.1), sa mise en page et chacun de ses écrans : un membre qui voit ce client
+ * (clients.voir, comme sa fiche dans l'admin, qui en montre les mêmes données) et peut préparer ses versions ; sinon 404.
+ */
+export async function gardeEspace(client: string): Promise<Acces> {
+  const a = await gardePage("clients.voir", client);
+  if (!peut(a, DROIT_ACCUEIL)) notFound();
+  return a;
+}
 
 /**
  * Qui peut parler à l'accueil d'un client : un membre en cours, qui voit ce client et peut préparer ses versions. Hors GET,

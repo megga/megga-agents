@@ -6,9 +6,9 @@ import type { Alerte, AlertesEnvoyees, EtatAlerte, Jours } from "@/lib/admin/ate
 import { estEnCours, texteGenre } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 
-// Le tableau des alertes, partagé par l'écran Alertes (tous les clients du périmètre) et l'onglet Alertes d'un client :
-// quoi (dit en clair, en cours ou résolue), quand, le client (sur l'écran de tous), le détail. Déjà triées par l'appelant.
-// Côté serveur seulement (il lit suivi.ts).
+// Le tableau des alertes, partagé par l'écran Alertes (tous les clients du périmètre), l'onglet Alertes d'un client et l'écran
+// Alertes de l'espace du client (lot E4.1) : quoi (dit en clair, en cours ou résolue), quand, le client (sur l'écran de tous),
+// le détail (technique : à MEGGA seulement). Déjà triées par l'appelant. Côté serveur seulement (il lit suivi.ts).
 
 /** En cours : un souci qui dure ; résolue : une panne de conteneur, avec son heure ; un fait passé n'a pas d'état. */
 function EtatAlerte({ alerte }: { alerte: Alerte }) {
@@ -17,13 +17,15 @@ function EtatAlerte({ alerte }: { alerte: Alerte }) {
   return null;
 }
 
-export function TableauAlertes({ alertes, jours, avecClient = false }: {
+export function TableauAlertes({ alertes, jours, avecClient = false, avecDetail = true }: {
   alertes: (Alerte & { client: string; nom?: string })[];
   jours: Jours;
   /** La colonne du client (son nom montré, sinon son identifiant) : sur l'écran de tous seulement. */
   avecClient?: boolean;
+  /** La colonne du détail, technique (l'annuaire, les jetons, les codes de Meta) : pas dans l'espace du client. */
+  avecDetail?: boolean;
 }) {
-  const colonnes = [TA.quoi, TA.quand, ...(avecClient ? [TA.client] : []), TA.detail];
+  const colonnes = [TA.quoi, TA.quand, ...(avecClient ? [TA.client] : []), ...(avecDetail ? [TA.detail] : [])];
   return (
     <Tableau
       colonnes={colonnes}
@@ -42,7 +44,7 @@ export function TableauAlertes({ alertes, jours, avecClient = false }: {
               </Link>,
             ]
           : []),
-        <span key="detail" className="text-[13px] break-words text-muted-ink">{a.detail}</span>,
+        ...(avecDetail ? [<span key="detail" className="text-[13px] break-words text-muted-ink">{a.detail}</span>] : []),
       ])}
     />
   );

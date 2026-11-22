@@ -15,7 +15,6 @@ function creeLe(v: Version["cree_le"]): string {
   return typeof v === "string" ? TA.instant(v) : TA.inconnu;
 }
 
-const auteur = (a: Version["auteur"]) => (a === "megga" ? TA.parMegga : a === "client" ? TA.parLeClient : TA.inconnu);
 
 /** Ce qui change d'une configuration à l'autre : le réglage, avant, après (repliés sous le réglage dans un cadre étroit). */
 export function TableauDifferences({ liste }: { liste: Difference[] }) {
@@ -39,13 +38,18 @@ export function PastillesVersion({ v, enService }: { v: Version; enService: numb
   );
 }
 
-/** L'historique : chaque version ouvre lien(n) ; brouillon ou publiée, en service, préparée par MEGGA ou par le client. */
-export function Historique({ versions, enService, choisie, lien }: {
+/**
+ * L'historique : chaque version ouvre lien(n) ; brouillon ou publiée, en service, préparée par MEGGA ou par le client
+ * (parLeClient : comment le dire, « Vous » dans l'espace du client).
+ */
+export function Historique({ versions, enService, choisie, lien, parLeClient = TA.parLeClient }: {
   versions: Version[];
   enService: number | null;
   choisie: number | null;
   lien: (n: number) => string;
+  parLeClient?: string;
 }) {
+  const auteur = (a: Version["auteur"]) => (a === "megga" ? TA.parMegga : a === "client" ? parLeClient : TA.inconnu);
   return (
     <Tableau
       colonnes={[TA.version, TA.etat, TA.prepareePar, TA.base, TA.essais, TA.creeeLe]}
