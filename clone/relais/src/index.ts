@@ -23,11 +23,50 @@ export interface EnvRelais {
 
 /** Le corps d'un mail, en texte : la partie texte, sinon la partie HTML sans ses balises ; borné. */
 const CORPS_MAX = 20_000;
-type Partie = { mimeType?: string; body?: { data?: string }; parts?: Partie[] };
+type Partie = { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; attachmentId?: string }; parts?: Partie[] };
 
-function decoder64(b: string): string {
-  const octets = Uint8Array.from(atob(b.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+/** Les octets 0x80 à 0x9F de windows-1252 (le reste est celui de l'ISO-8859-1). */
+const CP1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+
+/** Des octets en texte, selon le jeu de caractères de la partie (Gmail rend les octets d'origine) ; UTF-8 sinon. */
+function decoderOctets(octets: Uint8Array, jeu: string): string {
+  const j = jeu.toLowerCase().replace(/["']/g, "").trim();
+  if (/^(iso-?8859-1|latin-?1|windows-1252|cp1252|us-ascii|ascii)$/.test(j))
+    return Array.from(octets, (o) => (o >= 0x80 && o <= 0x9f ? CP1252[o - 0x80] : String.fromCharCode(o))).join("");
+  if (j && !/^utf-?8$/.test(j)) {
+    try {
+      return new TextDecoder(j).decode(octets);
+    } catch {
+      // Un jeu inconnu ici : UTF-8, au mieux.
+    }
+  }
   return new TextDecoder().decode(octets);
+}
+
+function decoder64(b: string, jeu = "utf-8"): string {
+  const octets = Uint8Array.from(atob(b.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  return decoderOctets(octets, jeu);
+}
+
+const ENTITES: Record<string, string> = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", laquo: "«", raquo: "»",
+  hellip: "…", ndash: "-", mdash: "-", euro: "€", eacute: "é", egrave: "è", ecirc: "ê", euml: "ë", agrave: "à", acirc: "â", ccedil: "ç",
+  icirc: "î", iuml: "ï", ocirc: "ô", ugrave: "ù", ucirc: "û", uuml: "ü", oelig: "œ", Eacute: "É", Egrave: "È", Agrave: "À", Ccedil: "Ç",
+};
+
+/** Le texte d'une page HTML : sans scripts ni styles ni balises, ses entités décodées. */
+function texteHtml(h: string): string {
+  return h
+    .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/p>|<\/div>|<\/li>|<\/tr>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_, x) => String.fromCodePoint(Math.min(Number.parseInt(x, 16), 0x10ffff)))
+    .replace(/&#(\d{1,7});/g, (_, x) => String.fromCodePoint(Math.min(Number(x), 0x10ffff)))
+    .replace(/&([a-z]+);/gi, (t, x) => ENTITES[x] ?? t)
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function corpsDe(p: Partie | undefined): string {
@@ -38,21 +77,14 @@ function corpsDe(p: Partie | undefined): string {
     for (const y of x.parts ?? []) parcourir(y);
   };
   parcourir(p);
-  const texte = toutes.find((x) => x.mimeType === "text/plain" && x.body?.data);
-  if (texte?.body?.data) return decoder64(texte.body.data).slice(0, CORPS_MAX);
-  const html = toutes.find((x) => x.mimeType === "text/html" && x.body?.data);
-  if (html?.body?.data)
-    return decoder64(html.body.data)
-      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/[ \t]+/g, " ")
-      .trim()
-      .slice(0, CORPS_MAX);
+  const entete = (x: Partie, nom: string) => x.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
+  // Une pièce jointe (un nom de fichier, ou « attachment ») n'est jamais le corps, même en texte.
+  const corps = toutes.filter((x) => x.body?.data && !x.filename && !/^\s*attachment/i.test(entete(x, "content-disposition")));
+  const jeu = (x: Partie) => /charset\s*=\s*"?([^";\s]+)/i.exec(entete(x, "content-type"))?.[1] ?? "utf-8";
+  const texte = corps.find((x) => x.mimeType === "text/plain");
+  if (texte?.body?.data) return decoder64(texte.body.data, jeu(texte)).slice(0, CORPS_MAX);
+  const html = corps.find((x) => x.mimeType === "text/html");
+  if (html?.body?.data) return texteHtml(decoder64(html.body.data, jeu(html))).slice(0, CORPS_MAX);
   return "";
 }
 
@@ -153,7 +185,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     };
   }
 
-  async lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }> {
+  async lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number; corps?: boolean }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }> {
     if (!d.acces || d.recherche.length > 500) throw new Error("demande invalide");
     const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
     const q = new URLSearchParams({ q: d.recherche, maxResults: String(Math.min(20, Math.max(1, d.nombre ?? 20))) });
@@ -162,7 +194,9 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     const mails: MailLu[] = [];
     for (const m of liste.messages ?? []) {
       type Message = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: Partie & { headers?: { name: string; value: string }[] } };
-      const x = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=full`, d.acces);
+      // Sans corps (les reçus) : les en-têtes seulement, rien d'autre ne passe.
+      const format = d.corps === false ? "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject" : "format=full";
+      const x = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?${format}`, d.acces);
       const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
       mails.push({
         id: x.id,
@@ -172,15 +206,16 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
         a: [entete("to"), entete("cc")].filter(Boolean).join(", ").slice(0, 1000),
         sujet: entete("subject").slice(0, 300),
         date: Number(x.internalDate) || Date.now(),
-        corps: corpsDe(x.payload),
+        corps: d.corps === false ? "" : corpsDe(x.payload),
       });
     }
     return { mails, suivante: liste.nextPageToken ?? null, estimation: Number(liste.resultSizeEstimate) || mails.length };
   }
 
-  async lotAgenda(d: { acces: string; depuis: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }> {
-    if (!d.acces || Number.isNaN(Date.parse(d.depuis))) throw new Error("demande invalide");
-    const q = new URLSearchParams({ timeMin: new Date(d.depuis).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "100" });
+  async lotAgenda(d: { acces: string; depuis: string; jusqua: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }> {
+    if (!d.acces || Number.isNaN(Date.parse(d.depuis)) || Number.isNaN(Date.parse(d.jusqua))) throw new Error("demande invalide");
+    // Une période bornée des deux côtés : une réunion répétée sans fin ne se déroule pas sur des années.
+    const q = new URLSearchParams({ timeMin: new Date(d.depuis).toISOString(), timeMax: new Date(d.jusqua).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "100" });
     if (d.page) q.set("pageToken", d.page);
     type Evenement = { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; attendees?: { email?: string }[] };
     const r = await lireApi<{ items?: Evenement[]; nextPageToken?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces);

@@ -15,7 +15,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
     case "chercher_mails": {
       const l = [];
       for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number; lu: number }>(
-        "SELECT * FROM mails WHERE archive = 0 ORDER BY le DESC LIMIT 200",
+        // La boîte du clone : pas les mails lus chez Gmail pour l'ingestion (leur usage viendra avec C3.3 et C3.4).
+        "SELECT * FROM mails WHERE archive = 0 AND source IS NULL ORDER BY le DESC LIMIT 200",
       )) {
         const de = await m.d(x.de_c, "mails:de");
         const sujet = await m.d(x.sujet_c, "mails:sujet");
@@ -29,7 +30,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return JSON.stringify(l);
     }
     case "lire_mail": {
-      const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ?", Number(e.id))[0];
+      const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ? AND source IS NULL", Number(e.id))[0];
       if (!x) throw new Error("no such email");
       m.sql("UPDATE mails SET lu = 1 WHERE id = ?", x.id);
       return JSON.stringify({
@@ -52,7 +53,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Sent.";
     case "archiver_mail":
-      m.sql("UPDATE mails SET archive = 1 WHERE id = ?", Number(e.id));
+      m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));
       return "Archived.";
     case "voir_agenda": {
       const l = [];

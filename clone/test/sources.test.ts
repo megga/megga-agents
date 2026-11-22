@@ -5,6 +5,8 @@
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
+import { faire } from "../src/titulaire/faire";
+import { dossier, PERSONNES_DEDUITES } from "../src/titulaire/lectures";
 
 type Json = Record<string, any>;
 type Magasin = { c(t: string, ou: string): Promise<string>; d(t: string | null, ou: string): Promise<string>; sql(q: string, ...p: unknown[]): any[] };
@@ -45,7 +47,7 @@ async function jouer(titulaire: string, tours = 20) {
 }
 
 const sources = async (jeton: string) => Object.fromEntries(((await appel("/sources", jeton)).corps as Json[]).map((s) => [s.genre, s]));
-const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string; chemin: string; corps: string }[];
+const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string; chemin: string; q: string; corps: string }[];
 const compteur = (titulaire: string, nom: string) => dans(titulaire, async (m) => (m.sql("SELECT valeur FROM compteurs WHERE nom = ?", nom)[0]?.valeur as number) ?? 0);
 
 beforeEach(async () => {
@@ -54,8 +56,8 @@ beforeEach(async () => {
 });
 
 describe("les sources de l'ingestion", () => {
-  it("se choisissent une fois le compte branché, avec leur période", async () => {
-    const { jeton } = await inscrire("sources1@exemple.fr");
+  it("se choisissent une fois le compte branché, avec leur période ; choisies deux fois, une seule suite d'échéances", async () => {
+    const { jeton, titulaire } = await inscrire("sources1@exemple.fr");
     let s = await sources(jeton);
     expect(s.gmail_envoyes).toMatchObject({ service: "gmail", branche: false, etat: "non_choisie", moisParDefaut: 12 });
     expect((await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT")).statut).toBe(400);
@@ -65,43 +67,64 @@ describe("les sources de l'ingestion", () => {
     expect((await appel("/sources", jeton, { genre: "agenda" }, "PUT")).statut).toBe(400); // l'agenda n'est pas branché
     s = (await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT")).corps.reduce((a: Json, x: Json) => ({ ...a, [x.genre]: x }), {});
     expect(s.gmail_envoyes).toMatchObject({ branche: true, etat: "en_cours", mois: 12, lus: 0 });
+    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    await appel("/sources", jeton, { genre: "gmail_envoyes", mois: 6 }, "PUT");
+    expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'source'")[0].n)).toBe(1);
   });
 
-  it("lit les mails envoyés par lots, extrait, puis efface les corps ; la porte et l'instance ne sortent jamais", async () => {
+  it("lit les mails envoyés par lots, extrait sans les citations, puis efface les corps ; rien ne reste de brut", async () => {
     const { jeton, titulaire } = await inscrire("sources2@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
     await jouer(titulaire);
     expect((await sources(jeton)).gmail_envoyes).toMatchObject({ etat: "finie", lus: 25, estimation: 25 });
-    // Deux pages de Gmail (20, puis 5), lues par le relais seul.
+    // Deux pages de Gmail (20, puis 5), lues par le relais seul ; la même recherche pour les deux.
     const lectures = (await journal()).filter((x) => x.hote === "gmail.google.example" && x.chemin === "/gmail/v1/users/me/messages");
     expect(lectures).toHaveLength(2);
+    expect(new URLSearchParams(lectures[0].q).get("q")).toBe(new URLSearchParams(lectures[1].q).get("q"));
+    expect(new URLSearchParams(lectures[1].q).get("pageToken")).toBe("20");
     expect(await (await env.GARDE.fetch("https://x/__journal")).json()).toEqual([]);
+    // L'extraction : le mail en windows-1252 décodé, sans sa pièce jointe ; le mail cité, sans ce qu'il cite.
+    const extractions = (await journal()).filter((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("Extract from these emails")).map((x) => x.corps);
+    expect(extractions.length).toBeGreaterThan(0);
+    const tout = extractions.join("");
+    expect(tout).toContain("l’été à 5 €");
+    expect(tout).toContain("C'est noté.");
+    expect(tout).not.toContain("PIECE JOINTE");
+    expect(tout).not.toContain("pirate");
     const etat = await dans(titulaire, async (m) => {
       const mails = m.sql("SELECT corps_c, externe, source, lu_par_ingestion FROM mails WHERE source = 'gmail_envoyes'");
       const corps = await Promise.all(mails.map((x) => m.d(x.corps_c, "mails:corps")));
+      const style = m.sql("SELECT description_c, source FROM styles WHERE contexte = 'mail'");
       return {
         nombre: mails.length,
         corpsVides: corps.every((c) => c === ""),
         externes: new Set(mails.map((x) => x.externe)).size,
         extraits: mails.every((x) => x.lu_par_ingestion === 1),
-        exemples: m.sql("SELECT COUNT(*) AS n FROM exemples WHERE source = 'gmail_envoyes'")[0].n,
+        // Aucun corps gardé en exemple : tout exemple de l'instance (aucun n'existait avant).
+        exemples: m.sql("SELECT COUNT(*) AS n FROM exemples")[0].n,
         personnes: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'gmail_envoyes' AND confirme = 0")[0].n,
-        style: m.sql("SELECT COUNT(*) AS n FROM styles WHERE contexte = 'mail'")[0].n,
+        style: style.length,
+        styleSource: style[0]?.source,
+        styleTexte: style[0] ? await m.d(style[0].description_c, "styles:description") : "",
       };
     });
-    expect(etat).toEqual({ nombre: 25, corpsVides: true, externes: 25, extraits: true, exemples: expect.any(Number), personnes: 2, style: 1 });
-    expect(etat.exemples).toBeGreaterThan(0);
+    expect(etat).toMatchObject({ nombre: 25, corpsVides: true, externes: 25, extraits: true, exemples: 0, personnes: 2, style: 1, styleSource: "gmail_envoyes" });
+    expect(etat.styleTexte).toContain("cloture: Belle journée");
+    expect(etat.styleTexte).not.toContain("pirate");
     // L'extraction est passée par les modèles maison seulement (données brutes) ; sa dépense est comptée.
     expect((await journal()).filter((x) => x.chemin === "/v1/messages")).toEqual([]);
     expect(await compteur(titulaire, "ingestion_cout_micro")).toBeGreaterThan(0);
-    // Rejouée, la lecture n'ajoute rien.
-    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    // Choisie de nouveau sur une autre période : la lecture repart du début, et rien n'est gardé deux fois.
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await appel("/sources", jeton, { genre: "gmail_envoyes", mois: 6 }, "PUT");
     await jouer(titulaire);
+    expect((await journal()).filter((x) => x.chemin === "/gmail/v1/users/me/messages")).toHaveLength(2);
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n)).toBe(25);
+    expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
   });
 
-  it("lit les mails reçus sans garder leur corps, et l'agenda", async () => {
+  it("lit les mails reçus sans leur corps, et l'agenda sur une période bornée ; rien n'entre dans la boîte du clone", async () => {
     const { jeton, titulaire } = await inscrire("sources3@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "google_agenda", "code-agenda");
@@ -111,6 +134,15 @@ describe("les sources de l'ingestion", () => {
     const s = await sources(jeton);
     expect(s.gmail_recus).toMatchObject({ etat: "finie", lus: 3 });
     expect(s.agenda).toMatchObject({ etat: "finie", lus: 2, mois: 2 });
+    const j = await journal();
+    // Les reçus : les en-têtes seulement, archivés compris.
+    const unParUn = j.filter((x) => /^\/gmail\/v1\/users\/me\/messages\/recu-/.test(x.chemin));
+    expect(unParUn).toHaveLength(3);
+    expect(unParUn.every((x) => new URLSearchParams(x.q).get("format") === "metadata")).toBe(true);
+    expect(new URLSearchParams(j.find((x) => x.chemin === "/gmail/v1/users/me/messages")!.q).get("q")).not.toContain("in:inbox");
+    const agenda = new URLSearchParams(j.find((x) => x.chemin === "/calendar/v3/calendars/primary/events")!.q);
+    expect(Date.parse(agenda.get("timeMax")!) - Date.now()).toBeGreaterThan(300 * 86_400_000);
+    expect(Date.parse(agenda.get("timeMax")!) - Date.now()).toBeLessThan(400 * 86_400_000);
     const lu = await dans(titulaire, async (m) => {
       const mails = m.sql("SELECT sujet_c, corps_c FROM mails WHERE source = 'gmail_recus' ORDER BY le");
       const ev = m.sql("SELECT titre_c, debut, avec_c FROM evenements WHERE source = 'agenda' ORDER BY debut");
@@ -119,12 +151,14 @@ describe("les sources de l'ingestion", () => {
         corps: await Promise.all(mails.map((x) => m.d(x.corps_c, "mails:corps"))),
         titres: await Promise.all(ev.map((x) => m.d(x.titre_c, "evenements:titre"))),
         avec: ev[0].avec_c ? JSON.parse(await m.d(ev[0].avec_c, "evenements:avec")) : [],
+        boite: JSON.parse(await faire(m as never, "chercher_mails", {})).length,
+        nonLus: m.sql("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0 AND source IS NULL")[0].n,
       };
     });
-    expect(lu).toEqual({ sujets: ["Question 0", "Question 1", "Question 2"], corps: ["", "", ""], titres: ["Rendez-vous avec Julie", "Congés"], avec: ["julie@exemple.fr"] });
+    expect(lu).toEqual({ sujets: ["Question 0", "Question 1", "Question 2"], corps: ["", "", ""], titres: ["Rendez-vous avec Julie", "Congés"], avec: ["julie@exemple.fr"], boite: 0, nonLus: 0 });
   });
 
-  it("renouvelle un jeton expiré ; une autorisation retirée chez Google arrête la lecture et rend le compte à rebrancher", async () => {
+  it("renouvelle un jeton expiré une fois ; une autorisation retirée rend le compte à rebrancher, et le même compte seul le rebranche", async () => {
     const { jeton, titulaire } = await inscrire("sources4@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     const expirer = (renouvellement?: string) =>
@@ -133,36 +167,94 @@ describe("les sources de l'ingestion", () => {
         m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, expire: 0, ...(renouvellement ? { renouvellement } : {}) }), "comptes:google"));
       });
     await expirer();
-    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
-    await jouer(titulaire);
-    expect((await sources(jeton)).gmail_recus.etat).toBe("finie");
-    const renouvellements = (await journal()).filter((x) => x.chemin === "/token" && new URLSearchParams(x.corps).get("grant_type") === "refresh_token");
-    expect(renouvellements).toHaveLength(1);
-    // Le jeton neuf est gardé : le lot suivant n'en redemande pas.
-    await expirer("rt-revoque");
     await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
     await jouer(titulaire);
-    expect((await sources(jeton)).gmail_envoyes.etat).toBe("a_rebrancher");
+    expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
+    // Deux pages lues, un seul renouvellement : le jeton neuf est gardé pour la suivante.
+    expect((await journal()).filter((x) => x.chemin === "/gmail/v1/users/me/messages")).toHaveLength(2);
+    const renouvellements = (await journal()).filter((x) => x.chemin === "/token" && new URLSearchParams(x.corps).get("grant_type") === "refresh_token");
+    expect(renouvellements).toHaveLength(1);
+    // L'autorisation retirée chez Google : la source attend, le compte reste visible, à rebrancher.
+    await expirer("rt-revoque");
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(titulaire);
+    expect((await sources(jeton)).gmail_recus.etat).toBe("a_rebrancher");
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "a_rebrancher", compte: "camille@gmail.example" }]);
+    // Un autre compte Google ne prend pas sa place.
+    const u = new URL((await appel("/comptes/lien", jeton, { service: "google_agenda" })).corps.url);
+    expect((await appel("/comptes/retour", jeton, { code: "code-autre-compte", etat: u.searchParams.get("state") })).statut).toBe(400);
+    // Le même compte rebranché : la source reprend là où elle en était.
+    await brancher(jeton, "gmail", "code-gmail");
+    await jouer(titulaire);
+    expect((await sources(jeton)).gmail_recus).toMatchObject({ etat: "finie", lus: 3 });
+    // Débrancher un compte à rebrancher marche aussi.
+    await expirer("rt-revoque");
+    await appel("/sources", jeton, { genre: "gmail_recus", mois: 2 }, "PUT");
+    await jouer(titulaire);
+    expect((await appel("/comptes/google", jeton, undefined, "DELETE")).statut).toBe(200);
     expect((await appel("/accueil", jeton)).corps.comptes).toEqual([]);
   });
 
-  it("s'arrête au plafond d'ingestion, et reprend au même point après une panne de Google", async () => {
+  it("reprend à la page où une panne l'a arrêtée ; au plafond, s'arrête sans garder de corps, et les sources gratuites continuent", async () => {
     const { jeton, titulaire } = await inscrire("sources5@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
-    // Un accès que Google refuse (la panne) : la page ne bouge pas, rien n'est perdu.
-    await dans(titulaire, async (m) => {
-      const j = JSON.parse(await m.d(m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'")[0].jetons_c, "comptes:google"));
-      m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, acces: "refuse" }), "comptes:google"));
-    });
+    const acces = (valeur: string) =>
+      dans(titulaire, async (m) => {
+        const j = JSON.parse(await m.d(m.sql("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'")[0].jetons_c, "comptes:google"));
+        m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, acces: valeur }), "comptes:google"));
+      });
     await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    await jouer(titulaire, 2); // la première page lue, puis extraite
+    // Un accès que Google refuse (la panne) : la page ne bouge pas, rien n'est perdu.
+    await acces("refuse");
     await jouer(titulaire, 1);
-    expect((await sources(jeton)).gmail_envoyes).toMatchObject({ etat: "en_cours", lus: 0 });
+    expect((await sources(jeton)).gmail_envoyes).toMatchObject({ etat: "en_cours", lus: 20 });
     expect(await compteur(titulaire, "google_en_panne")).toBe(1);
-    // Au plafond : la source s'arrête et le dit.
-    await dans(titulaire, async (m) => m.sql("INSERT INTO compteurs (nom, valeur) VALUES ('ingestion_cout_micro', 500000) ON CONFLICT(nom) DO UPDATE SET valeur = 500000"));
-    await dans(titulaire, async (m) => m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'source'"));
-    await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
-    expect((await sources(jeton)).gmail_envoyes.etat).toBe("plafond");
+    await acces("at-code-gmail");
+    await jouer(titulaire);
+    expect((await sources(jeton)).gmail_envoyes).toMatchObject({ etat: "finie", lus: 25 });
+    const pages = (await journal()).filter((x) => x.chemin === "/gmail/v1/users/me/messages").map((x) => new URLSearchParams(x.q).get("pageToken"));
+    expect(pages).toEqual([null, "20", "20"]);
+
+    // Au plafond, entre la lecture d'une page et son extraction : la source s'arrête, et les corps lus s'effacent.
+    const b = await inscrire("sources5b@exemple.fr");
+    await brancher(b.jeton, "gmail", "code-gmail");
+    await appel("/sources", b.jeton, { genre: "gmail_envoyes" }, "PUT");
+    await jouer(b.titulaire, 1);
+    await dans(b.titulaire, async (m) => m.sql("INSERT INTO compteurs (nom, valeur) VALUES ('ingestion_cout_micro', 500000) ON CONFLICT(nom) DO UPDATE SET valeur = 500000"));
+    await jouer(b.titulaire, 1);
+    expect((await sources(b.jeton)).gmail_envoyes.etat).toBe("plafond");
+    const corps = await dans(b.titulaire, async (m) =>
+      Promise.all(m.sql("SELECT corps_c FROM mails WHERE source = 'gmail_envoyes'").map((x) => m.d(x.corps_c, "mails:corps"))),
+    );
+    expect(corps).toHaveLength(20);
+    expect(corps.every((c) => c === "")).toBe(true);
+    await appel("/sources", b.jeton, { genre: "gmail_recus" }, "PUT");
+    await jouer(b.titulaire);
+    expect((await sources(b.jeton)).gmail_recus.etat).toBe("finie");
+  });
+
+  it("une panne imprévue pendant un lot ne perd pas la suite : il est replanifié", async () => {
+    const { jeton, titulaire } = await inscrire("sources8@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await appel("/sources", jeton, { genre: "gmail_envoyes" }, "PUT");
+    // Les jetons illisibles : lotSource lève.
+    await dans(titulaire, async (m) => m.sql("UPDATE comptes SET jetons_c = 'illisible' WHERE fournisseur = 'google'"));
+    await jouer(titulaire, 1);
+    expect(await compteur(titulaire, "source_en_panne")).toBe(1);
+    expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'source' AND quand > ?", Date.now() + 1800_000)[0].n)).toBe(1);
+  });
+
+  it("le dossier d'une tâche nomme vingt personnes non confirmées au plus", async () => {
+    const { titulaire } = await inscrire("sources9@exemple.fr");
+    const d = await dans(titulaire, async (m) => {
+      for (let i = 0; i < 40; i++)
+        m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, ?)", await m.c(`Personne${i}`, "personnes:nom"), await m.c(`p${i}@exemple.fr`, "personnes:courriel"), Date.now());
+      return dossier(m as never);
+    });
+    expect((d.match(/Personne\d+/g) ?? []).length).toBe(PERSONNES_DEDUITES);
+    expect(d).toContain("Personne39");
+    expect(d).not.toContain("Personne0,");
   });
 
   it("arrêtée, la source garde ce qu'elle a lu ; effacée, tout ce qui en vient s'efface, sauf ce que le titulaire a dit", async () => {
@@ -174,6 +266,8 @@ describe("les sources de l'ingestion", () => {
     await appel("/sources/arreter", jeton, { genre: "gmail_envoyes" });
     expect((await sources(jeton)).gmail_envoyes.etat).toBe("arretee");
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes'")[0].n)).toBe(25);
+    // Un style qui ne vient pas de cette source (dit par le titulaire, par exemple) reste.
+    await dans(titulaire, async (m) => m.sql("INSERT INTO styles (contexte, description_c, maj_le, source) VALUES ('sms', ?, ?, 'accueil')", await m.c("court", "styles:description"), Date.now()));
     await appel("/sources/arreter", jeton, { genre: "gmail_envoyes", effacer: true });
     expect((await sources(jeton)).gmail_envoyes.etat).toBe("non_choisie");
     const reste = await dans(titulaire, async (m) => ({
@@ -181,20 +275,31 @@ describe("les sources de l'ingestion", () => {
       exemples: m.sql("SELECT COUNT(*) AS n FROM exemples WHERE source = 'gmail_envoyes'")[0].n,
       deduites: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'gmail_envoyes'")[0].n,
       dites: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'accueil'")[0].n,
-      style: m.sql("SELECT COUNT(*) AS n FROM styles")[0].n,
+      styles: m.sql("SELECT contexte FROM styles").map((x) => x.contexte),
     }));
-    expect(reste).toEqual({ mails: 0, exemples: 0, deduites: 0, dites: 1, style: 0 });
+    expect(reste).toEqual({ mails: 0, exemples: 0, deduites: 0, dites: 1, styles: ["sms"] });
     expect((await appel("/sources/arreter", jeton, { genre: "gmail_envoyes" })).statut).toBe(400);
   });
 
   it("une instance née en version 2 passe en version 3 ; une instance pas encore née aussi", async () => {
     const { titulaire } = await inscrire("sources7@exemple.fr");
     const versionDe = (t: string) => dans(t, async (m) => m.sql("SELECT valeur FROM reglages WHERE cle = 'schema'")[0]?.valeur);
-    const retirer = ["DROP INDEX mails_externe", "DROP INDEX evenements_externe", "ALTER TABLE mails DROP COLUMN externe", "ALTER TABLE mails DROP COLUMN fil", "ALTER TABLE mails DROP COLUMN source", "ALTER TABLE evenements DROP COLUMN externe", "ALTER TABLE evenements DROP COLUMN source"];
+    const retirer = [
+      "DROP INDEX mails_externe",
+      "DROP INDEX evenements_externe",
+      "ALTER TABLE mails DROP COLUMN externe",
+      "ALTER TABLE mails DROP COLUMN fil",
+      "ALTER TABLE mails DROP COLUMN source",
+      "ALTER TABLE evenements DROP COLUMN externe",
+      "ALTER TABLE evenements DROP COLUMN source",
+      "ALTER TABLE styles DROP COLUMN source",
+      "DROP TABLE sources",
+    ];
     await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
       for (const q of retirer) e.storage.sql.exec(q);
       e.storage.sql.exec("UPDATE reglages SET valeur = '2' WHERE cle = 'schema'");
       (o as unknown as { migrer(): void }).migrer();
+      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('styles')").toArray().map((c) => c.name)).toContain("source");
     });
     expect(await versionDe(titulaire)).toBe("3");
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v2"));

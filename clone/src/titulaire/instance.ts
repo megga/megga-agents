@@ -28,9 +28,9 @@ import {
 } from "./autonomie";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
-import { type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
+import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
+import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
@@ -561,7 +561,8 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM reglages WHERE cle = 'google_attente'");
       if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
       const j = await this.env.RELAIS.echangerGoogle({ code, verificateur: await m.d(a.verificateur_c, "reglages:google_attente") });
-      const avant = await jetonsGoogle(m);
+      // Le compte gardé, même à rebrancher : c'est le même compte Google qui doit revenir.
+      const avant = (await compteGoogle(m))?.jetons ?? null;
       const nouveau = j.renouvellement ?? j.acces;
       // Le compte se reconnaît à son identifiant stable, jamais à son adresse : sans identifiant, rien n'est gardé ; un
       // autre compte Google que celui déjà branché est refusé. Dans les deux cas, la nouvelle autorisation est retirée.
@@ -594,6 +595,13 @@ export class Titulaire extends DurableObject<Env> {
         Date.now(),
       );
       m.compter(`branchement_${a.service}`);
+      // Le compte rebranché : les sources qui l'attendaient reprennent là où elles en étaient.
+      for (const x of m.sql<{ genre: string }>("SELECT genre FROM sources WHERE etat = 'a_rebrancher'")) {
+        if (!(servicesDe(garde) as string[]).includes(SOURCES[x.genre as GenreSource]?.service)) continue;
+        m.sql("UPDATE sources SET etat = 'en_cours', maj_le = ? WHERE genre = ?", Date.now(), x.genre);
+        m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", x.genre);
+        await m.planifier("source", Date.now(), { genre: x.genre });
+      }
       // La durée jusqu'au premier compte branché, pendant l'accueil seulement.
       if (m.reglage("accueil_termine") !== "1") m.marquer("accueil_compte_s", m.depuisNaissance());
       return { services: servicesDe(garde) };
@@ -636,14 +644,30 @@ export class Titulaire extends DurableObject<Env> {
       const duree = mois === undefined ? SOURCES[g].mois : Math.trunc(mois);
       if (!Number.isFinite(duree) || duree < 1 || duree > 24) throw new Error("période invalide : de 1 à 24 mois");
       const maintenant = Date.now();
-      m.sql(
-        "INSERT INTO sources (genre, mois, etat, cree_le, maj_le) VALUES (?, ?, 'en_cours', ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', maj_le = excluded.maj_le",
-        g,
-        duree,
-        maintenant,
-        maintenant,
-      );
+      const avant = m.sql<{ mois: number; etat: string }>("SELECT mois, etat FROM sources WHERE genre = ?", g)[0];
+      // Déjà en cours avec la même période : rien ne change (jamais deux suites d'échéances pour une source).
+      if (avant?.etat === "en_cours" && avant.mois === duree) return;
+      // Une autre période, ou une source finie choisie de nouveau : la lecture repart du début, sur la nouvelle période
+      // (figée ici, la même recherche d'une page à l'autre) ; ce qui est déjà gardé ne se relit pas deux fois (externe).
+      // Arrêtée, au plafond ou à rebrancher, avec la même période : elle repart de là où elle en était.
+      const repart = !avant || avant.mois !== duree || avant.etat === "finie";
+      const depuis = maintenant - duree * 30 * 86_400_000;
+      // L'agenda : la période passée et l'année qui vient.
+      const jusqua = maintenant + 365 * 86_400_000;
+      if (repart)
+        m.sql(
+          "INSERT INTO sources (genre, mois, etat, page, lus, estimation, cree_le, maj_le, depuis, jusqua) VALUES (?, ?, 'en_cours', NULL, 0, 0, ?, ?, ?, ?) ON CONFLICT(genre) DO UPDATE SET mois = excluded.mois, etat = 'en_cours', page = NULL, lus = 0, estimation = 0, maj_le = excluded.maj_le, depuis = excluded.depuis, jusqua = excluded.jusqua",
+          g,
+          duree,
+          maintenant,
+          maintenant,
+          depuis,
+          jusqua,
+        );
+      else m.sql("UPDATE sources SET etat = 'en_cours', maj_le = ? WHERE genre = ?", maintenant, g);
       m.compter(`source_choisie_${g}`);
+      // Une seule suite d'échéances : celle qui attendait (six heures, une heure) laisse la place à celle-ci, tout de suite.
+      m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", g);
       await m.planifier("source", maintenant, { genre: g });
     });
   }
@@ -659,15 +683,18 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       if (!(genre in SOURCES)) throw new Error("source inconnue");
       if (!m.sql("SELECT 1 FROM sources WHERE genre = ?", genre).length) throw new Error("source introuvable");
+      m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", genre);
       if (!effacer) {
         m.sql("UPDATE sources SET etat = 'arretee', maj_le = ? WHERE genre = ?", Date.now(), genre);
+        // Les mails lus et pas encore extraits ne gardent pas leur corps pendant l'arrêt.
+        if (genre === "gmail_envoyes") await effacerEnAttente(m);
         return;
       }
       m.sql("DELETE FROM mails WHERE source = ?", genre);
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       m.sql("DELETE FROM personnes WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
-      if (genre === "gmail_envoyes") m.sql("DELETE FROM styles WHERE contexte = 'mail'");
+      m.sql("DELETE FROM styles WHERE source = ?", genre);
       m.sql("DELETE FROM sources WHERE genre = ?", genre);
       m.compter(`source_effacee_${genre}`);
     });
@@ -682,7 +709,7 @@ export class Titulaire extends DurableObject<Env> {
       const m = this.m;
       m.titulaire;
       if (fournisseur !== "google") throw new Error("connecteur inconnu");
-      const j = await jetonsGoogle(m);
+      const j = (await compteGoogle(m))?.jetons;
       if (!j) throw new Error("compte introuvable");
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
@@ -806,7 +833,7 @@ export class Titulaire extends DurableObject<Env> {
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
       let j: JetonsGardes | null = null;
       try {
-        if (this.m.reglage("titulaire")) j = await jetonsGoogle(this.m);
+        if (this.m.reglage("titulaire")) j = (await compteGoogle(this.m))?.jetons ?? null;
       } catch {
         j = null;
       }
@@ -829,6 +856,12 @@ export class Titulaire extends DurableObject<Env> {
 
   // ---------- Les échéances ----------
 
+  private async reprendre(genre: string, donnees: Record<string, unknown>): Promise<void> {
+    this.m.compter(`${genre}_en_panne`);
+    console.log(JSON.stringify({ instance: "echeance-en-panne", genre }));
+    await this.m.planifier(genre, Date.now() + 3600_000, donnees);
+  }
+
   async alarm(): Promise<void> {
     const m = this.m;
     if (!m.reglage("titulaire")) return;
@@ -845,8 +878,12 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
       if (e.genre === "point_du_jour") await pointDuJour(m);
-      else if (e.genre === "ingestion") await this.enSerie(() => lotIngestion(m, String(donnees.fournisseur)));
-      else if (e.genre === "source") await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource));
+      // Une panne imprévue (la passerelle redéployée pendant l'appel, par exemple) ne perd pas la suite : l'échéance déjà
+      // retirée est replanifiée dans une heure, au même point.
+      else if (e.genre === "ingestion")
+        await this.enSerie(() => lotIngestion(m, String(donnees.fournisseur))).catch(() => this.reprendre(e.genre, donnees));
+      else if (e.genre === "source")
+        await this.enSerie(() => lotSource(m, String(donnees.genre) as GenreSource)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") m.sql("UPDATE a_valider SET etat = 'expire' WHERE id = ? AND etat = 'en_attente'", Number(donnees.id));
     }

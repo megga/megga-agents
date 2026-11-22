@@ -16,9 +16,16 @@ export interface JetonsGardes {
   sujet: string;
 }
 
+/** Les jetons du compte Google branché, qui servent à lire ; null s'il n'y en a pas, ou s'il est à rebrancher. */
 export async function jetonsGoogle(m: Magasin): Promise<JetonsGardes | null> {
-  const l = m.sql<{ jetons_c: string | null }>("SELECT jetons_c FROM comptes WHERE fournisseur = 'google' AND etat = 'branche'")[0];
-  return l?.jetons_c ? (JSON.parse(await m.d(l.jetons_c, "comptes:google")) as JetonsGardes) : null;
+  const g = await compteGoogle(m);
+  return g?.etat === "branche" ? g.jetons : null;
+}
+
+/** Le compte Google gardé, branché ou à rebrancher (l'autorisation retirée chez Google) : le même compte, qu'on peut débrancher. */
+export async function compteGoogle(m: Magasin): Promise<{ etat: string; jetons: JetonsGardes } | null> {
+  const l = m.sql<{ etat: string; jetons_c: string | null }>("SELECT etat, jetons_c FROM comptes WHERE fournisseur = 'google'")[0];
+  return l?.jetons_c ? { etat: l.etat, jetons: JSON.parse(await m.d(l.jetons_c, "comptes:google")) as JetonsGardes } : null;
 }
 
 /** Les services Google que l'autorisation couvre vraiment (le titulaire peut décocher un accès chez Google). */
@@ -26,8 +33,9 @@ export const servicesDe = (j: JetonsGardes | null): ServiceGoogle[] => (j ? SERV
 
 /** Ce qui est branché, service par service, avec le compte : pour l'app et pour l'agent d'accueil. Jamais un jeton. */
 export async function comptesBranches(m: Magasin): Promise<{ service: string; etat: string; compte?: string }[]> {
-  const j = await jetonsGoogle(m);
-  const l: { service: string; etat: string; compte?: string }[] = servicesDe(j).map((service) => ({ service, etat: "branche", ...(j?.courriel ? { compte: j.courriel } : {}) }));
+  const g = await compteGoogle(m);
+  const j = g?.jetons ?? null;
+  const l: { service: string; etat: string; compte?: string }[] = servicesDe(j).map((service) => ({ service, etat: g?.etat ?? "branche", ...(j?.courriel ? { compte: j.courriel } : {}) }));
   for (const c of m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes WHERE fournisseur <> 'google' ORDER BY cree_le"))
     l.push({ service: c.fournisseur, etat: c.etat });
   return l;

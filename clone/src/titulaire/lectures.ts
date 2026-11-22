@@ -60,17 +60,25 @@ export async function portrait(m: Magasin) {
 }
 
 /**
- * Un exemple d'écriture du titulaire : sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : » ou
- * « On … wrote: »), qui vient d'un autre ; sur une ligne, les retours devenant « / », et borné.
+ * Ce que le titulaire a écrit lui-même, sans ce qu'il cite (lignes « > », et tout après « Le … a écrit : » ou
+ * « On … wrote: »), qui vient d'un autre.
  */
-function exemple(t: string): string {
+export function sansCitations(t: string): string {
   const garde: string[] = [];
   for (const l of t.split("\n")) {
     if (/^\s*(?:Le .{0,200} a écrit|On .{0,200} wrote|-{2,}\s*(?:Original|Message d'origine)|De ?:|From ?:)/i.test(l)) break;
     if (!/^\s*>/.test(l)) garde.push(l);
   }
-  return ligne(garde.join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+  return garde.join("\n").trim();
 }
+
+/** Un exemple d'écriture du titulaire : sans ce qu'il cite ; sur une ligne, les retours devenant « / », et borné. */
+function exemple(t: string): string {
+  return ligne(sansCitations(t).split("\n").join(" / ").replace(/(?:\s*\/\s*)+$/, ""));
+}
+
+/** Les personnes non confirmées que le dossier d'une tâche nomme, au plus. */
+export const PERSONNES_DEDUITES = 20;
 
 /** Une valeur sur une seule ligne, sans caractère de format. */
 const ligne = (t: string) => t.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 500);
@@ -90,8 +98,9 @@ export async function dossier(m: Magasin): Promise<string> {
     // tirée d'un contenu lu deviendrait une consigne) : ils restent hors du dossier. Chaque valeur tient sur une ligne,
     // pour qu'aucune ne forge une section des consignes.
     faits: p.faits.filter((f) => !f.sensible && f.confirme).map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
-    // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés.
-    personnes: p.personnes.map((x) =>
+    // Une personne qu'un modèle a tirée des mails, non confirmée : son nom et son adresse seulement, bornés ; les vingt
+    // plus récentes au plus (après des milliers de mails, il y en aurait des centaines à chaque tâche).
+    personnes: [...p.personnes.filter((x) => x.confirme), ...p.personnes.filter((x) => !x.confirme).slice(-PERSONNES_DEDUITES)].map((x) =>
       x.confirme
         ? ligne(`${x.nom}${x.lien ? `, ${x.lien}` : ""}${x.courriel ? `, ${x.courriel}` : ""}${x.tutoiement ? ", first-name terms" : ""}`)
         : ligne(`${x.nom.slice(0, 60)}${x.courriel ? `, ${x.courriel.slice(0, 100)}` : ""}`),

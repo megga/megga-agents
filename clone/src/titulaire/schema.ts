@@ -25,6 +25,7 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE mails ADD COLUMN source TEXT",
     "ALTER TABLE evenements ADD COLUMN externe TEXT",
     "ALTER TABLE evenements ADD COLUMN source TEXT",
+    "ALTER TABLE styles ADD COLUMN source TEXT",
   ],
 };
 
@@ -58,7 +59,7 @@ CREATE TABLE IF NOT EXISTS regles (
 CREATE TABLE IF NOT EXISTS missions (
   id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
   corvee_c TEXT, frequence TEXT, autonomie TEXT);
-CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
 CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL);
 
 -- Le travail du clone.
@@ -93,10 +94,11 @@ CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT 
   externe TEXT, source TEXT);
 
 -- Les sources que le titulaire a choisies (C3.1) : où l'ingestion en est, en nombres. etat : en_cours, finie, arretee,
--- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google).
+-- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google). La période (depuis, jusqua,
+-- en ms) est figée au choix : la même recherche d'une page à l'autre.
 CREATE TABLE IF NOT EXISTS sources (
   genre TEXT PRIMARY KEY, mois INTEGER NOT NULL, etat TEXT NOT NULL, page TEXT, lus INTEGER NOT NULL DEFAULT 0,
-  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);
