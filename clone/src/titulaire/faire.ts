@@ -6,6 +6,8 @@ import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
+import { oublierQuestions } from "./consolidation";
+import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
@@ -15,7 +17,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
     case "chercher_mails": {
       const l = [];
       for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number; lu: number }>(
-        "SELECT * FROM mails WHERE archive = 0 ORDER BY le DESC LIMIT 200",
+        // La boîte du clone : pas les mails lus chez Gmail pour l'ingestion (leur usage viendra avec C3.3 et C3.4).
+        "SELECT * FROM mails WHERE archive = 0 AND source IS NULL ORDER BY le DESC LIMIT 200",
       )) {
         const de = await m.d(x.de_c, "mails:de");
         const sujet = await m.d(x.sujet_c, "mails:sujet");
@@ -29,7 +32,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return JSON.stringify(l);
     }
     case "lire_mail": {
-      const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ?", Number(e.id))[0];
+      const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ? AND source IS NULL", Number(e.id))[0];
       if (!x) throw new Error("no such email");
       m.sql("UPDATE mails SET lu = 1 WHERE id = ?", x.id);
       return JSON.stringify({
@@ -52,7 +55,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Sent.";
     case "archiver_mail":
-      m.sql("UPDATE mails SET archive = 1 WHERE id = ?", Number(e.id));
+      m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));
       return "Archived.";
     case "voir_agenda": {
       const l = [];
@@ -205,11 +208,18 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
+    oublierVecteurs(m);
     return;
   }
   if (!c.valeur) throw new Error("valeur attendue");
   if (contientSecret(c.valeur)) throw new Error("valeur invalide : un secret n'est jamais retenu");
-  if (c.genre === "fait") m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+  if (c.genre === "fait") {
+    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+    // Les questions qui citaient l'ancienne valeur n'ont plus lieu d'être, ni son vecteur.
+    oublierQuestions(m, "fait", c.id);
+    oublierVecteur(m, "fait", c.id);
+  }
   else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
   else {

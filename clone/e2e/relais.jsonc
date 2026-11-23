@@ -12,6 +12,8 @@
     "GOOGLE_CLIENT_SECRET": "secret-client-essai",
     "GOOGLE_RETOUR": "http://app.localhost:3311/api/clone/google",
     "GOOGLE_COMPTES_URL": "http://127.0.0.1:8788/o/oauth2/v2/auth",
-    "GOOGLE_JETONS_URL": "http://127.0.0.1:8788/token"
+    "GOOGLE_JETONS_URL": "http://127.0.0.1:8788/token",
+    "GOOGLE_GMAIL_URL": "http://127.0.0.1:8788",
+    "GOOGLE_AGENDA_URL": "http://127.0.0.1:8788"
   }
 }

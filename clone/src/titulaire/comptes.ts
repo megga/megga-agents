@@ -16,9 +16,16 @@ export interface JetonsGardes {
   sujet: string;
 }
 
+/** Les jetons du compte Google branché, qui servent à lire ; null s'il n'y en a pas, ou s'il est à rebrancher. */
 export async function jetonsGoogle(m: Magasin): Promise<JetonsGardes | null> {
-  const l = m.sql<{ jetons_c: string | null }>("SELECT jetons_c FROM comptes WHERE fournisseur = 'google' AND etat = 'branche'")[0];
-  return l?.jetons_c ? (JSON.parse(await m.d(l.jetons_c, "comptes:google")) as JetonsGardes) : null;
+  const g = await compteGoogle(m);
+  return g?.etat === "branche" ? g.jetons : null;
+}
+
+/** Le compte Google gardé, branché ou à rebrancher (l'autorisation retirée chez Google) : le même compte, qu'on peut débrancher. */
+export async function compteGoogle(m: Magasin): Promise<{ etat: string; jetons: JetonsGardes } | null> {
+  const l = m.sql<{ etat: string; jetons_c: string | null }>("SELECT etat, jetons_c FROM comptes WHERE fournisseur = 'google'")[0];
+  return l?.jetons_c ? { etat: l.etat, jetons: JSON.parse(await m.d(l.jetons_c, "comptes:google")) as JetonsGardes } : null;
 }
 
 /** Les services Google que l'autorisation couvre vraiment (le titulaire peut décocher un accès chez Google). */
@@ -26,11 +33,33 @@ export const servicesDe = (j: JetonsGardes | null): ServiceGoogle[] => (j ? SERV
 
 /** Ce qui est branché, service par service, avec le compte : pour l'app et pour l'agent d'accueil. Jamais un jeton. */
 export async function comptesBranches(m: Magasin): Promise<{ service: string; etat: string; compte?: string }[]> {
-  const j = await jetonsGoogle(m);
-  const l: { service: string; etat: string; compte?: string }[] = servicesDe(j).map((service) => ({ service, etat: "branche", ...(j?.courriel ? { compte: j.courriel } : {}) }));
+  const g = await compteGoogle(m);
+  const j = g?.jetons ?? null;
+  const l: { service: string; etat: string; compte?: string }[] = servicesDe(j).map((service) => ({ service, etat: g?.etat ?? "branche", ...(j?.courriel ? { compte: j.courriel } : {}) }));
   for (const c of m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes WHERE fournisseur <> 'google' ORDER BY cree_le"))
     l.push({ service: c.fournisseur, etat: c.etat });
   return l;
+}
+
+/**
+ * Un jeton d'accès valable une minute au moins (lot C3.1) : le gardé, ou un neuf par le relais. null si l'autorisation n'existe
+ * plus chez Google (le titulaire l'a retirée) : le compte passe « à rebrancher », et rien ne se lit plus.
+ */
+export async function accesGoogle(m: Magasin): Promise<string | null> {
+  const j = await jetonsGoogle(m);
+  if (!j) return null;
+  if (j.expire - Date.now() > 60_000) return j.acces;
+  if (!j.renouvellement) return null;
+  const neuf = await m.env.RELAIS.renouvelerGoogle(j.renouvellement);
+  if (!neuf) {
+    m.sql("UPDATE comptes SET etat = 'a_rebrancher' WHERE fournisseur = 'google'");
+    m.compter("google_a_rebrancher");
+    return null;
+  }
+  // Les accès qu'il couvre encore, tels que Google les dit (le titulaire peut en avoir retiré un).
+  const portees = j.portees.filter((p) => neuf.portees.length === 0 || neuf.portees.includes(p));
+  m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, acces: neuf.acces, expire: neuf.expire, portees }), "comptes:google"));
+  return neuf.acces;
 }
 
 export async function estBranche(m: Magasin, service: string): Promise<boolean> {
