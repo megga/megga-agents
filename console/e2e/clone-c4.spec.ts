@@ -125,9 +125,9 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(cartes).toHaveCount(1);
 
   // Non : l'invitation est refusée.
-  await cartes.nth(0).getByRole("button", { name: "Refuser" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Refuser cette action ?");
-  await confirmer(page, "Refuser");
+  await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Écarter cette action ?");
+  await confirmer(page, "Écarter");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
 
   // Huit autres mails à Julie : un refusé, puis cinq « oui » un à un rendent l'envoi sûr, les deux derniers se valident en lot.
@@ -135,8 +135,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   for (let i = 0; i <= 7; i++) await outil(page, "envoyer_mail", { a: julie, sujet: `Point ${i}`, corps: `Bonjour Julie,\n\nVoici le point ${i}.\n\nBelle journée` });
   await page.goto(`${APP}/clone/a-valider`);
   await expect(cartes).toHaveCount(8);
-  await cartes.nth(0).getByRole("button", { name: "Refuser" }).click();
-  await confirmer(page, "Refuser");
+  await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
+  await confirmer(page, "Écarter");
   await expect(cartes).toHaveCount(7);
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
@@ -173,17 +173,17 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   const lignes = page.locator('[data-testid^="journal-"]');
   await expect(lignes).toHaveCount(10);
   await expect(lignes.filter({ hasText: "Validé avec vos retouches" })).toHaveCount(1);
-  await expect(lignes.filter({ hasText: "Refusé" })).toHaveCount(2);
+  await expect(lignes.filter({ hasText: "Écarté" })).toHaveCount(2);
   await expect(lignes.filter({ hasText: "Validé en lot" })).toHaveCount(2);
   const retouche = lignes.filter({ hasText: "Validé avec vos retouches" });
   await retouche.locator("summary").click();
   await expect(retouche.getByText(/Parfait pour jeudi/)).toBeVisible();
   await expect(retouche).toContainText("Votre demande");
-  // Refusés : à qui et quoi, jamais le texte.
+  // Écartés : à qui et quoi, jamais le texte.
   const invitation = lignes.filter({ hasText: "Créer « Point budget »" });
   await invitation.locator("summary").click();
   await expect(invitation).toContainText("paul@cabinet-exemple.fr");
-  const refuse = lignes.filter({ hasText: "Refusé" }).filter({ hasText: "Écrire à julie.martin@atelier-martin.fr" });
+  const refuse = lignes.filter({ hasText: "Écarté" }).filter({ hasText: "Écrire à julie.martin@atelier-martin.fr" });
   await refuse.locator("summary").click();
   await expect(refuse).toContainText("Point 0");
   // (la demande de l'essai contient le texte, d'où la cause : seul le texte envoyé est cherché, un paragraphe à part)

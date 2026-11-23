@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type Apercu, type Carte, causeEnMots, estArchive, estEvenement, estMail, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
+import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
-// de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Refuser l'écarte.
+// de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
 // Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Chaque geste passe par une
 // confirmation.
 
@@ -131,7 +131,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
 export function Ligne({ nom, children }: { nom: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 gap-3 text-[14.5px]">
-      <span className="w-20 flex-none text-muted-ink">{nom}</span>
+      <span className="w-24 flex-none text-muted-ink max-[760px]:w-20">{nom}</span>
       <span className="min-w-0 flex-1 break-words" suppressHydrationWarning>
         {children}
       </span>
@@ -139,7 +139,7 @@ export function Ligne({ nom, children }: { nom: string; children: React.ReactNod
   );
 }
 
-/** Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités. */
+/** Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. */
 export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
   if (estMail(a))
     return (
@@ -157,6 +157,29 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
         {a.avec.length > 0 && <Ligne nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Ligne>}
       </>
     );
+  if (estEtiquette(a))
+    return (
+      <>
+        <Ligne nom={TC.etiquette}>{a.etiquette}</Ligne>
+        {a.mail && <Ligne nom={TC.objet}>{a.mail.sujet}</Ligne>}
+      </>
+    );
+  if (estModification(a)) {
+    const ev = a.evenement;
+    // Une heure vraiment changée : avant et après ; un titre vraiment changé : le nouveau (la phrase dit l'ancien).
+    const changeHeure = !!(a.debut && a.fin) && (!ev || plage(ev.debut, ev.fin) !== plage(a.debut!, a.fin!));
+    const nouveauTitre = a.titre && a.titre !== ev?.titre ? a.titre : null;
+    return (
+      <>
+        {nouveauTitre && <Ligne nom={TC.nouveauTitre}>{nouveauTitre}</Ligne>}
+        {ev && changeHeure && <Ligne nom={TC.avant}>{plage(ev.debut, ev.fin)}</Ligne>}
+        {changeHeure && <Ligne nom={TC.apres}>{plage(a.debut!, a.fin!)}</Ligne>}
+        {ev && !changeHeure && <Ligne nom={TC.quand}>{plage(ev.debut, ev.fin)}</Ligne>}
+        {ev && ev.avec.length > 0 && <Ligne nom={TC.invites}>{ev.avec.join(", ")}</Ligne>}
+      </>
+    );
+  }
+  if (estReponse(a)) return a.evenement ? <Ligne nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Ligne> : null;
   return null;
 }
 
@@ -186,7 +209,7 @@ function CarteAValider({
   };
   const question =
     dernier === "non"
-      ? TC.refuserActionConfirmer
+      ? TC.ecarterActionConfirmer
       : modifie
         ? TC.modifieConfirmer
         : (TC.confirmer[estEvenement(c.apercu) && c.apercu.avec.length ? "invitation" : c.outil] ?? TC.confirmer.autre);
@@ -222,8 +245,9 @@ function CarteAValider({
         <button type="button" className={PLEIN} disabled={corps !== null && !texte.trim()} onClick={() => ouvrir("oui")}>
           {verbe(c.apercu)}
         </button>
+        {/* « Écarter » : jamais « Refuser », qui se lirait « décliner » sur une invitation. */}
         <button type="button" className="ml-auto text-[13.5px] font-semibold text-muted-ink" onClick={() => ouvrir("non")}>
-          {TC.refuser}
+          {TC.ecarter}
         </button>
         {souci && (
           <span role="status" className="w-full text-[14px] text-muted-ink">
@@ -233,7 +257,7 @@ function CarteAValider({
       </div>
       <Confirmer
         question={question}
-        action={dernier === "non" ? TC.refuser : verbe(c.apercu)}
+        action={dernier === "non" ? TC.ecarter : verbe(c.apercu)}
         ouvert={geste !== null}
         fermer={() => setGeste(null)}
         faire={async () => {
