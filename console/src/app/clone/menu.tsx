@@ -9,7 +9,8 @@ import { FenetreDeconnexion } from "./deconnexion";
 import { FenetresDonnees, type GesteDonnees } from "./donnees";
 
 /**
- * Le menu de l'espace (l'engrenage) : le portrait, les comptes et l'autonomie (lot C2.4) ; la double authentification tant
+ * Le menu de l'espace (l'engrenage) : le portrait, les comptes (lot C2.4), les sources, les brouillons, les questions
+ * (lot C3.4) et l'autonomie ; la double authentification tant
  * qu'elle n'est pas posée, Mes données, puis se déconnecter ; chaque geste ouvre sa fenêtre de confirmation.
  */
 export function MenuClone({ deuxFacteurs }: { deuxFacteurs: boolean }) {
@@ -25,6 +26,10 @@ export function MenuClone({ deuxFacteurs }: { deuxFacteurs: boolean }) {
         <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuItem onClick={() => router.push("/clone/portrait")}>{TC.monPortrait}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/comptes")}>{TC.mesComptes}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/sources")}>{TC.mesSources}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/brouillons")}>{TC.brouillons}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/questions")}>{TC.questions}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/jeu")}>{TC.jeu}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/autonomie")}>{TC.autonomie}</DropdownMenuItem>
           <DropdownMenuSeparator />
           {!deuxFacteurs && <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securiteTitre}</DropdownMenuItem>}

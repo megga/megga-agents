@@ -21,7 +21,9 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
     if (retour) router.replace("/clone/comptes");
   }, [retour, router]);
 
-  const branches = etat.comptes.filter((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+  // Un compte à rebrancher (l'autorisation retirée chez Google, lot C3.1) reste le compte de l'écran : on le rebranche, ou
+  // on le débranche.
+  const branches = etat.comptes.filter((c) => (c.etat === "branche" || c.etat === "a_rebrancher") && (SERVICES as readonly string[]).includes(c.service));
   const libres = SERVICES.filter((s) => !branches.some((c) => c.service === s));
   const compte = branches.find((c) => c.compte)?.compte;
   return (
@@ -32,9 +34,13 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
             <b>{TC.google}</b>
             {compte && <span className="text-[14px] text-muted-ink">{compte}</span>}
           </div>
-          {branches.map((c) => (
-            <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
-          ))}
+          {branches.map((c) =>
+            c.etat === "a_rebrancher" ? (
+              <BrancherCompte key={c.service} service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+            ) : (
+              <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+            ),
+          )}
           <div>
             <button type="button" className={CONTOUR} onClick={() => setOuvert(true)}>{TC.debrancher}</button>
           </div>
@@ -56,7 +62,7 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
           // Un refus alors que Google n'est plus branché : déjà débranché ailleurs (un autre onglet), l'écran relu le montre.
           // Sinon, ou si l'écran ne se relit pas, le souci est dit : jamais « débranché » sur un écran qui dit le contraire.
           const relu = await relire();
-          const encore = !!relu?.comptes.some((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+          const encore = !!relu?.comptes.some((c) => (c.etat === "branche" || c.etat === "a_rebrancher") && (SERVICES as readonly string[]).includes(c.service));
           if (!relu || encore) setNote(TC.erreurGenerale);
           else setNote(r.ok ? (r.corps.revoque === true ? TC.debranche : TC.debrancheNonConfirme) : null);
         }}

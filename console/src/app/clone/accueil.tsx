@@ -7,7 +7,7 @@ import { Fleche } from "@/components/console/icones";
 import { Tete } from "@/components/console/tete";
 import { actives, type Carte, type Echange, elements, type EtatAccueil, type MessageAgui, type Portrait, versMessages } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { BrancherCompte, cadre, GesteMission, Jauge, lireJson, PortraitVue } from "./gestes";
+import { BrancherCompte, cadre, Confirmer, GesteMission, Jauge, lireJson, PLEIN, PortraitVue, poster } from "./gestes";
 
 // L'accueil du clone (lot C2.3, docs/clone-agent/03) : on raconte, l'agent d'accueil note et fait apparaître ses cartes dans
 // le fil (une mission tirée d'une corvée, le bouton pour brancher un compte, le portrait, le curseur d'autonomie). Le fil se
@@ -245,15 +245,20 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
   if (carte.genre === "compte") {
     const nom = TC.services[carte.service] ?? carte.service;
     const branche = etat.comptes.find((c) => c.service === carte.service && c.etat === "branche");
+    const aRebrancher = etat.comptes.some((c) => c.service === carte.service && c.etat === "a_rebrancher");
     return (
       <div className={cadre(true)} data-testid={`carte-compte-${carte.service}`}>
         {branche ? (
-          <div className="flex flex-col gap-0.5">
-            <b>{TC.branche(nom)}</b>
-            {branche.compte && <span className="text-[14px] text-muted-ink">{branche.compte}</span>}
-          </div>
+          <>
+            <div className="flex flex-col gap-0.5">
+              <b>{TC.branche(nom)}</b>
+              {branche.compte && <span className="text-[14px] text-muted-ink">{branche.compte}</span>}
+            </div>
+            {/* Le premier service (lot C3.4) : dès Gmail branché, trois réponses préparées sur sa vraie boîte. */}
+            {carte.service === "gmail" && <PremierService />}
+          </>
         ) : (
-          <BrancherCompte service={carte.service} occupe={occupe} />
+          <BrancherCompte service={carte.service} occupe={occupe} {...(aRebrancher ? { libelle: TC.rebrancher(nom) } : {})} />
         )}
       </div>
     );
@@ -273,4 +278,39 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
   if (carte.genre === "autonomie")
     return <Jauge domaine={carte.domaine} depart={etat.autonomie[carte.domaine] ?? carte.suggestion} etat={etat} relire={relire} dansLeFil />;
   return <PortraitVue portrait={portrait} relire={relire} />;
+}
+
+/** Le premier service, dans le fil de l'accueil : préparer trois réponses, puis les voir sur l'écran des brouillons. */
+function PremierService() {
+  const router = useRouter();
+  const [ouvert, setOuvert] = useState(false);
+  const [occupe, setOccupe] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-3" data-testid="premier-service">
+      <span className="min-w-0 flex-1">{TC.premierService}</span>
+      <button type="button" className={PLEIN} disabled={occupe} onClick={() => setOuvert(true)}>{occupe ? TC.preparation : TC.preparer}</button>
+      {note && <span role="status" className="w-full text-[14px] text-muted-ink">{note}</span>}
+      <Confirmer
+        question={TC.preparerConfirmer}
+        action={TC.preparer}
+        ouvert={ouvert}
+        fermer={() => setOuvert(false)}
+        faire={async () => {
+          // La fenêtre se ferme tout de suite : l'attente se voit sur le bouton.
+          setNote(null);
+          setOccupe(true);
+          void (async () => {
+            try {
+              const r = await poster("/api/clone/brouillons", { geste: "preparer" });
+              if (r.ok && Number(r.corps.prepares) > 0) router.push("/clone/brouillons");
+              else setNote(r.ok && r.corps.raison === "aucun" ? TC.aucunBrouillon : r.ok && r.corps.raison === "compte" ? TC.brancherDabord(TC.services.gmail) : TC.erreurGenerale);
+            } finally {
+              setOccupe(false);
+            }
+          })();
+        }}
+      />
+    </div>
+  );
 }
