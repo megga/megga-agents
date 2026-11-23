@@ -72,6 +72,8 @@ export interface EvenementLu {
   debut: string;
   fin: string;
   avec: string[];
+  /** La réponse du titulaire, s'il est invité (lot C4.2c). */
+  reponse?: string;
 }
 
 export interface RelaisRpc {
@@ -98,6 +100,12 @@ export interface RelaisRpc {
   archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
   /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */
   creerEvenementGoogle(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
+  /** Étiqueter un mail Gmail (lot C4.2c) : l'étiquette trouvée par son nom, créée si elle n'existe pas. Vrai si Gmail l'a confirmé. */
+  etiqueterGmail(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
+  /** Changer le titre ou l'heure d'un événement ; ses invités prévenus par Google. */
+  modifierEvenementGoogle(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }): Promise<EvenementCree>;
+  /** Répondre à une invitation (accepted, declined, tentative) ; l'organisateur prévenu par Google. */
+  repondreInvitationGoogle(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
   revoquerGoogle(jeton: string): Promise<boolean>;
 }

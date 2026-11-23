@@ -36,7 +36,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers";
 
 export interface Tache {
   id?: string;
@@ -211,6 +211,18 @@ async function executerOutil(
   const e = a.entree ?? {};
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
+  const proprietes = ((def.schema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {}) as Record<string, { enum?: unknown[] }>;
+  const horsListe = Object.entries(proprietes).filter(([k, p]) => Array.isArray(p.enum) && e[k] !== undefined && !p.enum.includes(e[k])).map(([k]) => k);
+  if (horsListe.length) return { contenu: `Invalid: ${horsListe.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  // Modifier un événement : un nouveau titre, ou une nouvelle heure ; rien d'autre ne se modifie ici.
+  if (a.nom === "modifier_evenement" && !(typeof e.titre === "string" && e.titre.trim() && e.titre.length <= 300) && e.debut === undefined && e.fin === undefined)
+    return { contenu: "Give a new title, or a new start and end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  // Changer l'heure d'un événement : le début et la fin ensemble, la fin après le début.
+  if (a.nom === "modifier_evenement" && (e.debut !== undefined || e.fin !== undefined)) {
+    const d = Date.parse(String(e.debut ?? "")), f = Date.parse(String(e.fin ?? ""));
+    if (Number.isNaN(d) || Number.isNaN(f) || f <= d) return { contenu: "Give both a start and a later end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  }
   const echec = (x: unknown) => ({
     // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
     contenu: (x as Error).message.startsWith("incertain")
@@ -248,7 +260,9 @@ async function executerOutil(
   let autonomie = m.config().clone.autonomie;
   // Chez un vrai titulaire (le clone agit chez Google), aucun envoi autonome tant que MEGGA ne l'a pas ouvert (question 3 du
   // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
-  if (genre === "envoyer" && m.reglage("envois_autonomes") !== "1" && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
+  // Modifier un événement ou répondre à une invitation prévient des tiers sans contrôle de destinataires : toujours proposé.
+  const toujoursPropose = a.nom === "modifier_evenement" || a.nom === "repondre_invitation";
+  if (genre === "envoyer" && (m.reglage("envois_autonomes") !== "1" || toujoursPropose) && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
   // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
   // pilote pas les mains (« archive tous les mails de la banque »).
@@ -272,8 +286,19 @@ async function executerOutil(
   if (d.decision === "proposer") {
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
+    // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
     const motif: Motif =
-      origine === "contenu" || aLu ? "contenu" : inconnus.length ? "inconnu" : d.renforcee ? "engagement" : !dejaFait && genre === "envoyer" ? "premiere" : "reglage";
+      origine === "contenu" || aLu
+        ? "contenu"
+        : inconnus.length
+          ? "inconnu"
+          : d.renforcee
+            ? "engagement"
+            : toujoursPropose
+              ? "tiers"
+              : !dejaFait && genre === "envoyer"
+                ? "premiere"
+                : "reglage";
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
@@ -282,7 +307,7 @@ async function executerOutil(
       a.nom,
       // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
       await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
-      d.raison,
+      toujoursPropose ? "Des invités seront prévenus : cela attend toujours votre accord." : d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
       motif,

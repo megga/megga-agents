@@ -179,6 +179,17 @@ describe("les mains Google (C4.2)", () => {
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
   });
 
+  it("une réponse à un numéro sans mail de Gmail : figée à rien, jamais accrochée au fil d'un autre", async () => {
+    const { jeton, titulaire } = await inscrire("c42-reponse-figee@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Re", corps: "Bonjour", en_reponse_a: 4242 });
+    const entree = await dans(titulaire, async (m) => JSON.parse(await m.d(m.sql<{ entree_c: string }>("SELECT entree_c FROM a_valider WHERE id = ?", a.aValider)[0].entree_c, "a_valider:entree")));
+    expect(entree.gmail_reponse).toBeNull();
+    const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    expect([r.statut, r.corps.erreur]).toEqual([400, "mail introuvable : il n'est pas dans Gmail"]);
+  });
+
   it("un compte à rebrancher : rien ne part, rien n'est dit fait, jamais la boîte d'exemple", async () => {
     const { jeton, titulaire } = await inscrire("c42-rebrancher@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");

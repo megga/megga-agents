@@ -3,7 +3,7 @@
 // titulaire peut l'annuler (Gmail n'a pas d'envoi programmé par son API). Sans compte Google branché, faire.ts garde la
 // boîte d'exemple, rangée dans l'instance.
 
-import type { MailLu, ServiceGoogle } from "../../commun/relais";
+import type { EvenementLu, MailLu, ServiceGoogle } from "../../commun/relais";
 import { accesGoogle, compteGoogle, ecritureGoogle, estBranche, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
 
@@ -90,19 +90,33 @@ const numero = (v: unknown): number | null => {
 export async function figer(m: Magasin, outil: string, e0: Record<string, unknown>): Promise<Record<string, unknown>> {
   // Une proposition faite avec un compte Google ne se fait que chez Google : débranché, elle ne retombe jamais sur la boîte
   // d'exemple. Un événement reçoit son identifiant chez Google dès la proposition (un second essai ne le crée pas deux fois).
-  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...e0, google: true } : { ...e0 };
+  // Les clés internes ne viennent jamais du modèle : retirées avant d'être posées ici.
+  const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, ...propre } = e0;
+  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...propre, google: true } : { ...propre };
   if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {
     const n = numero(v);
     return n ? (m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", n)[0]?.externe ?? null) : null;
   };
-  if (outil === "archiver_mail") {
+  if (outil === "archiver_mail" || outil === "etiqueter_mail") {
+    // Avec Google, un numéro sans mail de Gmail reste sans identifiant (null) : jamais résolu plus tard vers un autre mail.
     const x = externe(e.id);
-    return x ? { ...e, gmail: x } : e;
+    return e.google ? { ...e, gmail: x } : x ? { ...e, gmail: x } : e;
+  }
+  if (outil === "modifier_evenement" || outil === "repondre_invitation") {
+    const n = numero(e.id);
+    const v = n ? m.sql<{ externe: string | null; titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT externe, titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", n)[0] : undefined;
+    // L'événement tel qu'il était à la proposition : l'aperçu et le journal disent « avant » et « après » sans se tromper.
+    const avant = v
+      ? { titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [] }
+      : null;
+    // Avec Google, un numéro qui ne mène à aucun événement de l'agenda : marqué, jamais résolu plus tard vers un autre.
+    return { ...e, google_ev: v?.externe ?? null, avant };
   }
   if (outil === "envoyer_mail" && e.en_reponse_a !== undefined) {
+    // Avec Google, une réponse à un numéro sans mail de Gmail est figée à rien : jamais accrochée plus tard au fil d'un autre.
     const x = externe(e.en_reponse_a);
-    return x ? { ...e, gmail_reponse: x } : e;
+    return e.google ? { ...e, gmail_reponse: x } : x ? { ...e, gmail_reponse: x } : e;
   }
   return e;
 }
@@ -111,6 +125,8 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
 function gmailDe(m: Magasin, v: unknown, fige: unknown): { externe: string; fil: string | null } | null {
   const n = numero(v);
   const x = n ? m.sql<{ externe: string | null; fil: string | null }>("SELECT externe, fil FROM mails WHERE id = ?", n)[0] : undefined;
+  // Figé à rien (null) : la proposition ne visait aucun mail de Gmail.
+  if (fige === null) throw new Error("mail introuvable : il n'est pas dans Gmail");
   if (typeof fige === "string" && x?.externe !== fige) throw new Error("mail introuvable : il n'est plus dans la boîte");
   return x?.externe ? { externe: x.externe, fil: x.fil } : null;
 }
@@ -366,7 +382,80 @@ export async function creerEvenement(m: Magasin, e: Record<string, unknown>): Pr
   return avec.length ? "Created in the calendar (confirmed by Google); the guests receive the invitation." : "Created in the calendar (confirmed by Google).";
 }
 
+/** Un événement lu dans l'agenda, gardé sous un numéro (le même événement garde le même numéro), pour que les outils le désignent. */
+async function retenirEvenement(m: Magasin, v: EvenementLu): Promise<number> {
+  const deja = m.sql<{ id: number }>("SELECT id FROM evenements WHERE externe = ?", v.id)[0];
+  if (deja) {
+    // Tel que l'agenda le dit aujourd'hui : l'heure, le titre et les invités ont pu changer.
+    m.sql(
+      "UPDATE evenements SET titre_c = ?, debut = ?, fin = ?, avec_c = ? WHERE id = ?",
+      await m.c(v.titre, "evenements:titre"),
+      v.debut,
+      v.fin,
+      v.avec.length ? await m.c(JSON.stringify(v.avec), "evenements:avec") : null,
+      deja.id,
+    );
+    return deja.id;
+  }
+  m.sql(
+    "INSERT INTO evenements (titre_c, debut, fin, avec_c, cree_le, externe, source) VALUES (?, ?, ?, ?, ?, ?, 'outil')",
+    await m.c(v.titre, "evenements:titre"),
+    v.debut,
+    v.fin,
+    v.avec.length ? await m.c(JSON.stringify(v.avec), "evenements:avec") : null,
+    Date.now(),
+    v.id,
+  );
+  return m.dernier();
+}
+
 export async function voirAgenda(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const r = await m.env.RELAIS.lotAgenda({ acces: await accesPour(m, "google_agenda", false), depuis: String(e.du ?? ""), jusqua: String(e.au ?? "") });
-  return JSON.stringify(r.evenements.map((v) => ({ titre: v.titre, debut: v.debut, fin: v.fin, avec: v.avec })));
+  const l = [];
+  for (const v of r.evenements)
+    l.push({ id: await retenirEvenement(m, v), titre: v.titre, debut: v.debut, fin: v.fin, avec: v.avec, ...(v.reponse ? { invitation: v.reponse } : {}) });
+  return JSON.stringify(l);
+}
+
+/** L'identifiant chez Google d'un événement désigné par son numéro, vérifié contre celui figé à la proposition. */
+function evenementDe(m: Magasin, v: unknown, fige: unknown): string {
+  if (fige === null) throw new Error("événement introuvable : il n'est pas dans l'agenda");
+  const n = numero(v);
+  const x = n ? m.sql<{ externe: string | null }>("SELECT externe FROM evenements WHERE id = ?", n)[0] : undefined;
+  if (typeof fige === "string" && x?.externe !== fige) throw new Error("événement introuvable : il n'est plus dans l'agenda");
+  if (!x?.externe) throw new Error("événement introuvable : il n'est pas dans l'agenda");
+  return x.externe;
+}
+
+async function sortie(m: Magasin, genre: string, externe: string, lien: string | null, fil: string | null = null): Promise<void> {
+  m.sql("INSERT INTO sorties (genre, part_le, etat, externe, fil, lien, cree_le) VALUES (?, ?, 'parti', ?, ?, ?, ?)", genre, Date.now(), externe, fil, lien ? await m.c(lien, "sorties:lien") : null, Date.now());
+  noter(m);
+}
+
+export async function etiqueter(m: Magasin, e: Record<string, unknown>): Promise<string> {
+  const x = gmailDe(m, e.id, e.gmail);
+  if (!x) throw new Error("mail introuvable : il n'est pas dans Gmail");
+  const ok = await m.env.RELAIS.etiqueterGmail({ acces: await accesPour(m, "gmail", true), id: x.externe, etiquette: String(e.etiquette ?? "").slice(0, 100) });
+  if (!ok) throw new Error("Gmail n'a pas confirmé : le mail n'est peut-être plus dans la boîte");
+  await sortie(m, "etiquette", x.externe, x.fil ? await lienFil(m, x.fil) : null, x.fil);
+  return "Labelled (confirmed by Gmail).";
+}
+
+export async function modifierEvenement(m: Magasin, e: Record<string, unknown>): Promise<string> {
+  const id = evenementDe(m, e.id, e.google_ev);
+  const champ = (k: string) => (typeof e[k] === "string" && (e[k] as string).trim() ? { [k]: (e[k] as string).trim() } : {});
+  const r = await m.env.RELAIS.modifierEvenementGoogle({ acces: await accesPour(m, "google_agenda", true), id, ...champ("titre"), ...champ("debut"), ...champ("fin"), fuseau: m.config().fuseau });
+  if (typeof e.titre === "string" && e.titre.trim()) m.sql("UPDATE evenements SET titre_c = ? WHERE externe = ?", await m.c(e.titre.trim(), "evenements:titre"), id);
+  if (typeof e.debut === "string" && e.debut.trim()) m.sql("UPDATE evenements SET debut = ? WHERE externe = ?", e.debut.trim(), id);
+  if (typeof e.fin === "string" && e.fin.trim()) m.sql("UPDATE evenements SET fin = ? WHERE externe = ?", e.fin.trim(), id);
+  await sortie(m, "modification", id, r.lien);
+  return "Changed in the calendar (confirmed by Google); the guests are told.";
+}
+
+export async function repondreInvitation(m: Magasin, e: Record<string, unknown>): Promise<string> {
+  const id = evenementDe(m, e.id, e.google_ev);
+  const reponse = String(e.reponse ?? "") as "accepted" | "declined" | "tentative";
+  const r = await m.env.RELAIS.repondreInvitationGoogle({ acces: await accesPour(m, "google_agenda", true), id, reponse });
+  await sortie(m, "invitation", id, r.lien);
+  return "Answered (confirmed by Google); the organizer is told.";
 }

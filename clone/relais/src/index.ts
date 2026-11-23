@@ -295,7 +295,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     // Une période bornée des deux côtés : une réunion répétée sans fin ne se déroule pas sur des années.
     const q = new URLSearchParams({ timeMin: new Date(d.depuis).toISOString(), timeMax: new Date(d.jusqua).toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "100" });
     if (d.page) q.set("pageToken", d.page);
-    type Evenement = { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; attendees?: { email?: string }[] };
+    type Evenement = { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; attendees?: { email?: string; self?: boolean; responseStatus?: string }[] };
     const r = await lireApi<{ items?: Evenement[]; nextPageToken?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces);
     return {
       evenements: (r.items ?? []).map((e) => ({
@@ -303,7 +303,10 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
         titre: (e.summary ?? "").slice(0, 300),
         debut: e.start?.dateTime ?? e.start?.date ?? "",
         fin: e.end?.dateTime ?? e.end?.date ?? "",
-        avec: (e.attendees ?? []).map((a) => a.email ?? "").filter(Boolean).slice(0, 50),
+        // Les invités, sans le titulaire lui-même (self).
+        avec: (e.attendees ?? []).filter((a) => !a.self).map((a) => a.email ?? "").filter(Boolean).slice(0, 50),
+        // La réponse du titulaire, s'il est invité (lot C4.2c) : needsAction, accepted, declined, tentative.
+        ...((e.attendees ?? []).find((a) => a.self) ? { reponse: String((e.attendees ?? []).find((a) => a.self)?.responseStatus ?? "needsAction").slice(0, 20) } : {}),
       })),
       suivante: r.nextPageToken ?? null,
     };
@@ -373,6 +376,68 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       throw x;
     }
     if (typeof r.id !== "string") throw new Error("Google n'a pas confirmé l'événement");
+    return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
+  }
+
+  async etiqueterGmail(d: { acces: string; id: string; etiquette: string }): Promise<boolean> {
+    const nom = (d.etiquette ?? "").replace(/[\r\n\t]+/g, " ").trim();
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,128}$/.test(d.id) || !nom || nom.length > 100) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    // L'étiquette par son nom (sans tenir compte des majuscules) ; jamais une étiquette système (INBOX, SPAM, TRASH…).
+    const l = await lireApi<{ labels?: { id: string; name: string; type?: string }[] }>(`${base}/gmail/v1/users/me/labels`, d.acces);
+    let etiquette = (l.labels ?? []).find((x) => x.type !== "system" && x.name.toLowerCase() === nom.toLowerCase())?.id;
+    if (!etiquette) {
+      if ((l.labels ?? []).some((x) => x.type === "system" && x.name.toLowerCase() === nom.toLowerCase())) throw new Error("demande refusée : étiquette du système");
+      etiquette = (await ecrireApi<{ id?: string }>(`${base}/gmail/v1/users/me/labels`, d.acces, "POST", { name: nom, labelListVisibility: "labelShow", messageListVisibility: "show" })).id;
+      if (!etiquette) throw new Error("Gmail n'a pas confirmé l'étiquette");
+    }
+    try {
+      const r = await ecrireApi<{ id?: string; labelIds?: string[] }>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(d.id)}/modify`, d.acces, "POST", { addLabelIds: [etiquette] });
+      return r.id === d.id && (r.labelIds ?? []).includes(etiquette);
+    } catch (x) {
+      if (/\(404\)/.test((x as Error).message)) return false;
+      throw x;
+    }
+  }
+
+  async modifierEvenementGoogle(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }): Promise<EvenementCree> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,1024}$/.test(d.id) || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(d.fuseau)) throw new Error("demande invalide");
+    if (d.titre !== undefined && (!d.titre || d.titre.length > 300)) throw new Error("demande invalide");
+    if ((d.debut !== undefined && Number.isNaN(Date.parse(d.debut))) || (d.fin !== undefined && Number.isNaN(Date.parse(d.fin)))) throw new Error("demande invalide");
+    // Un événement sur la journée entière garde sa date effacée (date: null) quand il reçoit une heure.
+    const changes = {
+      ...(d.titre !== undefined ? { summary: d.titre } : {}),
+      ...(d.debut !== undefined ? { start: { date: null, dateTime: d.debut, timeZone: d.fuseau } } : {}),
+      ...(d.fin !== undefined ? { end: { date: null, dateTime: d.fin, timeZone: d.fuseau } } : {}),
+    };
+    if (!Object.keys(changes).length) throw new Error("demande invalide");
+    // Seulement un événement que le titulaire organise, ou dont l'organisateur laisse les invités le modifier : sinon,
+    // Google ne changerait que sa copie, ou refuserait, et le clone dirait les invités prévenus à tort.
+    const url = `${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events/${encodeURIComponent(d.id)}`;
+    const ev = await lireApi<{ organizer?: { self?: boolean }; guestsCanModify?: boolean }>(url, d.acces);
+    if (ev.organizer?.self !== true && ev.guestsCanModify !== true) throw new Error("demande refusée : l'événement est organisé par un autre");
+    // Les invités sont prévenus du changement : ils voient la nouvelle heure.
+    const r = await ecrireApi<{ id?: string; htmlLink?: string }>(`${url}?sendUpdates=all`, d.acces, "PATCH", changes);
+    if (r.id !== d.id) throw new Error("Google n'a pas confirmé l'événement");
+    return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
+  }
+
+  async repondreInvitationGoogle(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,1024}$/.test(d.id) || !["accepted", "declined", "tentative"].includes(d.reponse)) throw new Error("demande invalide");
+    const url = `${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events/${encodeURIComponent(d.id)}`;
+    type Invite = { email?: string; self?: boolean; responseStatus?: string; [k: string]: unknown };
+    const ev = await lireApi<{ id: string; attendees?: Invite[]; organizer?: { self?: boolean } }>(url, d.acces);
+    const invites = ev.attendees ?? [];
+    if (ev.organizer?.self === true) throw new Error("demande refusée : vous organisez cet événement");
+    // Seulement la réponse du titulaire lui-même (self) : jamais celle d'un autre invité.
+    if (!invites.some((x) => x.self === true)) throw new Error("demande refusée : le titulaire n'est pas invité");
+    // Seulement sa propre réponse (attendeesOmitted) : la liste des autres invités n'est jamais renvoyée, ni écrasée.
+    const soi = invites.find((x) => x.self === true) as Invite;
+    const r = await ecrireApi<{ id?: string; htmlLink?: string; attendees?: Invite[] }>(`${url}?sendUpdates=all`, d.acces, "PATCH", {
+      attendeesOmitted: true,
+      attendees: [{ email: soi.email, responseStatus: d.reponse }],
+    });
+    if (r.id !== d.id || !(r.attendees ?? []).some((x) => x.self === true && x.responseStatus === d.reponse)) throw new Error("Google n'a pas confirmé la réponse");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
   }
 

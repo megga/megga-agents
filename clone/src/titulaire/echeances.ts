@@ -148,6 +148,11 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     if (genre === "agenda") {
       const r = await m.env.RELAIS.lotAgenda({ acces, depuis: new Date(s.depuis).toISOString(), jusqua: new Date(s.jusqua).toISOString(), ...(s.page ? { page: s.page } : {}) });
       for (const e of r.evenements) {
+        // Un événement vu d'abord par les outils (lot C4.2c) : la source le reprend.
+        if (m.sql("SELECT 1 FROM evenements WHERE externe = ? AND source = 'outil'", e.id).length) {
+          m.sql("UPDATE evenements SET source = ? WHERE externe = ?", genre, e.id);
+          continue;
+        }
         if (m.sql("SELECT 1 FROM evenements WHERE externe = ?", e.id).length) continue;
         m.sql(
           "INSERT INTO evenements (titre_c, debut, fin, avec_c, cree_le, externe, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
