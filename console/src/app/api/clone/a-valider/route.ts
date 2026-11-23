@@ -53,7 +53,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /outil tiers en pause/.test(e.message)) return refus(409, TC.outilEnAttente);
     if (statut === 400 && e instanceof RefusPorte && /serveur d'outils : accès interdit/.test(e.message)) return refus(409, TC.outilInterdit);
     if (statut === 400 && e instanceof RefusPorte && /niveau strict/.test(e.message)) return refus(409, TC.outilsStrict);
-    if (statut === 400 && e instanceof RefusPorte && /incertain : le serveur d'outils/.test(e.message)) return refus(409, TC.outilSansReponse);
+    if (statut === 400 && e instanceof RefusPorte && /incertain : le serveur d'outils|serveur d'outils (: pas de réponse|injoignable|indisponible)/.test(e.message)) return refus(409, TC.outilSansReponse);
+    if (statut === 400 && e instanceof RefusPorte && /outil tiers inconnu/.test(e.message)) return refus(409, TC.outilDisparu);
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);

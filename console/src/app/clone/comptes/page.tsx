@@ -21,7 +21,8 @@ export default async function PageComptes({ searchParams }: PageProps<"/clone/co
       .catch((): ServeurOutils[] => []),
   ]);
   const retour = compte === "refuse" || compte === "erreur" ? compte : null;
-  const retourOutils = outils === "branche" || outils === "refuse" || outils === "erreur" ? outils : null;
+  // Le souci général déjà dit en haut de l'écran : jamais une seconde fois.
+  const retourOutils = outils === "branche" || outils === "refuse" || (outils === "erreur" && etat) ? outils : null;
   return (
     <main className="flex h-dvh flex-col bg-side">
       <EnTeteEcran titre={TC.mesComptes} />

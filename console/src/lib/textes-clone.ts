@@ -317,6 +317,7 @@ export const TC = {
   outilEnAttente: "Outil en attente de votre accord.",
   outilARebrancher: "Connexion à refaire.",
   // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
-  genresOutil: { lire: "Lit", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
+  genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",
+  outilDisparu: "Cet outil n'est plus branché.",
 } as const;

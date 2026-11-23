@@ -42,8 +42,8 @@ function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-[13px] font-semibold text-muted-ink">{titre}</span>
-      {outils.map((o) => (
-        <div key={o.nom} className="flex min-w-0 flex-col text-[14.5px]">
+      {outils.map((o, i) => (
+        <div key={`${i}-${o.nom}`} className="flex min-w-0 flex-col text-[14.5px]">
           {/* Ce que l'outil peut faire : un outil qui passe de lire à agir se voit, même sans autre changement. */}
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <b className="break-words">{o.nom}</b>
