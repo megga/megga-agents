@@ -5,6 +5,7 @@ import { POST as regler } from "@/app/api/clone/autonomie/route";
 import { POST as lien } from "@/app/api/clone/comptes/lien/route";
 import { POST as debrancher } from "@/app/api/clone/comptes/debrancher/route";
 import { GET as retourGoogle } from "@/app/api/clone/google/route";
+import { GET as retourMicrosoft } from "@/app/api/clone/microsoft/route";
 import { POST as corriger } from "@/app/api/clone/portrait/route";
 import { oublierSessions } from "@/lib/clone";
 import { actives, carteDe, elements, versMessages } from "@/lib/clone-accueil";
@@ -51,7 +52,7 @@ describe("le fil de l'accueil", () => {
     expect(carteDe('{"genre":"compte","service":"gmail"}')).toEqual({ genre: "compte", service: "gmail" });
     expect(carteDe({ genre: "mission", id: 3 })).toEqual({ genre: "mission", id: 3 });
     expect(carteDe({ genre: "autonomie", domaine: "mails", suggestion: "proposer" })).toEqual({ genre: "autonomie", domaine: "mails", suggestion: "proposer" });
-    for (const v of ['{"genre":"compte","service":"outlook"}', { genre: "mission", id: -1 }, { genre: "autonomie", domaine: "memoire", suggestion: "agir" }, "pas du json", null])
+    for (const v of ['{"genre":"compte","service":"dropbox"}', { genre: "mission", id: -1 }, { genre: "autonomie", domaine: "memoire", suggestion: "agir" }, "pas du json", null])
       expect(carteDe(v)).toBeNull();
   });
 
@@ -137,7 +138,7 @@ describe("les routes de l'accueil", () => {
   });
 
   it("le lien de Google : seulement un service connu, seulement une adresse de Google", async () => {
-    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "outlook" }))).status).toBe(400);
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "dropbox" }))).status).toBe(400);
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
     const r = await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }));
     expect(await r.json()).toEqual({ url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" });
@@ -204,6 +205,30 @@ describe("les routes de l'accueil", () => {
     const sansSession = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=comptes" } }));
     expect(sansSession.headers.get("location")).toBe("https://app.megga.ai/connexion");
     expect(sansSession.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
+  });
+
+  it("Outlook (lot C4.5 du clone) : seulement une adresse de Microsoft, son propre retour, débrancher Microsoft", async () => {
+    porte.reponse = { url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=x" };
+    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "outlook", depuis: "comptes" }));
+    expect(await r.json()).toEqual({ url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=x" });
+    expect(r.headers.get("set-cookie")).toMatch(/^clone-retour=comptes; Path=\/api\/clone\/microsoft; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+    // Une adresse de Google pour un service de Microsoft, ou l'inverse : refusée.
+    porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "outlook_agenda" }))).status).toBe(503);
+    porte.reponse = { url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=x" };
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).status).toBe(503);
+    porte.reponse = { url: "https://login.microsoftonline.com.pirate.example/common" };
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "outlook" }))).status).toBe(503);
+    porte.appels.length = 0;
+    porte.reponse = {};
+    const retour = await retourMicrosoft(new Request("https://app.megga.ai/api/clone/microsoft?code=abc&state=e", { headers: { cookie: "clone-retour=comptes" } }));
+    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(retour.headers.get("set-cookie")).toMatch(/^clone-retour=; Path=\/api\/clone\/microsoft; Max-Age=0/);
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/comptes/retour", corps: { code: "abc", etat: "e" } }]);
+    porte.reponse = { revoque: true };
+    expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", { fournisseur: "microsoft" }))).json()).toEqual({ revoque: true });
+    expect(porte.appels.at(-1)).toEqual({ methode: "DELETE", chemin: "/comptes/microsoft", corps: undefined });
+    expect((await debrancher(ecrit("/api/clone/comptes/debrancher", { fournisseur: "../admin" }))).status).toBe(400);
   });
 
   it("le portrait corrigé d'un geste, et le curseur d'un domaine", async () => {

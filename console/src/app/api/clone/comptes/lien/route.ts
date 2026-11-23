@@ -1,12 +1,18 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { SERVICES, type Service } from "@/lib/clone-accueil";
+import { fournisseurDe, SERVICES, type Service } from "@/lib/clone-accueil";
+import { temoinRetour } from "@/lib/clone-retour";
 import { titulaireDe } from "@/lib/clone-session";
-import { RETOUR_TEMOIN } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
-// Le lien de consentement de Google pour brancher un compte (lot C2.3, la porte et le relais du lot C2.2) : le titulaire
-// branche lui-même, sans MEGGA. Seule une adresse de l'écran de consentement de Google repart vers le navigateur.
+// Le lien de consentement pour brancher un compte (Google au lot C2.3, Microsoft au lot C4.5 du clone) : le titulaire branche
+// lui-même, sans MEGGA. Seule une adresse de l'écran de consentement du fournisseur repart vers le navigateur.
+
+/** L'écran de consentement de chaque fournisseur (dans le parcours de bout en bout, le faux fournisseur). */
+const ECRANS = {
+  google: () => process.env.GOOGLE_COMPTES_URL || "https://accounts.google.com",
+  microsoft: () => process.env.MICROSOFT_COMPTES_URL || "https://login.microsoftonline.com",
+};
 
 const origineDe = (u: string): string | null => {
   try {
@@ -27,11 +33,12 @@ export async function POST(requete: Request): Promise<Response> {
   try {
     // ecriture (lot C4.2) : l'autorisation d'agir, en plus de la lecture, demandée par le titulaire lui-même.
     const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service, ...(c!.ecriture === true ? { ecriture: true } : {}) });
-    // L'écran de consentement de Google, et rien d'autre : la même origine exacte (dans le parcours de bout en bout, le faux
-    // Google, GOOGLE_COMPTES_URL). Une comparaison de début de texte laisserait passer « accounts.google.com.ailleurs.fr ».
-    if (typeof url !== "string" || origineDe(url) !== origineDe(process.env.GOOGLE_COMPTES_URL || "https://accounts.google.com")) return refus(503);
-    // Parti de l'écran Mes comptes : le retour de Google y ramène (un témoin de 10 minutes, lu par la route du retour seule).
-    const temoin = c!.depuis === "comptes" ? `${RETOUR_TEMOIN}=comptes; Path=/api/clone/google; Max-Age=600; HttpOnly; Secure; SameSite=Lax` : `${RETOUR_TEMOIN}=; Path=/api/clone/google; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+    // L'écran de consentement du fournisseur de ce service, et rien d'autre : la même origine exacte. Une comparaison de
+    // début de texte laisserait passer « accounts.google.com.ailleurs.fr ».
+    const f = fournisseurDe(c!.service as Service);
+    if (typeof url !== "string" || origineDe(url) !== origineDe(ECRANS[f]())) return refus(503);
+    // Parti de l'écran Mes comptes : le retour y ramène (un témoin de 10 minutes, lu par la route du retour seule).
+    const temoin = temoinRetour(f, c!.depuis === "comptes");
     return Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;

@@ -2,8 +2,12 @@
 // l'agent d'accueil pose (la porte les envoie en AG-UI comme des appels d'outils « carte_… », clone/src/titulaire/instance.ts).
 // Des fonctions pures, sans React : l'écran les suit, les essais les vérifient.
 
-export const SERVICES = ["gmail", "google_agenda"] as const;
-/** Le témoin qui dit où revenir après l'écran de consentement de Google (lot C2.4). */
+export const SERVICES = ["gmail", "google_agenda", "outlook", "outlook_agenda"] as const;
+/** Le fournisseur de chaque service : une seule boîte à la fois, Google ou Microsoft (lot C4.5 du clone). */
+export const FOURNISSEURS = ["google", "microsoft"] as const;
+export type Fournisseur = (typeof FOURNISSEURS)[number];
+export const fournisseurDe = (s: string): Fournisseur => (s === "outlook" || s === "outlook_agenda" ? "microsoft" : "google");
+/** Le témoin qui dit où revenir après l'écran de consentement du fournisseur (lot C2.4). */
 export const RETOUR_TEMOIN = "clone-retour";
 export const DOMAINES = ["mails", "agenda", "administratif"] as const;
 export const NIVEAUX = ["observer", "proposer", "agir"] as const;

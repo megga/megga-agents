@@ -37,6 +37,7 @@ const CLONE: Record<string, string> = CLONE_DIR
       CLONE_JETON,
       COURRIEL_URL: "http://127.0.0.1:8788/courriel/envoyer",
       GOOGLE_COMPTES_URL: "http://127.0.0.1:8788/o/oauth2/v2/auth",
+      MICROSOFT_COMPTES_URL: "http://127.0.0.1:8788/common/oauth2/v2.0/authorize",
     }
   : {};
 
