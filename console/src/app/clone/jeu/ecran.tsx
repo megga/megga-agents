@@ -185,7 +185,7 @@ function Tour({
       <span className="text-[13px] font-semibold text-muted-ink">{TC.tour(tour.numero, total)}</span>
       <div className="flex flex-col gap-1 rounded-[18px] bg-side p-3">
         <b className="min-w-0 truncate">{tour.sujet}</b>
-        <span className="min-w-0 truncate text-[14px] text-muted-ink">{nomDe(tour.de)}</span>
+        {nomDe(tour.de) && <span className="min-w-0 truncate text-[14px] text-muted-ink" data-testid="expediteur">{nomDe(tour.de)}</span>}
         <p tabIndex={0} className="m-0 max-h-48 overflow-y-auto whitespace-pre-wrap text-[14.5px] leading-relaxed">{tour.recu}</p>
       </div>
       <div className="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1">

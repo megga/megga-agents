@@ -50,8 +50,14 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
   return (
     <>
       {appris && <p className="text-[14px] text-muted-ink" data-testid="appris">{appris}</p>}
-      {etat.sources.map((s) => (
-        <CarteSource key={s.genre} source={s} demander={(g, mois) => setGeste({ source: s, geste: g, mois })} />
+      {etat.sources.map((s, i) => (
+        <CarteSource
+          key={s.genre}
+          source={s}
+          // Un service pas branché se dit une fois : le lien vers Mes comptes sur la première de ses cartes seulement.
+          lien={!s.branche && etat.sources.findIndex((x) => !x.branche && x.service === s.service) === i}
+          demander={(g, mois) => setGeste({ source: s, geste: g, mois })}
+        />
       ))}
       {souci && <p role="status" className="text-[14px] text-muted-ink">{souci}</p>}
       <Confirmer
@@ -81,7 +87,7 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
   );
 }
 
-function CarteSource({ source: s, demander }: { source: Source; demander: (g: Geste["geste"], mois: number) => void }) {
+function CarteSource({ source: s, lien, demander }: { source: Source; lien: boolean; demander: (g: Geste["geste"], mois: number) => void }) {
   const nom = TC.genresSource[s.genre] ?? s.genre;
   const choisie = s.etat !== "non_choisie";
   const [mois, setMois] = useState<number>(s.mois ?? s.moisParDefaut);
@@ -126,10 +132,11 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {/* Un service pas encore branché : le chemin vers Mes comptes, où il se branche (avec sa confirmation). */}
-        {!s.branche && !choisie && (
+        {/* Un service pas branché (jamais, débranché, ou à rebrancher) : le chemin vers Mes comptes, où il se branche avec sa
+            confirmation. */}
+        {lien && (
           <Link href="/clone/comptes" className={CONTOUR + " inline-flex items-center"}>
-            {TC.brancher(TC.services[s.service] ?? s.service)}
+            {(s.etat === "a_rebrancher" ? TC.rebrancher : TC.brancher)(TC.services[s.service] ?? s.service)}
           </Link>
         )}
         {s.branche && lisible && <button type="button" className={PLEIN} onClick={() => demander("lire", mois)}>{TC.lire}</button>}

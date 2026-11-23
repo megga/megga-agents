@@ -184,5 +184,16 @@ describe("le nom d'un expéditeur", () => {
     expect(nomDe('"Durand, Paul" <paul@exemple.fr>')).toBe("Durand, Paul");
     expect(nomDe("<paul@exemple.fr>")).toBe("paul@exemple.fr");
     expect(nomDe("paul@exemple.fr")).toBe("paul@exemple.fr");
+    // Des en-têtes réels : guillemets échappés, chevrons dans le nom, apostrophes, listes, forme ancienne, en-tête coupé.
+    expect(nomDe('"Paul \\"Le Grand\\" Durand" <p@x.fr>')).toBe('Paul "Le Grand" Durand');
+    expect(nomDe('"Paul <Le Grand>" <p@x.fr>')).toBe("Paul <Le Grand>");
+    expect(nomDe('Paul "le chef" <p@x.fr>')).toBe('Paul "le chef"');
+    expect(nomDe("'Paul' <p@x.fr>")).toBe("Paul");
+    expect(nomDe("Paul <p@x.fr>, Marie <m@x.fr>")).toBe("Paul");
+    expect(nomDe('"Durand, Paul" <p@x.fr>, Marie <m@x.fr>')).toBe("Durand, Paul");
+    expect(nomDe("p@x.fr (Paul Durand)")).toBe("Paul Durand");
+    expect(nomDe("Paul Durand <paul@exemple.f")).toBe("Paul Durand");
+    expect(nomDe("")).toBe("");
+    expect(nomDe("   ")).toBe("");
   });
 });

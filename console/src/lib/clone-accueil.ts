@@ -168,8 +168,26 @@ export function actives(els: readonly Element[]): Set<string> {
   return sortie;
 }
 
-/** Le nom d'un expéditeur (« Paul Durand <paul@exemple.fr> » donne « Paul Durand ») ; l'adresse seule s'il n'a pas de nom. */
+/**
+ * Le nom d'un expéditeur, sans son adresse : « Paul Durand <paul@exemple.fr> », « "Durand, Paul" <…> », « 'Paul' <…> » et
+ * « paul@exemple.fr (Paul Durand) » donnent le nom ; d'une liste, le premier ; sans nom, l'adresse seule. Jamais l'en-tête
+ * brut avec ses chevrons.
+ */
 export function nomDe(de: string): string {
-  const m = de.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
-  return m ? m[1].trim() || m[2].trim() : de.trim();
+  // Le premier expéditeur d'une liste : une virgule hors guillemets.
+  let t = de.trim();
+  let guillemets = false;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '"' && t[i - 1] !== "\\") guillemets = !guillemets;
+    else if (t[i] === "," && !guillemets) {
+      t = t.slice(0, i).trim();
+      break;
+    }
+  }
+  const sans = (x: string) => x.replace(/\\"/g, '"').replace(/^\s*(["'])(.*)\1\s*$/, "$2").trim();
+  const chevrons = t.match(/^(.*?)\s*<([^<>]*)>?\s*$/);
+  if (chevrons) return sans(chevrons[1]) || chevrons[2].trim();
+  const parentheses = t.match(/^(\S+@\S+)\s*\((.+)\)\s*$/);
+  if (parentheses) return parentheses[2].trim() || parentheses[1];
+  return sans(t);
 }
