@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
+import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
 
@@ -180,6 +180,8 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
     );
   }
   if (estReponse(a)) return a.evenement ? <Ligne nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Ligne> : null;
+  // Un appel tiers : chaque argument, tel qu'il partira ; la phrase dit déjà le service et l'outil.
+  if (estTiers(a)) return Object.entries(a.arguments).map(([k, v]) => <Ligne key={k} nom={k}>{valeurArgument(v)}</Ligne>);
   return null;
 }
 

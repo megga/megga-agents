@@ -42,3 +42,29 @@ export async function retourCompte(requete: Request, f: Fournisseur): Promise<Re
     return vers(e instanceof RefusPorte && e.statut === 400 ? "refuse" : "erreur");
   }
 }
+
+/**
+ * Le retour de l'écran de connexion d'un éditeur du catalogue (lot C4.6b du clone) : le code et l'état vont à la porte, au
+ * nom du titulaire de la session ; puis retour à Mes comptes, qui dit seulement si c'est branché.
+ */
+export async function retourOutils(requete: Request): Promise<Response> {
+  const vers = (resultat: "branche" | "refuse" | "erreur") => {
+    const u = new URL("/clone/comptes", espace(requete));
+    u.searchParams.set("outils", resultat);
+    return new Response(null, { status: 303, headers: { location: u.toString() } });
+  };
+  const t = await titulaireDe(requete);
+  if (!t) return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString() } });
+  const q = new URL(requete.url).searchParams;
+  const code = q.get("code") ?? "";
+  const etat = q.get("state") ?? "";
+  if (q.get("error") || !code || !etat) return vers("refuse");
+  if (code.length > 4000 || etat.length > 200) return vers("erreur");
+  try {
+    await auClone(t.lien.titulaire, "/outils/retour", { code, etat }, process.env, 30_000);
+    return vers("branche");
+  } catch (e) {
+    console.error("retour d'un serveur d'outils :", e instanceof RefusPorte ? e.statut : "panne");
+    return vers(e instanceof RefusPorte && e.statut === 400 ? "refuse" : "erreur");
+  }
+}

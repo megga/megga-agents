@@ -47,6 +47,12 @@ export async function POST(requete: Request): Promise<Response> {
     return Response.json({ etat: String(r.etat ?? ""), ...envoi }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
+    // Un outil tiers (lots C4.6a et C4.6b du clone) : avant les refus des comptes, dont les mots se ressemblent.
+    if (statut === 429 && e instanceof RefusPorte && /plafond d'outils/.test(e.message)) return refus(409, TC.plafondOutils);
+    if (statut === 400 && e instanceof RefusPorte && /serveur d'outils : à rebrancher/.test(e.message)) return refus(409, TC.outilARebrancher);
+    if (statut === 400 && e instanceof RefusPorte && /outil tiers en pause/.test(e.message)) return refus(409, TC.outilEnAttente);
+    if (statut === 400 && e instanceof RefusPorte && /serveur d'outils : accès interdit/.test(e.message)) return refus(409, TC.outilInterdit);
+    if (statut === 400 && e instanceof RefusPorte && /niveau strict/.test(e.message)) return refus(409, TC.outilsStrict);
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);
