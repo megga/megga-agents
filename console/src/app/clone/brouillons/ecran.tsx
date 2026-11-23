@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
@@ -36,18 +36,21 @@ export function EcranBrouillons({ initial }: { initial: Brouillon[] }) {
         ouvert={preparer}
         fermer={() => setPreparer(false)}
         faire={async () => {
+          // La fenêtre se ferme tout de suite : l'attente se voit sur le bouton (« Préparation en cours »).
           setNote(null);
           setOccupe(true);
-          try {
-            const r = await poster("/api/clone/brouillons", { geste: "preparer" });
-            if (!r.ok) setNote(TC.erreurGenerale);
-            else if (r.corps.raison === "aucun") setNote(TC.aucunBrouillon);
-            else if (r.corps.raison === "compte") setNote(TC.brancherDabord(TC.services.gmail));
-            else if (r.corps.raison) setNote(TC.erreurGenerale);
-            await relire();
-          } finally {
-            setOccupe(false);
-          }
+          void (async () => {
+            try {
+              const r = await poster("/api/clone/brouillons", { geste: "preparer" });
+              if (!r.ok) setNote(TC.erreurGenerale);
+              else if (r.corps.raison === "aucun") setNote(TC.aucunBrouillon);
+              else if (r.corps.raison === "compte") setNote(TC.brancherDabord(TC.services.gmail));
+              else if (r.corps.raison) setNote(TC.erreurGenerale);
+              await relire();
+            } finally {
+              setOccupe(false);
+            }
+          })();
         }}
       />
     </>
@@ -59,6 +62,10 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
   const [geste, setGeste] = useState<"garde" | "ecarte" | null>(null);
   const [copie, setCopie] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
+  const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (minuteur.current && clearTimeout(minuteur.current)), []);
+  // Un lien vers Gmail, et rien d'autre.
+  const lien = b.lien?.startsWith("https://mail.google.com/") ? b.lien : null;
   return (
     <div className={cadre(false)} data-testid={`brouillon-${b.id}`}>
       <div className="flex flex-col gap-0.5">
@@ -74,7 +81,7 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
         className="trait w-full resize-y rounded-xl bg-bg px-3 py-2.5 text-[15px] leading-relaxed outline-none"
       />
       <div className="flex flex-wrap items-center gap-2">
-        {b.etat === "garde" && texte === b.texte ? (
+        {b.etat === "garde" && texte.trim() === b.texte.trim() ? (
           <b className="text-[14px]">{TC.garde}</b>
         ) : (
           <button type="button" className={PLEIN} disabled={!texte.trim()} onClick={() => setGeste("garde")}>{TC.garder}</button>
@@ -83,20 +90,25 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
           type="button"
           className={CONTOUR}
           onClick={async () => {
-            await navigator.clipboard.writeText(texte).catch(() => undefined);
+            const ok = await navigator.clipboard.writeText(texte).then(
+              () => true,
+              () => false,
+            );
+            if (!ok) return setSouci(TC.erreurGenerale);
             setCopie(true);
-            setTimeout(() => setCopie(false), 1500);
+            if (minuteur.current) clearTimeout(minuteur.current);
+            minuteur.current = setTimeout(() => setCopie(false), 1500);
           }}
         >
-          {copie ? TC.copie : TC.copier}
+          <span role="status">{copie ? TC.copie : TC.copier}</span>
         </button>
-        {b.lien && (
-          <a href={b.lien} target="_blank" rel="noopener noreferrer" className={CONTOUR + " inline-flex items-center"}>
+        {lien && (
+          <a href={lien} target="_blank" rel="noopener noreferrer" className={CONTOUR + " inline-flex items-center"}>
             {TC.ouvrirGmail}
           </a>
         )}
         <button type="button" className="ml-auto text-[13.5px] font-semibold text-muted-ink" onClick={() => setGeste("ecarte")}>{TC.ecarter}</button>
-        {souci && <span className="w-full text-[14px] text-muted-ink">{souci}</span>}
+        {souci && <span role="status" className="w-full text-[14px] text-muted-ink">{souci}</span>}
       </div>
       <Confirmer
         question={geste === "ecarte" ? TC.ecarterConfirmer : TC.garderConfirmer}

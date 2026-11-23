@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
@@ -14,21 +14,46 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
   const [etat, setEtat] = useState<Ingestion>(initial);
   const [geste, setGeste] = useState<Geste | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
+  // Chaque geste change d'époque : une lecture partie avant lui ne réaffiche jamais l'état d'avant.
+  const epoque = useRef(0);
   const relire = useCallback(async () => {
+    const debut = epoque.current;
     const e = await lireJson<Ingestion>("/api/clone/sources");
-    if (e) setEtat(e);
+    if (e && debut === epoque.current) setEtat(e);
+    return !!e;
   }, []);
-  // Tant qu'une lecture avance, l'écran se relit.
+  // Tant qu'une lecture avance, l'écran se relit : une lecture à la fois, pas quand l'onglet est caché, de plus en plus
+  // loin quand la porte ne répond pas (une minute au plus).
   const enCours = etat.sources.some((s) => s.etat === "en_cours");
   useEffect(() => {
     if (!enCours) return;
-    const t = setInterval(() => void relire(), 4000);
-    return () => clearInterval(t);
+    let delai = 4000;
+    let fini = false;
+    let t: ReturnType<typeof setTimeout>;
+    const suivant = () => {
+      t = setTimeout(() => {
+        void (async () => {
+          if (fini) return;
+          if (!document.hidden) delai = (await relire()) ? 4000 : Math.min(60_000, delai * 2);
+          if (!fini) suivant();
+        })();
+      }, delai);
+    };
+    suivant();
+    return () => {
+      fini = true;
+      clearTimeout(t);
+    };
   }, [enCours, relire]);
   const appris = TC.appris(etat.appris);
+  // Un service non branché se dit une fois, pas sur chaque carte.
+  const nonBranches = [...new Set(etat.sources.filter((s) => !s.branche && s.etat === "non_choisie").map((s) => TC.services[s.service] ?? s.service))];
   return (
     <>
       {appris && <p className="text-[14px] text-muted-ink" data-testid="appris">{appris}</p>}
+      {nonBranches.map((n) => (
+        <p key={n} className="text-[14px] text-muted-ink">{TC.brancherDabord(n)}</p>
+      ))}
       {etat.sources.map((s) => (
         <CarteSource key={s.genre} source={s} demander={(g, mois) => setGeste({ source: s, geste: g, mois })} />
       ))}
@@ -38,10 +63,10 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
           !geste
             ? ""
             : geste.geste === "lire"
-              ? TC.lireConfirmer(TC.genresSource[geste.source.genre], geste.mois)
+              ? TC.lireConfirmer(TC.sourceDans[geste.source.genre], geste.mois)
               : geste.geste === "arreter"
-                ? TC.arreterConfirmer(TC.genresSource[geste.source.genre])
-                : TC.effacerSourceConfirmer(TC.genresSource[geste.source.genre])
+                ? TC.arreterConfirmer(TC.sourceDans[geste.source.genre])
+                : TC.effacerSourceConfirmer(TC.sourceDans[geste.source.genre])
         }
         action={!geste ? "" : geste.geste === "lire" ? TC.lire : geste.geste === "arreter" ? TC.arreter : TC.effacerSource}
         ouvert={geste !== null}
@@ -49,12 +74,11 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
         faire={async () => {
           setSouci(null);
           if (!geste) return;
+          epoque.current++;
           const r = await poster("/api/clone/sources", { geste: geste.geste, genre: geste.source.genre, ...(geste.geste === "lire" ? { mois: geste.mois } : {}) });
+          if (!r.ok) setSouci(TC.erreurGenerale);
           if (r.ok && Array.isArray(r.corps.sources)) setEtat(r.corps as unknown as Ingestion);
-          else {
-            setSouci(TC.erreurGenerale);
-            await relire();
-          }
+          else await relire();
         }}
       />
     </>
@@ -68,16 +92,17 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
   const lus = s.lus ?? 0;
   const sur = Math.max(lus, s.estimation ?? 0);
   const part = s.etat === "finie" ? 1 : sur ? lus / sur : 0;
-  const lisible = s.etat !== "en_cours" && s.etat !== "finie";
+  // Une source lue peut se relire sur une autre période ; seule une lecture en cours ne se relance pas.
+  const lisible = s.etat !== "en_cours";
   return (
     <div className={cadre(false)} data-testid={`source-${s.genre}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <b className="min-w-0 flex-1">{nom}</b>
-        <span className="text-[14px] text-muted-ink">{s.branche || choisie ? TC.etatsSource[s.etat] ?? s.etat : TC.brancherDabord(TC.services[s.service] ?? s.service)}</span>
+        <span className="text-[14px] text-muted-ink">{s.branche || choisie ? TC.etatsSource[s.etat] ?? s.etat : TC.nonBranche}</span>
       </div>
       {choisie && (
         <div className="flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-side" role="progressbar" aria-label={nom} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}>
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-side" role="progressbar" aria-label={nom} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)} aria-valuetext={TC.lus(lus, sur)}>
             <div className="h-full rounded-full bg-marque transition-[width] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]" style={{ width: `${Math.round(part * 100)}%` }} />
           </div>
           <span className="flex-none text-[13px] tabular-nums text-muted-ink">{TC.lus(lus, sur)}</span>

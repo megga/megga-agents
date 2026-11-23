@@ -84,7 +84,7 @@ export const TC = {
     gmail_envoyes: "Lu dans vos mails",
     gmail_recus: "Lu dans vos mails reçus",
   } as Record<string, string>,
-  luDans: (n: number) => `Lu dans ${n} mails`,
+  luDans: (n: number, recus = false) => `Lu dans ${n} mails${recus ? " reçus" : ""}`,
   // Les écrans Portrait, Comptes et Autonomie (lot C2.4)
   monPortrait: "Mon portrait",
   mesComptes: "Mes comptes",
@@ -106,17 +106,25 @@ export const TC = {
   periode: "Période",
   mois: (n: number) => (n === 1 ? "1 mois" : `${n} mois`),
   lire: "Lire",
-  lireConfirmer: (s: string, n: number) => `Lire ${s.toLowerCase()} des ${n} derniers mois ?`,
+  // Le nom d'une source dans une phrase, avec son article.
+  sourceDans: { gmail_envoyes: "vos mails envoyés", gmail_recus: "vos mails reçus", agenda: "votre agenda" } as Record<string, string>,
+  lireConfirmer: (s: string, n: number) => `Lire ${s} ${n === 1 ? "du dernier mois" : `des ${n} derniers mois`} ?`,
   arreter: "Arrêter",
-  arreterConfirmer: (s: string) => `Arrêter la lecture de ${s.toLowerCase()} ?`,
+  arreterConfirmer: (s: string) => `Arrêter la lecture de ${s} ?`,
   effacerSource: "Effacer",
-  effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s.toLowerCase()} ?`,
+  effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s} ?`,
   lus: (lus: number, sur: number) => (sur > lus ? `${lus} sur ${sur}` : `${lus}`),
   brancherDabord: (s: string) => `${s} n'est pas branché.`,
-  appris: (a: { mails: number; personnes: number; evenements: number }) =>
-    [a.mails ? `${a.mails} mails lus` : "", a.personnes ? `${a.personnes} contacts reconnus` : "", a.evenements ? `${a.evenements} rendez-vous` : ""].filter(Boolean).join(", "),
+  nonBranche: "Non branché",
+  appris: (a: { personnes: number; faits: number }) =>
+    [
+      a.personnes ? `${a.personnes} ${a.personnes > 1 ? "contacts reconnus" : "contact reconnu"}` : "",
+      a.faits ? `${a.faits} ${a.faits > 1 ? "faits notés" : "fait noté"}` : "",
+    ]
+      .filter(Boolean)
+      .join(", "),
   brouillons: "Brouillons",
-  premierService: "Trois réponses à préparer",
+  premierService: "Des réponses à vos mails",
   preparer: "Préparer",
   preparerConfirmer: "Préparer des réponses à vos mails qui attendent ?",
   preparation: "Préparation en cours",
@@ -135,7 +143,6 @@ export const TC = {
   non: "Non",
   ouiConfirmer: "Répondre oui ?",
   nonConfirmer: "Répondre non ?",
-  aRebrancher: (s: string) => `${s} à rebrancher`,
   rebrancher: (s: string) => `Rebrancher ${s}`,
   rebrancherConfirmer: (s: string) => `Rebrancher ${s} ?`,
   // Mes données

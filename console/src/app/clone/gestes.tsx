@@ -122,7 +122,7 @@ type Ligne = {
 
 /** D'où vient une ligne (docs/clone-agent/04, « Tout est sourcé ») : « Lu dans 14 mails » quand plusieurs mails le disent. */
 function sourceDe(s: string, vu?: number): string | null {
-  if (vu && vu > 1 && s.startsWith("gmail_")) return TC.luDans(vu);
+  if (vu && vu > 1 && s.startsWith("gmail_")) return TC.luDans(vu, s === "gmail_recus");
   return TC.sources[s] ?? null;
 }
 

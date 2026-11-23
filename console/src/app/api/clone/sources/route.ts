@@ -31,8 +31,10 @@ export async function POST(requete: Request): Promise<Response> {
   try {
     if (c.geste === "lire") await auClone(t.lien.titulaire, "/sources", { genre, mois: Number(c.mois) }, process.env, 20_000, "PUT");
     else await auClone(t.lien.titulaire, "/sources/arreter", { genre, effacer: c.geste === "effacer" });
-    return Response.json(await auClone<Ingestion>(t.lien.titulaire, "/ingestion"), { headers: { "cache-control": "no-store" } });
   } catch (e) {
     return refus(e instanceof RefusPorte && e.statut === 400 ? 400 : 503);
   }
+  // Le geste est fait : une relecture en panne ne le fait pas passer pour un échec (l'écran relira).
+  const etat = await auClone<Ingestion>(t.lien.titulaire, "/ingestion").catch(() => null);
+  return Response.json(etat ?? { ok: true }, { headers: { "cache-control": "no-store" } });
 }

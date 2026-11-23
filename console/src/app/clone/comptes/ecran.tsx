@@ -36,10 +36,7 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
           </div>
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
-              <div key={c.service} className="flex flex-col gap-2">
-                <b>{TC.aRebrancher(TC.services[c.service] ?? c.service)}</b>
-                <BrancherCompte service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
-              </div>
+              <BrancherCompte key={c.service} service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
             ) : (
               <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
             ),

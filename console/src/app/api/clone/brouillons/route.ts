@@ -27,9 +27,11 @@ export async function POST(requete: Request): Promise<Response> {
   const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; texte?: unknown } | null;
   try {
     if (c?.geste === "preparer") {
-      // Trois brouillons écrits par le clone : jusqu'à une minute et demie.
-      const r = await auClone<{ prepares: number; raison?: string }>(t.lien.titulaire, "/brouillons", {}, process.env, 90_000);
-      return Response.json(r, { headers: { "cache-control": "no-store" } });
+      // Trois brouillons écrits par le clone : jusqu'à 80 secondes, sous la limite des relais devant la console. Une
+      // préparation coupée ici continue à la porte ; la relancer ne refait que ce qui manque (un mail, un brouillon).
+      const r = await auClone<{ prepares?: unknown; raison?: unknown }>(t.lien.titulaire, "/brouillons", {}, process.env, 80_000);
+      const raison = ["compte", "aucun", "panne", "pause", "plafond"].includes(String(r.raison)) ? { raison: String(r.raison) } : {};
+      return Response.json({ prepares: Number(r.prepares) || 0, ...raison }, { headers: { "cache-control": "no-store" } });
     }
     const id = Number(c?.id);
     if (!c || !Number.isInteger(id) || id <= 0 || (c.geste !== "garde" && c.geste !== "ecarte")) return refus(400, TC.erreurChamps);

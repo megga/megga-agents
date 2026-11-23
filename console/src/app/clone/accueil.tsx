@@ -245,6 +245,7 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
   if (carte.genre === "compte") {
     const nom = TC.services[carte.service] ?? carte.service;
     const branche = etat.comptes.find((c) => c.service === carte.service && c.etat === "branche");
+    const aRebrancher = etat.comptes.some((c) => c.service === carte.service && c.etat === "a_rebrancher");
     return (
       <div className={cadre(true)} data-testid={`carte-compte-${carte.service}`}>
         {branche ? (
@@ -257,7 +258,7 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
             {carte.service === "gmail" && <PremierService />}
           </>
         ) : (
-          <BrancherCompte service={carte.service} occupe={occupe} />
+          <BrancherCompte service={carte.service} occupe={occupe} {...(aRebrancher ? { libelle: TC.rebrancher(nom) } : {})} />
         )}
       </div>
     );
@@ -296,15 +297,18 @@ function PremierService() {
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
         faire={async () => {
+          // La fenêtre se ferme tout de suite : l'attente se voit sur le bouton.
           setNote(null);
           setOccupe(true);
-          try {
-            const r = await poster("/api/clone/brouillons", { geste: "preparer" });
-            if (r.ok && Number(r.corps.prepares) > 0) router.push("/clone/brouillons");
-            else setNote(r.ok && r.corps.raison === "aucun" ? TC.aucunBrouillon : TC.erreurGenerale);
-          } finally {
-            setOccupe(false);
-          }
+          void (async () => {
+            try {
+              const r = await poster("/api/clone/brouillons", { geste: "preparer" });
+              if (r.ok && Number(r.corps.prepares) > 0) router.push("/clone/brouillons");
+              else setNote(r.ok && r.corps.raison === "aucun" ? TC.aucunBrouillon : r.ok && r.corps.raison === "compte" ? TC.brancherDabord(TC.services.gmail) : TC.erreurGenerale);
+            } finally {
+              setOccupe(false);
+            }
+          })();
         }}
       />
     </div>

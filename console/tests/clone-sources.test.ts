@@ -13,14 +13,23 @@ vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
 }));
 
-const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown };
+const porte = {
+  appels: [] as { methode: string; chemin: string; corps?: unknown }[],
+  sessions: [] as unknown[],
+  statut: 200,
+  reponse: {} as unknown,
+  /** Un statut pour une route seulement (la relecture qui suit un geste, par exemple). */
+  statuts: {} as Record<string, number>,
+};
 
 beforeEach(() => {
   oublierSessions();
   etat.titulaire = "t_essai";
   porte.appels.length = 0;
+  porte.sessions.length = 0;
   porte.statut = 200;
   porte.reponse = {};
+  porte.statuts = {};
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
   vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
@@ -29,9 +38,12 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string, init: RequestInit) => {
       const u = new URL(url);
-      if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
+      if (u.pathname === "/interne/session") {
+        porte.sessions.push(JSON.parse(String(init.body)));
+        return Response.json({ jeton: "session-porte" });
+      }
       porte.appels.push({ methode: init.method ?? "GET", chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
-      return Response.json(porte.reponse, { status: porte.statut });
+      return Response.json(porte.reponse, { status: porte.statuts[u.pathname] ?? porte.statut });
     }),
   );
 });
@@ -52,24 +64,53 @@ describe("les routes des sources, des brouillons et des questions", () => {
     expect((await sources(ecrit("/api/clone/sources", { geste: "lire", genre: "gmail_envoyes", mois: 12 }, "https://pirate.example"))).status).toBe(403);
     expect((await brouillons(ecrit("/api/clone/brouillons", { geste: "preparer" }, "https://pirate.example"))).status).toBe(403);
     expect((await questions(ecrit("/api/clone/questions", { id: 1, oui: true }, "https://pirate.example"))).status).toBe(403);
+    // Avec la bonne origine mais sans session : refusé, sans appel.
+    etat.titulaire = null;
+    expect((await sources(ecrit("/api/clone/sources", { geste: "lire", genre: "gmail_envoyes", mois: 12 }))).status).toBe(401);
     expect(porte.appels).toEqual([]);
+    // Une lecture se fait avec la session du titulaire de la console, et de lui seul.
+    etat.titulaire = "t_essai";
+    porte.reponse = [];
+    await lireQuestions(lu("/api/clone/questions"));
+    expect(porte.sessions).toEqual([expect.objectContaining({ titulaire: "t_essai" })]);
   });
 
-  it("une source : lire sur une période connue, arrêter, effacer ; rien d'autre", async () => {
+  it("une source : lire sur une période connue, arrêter, effacer ; rien d'autre ; un geste fait reste fait", async () => {
     porte.reponse = { sources: [], appris: {} };
-    expect((await sources(ecrit("/api/clone/sources", { geste: "lire", genre: "gmail_envoyes", mois: 12 }))).status).toBe(200);
-    expect(porte.appels[0]).toEqual({ methode: "PUT", chemin: "/sources", corps: { genre: "gmail_envoyes", mois: 12 } });
+    const r = await sources(ecrit("/api/clone/sources", { geste: "lire", genre: "gmail_envoyes", mois: 12 }));
+    expect(r.status).toBe(200);
+    expect(porte.appels).toEqual([
+      { methode: "PUT", chemin: "/sources", corps: { genre: "gmail_envoyes", mois: 12 } },
+      { methode: "GET", chemin: "/ingestion", corps: undefined },
+    ]);
     porte.appels.length = 0;
-    await sources(ecrit("/api/clone/sources", { geste: "effacer", genre: "gmail_recus" }));
-    expect(porte.appels[0]).toEqual({ methode: "POST", chemin: "/sources/arreter", corps: { genre: "gmail_recus", effacer: true } });
+    expect((await sources(ecrit("/api/clone/sources", { geste: "arreter", genre: "agenda" }))).status).toBe(200);
+    expect((await sources(ecrit("/api/clone/sources", { geste: "effacer", genre: "gmail_recus" }))).status).toBe(200);
+    expect(porte.appels.filter((a) => a.chemin === "/sources/arreter").map((a) => a.corps)).toEqual([
+      { genre: "agenda", effacer: false },
+      { genre: "gmail_recus", effacer: true },
+    ]);
+    // La relecture en panne après un geste réussi : le geste n'est pas dit en échec.
+    porte.statuts = { "/ingestion": 500 };
+    const apres = await sources(ecrit("/api/clone/sources", { geste: "arreter", genre: "agenda" }));
+    expect(apres.status).toBe(200);
+    expect(await apres.json()).toEqual({ ok: true });
+    // Le geste lui-même en panne : 503 ; refusé : 400 ; jamais le texte de la porte.
+    porte.statuts = { "/sources/arreter": 500 };
+    expect((await sources(ecrit("/api/clone/sources", { geste: "arreter", genre: "agenda" }))).status).toBe(503);
+    porte.statuts = { "/sources/arreter": 400 };
+    porte.reponse = { erreur: "source introuvable" };
+    const refus = await sources(ecrit("/api/clone/sources", { geste: "arreter", genre: "agenda" }));
+    expect([refus.status, await refus.json()]).toEqual([400, { erreur: TC.erreurGenerale }]);
     porte.appels.length = 0;
-    for (const c of [{ geste: "lire", genre: "gmail_envoyes", mois: 7 }, { geste: "lire", genre: "drive", mois: 12 }, { geste: "vider", genre: "agenda" }])
+    for (const c of [{ geste: "lire", genre: "gmail_envoyes", mois: 7 }, { geste: "lire", genre: "drive", mois: 12 }, { geste: "vider", genre: "agenda" }, null])
       expect((await sources(ecrit("/api/clone/sources", c))).status).toBe(400);
     expect(porte.appels).toEqual([]);
   });
 
   it("un brouillon : préparer, garder avec sa correction, écarter ; jamais un autre geste", async () => {
-    porte.reponse = { prepares: 2 };
+    // Seulement le nombre et une raison connue : rien d'autre de la porte ne passe.
+    porte.reponse = { prepares: 2, raison: "<b>inconnue</b>", autre: "x" };
     expect(await (await brouillons(ecrit("/api/clone/brouillons", { geste: "preparer" }))).json()).toEqual({ prepares: 2 });
     expect(porte.appels[0]).toMatchObject({ methode: "POST", chemin: "/brouillons" });
     porte.appels.length = 0;
@@ -85,12 +126,18 @@ describe("les routes des sources, des brouillons et des questions", () => {
     porte.statut = 400;
     porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
     expect(await (await brouillons(ecrit("/api/clone/brouillons", { geste: "garde", id: 3, texte: "mdp" }))).json()).toEqual({ erreur: TC.erreurSecret });
+    porte.reponse = { erreur: "brouillon introuvable" };
+    expect(await (await brouillons(ecrit("/api/clone/brouillons", { geste: "garde", id: 3 }))).json()).toEqual({ erreur: TC.erreurGenerale });
+    porte.statut = 500;
+    expect((await brouillons(ecrit("/api/clone/brouillons", { geste: "ecarte", id: 3 }))).status).toBe(503);
   });
 
   it("une question : oui ou non, rien d'autre", async () => {
     porte.reponse = { ok: true };
     await questions(ecrit("/api/clone/questions", { id: 5, oui: false }));
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/questions/repondre", corps: { id: 5, oui: false } }]);
-    expect((await questions(ecrit("/api/clone/questions", { id: 5, oui: "oui" }))).status).toBe(400);
+    for (const c of [{ id: 5, oui: "oui" }, { id: 0, oui: true }, { id: 1.5, oui: false }, {}])
+      expect((await questions(ecrit("/api/clone/questions", c))).status).toBe(400);
+    expect(porte.appels).toHaveLength(1);
   });
 });
