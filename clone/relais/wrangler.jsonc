@@ -18,7 +18,14 @@
     "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token",
     // La lecture des mails et de l'agenda (lot C3.1).
     "GOOGLE_GMAIL_URL": "https://gmail.googleapis.com",
-    "GOOGLE_AGENDA_URL": "https://www.googleapis.com"
+    "GOOGLE_AGENDA_URL": "https://www.googleapis.com",
+    // Microsoft (lot C4.5) : Outlook et son agenda, par Microsoft Graph ; le locataire « common » (comptes d'entreprise et
+    // personnels).
+    "MICROSOFT_RETOUR": "https://app.megga.ai/api/clone/microsoft",
+    "MICROSOFT_COMPTES_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "MICROSOFT_JETONS_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "MICROSOFT_GRAPH_URL": "https://graph.microsoft.com"
   }
-  // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien).
+  // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien) ;
+  // MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (l'application Microsoft Entra de MEGGA, créée par Julien).
 }

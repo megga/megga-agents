@@ -25,6 +25,55 @@ export const PORTEES_ECRITURE: Record<ServiceGoogle, string> = {
   google_agenda: "https://www.googleapis.com/auth/calendar.events",
 };
 
+/**
+ * Les comptes Microsoft (lot C4.5) : Outlook et son agenda, par Microsoft Graph, sur le modèle de Google. Une seule boîte à
+ * la fois, Google ou Microsoft (choix de Julien du 23.11.2026).
+ */
+export const SERVICES_MICROSOFT = ["outlook", "outlook_agenda"] as const;
+export type ServiceMicrosoft = (typeof SERVICES_MICROSOFT)[number];
+
+/** Tous les services qu'un titulaire peut brancher. */
+export const SERVICES = [...SERVICES_GOOGLE, ...SERVICES_MICROSOFT] as const;
+export type Service = ServiceGoogle | ServiceMicrosoft;
+export type Fournisseur = "google" | "microsoft";
+export const fournisseurDe = (s: Service): Fournisseur => ((SERVICES_MICROSOFT as readonly string[]).includes(s) ? "microsoft" : "google");
+/** Le service des mails et celui de l'agenda, chez chaque fournisseur. */
+export const MAIL: Record<Fournisseur, Service> = { google: "gmail", microsoft: "outlook" };
+export const AGENDA: Record<Fournisseur, Service> = { google: "google_agenda", microsoft: "outlook_agenda" };
+
+/**
+ * Les accès Microsoft, service par service : la lecture d'abord, puis les actions par une autorisation de plus. Plusieurs
+ * accès sont séparés par une espace ; Microsoft les rend sans le préfixe de Graph.
+ */
+export const PORTEES_MICROSOFT: Record<ServiceMicrosoft, string> = { outlook: "Mail.Read", outlook_agenda: "Calendars.Read" };
+export const PORTEES_ECRITURE_MICROSOFT: Record<ServiceMicrosoft, string> = { outlook: "Mail.ReadWrite Mail.Send", outlook_agenda: "Calendars.ReadWrite" };
+
+/** Les accès de lecture et d'écriture de chaque service, tous fournisseurs. */
+export const LECTURE: Record<Service, string> = { ...PORTEES, ...PORTEES_MICROSOFT };
+export const ECRITURE: Record<Service, string> = { ...PORTEES_ECRITURE, ...PORTEES_ECRITURE_MICROSOFT };
+
+/**
+ * Une recherche de mails, sans la langue d'un fournisseur (lot C4.5) : l'instance la traduit pour Gmail, le relais pour
+ * Microsoft Graph.
+ */
+export interface RechercheMail {
+  /** envoyes : les envoyés ; recus : tout sauf les envoyés et les brouillons (archivés compris) ; reception : la boîte de réception ; tous : sauf les brouillons. */
+  dossier: "envoyes" | "recus" | "reception" | "tous";
+  /** Depuis cette date, en millisecondes. */
+  depuis?: number;
+  /** Ces derniers jours (« newer_than » chez Gmail). */
+  jours?: number;
+  /** L'expéditeur, le destinataire, des mots : des termes simples (sans guillemets ni parenthèses). */
+  de?: string;
+  a?: string;
+  mots?: string;
+  nonLus?: boolean;
+  /** L'identifiant de message (« <…@clone.megga.ai> ») d'un mail envoyé par le clone. */
+  messageId?: string;
+  /** Sans les promotions, les réseaux, les notifications et les forums (Gmail seulement). */
+  sansPromotions?: boolean;
+}
+
 /** Un mail parti, confirmé par Gmail. */
 export interface MailParti {
   id: string;
@@ -77,6 +126,28 @@ export interface EvenementLu {
 }
 
 export interface RelaisRpc {
+  /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
+  lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
+  /** Le code rendu par Microsoft, échangé contre les jetons. */
+  echangerMicrosoft(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
+  /**
+   * Un jeton d'accès neuf ; null si l'autorisation n'existe plus. Microsoft rend aussi un nouveau jeton de longue durée, qui
+   * remplace l'ancien.
+   */
+  renouvelerMicrosoft(d: { renouvellement: string; portees: string[] }): Promise<{ acces: string; expire: number; portees: string[]; renouvellement?: string } | null>;
+  /** Un lot de mails Outlook (20 au plus), et la page suivante. */
+  lotOutlook(d: { acces: string; recherche: RechercheMail; page?: string; nombre?: number; corps?: boolean }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }>;
+  mailOutlook(d: { acces: string; id: string }): Promise<MailLu | null>;
+  filOutlook(d: { acces: string; fil: string }): Promise<MailLu[]>;
+  /** Un lot d'événements de l'agenda Outlook ; `moi` : l'adresse du titulaire, retirée des invités. */
+  lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  archiverOutlook(d: { acces: string; id: string }): Promise<boolean>;
+  etiqueterOutlook(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
+  creerEvenementMicrosoft(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
+  modifierEvenementMicrosoft(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }): Promise<EvenementCree>;
+  repondreInvitationMicrosoft(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree>;
+
   /** L'adresse de l'écran de consentement de Google, pour un service, avec l'état et le défi PKCE de l'instance. */
   lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Google, échangé contre les jetons (avec le vérificateur PKCE). */

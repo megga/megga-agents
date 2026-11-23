@@ -57,6 +57,17 @@ Gmail et l'agenda se branchent par le titulaire lui-même, sur l'écran de conse
 4. L'identifiant et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Google non disponible » et le reste du clone marche.
 5. La validation de Google (accès restreints de Gmail) : en phase 1, avant d'ouvrir à plus de 100 titulaires.
 
+## L'application Microsoft (lot C4.5)
+
+Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de Microsoft, avec l'application de MEGGA chez Microsoft Entra. Une seule boîte à la fois : Google ou Microsoft (choix de Julien du 23.11.2026). Julien la crée, une seule fois ; Claude ne saisit jamais un identifiant.
+
+1. Dans le centre d'administration Microsoft Entra du compte de MEGGA : une inscription d'application « MEGGA Clone », ouverte aux comptes de tous les annuaires et aux comptes Microsoft personnels.
+2. Une seule adresse de redirection, de type « Web » : `https://app.megga.ai/api/clone/microsoft` (la console, qui remet le code et l'état à la porte).
+3. Les autorisations déléguées de Microsoft Graph : `openid`, `email`, `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, et pour agir `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`. Aucune ne demande l'accord d'un administrateur, mais un annuaire d'entreprise peut l'exiger.
+4. Un secret client ; l'identifiant de l'application et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Microsoft non disponible » et le reste du clone marche. Le secret expire : à renouveler avant sa date.
+5. La vérification de MEGGA comme éditeur (Microsoft Partner Network) : sans elle, beaucoup d'annuaires d'entreprise refusent l'accord de leurs utilisateurs.
+6. Débrancher Outlook efface les jetons sans rien demander à Microsoft : sa seule révocation déconnecte le titulaire de tous ses appareils. Le titulaire peut retirer l'accès lui-même dans son compte Microsoft.
+
 ## Ce qui reste fermé
 
 - **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.

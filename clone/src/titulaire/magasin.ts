@@ -220,10 +220,10 @@ export class Magasin {
     const l: Connu[] = [{ valeur: await this.prenom(), genre: "titulaire" }];
     const courriel = await this.courriel();
     if (courriel) l.push({ valeur: courriel, genre: "courriel" });
-    // L'adresse du compte Google branché, quand elle n'est pas celle de l'inscription.
-    const google = this.sql<{ jetons_c: string | null }>("SELECT jetons_c FROM comptes WHERE fournisseur = 'google'")[0]?.jetons_c;
-    if (google) {
-      const adresse = (JSON.parse(await this.d(google, "comptes:google")) as { courriel?: string }).courriel;
+    // L'adresse de la boîte branchée (Google ou Microsoft), quand elle n'est pas celle de l'inscription.
+    const boite = this.sql<{ fournisseur: string; jetons_c: string | null }>("SELECT fournisseur, jetons_c FROM comptes WHERE fournisseur IN ('google', 'microsoft')")[0];
+    if (boite?.jetons_c) {
+      const adresse = (JSON.parse(await this.d(boite.jetons_c, `comptes:${boite.fournisseur}`)) as { courriel?: string }).courriel;
       if (adresse && adresse.toLowerCase() !== courriel.toLowerCase()) l.push({ valeur: adresse, genre: "courriel" });
     }
     for (const p of this.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes")) {

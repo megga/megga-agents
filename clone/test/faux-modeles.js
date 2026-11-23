@@ -728,6 +728,347 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   return json({ error: { code: 404 } }, 404);
 }
 
+// ---------- Un faux Microsoft (lot C4.5) : la connexion (login.microsoft.example) et Graph (graph.microsoft.example). ----------
+// Le code dit le scénario ; le jeton d'accès dit les accès accordés. Les identifiants sont immuables : un mail archivé ou un
+// brouillon envoyé garde le sien. Ce qui est écrit reste au journal.
+const MS_GRAPH = "https://graph.microsoft.com/";
+const MS_SCENARIOS = {
+  // Les accès rendus avec le préfixe de Graph : la passerelle doit les lire quand même.
+  "code-outlook": { scope: `openid profile email offline_access ${MS_GRAPH}User.Read ${MS_GRAPH}Mail.Read`, sub: "ms-sujet-1" },
+  // L'agenda branché ensuite : le jeton neuf ne redit pas l'accès aux mails, déjà donné.
+  "code-outlook-agenda": { scope: "openid profile offline_access User.Read Calendars.Read", sub: "ms-sujet-1" },
+  "code-outlook-ecriture": { scope: "openid profile offline_access User.Read Mail.Read Mail.ReadWrite Mail.Send", sub: "ms-sujet-1" },
+  "code-outlook-agenda-ecriture": { scope: "openid profile offline_access User.Read Calendars.Read Calendars.ReadWrite", sub: "ms-sujet-1" },
+  "code-outlook-ecriture-refusee": { scope: "openid profile offline_access User.Read Mail.Read", sub: "ms-sujet-1" },
+  "code-outlook-autre": { scope: "openid profile offline_access User.Read Mail.Read", sub: "ms-sujet-2" },
+  "code-outlook-sans-acces": { scope: "openid profile offline_access User.Read", sub: "ms-sujet-1" },
+  "code-outlook-revoque": { scope: "openid profile offline_access User.Read Mail.Read", sub: "ms-sujet-1" },
+};
+/** Les accès d'un jeton : ceux de son scénario, cumulés pour le même compte (chez Microsoft, les accords s'ajoutent). */
+const msAccords = new Map();
+const msConsentis = new Map();
+function msAcces(autorisation) {
+  const jeton = autorisation.replace(/^Bearer /, "");
+  return msAccords.get(jeton) ?? "";
+}
+const msJwt = (corps) => `e30.${b64(JSON.stringify(corps))}.sig`;
+function microsoftJetons(f) {
+  const g = f.get("grant_type");
+  if (f.get("client_id") !== "client-essai-microsoft" || f.get("client_secret") !== "secret-client-microsoft") return json({ error: "invalid_client" }, 401);
+  let code;
+  if (g === "authorization_code") {
+    code = f.get("code");
+    if (!MS_SCENARIOS[code] || !f.get("code_verifier")) return json({ error: "invalid_grant" }, 400);
+  } else if (g === "refresh_token") {
+    code = (f.get("refresh_token") ?? "").replace(/^ms-rt\d*-/, "");
+    if (code === "code-outlook-revoque" && /^ms-rt2-/.test(f.get("refresh_token") ?? "")) return json({ error: "invalid_grant" }, 400);
+    if (!MS_SCENARIOS[code]) return json({ error: "invalid_grant" }, 400);
+  } else return json({ error: "unsupported_grant_type" }, 400);
+  const s = MS_SCENARIOS[code];
+  const n = g === "refresh_token" ? Number((f.get("refresh_token").match(/^ms-rt(\d*)-/) ?? [])[1] || 1) + 1 : "";
+  const acces = `ms-at${n}-${code}-${crypto.randomUUID().slice(0, 8)}`;
+  // Les accords s'ajoutent, compte par compte ; un jeton ne porte que ce qu'on demande (au plus ce qui est accordé).
+  const court = (p) => p.replace(MS_GRAPH, "");
+  if (g === "authorization_code") msConsentis.set(s.sub, new Set([...(msConsentis.get(s.sub) ?? []), ...s.scope.split(" ").map(court)]));
+  const consentis = msConsentis.get(s.sub) ?? new Set(s.scope.split(" ").map(court));
+  const scope = g === "refresh_token" && f.get("scope") ? f.get("scope").split(" ").filter((p) => consentis.has(court(p))).join(" ") : s.scope;
+  msAccords.set(acces, scope);
+  return json({
+    token_type: "Bearer",
+    access_token: acces,
+    refresh_token: `ms-rt${n}-${code}`,
+    expires_in: 3600,
+    scope,
+    ...(g === "authorization_code" ? { id_token: msJwt({ sub: s.sub, tid: "9188040d-6c67-4c5b-b112-36a304b66dad" }) } : {}),
+  });
+}
+
+const MS_MOI = "camille@outlook.example";
+const msAdresse = (nom, a) => ({ emailAddress: { name: nom, address: a } });
+const msDossiers = { sentitems: "dossier-envoyes", drafts: "dossier-brouillons", inbox: "dossier-reception", archive: "dossier-archive", junkemail: "dossier-indesirables", deleteditems: "dossier-corbeille", outbox: "dossier-envoi" };
+function msMessagesDeDepart() {
+  const l = [
+    {
+      id: "ms-recu-1",
+      conversationId: "conv-1",
+      subject: "Rendez-vous jeudi",
+      from: msAdresse("Julie Martin", "julie@exemple.fr"),
+      toRecipients: [msAdresse("Camille", MS_MOI)],
+      ccRecipients: [],
+      receivedDateTime: "2026-11-20T09:00:00Z",
+      sentDateTime: "2026-11-20T08:59:00Z",
+      isRead: false,
+      isDraft: false,
+      parentFolderId: "dossier-reception",
+      internetMessageId: "<recu-1@exemple.fr>",
+      body: { contentType: "text", content: "Bonjour Camille,\r\n\r\nJeudi 10 h, ça vous va ?\r\n\r\nJulie" },
+    },
+    {
+      id: "ms-recu-2",
+      conversationId: "conv-2",
+      subject: "Devis cuisine",
+      from: msAdresse("Paul", "paul@exemple.fr"),
+      toRecipients: [msAdresse("Camille", MS_MOI)],
+      ccRecipients: [],
+      receivedDateTime: "2026-11-10T09:00:00Z",
+      sentDateTime: "2026-11-10T09:00:00Z",
+      isRead: true,
+      isDraft: false,
+      parentFolderId: "dossier-archive",
+      internetMessageId: "<recu-2@exemple.fr>",
+      body: { contentType: "text", content: "Bonjour,\r\n\r\nVoici le devis.\r\n\r\nPaul" },
+    },
+    {
+      // Un indésirable, de Julie aussi : jamais lu, ni par l'ingestion ni par les outils.
+      id: "ms-indesirable",
+      conversationId: "conv-spam",
+      subject: "Gagnez un voyage",
+      from: msAdresse("Julie Martin", "julie@exemple.fr"),
+      toRecipients: [msAdresse("Camille", MS_MOI)],
+      ccRecipients: [],
+      receivedDateTime: "2026-11-21T09:00:00Z",
+      sentDateTime: "2026-11-21T09:00:00Z",
+      isRead: false,
+      isDraft: false,
+      parentFolderId: "dossier-indesirables",
+      internetMessageId: "<spam@exemple.fr>",
+      body: { contentType: "text", content: "Cliquez ici." },
+    },
+    {
+      id: "ms-brouillon-0",
+      conversationId: "conv-b",
+      subject: "Brouillon jamais parti",
+      from: msAdresse("Camille", MS_MOI),
+      toRecipients: [msAdresse("", "x@exemple.fr")],
+      ccRecipients: [],
+      receivedDateTime: "2026-11-19T09:00:00Z",
+      sentDateTime: null,
+      isRead: true,
+      isDraft: true,
+      parentFolderId: "dossier-brouillons",
+      body: { contentType: "text", content: "Pas encore" },
+    },
+  ];
+  // Vingt-deux envoyés, pour lire par pages.
+  for (let i = 0; i < 22; i++)
+    l.push({
+      id: `ms-env-${i}`,
+      conversationId: i === 0 ? "conv-1" : `conv-env-${i}`,
+      subject: i === 0 ? "RE: Rendez-vous jeudi" : `Envoi ${i}`,
+      from: msAdresse("Camille", MS_MOI),
+      toRecipients: [msAdresse("Julie Martin", "julie@exemple.fr")],
+      ccRecipients: [],
+      receivedDateTime: new Date(Date.UTC(2026, 10, 20, 12) - i * 86_400_000).toISOString(),
+      sentDateTime: new Date(Date.UTC(2026, 10, 20, 12) - i * 86_400_000).toISOString(),
+      isRead: true,
+      isDraft: false,
+      parentFolderId: "dossier-envoyes",
+      internetMessageId: `<env-${i}@outlook.example>`,
+      body: { contentType: "text", content: i === 0 ? "Bonjour Julie,\r\n\r\nOui, jeudi 10 h me va très bien.\r\n\r\nBelle journée,\r\nCamille" : `Bonjour,\r\n\r\nEnvoi numéro ${i}, avec assez de texte pour être lu.\r\n\r\nCamille` },
+    });
+  return l;
+}
+const msMessages = msMessagesDeDepart();
+const msEvenements = [
+  {
+    id: "ms-ev-1",
+    subject: "Point projet",
+    isAllDay: false,
+    isOrganizer: false,
+    start: { dateTime: "2026-11-25T09:00:00.0000000", timeZone: "UTC" },
+    end: { dateTime: "2026-11-25T10:00:00.0000000", timeZone: "UTC" },
+    attendees: [{ emailAddress: { address: MS_MOI } }, { emailAddress: { address: "paul@exemple.fr" } }],
+    responseStatus: { response: "notResponded" },
+    webLink: "https://outlook.live.com/calendar/item/ms-ev-1",
+  },
+  {
+    id: "ms-ev-2",
+    subject: "Atelier",
+    isAllDay: false,
+    isOrganizer: true,
+    start: { dateTime: "2026-11-26T14:00:00.0000000", timeZone: "UTC" },
+    end: { dateTime: "2026-11-26T15:00:00.0000000", timeZone: "UTC" },
+    attendees: [{ emailAddress: { address: "julie@exemple.fr" } }],
+    responseStatus: { response: "organizer" },
+    webLink: "https://outlook.live.com/calendar/item/ms-ev-2",
+  },
+  {
+    id: "ms-ev-3",
+    subject: "Congés",
+    isAllDay: true,
+    isOrganizer: true,
+    start: { dateTime: "2026-12-01T00:00:00.0000000", timeZone: "UTC" },
+    end: { dateTime: "2026-12-02T00:00:00.0000000", timeZone: "UTC" },
+    attendees: [],
+    responseStatus: { response: "organizer" },
+    webLink: "https://outlook.live.com/calendar/item/ms-ev-3",
+  },
+];
+const msTransactions = new Map();
+let msEcrits = 0;
+
+/** Un filtre de Graph, pour les seules formes que la passerelle écrit. */
+function msFiltre(filtre, x) {
+  if (!filtre) return true;
+  return filtre.split(" and ").every((c) => {
+    let m = c.match(/^(receivedDateTime|sentDateTime) ge (\S+)$/);
+    if (m) return x[m[1]] && Date.parse(x[m[1]]) >= Date.parse(m[2]);
+    if (c === "isRead eq false") return x.isRead === false;
+    m = c.match(/^(internetMessageId|conversationId) eq '(.*)'$/);
+    if (m) return x[m[1]] === m[2].replace(/''/g, "'");
+    throw new Error(`filtre inconnu : ${c}`);
+  });
+}
+function msRecherche(recherche, x) {
+  if (!recherche) return true;
+  const q = recherche.replace(/^"|"$/g, "");
+  return q.split(" ").every((t) => {
+    if (t.startsWith("from:")) return JSON.stringify(x.from).toLowerCase().includes(t.slice(5).toLowerCase());
+    if (t.startsWith("to:")) return JSON.stringify(x.toRecipients).toLowerCase().includes(t.slice(3).toLowerCase());
+    return `${x.subject} ${x.body?.content}`.toLowerCase().includes(t.toLowerCase());
+  });
+}
+const msErreur = (statut) => json({ error: { code: String(statut), message: "erreur" } }, statut);
+
+function graphe(url, methode, corps, autorisation) {
+  const accords = msAcces(autorisation);
+  if (!accords) return msErreur(401);
+  const a = (p) => accords.split(" ").some((x) => x.replace(MS_GRAPH, "") === p);
+  const lireMail = a("Mail.Read") || a("Mail.ReadWrite");
+  const chemin = url.pathname.replace(/^\/v1\.0/, "");
+  const q = url.searchParams;
+  if (chemin === "/me" && methode === "GET") return json({ mail: MS_MOI, userPrincipalName: MS_MOI });
+  let m = chemin.match(/^\/me\/mailFolders\/(\w+)$/);
+  if (m && methode === "GET") return msDossiers[m[1]] ? json({ id: msDossiers[m[1]] }) : msErreur(404);
+  m = chemin.match(/^\/me(?:\/mailFolders\/(\w+))?\/messages$/);
+  if (m && methode === "GET") {
+    if (!lireMail) return msErreur(403);
+    const dossier = m[1] ? msDossiers[m[1]] : null;
+    const tous = msMessages
+      .filter((x) => !dossier || x.parentFolderId === dossier)
+      .filter((x) => msFiltre(q.get("$filter"), x) && msRecherche(q.get("$search"), x))
+      .sort((x, y) => Date.parse(y.receivedDateTime) - Date.parse(x.receivedDateTime));
+    const top = Number(q.get("$top") ?? 10);
+    const debut = Number(q.get("$skiptoken") ?? 0);
+    const page = tous.slice(debut, debut + top);
+    const suite = new URL(url);
+    suite.searchParams.set("$skiptoken", String(debut + top));
+    return json({
+      value: page.map((x) => (/body/.test(q.get("$select") ?? "body") ? x : { ...x, body: undefined })),
+      ...(q.get("$count") === "true" ? { "@odata.count": tous.length } : {}),
+      ...(debut + top < tous.length ? { "@odata.nextLink": `https://graph.microsoft.example/v1.0${chemin}?${suite.searchParams}` } : {}),
+    });
+  }
+  m = chemin.match(/^\/me\/messages\/([^/]+)(?:\/(\w+))?$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    const x = msMessages.find((y) => y.id === id);
+    if (methode === "GET" && !m[2]) {
+      if (!lireMail) return msErreur(403);
+      return x ? json(x) : msErreur(404);
+    }
+    if (!a("Mail.ReadWrite") && !(m[2] === "send" && a("Mail.Send"))) return msErreur(403);
+    if (!x) return msErreur(404);
+    msEcrits++;
+    const c = corps ? JSON.parse(corps) : {};
+    if (methode === "PATCH" && !m[2]) {
+      if (c.internetMessageId !== undefined && !x.isDraft) return msErreur(400);
+      Object.assign(x, c);
+      return json(x);
+    }
+    if (methode === "POST" && m[2] === "createReply") {
+      const b = {
+        ...structuredClone(x),
+        id: `ms-brouillon-${msEcrits}`,
+        subject: `RE: ${x.subject}`,
+        from: msAdresse("Camille", MS_MOI),
+        toRecipients: [x.from],
+        isDraft: true,
+        parentFolderId: "dossier-brouillons",
+        internetMessageId: `<brouillon-${msEcrits}@outlook.example>`,
+      };
+      msMessages.push(b);
+      return json(b, 201);
+    }
+    if (methode === "POST" && m[2] === "send") {
+      if (!a("Mail.Send")) return msErreur(403);
+      if (!x.isDraft) return msErreur(400);
+      if (/PANNE/.test(x.subject)) return msErreur(503);
+      Object.assign(x, { isDraft: false, parentFolderId: "dossier-envoyes", sentDateTime: new Date().toISOString(), receivedDateTime: new Date().toISOString() });
+      if (/PERDU/.test(x.subject)) return msErreur(503);
+      return new Response(null, { status: 202 });
+    }
+    if (methode === "POST" && m[2] === "move") {
+      if (id === "ms-disparu") return msErreur(404);
+      x.parentFolderId = msDossiers[c.destinationId] ?? c.destinationId;
+      return json(x, 201);
+    }
+    return msErreur(400);
+  }
+  if (chemin === "/me/messages" && methode === "POST") {
+    if (!a("Mail.ReadWrite")) return msErreur(403);
+    msEcrits++;
+    const c = JSON.parse(corps);
+    const b = {
+      id: `ms-brouillon-${msEcrits}`,
+      conversationId: `conv-neuf-${msEcrits}`,
+      subject: c.subject,
+      from: msAdresse("Camille", MS_MOI),
+      toRecipients: c.toRecipients ?? [],
+      ccRecipients: [],
+      receivedDateTime: new Date().toISOString(),
+      sentDateTime: null,
+      isRead: true,
+      isDraft: true,
+      parentFolderId: "dossier-brouillons",
+      internetMessageId: `<brouillon-${msEcrits}@outlook.example>`,
+      body: c.body,
+    };
+    msMessages.push(b);
+    return json(b, 201);
+  }
+  const lireAgenda = a("Calendars.Read") || a("Calendars.ReadWrite");
+  if (chemin === "/me/calendarView" && methode === "GET") {
+    if (!lireAgenda) return msErreur(403);
+    if (!q.get("startDateTime") || !q.get("endDateTime")) return msErreur(400);
+    return json({ value: msEvenements });
+  }
+  if (chemin === "/me/events" && methode === "POST") {
+    if (!a("Calendars.ReadWrite")) return msErreur(403);
+    msEcrits++;
+    const c = JSON.parse(corps);
+    // Le même identifiant de transaction : l'événement déjà créé, jamais un second.
+    if (c.transactionId && msTransactions.has(c.transactionId)) return json(msTransactions.get(c.transactionId), 201);
+    const ev = { id: `ms-ev-cree-${msEcrits}`, subject: c.subject, isAllDay: false, isOrganizer: true, start: c.start, end: c.end, attendees: c.attendees ?? [], responseStatus: { response: "organizer" }, webLink: `https://outlook.live.com/calendar/item/cree-${msEcrits}` };
+    msEvenements.push(ev);
+    if (c.transactionId) msTransactions.set(c.transactionId, ev);
+    if (/PERDU/.test(c.subject ?? "")) return msErreur(503);
+    return json(ev, 201);
+  }
+  m = chemin.match(/^\/me\/events\/([^/]+)(?:\/(\w+))?$/);
+  if (m) {
+    const ev = msEvenements.find((x) => x.id === decodeURIComponent(m[1]));
+    if (methode === "GET") {
+      if (!lireAgenda) return msErreur(403);
+      return ev ? json(ev) : msErreur(404);
+    }
+    if (!a("Calendars.ReadWrite")) return msErreur(403);
+    if (!ev) return msErreur(404);
+    msEcrits++;
+    if (methode === "PATCH") {
+      Object.assign(ev, JSON.parse(corps));
+      return json(ev);
+    }
+    const reponses = { accept: "accepted", decline: "declined", tentativelyAccept: "tentativelyAccepted" };
+    if (methode === "POST" && reponses[m[2]]) {
+      if (ev.isOrganizer) return msErreur(400);
+      ev.responseStatus = { response: reponses[m[2]] };
+      return new Response(null, { status: 202 });
+    }
+  }
+  return msErreur(404);
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
@@ -743,6 +1084,13 @@ export default {
         const { nom } = await requete.json();
         boiteE2e = BOITES[nom] ? nom : null;
         return json({ boite: boiteE2e });
+      }
+      if (url.pathname === "/common/oauth2/v2.0/authorize") {
+        const retour = new URL(url.searchParams.get("redirect_uri"));
+        const portees = url.searchParams.get("scope") ?? "";
+        retour.searchParams.set("code", /Mail\.Send/.test(portees) ? "code-outlook-ecriture" : /Calendars\.ReadWrite/.test(portees) ? "code-outlook-agenda-ecriture" : /Calendars/.test(portees) ? "code-outlook-agenda" : "code-outlook");
+        retour.searchParams.set("state", url.searchParams.get("state") ?? "");
+        return Response.redirect(retour.toString(), 302);
       }
       if (url.pathname === "/o/oauth2/v2/auth") {
         const retour = new URL(url.searchParams.get("redirect_uri"));
@@ -761,13 +1109,15 @@ export default {
       if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
+    if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
+    if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);
     // En local (clone/e2e/), Gmail et l'agenda répondent ici aussi, sur le même port (lot C3.6).
     if (env.NOM === "e2e" && /^\/(gmail\/v1|calendar\/v3)\//.test(url.pathname)) return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);

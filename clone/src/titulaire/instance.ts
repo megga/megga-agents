@@ -34,8 +34,23 @@ import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
-import { PORTEES, PORTEES_ECRITURE, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, ecrituresDe, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
+import { ECRITURE, fournisseurDe, LECTURE, type Service, SERVICES, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
+import {
+  auHasard,
+  brancheDe,
+  compteBoite,
+  comptesBranches,
+  defiDe,
+  echeanceRevocations,
+  ecrituresDe,
+  egales,
+  jetonsBoite,
+  type JetonsGardes,
+  reessayerRevocations,
+  revoquer,
+  serviceDe,
+  servicesDe,
+} from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
@@ -549,17 +564,23 @@ export class Titulaire extends DurableObject<Env> {
   private async lienCompteEnSerie(service: string, ecriture: boolean): Promise<{ url: string }> {
     const m = this.m;
     m.titulaire;
-    if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
-    const j = await jetonsGoogle(m);
+    if (!(SERVICES as readonly string[]).includes(service)) throw new Error("service inconnu");
+    const s = service as Service;
+    const f = fournisseurDe(s);
+    // Une seule boîte à la fois (lot C4.5) : Google ou Microsoft.
+    const g = await compteBoite(m);
+    if (g && g.fournisseur !== f) throw new Error("une autre boîte est déjà branchée : la débrancher d'abord");
+    const j = g?.etat === "branche" ? g.jetons : null;
     if (ecriture) {
-      if (!servicesDe(j).includes(service as ServiceGoogle)) throw new Error("service non branché : le brancher d'abord");
-      if (ecrituresDe(j).includes(service as ServiceGoogle)) throw new Error("actions déjà autorisées");
-    } else if (servicesDe(j).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
-    // Une autorisation qu'on n'a pas pu retirer reviendrait avec ce consentement : on réessaie d'abord.
-    await reessayerRevocations(m);
+      if (!servicesDe(j).includes(s)) throw new Error("service non branché : le brancher d'abord");
+      if (ecrituresDe(j).includes(s)) throw new Error("actions déjà autorisées");
+    } else if (servicesDe(j).includes(s)) throw new Error("compte déjà branché");
+    // Une autorisation Google qu'on n'a pas pu retirer reviendrait avec ce consentement : on réessaie d'abord.
+    if (f === "google") await reessayerRevocations(m);
     const etat = auHasard(32);
     const verificateur = auHasard(48);
-    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur), ...(ecriture ? { ecriture: true } : {}) });
+    const demande = { etat, defi: await defiDe(verificateur), ...(ecriture ? { ecriture: true } : {}) };
+    const url = f === "microsoft" ? await this.env.RELAIS.lienMicrosoft({ service: s as ServiceMicrosoft, ...demande }) : await this.env.RELAIS.lienGoogle({ service: s as ServiceGoogle, ...demande });
     m.poser("google_attente", JSON.stringify({ etat, service, ecriture, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
     return { url };
   }
@@ -572,51 +593,74 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; ecriture?: boolean; verificateur_c: string; expire: number } | null;
+      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: Service; ecriture?: boolean; verificateur_c: string; expire: number } | null;
       if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
       // À usage unique, même quand la suite échoue.
       m.sql("DELETE FROM reglages WHERE cle = 'google_attente'");
       if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
-      const j = await this.env.RELAIS.echangerGoogle({ code, verificateur: await m.d(a.verificateur_c, "reglages:google_attente") });
-      // Le compte gardé, même à rebrancher : c'est le même compte Google qui doit revenir.
-      const avant = (await compteGoogle(m))?.jetons ?? null;
+      const f = fournisseurDe(a.service);
+      const nom = f === "microsoft" ? "Microsoft" : "Google";
+      const verificateur = await m.d(a.verificateur_c, "reglages:google_attente");
+      const j = f === "microsoft" ? await this.env.RELAIS.echangerMicrosoft({ code, verificateur }) : await this.env.RELAIS.echangerGoogle({ code, verificateur });
+      // La boîte gardée, même à rebrancher : c'est le même compte qui doit revenir. Une autre boîte branchée entre-temps :
+      // refusé (une seule à la fois).
+      const g = await compteBoite(m);
       const nouveau = j.renouvellement ?? j.acces;
+      // Retirer la nouvelle autorisation : chez Google seulement (Microsoft n'a pas de révocation propre à une application ;
+      // le jeton est simplement oublié).
+      const retirer = (sujet: string) => (f === "google" ? revoquer(m, nouveau, sujet) : Promise.resolve(true));
+      if (g && g.fournisseur !== f) {
+        await retirer(j.sujet);
+        throw new Error("une autre boîte est déjà branchée : la débrancher d'abord");
+      }
+      const avant = g?.jetons ?? null;
       // Le compte se reconnaît à son identifiant stable, jamais à son adresse : sans identifiant, rien n'est gardé ; un
-      // autre compte Google que celui déjà branché est refusé. Dans les deux cas, la nouvelle autorisation est retirée.
+      // autre compte que celui déjà branché est refusé. Dans les deux cas, la nouvelle autorisation est retirée.
       if (!j.sujet || (avant && avant.sujet !== j.sujet)) {
         // Sans identifiant, ce peut être le compte déjà branché : sa révocation emporterait aussi ce qui l'est déjà.
-        if (!avant || j.sujet) await revoquer(m, nouveau, j.sujet);
-        throw new Error(j.sujet ? "autorisation invalide : un autre compte Google est déjà branché" : "autorisation invalide : compte Google illisible");
+        if (!avant || j.sujet) await retirer(j.sujet);
+        throw new Error(j.sujet ? `autorisation invalide : un autre compte ${nom} est déjà branché` : `autorisation invalide : compte ${nom} illisible`);
       }
       // Seulement les accès demandés ici et ceux que ce titulaire a déjà donnés dans cette instance, et encore valables :
-      // une autorisation ancienne, oubliée chez Google, ne revient pas sans son consentement.
-      const voulues = new Set([PORTEES[a.service], ...(a.ecriture ? [PORTEES_ECRITURE[a.service]] : []), ...(avant?.portees ?? [])]);
-      const portees = j.portees.filter((p) => voulues.has(p));
-      // L'écriture demandée et décochée chez Google : rien ne change, la lecture déjà donnée reste.
-      if (a.ecriture && !portees.includes(PORTEES_ECRITURE[a.service])) throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
-      // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là
-      // (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
-      if (!portees.includes(PORTEES[a.service])) {
-        if (!avant) await revoquer(m, nouveau, j.sujet);
+      // une autorisation ancienne, oubliée chez le fournisseur, ne revient pas sans son consentement.
+      const voulues = new Set(
+        [...LECTURE[a.service].split(" "), ...(a.ecriture ? ECRITURE[a.service].split(" ") : []), ...(avant?.portees ?? [])].map((p) => p.toLowerCase()),
+      );
+      const accordees = j.portees.filter((p) => voulues.has(p.toLowerCase()));
+      // Chez Microsoft, les accords s'ajoutent : ceux déjà donnés restent, même quand le jeton neuf ne les redit pas.
+      // Seulement d'une boîte encore branchée : à rebrancher, ses anciens accords ont pu être retirés chez Microsoft.
+      const portees = f === "microsoft" && g?.etat === "branche" ? [...new Set([...(avant?.portees ?? []), ...accordees])] : accordees;
+      const essai = { portees };
+      // L'écriture demandée et décochée : rien ne change, la lecture déjà donnée reste.
+      if (a.ecriture && !ecrituresDe(essai as JetonsGardes).includes(a.service)) throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
+      // L'accès décoché : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là (les mails,
+      // quand on branche l'agenda) reste, puisque le fournisseur les tient ensemble.
+      if (!servicesDe(essai as JetonsGardes).includes(a.service)) {
+        if (!avant) await retirer(j.sujet);
         throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       }
+      // Chez Microsoft, un jeton d'accès ne porte que les accès demandés à ce branchement : s'il n'a pas tous ceux gardés, il
+      // est renouvelé avec eux au premier usage (comptes.ts, accesBoite).
+      const incomplet = f === "microsoft" && portees.some((p) => !accordees.some((x) => x.toLowerCase() === p.toLowerCase()));
       const garde: JetonsGardes = {
         ...(j.renouvellement ?? avant?.renouvellement ? { renouvellement: j.renouvellement ?? avant?.renouvellement } : {}),
         acces: j.acces,
-        expire: j.expire,
+        expire: incomplet ? 0 : j.expire,
         portees,
         courriel: j.courriel || avant?.courriel || "",
         sujet: j.sujet,
       };
       m.sql(
-        "INSERT INTO comptes (fournisseur, etat, jetons_c, cree_le) VALUES ('google', 'branche', ?, ?) ON CONFLICT(fournisseur) DO UPDATE SET etat = 'branche', jetons_c = excluded.jetons_c",
-        await m.c(JSON.stringify(garde), "comptes:google"),
+        "INSERT INTO comptes (fournisseur, etat, jetons_c, cree_le) VALUES (?, 'branche', ?, ?) ON CONFLICT(fournisseur) DO UPDATE SET etat = 'branche', jetons_c = excluded.jetons_c",
+        f,
+        await m.c(JSON.stringify(garde), `comptes:${f}`),
         Date.now(),
       );
       m.compter(`branchement_${a.service}`);
       // Le compte rebranché : les sources qui l'attendaient reprennent là où elles en étaient.
       for (const x of m.sql<{ genre: string }>("SELECT genre FROM sources WHERE etat = 'a_rebrancher'")) {
-        if (!(servicesDe(garde) as string[]).includes(SOURCES[x.genre as GenreSource]?.service)) continue;
+        const d = SOURCES[x.genre as GenreSource]?.domaine;
+        if (!d || !brancheDe({ ...garde, fournisseur: f }, d)) continue;
         m.sql("UPDATE sources SET etat = 'en_cours', maj_le = ? WHERE genre = ?", Date.now(), x.genre);
         m.sql("DELETE FROM echeances WHERE genre = 'source' AND json_extract(donnees, '$.genre') = ?", x.genre);
         await m.planifier("source", Date.now(), { genre: x.genre });
@@ -633,7 +677,7 @@ export class Titulaire extends DurableObject<Env> {
   async sources() {
     const m = this.m;
     m.titulaire;
-    const services = new Set<string>(servicesDe(await jetonsGoogle(m)));
+    const j = await jetonsBoite(m);
     const lignes = new Map(
       m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number }>("SELECT genre, mois, etat, lus, estimation FROM sources").map((l) => [l.genre, l]),
     );
@@ -641,8 +685,9 @@ export class Titulaire extends DurableObject<Env> {
       const l = lignes.get(genre);
       return {
         genre,
-        service: SOURCES[genre].service,
-        branche: services.has(SOURCES[genre].service),
+        // Le service de la boîte branchée (Gmail ou Outlook) ; sans boîte, celui de Google.
+        service: serviceDe(j?.fournisseur ?? "google", SOURCES[genre].domaine),
+        branche: brancheDe(j, SOURCES[genre].domaine),
         moisParDefaut: SOURCES[genre].mois,
         ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation } : { etat: "non_choisie" }),
       };
@@ -659,7 +704,7 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       if (!(genre in SOURCES)) throw new Error("source inconnue");
       const g = genre as GenreSource;
-      if (!(servicesDe(await jetonsGoogle(m)) as string[]).includes(SOURCES[g].service)) throw new Error("compte introuvable : branchez-le d'abord");
+      if (!brancheDe(await jetonsBoite(m), SOURCES[g].domaine)) throw new Error("compte introuvable : branchez-le d'abord");
       const duree = mois === undefined ? SOURCES[g].mois : Math.trunc(mois);
       if (!Number.isFinite(duree) || duree < 1 || duree > 24) throw new Error("période invalide : de 1 à 24 mois");
       const maintenant = Date.now();
@@ -821,19 +866,28 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * Débrancher Google : l'autorisation retirée chez Google, puis les jetons effacés ici. Si Google ne répond pas, le jeton
-   * est gardé pour réessayer (comptes.ts, revoquer), et la réponse le dit.
+   * Débrancher la boîte : chez Google, l'autorisation retirée, puis les jetons effacés ici (si Google ne répond pas, le
+   * jeton est gardé pour réessayer, comptes.ts, revoquer, et la réponse le dit). Chez Microsoft (lot C4.5), les jetons
+   * effacés seulement : Microsoft n'a pas de révocation propre à une application (choix de Julien du 23.11.2026).
    */
   async debrancher(fournisseur: string): Promise<{ revoque: boolean }> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      if (fournisseur !== "google") throw new Error("connecteur inconnu");
-      const j = (await compteGoogle(m))?.jetons;
-      if (!j) throw new Error("compte introuvable");
-      await reessayerRevocations(m);
-      const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
-      m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      if (fournisseur !== "google" && fournisseur !== "microsoft") throw new Error("connecteur inconnu");
+      const g = await compteBoite(m);
+      if (!g || g.fournisseur !== fournisseur) throw new Error("compte introuvable");
+      const j = g.jetons;
+      let revoque = true;
+      if (fournisseur === "google") {
+        await reessayerRevocations(m);
+        revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
+      }
+      m.sql("DELETE FROM comptes WHERE fournisseur = ?", fournisseur);
+      // Les sources repartent du début à la prochaine boîte : une page de lecture ne vaut que chez son fournisseur (lot
+      // C4.5). Une source au plafond le reste ; une arrêtée aussi.
+      m.sql("UPDATE sources SET page = NULL, lus = 0, estimation = 0, etat = CASE WHEN etat IN ('en_cours', 'finie', 'a_rebrancher') THEN 'a_rebrancher' ELSE etat END, maj_le = ?", Date.now());
+      m.sql("DELETE FROM echeances WHERE genre = 'source'");
       // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
       // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
       m.sql("DELETE FROM mails WHERE source = 'outil'");
@@ -841,7 +895,7 @@ export class Titulaire extends DurableObject<Env> {
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
-      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c("Un mail en attente n'est pas parti : Google est débranché.", "notifications:texte"), Date.now());
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est débranché.`, "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -1040,13 +1094,17 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
-  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme" }> {
+  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie" }> {
     return this.enSerie(async () => {
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
       let j: JetonsGardes | null = null;
+      let microsoft = false;
       try {
-        if (this.m.reglage("titulaire")) j = (await compteGoogle(this.m))?.jetons ?? null;
+        const g = this.m.reglage("titulaire") ? await compteBoite(this.m) : null;
+        // Chez Microsoft, rien à retirer : les jetons s'effacent avec le reste (lot C4.5).
+        if (g?.fournisseur === "microsoft") microsoft = true;
+        else j = g?.jetons ?? null;
       } catch {
         j = null;
       }
@@ -1059,7 +1117,7 @@ export class Titulaire extends DurableObject<Env> {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();
-      return { efface: true as const, le: new Date().toISOString(), ...(google ? { google } : {}) };
+      return { efface: true as const, le: new Date().toISOString(), ...(google ? { google } : {}), ...(microsoft ? { microsoft: "oublie" as const } : {}) };
     });
   }
 

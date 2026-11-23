@@ -400,6 +400,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "DELETE /comptes/google":
       return reponse(await moi.debrancher("google"));
+    case "DELETE /comptes/microsoft":
+      return reponse(await moi.debrancher("microsoft"));
     case "PUT /autonomie/domaine": {
       const c = await lireCorps(r);
       return reponse(await moi.reglerCurseur(String(c.domaine), String(c.niveau)));
