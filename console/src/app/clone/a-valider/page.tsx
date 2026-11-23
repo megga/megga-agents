@@ -1,0 +1,22 @@
+import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
+import { auClone } from "@/lib/clone";
+import { type Carte, carte } from "@/lib/clone-validation";
+import { gardeClone } from "@/lib/clone-garde";
+import { TC } from "@/lib/textes-clone";
+import { EcranAValider } from "./ecran";
+
+// La file « À valider » (lot C4.1) : ce que le clone a préparé et qui attend l'accord du titulaire.
+export default async function PageAValider() {
+  const e = await gardeClone();
+  const liste = await auClone<Carte[]>(e.lien.titulaire, "/a-valider")
+    .then((l) => l.map(carte))
+    .catch(() => null);
+  return (
+    <main className="flex h-dvh flex-col bg-side">
+      <EnTeteEcran titre={TC.aValider} />
+      <CorpsEcran>{liste ? <EcranAValider initial={liste} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+    </main>
+  );
+}
+
+export const instant = false;
