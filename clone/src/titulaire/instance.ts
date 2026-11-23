@@ -29,6 +29,9 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import * as ecart from "./ecart";
+import * as jeu from "./jeu";
+import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
@@ -698,11 +701,18 @@ export class Titulaire extends DurableObject<Env> {
         return;
       }
       m.sql("DELETE FROM mails WHERE source = ?", genre);
+      // Les mails vus par le premier service (leurs en-têtes) partent avec les reçus.
+      if (genre === "gmail_recus") m.sql("DELETE FROM mails WHERE source = 'premier_service'");
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       m.sql("DELETE FROM personnes WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      // Le jeu : ses tours en cours s'effacent ; ses exemples (des réponses envoyées) partent avec les mails envoyés.
+      jeu.expirer(m, true);
+      if (genre === "gmail_envoyes") m.sql("DELETE FROM exemples WHERE source = 'jeu'");
+      // Les brouillons des mails effacés (le premier service).
+      m.sql("DELETE FROM brouillons WHERE mail NOT IN (SELECT id FROM mails)");
       oublierVecteurs(m);
       // Les questions de la source, et celles qui visent une ligne effacée.
       m.sql("DELETE FROM questions WHERE source = ?", genre);
@@ -711,6 +721,71 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM styles WHERE source = ?", genre);
       m.sql("DELETE FROM sources WHERE genre = ?", genre);
       m.compter(`source_effacee_${genre}`);
+    });
+  }
+
+  // ---------- Le premier service et la progression (lot C3.4) ----------
+
+  /** Préparer trois brouillons de réponse aux mails reçus qui attendent ; aucun n'est jamais envoyé. */
+  async preparerBrouillons() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return premier.preparer(this.m);
+    });
+  }
+
+  async brouillons() {
+    this.m.titulaire;
+    return premier.brouillons(this.m);
+  }
+
+  async deciderBrouillon(id: number, etat: string, texte?: string): Promise<void> {
+    if (etat !== "garde" && etat !== "ecarte") throw new Error("état de brouillon inconnu");
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      await premier.decider(this.m, id, etat, texte);
+    });
+  }
+
+  /** Les sources, et ce que l'ingestion a déjà appris (des nombres). */
+  async ingestion() {
+    this.m.titulaire;
+    return { sources: await this.sources(), appris: premier.appris(this.m) };
+  }
+
+  // ---------- Le jeu « Qui a écrit ça ? » (lot C3.5) ----------
+
+  async jeu() {
+    this.m.titulaire;
+    return jeu.etat(this.m);
+  }
+
+  async commencerJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.commencer(this.m);
+    });
+  }
+
+  /** L'écart dû au sas, en nombres (lot C3.6) : réservé aux essais, la porte ne l'ouvre qu'en mode essai. */
+  async ecart(n: number) {
+    // La porte ne l'ouvre qu'en essai ; l'instance le vérifie aussi.
+    if (this.env.MODE !== "essai") throw new Error("introuvable");
+    return this.enSerie(async () => ecart.mesurerEcart(this.m, n));
+  }
+
+  async tourDuJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.tourSuivant(this.m);
+    });
+  }
+
+  async repondreJeu(id: number, choix: string, remarque?: string) {
+    if (choix !== "a" && choix !== "b") throw new Error("choix : a ou b");
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.repondre(this.m, id, choix, remarque);
     });
   }
 
@@ -745,6 +820,8 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
+      jeu.expirer(m, true);
       m.compter("debranchements");
       return { revoque };
     });

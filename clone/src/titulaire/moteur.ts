@@ -1,7 +1,7 @@
 // Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
-import type { Bloc, Gamme, Message } from "../../commun/modele";
+import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { decider, type RegleDure } from "./autonomie";
 import { faire } from "./faire";
 import type { Magasin } from "./magasin";
@@ -22,6 +22,8 @@ export interface ResultatTache {
   actions: ActionMenee[];
   route?: string;
   credits: number;
+  /** La tâche n'a pas abouti (clone coupé, plafond, panne, refus) : sa réponse est un message d'état, pas un résultat. */
+  echec?: true;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -38,6 +40,8 @@ export interface Tache {
   nouveaux: Message[];
   /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
   contexte?: string;
+  /** « strict » : cette tâche reste sur les modèles maison, quel que soit le niveau du titulaire (l'écart dû au sas, C3.6). */
+  niveau?: Niveau;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -68,10 +72,10 @@ export function adresseSeule(v: unknown): string | null {
 
 export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache> {
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
-  if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0 };
+  if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
   const j = m.jauge();
   if (t.cout > j.reste) {
-    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0 };
+    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true };
   }
   if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
   const id = t.id ?? crypto.randomUUID();
@@ -93,16 +97,19 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
     : t.nouveaux;
   let reponse = "";
+  let echec = false;
   let route: string | undefined;
   const connus = await m.connus();
   const config = m.config();
-  const niveau = config.clone.niveau;
+  // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
+  const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
       rembourser();
       reponse = "Votre clone est en pause.";
+      echec = true;
       break;
     }
     // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
@@ -110,6 +117,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       rembourser();
       m.compter("plafond_atteint");
       reponse = "J'ai atteint ma limite du jour.";
+      echec = true;
       break;
     }
     const rep = await m.env.PASSERELLE.generer({
@@ -140,6 +148,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
       rembourser();
       reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
+      echec = true;
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
@@ -155,7 +164,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
   m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
-  return { reponse, actions, route, credits };
+  return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }
 
 async function executerOutil(
