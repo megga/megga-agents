@@ -8,6 +8,7 @@ import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
 import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
+import { estTiers } from "./tiers";
 
 /** Le nom de la boîte et de son fournisseur, dans ce que le clone lit (jamais le nom d'un modèle). */
 const BOITE: Record<Fournisseur, string> = { google: "Gmail", microsoft: "Outlook" };
@@ -110,7 +111,8 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
   // Les clés internes ne viennent jamais du modèle : retirées avant d'être posées ici.
   // La boîte est figée aussi (lot C4.5) : une proposition faite chez Google ne se fait jamais chez Microsoft, ni l'inverse.
   const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e0;
-  const f = await fournisseur(m);
+  // Un outil tiers ne vise pas la boîte : aucune clé de boîte (lot C4.6a).
+  const f = estTiers(outil) ? null : await fournisseur(m);
   const e: Record<string, unknown> = f ? { ...propre, google: true, boite: f } : { ...propre };
   if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {

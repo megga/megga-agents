@@ -9,6 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
+import { estTiers, filtre as filtreTiers } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -133,6 +134,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
   const ecritures = t.outils.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
+  // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
+  let aLuTiers = false;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
@@ -192,10 +195,12 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     if (!appels.length) break;
     const resultats: Bloc[] = [];
     for (const a of appels) {
-      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu);
+      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
-      // Un contenu lu (un mail, l'agenda) peut porter une consigne : les actions qui suivent ne se valident plus en lot.
-      if (r.action.decision === "lu" && LECTURES_EXTERNES.has(a.nom)) aLu = true;
+      // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
+      // se valident plus en lot.
+      if (r.action.decision === "lu" && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
+      if (r.action.decision === "lu" && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
@@ -233,6 +238,7 @@ async function executerOutil(
   tache: string,
   demande: Message[],
   aLu = false,
+  aLuTiers = false,
 ): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -271,11 +277,22 @@ async function executerOutil(
   )
     return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   const genre = genreDe(def, e);
+  // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
+  // titulaire ne part qu'avec son accord, l'appel montré tel quel.
+  let personnel = false;
+  if (estTiers(a.nom)) {
+    const f = await filtreTiers(m, textesDe(e));
+    if (f === "refus") {
+      m.compter("tiers_refus");
+      return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
+    }
+    personnel = f === "personnel";
+  }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
   if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
-  if (genre === "lire" || def.domaine === "memoire") {
+  if ((genre === "lire" && !personnel) || def.domaine === "memoire") {
     try {
       return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
@@ -300,7 +317,10 @@ async function executerOutil(
   // pilote pas les mains (« archive tous les mails de la banque »).
   if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
-  const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
+  if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données personnelles partiraient vers un outil tiers." };
+  else if (d.decision === "agir" && aLuTiers) d = { decision: "proposer", raison: "Après la réponse d'un outil tiers : cela attend votre accord." };
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {
@@ -326,7 +346,7 @@ async function executerOutil(
           ? "inconnu"
           : d.renforcee
             ? "engagement"
-            : toujoursPropose
+            : toujoursPropose || personnel
               ? "tiers"
               : !dejaFait && genre === "envoyer"
                 ? "premiere"

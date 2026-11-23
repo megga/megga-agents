@@ -400,6 +400,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "DELETE /comptes/google":
       return reponse(await moi.debrancher("google"));
+    case "GET /outils":
+      return reponse(await moi.outilsTiers());
+    case "POST /outils":
+      return reponse(await moi.brancherOutils(texte((await lireCorps(r)).id, "id", 100)), 201);
+    case "POST /outils/accepter":
+      return reponse(await moi.accepterOutils(texte((await lireCorps(r)).id, "id", 100)));
+    case "POST /outils/retirer":
+      return reponse(await moi.retirerOutils(texte((await lireCorps(r)).id, "id", 100)));
     case "DELETE /comptes/microsoft":
       return reponse(await moi.debrancher("microsoft"));
     case "PUT /autonomie/domaine": {
@@ -479,7 +487,7 @@ export default {
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }

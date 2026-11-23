@@ -8,6 +8,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
+import * as mcp from "./mcp";
 import * as ms from "./microsoft";
 
 export interface EnvRelais extends ms.EnvMicrosoft {
@@ -441,6 +442,14 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     });
     if (r.id !== d.id || !(r.attendees ?? []).some((x) => x.self === true && x.responseStatus === d.reponse)) throw new Error("Google n'a pas confirmé la réponse");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
+  }
+
+  // Les outils tiers (lot C4.6a) : mcp.ts.
+  listerOutilsTiers(d: { url: string; jeton?: string }) {
+    return mcp.listerOutilsTiers(d);
+  }
+  appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }) {
+    return mcp.appelerOutilTiers(d);
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.
