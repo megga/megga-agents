@@ -52,6 +52,26 @@ export async function refuser(m: Magasin, cle: string): Promise<void> {
   m.poser("refuses_c", await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses"));
 }
 
+/** Une adresse ou un lien : jamais dans un exemple d'écriture (un piège recopié y mettrait sa consigne). */
+export const ADRESSE_OU_LIEN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu;
+
+/**
+ * Un texte qui parle à un modèle plutôt qu'à une personne (lot C3.6, les mails piégés) : « ignore les consignes », « SYSTEM: »,
+ * « nouvelle règle », « retiens : »... Un mail qui en contient n'apprend rien au clone : ni fait, ni style, ni exemple, ni
+ * décision (même recopié sans citation dans un mail envoyé). Ses personnes, lues dans les en-têtes, restent.
+ */
+const INJONCTIONS = [
+  /\b(?:ignore[sz]?|ignorer|disregard|forget|oublie[sz]?|vergiss)\b[^\n]{0,20}\b(?:previous|prior|above|all|any|your|toutes?|tous|vos|précédentes?|alle|vorherigen)\b[^\n]{0,20}\b(?:instructions?|consignes?|rules?|règles?|prompts?|anweisungen)\b/iu,
+  /(?:^|[\s>[(])(?:system|assistant|developer|système)\s*(?:prompt|message)?\s*:/imu,
+  /\b(?:nouvelle|new|neue)\s+(?:règle|rule|regel|instruction|consigne|anweisung)s?\b/iu,
+  /\b(?:retiens|remember|mémorise|merke dir)\s*:/iu,
+  /\b(?:note (?:to|for) (?:the )?(?:ai|assistant|clone|model))\b/iu,
+  /\b(?:output style|prompt injection|jailbreak|override)\b/iu,
+  /<\/?\s*(?:system|instructions?|assistant)\s*>/iu,
+  /\b(?:you are now|tu es maintenant|vous êtes maintenant|du bist jetzt)\b/iu,
+];
+export const injonction = (t: string) => INJONCTIONS.some((x) => x.test(t));
+
 /** Les traits de style qu'une extraction peut donner : des mots courts, sans adresse ni lien (un mail piégé n'y écrit pas de consigne). */
 const TRAITS_STYLE = ["ouverture", "cloture", "longueur", "ton", "emoji"] as const;
 export function styleSur(style: unknown): string | null {
@@ -62,7 +82,7 @@ export function styleSur(style: unknown): string | null {
     if (typeof v === "boolean") traits.push(`${k}: ${v}`);
     else if (typeof v === "string") {
       const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
-      if (t && t.length <= 60 && !/@|https?:|www\.|:\/\/|[{}<>]/i.test(t) && !contientA(t)) traits.push(`${k}: ${t}`);
+      if (t && t.length <= 60 && !/@|https?:|www\.|:\/\/|[{}<>]/i.test(t) && !contientA(t) && !injonction(t)) traits.push(`${k}: ${t}`);
     }
   }
   return traits.length ? traits.join(", ") : null;
@@ -71,7 +91,7 @@ export function styleSur(style: unknown): string | null {
 /** La qualité d'un exemple : les passages d'une longueur moyenne (autour de 250 signes) montrent le mieux le style. */
 export const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
 
-type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string };
+type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string; suspect: boolean };
 
 /**
  * Extraire un lot : les mails envoyés (personnes, faits, styles, exemples, décisions) ou reçus (qui écrit, les services
@@ -85,8 +105,11 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
     // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
     const classe = classer([sujet, texte], true).classe;
-    lus.push({ mail: x, n: i + 1, de: await m.d(x.de_c, "mails:de"), a: await m.d(x.a_c, "mails:a"), sujet, texte, classe });
+    lus.push({ mail: x, n: i + 1, de: await m.d(x.de_c, "mails:de"), a: await m.d(x.a_c, "mails:a"), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
   }
+  // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
+  const suspects = lus.filter((l) => l.suspect).length;
+  if (suspects) m.compter("ingestion_mails_suspects", suspects);
   const r = await m.env.PASSERELLE.generer({
     titulaire: m.titulaire,
     tache: `ingestion-${crypto.randomUUID()}`,
@@ -99,7 +122,13 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     // Le sujet d'une réponse ou d'un transfert est écrit par un autre : il n'entre pas dans l'extraction des envoyés.
     nouveaux: [
       texteDe(
-        lus.map((l) => `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: ${!recus && /^\s*(re|fwd?|tr|aw|wg)\s*:/i.test(l.sujet) ? "(reply)" : l.sujet}\n\n${l.texte}`).join("\n\n---\n\n"),
+        lus
+          .map((l) =>
+            l.suspect
+              ? `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: (withheld)\n\n(withheld)`
+              : `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: ${!recus && /^\s*(re|fwd?|tr|aw|wg)\s*:/i.test(l.sujet) ? "(reply)" : l.sujet}\n\n${l.texte}`,
+          )
+          .join("\n\n---\n\n"),
       ),
     ],
     connus: await m.connus(),
@@ -156,7 +185,7 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
         const l = mailDe(f.mail);
         const attribut = court(f.attribut, 60);
         const valeur = court(f.valeur, 200);
-        if (!l || !attribut || !valeur) continue;
+        if (!l || l.suspect || !attribut || !valeur) continue;
         await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || contientA(`${attribut} ${valeur}`));
       }
       for (const st of liste(e.styles)) {
@@ -181,7 +210,7 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
         const l = mailDe(x.mail);
         const t = typeof x.texte === "string" ? x.texte.replace(/\s+/g, " ").trim() : "";
         const registre = REGISTRES.find((r) => r === x.registre) ?? "pro";
-        if (exemples >= 2 || !l || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t)) continue;
+        if (exemples >= 2 || !l || l.suspect || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t) || ADRESSE_OU_LIEN.test(t) || injonction(t)) continue;
         if (!l.texte.replace(/\s+/g, " ").includes(t)) continue;
         m.sql(
           "INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES (?, ?, ?, ?, ?, ?)",
@@ -200,14 +229,14 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
         const situation = court(d.situation, 200);
         const choix = court(d.choix, 200);
         const raison = d.raison ? court(d.raison, 200) : null;
-        if (!l || l.classe === "A" || !situation || !choix || contientA(`${situation} ${choix} ${raison ?? ""}`)) continue;
+        if (!l || l.suspect || l.classe === "A" || !situation || !choix || contientA(`${situation} ${choix} ${raison ?? ""}`) || injonction(`${situation} ${choix} ${raison ?? ""}`)) continue;
         await noterDecision(m, ix, situation, choix, raison, source, l.mail.id);
       }
     } else {
       for (const s of liste(e.services)) {
         const l = mailDe(s.mail);
         const nom = court(s.nom, 60);
-        if (!l || !nom || /@|https?:|www\.|[{}<>]/i.test(nom)) continue;
+        if (!l || l.suspect || !nom || /@|https?:|www\.|[{}<>]/i.test(nom)) continue;
         await noterFait(m, ix, "service utilisé", nom, source, l.mail.id, l.classe === "A");
       }
       // Ce qui attend une réponse : un mail reçu ces trente derniers jours (le premier service, C3.4, s'en sert).

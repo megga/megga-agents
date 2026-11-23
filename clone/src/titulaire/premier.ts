@@ -7,7 +7,7 @@
 import { POIDS } from "../../commun/offres";
 import { contientA } from "../../passerelle/src/classes";
 import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
-import { normal, qualiteDe } from "./extraction";
+import { injonction, normal, qualiteDe } from "./extraction";
 import { EXTRACTION_RECUS } from "./identite";
 import * as lectures from "./lectures";
 import { sansCitations } from "./lectures";
@@ -221,6 +221,7 @@ export async function decider(m: Magasin, id: number, etat: "garde" | "ecarte", 
     propre.length >= 20 &&
     propre.length <= 600 &&
     !contientA(propre) &&
+    !injonction(propre) &&
     !/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu.test(propre)
   ) {
     m.sql("DELETE FROM exemples WHERE source = 'retouche' AND ref = ?", -id);

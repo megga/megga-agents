@@ -13,7 +13,7 @@ import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { normal } from "./extraction";
+import { injonction, normal } from "./extraction";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -240,7 +240,7 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   // Sa réponse reconnue : un exemple de son style, seulement s'il a choisi de faire lire ses mails envoyés (Mes sources).
   if (juste && m.sql("SELECT 1 FROM sources WHERE genre = 'gmail_envoyes'").length) {
     const sienne = propre(await m.d(t.vrai === "a" ? t.a_c : t.b_c, t.vrai === "a" ? "jeu:a" : "jeu:b"));
-    if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne)) exemple = await m.c(sienne, "exemples:texte");
+    if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne) && !injonction(sienne)) exemple = await m.c(sienne, "exemples:texte");
   }
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
   // apprendrait le contraire de son style). Une préférence (pas une règle dure), jamais deux fois la même.
