@@ -78,8 +78,9 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
   const emetteur = new URL(adresseEditeur(as, connexion));
   const meta = await premier([...connues(emetteur, "oauth-authorization-server"), ...connues(emetteur, "openid-configuration")], "token_endpoint");
   if (!meta) throw new Error("serveur d'outils : connexion illisible");
-  // L'émetteur annoncé est bien celui qu'on attendait (RFC 8414, § 3.3).
-  adresseEditeur(meta.issuer, connexion);
+  // L'émetteur annoncé est exactement celui qu'on attendait (RFC 8414, § 3.3).
+  const sansBarre = (x: unknown) => String(x).replace(/\/+$/, "");
+  if (sansBarre(adresseEditeur(meta.issuer, connexion)) !== sansBarre(emetteur.toString())) throw new Error("serveur d'outils : connexion refusée");
   const pkce = meta.code_challenge_methods_supported;
   if (Array.isArray(pkce) && !pkce.includes("S256")) throw new Error("serveur d'outils : connexion refusée");
   const autorisation = adresseEditeur(meta.authorization_endpoint, connexion);

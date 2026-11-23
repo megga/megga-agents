@@ -107,8 +107,8 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     await regler({ refus: false });
     const encore = await connecter(jeton);
     expect((await encore.retour()).corps).toEqual({ outils: 2 });
-    // Le client déjà enregistré sert encore : un seul enregistrement chez l'éditeur.
-    expect(encore.u.searchParams.get("client_id")).toBe("client-taches-1");
+    // Un client neuf : l'ancien a pu être retiré chez l'éditeur.
+    expect(encore.u.searchParams.get("client_id")).toBe("client-taches-2");
     expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "lu" });
   });
 
@@ -124,6 +124,36 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "refuser" });
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai-oauth")).toMatchObject({ etat: "actif" });
     expect((await appel("/notifications", jeton)).corps).toEqual([]);
+    // Un appel proposé puis validé, refusé par le serveur : une erreur lisible, jamais une erreur interne.
+    await regler({ interdit: false });
+    const [p] = await outil(jeton, "t_essai-oauth__creer_tache", { titre: "urgent" });
+    expect(p).toMatchObject({ decision: "proposer" });
+    await regler({ interdit: true });
+    expect(await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).toMatchObject({ statut: 400, corps: { erreur: "serveur d'outils : accès interdit" } });
+  });
+
+  it("une connexion perdue ne compte pas dans le plafond ; le niveau strict arrête aussi le retour", async () => {
+    const { jeton, titulaire } = await inscrire("c46b-perdue@exemple.fr");
+    const { retour } = await connecter(jeton);
+    await retour();
+    await regler({ revoque1: true, refus: true });
+    expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(await dans(titulaire, async (m) => m.reglage(`tiers_mois:${new Date().toISOString().slice(0, 7)}`))).toBeNull();
+    await regler({ revoque1: false, refus: false });
+    const encore = await connecter(jeton);
+    await dans(titulaire, async (m) => {
+      const c = m.config();
+      m.poserConfig(lireConfig({ ...c, clone: { ...c.clone, niveau: "strict" } }));
+    });
+    expect((await encore.retour()).statut).toBe(400);
+  });
+
+  it("un second lien remplace le premier, pour le même serveur", async () => {
+    const { jeton } = await inscrire("c46b-deux-liens@exemple.fr");
+    const premier = await connecter(jeton);
+    const second = await connecter(jeton);
+    expect((await premier.retour()).statut).toBe(400);
+    expect((await second.retour()).corps).toEqual({ outils: 2 });
   });
 
   it("une connexion ailleurs que chez l'éditeur est refusée, avant tout enregistrement", async () => {

@@ -228,16 +228,16 @@ async function avecJeton<T>(m: Magasin, l: Ligne, c: ServeurCatalogue, f: (jeton
 
 /**
  * Le lien de l'écran de connexion de l'éditeur, pour brancher (ou rebrancher) un serveur du catalogue. L'état (à usage
- * unique, 10 minutes), le vérificateur PKCE et la configuration restent ici, chiffrés. Pour rebrancher, le client déjà
- * enregistré sert encore.
+ * unique, 10 minutes), le vérificateur PKCE et la configuration restent ici, chiffrés, un essai par serveur. Un client neuf
+ * à chaque fois : l'ancien a pu être retiré chez l'éditeur.
  */
-async function lien(m: Magasin, c: ServeurCatalogue, l?: Ligne): Promise<{ url: string }> {
-  const config = (l && (await connexionDe(m, l))?.config) || (await m.env.RELAIS.preparerOutils({ url: c.url }));
+async function lien(m: Magasin, c: ServeurCatalogue): Promise<{ url: string }> {
+  const config = await m.env.RELAIS.preparerOutils({ url: c.url });
   const etat = auHasard(32);
   const verificateur = auHasard(48);
   const url = await m.env.RELAIS.lienOutils({ config, serveur: c.url, etat, defi: await defiDe(verificateur) });
   m.poser(
-    "outils_attente",
+    `outils_attente:${c.id}`,
     JSON.stringify({ etat, id: c.id, verificateur_c: await m.c(verificateur, "reglages:outils_attente"), config_c: await m.c(JSON.stringify(config), "reglages:outils_attente"), expire: Date.now() + 10 * 60_000 }),
   );
   return { url };
@@ -245,10 +245,14 @@ async function lien(m: Magasin, c: ServeurCatalogue, l?: Ligne): Promise<{ url: 
 
 /** Le retour de l'éditeur : le code échangé par le relais, les jetons gardés chiffrés, la liste lue et figée. */
 export async function retourOutils(m: Magasin, code: string, etat: string): Promise<{ outils: number }> {
-  const a = JSON.parse(m.reglage("outils_attente") ?? "null") as { etat: string; id: string; verificateur_c: string; config_c: string; expire: number } | null;
-  if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
+  type Essai = { etat: string; id: string; verificateur_c: string; config_c: string; expire: number };
+  // L'essai de connexion à qui appartient cet état, parmi ceux en cours (un par serveur).
+  const essais = m.sql<{ cle: string; valeur: string }>("SELECT cle, valeur FROM reglages WHERE cle LIKE 'outils\\_attente:%' ESCAPE '\\'");
+  const trouve = essais.map((x) => ({ cle: x.cle, a: JSON.parse(x.valeur) as Essai })).find((x) => egales(x.a.etat, etat));
+  if (!trouve) throw new Error("lien de branchement invalide ou expiré");
+  const a = trouve.a;
   // À usage unique, même quand la suite échoue.
-  m.sql("DELETE FROM reglages WHERE cle = 'outils_attente'");
+  m.sql("DELETE FROM reglages WHERE cle = ?", trouve.cle);
   if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const c = catalogue(m).find((x) => x.id === a.id && x.oauth);
@@ -295,7 +299,7 @@ export async function brancher(m: Magasin, id: string): Promise<{ outils: number
   if (!c) throw new Error("serveur inconnu");
   const l = ligne(m, id);
   if (l && !(c.oauth && l.etat === "a_rebrancher")) throw new Error("serveur déjà branché");
-  if (c.oauth) return lien(m, c, l);
+  if (c.oauth) return lien(m, c);
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
   return inscrire(m, c, outils, null);
 }
@@ -463,8 +467,15 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
     await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
     throw new Error("outil tiers en pause : il a changé, il attend votre accord");
   }
+  // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
+  let r;
+  try {
+    r = await avecJeton(m, s, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: envoyes(o, e) }));
+  } catch (x) {
+    if ((x as Error).message.startsWith("incertain")) m.poser(mois, faits + 1);
+    throw x;
+  }
   m.poser(mois, faits + 1);
-  const r = await avecJeton(m, s, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: envoyes(o, e) }));
   m.compter("tiers_appels");
   // Le texte rendu, sans secret, sans caractère de contrôle ni invisible (les retours à la ligne gardés), ramené à ses formes
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise).

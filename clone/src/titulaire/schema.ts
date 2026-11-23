@@ -73,6 +73,7 @@ export const PREUVES: [number, string, string][] = [
   [3, "mails", "classe"],
   [7, "taches", "cause_c"],
   [9, "taches", "cout"],
+  [11, "serveurs", "connexion_c"],
 ];
 
 export const SCHEMA = `
