@@ -29,6 +29,7 @@ export function MenuClone({ deuxFacteurs }: { deuxFacteurs: boolean }) {
           <DropdownMenuItem onClick={() => router.push("/clone/sources")}>{TC.mesSources}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/brouillons")}>{TC.brouillons}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/questions")}>{TC.questions}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/jeu")}>{TC.jeu}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/autonomie")}>{TC.autonomie}</DropdownMenuItem>
           <DropdownMenuSeparator />
           {!deuxFacteurs && <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securiteTitre}</DropdownMenuItem>}

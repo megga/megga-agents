@@ -46,6 +46,14 @@ export type Ingestion = { sources: Source[]; appris: { mails: number; evenements
 export type Brouillon = { id: number; de: string; sujet: string; texte: string; etat: "propose" | "garde"; lien: string | null };
 export type Question = { id: number; genre: string; texte: string; etat: string };
 
+/** Le jeu « Qui a écrit ça ? » (GET /jeu de la porte, lot C3.5). */
+export type TourJeu = { id: number; rang: number; de: string; sujet: string; recu: string; a: string; b: string };
+export type EtatJeu = {
+  partie: { id: number; tours: number; trompes: number; finie: boolean } | null;
+  tour: TourJeu | null;
+  historique: { le: string; tours: number; trompes: number }[];
+};
+
 /** Un échange gardé par la porte (GET /conversation). */
 export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: unknown[] };
 

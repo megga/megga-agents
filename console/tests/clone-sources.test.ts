@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireBrouillons, POST as brouillons } from "@/app/api/clone/brouillons/route";
+import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
 import { GET as lireSources, POST as sources } from "@/app/api/clone/sources/route";
 import { oublierSessions } from "@/lib/clone";
@@ -139,5 +140,25 @@ describe("les routes des sources, des brouillons et des questions", () => {
     for (const c of [{ id: 5, oui: "oui" }, { id: 0, oui: true }, { id: 1.5, oui: false }, {}])
       expect((await questions(ecrit("/api/clone/questions", c))).status).toBe(400);
     expect(porte.appels).toHaveLength(1);
+  });
+
+  it("le jeu : commencer, préparer un tour, répondre a ou b ; rien d'autre de la porte ne passe", async () => {
+    etat.titulaire = null;
+    expect((await lireJeu(lu("/api/clone/jeu"))).status).toBe(401);
+    etat.titulaire = "t_essai";
+    expect((await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }, "https://pirate.example"))).status).toBe(403);
+    porte.reponse = { tours: 5, raison: "<script>", x: 1 };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }))).json()).toEqual({ tours: 5 });
+    porte.reponse = { tour: { id: 3 }, raison: "aucun" };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3 }, raison: "aucun" });
+    porte.reponse = { juste: true, vrai: "b", finie: false, texte: "secret" };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "b", remarque: "  trop long  " }))).json()).toEqual({ juste: true, vrai: "b", finie: false });
+    expect(porte.appels.map((a) => [a.chemin, a.corps])).toEqual([
+      ["/jeu", {}],
+      ["/jeu/tour", {}],
+      ["/jeu/repondre", { tour: 3, choix: "b", remarque: "trop long" }],
+    ]);
+    for (const c of [{ geste: "repondre", tour: 3, choix: "c" }, { geste: "repondre", tour: 0, choix: "a" }, { geste: "tricher" }, null])
+      expect((await jeu(ecrit("/api/clone/jeu", c))).status).toBe(400);
   });
 });
