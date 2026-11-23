@@ -17,6 +17,9 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
   const [dernierLot, setDernierLot] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
+  // Un mail validé, dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler d'ici.
+  const [envoi, setEnvoi] = useState<number | null>(null);
+  const [annuler, setAnnuler] = useState(false);
   const relire = useCallback(async () => {
     const l = await lireJson<Carte[]>("/api/clone/a-valider");
     if (l) setListe(l);
@@ -48,6 +51,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
             aria-label={`${TC.toutValider(l.length)} : ${TC.genresAction[g]}`}
             onClick={() => {
               setNote(null);
+              setEnvoi(null);
               setDernierLot(g);
               setLot(g);
             }}
@@ -56,14 +60,43 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
           </button>
         </div>
       ))}
-      {note && (
-        <p role="status" className="text-[14px] text-muted-ink">
-          {note}
-        </p>
+      {(note || envoi !== null) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {note && (
+            <p role="status" className="m-0 text-[14px] text-muted-ink">
+              {note}
+            </p>
+          )}
+          {envoi !== null && (
+            <button type="button" className="text-[13.5px] font-semibold text-muted-ink" onClick={() => setAnnuler(true)}>
+              {TC.annulerEnvoi}
+            </button>
+          )}
+        </div>
       )}
       {liste.map((c) => (
-        <CarteAValider key={c.id} carte={c} relire={relire} signaler={setNote} corriger={corriger} />
+        <CarteAValider
+          key={c.id}
+          carte={c}
+          relire={relire}
+          signaler={(t, e) => {
+            setNote(t);
+            setEnvoi(e ?? null);
+          }}
+          corriger={corriger}
+        />
       ))}
+      <Confirmer
+        question={TC.annulerEnvoiConfirmer}
+        action={TC.annulerEnvoi}
+        ouvert={annuler}
+        fermer={() => setAnnuler(false)}
+        faire={async () => {
+          const r = await poster("/api/clone/journal", { geste: "annuler", id: envoi });
+          setEnvoi(null);
+          setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+        }}
+      />
       <Confirmer
         question={dernierLot ? TC.toutValiderConfirmer(choisi.length, TC.genresAction[dernierLot] ?? "") : ""}
         action={TC.valider}
@@ -123,7 +156,7 @@ function CarteAValider({
 }: {
   carte: Carte;
   relire: () => Promise<unknown>;
-  signaler: (t: string | null) => void;
+  signaler: (t: string | null, envoi?: number) => void;
   corriger: (id: number, oui: boolean) => void;
 }) {
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
@@ -171,6 +204,8 @@ function CarteAValider({
           className="trait w-full resize-y rounded-xl bg-bg px-3 py-2.5 text-[15px] leading-relaxed outline-none focus-visible:border-trait-fort"
         />
       )}
+      {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
+      {estMail(c.apercu) && c.apercu.signature && <Ligne nom={TC.signature}>{c.apercu.signature}</Ligne>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={PLEIN} disabled={corps !== null && !texte.trim()} onClick={() => ouvrir("oui")}>
           {verbe(c.apercu)}
@@ -208,6 +243,8 @@ function CarteAValider({
             return;
           }
           corriger(c.id, false);
+          // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
+          if (Number.isInteger(r.corps.envoi)) signaler(TC.envoiEnCours, r.corps.envoi as number);
           await relire();
         }}
       />

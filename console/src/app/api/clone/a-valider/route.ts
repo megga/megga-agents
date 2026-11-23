@@ -40,14 +40,18 @@ export async function POST(requete: Request): Promise<Response> {
     if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
     if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
     const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
-    const r = await auClone<{ etat?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
-    return Response.json({ etat: String(r.etat ?? "") }, { headers: { "cache-control": "no-store" } });
+    const r = await auClone<{ etat?: unknown; envoi?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
+    // envoi (lot C4.2) : la ligne du journal d'un mail dans sa fenêtre d'annulation, pour l'annuler d'ici.
+    const envoi = Number.isInteger(r.envoi) && (r.envoi as number) > 0 ? { envoi: r.envoi as number } : {};
+    return Response.json({ etat: String(r.etat ?? ""), ...envoi }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);
     if (statut === 400 && e instanceof RefusPorte && /interdit par une règle/.test(e.message)) return refus(409, TC.regleInterdit);
+    if (statut === 400 && e instanceof RefusPorte && /non autorisées/.test(e.message)) return refus(409, TC.actionsNonAutorisees);
+    if (statut === 400 && e instanceof RefusPorte && /à rebrancher/.test(e.message)) return refus(409, TC.aRebrancher);
     if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
     return refus(statut === 400 ? 409 : 503);
   }

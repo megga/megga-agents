@@ -37,8 +37,14 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
               <BrancherCompte key={c.service} service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+            ) : c.agir ? (
+              <span key={c.service} data-testid={`agir-${c.service}`}>{TC.brancheAgir(TC.services[c.service] ?? c.service)}</span>
             ) : (
-              <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+              // Branché en lecture : l'autorisation d'agir se donne ici, par le titulaire (lot C4.2).
+              <div key={c.service} className="flex flex-wrap items-center justify-between gap-3" data-testid={`lecture-${c.service}`}>
+                <span>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+                <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+              </div>
             ),
           )}
           <div>

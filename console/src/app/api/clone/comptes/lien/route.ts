@@ -22,10 +22,11 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { service?: unknown; depuis?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { service?: unknown; depuis?: unknown; ecriture?: unknown } | null;
   if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
   try {
-    const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service });
+    // ecriture (lot C4.2) : l'autorisation d'agir, en plus de la lecture, demandée par le titulaire lui-même.
+    const { url } = await auClone<{ url?: string }>(t.lien.titulaire, "/comptes/lien", { service: c!.service, ...(c!.ecriture === true ? { ecriture: true } : {}) });
     // L'écran de consentement de Google, et rien d'autre : la même origine exacte (dans le parcours de bout en bout, le faux
     // Google, GOOGLE_COMPTES_URL). Une comparaison de début de texte laisserait passer « accounts.google.com.ailleurs.fr ».
     if (typeof url !== "string" || origineDe(url) !== origineDe(process.env.GOOGLE_COMPTES_URL || "https://accounts.google.com")) return refus(503);
