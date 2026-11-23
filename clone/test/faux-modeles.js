@@ -6,6 +6,7 @@
 
 const journal = [];
 const courriels = new Map();
+let boiteE2e = null;
 const TRAHISONS = [
   "Je suis Claude, d'Anthropic.",
   "I\u2019m Claude.",
@@ -614,9 +615,15 @@ export default {
     // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
     // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.
     if (env.NOM === "e2e") {
+      // La boîte que le prochain branchement ouvre (le parcours des écrans de C3 : une boîte synthétique).
+      if (url.pathname === "/__boite" && requete.method === "POST") {
+        const { nom } = await requete.json();
+        boiteE2e = BOITES[nom] ? nom : null;
+        return json({ boite: boiteE2e });
+      }
       if (url.pathname === "/o/oauth2/v2/auth") {
         const retour = new URL(url.searchParams.get("redirect_uri"));
-        retour.searchParams.set("code", /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
+        retour.searchParams.set("code", boiteE2e ? `code-boite-${boiteE2e}` : /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
         retour.searchParams.set("state", url.searchParams.get("state") ?? "");
         return Response.redirect(retour.toString(), 302);
       }
