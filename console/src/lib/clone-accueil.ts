@@ -167,3 +167,9 @@ export function actives(els: readonly Element[]): Set<string> {
   }
   return sortie;
 }
+
+/** Le nom d'un expéditeur (« Paul Durand <paul@exemple.fr> » donne « Paul Durand ») ; l'adresse seule s'il n'a pas de nom. */
+export function nomDe(de: string): string {
+  const m = de.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
+  return m ? m[1].trim() || m[2].trim() : de.trim();
+}

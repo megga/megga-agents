@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
@@ -46,14 +47,9 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
     };
   }, [enCours, relire]);
   const appris = TC.appris(etat.appris);
-  // Un service non branché se dit une fois, pas sur chaque carte.
-  const nonBranches = [...new Set(etat.sources.filter((s) => !s.branche && s.etat === "non_choisie").map((s) => TC.services[s.service] ?? s.service))];
   return (
     <>
       {appris && <p className="text-[14px] text-muted-ink" data-testid="appris">{appris}</p>}
-      {nonBranches.map((n) => (
-        <p key={n} className="text-[14px] text-muted-ink">{TC.brancherDabord(n)}</p>
-      ))}
       {etat.sources.map((s) => (
         <CarteSource key={s.genre} source={s} demander={(g, mois) => setGeste({ source: s, geste: g, mois })} />
       ))}
@@ -98,7 +94,7 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
     <div className={cadre(false)} data-testid={`source-${s.genre}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <b className="min-w-0 flex-1">{nom}</b>
-        <span className="text-[14px] text-muted-ink">{s.branche || choisie ? TC.etatsSource[s.etat] ?? s.etat : TC.nonBranche}</span>
+        {(s.branche || choisie) && <span className="text-[14px] text-muted-ink">{TC.etatsSource[s.etat] ?? s.etat}</span>}
       </div>
       {choisie && (
         <div className="flex items-center gap-3">
@@ -130,6 +126,12 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Un service pas encore branché : le chemin vers Mes comptes, où il se branche (avec sa confirmation). */}
+        {!s.branche && !choisie && (
+          <Link href="/clone/comptes" className={CONTOUR + " inline-flex items-center"}>
+            {TC.brancher(TC.services[s.service] ?? s.service)}
+          </Link>
+        )}
         {s.branche && lisible && <button type="button" className={PLEIN} onClick={() => demander("lire", mois)}>{TC.lire}</button>}
         {s.etat === "en_cours" && <button type="button" className={CONTOUR} onClick={() => demander("arreter", mois)}>{TC.arreter}</button>}
         {choisie && <button type="button" className={CONTOUR} onClick={() => demander("effacer", mois)}>{TC.effacerSource}</button>}

@@ -1,0 +1,144 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
+// synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
+// reçus dans Mes sources, répond à une question du clone, garde et écarte des brouillons, puis joue une partie entière de
+// « Qui a écrit ça ? ». Chaque geste passe par sa confirmation. Le clone tourne en local avec un faux modèle (CLONE_DIR).
+
+test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+
+const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
+const FAUX = "http://127.0.0.1:8788";
+const COURRIEL = `parcours-c3-${Date.now()}@exemple.fr`;
+const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-c3";
+
+async function codeRecu(): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
+    const { texte } = (await r.json()) as { texte: string | null };
+    const code = texte?.match(/\d{6}/)?.[0];
+    if (code) return code;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun code reçu");
+}
+
+async function dire(page: Page, texte: string) {
+  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  await champ.fill(texte);
+  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
+  await champ.press("Enter");
+  await expect(champ).toHaveValue("");
+}
+
+async function capture(page: Page, nom: string) {
+  if (process.env.E2E_CAPTURES) await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
+}
+
+async function confirmer(page: Page, action: string) {
+  const d = page.getByRole("dialog");
+  await d.getByRole("button", { name: action, exact: true }).click();
+  await expect(d).toHaveCount(0);
+}
+
+test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique", async ({ page }) => {
+  test.setTimeout(10 * 60_000);
+  // Le prochain branchement de Gmail ouvre la boîte synthétique « camille ».
+  await fetch(`${FAUX}/__boite`, { method: "POST", body: JSON.stringify({ nom: "camille" }) });
+
+  // L'inscription, comme le parcours de C2.
+  await page.goto(`${APP}/clone/inscription`);
+  await page.getByLabel("Votre prénom").fill("Camille");
+  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByText("J'ai 18 ans ou plus").click();
+  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
+  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await confirmer(page, "Créer mon clone");
+  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+
+  // L'accueil : un métier dit (il deviendra une question quand un mail dira autre chose), puis Gmail branché.
+  const fil = page.getByTestId("fil-accueil-clone");
+  await dire(page, "Je suis graphiste.");
+  await dire(page, "Mes factures partent de mon Gmail.");
+  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Brancher Gmail" }).click();
+  await confirmer(page, "Brancher Gmail");
+  await expect(page).toHaveURL(`${APP}/clone`);
+  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
+
+  // Mes sources : les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
+  await page.goto(`${APP}/clone/sources`);
+  // L'agenda n'est pas branché : sa carte mène à Mes comptes, et ne le dit qu'une fois.
+  await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Brancher Agenda Google" })).toHaveAttribute("href", "/clone/comptes");
+  await expect(page.getByText("n'est pas branché")).toHaveCount(0);
+  await capture(page, "c3-1-sources");
+  const envoyes = page.getByTestId("source-gmail_envoyes");
+  await envoyes.getByRole("button", { name: "Lire", exact: true }).click();
+  await confirmer(page, "Lire");
+  await expect(envoyes.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100", { timeout: 90_000 });
+  const recus = page.getByTestId("source-gmail_recus");
+  await recus.getByRole("button", { name: "Lire", exact: true }).click();
+  await confirmer(page, "Lire");
+  await expect(recus.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100", { timeout: 90_000 });
+  await expect(page.getByTestId("appris")).toBeVisible({ timeout: 30_000 });
+  // La barre finit son mouvement avant la capture.
+  await page.waitForTimeout(1000);
+  await capture(page, "c3-2-sources-lues");
+
+  // Questions : le métier dit et celui des mails se contredisent ; le titulaire tranche.
+  await page.goto(`${APP}/clone/questions`);
+  const question = page.locator('[data-testid^="question-"]').first();
+  await expect(question).toContainText("graphic designer");
+  await capture(page, "c3-3-questions");
+  await question.getByRole("button", { name: "Non", exact: true }).click();
+  await confirmer(page, "Non");
+  await expect(page.locator('[data-testid^="question-"]')).toHaveCount(0);
+
+  // Brouillons : préparés, puis un gardé après correction, un autre écarté.
+  await page.goto(`${APP}/clone/brouillons`);
+  await page.getByTestId("preparer").getByRole("button", { name: "Préparer" }).click();
+  await confirmer(page, "Préparer");
+  const cartes = page.locator('[data-testid^="brouillon-"]');
+  await expect(cartes.first()).toBeVisible({ timeout: 60_000 });
+  // L'expéditeur par son nom, sans son adresse.
+  await expect(cartes.first()).not.toContainText("@");
+  await capture(page, "c3-4-brouillons");
+  const premiere = cartes.first();
+  await premiere.getByRole("textbox").fill("Bonjour Paul,\n\nJe vous envoie le devis demain matin, sans faute.\n\nCordialement,\nCamille");
+  await premiere.getByRole("button", { name: "Garder" }).click();
+  await confirmer(page, "Garder");
+  const avant = await cartes.count();
+  await cartes.last().getByRole("button", { name: "Écarter" }).click();
+  await confirmer(page, "Écarter");
+  await expect(cartes).toHaveCount(avant - 1);
+  await capture(page, "c3-5-brouillons-gardes");
+
+  // Le jeu : une partie entière ; le titulaire reconnaît sa réponse à chaque tour.
+  await page.goto(`${APP}/clone/jeu`);
+  await capture(page, "c3-6-jeu");
+  await page.getByTestId("jeu-accueil").getByRole("button", { name: "Jouer" }).click();
+  await confirmer(page, "Jouer");
+  for (let n = 1; n <= 5; n++) {
+    const tour = page.getByTestId(`tour-${n}`);
+    await expect(tour).toBeVisible({ timeout: 60_000 });
+    if (n === 1) {
+      await expect(tour.getByText("@")).toHaveCount(0);
+      await capture(page, "c3-7-jeu-tour");
+    }
+    // La réponse du clone (le faux modèle) dit « je vous réponds demain » ; l'autre est la sienne.
+    const sienne = (await page.getByTestId("reponse-a").textContent())?.includes("je vous réponds demain") ? "b" : "a";
+    await page.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C'est la mienne" }).click();
+    await confirmer(page, "C'est la mienne");
+    await expect(tour.getByText("Bien vu.")).toBeVisible();
+    if (n === 1) await capture(page, "c3-8-jeu-bien-vu");
+    await tour.getByRole("button", { name: n === 5 ? "Voir le résultat" : "Tour suivant" }).click();
+  }
+  await expect(page.getByTestId("jeu-accueil")).toBeVisible();
+  await capture(page, "c3-9-jeu-resultat");
+});

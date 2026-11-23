@@ -4,6 +4,7 @@ import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
 import { GET as lireSources, POST as sources } from "@/app/api/clone/sources/route";
 import { oublierSessions } from "@/lib/clone";
+import { nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Mes sources, les brouillons du premier service et les questions (lot C3.4) : des routes qui parlent à la porte au nom du
@@ -174,5 +175,14 @@ describe("les routes des sources, des brouillons et des questions", () => {
     expect((await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a" }))).status).toBe(409);
     porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a", remarque: "mdp" }))).json()).toEqual({ erreur: TC.erreurSecret });
+  });
+});
+
+describe("le nom d'un expéditeur", () => {
+  it("garde le nom, sans l'adresse ; l'adresse seule s'il n'y a pas de nom", () => {
+    expect(nomDe("Paul Durand <paul@exemple.fr>")).toBe("Paul Durand");
+    expect(nomDe('"Durand, Paul" <paul@exemple.fr>')).toBe("Durand, Paul");
+    expect(nomDe("<paul@exemple.fr>")).toBe("paul@exemple.fr");
+    expect(nomDe("paul@exemple.fr")).toBe("paul@exemple.fr");
   });
 });
