@@ -22,6 +22,8 @@ export interface ResultatTache {
   actions: ActionMenee[];
   route?: string;
   credits: number;
+  /** La tâche n'a pas abouti (clone coupé, plafond, panne, refus) : sa réponse est un message d'état, pas un résultat. */
+  echec?: true;
 }
 
 export type Origine = "titulaire" | "mission" | "contenu";
@@ -93,6 +95,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
     : t.nouveaux;
   let reponse = "";
+  let echec = false;
   let route: string | undefined;
   const connus = await m.connus();
   const config = m.config();
@@ -103,6 +106,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     if (m.reglage("coupe_megga") === "1") {
       rembourser();
       reponse = "Votre clone est en pause.";
+      echec = true;
       break;
     }
     // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
@@ -110,6 +114,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       rembourser();
       m.compter("plafond_atteint");
       reponse = "J'ai atteint ma limite du jour.";
+      echec = true;
       break;
     }
     const rep = await m.env.PASSERELLE.generer({
@@ -140,6 +145,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
       rembourser();
       reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
+      echec = true;
       break;
     }
     const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
@@ -155,7 +161,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
   m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
-  return { reponse, actions, route, credits };
+  return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }
 
 async function executerOutil(

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 5;
+export const VERSION_SCHEMA = 6;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -42,6 +42,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   ],
   // C3.3 : les vecteurs, une table neuve (SCHEMA) ; rien à changer dans les tables d'avant.
   5: [],
+  // C3.4 : les brouillons du premier service, une table neuve (SCHEMA).
+  6: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -85,6 +87,10 @@ CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT N
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
   source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+-- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
+-- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
+CREATE TABLE IF NOT EXISTS brouillons (
+  id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 -- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
 CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
 -- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui

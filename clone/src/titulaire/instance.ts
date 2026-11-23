@@ -29,6 +29,7 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
 import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
@@ -703,6 +704,8 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      // Les brouillons des mails effacés (le premier service).
+      m.sql("DELETE FROM brouillons WHERE mail NOT IN (SELECT id FROM mails)");
       oublierVecteurs(m);
       // Les questions de la source, et celles qui visent une ligne effacée.
       m.sql("DELETE FROM questions WHERE source = ?", genre);
@@ -712,6 +715,35 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM sources WHERE genre = ?", genre);
       m.compter(`source_effacee_${genre}`);
     });
+  }
+
+  // ---------- Le premier service et la progression (lot C3.4) ----------
+
+  /** Préparer trois brouillons de réponse aux mails reçus qui attendent ; aucun n'est jamais envoyé. */
+  async preparerBrouillons() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return premier.preparer(this.m);
+    });
+  }
+
+  async brouillons() {
+    this.m.titulaire;
+    return premier.brouillons(this.m);
+  }
+
+  async deciderBrouillon(id: number, etat: string, texte?: string): Promise<void> {
+    if (etat !== "garde" && etat !== "ecarte") throw new Error("état de brouillon inconnu");
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      await premier.decider(this.m, id, etat, texte);
+    });
+  }
+
+  /** Les sources, et ce que l'ingestion a déjà appris (des nombres). */
+  async ingestion() {
+    this.m.titulaire;
+    return { sources: await this.sources(), appris: premier.appris(this.m) };
   }
 
   /** Les questions de la consolidation qui attendent la réponse du titulaire. */

@@ -37,7 +37,11 @@ function anthropic(corps) {
   const outils = [];
   let texte = null;
 
-  if (sys.includes("onboarding interviewer")) {
+  if (sys.includes("Draft the user's reply")) {
+    // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
+    const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";
+    texte = `Bonjour ${de},\n\nMerci pour votre message, je vous réponds demain.\n\nBelle journée,\nCamille`;
+  } else if (sys.includes("onboarding interviewer")) {
     if (!resultats.length) {
       const t = textes(dernier.content);
       const p = jeton(t, "PERSONNE");

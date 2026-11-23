@@ -358,6 +358,17 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       return reponse(await moi.retourCompte(texte(c.code, "code", 2000), texte(c.etat, "etat", 200)));
     }
+    case "GET /ingestion":
+      return reponse(await moi.ingestion());
+    case "GET /brouillons":
+      return reponse(await moi.brouillons());
+    case "POST /brouillons":
+      return reponse(await moi.preparerBrouillons());
+    case "POST /brouillons/:id": {
+      const c = await lireCorps(r);
+      await moi.deciderBrouillon(id, texte(c.etat, "etat", 20), c.texte === undefined ? undefined : texte(c.texte, "texte", 8000));
+      return reponse({ ok: true });
+    }
     case "GET /questions":
       return reponse(await moi.questions());
     case "POST /questions/repondre": {
