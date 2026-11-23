@@ -884,7 +884,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number }> {
+  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number }> {
     this.m.titulaire;
     return this.enSerie(() => this.trancherUn(id, decision, corps));
   }
@@ -935,7 +935,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number }> {
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
@@ -986,9 +986,12 @@ export class Titulaire extends DurableObject<Env> {
       dist,
       Date.now(),
     );
-    mains.lier(m, m.dernier());
+    const episode = m.dernier();
+    mains.lier(m, episode);
+    // Un mail parti chez Gmail attend dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler.
+    const envoi = m.sql("SELECT 1 FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode).length ? { envoi: episode } : {};
     m.compter(`validations_${resultat}`);
-    return { etat: resultat, distance: dist };
+    return { etat: resultat, distance: dist, ...envoi };
   }
 
   async journal() {

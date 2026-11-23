@@ -110,8 +110,10 @@ describe("les mains Google (C4.2)", () => {
     // Un second, annulé dans sa fenêtre : rien ne part ; l'annuler deux fois est refusé.
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     const b = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Oups", corps: "Pas encore" });
-    await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" });
+    const oui = (await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" })).corps;
     const ligne = ((await appel("/journal", jeton)).corps as Json[])[0];
+    // Le « oui » donne la ligne du journal du mail en attente : l'écran l'annule d'ici.
+    expect(oui).toMatchObject({ etat: "valide", envoi: ligne.id });
     expect((await appel(`/journal/${ligne.id}/annuler`, jeton, {})).corps).toEqual({ annule: true });
     expect((await appel(`/journal/${ligne.id}/annuler`, jeton, {})).statut).toBe(400);
     await fenetrePassee(titulaire);
