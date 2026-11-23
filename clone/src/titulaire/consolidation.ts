@@ -4,6 +4,7 @@
 
 import { certitudeDe, cleFait, clePersonne, normal, refuser } from "./extraction";
 import type { Magasin } from "./magasin";
+import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
 
 /** Les exemples gardés par contexte, au plus. */
@@ -105,6 +106,8 @@ export async function consolider(m: Magasin): Promise<void> {
     }
   // Les vecteurs de ce qui n'en a pas encore (un lot en panne, un fait confirmé dans la journée), et plus d'orphelins.
   await vectoriser(m, 1000);
+  // Les tours du jeu abandonnés : leurs textes s'effacent.
+  expirerJeu(m);
   m.compter("consolidations");
   if (fondues) m.compter("consolidation_fondus", fondues);
 }

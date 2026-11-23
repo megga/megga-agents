@@ -120,7 +120,10 @@ export const BUDGET_DOSSIER = 6000;
  * `variable` : le dossier du tour, dans un budget fixe : les personnes concernées d'abord, les exemples d'écriture et les
  * décisions les plus proches de la demande (recherche par le sens, lot C3.3).
  */
-export async function dossier(m: Magasin, demande = "", parSens = true): Promise<{ stable: string; variable: string }> {
+/** Les préférences d'écriture (dites au jeu) que les consignes portent au plus : les plus récentes. */
+export const PREFERENCES_MAX = 30;
+
+export async function dossier(m: Magasin, demande = "", parSens = true, exclure: Set<number> = new Set()): Promise<{ stable: string; variable: string }> {
   const p = await portrait(m, false);
   const config = m.config();
   const a = config.clone.autonomie;
@@ -137,7 +140,10 @@ export async function dossier(m: Magasin, demande = "", parSens = true): Promise
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
     style: [
       ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
-      ...p.regles.filter((r) => r.active && !r.dure).map((r) => ligne(`said by them${r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+      ...p.regles
+        .filter((r) => r.active && !r.dure)
+        .slice(-PREFERENCES_MAX)
+        .map((r) => ligne(`said by them${r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
     ],
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
@@ -159,7 +165,12 @@ export async function dossier(m: Magasin, demande = "", parSens = true): Promise
   // vecteurs, ou quand l'index n'est pas encore complet).
   const p2 = parSens ? await proches(m, demande, ["exemple", "decision", "fait"], 5) : { exemple: [], decision: [], fait: [] };
   const completer = (l: number[], autres: number[], n: number) => [...new Set([...l, ...autres])].slice(0, n);
-  const exemplesIds = completer(p2.exemple, m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 4").map((x) => x.id), 4);
+  // exclure : des exemples à taire (le jeu : la vraie réponse du tour, déjà lue par l'ingestion).
+  const exemplesIds = completer(
+    p2.exemple.filter((id) => !exclure.has(id)),
+    m.sql<{ id: number }>("SELECT id FROM exemples ORDER BY qualite DESC, id DESC LIMIT 10").map((x) => x.id).filter((id) => !exclure.has(id)),
+    4,
+  );
   const exemples = [];
   for (const id of exemplesIds.slice(0, 4)) {
     const e = m.sql<{ texte_c: string }>("SELECT texte_c FROM exemples WHERE id = ?", id)[0];
@@ -314,6 +325,7 @@ export async function exporter(m: Magasin) {
     taches,
     connexions,
     questions,
+    jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
   };

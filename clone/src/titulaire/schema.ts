@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS brouillons (
 CREATE TABLE IF NOT EXISTS jeu_parties (id INTEGER PRIMARY KEY, cree_le INTEGER NOT NULL, finie INTEGER NOT NULL DEFAULT 0, tours INTEGER NOT NULL DEFAULT 0, trompes INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jeu_tours (
   id INTEGER PRIMARY KEY, partie INTEGER NOT NULL, rang INTEGER NOT NULL, fil TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'a_jouer',
-  de_c TEXT, sujet_c TEXT, recu_c TEXT, a_c TEXT, b_c TEXT, vrai TEXT, choix TEXT, cree_le INTEGER NOT NULL);
+  de_c TEXT, sujet_c TEXT, recu_c TEXT, a_c TEXT, b_c TEXT, vrai TEXT, choix TEXT, cree_le INTEGER NOT NULL, essais INTEGER NOT NULL DEFAULT 0, pret_le INTEGER);
 -- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
 CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
 -- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui

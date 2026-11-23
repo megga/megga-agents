@@ -707,6 +707,9 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      // Le jeu : ses tours en cours s'effacent ; ses exemples (des réponses envoyées) partent avec les mails envoyés.
+      jeu.expirer(m, true);
+      if (genre === "gmail_envoyes") m.sql("DELETE FROM exemples WHERE source = 'jeu'");
       // Les brouillons des mails effacés (le premier service).
       m.sql("DELETE FROM brouillons WHERE mail NOT IN (SELECT id FROM mails)");
       oublierVecteurs(m);
@@ -809,6 +812,8 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
+      jeu.expirer(m, true);
       m.compter("debranchements");
       return { revoque };
     });
