@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Brouillon } from "@/lib/clone-accueil";
+import { type Brouillon, nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
 
@@ -70,7 +70,7 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
     <div className={cadre(false)} data-testid={`brouillon-${b.id}`}>
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 truncate">{b.sujet}</b>
-        <span className="min-w-0 truncate text-[14px] text-muted-ink">{b.de}</span>
+        {nomDe(b.de) && <span className="min-w-0 truncate text-[14px] text-muted-ink" data-testid="expediteur">{nomDe(b.de)}</span>}
       </div>
       <textarea
         value={texte}

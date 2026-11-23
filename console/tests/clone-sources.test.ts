@@ -4,6 +4,7 @@ import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
 import { GET as lireSources, POST as sources } from "@/app/api/clone/sources/route";
 import { oublierSessions } from "@/lib/clone";
+import { nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Mes sources, les brouillons du premier service et les questions (lot C3.4) : des routes qui parlent à la porte au nom du
@@ -174,5 +175,25 @@ describe("les routes des sources, des brouillons et des questions", () => {
     expect((await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a" }))).status).toBe(409);
     porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a", remarque: "mdp" }))).json()).toEqual({ erreur: TC.erreurSecret });
+  });
+});
+
+describe("le nom d'un expéditeur", () => {
+  it("garde le nom, sans l'adresse ; l'adresse seule s'il n'y a pas de nom", () => {
+    expect(nomDe("Paul Durand <paul@exemple.fr>")).toBe("Paul Durand");
+    expect(nomDe('"Durand, Paul" <paul@exemple.fr>')).toBe("Durand, Paul");
+    expect(nomDe("<paul@exemple.fr>")).toBe("paul@exemple.fr");
+    expect(nomDe("paul@exemple.fr")).toBe("paul@exemple.fr");
+    // Des en-têtes réels : guillemets échappés, chevrons dans le nom, apostrophes, listes, forme ancienne, en-tête coupé.
+    expect(nomDe('"Paul \\"Le Grand\\" Durand" <p@x.fr>')).toBe('Paul "Le Grand" Durand');
+    expect(nomDe('"Paul <Le Grand>" <p@x.fr>')).toBe("Paul <Le Grand>");
+    expect(nomDe('Paul "le chef" <p@x.fr>')).toBe('Paul "le chef"');
+    expect(nomDe("'Paul' <p@x.fr>")).toBe("Paul");
+    expect(nomDe("Paul <p@x.fr>, Marie <m@x.fr>")).toBe("Paul");
+    expect(nomDe('"Durand, Paul" <p@x.fr>, Marie <m@x.fr>')).toBe("Durand, Paul");
+    expect(nomDe("p@x.fr (Paul Durand)")).toBe("Paul Durand");
+    expect(nomDe("Paul Durand <paul@exemple.f")).toBe("Paul Durand");
+    expect(nomDe("")).toBe("");
+    expect(nomDe("   ")).toBe("");
   });
 });

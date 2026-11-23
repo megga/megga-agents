@@ -115,7 +115,6 @@ export const TC = {
   effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s} ?`,
   lus: (lus: number, sur: number) => (sur > lus ? `${lus} sur ${sur}` : `${lus}`),
   brancherDabord: (s: string) => `${s} n'est pas branché.`,
-  nonBranche: "Non branché",
   appris: (a: { personnes: number; faits: number }) =>
     [
       a.personnes ? `${a.personnes} ${a.personnes > 1 ? "contacts reconnus" : "contact reconnu"}` : "",
