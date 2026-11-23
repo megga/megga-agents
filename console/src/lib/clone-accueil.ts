@@ -23,7 +23,7 @@ export type EtatAccueil = {
   termine: boolean;
   restants: number;
   portraitMontre: boolean;
-  comptes: { service: string; etat: string; compte?: string }[];
+  comptes: { service: string; etat: string; compte?: string; agir?: boolean }[];
   autonomie: Record<string, Niveau | null>;
 };
 

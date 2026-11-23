@@ -21,15 +21,29 @@ export async function poster(chemin: string, corps: unknown): Promise<{ ok: bool
   return { ok: !!r?.ok, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
-/** Une confirmation avant chaque geste : la question, Annuler, et le geste. */
-export function Confirmer({ question, action, ouvert, fermer, faire }: { question: string; action: string; ouvert: boolean; fermer: () => void; faire: () => Promise<void> }) {
+/** Une confirmation avant chaque geste : la question, Annuler (ou un autre mot pour renoncer), et le geste. */
+export function Confirmer({
+  question,
+  action,
+  ouvert,
+  fermer,
+  faire,
+  renoncer = TC.annuler,
+}: {
+  question: string;
+  action: string;
+  ouvert: boolean;
+  fermer: () => void;
+  faire: () => Promise<void>;
+  renoncer?: string;
+}) {
   const [occupe, setOccupe] = useState(false);
   return (
     <Dialog open={ouvert} onOpenChange={(o) => !o && !occupe && fermer()}>
       <DialogContent className="max-w-[360px] rounded-[24px]">
         <DialogTitle className="pr-6 text-[17px] font-bold">{question}</DialogTitle>
         <div className="mt-2 flex gap-2">
-          <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={fermer}>{TC.annuler}</Button>
+          <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={fermer}>{renoncer}</Button>
           <Button
             type="button"
             className="h-10 flex-1 rounded-full font-bold"
@@ -59,7 +73,20 @@ export const CONTOUR = "trait h-10 rounded-full bg-bg px-5 text-[14.5px] font-se
 const SOUCI = "text-[14px] text-muted-ink";
 
 /** Brancher un compte : le lien de Google, puis l'écran de consentement. depuis : l'écran où revenir après Google. */
-export function BrancherCompte({ service, occupe = false, depuis, libelle }: { service: string; occupe?: boolean; depuis?: "comptes"; libelle?: string }) {
+export function BrancherCompte({
+  service,
+  occupe = false,
+  depuis,
+  libelle,
+  ecriture = false,
+}: {
+  service: string;
+  occupe?: boolean;
+  depuis?: "comptes";
+  libelle?: string;
+  /** L'autorisation d'agir (lot C4.2), en plus de la lecture. */
+  ecriture?: boolean;
+}) {
   const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   const nom = TC.services[service] ?? service;
@@ -69,13 +96,13 @@ export function BrancherCompte({ service, occupe = false, depuis, libelle }: { s
       <button type="button" className={PLEIN} disabled={occupe} onClick={() => setOuvert(true)}>{action}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
       <Confirmer
-        question={libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
+        question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
         action={action}
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
         faire={async () => {
           setSouci(null);
-          const r = await poster("/api/clone/comptes/lien", { service, ...(depuis ? { depuis } : {}) });
+          const r = await poster("/api/clone/comptes/lien", { service, ...(depuis ? { depuis } : {}), ...(ecriture ? { ecriture: true } : {}) });
           if (r.ok && typeof r.corps.url === "string") window.location.assign(r.corps.url);
           else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
         }}

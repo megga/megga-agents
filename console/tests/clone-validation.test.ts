@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireFile, POST as file } from "@/app/api/clone/a-valider/route";
+import { POST as lienCompte } from "@/app/api/clone/comptes/lien/route";
+import { GET as lireJournal, POST as journal } from "@/app/api/clone/journal/route";
 import { oublierSessions } from "@/lib/clone";
-import { type Apercu, causeEnMots, phrase, plage, verbe } from "@/lib/clone-validation";
+import { type Apercu, causeEnMots, etatLigne, type LigneJournal, lienSur, phrase, plage, textePartie, texteParti, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » et le journal (lot C4.1) : des routes qui parlent à la porte au nom du titulaire seul, depuis la
@@ -84,6 +86,10 @@ describe("les routes de la file et du journal", () => {
       ["texte invalide : un secret n'est jamais retenu", TC.erreurSecret],
       ["seul le texte d'un message se modifie ici", TC.erreurGenerale],
       ["interdit par une règle du titulaire", TC.regleInterdit],
+      ["mail introuvable : il n'est plus dans la boîte", TC.mailIntrouvable],
+      ["clone en pause : rien ne part", TC.enPause],
+      ["compte Google débranché : rien ne part", TC.googleDebranche],
+      ["incertain : réponse de Google perdue", TC.reponsePerdue],
     ]) {
       porte.reponse = { erreur };
       expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: attendu });
@@ -110,6 +116,76 @@ describe("les routes de la file et du journal", () => {
     porte.statut = 400;
     porte.reponse = { erreur: "ce genre d'action n'est pas encore sûr" };
     expect(await (await file(ecrit({ geste: "lot", domaine: "mails", genre: "agir", ids: [1] }))).json()).toEqual({ erreur: TC.erreurGenerale });
+  });
+});
+
+describe("les mains Google, côté console (C4.2)", () => {
+  const ecritJ = (corps: unknown, origine = "https://app.megga.ai") =>
+    new Request("https://app.megga.ai/api/clone/journal", { method: "POST", headers: { "content-type": "application/json", origin: origine }, body: JSON.stringify(corps) });
+
+  it("le journal : relu au nom du titulaire ; un envoi s'annule, une fois", async () => {
+    porte.reponse = [];
+    expect(await (await lireJournal(lu("/api/clone/journal"))).json()).toEqual([]);
+    porte.reponse = { annule: true };
+    expect(await (await journal(ecritJ({ geste: "annuler", id: 7 }))).json()).toEqual({ annule: true });
+    expect(porte.appels.at(-1)).toEqual({ methode: "POST", chemin: "/journal/7/annuler", corps: {} });
+    porte.statut = 400;
+    porte.reponse = { erreur: "envoi introuvable ou déjà parti" };
+    expect(await (await journal(ecritJ({ geste: "annuler", id: 7 }))).json()).toEqual({ erreur: TC.dejaParti });
+    expect((await journal(ecritJ({ geste: "annuler", id: 7 }, "https://pirate.example"))).status).toBe(403);
+    for (const c of [{ geste: "supprimer", id: 7 }, { geste: "annuler", id: "7" }, { geste: "annuler", id: 0 }, { geste: "annuler", id: 1e300 }]) expect((await journal(ecritJ(c))).status).toBe(400);
+    etat.titulaire = null;
+    expect((await lireJournal(lu("/api/clone/journal"))).status).toBe(401);
+  });
+
+  it("le « oui » d'un mail rend sa ligne d'envoi ; l'accès refusé est dit", async () => {
+    porte.reponse = { etat: "valide", envoi: 12, part: "2026-11-23T12:00:20.000Z", autre: "x" };
+    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ etat: "valide", envoi: 12, part: "2026-11-23T12:00:20.000Z" });
+    porte.reponse = { etat: "valide", envoi: "12" };
+    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ etat: "valide" });
+    porte.statut = 400;
+    porte.reponse = { erreur: "actions non autorisées : autoriser les actions dans Mes comptes" };
+    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ erreur: TC.actionsNonAutorisees });
+    porte.reponse = { erreur: "compte Google à rebrancher" };
+    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ erreur: TC.aRebrancher });
+  });
+
+  it("l'autorisation d'agir passe à la porte seulement quand elle est demandée", async () => {
+    vi.stubEnv("GOOGLE_COMPTES_URL", "https://accounts.google.com");
+    porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" };
+    const lien = (corps: unknown) =>
+      new Request("https://app.megga.ai/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify(corps) });
+    await lienCompte(lien({ service: "gmail", ecriture: true }));
+    await lienCompte(lien({ service: "gmail", ecriture: "oui" }));
+    await lienCompte(lien({ service: "gmail" }));
+    expect(porte.appels.map((a) => a.corps)).toEqual([{ service: "gmail", ecriture: true }, { service: "gmail" }, { service: "gmail" }]);
+  });
+
+  it("une ligne du journal dit ce que Google en dit ; le texte seulement s'il est parti ; des liens de Google seulement", () => {
+    const l = (resultat: string, sortie: LigneJournal["sortie"]): LigneJournal => ({ id: 1, domaine: "mails", genre: "envoyer", apercu: { outil: "envoyer_mail" }, cause: null, resultat, sortie, le: "" });
+    expect(etatLigne(l("valide", { etat: "en_attente", lien: null }))).toBe(TC.resultats.en_attente);
+    expect(etatLigne(l("valide", { etat: "parti", lien: null }))).toBe(TC.resultats.valide);
+    expect(etatLigne(l("valide", { etat: "annule", lien: null }))).toBe(TC.resultats.annule);
+    expect(etatLigne(l("valide_lot", null))).toBe(TC.resultats.valide_lot);
+    expect(textePartie(l("valide", { etat: "parti", lien: null }))).toBe(true);
+    expect(textePartie(l("valide", { etat: "echec", lien: null }))).toBe(false);
+    expect(textePartie(l("valide", { etat: "en_attente", lien: null }))).toBe(false);
+    expect(textePartie(l("fait", null))).toBe(true);
+    expect(textePartie(l("refuse", null))).toBe(false);
+    expect(lienSur("https://mail.google.com/mail/?authuser=a#all/f")).toBe("https://mail.google.com/mail/?authuser=a#all/f");
+    expect(lienSur("https://www.google.com/calendar/event?eid=x")).toBe("https://www.google.com/calendar/event?eid=x");
+    expect(lienSur("https://mail.google.com.pirate.example/")).toBeNull();
+    expect(lienSur("javascript:alert(1)")).toBeNull();
+    // Une adresse que le navigateur ramènerait ailleurs (une redirection de Google) : refusée.
+    expect(lienSur("https://www.google.com/calendar/../url?q=https://pirate.example")).toBeNull();
+    expect(lienSur("http://mail.google.com/mail/x")).toBeNull();
+    // Un état inconnu n'est jamais montré tel quel.
+    expect(etatLigne(l("inconnu", { etat: "autre", lien: null }))).toBe(TC.actions.autre);
+    // Le texte parti, avec sa signature, une fois.
+    const parti = { outil: "envoyer_mail" as const, a: { adresse: "a@b.fr", nom: null }, sujet: "s", corps: "Bonjour", reponseA: null, signature: "Rédigé avec mon assistant" };
+    expect(texteParti(parti)).toBe("Bonjour\n\nRédigé avec mon assistant");
+    expect(texteParti({ ...parti, corps: "Bonjour\n\nRédigé avec mon assistant" })).toBe("Bonjour\n\nRédigé avec mon assistant");
+    expect(texteParti({ ...parti, signature: undefined })).toBe("Bonjour");
   });
 });
 

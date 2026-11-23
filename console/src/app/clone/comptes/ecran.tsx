@@ -10,7 +10,11 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   const router = useRouter();
   const [etat, setEtat] = useState<EtatAccueil>(initial);
   const [ouvert, setOuvert] = useState(false);
-  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.compteRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Un refus chez Google quand un compte est déjà branché : c'est l'autorisation d'agir qui a été refusée (lot C4.2), pas le compte.
+  const dejaBranche = initial.comptes.some((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+  const [note, setNote] = useState<string | null>(
+    retour === "refuse" ? (dejaBranche ? TC.autorisationRefusee : TC.compteRefuse) : retour === "erreur" ? TC.erreurGenerale : null,
+  );
   const relire = useCallback(async () => {
     const e = await lireJson<EtatAccueil>("/api/clone/accueil");
     if (e) setEtat(e);
@@ -37,8 +41,14 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
               <BrancherCompte key={c.service} service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+            ) : c.agir ? (
+              <span key={c.service} data-testid={`agir-${c.service}`}>{TC.brancheAgir(TC.services[c.service] ?? c.service)}</span>
             ) : (
-              <span key={c.service}>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+              // Branché en lecture : l'autorisation d'agir se donne ici, par le titulaire (lot C4.2).
+              <div key={c.service} className="flex flex-wrap items-center justify-between gap-3" data-testid={`lecture-${c.service}`}>
+                <span>{TC.branche(TC.services[c.service] ?? c.service)}</span>
+                <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+              </div>
             ),
           )}
           <div>
