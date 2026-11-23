@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 6;
+export const VERSION_SCHEMA = 7;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -44,6 +44,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   5: [],
   // C3.4 : les brouillons du premier service, une table neuve (SCHEMA).
   6: [],
+  // C3.5 : le jeu « Qui a écrit ça ? », des tables neuves (SCHEMA).
+  7: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -91,6 +93,13 @@ CREATE TABLE IF NOT EXISTS decisions (
 -- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
 CREATE TABLE IF NOT EXISTS brouillons (
   id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Le jeu « Qui a écrit ça ? » (C3.5). Une partie : cinq tours au plus ; trompes, les tours où le titulaire a pris la
+-- réponse du clone pour la sienne. Un tour : un fil de Gmail (fil, et le mail envoyé par le titulaire) ; ses textes (le mail
+-- reçu, les deux réponses) n'existent que le temps du tour, puis s'effacent : il ne reste que le résultat.
+CREATE TABLE IF NOT EXISTS jeu_parties (id INTEGER PRIMARY KEY, cree_le INTEGER NOT NULL, finie INTEGER NOT NULL DEFAULT 0, tours INTEGER NOT NULL DEFAULT 0, trompes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS jeu_tours (
+  id INTEGER PRIMARY KEY, partie INTEGER NOT NULL, rang INTEGER NOT NULL, fil TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'a_jouer',
+  de_c TEXT, sujet_c TEXT, recu_c TEXT, a_c TEXT, b_c TEXT, vrai TEXT, choix TEXT, cree_le INTEGER NOT NULL);
 -- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
 CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
 -- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui

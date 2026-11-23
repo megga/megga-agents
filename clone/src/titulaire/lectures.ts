@@ -41,10 +41,17 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       certitude: p.certitude,
     });
   const regles = [];
-  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number }>(
-    "SELECT id, texte_c, domaine, motif_c, active FROM regles ORDER BY id",
+  for (const r of m.sql<{ id: number; texte_c: string; domaine: string | null; motif_c: string | null; active: number; dure: number }>(
+    "SELECT id, texte_c, domaine, motif_c, active, dure FROM regles ORDER BY id",
   ))
-    regles.push({ id: r.id, texte: await m.d(r.texte_c, "regles:texte"), domaine: r.domaine, motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null, active: !!r.active });
+    regles.push({
+      id: r.id,
+      texte: await m.d(r.texte_c, "regles:texte"),
+      domaine: r.domaine,
+      motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null,
+      active: !!r.active,
+      dure: r.dure !== 0,
+    });
   const missions = [];
   for (const x of m.sql<{ id: number; description_c: string; corvee_c: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }>(
     "SELECT id, description_c, corvee_c, domaine, frequence, autonomie, etat FROM missions ORDER BY id",
@@ -126,8 +133,12 @@ export async function dossier(m: Magasin, demande = "", parSens = true): Promise
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
     faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
-    regles: p.regles.filter((r) => r.active).map((r) => ligne(r.texte)),
-    style: p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
+    // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit.
+    regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
+    style: [
+      ...p.styles.map((s) => ligne(`${s.contexte}: ${s.description}`)),
+      ...p.regles.filter((r) => r.active && !r.dure).map((r) => ligne(`said by them${r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+    ],
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
 

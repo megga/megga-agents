@@ -369,6 +369,17 @@ async function route(env: Env, r: Request): Promise<Response> {
       await moi.deciderBrouillon(id, texte(c.etat, "etat", 20), c.texte === undefined ? undefined : texte(c.texte, "texte", 8000));
       return reponse({ ok: true });
     }
+    case "GET /jeu":
+      return reponse(await moi.jeu());
+    case "POST /jeu":
+      return reponse(await moi.commencerJeu());
+    case "POST /jeu/tour":
+      return reponse(await moi.tourDuJeu());
+    case "POST /jeu/repondre": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
+      return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
+    }
     case "GET /questions":
       return reponse(await moi.questions());
     case "POST /questions/repondre": {

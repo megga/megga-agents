@@ -29,6 +29,7 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
@@ -746,6 +747,35 @@ export class Titulaire extends DurableObject<Env> {
   async ingestion() {
     this.m.titulaire;
     return { sources: await this.sources(), appris: premier.appris(this.m) };
+  }
+
+  // ---------- Le jeu « Qui a écrit ça ? » (lot C3.5) ----------
+
+  async jeu() {
+    this.m.titulaire;
+    return jeu.etat(this.m);
+  }
+
+  async commencerJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.commencer(this.m);
+    });
+  }
+
+  async tourDuJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.tourSuivant(this.m);
+    });
+  }
+
+  async repondreJeu(id: number, choix: string, remarque?: string) {
+    if (choix !== "a" && choix !== "b") throw new Error("choix : a ou b");
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.repondre(this.m, id, choix, remarque);
+    });
   }
 
   /** Les questions de la consolidation qui attendent la réponse du titulaire. */

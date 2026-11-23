@@ -346,6 +346,30 @@ function apiGoogle(url, autorisation) {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
   const q = url.searchParams;
   if (url.pathname === "/calendar/v3/calendars/primary/events") return json({ items: EVENEMENTS });
+  // Un fil (le jeu « Qui a écrit ça ? », lot C3.5) : un mail reçu, puis la réponse envoyée.
+  const fil = url.pathname.match(/^\/gmail\/v1\/users\/me\/threads\/([^/]+)$/);
+  if (fil) {
+    const envoye = ENVOYES.find((x) => x.threadId === decodeURIComponent(fil[1]));
+    if (!envoye) return json({ error: { code: 404 } }, 404);
+    const i = ENVOYES.indexOf(envoye);
+    const recu = {
+      id: `demande-${i}`,
+      threadId: envoye.threadId,
+      labelIds: ["INBOX"],
+      internalDate: String(Number(envoye.internalDate) - 3600_000),
+      payload: {
+        mimeType: "text/plain",
+        headers: [
+          { name: "From", value: i % 2 ? "Julie Martin <julie@exemple.fr>" : "Paul Durand <paul@exemple.fr>" },
+          { name: "To", value: "camille@gmail.example" },
+          { name: "Subject", value: `Devis ${i}` },
+        ],
+        // Le fil 2 parle de santé (classe A) : jamais joué.
+        body: { data: b64(i === 2 ? "Bonjour, mon ordonnance du médecin est prête, et le devis ?" : `Bonjour Camille, pouvez-vous m'envoyer le devis ${i} ? Merci.`) },
+      },
+    };
+    return json({ id: envoye.threadId, messages: [recu, envoye] });
+  }
   const un = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)$/);
   if (un) {
     const m = [...ENVOYES, ...RECUS].find((x) => x.id === decodeURIComponent(un[1]));
