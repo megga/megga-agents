@@ -74,8 +74,13 @@ export async function consolider(m: Magasin): Promise<void> {
     if (x.certitude !== certitudeDe(x.vu)) m.sql("UPDATE decisions SET certitude = ? WHERE id = ?", certitudeDe(x.vu), x.id);
 
   // Les exemples tirés des mails : les meilleurs de chaque contexte (la qualité, puis les plus récents).
-  for (const { contexte } of m.sql<{ contexte: string }>("SELECT DISTINCT contexte FROM exemples WHERE source LIKE 'gmail_%'")) {
-    const trop = m.sql<{ id: number }>("SELECT id FROM exemples WHERE source LIKE 'gmail_%' AND contexte = ? ORDER BY qualite DESC, id DESC LIMIT -1 OFFSET ?", contexte, EXEMPLES_PAR_CONTEXTE);
+  // Les corrections de brouillons (retouche) aussi : elles ne s'accumulent pas sans fin.
+  for (const { contexte } of m.sql<{ contexte: string }>("SELECT DISTINCT contexte FROM exemples WHERE source LIKE 'gmail_%' OR source = 'retouche'")) {
+    const trop = m.sql<{ id: number }>(
+      "SELECT id FROM exemples WHERE (source LIKE 'gmail_%' OR source = 'retouche') AND contexte = ? ORDER BY qualite DESC, id DESC LIMIT -1 OFFSET ?",
+      contexte,
+      EXEMPLES_PAR_CONTEXTE,
+    );
     for (const x of trop) m.sql("DELETE FROM exemples WHERE id = ?", x.id);
   }
 

@@ -699,6 +699,8 @@ export class Titulaire extends DurableObject<Env> {
         return;
       }
       m.sql("DELETE FROM mails WHERE source = ?", genre);
+      // Les mails vus par le premier service (leurs en-têtes) partent avec les reçus.
+      if (genre === "gmail_recus") m.sql("DELETE FROM mails WHERE source = 'premier_service'");
       m.sql("DELETE FROM evenements WHERE source = ?", genre);
       m.sql("DELETE FROM personnes WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM exemples WHERE source = ?", genre);

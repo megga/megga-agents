@@ -69,7 +69,7 @@ export function styleSur(style: unknown): string | null {
 }
 
 /** La qualité d'un exemple : les passages d'une longueur moyenne (autour de 250 signes) montrent le mieux le style. */
-const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
+export const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
 
 type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string };
 
