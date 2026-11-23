@@ -34,14 +34,15 @@ import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
-import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
+import { PORTEES, PORTEES_ECRITURE, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, ecrituresDe, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
+import * as mains from "./mains";
 import * as validation from "./validation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
@@ -537,21 +538,29 @@ export class Titulaire extends DurableObject<Env> {
    * PKCE restent ici : seul le retour présenté avec la session de ce titulaire peut s'en servir. Un nouveau lien remplace
    * le précédent.
    */
-  async lienCompte(service: string): Promise<{ url: string }> {
-    return this.enSerie(() => this.lienCompteEnSerie(service));
+  async lienCompte(service: string, ecriture = false): Promise<{ url: string }> {
+    return this.enSerie(() => this.lienCompteEnSerie(service, ecriture));
   }
 
-  private async lienCompteEnSerie(service: string): Promise<{ url: string }> {
+  /**
+   * ecriture (lot C4.2) : l'autorisation de plus qui permet d'agir (envoyer, archiver, créer un événement), pour un service
+   * déjà branché en lecture.
+   */
+  private async lienCompteEnSerie(service: string, ecriture: boolean): Promise<{ url: string }> {
     const m = this.m;
     m.titulaire;
     if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
-    if (servicesDe(await jetonsGoogle(m)).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
+    const j = await jetonsGoogle(m);
+    if (ecriture) {
+      if (!servicesDe(j).includes(service as ServiceGoogle)) throw new Error("service non branché : le brancher d'abord");
+      if (ecrituresDe(j).includes(service as ServiceGoogle)) throw new Error("actions déjà autorisées");
+    } else if (servicesDe(j).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
     // Une autorisation qu'on n'a pas pu retirer reviendrait avec ce consentement : on réessaie d'abord.
     await reessayerRevocations(m);
     const etat = auHasard(32);
     const verificateur = auHasard(48);
-    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur) });
-    m.poser("google_attente", JSON.stringify({ etat, service, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
+    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur), ...(ecriture ? { ecriture: true } : {}) });
+    m.poser("google_attente", JSON.stringify({ etat, service, ecriture, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
     return { url };
   }
 
@@ -563,7 +572,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; verificateur_c: string; expire: number } | null;
+      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; ecriture?: boolean; verificateur_c: string; expire: number } | null;
       if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
       // À usage unique, même quand la suite échoue.
       m.sql("DELETE FROM reglages WHERE cle = 'google_attente'");
@@ -581,8 +590,10 @@ export class Titulaire extends DurableObject<Env> {
       }
       // Seulement les accès demandés ici et ceux que ce titulaire a déjà donnés dans cette instance, et encore valables :
       // une autorisation ancienne, oubliée chez Google, ne revient pas sans son consentement.
-      const voulues = new Set([PORTEES[a.service], ...(avant?.portees ?? [])]);
+      const voulues = new Set([PORTEES[a.service], ...(a.ecriture ? [PORTEES_ECRITURE[a.service]] : []), ...(avant?.portees ?? [])]);
       const portees = j.portees.filter((p) => voulues.has(p));
+      // L'écriture demandée et décochée chez Google : rien ne change, la lecture déjà donnée reste.
+      if (a.ecriture && !portees.includes(PORTEES_ECRITURE[a.service])) throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là
       // (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
       if (!portees.includes(PORTEES[a.service])) {
@@ -975,6 +986,7 @@ export class Titulaire extends DurableObject<Env> {
       dist,
       Date.now(),
     );
+    mains.lier(m, m.dernier());
     m.compter(`validations_${resultat}`);
     return { etat: resultat, distance: dist };
   }
@@ -982,6 +994,16 @@ export class Titulaire extends DurableObject<Env> {
   async journal() {
     this.m.titulaire;
     return validation.journal(this.m);
+  }
+
+  /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
+  async annulerEnvoi(episode: number): Promise<{ annule: true }> {
+    const m = this.m;
+    m.titulaire;
+    return this.enSerie(async () => {
+      if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
+      return { annule: true as const };
+    });
   }
 
   async notifications() {
@@ -1039,7 +1061,7 @@ export class Titulaire extends DurableObject<Env> {
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
     if (m.reglage("coupe_megga") === "1")
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre <> 'expiration'",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -1062,6 +1084,7 @@ export class Titulaire extends DurableObject<Env> {
         }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
     }
     // Les propositions échues dont l'échéance s'est perdue.
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))

@@ -4,6 +4,8 @@
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
 import { decider, type Domaine, type Genre } from "./autonomie";
+import { ecritureGoogle } from "./comptes";
+import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
@@ -15,7 +17,7 @@ export type Contact = { adresse: string; nom: string | null };
 export type MailVu = { de: Contact; sujet: string } | null;
 
 export type Apercu =
-  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu }
+  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string }
   | { outil: "archiver_mail"; mail: MailVu }
   | { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] }
   | { outil: string };
@@ -78,7 +80,15 @@ export function sansTexte(e: Record<string, unknown>): Record<string, unknown> {
 export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>): Promise<Apercu> {
   switch (outil) {
     case "envoyer_mail":
-      return { outil, a: contact(s(e.a), annu), sujet: s(e.sujet), corps: s(e.corps), reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu) };
+      return {
+        outil,
+        a: contact(s(e.a), annu),
+        sujet: s(e.sujet),
+        corps: s(e.corps),
+        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
+        // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
+        ...((await ecritureGoogle(m, "gmail")) ? { signature: signature(m) } : {}),
+      };
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };
     case "creer_evenement":
@@ -209,6 +219,8 @@ export async function journal(m: Magasin, limite = 100) {
       apercu: await apercu(m, outil, entree, annu).catch((): Apercu => ({ outil })),
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
+      // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.
+      sortie: m.sql<{ etat: string; lien: string | null }>("SELECT etat, lien FROM sorties WHERE episode = ? ORDER BY id DESC LIMIT 1", e.id)[0] ?? null,
       distance: e.distance,
       le: new Date(e.le).toISOString(),
     });

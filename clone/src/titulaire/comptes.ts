@@ -4,7 +4,7 @@
 // service (Gmail, puis l'agenda) ; ses jetons sont chiffrés avec la clé du titulaire et ne quittent l'instance que vers
 // le relais. Le connecteur « demo » (la boîte d'exemple du prototype) reste à part.
 
-import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { PORTEES, PORTEES_ECRITURE, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 import type { Magasin } from "./magasin";
 
 export interface JetonsGardes {
@@ -31,11 +31,26 @@ export async function compteGoogle(m: Magasin): Promise<{ etat: string; jetons: 
 /** Les services Google que l'autorisation couvre vraiment (le titulaire peut décocher un accès chez Google). */
 export const servicesDe = (j: JetonsGardes | null): ServiceGoogle[] => (j ? SERVICES_GOOGLE.filter((s) => j.portees.includes(PORTEES[s])) : []);
 
+/** Les services où le titulaire a autorisé son clone à agir (lot C4.2) : l'accès en écriture, en plus de la lecture. */
+export const ecrituresDe = (j: JetonsGardes | null): ServiceGoogle[] =>
+  (j ? SERVICES_GOOGLE.filter((s) => j.portees.includes(PORTEES[s]) && j.portees.includes(PORTEES_ECRITURE[s])) : []);
+
+/** Le service Google branché et autorisé à agir : le clone y agit vraiment ; sinon null. */
+export async function ecritureGoogle(m: Magasin, service: ServiceGoogle): Promise<boolean> {
+  return ecrituresDe(await jetonsGoogle(m)).includes(service);
+}
+
 /** Ce qui est branché, service par service, avec le compte : pour l'app et pour l'agent d'accueil. Jamais un jeton. */
-export async function comptesBranches(m: Magasin): Promise<{ service: string; etat: string; compte?: string }[]> {
+export async function comptesBranches(m: Magasin): Promise<{ service: string; etat: string; compte?: string; agir?: boolean }[]> {
   const g = await compteGoogle(m);
   const j = g?.jetons ?? null;
-  const l: { service: string; etat: string; compte?: string }[] = servicesDe(j).map((service) => ({ service, etat: g?.etat ?? "branche", ...(j?.courriel ? { compte: j.courriel } : {}) }));
+  const ecrit = ecrituresDe(j);
+  const l: { service: string; etat: string; compte?: string; agir?: boolean }[] = servicesDe(j).map((service) => ({
+    service,
+    etat: g?.etat ?? "branche",
+    ...(j?.courriel ? { compte: j.courriel } : {}),
+    agir: ecrit.includes(service),
+  }));
   for (const c of m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes WHERE fournisseur <> 'google' ORDER BY cree_le"))
     l.push({ service: c.fournisseur, etat: c.etat });
   return l;

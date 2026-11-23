@@ -309,8 +309,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   // Une panne de ce compteur ne fait jamais échouer la requête du titulaire.
   if ((ligne.vu_le ?? 0) < jour) await env.ANNUAIRE.prepare("UPDATE titulaires SET vu_le = ? WHERE id = ?").bind(jour, ligne.id).run().catch(() => undefined);
   const moi = await instance(env, ligne.id, ligne.zone);
-  const cle = `${r.method} ${chemin.replace(/\/\d+$/, "/:id")}`;
-  const id = Number(chemin.split("/").pop());
+  // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
+  const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
+  const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);
 
   switch (cle) {
     case "GET /moi":
@@ -354,8 +355,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       await moi.arreterSource(texte(c.genre, "genre", 40), c.effacer === true);
       return reponse(await moi.sources());
     }
-    case "POST /comptes/lien":
-      return reponse(await moi.lienCompte(texte((await lireCorps(r)).service, "service", 40)));
+    case "POST /comptes/lien": {
+      const c = await lireCorps(r);
+      return reponse(await moi.lienCompte(texte(c.service, "service", 40), c.ecriture === true));
+    }
     case "POST /comptes/retour": {
       const c = await lireCorps(r);
       return reponse(await moi.retourCompte(texte(c.code, "code", 2000), texte(c.etat, "etat", 200)));
@@ -433,6 +436,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.connexions());
     case "GET /journal":
       return reponse(await moi.journal());
+    case "POST /journal/:id/annuler":
+      return reponse(await moi.annulerEnvoi(id));
     case "GET /notifications":
       return reponse(await moi.notifications());
     case "POST /pause":
@@ -472,7 +477,7 @@ export default {
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }

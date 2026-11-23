@@ -16,6 +16,27 @@ export const PORTEES: Record<ServiceGoogle, string> = {
   google_agenda: "https://www.googleapis.com/auth/calendar.readonly",
 };
 
+/**
+ * Les accès en écriture (lot C4.2), demandés par une autorisation de plus que le titulaire donne lui-même, service par
+ * service : Gmail (envoyer, répondre, archiver), l'agenda (créer un événement). La lecture seule reste suffisante pour lire.
+ */
+export const PORTEES_ECRITURE: Record<ServiceGoogle, string> = {
+  gmail: "https://www.googleapis.com/auth/gmail.modify",
+  google_agenda: "https://www.googleapis.com/auth/calendar.events",
+};
+
+/** Un mail parti, confirmé par Gmail. */
+export interface MailParti {
+  id: string;
+  fil: string;
+}
+
+/** Un événement créé, confirmé par l'agenda. */
+export interface EvenementCree {
+  id: string;
+  lien: string | null;
+}
+
 export interface JetonsGoogle {
   /** Le jeton de longue durée, à garder chiffré ; absent si Google n'en rend pas (déjà donné à ce titulaire). */
   renouvellement?: string;
@@ -55,7 +76,7 @@ export interface EvenementLu {
 
 export interface RelaisRpc {
   /** L'adresse de l'écran de consentement de Google, pour un service, avec l'état et le défi PKCE de l'instance. */
-  lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string }): Promise<string>;
+  lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Google, échangé contre les jetons (avec le vérificateur PKCE). */
   echangerGoogle(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
   /** Un jeton d'accès neuf, d'après le jeton de longue durée ; null si l'autorisation n'existe plus chez Google. */
@@ -68,6 +89,15 @@ export interface RelaisRpc {
   filGmail(d: { acces: string; fil: string }): Promise<MailLu[]>;
   /** Un lot d'événements de l'agenda principal, d'une date à une autre, et la page suivante. */
   lotAgenda(d: { acces: string; depuis: string; jusqua: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
+  /**
+   * Envoyer un mail (lot C4.2) : un seul destinataire, le sujet et le texte tels quels ; en réponse à un mail Gmail, dans son
+   * fil. Rendu seulement une fois Gmail l'a accepté.
+   */
+  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; enReponseA?: string }): Promise<MailParti>;
+  /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
+  archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
+  /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */
+  creerEvenementGoogle(d: { acces: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
   revoquerGoogle(jeton: string): Promise<boolean>;
 }

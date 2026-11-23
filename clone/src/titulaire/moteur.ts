@@ -3,7 +3,9 @@
 
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { decider, type RegleDure } from "./autonomie";
+import { ecritureGoogle } from "./comptes";
 import { faire } from "./faire";
+import { lier } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 
@@ -236,7 +238,11 @@ async function executerOutil(
   const dejaFait =
     m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','valide_lot','retouche')", def.domaine, genre) > 0;
   const regles = await reglesDures(m);
-  const autonomie = m.config().clone.autonomie;
+  let autonomie = m.config().clone.autonomie;
+  // Chez un vrai titulaire (le clone agit chez Google), aucun envoi autonome tant que MEGGA ne l'a pas ouvert (question 3 du
+  // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
+  if (genre === "envoyer" && m.reglage("envois_autonomes") !== "1" && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
@@ -244,6 +250,7 @@ async function executerOutil(
     try {
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      lier(m, m.dernier());
       m.compter(`actions_${genre}`);
       return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
     } catch (x) {
@@ -278,6 +285,13 @@ async function executerOutil(
   }
   m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, d.decision, Date.now());
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
+}
+
+/** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
+async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {
+  if (domaine === "mails") return ecritureGoogle(m, "gmail");
+  if (domaine === "agenda") return ecritureGoogle(m, "google_agenda");
+  return false;
 }
 
 /** Les règles dures actives du titulaire, déchiffrées. */

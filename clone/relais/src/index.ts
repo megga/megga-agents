@@ -6,7 +6,7 @@
 // un code ni une adresse de courriel.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type EvenementLu, type JetonsGoogle, type MailLu, PORTEES, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
 
 export interface EnvRelais {
   GOOGLE_CLIENT_ID?: string;
@@ -98,6 +98,40 @@ async function lireApi<T>(url: string, acces: string): Promise<T> {
 
 const DELAI = 10_000;
 
+/** Une écriture chez Google (lot C4.2) : son statut au journal, jamais son contenu ; rendue seulement si Google l'a acceptée. */
+async function ecrireApi<T>(url: string, acces: string, methode: string, corps: unknown): Promise<T> {
+  const r = await fetch(url, {
+    method: methode,
+    headers: { authorization: `Bearer ${acces}`, "content-type": "application/json" },
+    body: JSON.stringify(corps),
+    signal: AbortSignal.timeout(DELAI),
+  });
+  console.log(JSON.stringify({ relais: "google-ecriture", statut: r.status }));
+  if (r.status === 401 || r.status === 403) throw new Error("accès refusé par Google");
+  if (!r.ok) throw new Error(`Google non disponible (${r.status})`);
+  return r.json() as Promise<T>;
+}
+
+/** Une adresse seule (« a@b.fr », ou « Nom <a@b.fr> » réduit à l'adresse) ; null pour tout le reste. */
+function adresse(v: string): string | null {
+  const m = v.trim().match(/^(?:[^<>"@,;:\p{Cc}]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
+  return m ? (m[1] ?? m[2]) : null;
+}
+
+/** Un en-tête MIME : jamais un retour à la ligne (une injection d'en-tête), encodé en UTF-8 s'il n'est pas en ASCII. */
+function entete(v: string): string {
+  const net = v.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+  return /^[\x20-\x7e]*$/.test(net) ? net : `=?UTF-8?B?${base64(new TextEncoder().encode(net))}?=`;
+}
+
+function base64(octets: Uint8Array): string {
+  let b = "";
+  for (const o of octets) b += String.fromCharCode(o);
+  return btoa(b);
+}
+
+const base64url = (t: string) => base64(new TextEncoder().encode(t)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
 function lire(e: EnvRelais): { id: string; secret: string } {
   if (!e.GOOGLE_CLIENT_ID || !e.GOOGLE_CLIENT_SECRET) throw new Error("Google non disponible");
   return { id: e.GOOGLE_CLIENT_ID, secret: e.GOOGLE_CLIENT_SECRET };
@@ -170,7 +204,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     }
   }
 
-  async lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string }): Promise<string> {
+  async lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string> {
     const { id } = lire(this.env);
     if (!SERVICES_GOOGLE.includes(d.service)) throw new Error("service inconnu");
     if (!/^[A-Za-z0-9_-]{32,128}$/.test(d.etat) || !/^[A-Za-z0-9_-]{43}$/.test(d.defi)) throw new Error("état ou défi invalide");
@@ -179,7 +213,8 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       client_id: id,
       redirect_uri: this.env.GOOGLE_RETOUR,
       response_type: "code",
-      scope: `openid email ${PORTEES[d.service]}`,
+      // L'écriture (lot C4.2) s'ajoute à la lecture, par une autorisation de plus : jamais demandée sans le titulaire.
+      scope: `openid email ${PORTEES[d.service]}${d.ecriture ? ` ${PORTEES_ECRITURE[d.service]}` : ""}`,
       // Un jeton de longue durée, et les accès déjà donnés gardés : brancher l'agenda après Gmail garde Gmail.
       access_type: "offline",
       include_granted_scopes: "true",
@@ -262,6 +297,59 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
       })),
       suivante: r.nextPageToken ?? null,
     };
+  }
+
+  async envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; enReponseA?: string }): Promise<MailParti> {
+    const a = adresse(d.a ?? "");
+    if (!d.acces || !a || d.sujet.length > 500 || d.corps.length > 50_000) throw new Error("demande invalide");
+    if (d.enReponseA !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(d.enReponseA)) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    const lignes = [`To: ${a}`, `Subject: ${entete(d.sujet)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+    let fil: string | undefined;
+    if (d.enReponseA) {
+      // La réponse reste dans son fil : l'identifiant du mail d'origine et son fil, lus chez Gmail, jamais donnés par un modèle.
+      const o = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(d.enReponseA)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References`, d.acces);
+      const h = (nom: string) => o.payload?.headers?.find((x) => x.name.toLowerCase() === nom)?.value ?? "";
+      const id = h("message-id").replace(/[\r\n]+/g, "").trim();
+      if (/^<[^<>\s]{1,500}>$/.test(id)) {
+        lignes.push(`In-Reply-To: ${id}`, `References: ${`${h("references").replace(/[\r\n]+/g, " ").trim()} ${id}`.trim().slice(-2000)}`);
+      }
+      fil = o.threadId;
+    }
+    const corps = base64(new TextEncoder().encode(d.corps.replace(/\r?\n/g, "\r\n"))).replace(/.{76}/g, "$&\r\n");
+    const brut = `${lignes.join("\r\n")}\r\n\r\n${corps}`;
+    const r = await ecrireApi<{ id?: string; threadId?: string }>(`${base}/gmail/v1/users/me/messages/send`, d.acces, "POST", { raw: base64url(brut), ...(fil ? { threadId: fil } : {}) });
+    if (typeof r.id !== "string") throw new Error("Google n'a pas confirmé l'envoi");
+    return { id: r.id, fil: typeof r.threadId === "string" ? r.threadId : r.id };
+  }
+
+  async archiverGmail(d: { acces: string; id: string }): Promise<boolean> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,128}$/.test(d.id)) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    try {
+      const r = await ecrireApi<{ id?: string; labelIds?: string[] }>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(d.id)}/modify`, d.acces, "POST", { removeLabelIds: ["INBOX"] });
+      return r.id === d.id && !(r.labelIds ?? []).includes("INBOX");
+    } catch (x) {
+      if (/\(404\)/.test((x as Error).message)) return false;
+      throw x;
+    }
+  }
+
+  async creerEvenementGoogle(d: { acces: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree> {
+    const avec = d.avec.map(adresse);
+    if (!d.acces || !d.titre || d.titre.length > 300 || Number.isNaN(Date.parse(d.debut)) || Number.isNaN(Date.parse(d.fin)) || avec.length > 50 || avec.some((x) => !x))
+      throw new Error("demande invalide");
+    if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(d.fuseau)) throw new Error("demande invalide");
+    // Avec des invités, Google leur envoie l'invitation ; sans, rien ne part.
+    const q = new URLSearchParams({ sendUpdates: avec.length ? "all" : "none" });
+    const r = await ecrireApi<{ id?: string; htmlLink?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces, "POST", {
+      summary: d.titre,
+      start: { dateTime: d.debut, timeZone: d.fuseau },
+      end: { dateTime: d.fin, timeZone: d.fuseau },
+      ...(avec.length ? { attendees: avec.map((email) => ({ email })) } : {}),
+    });
+    if (typeof r.id !== "string") throw new Error("Google n'a pas confirmé l'événement");
+    return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
   }
 
   async revoquerGoogle(jeton: string): Promise<boolean> {
