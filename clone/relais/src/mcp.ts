@@ -3,7 +3,7 @@
 // du serveur, un jeton éventuel et les arguments déjà contrôlés par l'instance. Le journal ne contient que des genres et
 // des nombres.
 
-import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, type OutilTiers, type ReponseTiers } from "../../commun/tiers";
 
 const DELAI = 15_000;
 /** Une réponse plus grande est refusée : un serveur ne remplit pas la mémoire du relais. */
@@ -34,15 +34,48 @@ export function adresseServeur(brut: string): URL {
     brut.length > 500;
   if (interdit) throw new Error("adresse du serveur invalide");
   u.hash = "";
+  // Le relais ne parle qu'aux adresses de sa liste : le catalogue de MEGGA (le serveur des essais est sur un domaine qui ne
+  // mène nulle part en ligne). L'ouverture à tout serveur (lot C4.6d) passera par une décision de Julien.
+  const permises = [...CATALOGUE, ...CATALOGUE_ESSAI].map((c) => c.url);
+  if (!permises.includes(`${u.origin}${u.pathname}`)) throw new Error("adresse du serveur invalide");
   return u;
+}
+
+/** Le corps d'une réponse, lu par morceaux : au-delà de la limite, la lecture s'arrête et la réponse est refusée. */
+async function lireBorne(r: Response): Promise<string> {
+  const longueur = Number(r.headers.get("content-length"));
+  if (Number.isFinite(longueur) && longueur > REPONSE_MAX) {
+    await r.body?.cancel();
+    throw new Error("réponse du serveur trop grande");
+  }
+  if (!r.body) return "";
+  const lecteur = r.body.getReader();
+  const morceaux: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > REPONSE_MAX) {
+      await lecteur.cancel();
+      throw new Error("réponse du serveur trop grande");
+    }
+    morceaux.push(value);
+  }
+  const tout = new Uint8Array(total);
+  let i = 0;
+  for (const m of morceaux) {
+    tout.set(m, i);
+    i += m.byteLength;
+  }
+  return new TextDecoder().decode(tout);
 }
 
 type Message = { jsonrpc?: string; id?: number | string; result?: unknown; error?: { code?: number; message?: string } };
 
 /** La réponse d'un serveur : du JSON, ou un flux d'événements (« data: … ») dont on garde le message attendu. */
 async function lireReponse(r: Response, id: number): Promise<Message | null> {
-  const texte = await r.text();
-  if (texte.length > REPONSE_MAX) throw new Error("réponse du serveur trop grande");
+  const texte = await lireBorne(r);
   const type = r.headers.get("content-type") ?? "";
   const messages: Message[] = [];
   if (type.includes("text/event-stream")) {

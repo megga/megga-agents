@@ -1095,6 +1095,7 @@ const OUTILS_TIERS = () => [
     annotations: { readOnlyHint: true },
   },
   ...(outilsVersion > 1 ? [{ name: "nouveau", description: "A tool added later.", inputSchema: { type: "object", properties: {} } }] : []),
+  ...(outilsVersion > 2 ? [{ name: "encore", description: "Another tool.", inputSchema: { type: "object", properties: {} } }] : []),
 ];
 function serveurOutils(corps, enTete) {
   const m = JSON.parse(corps || "{}");

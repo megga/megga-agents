@@ -9,7 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers } from "./tiers";
+import { estTiers, filtre as filtreTiers, texteArguments } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -280,8 +280,12 @@ async function executerOutil(
   // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
   // titulaire ne part qu'avec son accord, l'appel montré tel quel.
   let personnel = false;
-  if (estTiers(a.nom)) {
-    const f = await filtreTiers(m, textesDe(e));
+  const tiers = estTiers(a.nom);
+  // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
+  // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
+  const apresContenu = aLu || aLuTiers || origine === "contenu";
+  if (tiers) {
+    const f = await filtreTiers(m, texteArguments(e));
     if (f === "refus") {
       m.compter("tiers_refus");
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
@@ -292,7 +296,8 @@ async function executerOutil(
   // entrerait dans les consignes de toutes ses tâches suivantes).
   if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
-  if ((genre === "lire" && !personnel) || def.domaine === "memoire") {
+  // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
+  if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
       return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
@@ -320,7 +325,15 @@ async function executerOutil(
   let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données personnelles partiraient vers un outil tiers." };
-  else if (d.decision === "agir" && aLuTiers) d = { decision: "proposer", raison: "Après la réponse d'un outil tiers : cela attend votre accord." };
+  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  // Une lecture tierce permise : faite, et rendue comme une lecture (son résultat est un contenu reçu).
+  if (tiers && genre === "lire" && d.decision === "agir") {
+    try {
+      return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {

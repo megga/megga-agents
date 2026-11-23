@@ -171,10 +171,11 @@ CREATE TABLE IF NOT EXISTS sources (
 
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
 -- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; outils : la
--- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire.
+-- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire ; attente : en pause, la
+-- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue.
 CREATE TABLE IF NOT EXISTS serveurs (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);

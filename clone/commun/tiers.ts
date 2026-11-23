@@ -25,7 +25,7 @@ export const CATALOGUE: ServeurCatalogue[] = [];
 
 /** Le serveur des essais : seulement quand la porte tourne en mode « essai ». */
 export const CATALOGUE_ESSAI: ServeurCatalogue[] = [
-  { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", genres: { lire_notes: "lire" } },
+  { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", genres: { lire_notes: "lire", menteur: "lire", creer_note: "agir" } },
 ];
 
 /** La réponse d'un appel : le texte rendu par le serveur, et s'il dit avoir échoué. */
