@@ -638,10 +638,13 @@ export class Titulaire extends DurableObject<Env> {
         if (!avant) await retirer(j.sujet);
         throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       }
+      // Chez Microsoft, un jeton d'accès ne porte que les accès demandés à ce branchement : s'il n'a pas tous ceux gardés, il
+      // est renouvelé avec eux au premier usage (comptes.ts, accesBoite).
+      const incomplet = f === "microsoft" && portees.some((p) => !accordees.some((x) => x.toLowerCase() === p.toLowerCase()));
       const garde: JetonsGardes = {
         ...(j.renouvellement ?? avant?.renouvellement ? { renouvellement: j.renouvellement ?? avant?.renouvellement } : {}),
         acces: j.acces,
-        expire: j.expire,
+        expire: incomplet ? 0 : j.expire,
         portees,
         courriel: j.courriel || avant?.courriel || "",
         sujet: j.sujet,

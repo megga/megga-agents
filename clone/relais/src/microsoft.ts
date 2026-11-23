@@ -200,7 +200,8 @@ export async function renouvelerMicrosoft(env: EnvMicrosoft, d: { renouvellement
   const { id, secret } = client(env);
   if (!d.renouvellement || d.renouvellement.length > 8000) return null;
   // Les mêmes accès qu'avant (jamais plus) ; à défaut, ceux du premier accord.
-  const voulus = d.portees.filter((p) => /^[A-Za-z.]{1,40}$/.test(p) && !["openid", "email", "profile", "offline_access"].includes(p.toLowerCase()));
+  const base = BASE.toLowerCase().split(" ");
+  const voulus = [...new Set(d.portees.filter((p) => /^[A-Za-z.]{1,40}$/.test(p) && !base.includes(p.toLowerCase()) && p.toLowerCase() !== "profile"))];
   const { statut, c } = await jetons(env, {
     client_id: id,
     client_secret: secret,
