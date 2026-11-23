@@ -96,7 +96,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await expect(modif).toContainText("julie@exemple.fr");
   const reponse = cartes.nth(1);
   await expect(reponse.getByText("Décliner « Rendez-vous avec Julie »")).toBeVisible();
-  // Un seul bouton du lot pour l'agenda (deux cartes du même genre) : pas encore sûr, il n'apparaît pas.
+  // Modifier et répondre à une invitation ne se valident jamais en lot : aucun bouton du lot.
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c42c-1-a-valider");
 
