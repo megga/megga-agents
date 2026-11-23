@@ -9,6 +9,8 @@ import { type DefOutil, genreDe, pourModele } from "./outils";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
+/** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
+const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
 
 export interface ActionMenee {
   outil: string;
@@ -28,6 +30,12 @@ export interface ResultatTache {
 
 export type Origine = "titulaire" | "mission" | "contenu";
 
+/** Ce qui a provoqué une tâche, pour la file « À valider » et le journal (C4.1) : la demande du titulaire, un mail reçu, une mission. */
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
+
+/** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere";
+
 export interface Tache {
   id?: string;
   origine: Origine;
@@ -42,6 +50,8 @@ export interface Tache {
   contexte?: string;
   /** « strict » : cette tâche reste sur les modèles maison, quel que soit le niveau du titulaire (l'écart dû au sas, C3.6). */
   niveau?: Niveau;
+  /** Ce qui l'a provoquée ; pour une demande du titulaire, son texte par défaut. */
+  cause?: Cause;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -81,7 +91,14 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   const id = t.id ?? crypto.randomUUID();
   const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
   let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
-  if (!existante) m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES (?, ?, ?, 'en_cours', ?, ?)", id, t.origine, t.gamme, t.cout, Date.now());
+  if (!existante) {
+    const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
+    const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
+    m.sql(
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c) VALUES (?, ?, ?, 'en_cours', ?, ?, ?)",
+      id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null,
+    );
+  }
   m.compter("taches");
 
   const actions: ActionMenee[] = [];
@@ -104,6 +121,7 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
   const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
+  let aLu = false;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
@@ -157,8 +175,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     if (!appels.length) break;
     const resultats: Bloc[] = [];
     for (const a of appels) {
-      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux);
+      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu);
       actions.push(r.action);
+      // Un contenu lu (un mail, l'agenda) peut porter une consigne : les actions qui suivent ne se valident plus en lot.
+      if (r.action.decision === "lu" && LECTURES_EXTERNES.has(a.nom)) aLu = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
@@ -174,6 +194,7 @@ async function executerOutil(
   origine: Origine,
   tache: string,
   demande: Message[],
+  aLu = false,
 ): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -213,10 +234,8 @@ async function executerOutil(
   // Seule une demande du titulaire lui-même peut rendre une adresse « nommée » ; pas un mail reçu.
   const inconnus = await destinatairesInconnus(m, a.nom, e, origine === "titulaire" ? demande : []);
   const dejaFait =
-    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','retouche')", def.domaine, genre) > 0;
-  const regles: RegleDure[] = [];
-  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
-    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
+    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','valide_lot','retouche')", def.domaine, genre) > 0;
+  const regles = await reglesDures(m);
   const autonomie = m.config().clone.autonomie;
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
@@ -233,8 +252,11 @@ async function executerOutil(
   }
   if (d.decision === "proposer") {
     const maintenant = Date.now();
+    // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
+    const motif: Motif =
+      origine === "contenu" || aLu ? "contenu" : inconnus.length ? "inconnu" : d.renforcee ? "engagement" : !dejaFait && genre === "envoyer" ? "premiere" : "reglage";
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
@@ -243,6 +265,7 @@ async function executerOutil(
       d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
+      motif,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
@@ -257,8 +280,16 @@ async function executerOutil(
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 
+/** Les règles dures actives du titulaire, déchiffrées. */
+export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
+  const regles: RegleDure[] = [];
+  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
+    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
+  return regles;
+}
+
 /** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
-async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
+export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
   const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
   if (!cibles.length) return [];
   // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à

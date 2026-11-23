@@ -10,8 +10,8 @@ const LOT_INGESTION = 20;
 /** Le point du jour : composé dans l'instance, sans aucun modèle (rien ne sort). */
 export async function pointDuJour(m: Magasin): Promise<void> {
   const depuis = Date.now() - 24 * 3600_000;
-  const faits = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('fait','valide','retouche') AND le >= ?", depuis);
-  const attente = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'");
+  const faits = m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat IN ('fait','valide','valide_lot','retouche') AND le >= ?", depuis);
+  const attente = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
   const nonLus = m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0 AND source IS NULL");
   let texte = `Bonjour ${await m.prenom()} ! Depuis hier, j'ai mené ${faits} action${faits > 1 ? "s" : ""}. ${attente} attend${attente > 1 ? "ent" : ""} votre accord, et vous avez ${nonLus} mail${nonLus > 1 ? "s" : ""} non lu${nonLus > 1 ? "s" : ""}.`;
   // Les questions de la consolidation, trois au plus, annoncées une fois (leur texte reste dans les questions, qui

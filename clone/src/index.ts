@@ -413,6 +413,13 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
     case "GET /a-valider":
       return reponse(await moi.aValider());
+    case "POST /a-valider/lot": {
+      const c = await lireCorps(r);
+      if (typeof c.domaine !== "string" || typeof c.genre !== "string") throw new Refus("domaine et genre attendus");
+      if (!Array.isArray(c.ids) || !c.ids.length || c.ids.length > 200 || !c.ids.every((x) => Number.isInteger(x) && (x as number) > 0))
+        throw new Refus("ids : la liste des propositions vues");
+      return reponse(await moi.validerLot(c.domaine, c.genre, c.ids as number[]));
+    }
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
@@ -465,7 +472,7 @@ export default {
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
