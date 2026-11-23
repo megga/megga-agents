@@ -615,7 +615,7 @@ export default {
     // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
     // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.
     if (env.NOM === "e2e") {
-      // La boîte que le prochain branchement ouvre (le parcours des écrans de C3 : une boîte synthétique).
+      // La boîte que le prochain branchement ouvre, une seule fois (le parcours des écrans de C3 : une boîte synthétique).
       if (url.pathname === "/__boite" && requete.method === "POST") {
         const { nom } = await requete.json();
         boiteE2e = BOITES[nom] ? nom : null;
@@ -624,6 +624,8 @@ export default {
       if (url.pathname === "/o/oauth2/v2/auth") {
         const retour = new URL(url.searchParams.get("redirect_uri"));
         retour.searchParams.set("code", boiteE2e ? `code-boite-${boiteE2e}` : /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
+        // La boîte ne sert qu'au branchement suivant : un autre parcours retrouve le Gmail d'essai habituel.
+        boiteE2e = null;
         retour.searchParams.set("state", url.searchParams.get("state") ?? "");
         return Response.redirect(retour.toString(), 302);
       }
