@@ -4,7 +4,7 @@
 // boîte d'exemple, rangée dans l'instance.
 
 import type { MailLu, ServiceGoogle } from "../../commun/relais";
-import { accesGoogle, compteGoogle, ecritureGoogle, estBranche } from "./comptes";
+import { accesGoogle, compteGoogle, ecritureGoogle, estBranche, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
 
 /** La fenêtre d'annulation d'un mail validé (choix de Julien du 23.11.2026). */
@@ -24,15 +24,69 @@ export function signer(corps: string, sig: string): string {
   return corps.trimEnd().endsWith(sig) ? corps : `${corps.trimEnd()}\n\n${sig}`;
 }
 
-/** Le clone lit-il vraiment ce service chez Google (branché), plutôt que la boîte d'exemple ? */
+/**
+ * Un compte Google existe (branché, ou à rebrancher) : le clone agit chez Google, jamais dans la boîte d'exemple. Sans lui
+ * seulement, faire.ts garde la boîte d'exemple (un essai sans compte).
+ */
+export async function googleConnu(m: Magasin): Promise<boolean> {
+  return (await compteGoogle(m)) !== null;
+}
+
+/** Ce service est-il branché chez Google (pour lire) ? */
 export const chezGoogle = (m: Magasin, service: ServiceGoogle) => estBranche(m, service);
 
-/** Un jeton d'accès pour agir sur ce service : refusé sans l'autorisation d'agir, ou si le compte est à rebrancher. */
+/**
+ * Un jeton d'accès pour ce service : refusé si le compte est à rebrancher, si le service n'est pas branché, ou, pour agir,
+ * sans l'autorisation d'agir. Jamais de repli : une action qui ne peut se faire chez Google ne se fait pas.
+ */
 async function accesPour(m: Magasin, service: ServiceGoogle, ecrire: boolean): Promise<string> {
+  const g = await compteGoogle(m);
+  if (!g || g.etat !== "branche") throw new Error("compte Google à rebrancher");
+  if (!servicesDe(g.jetons).includes(service)) throw new Error(`${service === "gmail" ? "Gmail" : "Agenda Google"} non branché : le brancher dans Mes comptes`);
   if (ecrire && !(await ecritureGoogle(m, service))) throw new Error("actions non autorisées : autoriser les actions dans Mes comptes");
   const a = await accesGoogle(m);
   if (!a) throw new Error("compte Google à rebrancher");
   return a;
+}
+
+/** Les sorties créées pendant l'action en cours, rattachées ensuite à sa ligne du journal (lier). */
+const neuves = new WeakMap<Magasin, number[]>();
+function noter(m: Magasin): void {
+  neuves.set(m, [...(neuves.get(m) ?? []), m.dernier()]);
+}
+
+/** Un numéro de mail lu comme tel (un nombre, ou un texte de chiffres) ; null sinon. */
+const numero = (v: unknown): number | null => {
+  const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && (n as number) > 0 ? (n as number) : null;
+};
+
+/**
+ * L'entrée d'une proposition, avec l'identifiant chez Gmail de chaque mail désigné par son numéro (figé à la proposition) :
+ * au moment d'agir, un numéro repris par un autre mail est refusé.
+ */
+export async function figer(m: Magasin, outil: string, e: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const externe = (v: unknown) => {
+    const n = numero(v);
+    return n ? (m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", n)[0]?.externe ?? null) : null;
+  };
+  if (outil === "archiver_mail") {
+    const x = externe(e.id);
+    return x ? { ...e, gmail: x } : e;
+  }
+  if (outil === "envoyer_mail" && e.en_reponse_a !== undefined) {
+    const x = externe(e.en_reponse_a);
+    return x ? { ...e, gmail_reponse: x } : e;
+  }
+  return e;
+}
+
+/** L'identifiant chez Gmail d'un mail désigné par son numéro, vérifié contre celui figé à la proposition. */
+function gmailDe(m: Magasin, v: unknown, fige: unknown): { externe: string; fil: string | null } | null {
+  const n = numero(v);
+  const x = n ? m.sql<{ externe: string | null; fil: string | null }>("SELECT externe, fil FROM mails WHERE id = ?", n)[0] : undefined;
+  if (typeof fige === "string" && x?.externe !== fige) throw new Error("mail introuvable : il n'est plus dans la boîte");
+  return x?.externe ? { externe: x.externe, fil: x.fil } : null;
 }
 
 /** Le lien vers un fil chez Gmail, dans le bon compte. */
@@ -76,10 +130,10 @@ export async function chercherMails(m: Magasin, e: Record<string, unknown>): Pro
   return JSON.stringify(l);
 }
 
-/** Un mail relu chez Gmail, avec son corps (rendu au modèle, jamais gardé). null s'il n'est pas un mail de Gmail. */
-export async function lireMail(m: Magasin, id: number): Promise<string | null> {
+/** Un mail relu chez Gmail, avec son corps (rendu au modèle, jamais gardé). */
+export async function lireMail(m: Magasin, id: number): Promise<string> {
   const x = m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", id)[0];
-  if (!x?.externe) return null;
+  if (!x?.externe) throw new Error("no such email in Gmail");
   const lu = await m.env.RELAIS.mailGmail({ acces: await accesPour(m, "gmail", false), id: x.externe });
   if (!lu) throw new Error("no such email");
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
@@ -91,16 +145,27 @@ export async function lireMail(m: Magasin, id: number): Promise<string | null> {
  */
 export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Promise<string> {
   await accesPour(m, "gmail", true);
-  const enReponse = Number.isInteger(e.en_reponse_a) ? m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", e.en_reponse_a as number)[0]?.externe : null;
-  const mail = { a: String(e.a ?? ""), sujet: String(e.sujet ?? "").slice(0, 500), corps: signer(String(e.corps ?? "").slice(0, 20000), signature(m)), ...(enReponse ? { enReponseA: enReponse } : {}) };
+  const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
+  // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
+  const messageId = `<${crypto.randomUUID()}@clone.megga.ai>`;
+  const mail = {
+    a: String(e.a ?? ""),
+    sujet: String(e.sujet ?? "").slice(0, 500),
+    corps: signer(String(e.corps ?? "").slice(0, 20000), signature(m)),
+    messageId,
+    ...(enReponse ? { enReponseA: enReponse } : {}),
+  };
   const part = Date.now() + FENETRE_ENVOI_MS;
   m.sql(
-    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le) VALUES ('mail', ?, ?, 'en_attente', ?)",
+    "INSERT INTO sorties (genre, entree_c, part_le, etat, cree_le, signature) VALUES ('mail', ?, ?, 'en_attente', ?, ?)",
     await m.c(JSON.stringify(mail), "sorties:entree"),
     part,
     Date.now(),
+    signature(m),
   );
-  await m.planifier("envoi", part, { id: m.dernier() });
+  const id = m.dernier();
+  noter(m);
+  await m.planifier("envoi", part, { id });
   return `Scheduled: it leaves in ${FENETRE_ENVOI_MS / 1000} seconds, unless the user cancels it. Tell the user it is about to be sent, not that it was sent.`;
 }
 
@@ -109,35 +174,61 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
 }
 
 /**
- * L'alarme d'un mail : envoyé chez Gmail, puis dit parti. Annulé si le clone est en pause ou coupé ; réessayé deux fois sur
- * une panne ; sinon en échec, et le titulaire en est prévenu.
+ * L'alarme d'un mail : envoyé chez Gmail, puis dit parti. Annulé si le clone est en pause ou coupé. Une panne passagère est
+ * réessayée deux fois, après avoir vérifié chez Gmail que le mail n'est pas déjà parti (son identifiant de message) ; un
+ * refus de Google est définitif. Dans tous les autres cas : en échec, et le titulaire en est prévenu. Jamais « parti » sans
+ * la confirmation de Gmail, jamais « en échec » après elle.
  */
 export async function partir(m: Magasin, id: number): Promise<void> {
   const s = m.sql<{ etat: string; entree_c: string | null; essais: number }>("SELECT etat, entree_c, essais FROM sorties WHERE id = ? AND genre = 'mail'", id)[0];
-  if (!s || s.etat !== "en_attente" || !s.entree_c) return;
+  if (!s || s.etat !== "en_attente") return;
+  const echouer = async (sujet: string) => {
+    m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL WHERE id = ?", id);
+    m.compter("mails_en_echec");
+    await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
+  };
+  let mail: { a: string; sujet: string; corps: string; messageId: string; enReponseA?: string };
+  try {
+    if (!s.entree_c) throw new Error("entrée vide");
+    mail = JSON.parse(await m.d(s.entree_c, "sorties:entree"));
+  } catch {
+    await echouer("");
+    return;
+  }
   if (m.reglage("coupe_megga") === "1" || m.reglage("pause") === "1") {
     m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
     await notifier(m, "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
-  const mail = JSON.parse(await m.d(s.entree_c, "sorties:entree")) as { a: string; sujet: string; corps: string; enReponseA?: string };
+  let r: { id: string; fil: string } | null = null;
   try {
-    const r = await m.env.RELAIS.envoyerGmail({ acces: await accesPour(m, "gmail", true), ...mail });
-    m.sql("UPDATE sorties SET etat = 'parti', entree_c = NULL, externe = ?, fil = ?, lien = ? WHERE id = ?", r.id, r.fil, await lienFil(m, r.fil), id);
-    // Le mail parti, dans la boîte du clone : ses en-têtes seulement, comme ceux qu'il lit.
-    await retenir(m, { id: r.id, fil: r.fil, sens: "envoye", de: await m.courriel(), a: mail.a, sujet: mail.sujet, date: Date.now(), corps: "" });
-    m.compter("mails_partis");
+    const acces = await accesPour(m, "gmail", true);
+    // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). Gmail le dit.
+    if (s.essais > 0) {
+      const deja = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent rfc822msgid:${mail.messageId.replace(/[<>]/g, "")}`, nombre: 1, corps: false });
+      if (deja.mails[0]) r = { id: deja.mails[0].id, fil: deja.mails[0].fil };
+    }
+    r ??= await m.env.RELAIS.envoyerGmail({ acces, ...mail });
   } catch (x) {
-    const definitif = /non autorisées|rebrancher|invalide/.test((x as Error).message);
+    const definitif = /non autorisées|rebrancher|non branché|invalide|refusé/.test((x as Error).message);
     if (!definitif && s.essais < ESSAIS_ENVOI) {
       const part = Date.now() + 60_000;
       m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
       await m.planifier("envoi", part, { id });
       return;
     }
-    m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL WHERE id = ?", id);
-    m.compter("mails_en_echec");
-    await notifier(m, `Un mail n'est pas parti : ${mail.sujet.slice(0, 120)}`);
+    await echouer(mail.sujet);
+    return;
+  }
+  // Confirmé par Gmail : parti, quoi qu'il arrive ensuite (le lien et la boîte du clone ne sont qu'un plus).
+  m.sql("UPDATE sorties SET etat = 'parti', entree_c = NULL, externe = ?, fil = ? WHERE id = ?", r.id, r.fil, id);
+  m.compter("mails_partis");
+  try {
+    const lien = await lienFil(m, r.fil);
+    if (lien) m.sql("UPDATE sorties SET lien = ? WHERE id = ?", await m.c(lien, "sorties:lien"), id);
+    await retenir(m, { id: r.id, fil: r.fil, sens: "envoye", de: await m.courriel(), a: mail.a, sujet: mail.sujet, date: Date.now(), corps: "" });
+  } catch {
+    // Rien : le mail est parti.
   }
 }
 
@@ -150,25 +241,33 @@ export function annuler(m: Magasin, episode: number): boolean {
   return true;
 }
 
-/** Les sorties faites pendant une action, rattachées à sa ligne du journal (écrite juste après). */
+/** Les sorties faites pendant cette action, et elles seules, rattachées à sa ligne du journal (écrite juste après). */
 export function lier(m: Magasin, episode: number): void {
-  m.sql("UPDATE sorties SET episode = ? WHERE episode IS NULL", episode);
+  for (const id of neuves.get(m) ?? []) m.sql("UPDATE sorties SET episode = ? WHERE id = ? AND episode IS NULL", episode, id);
+  neuves.delete(m);
 }
 
-export async function archiver(m: Magasin, id: number): Promise<string | null> {
-  const x = m.sql<{ externe: string | null; fil: string | null }>("SELECT externe, fil FROM mails WHERE id = ?", id)[0];
-  if (!x?.externe) return null;
+/** Avant une action : aucune sortie d'une action d'avant (qui aurait échoué en route) ne se rattache à elle. */
+export function oublierNeuves(m: Magasin): void {
+  neuves.delete(m);
+}
+
+export async function archiver(m: Magasin, e: Record<string, unknown>): Promise<string> {
+  const x = gmailDe(m, e.id, e.gmail);
+  if (!x) throw new Error("mail introuvable : il n'est pas dans Gmail");
   const ok = await m.env.RELAIS.archiverGmail({ acces: await accesPour(m, "gmail", true), id: x.externe });
-  if (!ok) throw new Error("Gmail did not confirm: the email may no longer exist");
-  m.sql("UPDATE mails SET archive = 1 WHERE id = ?", id);
+  if (!ok) throw new Error("Gmail n'a pas confirmé : le mail n'est peut-être plus dans la boîte");
+  m.sql("UPDATE mails SET archive = 1 WHERE externe = ?", x.externe);
+  const lien = x.fil ? await lienFil(m, x.fil) : null;
   m.sql(
     "INSERT INTO sorties (genre, part_le, etat, externe, fil, lien, cree_le) VALUES ('archive', ?, 'parti', ?, ?, ?, ?)",
     Date.now(),
     x.externe,
     x.fil,
-    x.fil ? await lienFil(m, x.fil) : null,
+    lien ? await m.c(lien, "sorties:lien") : null,
     Date.now(),
   );
+  noter(m);
   return "Archived (confirmed by Gmail).";
 }
 
@@ -191,7 +290,8 @@ export async function creerEvenement(m: Magasin, e: Record<string, unknown>): Pr
     Date.now(),
     r.id,
   );
-  m.sql("INSERT INTO sorties (genre, part_le, etat, externe, lien, cree_le) VALUES ('evenement', ?, 'parti', ?, ?, ?)", Date.now(), r.id, r.lien, Date.now());
+  m.sql("INSERT INTO sorties (genre, part_le, etat, externe, lien, cree_le) VALUES ('evenement', ?, 'parti', ?, ?, ?)", Date.now(), r.id, r.lien ? await m.c(r.lien, "sorties:lien") : null, Date.now());
+  noter(m);
   return avec.length ? "Created in the calendar (confirmed by Google); the guests receive the invitation." : "Created in the calendar (confirmed by Google).";
 }
 

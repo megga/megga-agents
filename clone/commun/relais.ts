@@ -93,7 +93,7 @@ export interface RelaisRpc {
    * Envoyer un mail (lot C4.2) : un seul destinataire, le sujet et le texte tels quels ; en réponse à un mail Gmail, dans son
    * fil. Rendu seulement une fois Gmail l'a accepté.
    */
-  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; enReponseA?: string }): Promise<MailParti>;
+  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
   /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
   archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
   /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */

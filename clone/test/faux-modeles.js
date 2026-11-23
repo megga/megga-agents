@@ -567,6 +567,9 @@ function apiBoite(nom, url) {
 // Les écritures chez Google (lot C4.2) : seulement avec un jeton qui en a l'accès (sinon 403, comme Google). Un sujet
 // « PANNE » fait échouer l'envoi (503) ; le mail « disparu » n'existe plus (404). Ce qui est écrit reste au journal.
 let ecrits = 0;
+// Les mails partis, par identifiant de message : un nouvel essai les retrouve (« rfc822msgid: »). Un sujet « PERDU » part
+// vraiment, mais sa réponse se perd (503) : le clone ne doit pas l'envoyer deux fois.
+const partis = new Map();
 function ecritureGoogle(url, methode, corps, autorisation) {
   if (methode !== "POST") return null;
   const envoi = url.pathname === "/gmail/v1/users/me/messages/send";
@@ -579,7 +582,11 @@ function ecritureGoogle(url, methode, corps, autorisation) {
     const c = JSON.parse(corps);
     const brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
     if (/^Subject: .*PANNE/m.test(brut)) return json({ error: { code: 503 } }, 503);
-    return json({ id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"] });
+    const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"] };
+    const mid = brut.match(/^Message-ID: <([^>]+)>/m)?.[1];
+    if (mid) partis.set(mid, envoye);
+    if (/^Subject: .*PERDU/m.test(brut)) return json({ error: { code: 503 } }, 503);
+    return json(envoye);
   }
   if (archive) {
     const id = decodeURIComponent(archive[1]);
@@ -593,6 +600,17 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
   const ecrit = ecritureGoogle(url, methode, corps, autorisation);
   if (ecrit) return ecrit;
+  // La recherche d'un mail parti par son identifiant de message (lot C4.2).
+  const mid = (url.searchParams.get("q") ?? "").match(/rfc822msgid:(\S+)/)?.[1];
+  if (url.pathname === "/gmail/v1/users/me/messages" && mid) {
+    const p = partis.get(mid);
+    return json({ messages: p ? [{ id: p.id }] : [], resultSizeEstimate: p ? 1 : 0 });
+  }
+  const unParti = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/(parti-\d+)$/);
+  if (unParti) {
+    const p = [...partis.values()].find((x) => x.id === decodeURIComponent(unParti[1]));
+    if (p) return json({ ...p, internalDate: String(Date.now()), payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: "parti" }, { name: "From", value: "camille@gmail.example" }, { name: "To", value: "julie@exemple.fr" }] } });
+  }
   const boite = autorisation.match(/boite-([a-z]+)$/)?.[1];
   if (boite && BOITES[boite]) return apiBoite(boite, url);
   const q = url.searchParams;

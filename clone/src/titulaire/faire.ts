@@ -17,7 +17,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
   switch (outil) {
     case "chercher_mails": {
       // Gmail branché (lot C4.2) : la vraie boîte ; sinon, la boîte d'exemple.
-      if (await mains.chezGoogle(m, "gmail")) return mains.chercherMails(m, e);
+      if (await mains.googleConnu(m)) return mains.chercherMails(m, e);
       const l = [];
       for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number; lu: number }>(
         // La boîte du clone : pas les mails lus chez Gmail pour l'ingestion (leur usage viendra avec C3.3 et C3.4).
@@ -35,8 +35,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return JSON.stringify(l);
     }
     case "lire_mail": {
-      const chezGmail = (await mains.chezGoogle(m, "gmail")) ? await mains.lireMail(m, Number(e.id)) : null;
-      if (chezGmail) return chezGmail;
+      if (await mains.googleConnu(m)) return mains.lireMail(m, Number(e.id));
       const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ? AND source IS NULL", Number(e.id))[0];
       if (!x) throw new Error("no such email");
       m.sql("UPDATE mails SET lu = 1 WHERE id = ?", x.id);
@@ -50,7 +49,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       });
     }
     case "envoyer_mail":
-      if (await mains.chezGoogle(m, "gmail")) return mains.prevoirEnvoi(m, e);
+      // Un compte Google (même à rebrancher) : chez Gmail, ou rien ; jamais la boîte d'exemple.
+      if (await mains.googleConnu(m)) return mains.prevoirEnvoi(m, e);
       m.sql(
         "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu) VALUES ('envoye', ?, ?, ?, ?, ?, 1)",
         await m.c(await m.courriel(), "mails:de"),
@@ -61,20 +61,19 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Sent.";
     case "archiver_mail": {
-      const chezGmail = (await mains.chezGoogle(m, "gmail")) ? await mains.archiver(m, Number(e.id)) : null;
-      if (chezGmail) return chezGmail;
+      if (await mains.googleConnu(m)) return mains.archiver(m, e);
       m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));
       return "Archived.";
     }
     case "voir_agenda": {
-      if (await mains.chezGoogle(m, "google_agenda")) return mains.voirAgenda(m, e);
+      if (await mains.googleConnu(m)) return mains.voirAgenda(m, e);
       const l = [];
       for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? ORDER BY debut", s("du"), s("au")))
         l.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin });
       return JSON.stringify(l);
     }
     case "creer_evenement":
-      if (await mains.chezGoogle(m, "google_agenda")) return mains.creerEvenement(m, e);
+      if (await mains.googleConnu(m)) return mains.creerEvenement(m, e);
       m.sql(
         "INSERT INTO evenements (titre_c, debut, fin, avec_c, cree_le) VALUES (?, ?, ?, ?, ?)",
         await m.c(s("titre"), "evenements:titre"),

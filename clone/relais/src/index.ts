@@ -108,6 +108,9 @@ async function ecrireApi<T>(url: string, acces: string, methode: string, corps: 
   });
   console.log(JSON.stringify({ relais: "google-ecriture", statut: r.status }));
   if (r.status === 401 || r.status === 403) throw new Error("accès refusé par Google");
+  if (r.status === 404) throw new Error("introuvable chez Google (404)");
+  // Un autre refus (une demande que Google n'accepte pas) : définitif, jamais réessayé.
+  if (r.status >= 400 && r.status < 500) throw new Error(`demande refusée par Google (${r.status})`);
   if (!r.ok) throw new Error(`Google non disponible (${r.status})`);
   return r.json() as Promise<T>;
 }
@@ -299,20 +302,23 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     };
   }
 
-  async envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; enReponseA?: string }): Promise<MailParti> {
+  async envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti> {
     const a = adresse(d.a ?? "");
-    if (!d.acces || !a || d.sujet.length > 500 || d.corps.length > 50_000) throw new Error("demande invalide");
+    if (!d.acces || !a || d.sujet.length > 500 || d.corps.length > 50_000 || !/^<[A-Za-z0-9.-]{1,100}@clone\.megga\.ai>$/.test(d.messageId)) throw new Error("demande invalide");
     if (d.enReponseA !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(d.enReponseA)) throw new Error("demande invalide");
     const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
-    const lignes = [`To: ${a}`, `Subject: ${entete(d.sujet)}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
+    const lignes = [`To: ${a}`, `Subject: ${entete(d.sujet)}`, `Message-ID: ${d.messageId}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64"];
     let fil: string | undefined;
     if (d.enReponseA) {
       // La réponse reste dans son fil : l'identifiant du mail d'origine et son fil, lus chez Gmail, jamais donnés par un modèle.
       const o = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(d.enReponseA)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References`, d.acces);
       const h = (nom: string) => o.payload?.headers?.find((x) => x.name.toLowerCase() === nom)?.value ?? "";
       const id = h("message-id").replace(/[\r\n]+/g, "").trim();
-      if (/^<[^<>\s]{1,500}>$/.test(id)) {
-        lignes.push(`In-Reply-To: ${id}`, `References: ${`${h("references").replace(/[\r\n]+/g, " ").trim()} ${id}`.trim().slice(-2000)}`);
+      const valide = /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/;
+      if (valide.test(id)) {
+        // Les références écrites par l'expéditeur : seulement des identifiants valides, les dix derniers, un par ligne repliée.
+        const refs = [...(h("references").match(/<[^<>\s]{1,250}>/g) ?? []).filter((x) => valide.test(x)), id].slice(-10);
+        lignes.push(`In-Reply-To: ${id}`, `References: ${refs.join("\r\n ")}`);
       }
       fil = o.threadId;
     }

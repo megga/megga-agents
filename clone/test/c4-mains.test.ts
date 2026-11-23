@@ -35,7 +35,7 @@ const dans = async <T>(titulaire: string, f: (m: Magasin) => Promise<T>) =>
 
 /** Les écritures reçues par le faux Google. */
 async function ecritures() {
-  const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { methode: string; hote: string; chemin: string; corps: string }[];
+  const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { methode: string; hote: string; chemin: string; q: string; corps: string }[];
   return j.filter((x) => x.methode === "POST" && /google\.example$/.test(x.hote) && !/oauth2/.test(x.hote));
 }
 const brut = (corps: string) => new TextDecoder().decode(Uint8Array.from(atob((JSON.parse(corps).raw as string).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
@@ -102,7 +102,9 @@ describe("les mains Google (C4.2)", () => {
     expect(mail).toContain("Subject: =?UTF-8?B?");
     expect(texteDuMail(mail)).toBe("Bonjour Julie,\r\n\r\nVoici le devis.\r\n\r\nBelle journée\r\n\r\nRédigé avec mon assistant");
     journal = (await appel("/journal", jeton)).corps as Json[];
-    expect(journal[0].sortie).toMatchObject({ etat: "parti" });
+    expect(journal[0].sortie).toMatchObject({ etat: "parti", signature: "Rédigé avec mon assistant" });
+    // La signature partie avec le mail, même si l'autorisation d'agir est retirée ensuite.
+    expect(journal[0].apercu).toMatchObject({ corps: "Bonjour Julie,\n\nVoici le devis.\n\nBelle journée", signature: "Rédigé avec mon assistant" });
     expect(journal[0].sortie.lien).toMatch(/^https:\/\/mail\.google\.com\/mail\/\?authuser=camille%40gmail\.example#all\/fil-parti-/);
     // Le texte du mail ne reste pas dans la sortie.
     expect(await dans(titulaire, async (m) => m.sql<{ entree_c: string | null }>("SELECT entree_c FROM sorties")[0].entree_c)).toBeNull();
@@ -113,7 +115,10 @@ describe("les mains Google (C4.2)", () => {
     const oui = (await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" })).corps;
     const ligne = ((await appel("/journal", jeton)).corps as Json[])[0];
     // Le « oui » donne la ligne du journal du mail en attente : l'écran l'annule d'ici.
-    expect(oui).toMatchObject({ etat: "valide", envoi: ligne.id });
+    expect(oui).toMatchObject({ etat: "valide", envoi: ligne.id, part: expect.any(String) });
+    // Dans sa fenêtre, le texte ne va pas à l'écran : il n'est pas encore parti.
+    expect(ligne.apercu.corps).toBe("");
+    expect(ligne.sortie.part).toBe(oui.part);
     expect((await appel(`/journal/${ligne.id}/annuler`, jeton, {})).corps).toEqual({ annule: true });
     expect((await appel(`/journal/${ligne.id}/annuler`, jeton, {})).statut).toBe(400);
     await fenetrePassee(titulaire);
@@ -163,7 +168,43 @@ describe("les mains Google (C4.2)", () => {
     expect(((await appel("/notifications", jeton)).corps as Json[])[0].texte).toBe("Un mail n'est pas parti : PANNE prevue");
   });
 
-  it("le clone en pause : le mail validé ne part pas", async () => {
+  it("une réponse de Gmail perdue : le nouvel essai retrouve le mail parti, jamais deux envois", async () => {
+    const { jeton, titulaire } = await inscrire("c42-perdu@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "PERDU en route", corps: "Bonjour" });
+    await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    for (let i = 0; i < 3; i++) await fenetrePassee(titulaire);
+    expect((await ecritures()).filter((x) => x.chemin.endsWith("/send"))).toHaveLength(1);
+    expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
+  });
+
+  it("un compte à rebrancher : rien ne part, rien n'est dit fait, jamais la boîte d'exemple", async () => {
+    const { jeton, titulaire } = await inscrire("c42-rebrancher@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour" });
+    await dans(titulaire, async (m) => m.sql("UPDATE comptes SET etat = 'a_rebrancher'"));
+    const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    expect([r.statut, r.corps.erreur]).toEqual([400, "compte Google à rebrancher"]);
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'")[0].n)).toBe(0);
+    // L'agenda jamais branché, Gmail seul : créer un événement ne retombe pas sur l'agenda d'exemple.
+    await dans(titulaire, async (m) => m.sql("UPDATE comptes SET etat = 'branche'"));
+    expect(await outil(jeton, "creer_evenement", { titre: "Bloc", debut: "2026-12-02T09:00:00", fin: "2026-12-02T10:00:00" })).toMatchObject({ decision: "refuser", raison: "échec" });
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM evenements")[0].n)).toBe(0);
+  });
+
+  it("un mail lu par le tri ne pilote jamais les mains : archiver devient une proposition", async () => {
+    const { jeton } = await inscrire("c42-tri@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    // Une demande du titulaire qui lit d'abord ses mails : l'archivage qui suit est proposé, jamais fait seul.
+    const r = (await appel("/messages", jeton, { texte: `OUTIL chercher_mails ${JSON.stringify({ requete: "devis" })}` })).corps as Json;
+    expect(r.actions[0]).toMatchObject({ decision: "lu" });
+    expect(await ecritures()).toEqual([]);
+  });
+
+  it("le clone en pause : le mail validé ne part pas, et rien ne se valide", async () => {
     const { jeton, titulaire } = await inscrire("c42-pause@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "gmail", "code-ecriture", true);
@@ -173,6 +214,12 @@ describe("les mains Google (C4.2)", () => {
     await fenetrePassee(titulaire);
     expect(await ecritures()).toEqual([]);
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "annule" });
+    // Une proposition faite avant la pause ne se valide pas pendant.
+    await appel("/pause", jeton, { pause: false });
+    const b = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Après", corps: "Bonjour" });
+    await appel("/pause", jeton, { pause: true });
+    const r = await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" });
+    expect([r.statut, r.corps.erreur]).toEqual([400, "clone en pause : rien ne part"]);
   });
 
   it("chercher, lire et archiver chez Gmail ; un mail disparu n'est jamais dit archivé", async () => {
@@ -188,7 +235,17 @@ describe("les mains Google (C4.2)", () => {
     expect(await outil(jeton, "archiver_mail", { id: ids[0].id })).toMatchObject({ decision: "refuser", raison: "échec" });
     expect(await ecritures()).toEqual([]);
     await brancher(jeton, "gmail", "code-ecriture", true);
-    expect(await outil(jeton, "archiver_mail", { id: ids[0].id })).toMatchObject({ decision: "agir" });
+    // Le numéro figé à la proposition : repris par un autre mail, il est refusé.
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
+    const p = await outil(jeton, "archiver_mail", { id: ids[0].id });
+    expect(p.decision).toBe("proposer");
+    await dans(titulaire, async (m) => m.sql("UPDATE mails SET externe = 'autre-mail' WHERE id = ?", ids[0].id));
+    const refus = await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" });
+    expect([refus.statut, refus.corps.erreur]).toEqual([400, "mail introuvable : il n'est plus dans la boîte"]);
+    expect(await ecritures()).toEqual([]);
+    await appel(`/a-valider/${p.aValider}`, jeton, { decision: "non" });
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "agir" }, "PUT");
+    expect(await outil(jeton, "archiver_mail", { id: ids[1].id })).toMatchObject({ decision: "agir" });
     const [modif] = await ecritures();
     expect(modif.chemin).toMatch(/\/gmail\/v1\/users\/me\/messages\/[^/]+\/modify$/);
     expect(JSON.parse(modif.corps)).toEqual({ removeLabelIds: ["INBOX"] });
@@ -208,6 +265,7 @@ describe("les mains Google (C4.2)", () => {
     expect(await outil(jeton, "creer_evenement", { titre: "Bloc de travail", debut: "2026-12-02T09:00:00", fin: "2026-12-02T11:00:00" })).toMatchObject({ decision: "agir" });
     const [cree] = await ecritures();
     expect(cree.chemin).toBe("/calendar/v3/calendars/primary/events");
+    expect(cree.q).toBe("?sendUpdates=none");
     expect(JSON.parse(cree.corps)).toEqual({ summary: "Bloc de travail", start: { dateTime: "2026-12-02T09:00:00", timeZone: "Europe/Paris" }, end: { dateTime: "2026-12-02T11:00:00", timeZone: "Europe/Paris" } });
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti", lien: expect.stringMatching(/^https:\/\/www\.google\.com\/calendar\/event/) });
     const a = await outil(jeton, "creer_evenement", { titre: "Point", debut: "2026-12-03T09:00:00", fin: "2026-12-03T10:00:00", avec: ["paul@cabinet-exemple.fr"] });
@@ -215,6 +273,7 @@ describe("les mains Google (C4.2)", () => {
     await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
     const invitation = (await ecritures()).at(-1)!;
     expect(invitation.chemin).toBe("/calendar/v3/calendars/primary/events");
+    expect(invitation.q).toBe("?sendUpdates=all");
     expect(JSON.parse(invitation.corps).attendees).toEqual([{ email: "paul@cabinet-exemple.fr" }]);
   });
 });

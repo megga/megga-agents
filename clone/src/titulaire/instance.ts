@@ -832,6 +832,9 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      // Les en-têtes des mails lus par les outils, et les mails encore dans leur fenêtre : plus rien de Gmail ne reste ni ne part.
+      m.sql("DELETE FROM mails WHERE source = 'outil'");
+      m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE etat = 'en_attente'");
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -884,7 +887,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number }> {
+  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
     return this.enSerie(() => this.trancherUn(id, decision, corps));
   }
@@ -935,7 +938,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number }> {
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
@@ -947,6 +950,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
+    if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
     // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).
     if (decision !== "non") {
@@ -973,6 +978,7 @@ export class Titulaire extends DurableObject<Env> {
       // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
+    mains.oublierNeuves(m);
     await faire(m, v.outil, entree);
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
@@ -989,7 +995,8 @@ export class Titulaire extends DurableObject<Env> {
     const episode = m.dernier();
     mains.lier(m, episode);
     // Un mail parti chez Gmail attend dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler.
-    const envoi = m.sql("SELECT 1 FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode).length ? { envoi: episode } : {};
+    const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
+    const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
     return { etat: resultat, distance: dist, ...envoi };
   }

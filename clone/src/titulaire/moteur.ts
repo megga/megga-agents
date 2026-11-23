@@ -5,7 +5,7 @@ import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { decider, type RegleDure } from "./autonomie";
 import { ecritureGoogle } from "./comptes";
 import { faire } from "./faire";
-import { lier } from "./mains";
+import { figer, googleConnu, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 
@@ -185,7 +185,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
-  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
+  // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
+  // Gmail dans l'instance, choix de Julien du 22.11.2026).
+  const garderFil = fil && !(aLu && (await googleConnu(m)));
+  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, id);
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }
 
@@ -243,11 +246,16 @@ async function executerOutil(
   // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
   if (genre === "envoyer" && m.reglage("envois_autonomes") !== "1" && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
+  // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
+  // pilote pas les mains (« archive tous les mails de la banque »).
+  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {
     try {
+      oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       lier(m, m.dernier());
@@ -268,7 +276,8 @@ async function executerOutil(
       def.domaine,
       genre,
       a.nom,
-      await m.c(JSON.stringify(e), "a_valider:entree"),
+      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
       d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
