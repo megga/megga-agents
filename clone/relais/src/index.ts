@@ -1,14 +1,16 @@
 // Le relais des connecteurs (docs/clone-agent/12 et 09) : la seule sortie réseau vers les services des titulaires.
 //
 // Un Worker à part, sans adresse publique : on ne l'atteint que par une liaison de service, depuis l'instance du
-// titulaire. Il détient seul les clés de MEGGA chez Google (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET), ne garde rien, et
-// ne parle qu'à l'adresse des jetons de Google. Son journal ne contient que des genres et des nombres, jamais un jeton,
+// titulaire. Il détient seul les clés de MEGGA chez Google (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET) et chez Microsoft
+// (MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET, lot C4.5, microsoft.ts), ne garde rien, et ne parle qu'aux adresses de
+// ces deux fournisseurs. Son journal ne contient que des genres et des nombres, jamais un jeton,
 // un code ni une adresse de courriel.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
+import * as ms from "./microsoft";
 
-export interface EnvRelais {
+export interface EnvRelais extends ms.EnvMicrosoft {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -439,6 +441,47 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     });
     if (r.id !== d.id || !(r.attendees ?? []).some((x) => x.self === true && x.responseStatus === d.reponse)) throw new Error("Google n'a pas confirmé la réponse");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
+  }
+
+  // Microsoft (lot C4.5) : microsoft.ts.
+  lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string> {
+    return Promise.resolve(ms.lienMicrosoft(this.env, d));
+  }
+  echangerMicrosoft(d: { code: string; verificateur: string }): Promise<JetonsGoogle> {
+    return ms.echangerMicrosoft(this.env, d);
+  }
+  renouvelerMicrosoft(d: { renouvellement: string; portees: string[] }) {
+    return ms.renouvelerMicrosoft(this.env, d);
+  }
+  lotOutlook(d: { acces: string; recherche: RechercheMail; page?: string; nombre?: number; corps?: boolean }) {
+    return ms.lotOutlook(this.env, d);
+  }
+  mailOutlook(d: { acces: string; id: string }) {
+    return ms.mailOutlook(this.env, d);
+  }
+  filOutlook(d: { acces: string; fil: string }) {
+    return ms.filOutlook(this.env, d);
+  }
+  lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }) {
+    return ms.lotAgendaMicrosoft(this.env, d);
+  }
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }) {
+    return ms.envoyerOutlook(this.env, d);
+  }
+  archiverOutlook(d: { acces: string; id: string }) {
+    return ms.archiverOutlook(this.env, d);
+  }
+  etiqueterOutlook(d: { acces: string; id: string; etiquette: string }) {
+    return ms.etiqueterOutlook(this.env, d);
+  }
+  creerEvenementMicrosoft(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }) {
+    return ms.creerEvenementMicrosoft(this.env, d);
+  }
+  modifierEvenementMicrosoft(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }) {
+    return ms.modifierEvenementMicrosoft(this.env, d);
+  }
+  repondreInvitationMicrosoft(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }) {
+    return ms.repondreInvitationMicrosoft(this.env, d);
   }
 
   async revoquerGoogle(jeton: string): Promise<boolean> {

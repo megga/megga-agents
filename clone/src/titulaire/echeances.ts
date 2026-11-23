@@ -1,6 +1,7 @@
 // Les échéances de l'instance, menées par ses alarmes : le point du jour, l'ingestion par lots.
 
-import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
+import * as boite from "./boite";
+import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
 import { vectoriser } from "./sens";
@@ -34,9 +35,10 @@ export const PLAFOND_INGESTION_MICRO = 500_000;
  * défaut en mois et leur nombre de mails au plus (choix de Julien du 22.11.2026 : les volumes du cadrage).
  */
 export const SOURCES = {
-  gmail_envoyes: { service: "gmail", mois: 12, max: 2000 },
-  gmail_recus: { service: "gmail", mois: 3, max: 2000 },
-  agenda: { service: "google_agenda", mois: 6, max: 5000 },
+  // Les noms gardent « gmail » : ce sont aussi les envoyés et les reçus d'Outlook (lot C4.5), selon la boîte branchée.
+  gmail_envoyes: { domaine: "mail", mois: 12, max: 2000 },
+  gmail_recus: { domaine: "mail", mois: 3, max: 2000 },
+  agenda: { domaine: "agenda", mois: 6, max: 5000 },
 } as const;
 export type GenreSource = keyof typeof SOURCES;
 
@@ -77,7 +79,6 @@ export async function lotIngestion(m: Magasin, fournisseur: string): Promise<voi
   await m.planifier("ingestion", Date.now() + 1000, { fournisseur });
 }
 
-const AN_MOIS_JOUR = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, "/");
 
 /**
  * Un lot d'une source choisie par le titulaire (lot C3.1), mené par les alarmes : lire chez Google par le relais, garder
@@ -126,27 +127,29 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     return;
   }
 
-  // Le service n'est plus couvert (un accès décoché chez Google, le compte à rebrancher) : rien ne se lit plus.
-  const couvert = async () => (servicesDe(await jetonsGoogle(m)) as string[]).includes(SOURCES[genre].service);
+  // Le service n'est plus couvert (un accès décoché chez le fournisseur, le compte à rebrancher) : rien ne se lit plus.
+  const couvert = async () => brancheDe(await jetonsBoite(m), SOURCES[genre].domaine);
   if (!(await couvert())) {
     etat("a_rebrancher");
     return;
   }
-  let acces: string | null;
+  let jeton: string | null;
   try {
-    acces = await accesGoogle(m);
+    jeton = await accesBoite(m);
   } catch {
     m.compter("google_en_panne");
     return plus_tard(3600_000);
   }
-  if (!acces || !(await couvert())) {
+  const j = await jetonsBoite(m);
+  if (!jeton || !j || !(await couvert())) {
     etat("a_rebrancher");
     return;
   }
+  const acces: boite.Acces = { fournisseur: j.fournisseur, acces: jeton, courriel: j.courriel };
   const max = SOURCES[genre].max;
   try {
     if (genre === "agenda") {
-      const r = await m.env.RELAIS.lotAgenda({ acces, depuis: new Date(s.depuis).toISOString(), jusqua: new Date(s.jusqua).toISOString(), ...(s.page ? { page: s.page } : {}) });
+      const r = await boite.agenda(m, acces, { depuis: new Date(s.depuis).toISOString(), jusqua: new Date(s.jusqua).toISOString(), ...(s.page ? { page: s.page } : {}) });
       for (const e of r.evenements) {
         // Un événement vu d'abord par les outils (lot C4.2c) : la source le reprend.
         if (m.sql("SELECT 1 FROM evenements WHERE externe = ? AND source = 'outil'", e.id).length) {
@@ -172,8 +175,9 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
       return;
     }
     // Les reçus : tout ce qui n'est pas envoyé (archivés compris), sans les discussions ni les brouillons.
-    const recherche = !recus ? `in:sent after:${AN_MOIS_JOUR(s.depuis)}` : `-in:sent -in:chats -in:drafts after:${AN_MOIS_JOUR(s.depuis)}`;
-    const r = await m.env.RELAIS.lotGmail({ acces, recherche, nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
+    // Depuis le début du jour de la période (comme avant le lot C4.5).
+    const depuis = Date.parse(new Date(s.depuis).toISOString().slice(0, 10));
+    const r = await boite.lot(m, acces, { dossier: recus ? "recus" : "envoyes", depuis }, { nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
     for (const x of r.mails) {
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.

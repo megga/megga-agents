@@ -4,9 +4,9 @@
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { decider, type RegleDure } from "./autonomie";
-import { ecritureGoogle } from "./comptes";
+import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
-import { figer, googleConnu, lier, oublierNeuves } from "./mains";
+import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 
@@ -203,7 +203,7 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
-  const garderFil = fil && !((aLu || t.origine === "contenu") && (await googleConnu(m)));
+  const garderFil = fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
   m.sql(
     "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?) WHERE id = ?",
     garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, id,
@@ -359,8 +359,8 @@ async function executerOutil(
 
 /** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
 async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {
-  if (domaine === "mails") return ecritureGoogle(m, "gmail");
-  if (domaine === "agenda") return ecritureGoogle(m, "google_agenda");
+  if (domaine === "mails") return ecritureBoite(m, "mail");
+  if (domaine === "agenda") return ecritureBoite(m, "agenda");
   return false;
 }
 

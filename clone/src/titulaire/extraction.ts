@@ -3,7 +3,7 @@
 // corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
 
 import { classer, contientA } from "../../passerelle/src/classes";
-import { compteGoogle } from "./comptes";
+import { compteBoite } from "./comptes";
 import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -186,7 +186,7 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     const mailDe = (v: unknown) => (typeof v === "number" ? parNumero.get(v) : undefined);
     const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
     // Le titulaire lui-même n'est jamais une personne : son adresse d'inscription et celle du compte Google.
-    const moi = new Set([normal(await m.courriel()), normal((await compteGoogle(m))?.jetons.courriel ?? "")].filter(Boolean));
+    const moi = new Set([normal(await m.courriel()), normal((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
     const ix = await index(m);
 
     // « vu » compte des mails distincts : un modèle qui répète un numéro, ou un élément, ne le gonfle pas.

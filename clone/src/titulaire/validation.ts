@@ -4,7 +4,7 @@
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
 import { decider, type Domaine, type Genre } from "./autonomie";
-import { ecritureGoogle } from "./comptes";
+import { ecritureBoite } from "./comptes";
 import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
@@ -111,7 +111,7 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
         corps: s(e.corps),
         reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
         // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
-        ...((await ecritureGoogle(m, "gmail")) ? { signature: signature(m) } : {}),
+        ...((await ecritureBoite(m, "mail")) ? { signature: signature(m) } : {}),
       };
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };

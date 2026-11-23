@@ -6,6 +6,7 @@
 #  - La console (megga-console) reçoit, par le même tube et au même moment, les deux clés qu'elle partage avec la porte :
 #    CLONE_JETON (= CLE_CONSOLE) et CLONE_ADMIN_JETON (= CLE_ADMIN). wrangler ne rend jamais une valeur : la paire ne se
 #    pose qu'ensemble. --nouvelles-cles-console la remplace des deux côtés (après une fuite, par exemple).
+#  - Le relais (megga-clone-relais) : MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (lot C4.5)
 #  - La passerelle (megga-clone-passerelle) : ANTHROPIC_API_KEY, reprise de l'environnement (confirmée o/N sur un terminal)
 #    ou demandée en saisie masquée ; vide, elle passe son tour. Workers AI passe par la liaison AI, sans jeton.
 #  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
@@ -105,6 +106,17 @@ unset valeur ANTHROPIC_API_KEY
 for nom in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
   if pose "$relais" "$nom"; then invite="$nom (déjà posé : vide pour le garder) : "
   else invite="$nom (le client OAuth de MEGGA chez Google, vide pour passer) : "; fi
+  valeur=""
+  read -rsp "$invite" valeur || true
+  [ -t 0 ] && echo >&2
+  if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
+  else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
+done
+
+# L'application de MEGGA chez Microsoft (Entra, lot C4.5), pour le relais : saisie, jamais tirée au hasard ; vide, elle passe son tour.
+for nom in MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET; do
+  if pose "$relais" "$nom"; then invite="$nom (déjà posé : vide pour le garder) : "
+  else invite="$nom (l'application de MEGGA chez Microsoft, vide pour passer) : "; fi
   valeur=""
   read -rsp "$invite" valeur || true
   [ -t 0 ] && echo >&2

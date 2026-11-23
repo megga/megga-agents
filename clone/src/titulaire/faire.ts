@@ -12,14 +12,18 @@ import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
-  // Une proposition faite avec un compte Google, validée après son débranchement : rien ne part, jamais la boîte d'exemple.
-  if (e.google === true && !(await mains.googleConnu(m))) throw new Error("compte Google débranché : rien ne part");
+  // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
+  // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
+  if (e.google === true) {
+    const f = await mains.fournisseur(m);
+    if (!f || (typeof e.boite === "string" ? e.boite !== f : f !== "google")) throw new Error("compte débranché : rien ne part");
+  }
   const maintenant = Date.now();
   const s = (k: string) => String(e[k] ?? "").slice(0, 20000);
   switch (outil) {
     case "chercher_mails": {
-      // Gmail branché (lot C4.2) : la vraie boîte ; sinon, la boîte d'exemple.
-      if (await mains.googleConnu(m)) return mains.chercherMails(m, e);
+      // Une boîte branchée (Gmail au lot C4.2, Outlook au lot C4.5) : la vraie boîte ; sinon, la boîte d'exemple.
+      if (await mains.boiteConnue(m)) return mains.chercherMails(m, e);
       const l = [];
       for (const x of m.sql<{ id: number; sens: string; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number; lu: number }>(
         // La boîte du clone : pas les mails lus chez Gmail pour l'ingestion (leur usage viendra avec C3.3 et C3.4).
@@ -37,7 +41,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return JSON.stringify(l);
     }
     case "lire_mail": {
-      if (await mains.googleConnu(m)) return mains.lireMail(m, Number(e.id));
+      if (await mains.boiteConnue(m)) return mains.lireMail(m, Number(e.id));
       const x = m.sql<{ id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; le: number }>("SELECT * FROM mails WHERE id = ? AND source IS NULL", Number(e.id))[0];
       if (!x) throw new Error("no such email");
       m.sql("UPDATE mails SET lu = 1 WHERE id = ?", x.id);
@@ -51,8 +55,8 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       });
     }
     case "envoyer_mail":
-      // Un compte Google (même à rebrancher) : chez Gmail, ou rien ; jamais la boîte d'exemple.
-      if (await mains.googleConnu(m)) return mains.prevoirEnvoi(m, e);
+      // Une boîte (même à rebrancher) : chez elle, ou rien ; jamais la boîte d'exemple.
+      if (await mains.boiteConnue(m)) return mains.prevoirEnvoi(m, e);
       m.sql(
         "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu) VALUES ('envoye', ?, ?, ?, ?, ?, 1)",
         await m.c(await m.courriel(), "mails:de"),
@@ -63,19 +67,19 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       );
       return "Sent.";
     case "archiver_mail": {
-      if (await mains.googleConnu(m)) return mains.archiver(m, e);
+      if (await mains.boiteConnue(m)) return mains.archiver(m, e);
       m.sql("UPDATE mails SET archive = 1 WHERE id = ? AND source IS NULL", Number(e.id));
       return "Archived.";
     }
     case "voir_agenda": {
-      if (await mains.googleConnu(m)) return mains.voirAgenda(m, e);
+      if (await mains.boiteConnue(m)) return mains.voirAgenda(m, e);
       const l = [];
       for (const v of m.sql<{ id: number; titre_c: string; debut: string; fin: string }>("SELECT * FROM evenements WHERE debut >= ? AND debut <= ? ORDER BY debut", s("du"), s("au")))
         l.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin });
       return JSON.stringify(l);
     }
     case "creer_evenement":
-      if (await mains.googleConnu(m)) return mains.creerEvenement(m, e);
+      if (await mains.boiteConnue(m)) return mains.creerEvenement(m, e);
       m.sql(
         "INSERT INTO evenements (titre_c, debut, fin, avec_c, cree_le) VALUES (?, ?, ?, ?, ?)",
         await m.c(s("titre"), "evenements:titre"),
@@ -87,11 +91,11 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return "Created.";
     // C4.2c. Sans compte Google, la boîte et l'agenda d'exemple : rien d'autre à faire qu'acquitter (ou changer l'événement).
     case "etiqueter_mail":
-      if (await mains.googleConnu(m)) return mains.etiqueter(m, e);
+      if (await mains.boiteConnue(m)) return mains.etiqueter(m, e);
       if (!m.sql("SELECT 1 FROM mails WHERE id = ? AND source IS NULL", Number(e.id)).length) throw new Error("mail introuvable : il n'est pas dans la boîte");
       return "Labelled.";
     case "modifier_evenement": {
-      if (await mains.googleConnu(m)) return mains.modifierEvenement(m, e);
+      if (await mains.boiteConnue(m)) return mains.modifierEvenement(m, e);
       const v = m.sql<{ id: number }>("SELECT id FROM evenements WHERE id = ? AND externe IS NULL", Number(e.id))[0];
       if (!v) throw new Error("événement introuvable : il n'est pas dans l'agenda");
       if (typeof e.titre === "string" && e.titre.trim()) m.sql("UPDATE evenements SET titre_c = ? WHERE id = ?", await m.c(e.titre.trim(), "evenements:titre"), v.id);
@@ -100,7 +104,7 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
       return "Changed.";
     }
     case "repondre_invitation":
-      if (await mains.googleConnu(m)) return mains.repondreInvitation(m, e);
+      if (await mains.boiteConnue(m)) return mains.repondreInvitation(m, e);
       if (!m.sql("SELECT 1 FROM evenements WHERE id = ? AND externe IS NULL", Number(e.id)).length) throw new Error("événement introuvable : il n'est pas dans l'agenda");
       return "Answered.";
     case "retenir":

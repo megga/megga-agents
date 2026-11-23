@@ -2,7 +2,7 @@
 // décision d'autonomie. Leur exécution est dans l'instance (instance.ts), qui seule touche aux données.
 
 import type { OutilDef } from "../../commun/modele";
-import { SERVICES_GOOGLE } from "../../commun/relais";
+import { SERVICES as TOUS } from "../../commun/relais";
 import type { Domaine, DOMAINES_CURSEUR, Genre, NiveauAutonomie } from "./autonomie";
 
 const objet = (proprietes: Record<string, unknown>, requis: string[]) => ({ type: "object", properties: proprietes, required: requis, additionalProperties: false });
@@ -67,7 +67,7 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
   {
     nom: "modifier_evenement",
-    description: "Change the title or the time of a calendar event listed by voir_agenda. Its guests are told by Google. May wait for the user's approval.",
+    description: "Change the title or the time of a calendar event listed by voir_agenda. Its guests are told by the calendar. May wait for the user's approval.",
     schema: objet({ id: { type: "integer" }, titre: texte("New title"), debut: texte("New ISO date-time"), fin: texte("New ISO date-time") }, ["id"]),
     domaine: "agenda",
     // Un événement peut avoir des invités, que Google prévient : toujours un envoi, jamais une action sans tiers.
@@ -75,7 +75,7 @@ export const OUTILS_CLONE: DefOutil[] = [
   },
   {
     nom: "repondre_invitation",
-    description: "Answer an invitation listed by voir_agenda: accepted, declined or tentative. The organizer is told by Google. May wait for the user's approval.",
+    description: "Answer an invitation listed by voir_agenda: accepted, declined or tentative. The organizer is told by the calendar. May wait for the user's approval.",
     schema: objet({ id: { type: "integer" }, reponse: { type: "string", enum: ["accepted", "declined", "tentative"] } }, ["id", "reponse"]),
     domaine: "agenda",
     genre: "envoyer",
@@ -93,7 +93,7 @@ export const OUTILS_CLONE: DefOutil[] = [
 export const OUTILS_TRI: DefOutil[] = OUTILS_CLONE.filter((o) => ["chercher_mails", "lire_mail", "archiver_mail"].includes(o.nom));
 
 /** Les comptes que l'agent d'accueil peut proposer de brancher : le titulaire les branche lui-même (comptes.ts). */
-export const SERVICES = SERVICES_GOOGLE;
+export const SERVICES = TOUS;
 export const ETAPES = ["connaissance", "comptes", "portrait", "autonomie"] as const;
 const NIVEAU = { type: "string", enum: ["observer", "proposer", "agir"] };
 const DOMAINE = { type: "string", enum: ["mails", "agenda", "administratif"] };

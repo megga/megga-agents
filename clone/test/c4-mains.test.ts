@@ -187,7 +187,7 @@ describe("les mains Google (C4.2)", () => {
     const entree = await dans(titulaire, async (m) => JSON.parse(await m.d(m.sql<{ entree_c: string }>("SELECT entree_c FROM a_valider WHERE id = ?", a.aValider)[0].entree_c, "a_valider:entree")));
     expect(entree.gmail_reponse).toBeNull();
     const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
-    expect([r.statut, r.corps.erreur]).toEqual([400, "mail introuvable : il n'est pas dans Gmail"]);
+    expect([r.statut, r.corps.erreur]).toEqual([400, "mail introuvable : il n'est pas dans la boîte"]);
   });
 
   it("un compte à rebrancher : rien ne part, rien n'est dit fait, jamais la boîte d'exemple", async () => {

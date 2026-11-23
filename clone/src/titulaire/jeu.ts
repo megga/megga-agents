@@ -8,7 +8,9 @@
 // effacés dès la réponse. Rien n'est jamais envoyé.
 
 import { classer, contientA } from "../../passerelle/src/classes";
-import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
+import type { RechercheMail } from "../../commun/relais";
+import * as boite from "./boite";
+import { brancheDe, jetonsBoite } from "./comptes";
 import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
@@ -19,7 +21,7 @@ export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
 export const PARTIES_PAR_JOUR = 3;
 /** Où chercher des paires : les réponses du titulaire de l'année. */
-export const RECHERCHE = "in:sent newer_than:365d";
+export const RECHERCHE: RechercheMail = { dossier: "envoyes", jours: 365 };
 /** Un mail lu et effacé aussitôt : jamais plus long que ceci à l'écran. */
 const EXTRAIT = 1500;
 /** Une réponse plus longue se reconnaît à sa longueur, pas à son style : le fil n'est pas joué. */
@@ -64,7 +66,7 @@ export function expirer(m: Magasin, tout = false): void {
 /** Le titulaire, dans un fil : l'adresse du compte Google, et celle de l'inscription. */
 async function moi(m: Magasin): Promise<Set<string>> {
   const s = new Set<string>([(await m.courriel()).toLowerCase()]);
-  const g = (await jetonsGoogle(m))?.courriel;
+  const g = (await jetonsBoite(m))?.courriel;
   if (g) s.add(g.toLowerCase());
   return s;
 }
@@ -82,17 +84,17 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
   const recherches = jourParties === jour() ? Number(r) || 0 : 0;
   if (aujourdhui >= PARTIES_PAR_JOUR || recherches >= RECHERCHES_PAR_JOUR) return { tours: 0, raison: "limite" };
   m.poser("jeu_parties_jour", `${jour()}:${aujourdhui}:${recherches + 1}`);
-  if (!(servicesDe(await jetonsGoogle(m)) as string[]).includes("gmail")) return { tours: 0, raison: "compte" };
-  let acces: string | null;
+  if (!brancheDe(await jetonsBoite(m), "mail")) return { tours: 0, raison: "compte" };
+  let acces: boite.Acces | null;
   try {
-    acces = await accesGoogle(m);
+    acces = await boite.ouvrir(m, "mail");
   } catch {
     return { tours: 0, raison: "panne" };
   }
   if (!acces) return { tours: 0, raison: "compte" };
   const paires: { fil: string; envoye: string }[] = [];
   try {
-    const r = await m.env.RELAIS.lotGmail({ acces, recherche: RECHERCHE, nombre: 20, corps: false });
+    const r = await boite.lot(m, acces, RECHERCHE, { nombre: 20, corps: false });
     const vus = new Set<string>();
     for (const x of r.mails) {
       if (paires.length >= TOURS) break;
@@ -119,9 +121,9 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
  * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu).
  */
-export async function paire(m: Magasin, acces: string, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
+export async function paire(m: Magasin, acces: boite.Acces, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
   // Un fil supprimé chez Gmail rend [] : il n'est plus jouable.
-  const mails = await m.env.RELAIS.filGmail({ acces, fil });
+  const mails = await boite.fil(m, acces, fil);
   const i = mails.findIndex((x) => x.id === envoye);
   if (i <= 0) return null;
   const nous = await moi(m);
@@ -157,9 +159,9 @@ export async function tourSuivant(m: Magasin): Promise<{ tour: TourMontre | null
   if (pret) return { tour: await montrer(m, pret.id) };
   if (m.reglage("coupe_megga") === "1") return { tour: null, raison: "pause" };
   if (m.depenseDuJour().atteint) return { tour: null, raison: "plafond" };
-  let acces: string | null;
+  let acces: boite.Acces | null;
   try {
-    acces = await accesGoogle(m);
+    acces = await boite.ouvrir(m, "mail");
   } catch {
     return { tour: null, raison: "panne" };
   }

@@ -4,7 +4,7 @@
 // ni les mails, ni les brouillons, ni les tâches qui les ont écrits ; seulement des nombres (docs/clone-agent/17-essais-c3.md).
 // La dépense des modèles, elle, est comptée au titulaire comme toute autre. Réservé aux essais.
 
-import { accesGoogle } from "./comptes";
+import * as boite from "./boite";
 import { paire, propre, RECHERCHE } from "./jeu";
 import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
@@ -58,9 +58,9 @@ export type Ecart = {
 export async function mesurerEcart(m: Magasin, n = 10): Promise<Ecart | { raison: string }> {
   // Un titulaire en niveau strict n'envoie rien à Claude : il n'y a pas d'écart à mesurer.
   if (m.config().clone.niveau === "strict") return { raison: "strict" };
-  const acces = await accesGoogle(m).catch(() => null);
+  const acces = await boite.ouvrir(m, "mail").catch(() => null);
   if (!acces) return { raison: "compte" };
-  const r = await m.env.RELAIS.lotGmail({ acces, recherche: RECHERCHE, nombre: 20, corps: false });
+  const r = await boite.lot(m, acces, RECHERCHE, { nombre: 20, corps: false });
   const l = { avec: { d: [] as number[], k: [] as number[], p: 0, n: [] as number[] }, sans: { d: [] as number[], k: [] as number[], p: 0, n: [] as number[] } };
   let fils = 0;
   let attendus = 0;

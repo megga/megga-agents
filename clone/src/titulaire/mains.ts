@@ -1,11 +1,17 @@
-// Les mains Google du clone (lot C4.2) : lire, envoyer, archiver, créer un événement chez Gmail et dans l'agenda, par le
-// relais, seule sortie. Une action n'est dite faite que confirmée par Google. Un mail part après une courte fenêtre où le
+// Les mains du clone (lot C4.2, Outlook au lot C4.5) : lire, envoyer, archiver, créer un événement dans la boîte et l'agenda
+// du titulaire, chez Google ou chez Microsoft (boite.ts), par le relais, seule sortie. Une action n'est dite faite que
+// confirmée par le fournisseur. Un mail part après une courte fenêtre où le
 // titulaire peut l'annuler (Gmail n'a pas d'envoi programmé par son API). Sans compte Google branché, faire.ts garde la
 // boîte d'exemple, rangée dans l'instance.
 
-import type { EvenementLu, MailLu, ServiceGoogle } from "../../commun/relais";
-import { accesGoogle, compteGoogle, ecritureGoogle, estBranche, servicesDe } from "./comptes";
+import type { EvenementLu, Fournisseur, MailLu } from "../../commun/relais";
+import * as boite from "./boite";
+import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
+
+/** Le nom de la boîte et de son fournisseur, dans ce que le clone lit (jamais le nom d'un modèle). */
+const BOITE: Record<Fournisseur, string> = { google: "Gmail", microsoft: "Outlook" };
+const CHEZ: Record<Fournisseur, string> = { google: "Google", microsoft: "Microsoft" };
 
 /** La fenêtre d'annulation d'un mail validé (choix de Julien du 23.11.2026). */
 export const FENETRE_ENVOI_MS = 20_000;
@@ -25,28 +31,39 @@ export function signer(corps: string, sig: string): string {
 }
 
 /**
- * Un compte Google existe (branché, ou à rebrancher) : le clone agit chez Google, jamais dans la boîte d'exemple. Sans lui
- * seulement, faire.ts garde la boîte d'exemple (un essai sans compte).
+ * Une boîte existe (Google ou Microsoft, branchée ou à rebrancher) : le clone agit chez son fournisseur, jamais dans la
+ * boîte d'exemple. Sans elle seulement, faire.ts garde la boîte d'exemple (un essai sans compte).
  */
-export async function googleConnu(m: Magasin): Promise<boolean> {
-  return (await compteGoogle(m)) !== null;
+export async function boiteConnue(m: Magasin): Promise<boolean> {
+  return (await compteBoite(m)) !== null;
 }
 
-/** Ce service est-il branché chez Google (pour lire) ? */
-export const chezGoogle = (m: Magasin, service: ServiceGoogle) => estBranche(m, service);
+/** Le fournisseur de la boîte gardée ; null sans boîte. */
+export async function fournisseur(m: Magasin): Promise<Fournisseur | null> {
+  return (await compteBoite(m))?.fournisseur ?? null;
+}
+
+/** Les mails ou l'agenda sont-ils branchés (pour lire) ? */
+export const branche = async (m: Magasin, d: Domaine) => {
+  const f = await fournisseur(m);
+  return !!f && estBranche(m, serviceDe(f, d));
+};
 
 /**
- * Un jeton d'accès pour ce service : refusé si le compte est à rebrancher, si le service n'est pas branché, ou, pour agir,
- * sans l'autorisation d'agir. Jamais de repli : une action qui ne peut se faire chez Google ne se fait pas.
+ * Un accès aux mails ou à l'agenda : refusé si le compte est à rebrancher, si le service n'est pas branché, ou, pour agir,
+ * sans l'autorisation d'agir. Jamais de repli : une action qui ne peut se faire chez le fournisseur ne se fait pas.
  */
-async function accesPour(m: Magasin, service: ServiceGoogle, ecrire: boolean): Promise<string> {
-  const g = await compteGoogle(m);
-  if (!g || g.etat !== "branche") throw new Error("compte Google à rebrancher");
-  if (!servicesDe(g.jetons).includes(service)) throw new Error(`${service === "gmail" ? "Gmail" : "Agenda Google"} non branché : le brancher dans Mes comptes`);
-  if (ecrire && !(await ecritureGoogle(m, service))) throw new Error("actions non autorisées : autoriser les actions dans Mes comptes");
-  const a = await accesGoogle(m);
-  if (!a) throw new Error("compte Google à rebrancher");
-  return a;
+async function accesPour(m: Magasin, d: Domaine, ecrire: boolean): Promise<boite.Acces> {
+  const g = await compteBoite(m);
+  if (!g) throw new Error("compte à rebrancher");
+  const nom = CHEZ[g.fournisseur];
+  if (g.etat !== "branche") throw new Error(`compte ${nom} à rebrancher`);
+  const service = serviceDe(g.fournisseur, d);
+  if (!servicesDe(g.jetons).includes(service)) throw new Error(`${NOMS[service]} non branché : le brancher dans Mes comptes`);
+  if (ecrire && !(await ecritureBoite(m, d))) throw new Error("actions non autorisées : autoriser les actions dans Mes comptes");
+  const a = await accesBoite(m);
+  if (!a) throw new Error(`compte ${nom} à rebrancher`);
+  return { fournisseur: g.fournisseur, acces: a, courriel: g.jetons.courriel };
 }
 
 /** Les sorties créées pendant l'action en cours, rattachées ensuite à sa ligne du journal (lier). */
@@ -55,7 +72,7 @@ function noter(m: Magasin): void {
   neuves.set(m, [...(neuves.get(m) ?? []), m.dernier()]);
 }
 
-/** Un identifiant d'événement pour Google : base32hex (a à v, 0 à 9). */
+/** Un identifiant d'événement choisi par le clone : base32hex (a à v, 0 à 9), qu'acceptent Google et Microsoft. */
 const idEvenement = () => Array.from(crypto.getRandomValues(new Uint8Array(26)), (o) => "0123456789abcdefghijklmnopqrstuv"[o % 32]).join("");
 const idEvenementValide = (v: unknown): v is string => typeof v === "string" && /^[a-v0-9]{5,1024}$/.test(v);
 
@@ -91,8 +108,10 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
   // Une proposition faite avec un compte Google ne se fait que chez Google : débranché, elle ne retombe jamais sur la boîte
   // d'exemple. Un événement reçoit son identifiant chez Google dès la proposition (un second essai ne le crée pas deux fois).
   // Les clés internes ne viennent jamais du modèle : retirées avant d'être posées ici.
-  const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, ...propre } = e0;
-  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...propre, google: true } : { ...propre };
+  // La boîte est figée aussi (lot C4.5) : une proposition faite chez Google ne se fait jamais chez Microsoft, ni l'inverse.
+  const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, boite: _b, ...propre } = e0;
+  const f = await fournisseur(m);
+  const e: Record<string, unknown> = f ? { ...propre, google: true, boite: f } : { ...propre };
   if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {
     const n = numero(v);
@@ -126,15 +145,15 @@ function gmailDe(m: Magasin, v: unknown, fige: unknown): { externe: string; fil:
   const n = numero(v);
   const x = n ? m.sql<{ externe: string | null; fil: string | null }>("SELECT externe, fil FROM mails WHERE id = ?", n)[0] : undefined;
   // Figé à rien (null) : la proposition ne visait aucun mail de Gmail.
-  if (fige === null) throw new Error("mail introuvable : il n'est pas dans Gmail");
+  if (fige === null) throw new Error("mail introuvable : il n'est pas dans la boîte");
   if (typeof fige === "string" && x?.externe !== fige) throw new Error("mail introuvable : il n'est plus dans la boîte");
   return x?.externe ? { externe: x.externe, fil: x.fil } : null;
 }
 
-/** Le lien vers un fil chez Gmail, dans le bon compte. */
+/** Le lien vers un fil, dans le bon compte (chez Gmail seulement). */
 async function lienFil(m: Magasin, fil: string): Promise<string | null> {
-  const compte = (await compteGoogle(m))?.jetons.courriel;
-  return compte && /^[A-Za-z0-9_-]{1,64}$/.test(fil) ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(compte)}#all/${fil}` : null;
+  const g = await compteBoite(m);
+  return g ? boite.lienFil({ fournisseur: g.fournisseur, courriel: g.jetons.courriel }, fil) : null;
 }
 
 /**
@@ -158,25 +177,26 @@ async function retenir(m: Magasin, x: MailLu): Promise<number> {
   return m.dernier();
 }
 
-/** Un terme de recherche Gmail : sans guillemets ni parenthèses, qui changeraient la recherche. */
+/** Un terme de recherche : sans guillemets ni parenthèses, qui changeraient la recherche. */
 const terme = (v: unknown) => String(v ?? "").replace(/["()\r\n{}]/g, " ").trim().slice(0, 100);
 
 export async function chercherMails(m: Magasin, e: Record<string, unknown>): Promise<string> {
-  const q = ["-in:chats", "-in:drafts"];
-  if (terme(e.de)) q.push(`from:(${terme(e.de)})`);
-  if (terme(e.requete)) q.push(terme(e.requete));
-  if (e.non_lus) q.push("is:unread", "in:inbox");
-  const r = await m.env.RELAIS.lotGmail({ acces: await accesPour(m, "gmail", false), recherche: q.join(" "), nombre: 20, corps: false });
+  const r = await boite.lot(
+    m,
+    await accesPour(m, "mail", false),
+    { dossier: e.non_lus ? "reception" : "tous", ...(terme(e.de) ? { de: terme(e.de) } : {}), ...(terme(e.requete) ? { mots: terme(e.requete) } : {}), ...(e.non_lus ? { nonLus: true } : {}) },
+    { nombre: 20, corps: false },
+  );
   const l = [];
   for (const x of r.mails) l.push({ id: await retenir(m, x), sens: x.sens, de: x.de, a: x.a, sujet: x.sujet, date: new Date(x.date).toISOString() });
   return JSON.stringify(l);
 }
 
-/** Un mail relu chez Gmail, avec son corps (rendu au modèle, jamais gardé). */
+/** Un mail relu dans la boîte, avec son corps (rendu au modèle, jamais gardé). */
 export async function lireMail(m: Magasin, id: number): Promise<string> {
   const x = m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", id)[0];
-  if (!x?.externe) throw new Error("no such email in Gmail");
-  const lu = await m.env.RELAIS.mailGmail({ acces: await accesPour(m, "gmail", false), id: x.externe });
+  if (!x?.externe) throw new Error("no such email in the mailbox");
+  const lu = await boite.mail(m, await accesPour(m, "mail", false), x.externe);
   if (!lu) throw new Error("no such email");
   return JSON.stringify({ id, de: lu.de, a: lu.a, sujet: lu.sujet, date: new Date(lu.date).toISOString(), corps: lu.corps });
 }
@@ -186,7 +206,7 @@ export async function lireMail(m: Magasin, id: number): Promise<string> {
  * Gmail reste dans son fil.
  */
 export async function prevoirEnvoi(m: Magasin, e: Record<string, unknown>): Promise<string> {
-  await accesPour(m, "gmail", true);
+  await accesPour(m, "mail", true);
   const enReponse = e.en_reponse_a !== undefined ? gmailDe(m, e.en_reponse_a, e.gmail_reponse)?.externe : null;
   // Un identifiant de message propre à cet envoi : un nouvel essai vérifie d'abord chez Gmail qu'il n'est pas déjà parti.
   const messageId = `<${crypto.randomUUID()}@clone.megga.ai>`;
@@ -246,10 +266,10 @@ export async function partir(m: Magasin, id: number): Promise<void> {
   }
   let r: { id: string; fil: string } | null = null;
   try {
-    const acces = await accesPour(m, "gmail", true);
-    // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). Gmail le dit.
+    const acces = await accesPour(m, "mail", true);
+    // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). La boîte le dit.
     if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);
-    r ??= await m.env.RELAIS.envoyerGmail({ acces, ...mail });
+    r ??= await boite.envoyer(m, acces, mail);
   } catch (x) {
     const message = (x as Error).message;
     const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);
@@ -263,7 +283,7 @@ export async function partir(m: Magasin, id: number): Promise<void> {
     if (message.startsWith("incertain")) {
       m.sql("UPDATE sorties SET etat = 'incertain', entree_c = NULL WHERE id = ?", id);
       m.compter("mails_incertains");
-      await notifier(m, `Un mail est peut-être parti, à vérifier dans Gmail : ${mail.sujet.slice(0, 120)}`);
+      await notifier(m, `Un mail est peut-être parti, à vérifier dans ${BOITE[(await fournisseur(m)) ?? "google"]} : ${mail.sujet.slice(0, 120)}`);
       return;
     }
     await echouer(mail.sujet);
@@ -285,11 +305,11 @@ export async function partir(m: Magasin, id: number): Promise<void> {
  * Le mail est-il déjà parti (un essai d'avant dont la réponse s'est perdue) ? Par son identifiant de message d'abord ; Gmail
  * pouvant le remplacer, aussi par le destinataire et le sujet, parmi les envoyés depuis sa création.
  */
-async function dejaParti(m: Magasin, acces: string, mail: { a: string; sujet: string; messageId: string }, depuis: number): Promise<{ id: string; fil: string } | null> {
-  const parId = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent rfc822msgid:${mail.messageId.replace(/[<>]/g, "")}`, nombre: 1, corps: false });
+async function dejaParti(m: Magasin, acces: boite.Acces, mail: { a: string; sujet: string; messageId: string }, depuis: number): Promise<{ id: string; fil: string } | null> {
+  const parId = await boite.lot(m, acces, { dossier: "envoyes", messageId: mail.messageId }, { nombre: 1, corps: false });
   if (parId.mails[0]) return { id: parId.mails[0].id, fil: parId.mails[0].fil };
   const a = (mail.a.match(/<([^>]+)>/)?.[1] ?? mail.a).trim().toLowerCase();
-  const recents = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent to:${a} after:${Math.floor(depuis / 1000) - 60}`, nombre: 20, corps: false });
+  const recents = await boite.lot(m, acces, { dossier: "envoyes", a, depuis: depuis - 60_000 }, { nombre: 20, corps: false });
   const x = recents.mails.find((y) => y.sujet === mail.sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
   return x ? { id: x.id, fil: x.fil } : null;
 }
@@ -311,7 +331,7 @@ export function annuler(m: Magasin, episode: number): boolean {
   return true;
 }
 
-/** Débrancher Google : chaque mail encore dans sa fenêtre est annulé, son texte retiré du journal. Rend leur nombre. */
+/** Débrancher la boîte : chaque mail encore dans sa fenêtre est annulé, son texte retiré du journal. Rend leur nombre. */
 export async function annulerTout(m: Magasin): Promise<number> {
   const l = m.sql<{ id: number }>("SELECT id FROM sorties WHERE etat = 'en_attente'");
   for (const { id } of l) {
@@ -340,9 +360,10 @@ export function oublierNeuves(m: Magasin): void {
 
 export async function archiver(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const x = gmailDe(m, e.id, e.gmail);
-  if (!x) throw new Error("mail introuvable : il n'est pas dans Gmail");
-  const ok = await m.env.RELAIS.archiverGmail({ acces: await accesPour(m, "gmail", true), id: x.externe });
-  if (!ok) throw new Error("Gmail n'a pas confirmé : le mail n'est peut-être plus dans la boîte");
+  if (!x) throw new Error("mail introuvable : il n'est pas dans la boîte");
+  const a = await accesPour(m, "mail", true);
+  const ok = await boite.archiver(m, a, x.externe);
+  if (!ok) throw new Error(`${BOITE[a.fournisseur]} n'a pas confirmé : le mail n'est peut-être plus dans la boîte`);
   m.sql("UPDATE mails SET archive = 1 WHERE externe = ?", x.externe);
   const lien = x.fil ? await lienFil(m, x.fil) : null;
   m.sql(
@@ -354,13 +375,13 @@ export async function archiver(m: Magasin, e: Record<string, unknown>): Promise<
     Date.now(),
   );
   noter(m);
-  return "Archived (confirmed by Gmail).";
+  return `Archived (confirmed by ${BOITE[a.fournisseur]}).`;
 }
 
 export async function creerEvenement(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const avec = Array.isArray(e.avec) ? e.avec.map(String) : [];
-  const r = await m.env.RELAIS.creerEvenementGoogle({
-    acces: await accesPour(m, "google_agenda", true),
+  const a = await accesPour(m, "agenda", true);
+  const r = await boite.creerEvenement(m, a, {
     id: idEvenementValide(e.google_id) ? e.google_id : idEvenement(),
     titre: String(e.titre ?? "").slice(0, 300),
     debut: String(e.debut ?? ""),
@@ -379,7 +400,7 @@ export async function creerEvenement(m: Magasin, e: Record<string, unknown>): Pr
   );
   m.sql("INSERT INTO sorties (genre, part_le, etat, externe, lien, cree_le) VALUES ('evenement', ?, 'parti', ?, ?, ?)", Date.now(), r.id, r.lien ? await m.c(r.lien, "sorties:lien") : null, Date.now());
   noter(m);
-  return avec.length ? "Created in the calendar (confirmed by Google); the guests receive the invitation." : "Created in the calendar (confirmed by Google).";
+  return avec.length ? `Created in the calendar (confirmed by ${CHEZ[a.fournisseur]}); the guests receive the invitation.` : `Created in the calendar (confirmed by ${CHEZ[a.fournisseur]}).`;
 }
 
 /** Un événement lu dans l'agenda, gardé sous un numéro (le même événement garde le même numéro), pour que les outils le désignent. */
@@ -410,7 +431,7 @@ async function retenirEvenement(m: Magasin, v: EvenementLu): Promise<number> {
 }
 
 export async function voirAgenda(m: Magasin, e: Record<string, unknown>): Promise<string> {
-  const r = await m.env.RELAIS.lotAgenda({ acces: await accesPour(m, "google_agenda", false), depuis: String(e.du ?? ""), jusqua: String(e.au ?? "") });
+  const r = await boite.agenda(m, await accesPour(m, "agenda", false), { depuis: String(e.du ?? ""), jusqua: String(e.au ?? "") });
   const l = [];
   for (const v of r.evenements)
     l.push({ id: await retenirEvenement(m, v), titre: v.titre, debut: v.debut, fin: v.fin, avec: v.avec, ...(v.reponse ? { invitation: v.reponse } : {}) });
@@ -434,28 +455,31 @@ async function sortie(m: Magasin, genre: string, externe: string, lien: string |
 
 export async function etiqueter(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const x = gmailDe(m, e.id, e.gmail);
-  if (!x) throw new Error("mail introuvable : il n'est pas dans Gmail");
-  const ok = await m.env.RELAIS.etiqueterGmail({ acces: await accesPour(m, "gmail", true), id: x.externe, etiquette: String(e.etiquette ?? "").slice(0, 100) });
-  if (!ok) throw new Error("Gmail n'a pas confirmé : le mail n'est peut-être plus dans la boîte");
+  if (!x) throw new Error("mail introuvable : il n'est pas dans la boîte");
+  const a = await accesPour(m, "mail", true);
+  const ok = await boite.etiqueter(m, a, x.externe, String(e.etiquette ?? "").slice(0, 100));
+  if (!ok) throw new Error(`${BOITE[a.fournisseur]} n'a pas confirmé : le mail n'est peut-être plus dans la boîte`);
   await sortie(m, "etiquette", x.externe, x.fil ? await lienFil(m, x.fil) : null, x.fil);
-  return "Labelled (confirmed by Gmail).";
+  return `Labelled (confirmed by ${BOITE[a.fournisseur]}).`;
 }
 
 export async function modifierEvenement(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const id = evenementDe(m, e.id, e.google_ev);
   const champ = (k: string) => (typeof e[k] === "string" && (e[k] as string).trim() ? { [k]: (e[k] as string).trim() } : {});
-  const r = await m.env.RELAIS.modifierEvenementGoogle({ acces: await accesPour(m, "google_agenda", true), id, ...champ("titre"), ...champ("debut"), ...champ("fin"), fuseau: m.config().fuseau });
+  const a = await accesPour(m, "agenda", true);
+  const r = await boite.modifierEvenement(m, a, { id, ...champ("titre"), ...champ("debut"), ...champ("fin"), fuseau: m.config().fuseau });
   if (typeof e.titre === "string" && e.titre.trim()) m.sql("UPDATE evenements SET titre_c = ? WHERE externe = ?", await m.c(e.titre.trim(), "evenements:titre"), id);
   if (typeof e.debut === "string" && e.debut.trim()) m.sql("UPDATE evenements SET debut = ? WHERE externe = ?", e.debut.trim(), id);
   if (typeof e.fin === "string" && e.fin.trim()) m.sql("UPDATE evenements SET fin = ? WHERE externe = ?", e.fin.trim(), id);
   await sortie(m, "modification", id, r.lien);
-  return "Changed in the calendar (confirmed by Google); the guests are told.";
+  return `Changed in the calendar (confirmed by ${CHEZ[a.fournisseur]}); the guests are told.`;
 }
 
 export async function repondreInvitation(m: Magasin, e: Record<string, unknown>): Promise<string> {
   const id = evenementDe(m, e.id, e.google_ev);
   const reponse = String(e.reponse ?? "") as "accepted" | "declined" | "tentative";
-  const r = await m.env.RELAIS.repondreInvitationGoogle({ acces: await accesPour(m, "google_agenda", true), id, reponse });
+  const a = await accesPour(m, "agenda", true);
+  const r = await boite.repondreInvitation(m, a, { id, reponse });
   await sortie(m, "invitation", id, r.lien);
-  return "Answered (confirmed by Google); the organizer is told.";
+  return `Answered (confirmed by ${CHEZ[a.fournisseur]}); the organizer is told.`;
 }

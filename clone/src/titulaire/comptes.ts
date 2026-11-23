@@ -1,11 +1,19 @@
 // Les comptes branchés par le titulaire lui-même (lot C2.2, docs/clone-agent/03, « Brancher les comptes »).
 //
-// Google : une seule autorisation par titulaire (la ligne « google » de la table comptes), qui grandit service par
-// service (Gmail, puis l'agenda) ; ses jetons sont chiffrés avec la clé du titulaire et ne quittent l'instance que vers
+// La boîte du titulaire : Google (lot C2.2) ou Microsoft (lot C4.5), une seule à la fois (choix de Julien du 23.11.2026).
+// Une seule autorisation par titulaire (la ligne « google » ou « microsoft » de la table comptes), qui grandit service par
+// service (les mails, puis l'agenda) ; ses jetons sont chiffrés avec la clé du titulaire et ne quittent l'instance que vers
 // le relais. Le connecteur « demo » (la boîte d'exemple du prototype) reste à part.
 
-import { PORTEES, PORTEES_ECRITURE, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { AGENDA, ECRITURE, type Fournisseur, LECTURE, MAIL, type Service, SERVICES, fournisseurDe } from "../../commun/relais";
 import type { Magasin } from "./magasin";
+
+export const FOURNISSEURS: Fournisseur[] = ["google", "microsoft"];
+export type Domaine = "mail" | "agenda";
+/** Le service des mails ou de l'agenda chez ce fournisseur. */
+export const serviceDe = (f: Fournisseur, d: Domaine): Service => (d === "mail" ? MAIL[f] : AGENDA[f]);
+/** Le nom d'un service, pour un message au titulaire. */
+export const NOMS: Record<Service, string> = { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" };
 
 export interface JetonsGardes {
   renouvellement?: string;
@@ -16,33 +24,46 @@ export interface JetonsGardes {
   sujet: string;
 }
 
-/** Les jetons du compte Google branché, qui servent à lire ; null s'il n'y en a pas, ou s'il est à rebrancher. */
-export async function jetonsGoogle(m: Magasin): Promise<JetonsGardes | null> {
-  const g = await compteGoogle(m);
+/** Des jetons, avec le fournisseur de la boîte. */
+export type Jetons = JetonsGardes & { fournisseur: Fournisseur };
+
+/** Les jetons de la boîte branchée, qui servent à lire ; null s'il n'y en a pas, ou si elle est à rebrancher. */
+export async function jetonsBoite(m: Magasin): Promise<Jetons | null> {
+  const g = await compteBoite(m);
   return g?.etat === "branche" ? g.jetons : null;
 }
 
-/** Le compte Google gardé, branché ou à rebrancher (l'autorisation retirée chez Google) : le même compte, qu'on peut débrancher. */
-export async function compteGoogle(m: Magasin): Promise<{ etat: string; jetons: JetonsGardes } | null> {
-  const l = m.sql<{ etat: string; jetons_c: string | null }>("SELECT etat, jetons_c FROM comptes WHERE fournisseur = 'google'")[0];
-  return l?.jetons_c ? { etat: l.etat, jetons: JSON.parse(await m.d(l.jetons_c, "comptes:google")) as JetonsGardes } : null;
+/** La boîte gardée, branchée ou à rebrancher (l'autorisation retirée chez le fournisseur) : le même compte, qu'on peut débrancher. */
+export async function compteBoite(m: Magasin): Promise<{ fournisseur: Fournisseur; etat: string; jetons: Jetons } | null> {
+  const l = m.sql<{ fournisseur: Fournisseur; etat: string; jetons_c: string | null }>("SELECT fournisseur, etat, jetons_c FROM comptes WHERE fournisseur IN ('google', 'microsoft') ORDER BY cree_le LIMIT 1")[0];
+  if (!l?.jetons_c) return null;
+  const jetons = JSON.parse(await m.d(l.jetons_c, `comptes:${l.fournisseur}`)) as JetonsGardes;
+  return { fournisseur: l.fournisseur, etat: l.etat, jetons: { ...jetons, fournisseur: l.fournisseur } };
 }
 
-/** Les services Google que l'autorisation couvre vraiment (le titulaire peut décocher un accès chez Google). */
-export const servicesDe = (j: JetonsGardes | null): ServiceGoogle[] => (j ? SERVICES_GOOGLE.filter((s) => j.portees.includes(PORTEES[s])) : []);
+/** Des accès couverts par l'autorisation (« A B » : tous les deux), sans tenir compte des majuscules. */
+const couvre = (j: JetonsGardes, portees: string) => portees.split(" ").every((p) => j.portees.some((x) => x.toLowerCase() === p.toLowerCase()));
+
+/** Les services que l'autorisation couvre vraiment (le titulaire peut décocher un accès chez le fournisseur). */
+export const servicesDe = (j: JetonsGardes | null): Service[] =>
+  // Chez Microsoft, l'accès qui écrit permet aussi de lire.
+  j ? SERVICES.filter((s) => couvre(j, LECTURE[s]) || (fournisseurDe(s) === "microsoft" && couvre(j, ECRITURE[s].split(" ")[0]))) : [];
 
 /** Les services où le titulaire a autorisé son clone à agir (lot C4.2) : l'accès en écriture, en plus de la lecture. */
-export const ecrituresDe = (j: JetonsGardes | null): ServiceGoogle[] =>
-  (j ? SERVICES_GOOGLE.filter((s) => j.portees.includes(PORTEES[s]) && j.portees.includes(PORTEES_ECRITURE[s])) : []);
+export const ecrituresDe = (j: JetonsGardes | null): Service[] => (j ? servicesDe(j).filter((s) => couvre(j, ECRITURE[s])) : []);
 
-/** Le service Google branché et autorisé à agir : le clone y agit vraiment ; sinon null. */
-export async function ecritureGoogle(m: Magasin, service: ServiceGoogle): Promise<boolean> {
-  return ecrituresDe(await jetonsGoogle(m)).includes(service);
+/** Les mails ou l'agenda de la boîte branchée. */
+export const brancheDe = (j: Jetons | null, d: Domaine): boolean => !!j && servicesDe(j).includes(serviceDe(j.fournisseur, d));
+
+/** Les mails ou l'agenda, branchés et autorisés à agir : le clone y agit vraiment. */
+export async function ecritureBoite(m: Magasin, d: Domaine): Promise<boolean> {
+  const j = await jetonsBoite(m);
+  return !!j && ecrituresDe(j).includes(serviceDe(j.fournisseur, d));
 }
 
 /** Ce qui est branché, service par service, avec le compte : pour l'app et pour l'agent d'accueil. Jamais un jeton. */
 export async function comptesBranches(m: Magasin): Promise<{ service: string; etat: string; compte?: string; agir?: boolean }[]> {
-  const g = await compteGoogle(m);
+  const g = await compteBoite(m);
   const j = g?.jetons ?? null;
   const ecrit = ecrituresDe(j);
   const l: { service: string; etat: string; compte?: string; agir?: boolean }[] = servicesDe(j).map((service) => ({
@@ -51,7 +72,7 @@ export async function comptesBranches(m: Magasin): Promise<{ service: string; et
     ...(j?.courriel ? { compte: j.courriel } : {}),
     agir: ecrit.includes(service),
   }));
-  for (const c of m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes WHERE fournisseur <> 'google' ORDER BY cree_le"))
+  for (const c of m.sql<{ fournisseur: string; etat: string }>("SELECT fournisseur, etat FROM comptes WHERE fournisseur NOT IN ('google', 'microsoft') ORDER BY cree_le"))
     l.push({ service: c.fournisseur, etat: c.etat });
   return l;
 }
@@ -60,20 +81,24 @@ export async function comptesBranches(m: Magasin): Promise<{ service: string; et
  * Un jeton d'accès valable une minute au moins (lot C3.1) : le gardé, ou un neuf par le relais. null si l'autorisation n'existe
  * plus chez Google (le titulaire l'a retirée) : le compte passe « à rebrancher », et rien ne se lit plus.
  */
-export async function accesGoogle(m: Magasin): Promise<string | null> {
-  const j = await jetonsGoogle(m);
+export async function accesBoite(m: Magasin): Promise<string | null> {
+  const j = await jetonsBoite(m);
   if (!j) return null;
   if (j.expire - Date.now() > 60_000) return j.acces;
   if (!j.renouvellement) return null;
-  const neuf = await m.env.RELAIS.renouvelerGoogle(j.renouvellement);
+  const f = j.fournisseur;
+  const neuf = f === "microsoft" ? await m.env.RELAIS.renouvelerMicrosoft({ renouvellement: j.renouvellement, portees: j.portees }) : await m.env.RELAIS.renouvelerGoogle(j.renouvellement);
   if (!neuf) {
-    m.sql("UPDATE comptes SET etat = 'a_rebrancher' WHERE fournisseur = 'google'");
-    m.compter("google_a_rebrancher");
+    m.sql("UPDATE comptes SET etat = 'a_rebrancher' WHERE fournisseur = ?", f);
+    m.compter(`${f}_a_rebrancher`);
     return null;
   }
-  // Les accès qu'il couvre encore, tels que Google les dit (le titulaire peut en avoir retiré un).
-  const portees = j.portees.filter((p) => neuf.portees.length === 0 || neuf.portees.includes(p));
-  m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = 'google'", await m.c(JSON.stringify({ ...j, acces: neuf.acces, expire: neuf.expire, portees }), "comptes:google"));
+  // Les accès qu'il couvre encore, tels que le fournisseur les dit (le titulaire peut en avoir retiré un).
+  const portees = j.portees.filter((p) => neuf.portees.length === 0 || neuf.portees.some((x) => x.toLowerCase() === p.toLowerCase()));
+  const { fournisseur: _, ...garde } = j;
+  // Microsoft rend un nouveau jeton de longue durée, qui remplace l'ancien.
+  const renouvellement = "renouvellement" in neuf && neuf.renouvellement ? { renouvellement: neuf.renouvellement } : {};
+  m.sql("UPDATE comptes SET jetons_c = ? WHERE fournisseur = ?", await m.c(JSON.stringify({ ...garde, ...renouvellement, acces: neuf.acces, expire: neuf.expire, portees }), `comptes:${f}`), f);
   return neuf.acces;
 }
 
@@ -122,7 +147,8 @@ async function garderARevoquer(m: Magasin, l: ARevoquer[]): Promise<void> {
 export async function reessayerRevocations(m: Magasin): Promise<boolean> {
   const l = await aRevoquer(m);
   if (!l.length) return true;
-  const branche = (await jetonsGoogle(m))?.sujet;
+  const b = await jetonsBoite(m);
+  const branche = b?.fournisseur === "google" ? b.sujet : undefined;
   const reste: ARevoquer[] = [];
   for (const x of l) {
     if (branche && x.sujet === branche) continue;
