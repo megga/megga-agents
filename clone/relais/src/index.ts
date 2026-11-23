@@ -429,8 +429,11 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     const invites = ev.attendees ?? [];
     // Seulement la réponse du titulaire lui-même (self) : jamais celle d'un autre invité.
     if (!invites.some((x) => x.self === true)) throw new Error("demande refusée : le titulaire n'est pas invité");
+    // Seulement sa propre réponse (attendeesOmitted) : la liste des autres invités n'est jamais renvoyée, ni écrasée.
+    const soi = invites.find((x) => x.self === true) as Invite;
     const r = await ecrireApi<{ id?: string; htmlLink?: string; attendees?: Invite[] }>(`${url}?sendUpdates=all`, d.acces, "PATCH", {
-      attendees: invites.map((x) => (x.self === true ? { ...x, responseStatus: d.reponse } : x)),
+      attendeesOmitted: true,
+      attendees: [{ email: soi.email, responseStatus: d.reponse }],
     });
     if (r.id !== d.id || !(r.attendees ?? []).some((x) => x.self === true && x.responseStatus === d.reponse)) throw new Error("Google n'a pas confirmé la réponse");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };

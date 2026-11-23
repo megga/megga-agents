@@ -71,7 +71,11 @@ async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<Ev
     titre: typeof a?.titre === "string" ? a.titre : v ? await m.d(v.titre_c, "evenements:titre") : "",
     debut: typeof a?.debut === "string" ? a.debut : (v?.debut ?? ""),
     fin: typeof a?.fin === "string" ? a.fin : (v?.fin ?? ""),
-    avec: v?.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [],
+    avec: Array.isArray((a as { avec?: unknown } | null)?.avec)
+      ? ((a as { avec: unknown[] }).avec.map(String))
+      : v?.avec_c
+        ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[])
+        : [],
   };
 }
 

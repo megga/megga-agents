@@ -115,13 +115,29 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
     const [patch] = (await (await env.FAUX.fetch("https://x/__journal")).json() as Json[]).filter((x) => x.methode === "PATCH");
-    expect(JSON.parse(patch.corps).attendees).toEqual([
-      { email: "julie@exemple.fr", organizer: true, responseStatus: "accepted" },
-      { email: "camille@gmail.example", self: true, responseStatus: "declined" },
-    ]);
+    // Seulement sa propre réponse : la liste des autres invités n'est jamais renvoyée.
+    expect(JSON.parse(patch.corps)).toEqual({ attendeesOmitted: true, attendees: [{ email: "camille@gmail.example", responseStatus: "declined" }] });
+    // Une réponse hors de la liste n'est jamais proposée.
+    expect(await outil(jeton, "repondre_invitation", { id: julie.id, reponse: "peut-etre" })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
     const b = await outil(jeton, "repondre_invitation", { id: conges.id, reponse: "accepted" });
     const r = await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" });
     expect([r.statut, r.corps.erreur]).toEqual([400, "demande refusée : le titulaire n'est pas invité"]);
+  });
+
+  it("un numéro qui ne mène à aucun événement, proposé avant la lecture : jamais résolu plus tard vers un autre", async () => {
+    const { jeton, titulaire } = await inscrire("c42c-numero@exemple.fr");
+    await brancher(jeton, "google_agenda", "code-agenda");
+    await brancher(jeton, "google_agenda", "code-ecriture", true);
+    const a = await outil(jeton, "repondre_invitation", { id: 1, reponse: "declined" });
+    expect(a.decision).toBe("proposer");
+    // Lu ensuite, l'agenda donne le numéro 1 à un vrai événement.
+    expect((await dansEvenements(jeton, titulaire))[0].id).toBe(1);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    expect([r.statut, r.corps.erreur]).toEqual([400, "événement introuvable : il n'est pas dans l'agenda"]);
+    expect((await (await env.FAUX.fetch("https://x/__journal")).json() as Json[]).filter((x) => x.methode === "PATCH")).toEqual([]);
+    // Changer l'heure demande le début et une fin après lui.
+    expect(await outil(jeton, "modifier_evenement", { id: 1, debut: "2026-12-01T11:00:00" })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
   });
 
   it("un événement figé à la proposition : repris par un autre, il est refusé", async () => {
@@ -144,6 +160,11 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     const a = await outil(jeton, "modifier_evenement", { id, titre: "Atelier peinture" });
     await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
     expect(await dans(titulaire, async (m) => m.d(m.sql<{ titre_c: string }>("SELECT titre_c FROM evenements WHERE id = ?", id)[0].titre_c, "evenements:titre"))).toBe("Atelier peinture");
+    const b = await outil(jeton, "repondre_invitation", { id, reponse: "accepted" });
+    expect((await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const c = await outil(jeton, "repondre_invitation", { id: 999, reponse: "accepted" });
+    const r = await appel(`/a-valider/${c.aValider}`, jeton, { decision: "oui" });
+    expect([r.statut, r.corps.erreur]).toEqual([400, "événement introuvable : il n'est pas dans l'agenda"]);
     expect(await ecritures()).toEqual([]);
   });
 });

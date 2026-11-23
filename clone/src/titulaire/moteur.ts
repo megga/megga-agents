@@ -211,6 +211,15 @@ async function executerOutil(
   const e = a.entree ?? {};
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
+  const proprietes = ((def.schema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {}) as Record<string, { enum?: unknown[] }>;
+  const horsListe = Object.entries(proprietes).filter(([k, p]) => Array.isArray(p.enum) && e[k] !== undefined && !p.enum.includes(e[k])).map(([k]) => k);
+  if (horsListe.length) return { contenu: `Invalid: ${horsListe.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  // Changer l'heure d'un événement : le début et la fin ensemble, la fin après le début.
+  if (a.nom === "modifier_evenement" && (e.debut !== undefined || e.fin !== undefined)) {
+    const d = Date.parse(String(e.debut ?? "")), f = Date.parse(String(e.fin ?? ""));
+    if (Number.isNaN(d) || Number.isNaN(f) || f <= d) return { contenu: "Give both a start and a later end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  }
   const echec = (x: unknown) => ({
     // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
     contenu: (x as Error).message.startsWith("incertain")
@@ -248,7 +257,9 @@ async function executerOutil(
   let autonomie = m.config().clone.autonomie;
   // Chez un vrai titulaire (le clone agit chez Google), aucun envoi autonome tant que MEGGA ne l'a pas ouvert (question 3 du
   // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
-  if (genre === "envoyer" && m.reglage("envois_autonomes") !== "1" && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
+  // Modifier un événement ou répondre à une invitation prévient des tiers sans contrôle de destinataires : toujours proposé.
+  const toujoursPropose = a.nom === "modifier_evenement" || a.nom === "repondre_invitation";
+  if (genre === "envoyer" && (m.reglage("envois_autonomes") !== "1" || toujoursPropose) && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
   // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
   // pilote pas les mains (« archive tous les mails de la banque »).

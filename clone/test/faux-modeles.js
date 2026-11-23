@@ -637,7 +637,12 @@ function patchEvenement(url, methode, corps, autorisation) {
   if (!/ecriture$/.test(autorisation)) return json({ error: { code: 403 } }, 403);
   ecrits++;
   const c = JSON.parse(corps);
-  return json({ ...ev, ...c, htmlLink: `https://www.google.com/calendar/event?eid=${ev.id}` });
+  // attendeesOmitted : seulement les invités donnés changent (par adresse), les autres restent, comme chez Google.
+  const invites = c.attendeesOmitted
+    ? (ev.attendees ?? []).map((x) => ({ ...x, ...((c.attendees ?? []).find((y) => y.email === x.email) ?? {}) }))
+    : (c.attendees ?? ev.attendees);
+  const { attendeesOmitted: _o, ...reste } = c;
+  return json({ ...ev, ...reste, ...(invites ? { attendees: invites } : {}), htmlLink: `https://www.google.com/calendar/event?eid=${ev.id}` });
 }
 
 function apiGoogle(url, autorisation, methode = "GET", corps = "") {
