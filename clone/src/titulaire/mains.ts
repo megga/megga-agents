@@ -102,8 +102,10 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
   }
   if (outil === "modifier_evenement" || outil === "repondre_invitation") {
     const n = numero(e.id);
-    const x = n ? m.sql<{ externe: string | null }>("SELECT externe FROM evenements WHERE id = ?", n)[0]?.externe : null;
-    return x ? { ...e, google_ev: x } : e;
+    const v = n ? m.sql<{ externe: string | null; titre_c: string; debut: string; fin: string }>("SELECT externe, titre_c, debut, fin FROM evenements WHERE id = ?", n)[0] : undefined;
+    // L'événement tel qu'il était à la proposition : l'aperçu et le journal disent « avant » et « après » sans se tromper.
+    const avant = v ? { titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin } : null;
+    return { ...e, ...(v?.externe ? { google_ev: v.externe } : {}), ...(avant ? { avant } : {}) };
   }
   if (outil === "envoyer_mail" && e.en_reponse_a !== undefined) {
     const x = externe(e.en_reponse_a);

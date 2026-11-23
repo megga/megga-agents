@@ -62,14 +62,16 @@ async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promi
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Un événement de l'agenda par son numéro : titre, heures et invités, tels que l'instance les connaît. */
-async function evenementVu(m: Magasin, id: unknown): Promise<EvenementVu> {
+async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<EvenementVu> {
   const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
-  if (!v) return null;
+  // Figé à la proposition (figer) : l'événement tel qu'il était avant l'action, même une fois changé.
+  const a = avant && typeof avant === "object" ? (avant as { titre?: unknown; debut?: unknown; fin?: unknown }) : null;
+  if (!v && !a) return null;
   return {
-    titre: await m.d(v.titre_c, "evenements:titre"),
-    debut: v.debut,
-    fin: v.fin,
-    avec: v.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [],
+    titre: typeof a?.titre === "string" ? a.titre : v ? await m.d(v.titre_c, "evenements:titre") : "",
+    debut: typeof a?.debut === "string" ? a.debut : (v?.debut ?? ""),
+    fin: typeof a?.fin === "string" ? a.fin : (v?.fin ?? ""),
+    avec: v?.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [],
   };
 }
 
@@ -112,13 +114,13 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
     case "modifier_evenement":
       return {
         outil,
-        evenement: await evenementVu(m, e.id),
+        evenement: await evenementVu(m, e.id, e.avant),
         ...(s(e.titre) ? { titre: s(e.titre) } : {}),
         ...(s(e.debut) ? { debut: s(e.debut) } : {}),
         ...(s(e.fin) ? { fin: s(e.fin) } : {}),
       };
     case "repondre_invitation":
-      return { outil, evenement: await evenementVu(m, e.id), reponse: s(e.reponse) };
+      return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
       return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
     default:

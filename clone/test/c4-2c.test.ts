@@ -96,7 +96,10 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     const [patch] = (await (await env.FAUX.fetch("https://x/__journal")).json() as Json[]).filter((x) => x.methode === "PATCH");
     expect([patch.chemin, patch.q]).toEqual(["/calendar/v3/calendars/primary/events/ev-1", "?sendUpdates=all"]);
     expect(JSON.parse(patch.corps)).toEqual({ start: { dateTime: "2026-12-01T11:00:00", timeZone: "Europe/Paris" }, end: { dateTime: "2026-12-01T12:00:00", timeZone: "Europe/Paris" } });
-    expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti", lien: "https://www.google.com/calendar/event?eid=ev-1" });
+    const [ligne] = (await appel("/journal", jeton)).corps as Json[];
+    expect(ligne.sortie).toMatchObject({ etat: "parti", lien: "https://www.google.com/calendar/event?eid=ev-1" });
+    // Le journal dit l'heure d'avant (figée à la proposition), pas la nouvelle.
+    expect(ligne.apercu).toMatchObject({ evenement: { debut: "2026-12-01T09:00:00+01:00", fin: "2026-12-01T10:00:00+01:00" }, debut: "2026-12-01T11:00:00" });
   });
 
   it("répondre à une invitation : seulement la réponse du titulaire ; un événement où il n'est pas invité est refusé", async () => {
