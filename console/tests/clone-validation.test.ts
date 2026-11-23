@@ -216,9 +216,11 @@ describe("l'action en mots", () => {
     expect(verbe({ outil: "modifier_evenement", evenement: ev })).toBe(TC.modifier);
     expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "accepted" })).toBe("Accepter « Point budget »");
     expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe("Décliner « Point budget »");
-    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "tentative" })).toBe("Répondre peut-être à « Point budget »");
     expect(phrase({ outil: "repondre_invitation", evenement: null, reponse: "declined" })).toBe("Décliner une invitation");
-    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "autre" })).toBe(TC.actions.autre);
+    // Une réponse inconnue, même une clé de tout objet, n'est jamais une phrase (ni ne fait planter l'écran).
+    for (const reponse of ["autre", "toString", "constructor", "__proto__", "hasOwnProperty"])
+      expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse })).toBe(TC.actions.autre);
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "tentative" })).toBe("Répondre « Peut-être » à « Point budget »");
     expect(verbe({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe(TC.envoyerReponse);
   });
 
@@ -233,6 +235,11 @@ describe("l'action en mots", () => {
     const archive: Apercu = { outil: "archiver_mail", mail: { de: julie, sujet: "jeudi" } };
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, archive)).toBeNull();
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);
+    // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
+    expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
+    // Les libellés du lot se lisent dans une question.
+    expect(TC.toutValiderConfirmer(2, TC.genresAction["mails:agir"])).toBe("Valider 2 mails à ranger ?");
+    expect(TC.toutValiderConfirmer(3, TC.genresAction["agenda:envoyer"])).toBe("Valider 3 envois de l'agenda ?");
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });

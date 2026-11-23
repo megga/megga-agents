@@ -102,11 +102,12 @@ export function phrase(a: Apercu): string {
   if (estEtiquette(a)) return a.mail ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
   if (estModification(a)) return a.evenement ? TC.actions.modifier(a.evenement.titre) : TC.actions.modifierUn;
   // Une réponse inconnue n'est jamais dite « accepter ».
-  if (estReponse(a)) return TC.actions.repondreInvitation[a.reponse]?.(a.evenement?.titre ?? "") ?? TC.actions.autre;
+  if (estReponse(a))
+    return Object.hasOwn(TC.actions.repondreInvitation, a.reponse) ? TC.actions.repondreInvitation[a.reponse](a.evenement?.titre ?? "") : TC.actions.autre;
   return TC.actions.autre;
 }
 
-/** Le geste qui fait partir l'action : Envoyer, Archiver, Inviter, Créer. */
+/** Le geste qui fait partir l'action : Envoyer, Archiver, Inviter, Créer, Étiqueter, Modifier, Envoyer la réponse. */
 export function verbe(a: Apercu): string {
   if (estMail(a)) return TC.envoyer;
   if (estArchive(a)) return TC.archiver;
@@ -127,7 +128,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   if (c.genre === "mission") return TC.causes.mission;
   if (c.genre === "regle") return TC.causes.regle;
   if (!c.de) return TC.causes.mailRecu;
-  if (estArchive(a) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
+  if ((estArchive(a) || estEtiquette(a)) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
   if (estMail(a) && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
   return TC.causes.mail(qui(c.de), c.sujet ?? "");

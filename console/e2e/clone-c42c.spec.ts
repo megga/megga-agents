@@ -90,8 +90,9 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await expect(cartes).toHaveCount(2);
   const modif = cartes.nth(0);
   await expect(modif.getByText("Modifier « Rendez-vous avec Julie »")).toBeVisible();
-  await expect(modif).toContainText("Avant");
-  await expect(modif).toContainText("Après");
+  // Avant et après, chacun avec son heure.
+  await expect(modif).toContainText("Avantmar. 1 déc., 9 h à 10 h");
+  await expect(modif).toContainText("Aprèsmar. 1 déc., 11 h à 12 h");
   await expect(modif).toContainText("julie@exemple.fr");
   const reponse = cartes.nth(1);
   await expect(reponse.getByText("Décliner « Rendez-vous avec Julie »")).toBeVisible();
@@ -112,12 +113,15 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await page.goto(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]');
   await expect(lignes).toHaveCount(2);
+  // Le journal garde l'heure d'avant, figée à la proposition.
+  await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();
   for (const nom of ["Modifier « Rendez-vous avec Julie »", "Décliner « Rendez-vous avec Julie »"]) {
     const l = lignes.filter({ hasText: nom });
     await expect(l).toContainText("Validé");
     await l.locator("summary").click();
     await expect(l.getByRole("link", { name: /^Ouvrir/ })).toHaveAttribute("href", /^https:\/\/www\.google\.com\/calendar\//);
   }
+  await expect(lignes.filter({ hasText: "Modifier" })).toContainText("Avantmar. 1 déc., 9 h à 10 h");
   await capture(page, "c42c-2-journal");
   expect(erreurs).toEqual([]);
 });
