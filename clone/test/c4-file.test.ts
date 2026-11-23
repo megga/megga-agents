@@ -114,6 +114,31 @@ describe("la file « À valider » (C4.1)", () => {
     });
   });
 
+  it("après un mail lu, une action n'est jamais validable en lot ; un nom non confirmé ne s'affiche pas", async () => {
+    const { jeton, titulaire } = await inscrire("c41-lu@exemple.fr");
+    await mailRecu(titulaire, "Julie Martin <julie.martin@atelier-martin.fr>", "Rendez-vous de jeudi");
+    // Un nom tiré d'un mail reçu, jamais confirmé, pour une adresse : il n'est pas montré.
+    await dans(titulaire, async (m) => {
+      m.sql(
+        "INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'ingestion', 0, ?)",
+        await m.c("Votre comptable", "personnes:nom"),
+        await m.c("julie.martin@atelier-martin.fr", "personnes:courriel"),
+        Date.now(),
+      );
+    });
+    // Le genre est sûr : sans la lecture, la carte partirait en lot.
+    await decisions(titulaire, "mails", "envoyer", Array(LOT_APRES).fill("valide"));
+    const r = (await appel("/messages", jeton, { texte: "Réponds à Julie pour lui dire que je suis d'accord pour jeudi." })).corps as Json;
+    expect(r.actions.map((a: Json) => [a.outil, a.decision])).toEqual([
+      ["chercher_mails", "lu"],
+      ["envoyer_mail", "proposer"],
+    ]);
+    const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(carte).toMatchObject({ motif: "contenu", lot: false, apercu: { a: { adresse: "julie.martin@atelier-martin.fr" } } });
+    expect(carte.apercu.a.nom).not.toBe("Votre comptable");
+    expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "envoyer", ids: [carte.id] })).corps).toEqual({ valides: [], ecartes: [carte.id] });
+  });
+
   it("un genre sûr se valide en lot, seulement pour les cartes vues et nées d'un réglage", async () => {
     const { jeton, titulaire } = await inscrire("c41-lot@exemple.fr");
     await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
@@ -143,11 +168,16 @@ describe("la file « À valider » (C4.1)", () => {
     expect(r).toEqual({ valides: [ids[0], ids[1]], ecartes: [ids[2], ids[3], 999999] });
     file = (await appel("/a-valider", jeton)).corps as Json[];
     expect(file.map((c) => c.id)).toEqual([ids[3], tardive]);
-    expect(file.find((c) => c.id === ids[3]).lot).toBe(false);
+    expect(file.find((c) => c.id === ids[3])!.lot).toBe(false);
     const archives = await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE archive = 1")[0].n);
     expect(archives).toBe(2);
     const journal = (await appel("/journal", jeton)).corps as Json[];
-    expect(journal.slice(0, 3).map((e) => e.resultat).sort()).toEqual(["expire", "valide", "valide"]);
+    expect(journal.slice(0, 3).map((e) => e.resultat).sort()).toEqual(["expire", "valide_lot", "valide_lot"]);
+    // Les « oui » en lot ne rendent pas le genre plus sûr : une retouche reste dans les dernières décisions prises une à une.
+    await decisions(titulaire, "mails", "agir", ["retouche"]);
+    await decisions(titulaire, "mails", "agir", Array(LOT_APRES).fill("valide_lot"));
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).every((c) => !c.lot)).toBe(true);
+    expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: [tardive] })).statut).toBe(400);
 
     // Un genre ou des ids malformés.
     expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: [] })).statut).toBe(400);
@@ -170,7 +200,8 @@ describe("la file « À valider » (C4.1)", () => {
     ]);
     const journal = (await appel("/journal", jeton)).corps as Json[];
     expect(journal.slice(0, 2)).toMatchObject([
-      { resultat: "refuse", apercu: { outil: "envoyer_mail", a: { adresse: "autre@exemple.net" }, sujet: "Refus", corps: "Non merci." }, cause: { genre: "demande" } },
+      // Refusée : rien n'est parti, le journal garde à qui et quoi, jamais le texte.
+      { resultat: "refuse", apercu: { outil: "envoyer_mail", a: { adresse: "autre@exemple.net" }, sujet: "Refus", corps: "" }, cause: { genre: "demande" } },
       { resultat: "valide", apercu: { outil: "envoyer_mail", a: { adresse: "inconnu@exemple.net" }, sujet: "Devis", corps: "Voici le devis." } },
     ]);
     // Le journal ne dit jamais la forme interne d'un épisode.
@@ -188,7 +219,7 @@ describe("la file « À valider » (C4.1)", () => {
     });
     await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
     expect((await appel("/a-valider", jeton)).corps).toEqual([]);
-    expect((await appel("/journal", jeton)).corps[0]).toMatchObject({ resultat: "expire", apercu: { a: { adresse: "inconnu@exemple.net" }, sujet: "Relance" } });
+    expect((await appel("/journal", jeton)).corps[0]).toMatchObject({ resultat: "expire", apercu: { a: { adresse: "inconnu@exemple.net" }, sujet: "Relance", corps: "" } });
     const ligne = await dans(titulaire, async (m) => m.sql<{ entree_c: string; etat: string }>("SELECT entree_c, etat FROM a_valider")[0]);
     expect(ligne).toEqual({ entree_c: "", etat: "expire" });
     const envoyes = await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'")[0].n);
@@ -197,8 +228,11 @@ describe("la file « À valider » (C4.1)", () => {
   });
 
   it("une instance née en version 7 reçoit la cause des tâches et le motif des propositions", async () => {
-    const { titulaire } = await inscrire("c41-migration@exemple.fr");
+    const { jeton, titulaire } = await inscrire("c41-migration@exemple.fr");
+    const a = await outil(jeton, "envoyer_mail", { a: "x@exemple.net", sujet: "Ancienne", corps: "Texte d'avant" });
     await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
+      // Une proposition close avant C4.1 gardait son entrée.
+      e.storage.sql.exec("UPDATE a_valider SET etat = 'refuse' WHERE id = ?", a.aValider);
       e.storage.sql.exec("ALTER TABLE taches DROP COLUMN cause_c");
       e.storage.sql.exec("ALTER TABLE a_valider DROP COLUMN motif");
       e.storage.sql.exec("UPDATE reglages SET valeur = '7' WHERE cle = 'schema'");
@@ -206,6 +240,7 @@ describe("la file « À valider » (C4.1)", () => {
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('taches')").toArray().map((c) => c.name)).toContain("cause_c");
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('a_valider')").toArray().map((c) => c.name)).toContain("motif");
       expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe(String(VERSION_SCHEMA));
+      expect(e.storage.sql.exec("SELECT entree_c FROM a_valider WHERE id = ?", a.aValider).one().entree_c).toBe("");
     });
   });
 });

@@ -47,7 +47,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   // C3.5 : le jeu « Qui a écrit ça ? », des tables neuves (SCHEMA).
   7: [],
   // C4.1 : ce qui a provoqué une tâche (la demande du titulaire, le mail reçu), et pourquoi une action attend son accord.
-  8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT"],
+  // Les propositions déjà closes perdent leur entrée, comme celles qui se closent désormais.
+  8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT", "UPDATE a_valider SET entree_c = '' WHERE etat <> 'en_attente'"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */

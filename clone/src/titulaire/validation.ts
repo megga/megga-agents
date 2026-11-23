@@ -26,12 +26,13 @@ export type CauseLisible =
   | { genre: "mission" }
   | { genre: "regle" };
 
-/** Le nom de chaque adresse connue du portrait. */
+/** Le nom de chaque adresse confirmée du portrait. */
 async function annuaire(m: Magasin): Promise<Map<string, string>> {
   const a = new Map<string, string>();
-  for (const p of m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE courriel_c IS NOT NULL")) {
+  // Les personnes confirmées seulement : un nom tiré d'un mail reçu est écrit par son expéditeur. La première gagne.
+  for (const p of m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE courriel_c IS NOT NULL AND confirme = 1 ORDER BY id")) {
     const courriel = (await m.d(p.courriel_c as string, "personnes:courriel")).trim().toLowerCase();
-    if (courriel) a.set(courriel, await m.d(p.nom_c, "personnes:nom"));
+    if (courriel && !a.has(courriel)) a.set(courriel, await m.d(p.nom_c, "personnes:nom"));
   }
   return a;
 }
@@ -50,6 +51,25 @@ async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promi
 }
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** Un objet JSON, ou {} pour tout le reste (illisible, null, tableau, texte). */
+function objet(t: string): Record<string, unknown> {
+  try {
+    const v: unknown = JSON.parse(t);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Ce que le journal garde d'une action qui n'est pas partie (refusée, expirée) : à qui et quoi, jamais le texte (repris du
+ * lot 9.1 : l'entrée d'une demande close est vidée).
+ */
+export function sansTexte(e: Record<string, unknown>): Record<string, unknown> {
+  const { corps: _corps, ...reste } = e;
+  return reste;
+}
 
 /** Ce qui partira, tel quel : pour un mail, l'adresse, le sujet et le texte entiers. */
 export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>): Promise<Apercu> {
@@ -70,7 +90,12 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
   if (!tache) return null;
   const t = m.sql<{ origine: string; cause_c: string | null }>("SELECT origine, cause_c FROM taches WHERE id = ?", tache)[0];
   if (!t) return null;
-  const c = t.cause_c ? (JSON.parse(await m.d(t.cause_c, "taches:cause")) as Cause) : null;
+  let c: Cause | null = null;
+  try {
+    c = t.cause_c ? (JSON.parse(await m.d(t.cause_c, "taches:cause")) as Cause) : null;
+  } catch {
+    // Illisible : la carte se montre sans sa cause.
+  }
   if (c?.genre === "demande") return { genre: "demande", texte: c.texte };
   if (c?.genre === "mail") {
     const v = await mailVu(m, c.ref, annu);
@@ -83,7 +108,10 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
 
 const groupe = (domaine: string, genre: string) => `${domaine}:${genre}`;
 
-/** Un genre d'action est sûr quand les LOT_APRES dernières décisions du titulaire sur lui ont toutes été « oui » sans retouche. */
+/**
+ * Un genre d'action est sûr quand les LOT_APRES dernières décisions du titulaire sur lui, prises une à une, ont toutes été
+ * « oui » sans retouche. Un « oui » en lot (valide_lot) ne compte pas : les lots ne se nourrissent pas d'eux-mêmes.
+ */
 export function sur(m: Magasin, domaine: string, genre: string): boolean {
   const l = m.sql<{ resultat: string }>(
     "SELECT resultat FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('valide','retouche','refuse') ORDER BY id DESC LIMIT ?",
@@ -106,18 +134,19 @@ export async function attente(m: Magasin) {
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
-    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
+    const apercuLu = await apercu(m, v.outil, entree, annu).catch((): Apercu => ({ outil: v.outil }));
     l.push({
       id: v.id,
       domaine: v.domaine,
       genre: v.genre,
       outil: v.outil,
       entree,
-      apercu: await apercu(m, v.outil, entree, annu),
-      cause: await causeDe(m, v.tache, annu),
-      motif: v.motif ?? "reglage",
+      apercu: apercuLu,
+      cause: await causeDe(m, v.tache, annu).catch(() => null),
+      motif: v.motif,
       raison: v.raison,
       lot: v.motif === "reglage" && !!surs.get(g),
       cree: new Date(v.cree_le).toISOString(),
@@ -136,21 +165,17 @@ export async function journal(m: Magasin, limite = 100) {
     limite,
   )) {
     // Le résumé d'un épisode : le nom de l'outil, puis son entrée en JSON (moteur.ts).
-    const resume = await m.d(e.resume_c, "episodes:resume");
+    const resume = await m.d(e.resume_c, "episodes:resume").catch(() => "");
     const blanc = resume.indexOf(" ");
     const outil = blanc < 0 ? resume : resume.slice(0, blanc);
-    let entree: Record<string, unknown> = {};
-    try {
-      entree = JSON.parse(resume.slice(blanc + 1)) as Record<string, unknown>;
-    } catch {
-      // Un résumé d'une autre forme : l'outil seul.
-    }
+    // Un résumé d'une autre forme : l'outil seul.
+    const entree = blanc < 0 ? {} : objet(resume.slice(blanc + 1));
     l.push({
       id: e.id,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercu(m, outil, entree, annu),
-      cause: await causeDe(m, e.tache, annu),
+      apercu: await apercu(m, outil, entree, annu).catch((): Apercu => ({ outil })),
+      cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
       distance: e.distance,
       le: new Date(e.le).toISOString(),
@@ -168,13 +193,13 @@ export function clore(m: Magasin, id: number, etat: string): void {
 export async function expirer(m: Magasin, id: number): Promise<boolean> {
   const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
-  const entree = await m.d(v.entree_c, "a_valider:entree");
+  const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
   m.sql(
     "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'expire', ?)",
     v.tache,
     v.domaine,
     v.genre,
-    await m.c(`${v.outil} ${entree}`, "episodes:resume"),
+    await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
     Date.now(),
   );
   clore(m, id, "expire");

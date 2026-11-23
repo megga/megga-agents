@@ -162,7 +162,7 @@ export class Titulaire extends DurableObject<Env> {
       coupe: m.reglage("coupe_megga") === "1",
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
-      aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente'"),
+      aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now()),
     };
   }
 
@@ -882,6 +882,7 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
+      if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
       if (!validation.sur(m, domaine, genre)) throw new Error("ce genre d'action n'est pas encore sûr");
       const valides: number[] = [];
       const ecartes: number[] = [];
@@ -892,7 +893,7 @@ export class Titulaire extends DurableObject<Env> {
           continue;
         }
         try {
-          await this.trancherUn(id, "oui");
+          await this.trancherUn(id, "oui", undefined, true);
           valides.push(id);
         } catch {
           ecartes.push(id);
@@ -903,13 +904,14 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number }> {
+  /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée : plus rien ne part, seul « non » reste.
-    if (v.expire_le < Date.now() && decision !== "non") {
+    if (v.expire_le <= Date.now() && decision !== "non") {
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
@@ -923,7 +925,7 @@ export class Titulaire extends DurableObject<Env> {
         v.tache,
         v.domaine,
         v.genre,
-        await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
+        await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
         Date.now(),
       );
       return { etat: "refuse" };
@@ -937,7 +939,7 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
     await faire(m, v.outil, entree);
-    const resultat = decision === "modifier" ? "retouche" : "valide";
+    const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
     m.sql(
       "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
