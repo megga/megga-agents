@@ -44,7 +44,9 @@ Le clone ne voit jamais un jeton d'accès à un service tiers : ils restent chif
 
 ## Questions pour Julien
 
-| # | Question | Recommandation |
+Tranchées par Julien le 23.11.2026 : **comme recommandé**, pour les quatre.
+
+| # | Question | Décision |
 |---|---|---|
 | 1 | **Composio garde les données** des appels jusqu'à un an, sauf « Zero Data Retention » (plan payant), et sans hébergement en Europe | Prendre le plan payant avec « Zero Data Retention » avant d'ouvrir Composio à un vrai titulaire ; d'ici là, Composio seulement sur des comptes d'essai. Le dire dans la politique de confidentialité comme un sous-traitant |
 | 2 | **Les plafonds d'appels** Composio et MCP par mois | Free 50, Plus 500, Pro 3 000, Ultra 10 000 ; un appel d'outil tiers compte dans le crédit de sa tâche (aucun poids à part : 0,005 $ reste sous les 0,02 $ d'un crédit) |
