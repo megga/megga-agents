@@ -43,7 +43,12 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
                 <div className="flex flex-col gap-1.5 px-4 pb-4 max-[760px]:px-3">
                   {cause && <span className="text-[14px] text-muted-ink">{cause}</span>}
                   <ApercuFixe apercu={l.apercu} />
-                  {estMail(l.apercu) && l.apercu.corps && textePartie(l) && <p className="m-0 whitespace-pre-wrap text-[14.5px] leading-relaxed">{l.apercu.corps}</p>}
+                  {estMail(l.apercu) && l.apercu.corps && textePartie(l) && (
+                    // Parti chez Gmail, le texte avec sa signature, tel qu'il est parti.
+                    <p className="m-0 whitespace-pre-wrap text-[14.5px] leading-relaxed">
+                      {l.sortie?.etat === "parti" && l.apercu.signature ? `${l.apercu.corps.trimEnd()}\n\n${l.apercu.signature}` : l.apercu.corps}
+                    </p>
+                  )}
                   {lien && (
                     <a href={lien} target="_blank" rel="noopener noreferrer" className="self-start text-[14px] font-semibold underline underline-offset-2">
                       {TC.ouvrir}
