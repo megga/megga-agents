@@ -71,6 +71,13 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     // Les jetons gardés chiffrés : jamais en clair dans la base.
     const brut = await dans(titulaire, async (m) => JSON.stringify(m.sql("SELECT * FROM serveurs")) + JSON.stringify(m.sql("SELECT * FROM reglages")));
     expect(brut).not.toMatch(/jeton-taches|renouv-taches|client-taches/);
+    // PKCE : le vérificateur envoyé à l'échange est bien celui du défi montré à l'éditeur.
+    const echange = new URLSearchParams((await journal()).find((x) => x.chemin === "/jetons")!.corps);
+    const defi = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(echange.get("code_verifier")!)))))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    expect(defi).toBe(u.searchParams.get("code_challenge"));
     // Le retour est à usage unique.
     expect((await retour()).statut).toBe(400);
     const [a] = await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" });
@@ -100,7 +107,23 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     await regler({ refus: false });
     const encore = await connecter(jeton);
     expect((await encore.retour()).corps).toEqual({ outils: 2 });
+    // Le client déjà enregistré sert encore : un seul enregistrement chez l'éditeur.
+    expect(encore.u.searchParams.get("client_id")).toBe("client-taches-1");
     expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "lu" });
+  });
+
+  it("un jeton refusé en cours de route : renouvelé une fois, l'appel refait ; un accès interdit reste une erreur ordinaire", async () => {
+    const { jeton } = await inscrire("c46b-refuse@exemple.fr");
+    const { retour } = await connecter(jeton);
+    await retour();
+    await regler({ revoque1: true });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "lu" });
+    expect((await journal()).filter((x) => x.chemin === "/jetons").map((x) => new URLSearchParams(x.corps).get("grant_type"))).toEqual(["refresh_token"]);
+    await regler({ interdit: true });
+    expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai-oauth")).toMatchObject({ etat: "actif" });
+    expect((await appel("/notifications", jeton)).corps).toEqual([]);
   });
 
   it("une connexion ailleurs que chez l'éditeur est refusée, avant tout enregistrement", async () => {
@@ -115,11 +138,18 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     const { jeton, titulaire } = await inscrire("c46b-plafond@exemple.fr");
     const { retour } = await connecter(jeton);
     await retour();
-    await dans(titulaire, async (m) => m.poser(`tiers_mois:${new Date().toISOString().slice(0, 7)}`, 50));
+    const mois = `tiers_mois:${new Date().toISOString().slice(0, 7)}`;
+    await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" });
+    expect(await dans(titulaire, async (m) => m.reglage(mois))).toBe("1");
+    await dans(titulaire, async (m) => m.poser(mois, 50));
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     const [a] = await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" });
     expect(a).toMatchObject({ decision: "refuser" });
     expect((await journal()).some((x) => x.hote === "mcp.taches.example")).toBe(false);
+    // Plus : 500 par mois.
+    await dans(titulaire, async (m) => m.poser("offre", "plus"));
+    expect((await outil(jeton, "t_essai-oauth__lire_taches", { filtre: "urgent" }))[0]).toMatchObject({ decision: "lu" });
+    expect(await dans(titulaire, async (m) => m.reglage(mois))).toBe("51");
   });
 
   it("niveau strict : aucune connexion", async () => {
@@ -137,5 +167,8 @@ describe("se connecter à un serveur du catalogue (C4.6b)", () => {
     const stripe = CATALOGUE.find((c) => c.id === "stripe")!;
     expect(stripe.seulement?.every((n) => stripe.genres?.[n] === "lire")).toBe(true);
     expect(stripe.seulement).not.toContain("send_money");
+    // Chaque serveur de connexion épinglé ; Airtable sans le droit de changer la structure d'une base.
+    expect(CATALOGUE.every((c) => c.connexion?.startsWith("https://"))).toBe(true);
+    expect(CATALOGUE.find((c) => c.id === "airtable")!.portees).not.toMatch(/schema\.bases:write/);
   });
 });

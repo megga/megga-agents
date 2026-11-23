@@ -1124,8 +1124,8 @@ function serveurOutils(corps, enTete) {
 
 // ---------- Un faux serveur d'outils où l'on se connecte (lot C4.6b) : mcp.taches.example, connexion chez auth.taches.example ----------
 // Réglable depuis les essais (/__taches) : la durée des jetons, un renouvellement refusé, un serveur de connexion ailleurs.
-let taches = { expire: 3600, refus: false, ailleurs: false, n: 0 };
-const tachesDefaut = () => ({ expire: 3600, refus: false, ailleurs: false, n: 0 });
+let taches = { expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false };
+const tachesDefaut = () => ({ expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false });
 const OUTILS_TACHES = [
   { name: "lire_taches", description: "Read tasks.", inputSchema: { type: "object", properties: { filtre: { type: "string" } } } },
   { name: "creer_tache", description: "Create a task.", inputSchema: { type: "object", properties: { titre: { type: "string" } }, required: ["titre"] } },
@@ -1155,11 +1155,13 @@ function serveurTaches(url, methode, corps, entetes) {
     return json({ error: "unsupported_grant_type" }, 400);
   }
   if (url.host === "mcp.taches.example" && url.pathname === "/mcp") {
-    if (!/^Bearer jeton-taches-\d$/.test(entetes.get("authorization") ?? "")) return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer resource_metadata="https://mcp.taches.example/.well-known/oauth-protected-resource/mcp"' } });
+    const porteur = entetes.get("authorization") ?? "";
+    if (!/^Bearer jeton-taches-\d$/.test(porteur) || (taches.revoque1 && porteur.endsWith("-1"))) return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer resource_metadata="https://mcp.taches.example/.well-known/oauth-protected-resource/mcp"' } });
     const m = JSON.parse(corps || "{}");
     if (m.method === "initialize") return json({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "taches", version: "1" } } });
     if (m.method === "notifications/initialized") return new Response(null, { status: 202 });
     if (m.method === "tools/list") return json({ jsonrpc: "2.0", id: m.id, result: { tools: OUTILS_TACHES } });
+    if (m.method === "tools/call" && taches.interdit) return json({ error: "insufficient_scope" }, 403);
     if (m.method === "tools/call") return json({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `Fait avec ${entetes.get("authorization").slice(7)}.` }] } });
     return json({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "unknown" } });
   }

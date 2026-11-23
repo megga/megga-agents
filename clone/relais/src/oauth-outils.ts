@@ -1,9 +1,9 @@
 // La connexion aux serveurs d'outils du catalogue (lot C4.6b) : OAuth 2.1 tel que MCP le décrit. Le relais lit chez le
 // serveur où se connecter (RFC 9728, RFC 8414), s'y enregistre comme client (RFC 7591, un client par titulaire), puis échange
 // et renouvelle les jetons (PKCE S256, « resource » RFC 8707). Il ne parle qu'au domaine de l'éditeur du serveur du
-// catalogue, jamais ailleurs ; il ne garde rien : la configuration et les jetons vivent chiffrés dans l'instance du titulaire.
+// catalogue (son serveur de connexion, épinglé), jamais ailleurs ; il ne garde rien : la configuration et les jetons vivent chiffrés dans l'instance du titulaire.
 
-import type { ConfigOAuth, JetonsOutils } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, type ConfigOAuth, type JetonsOutils, type ServeurCatalogue } from "../../commun/tiers";
 import { adresseServeur } from "./mcp";
 
 const DELAI = 15_000;
@@ -13,11 +13,16 @@ export interface EnvOutils {
   OUTILS_RETOUR: string;
 }
 
-/** Le domaine d'un hôte (ses deux derniers morceaux) : l'éditeur, qui peut servir sa connexion d'un autre sous-domaine. */
-const domaine = (h: string) => h.toLowerCase().split(".").slice(-2).join(".");
+/** Le serveur du catalogue à cette adresse, et son serveur de connexion épinglé. */
+function duCatalogue(url: string): { serveur: URL; c: ServeurCatalogue; connexion: string } {
+  const serveur = adresseServeur(url);
+  const c = [...CATALOGUE, ...CATALOGUE_ESSAI].find((x) => new URL(x.url).toString() === serveur.toString());
+  if (!c?.oauth || !c.connexion) throw new Error("serveur d'outils : connexion refusée");
+  return { serveur, c, connexion: new URL(c.connexion).origin };
+}
 
-/** Une adresse donnée par le serveur : en HTTPS, publique, sur le domaine de l'éditeur. Sinon, refusée. */
-function adresseEditeur(brut: unknown, serveur: URL): string {
+/** Une adresse donnée par le serveur : en HTTPS, chez son serveur de connexion épinglé, et nulle part ailleurs. */
+function adresseEditeur(brut: unknown, connexion: string): string {
   if (typeof brut !== "string" || brut.length > 500) throw new Error("serveur d'outils : connexion illisible");
   let u: URL;
   try {
@@ -25,16 +30,7 @@ function adresseEditeur(brut: unknown, serveur: URL): string {
   } catch {
     throw new Error("serveur d'outils : connexion illisible");
   }
-  const h = u.hostname.toLowerCase();
-  if (
-    u.protocol !== "https:" ||
-    u.username ||
-    u.password ||
-    (u.port !== "" && u.port !== "443") ||
-    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(h) ||
-    domaine(h) !== domaine(serveur.hostname)
-  )
-    throw new Error("serveur d'outils : connexion refusée");
+  if (u.protocol !== "https:" || u.username || u.password || u.origin !== connexion) throw new Error("serveur d'outils : connexion refusée");
   u.hash = "";
   return u.toString();
 }
@@ -76,17 +72,19 @@ async function premier(urls: string[], requis: string): Promise<Record<string, u
  * envoyé de lui : ni son nom, ni son adresse ; le client s'appelle « MEGGA ».
  */
 export async function preparerOutils(env: EnvOutils, d: { url: string }): Promise<ConfigOAuth> {
-  const serveur = adresseServeur(d.url);
+  const { serveur, c: cat, connexion } = duCatalogue(d.url);
   const pr = await premier(connues(serveur, "oauth-protected-resource"), "authorization_servers");
-  const as = Array.isArray(pr?.authorization_servers) ? pr.authorization_servers[0] : serveur.origin;
-  const emetteur = new URL(adresseEditeur(as, serveur));
+  const as = Array.isArray(pr?.authorization_servers) ? pr.authorization_servers[0] : connexion;
+  const emetteur = new URL(adresseEditeur(as, connexion));
   const meta = await premier([...connues(emetteur, "oauth-authorization-server"), ...connues(emetteur, "openid-configuration")], "token_endpoint");
   if (!meta) throw new Error("serveur d'outils : connexion illisible");
+  // L'émetteur annoncé est bien celui qu'on attendait (RFC 8414, § 3.3).
+  adresseEditeur(meta.issuer, connexion);
   const pkce = meta.code_challenge_methods_supported;
   if (Array.isArray(pkce) && !pkce.includes("S256")) throw new Error("serveur d'outils : connexion refusée");
-  const autorisation = adresseEditeur(meta.authorization_endpoint, serveur);
-  const jetons = adresseEditeur(meta.token_endpoint, serveur);
-  const enregistrement = adresseEditeur(meta.registration_endpoint, serveur);
+  const autorisation = adresseEditeur(meta.authorization_endpoint, connexion);
+  const jetons = adresseEditeur(meta.token_endpoint, connexion);
+  const enregistrement = adresseEditeur(meta.registration_endpoint, connexion);
   // La ressource annoncée par le serveur, si elle est bien chez lui ; sinon son adresse du catalogue.
   const ressource = typeof pr?.resource === "string" && (() => {
     try {
@@ -95,7 +93,8 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
       return false;
     }
   })() ? (pr.resource as string) : serveur.toString();
-  const portees = (Array.isArray(pr?.scopes_supported) ? pr.scopes_supported : [])
+  // Les accès au plus juste quand MEGGA les connaît ; sinon ceux que le serveur annonce.
+  const portees = (cat.portees ? cat.portees.split(" ") : Array.isArray(pr?.scopes_supported) ? pr.scopes_supported : [])
     .filter((p): p is string => typeof p === "string" && /^[\x21\x23-\x5b\x5d-\x7e]{1,80}$/.test(p))
     .slice(0, 20)
     .join(" ");
@@ -130,8 +129,7 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
 /** L'adresse de l'écran de connexion de l'éditeur, avec l'état et le défi PKCE de l'instance. */
 export function lienOutils(env: EnvOutils, d: { config: ConfigOAuth; serveur: string; etat: string; defi: string }): string {
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(d.etat) || !/^[A-Za-z0-9_-]{43}$/.test(d.defi)) throw new Error("état ou défi invalide");
-  const serveur = adresseServeur(d.serveur);
-  const u = new URL(adresseEditeur(d.config.autorisation, serveur));
+  const u = new URL(adresseEditeur(d.config.autorisation, duCatalogue(d.serveur).connexion));
   u.search = new URLSearchParams({
     response_type: "code",
     client_id: d.config.client,
@@ -146,8 +144,7 @@ export function lienOutils(env: EnvOutils, d: { config: ConfigOAuth; serveur: st
 }
 
 async function demanderJetons(d: { config: ConfigOAuth; serveur: string }, corps: Record<string, string>): Promise<{ statut: number; c: Record<string, unknown> }> {
-  const serveur = adresseServeur(d.serveur);
-  const url = adresseEditeur(d.config.jetons, serveur);
+  const url = adresseEditeur(d.config.jetons, duCatalogue(d.serveur).connexion);
   const r = await fetch(url, {
     method: "POST",
     redirect: "manual",

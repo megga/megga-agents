@@ -163,53 +163,76 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
 }
 
 /** La connexion d'un serveur du catalogue (lot C4.6b) : où se connecter, le client enregistré, les jetons. */
-type Connexion = { config: ConfigOAuth; jetons: JetonsOutils };
+type Connexion = { config: ConfigOAuth; jetons: JetonsOutils | null };
 
 /** Les appels d'outils tiers par mois, selon l'offre (choix de Julien du 23.11.2026). */
 export const PLAFONDS: Record<string, number> = { free: 50, plus: 500, pro: 3000, ultra: 10000, local: 10000 };
 
 const ETIQUETTE = "serveurs:connexion";
 
-/** La connexion retirée chez l'éditeur : le serveur attend d'être rebranché, et le titulaire est prévenu. */
+const connexionDe = async (m: Magasin, l: Ligne): Promise<Connexion | null> => (l.connexion_c ? (JSON.parse(await m.d(l.connexion_c, ETIQUETTE)) as Connexion) : null);
+
+async function garderConnexion(m: Magasin, l: Ligne, x: Connexion): Promise<void> {
+  // Gardée, et reprise par la suite de cet appel.
+  l.connexion_c = await m.c(JSON.stringify(x), ETIQUETTE);
+  m.sql("UPDATE serveurs SET connexion_c = ? WHERE id = ?", l.connexion_c, l.id);
+}
+
+/**
+ * La connexion retirée chez l'éditeur : les jetons oubliés (le client enregistré reste, pour se reconnecter), le serveur
+ * attend d'être rebranché, et le titulaire est prévenu.
+ */
 async function perdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<never> {
+  const x = await connexionDe(m, l);
+  if (x) await garderConnexion(m, l, { config: x.config, jetons: null });
   m.sql("UPDATE serveurs SET etat = 'a_rebrancher', maj_le = ? WHERE id = ?", Date.now(), l.id);
   m.compter("tiers_a_rebrancher");
   await notifier(m, `${nettoyer(c.nom, 60)} : la connexion est à refaire.`);
   throw new Error("serveur d'outils : à rebrancher");
 }
 
-/** Un jeton d'accès valable une minute au moins : le gardé, ou un neuf par le relais. Rien pour un serveur sans connexion. */
-async function jeton(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<string | undefined> {
+/**
+ * Un jeton d'accès valable une minute au moins : le gardé, ou un neuf par le relais (forcer : le serveur vient de refuser
+ * le gardé). Rien pour un serveur sans connexion.
+ */
+async function jeton(m: Magasin, l: Ligne, c: ServeurCatalogue, forcer = false): Promise<string | undefined> {
   if (!c.oauth) return undefined;
-  const x = l.connexion_c ? (JSON.parse(await m.d(l.connexion_c, ETIQUETTE)) as Connexion) : null;
-  if (!x) return perdue(m, l, c);
-  if (x.jetons.expire - Date.now() > 60_000) return x.jetons.acces;
+  const x = await connexionDe(m, l);
+  if (!x?.jetons) return perdue(m, l, c);
+  if (!forcer && x.jetons.expire - Date.now() > 60_000) return x.jetons.acces;
   const neuf = x.jetons.renouvellement ? await m.env.RELAIS.renouvelerOutils({ config: x.config, serveur: c.url, renouvellement: x.jetons.renouvellement }) : null;
   if (!neuf) return perdue(m, l, c);
   const jetons = { ...neuf, renouvellement: neuf.renouvellement ?? x.jetons.renouvellement };
-  // Gardé, et repris par la suite de cet appel : un seul renouvellement.
-  l.connexion_c = await m.c(JSON.stringify({ config: x.config, jetons }), ETIQUETTE);
-  m.sql("UPDATE serveurs SET connexion_c = ? WHERE id = ?", l.connexion_c, l.id);
+  await garderConnexion(m, l, { config: x.config, jetons });
   return jetons.acces;
 }
 
-/** Un appel au serveur avec son jeton : un accès refusé veut dire une connexion retirée chez l'éditeur. */
+/**
+ * Un appel au serveur avec son jeton. Un jeton refusé (401) : renouvelé une fois, et l'appel refait (refusé, il n'a pas eu
+ * lieu) ; refusé encore, la connexion est perdue.
+ */
 async function avecJeton<T>(m: Magasin, l: Ligne, c: ServeurCatalogue, f: (jeton?: string) => Promise<T>): Promise<T> {
-  const j = await jeton(m, l, c);
+  const refuse = (x: unknown) => c.oauth && (x as Error).message === "serveur d'outils : accès refusé";
   try {
-    return await f(j);
+    return await f(await jeton(m, l, c));
   } catch (x) {
-    if (c.oauth && (x as Error).message === "serveur d'outils : accès refusé") return perdue(m, l, c);
+    if (!refuse(x)) throw x;
+  }
+  try {
+    return await f(await jeton(m, l, c, true));
+  } catch (x) {
+    if (refuse(x)) return perdue(m, l, c);
     throw x;
   }
 }
 
 /**
  * Le lien de l'écran de connexion de l'éditeur, pour brancher (ou rebrancher) un serveur du catalogue. L'état (à usage
- * unique, 10 minutes), le vérificateur PKCE et la configuration restent ici, chiffrés.
+ * unique, 10 minutes), le vérificateur PKCE et la configuration restent ici, chiffrés. Pour rebrancher, le client déjà
+ * enregistré sert encore.
  */
-async function lien(m: Magasin, c: ServeurCatalogue): Promise<{ url: string }> {
-  const config = await m.env.RELAIS.preparerOutils({ url: c.url });
+async function lien(m: Magasin, c: ServeurCatalogue, l?: Ligne): Promise<{ url: string }> {
+  const config = (l && (await connexionDe(m, l))?.config) || (await m.env.RELAIS.preparerOutils({ url: c.url }));
   const etat = auHasard(32);
   const verificateur = auHasard(48);
   const url = await m.env.RELAIS.lienOutils({ config, serveur: c.url, etat, defi: await defiDe(verificateur) });
@@ -272,7 +295,7 @@ export async function brancher(m: Magasin, id: string): Promise<{ outils: number
   if (!c) throw new Error("serveur inconnu");
   const l = ligne(m, id);
   if (l && !(c.oauth && l.etat === "a_rebrancher")) throw new Error("serveur déjà branché");
-  if (c.oauth) return lien(m, c);
+  if (c.oauth) return lien(m, c, l);
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
   return inscrire(m, c, outils, null);
 }

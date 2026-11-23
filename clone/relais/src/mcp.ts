@@ -131,7 +131,9 @@ class Session {
     console.log(JSON.stringify({ relais: "outils-tiers", statut: r.status }));
     // Une redirection n'est jamais suivie : le serveur ne choisit pas où le relais va.
     if (r.status >= 300 && r.status < 400) throw new Error("serveur d'outils : redirection refusée");
-    if (r.status === 401 || r.status === 403) throw new Error("serveur d'outils : accès refusé");
+    // 401 : le jeton n'est plus bon (l'instance le renouvelle) ; 403 : un accès que le jeton n'a pas, une erreur ordinaire.
+    if (r.status === 401) throw new Error("serveur d'outils : accès refusé");
+    if (r.status === 403) throw new Error("serveur d'outils : accès interdit");
     if (!r.ok && r.status !== 202) throw new Error(`serveur d'outils indisponible (${r.status})`);
     return r;
   }
