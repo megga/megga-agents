@@ -404,19 +404,20 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     if (!d.acces || !/^[A-Za-z0-9_-]{1,1024}$/.test(d.id) || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(d.fuseau)) throw new Error("demande invalide");
     if (d.titre !== undefined && (!d.titre || d.titre.length > 300)) throw new Error("demande invalide");
     if ((d.debut !== undefined && Number.isNaN(Date.parse(d.debut))) || (d.fin !== undefined && Number.isNaN(Date.parse(d.fin)))) throw new Error("demande invalide");
+    // Un événement sur la journée entière garde sa date effacée (date: null) quand il reçoit une heure.
     const changes = {
       ...(d.titre !== undefined ? { summary: d.titre } : {}),
-      ...(d.debut !== undefined ? { start: { dateTime: d.debut, timeZone: d.fuseau } } : {}),
-      ...(d.fin !== undefined ? { end: { dateTime: d.fin, timeZone: d.fuseau } } : {}),
+      ...(d.debut !== undefined ? { start: { date: null, dateTime: d.debut, timeZone: d.fuseau } } : {}),
+      ...(d.fin !== undefined ? { end: { date: null, dateTime: d.fin, timeZone: d.fuseau } } : {}),
     };
     if (!Object.keys(changes).length) throw new Error("demande invalide");
+    // Seulement un événement que le titulaire organise, ou dont l'organisateur laisse les invités le modifier : sinon,
+    // Google ne changerait que sa copie, ou refuserait, et le clone dirait les invités prévenus à tort.
+    const url = `${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events/${encodeURIComponent(d.id)}`;
+    const ev = await lireApi<{ organizer?: { self?: boolean }; guestsCanModify?: boolean }>(url, d.acces);
+    if (ev.organizer?.self !== true && ev.guestsCanModify !== true) throw new Error("demande refusée : l'événement est organisé par un autre");
     // Les invités sont prévenus du changement : ils voient la nouvelle heure.
-    const r = await ecrireApi<{ id?: string; htmlLink?: string }>(
-      `${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events/${encodeURIComponent(d.id)}?sendUpdates=all`,
-      d.acces,
-      "PATCH",
-      changes,
-    );
+    const r = await ecrireApi<{ id?: string; htmlLink?: string }>(`${url}?sendUpdates=all`, d.acces, "PATCH", changes);
     if (r.id !== d.id) throw new Error("Google n'a pas confirmé l'événement");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
   }
@@ -425,8 +426,9 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     if (!d.acces || !/^[A-Za-z0-9_-]{1,1024}$/.test(d.id) || !["accepted", "declined", "tentative"].includes(d.reponse)) throw new Error("demande invalide");
     const url = `${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events/${encodeURIComponent(d.id)}`;
     type Invite = { email?: string; self?: boolean; responseStatus?: string; [k: string]: unknown };
-    const ev = await lireApi<{ id: string; attendees?: Invite[] }>(url, d.acces);
+    const ev = await lireApi<{ id: string; attendees?: Invite[]; organizer?: { self?: boolean } }>(url, d.acces);
     const invites = ev.attendees ?? [];
+    if (ev.organizer?.self === true) throw new Error("demande refusée : vous organisez cet événement");
     // Seulement la réponse du titulaire lui-même (self) : jamais celle d'un autre invité.
     if (!invites.some((x) => x.self === true)) throw new Error("demande refusée : le titulaire n'est pas invité");
     // Seulement sa propre réponse (attendeesOmitted) : la liste des autres invités n'est jamais renvoyée, ni écrasée.

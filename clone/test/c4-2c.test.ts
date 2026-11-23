@@ -87,15 +87,23 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     await brancher(jeton, "google_agenda", "code-ecriture", true);
     const evs = await dansEvenements(jeton, titulaire);
     const julie = evs.find((x) => x.titre === "Rendez-vous avec Julie")!;
+    // Même en « agir », envois ouverts et l'agenda déjà touché : toujours proposé, jamais en lot.
+    await appel("/autonomie", jeton, { domaine: "agenda", genre: "envoyer", niveau: "agir" }, "PUT");
+    await dans(titulaire, async (m) => {
+      m.poser("envois_autonomes", "1");
+      for (let i = 0; i < 5; i++)
+        m.sql("INSERT INTO episodes (domaine, genre, resume_c, resultat, le) VALUES ('agenda', 'envoyer', ?, 'valide', ?)", await m.c("creer_evenement {}", "episodes:resume"), Date.now());
+    });
     const a = await outil(jeton, "modifier_evenement", { id: julie.id, debut: "2026-12-01T11:00:00", fin: "2026-12-01T12:00:00" });
     expect(a.decision).toBe("proposer");
+    expect(((await appel("/a-valider", jeton)).corps as Json[])[0]).toMatchObject({ motif: "tiers", lot: false, raison: "Des invités seront prévenus : cela attend toujours votre accord." });
     const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
     expect(carte.apercu).toMatchObject({ outil: "modifier_evenement", evenement: { titre: "Rendez-vous avec Julie", avec: ["julie@exemple.fr"] }, debut: "2026-12-01T11:00:00", fin: "2026-12-01T12:00:00" });
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
     const [patch] = (await (await env.FAUX.fetch("https://x/__journal")).json() as Json[]).filter((x) => x.methode === "PATCH");
     expect([patch.chemin, patch.q]).toEqual(["/calendar/v3/calendars/primary/events/ev-1", "?sendUpdates=all"]);
-    expect(JSON.parse(patch.corps)).toEqual({ start: { dateTime: "2026-12-01T11:00:00", timeZone: "Europe/Paris" }, end: { dateTime: "2026-12-01T12:00:00", timeZone: "Europe/Paris" } });
+    expect(JSON.parse(patch.corps)).toEqual({ start: { date: null, dateTime: "2026-12-01T11:00:00", timeZone: "Europe/Paris" }, end: { date: null, dateTime: "2026-12-01T12:00:00", timeZone: "Europe/Paris" } });
     const [ligne] = (await appel("/journal", jeton)).corps as Json[];
     expect(ligne.sortie).toMatchObject({ etat: "parti", lien: "https://www.google.com/calendar/event?eid=ev-1" });
     // Le journal dit l'heure d'avant (figée à la proposition), pas la nouvelle.
@@ -119,9 +127,10 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     expect(JSON.parse(patch.corps)).toEqual({ attendeesOmitted: true, attendees: [{ email: "camille@gmail.example", responseStatus: "declined" }] });
     // Une réponse hors de la liste n'est jamais proposée.
     expect(await outil(jeton, "repondre_invitation", { id: julie.id, reponse: "peut-etre" })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
+    // Son propre événement (Congés, organisé par le titulaire) : on n'y répond pas.
     const b = await outil(jeton, "repondre_invitation", { id: conges.id, reponse: "accepted" });
     const r = await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" });
-    expect([r.statut, r.corps.erreur]).toEqual([400, "demande refusée : le titulaire n'est pas invité"]);
+    expect([r.statut, r.corps.erreur]).toEqual([400, "demande refusée : vous organisez cet événement"]);
   });
 
   it("un numéro qui ne mène à aucun événement, proposé avant la lecture : jamais résolu plus tard vers un autre", async () => {
@@ -136,8 +145,13 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
     expect([r.statut, r.corps.erreur]).toEqual([400, "événement introuvable : il n'est pas dans l'agenda"]);
     expect((await (await env.FAUX.fetch("https://x/__journal")).json() as Json[]).filter((x) => x.methode === "PATCH")).toEqual([]);
-    // Changer l'heure demande le début et une fin après lui.
+    // Changer l'heure demande le début et une fin après lui ; une modification vide est refusée.
     expect(await outil(jeton, "modifier_evenement", { id: 1, debut: "2026-12-01T11:00:00" })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
+    expect(await outil(jeton, "modifier_evenement", { id: 1, titre: "" })).toMatchObject({ decision: "refuser", raison: "entrée invalide" });
+    // Un « avant » donné par le modèle n'est jamais repris : l'aperçu ne ment pas.
+    const faux = await outil(jeton, "modifier_evenement", { id: 999, titre: "X", avant: { titre: "Réunion banque", debut: "2026-12-05T10:00", fin: "2026-12-05T11:00" } });
+    const carte = ((await appel("/a-valider", jeton)).corps as Json[]).find((c) => c.id === faux.aValider);
+    expect(carte.apercu.evenement).toBeNull();
   });
 
   it("un événement figé à la proposition : repris par un autre, il est refusé", async () => {
@@ -149,6 +163,19 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     await dans(titulaire, async (m) => m.sql("UPDATE evenements SET externe = 'autre-ev' WHERE id = ?", julie.id));
     const r = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
     expect([r.statut, r.corps.erreur]).toEqual([400, "événement introuvable : il n'est plus dans l'agenda"]);
+  });
+
+  it("un événement sur la journée entière, organisé par le titulaire, reçoit une heure ; effacer l'agenda efface aussi ce que les outils ont vu", async () => {
+    const { jeton, titulaire } = await inscrire("c42c-journee@exemple.fr");
+    await brancher(jeton, "google_agenda", "code-agenda");
+    await brancher(jeton, "google_agenda", "code-ecriture", true);
+    const conges = (await dansEvenements(jeton, titulaire)).find((x) => x.titre === "Congés")!;
+    const a = await outil(jeton, "modifier_evenement", { id: conges.id, titre: "Congés d'hiver" });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM evenements WHERE source = 'outil'")[0].n)).toBeGreaterThan(0);
+    expect((await appel("/sources", jeton, { genre: "agenda", mois: 1 }, "PUT")).statut).toBe(200);
+    expect((await appel("/sources/arreter", jeton, { genre: "agenda", effacer: true })).statut).toBe(200);
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM evenements WHERE source = 'outil'")[0].n)).toBe(0);
   });
 
   it("sans compte Google, l'agenda d'exemple : l'événement change, la réponse s'acquitte", async () => {

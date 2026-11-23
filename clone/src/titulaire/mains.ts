@@ -90,7 +90,9 @@ const numero = (v: unknown): number | null => {
 export async function figer(m: Magasin, outil: string, e0: Record<string, unknown>): Promise<Record<string, unknown>> {
   // Une proposition faite avec un compte Google ne se fait que chez Google : débranché, elle ne retombe jamais sur la boîte
   // d'exemple. Un événement reçoit son identifiant chez Google dès la proposition (un second essai ne le crée pas deux fois).
-  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...e0, google: true } : { ...e0 };
+  // Les clés internes ne viennent jamais du modèle : retirées avant d'être posées ici.
+  const { avant: _a, google_ev: _g, gmail: _m, gmail_reponse: _r, google: _o, google_id: _i, ...propre } = e0;
+  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...propre, google: true } : { ...propre };
   if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {
     const n = numero(v);
@@ -109,11 +111,12 @@ export async function figer(m: Magasin, outil: string, e0: Record<string, unknow
       ? { titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [] }
       : null;
     // Avec Google, un numéro qui ne mène à aucun événement de l'agenda : marqué, jamais résolu plus tard vers un autre.
-    return { ...e, google_ev: v?.externe ?? null, ...(avant ? { avant } : {}) };
+    return { ...e, google_ev: v?.externe ?? null, avant };
   }
   if (outil === "envoyer_mail" && e.en_reponse_a !== undefined) {
+    // Avec Google, une réponse à un numéro sans mail de Gmail est figée à rien : jamais accrochée plus tard au fil d'un autre.
     const x = externe(e.en_reponse_a);
-    return x ? { ...e, gmail_reponse: x } : e;
+    return e.google ? { ...e, gmail_reponse: x } : x ? { ...e, gmail_reponse: x } : e;
   }
   return e;
 }
@@ -424,8 +427,8 @@ function evenementDe(m: Magasin, v: unknown, fige: unknown): string {
   return x.externe;
 }
 
-async function sortie(m: Magasin, genre: string, externe: string, lien: string | null): Promise<void> {
-  m.sql("INSERT INTO sorties (genre, part_le, etat, externe, lien, cree_le) VALUES (?, ?, 'parti', ?, ?, ?)", genre, Date.now(), externe, lien ? await m.c(lien, "sorties:lien") : null, Date.now());
+async function sortie(m: Magasin, genre: string, externe: string, lien: string | null, fil: string | null = null): Promise<void> {
+  m.sql("INSERT INTO sorties (genre, part_le, etat, externe, fil, lien, cree_le) VALUES (?, ?, 'parti', ?, ?, ?, ?)", genre, Date.now(), externe, fil, lien ? await m.c(lien, "sorties:lien") : null, Date.now());
   noter(m);
 }
 
@@ -434,7 +437,7 @@ export async function etiqueter(m: Magasin, e: Record<string, unknown>): Promise
   if (!x) throw new Error("mail introuvable : il n'est pas dans Gmail");
   const ok = await m.env.RELAIS.etiqueterGmail({ acces: await accesPour(m, "gmail", true), id: x.externe, etiquette: String(e.etiquette ?? "").slice(0, 100) });
   if (!ok) throw new Error("Gmail n'a pas confirmé : le mail n'est peut-être plus dans la boîte");
-  await sortie(m, "etiquette", x.externe, x.fil ? await lienFil(m, x.fil) : null);
+  await sortie(m, "etiquette", x.externe, x.fil ? await lienFil(m, x.fil) : null, x.fil);
   return "Labelled (confirmed by Gmail).";
 }
 

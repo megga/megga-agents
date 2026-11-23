@@ -400,8 +400,9 @@ const RECUS = Array.from({ length: 3 }, (_, i) => ({
 }));
 const EVENEMENTS = [
   // Le titulaire y est invité (self, lot C4.2c) : il peut y répondre.
-  { id: "ev-1", summary: "Rendez-vous avec Julie", start: { dateTime: "2026-12-01T09:00:00+01:00" }, end: { dateTime: "2026-12-01T10:00:00+01:00" }, attendees: [{ email: "julie@exemple.fr", organizer: true, responseStatus: "accepted" }, { email: "camille@gmail.example", self: true, responseStatus: "needsAction" }] },
-  { id: "ev-2", summary: "Congés", start: { date: "2026-12-20" }, end: { date: "2026-12-27" } },
+  { id: "ev-1", summary: "Rendez-vous avec Julie", organizer: { email: "julie@exemple.fr" }, guestsCanModify: true, start: { dateTime: "2026-12-01T09:00:00+01:00" }, end: { dateTime: "2026-12-01T10:00:00+01:00" }, attendees: [{ email: "julie@exemple.fr", organizer: true, responseStatus: "accepted" }, { email: "camille@gmail.example", self: true, responseStatus: "needsAction" }] },
+  // Organisé par le titulaire (lot C4.2c), sur des journées entières.
+  { id: "ev-2", summary: "Congés", organizer: { email: "camille@gmail.example", self: true }, start: { date: "2026-12-20" }, end: { date: "2026-12-27" } },
 ];
 // Les boîtes synthétiques (lot C3.6) : des boîtes entières, propres à chaque compte Google d'essai (« code-boite-<nom> »),
 // avec des tiers en plusieurs langues (fr, en, de) et deux registres (pro, proche), des faits glissés dans le texte, des

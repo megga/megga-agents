@@ -63,6 +63,8 @@ const s = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** Un événement de l'agenda par son numéro : titre, heures et invités, tels que l'instance les connaît. */
 async function evenementVu(m: Magasin, id: unknown, avant?: unknown): Promise<EvenementVu> {
+  // Figé à rien à la proposition (un numéro qui ne menait à aucun événement) : aucun événement, jamais un autre.
+  if (avant === null) return null;
   const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
   // Figé à la proposition (figer) : l'événement tel qu'il était avant l'action, même une fois changé.
   const a = avant && typeof avant === "object" ? (avant as { titre?: unknown; debut?: unknown; fin?: unknown }) : null;
