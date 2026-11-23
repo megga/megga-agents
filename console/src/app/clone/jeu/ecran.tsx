@@ -14,7 +14,7 @@ type Resultat = { juste: boolean; vrai: "a" | "b"; finie: boolean };
 
 /** Le souci d'une préparation, dit tel qu'il est. */
 const souciDe = (raison: unknown) =>
-  raison === "compte" ? TC.brancherDabord(TC.services.gmail) : raison === "pause" ? TC.enPause : raison === "plafond" ? TC.limiteDuJour : raison === "limite" ? TC.jeuLimite : raison === "aucun" ? TC.jeuAucun : TC.erreurGenerale;
+  raison === "compte" ? TC.aucuneBoite : raison === "pause" ? TC.enPause : raison === "plafond" ? TC.limiteDuJour : raison === "limite" ? TC.jeuLimite : raison === "aucun" ? TC.jeuAucun : TC.erreurGenerale;
 
 export function EcranJeu({ initial }: { initial: EtatJeu }) {
   const [etat, setEtat] = useState<EtatJeu>(initial);

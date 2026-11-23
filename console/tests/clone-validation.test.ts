@@ -88,8 +88,10 @@ describe("les routes de la file et du journal", () => {
       ["interdit par une règle du titulaire", TC.regleInterdit],
       ["mail introuvable : il n'est plus dans la boîte", TC.mailIntrouvable],
       ["clone en pause : rien ne part", TC.enPause],
-      ["compte Google débranché : rien ne part", TC.googleDebranche],
+      ["compte Google débranché : rien ne part", TC.compteDebranche],
+      ["compte débranché : rien ne part", TC.compteDebranche],
       ["incertain : réponse de Google perdue", TC.reponsePerdue],
+      ["incertain : réponse de Microsoft perdue", TC.reponsePerdue],
     ]) {
       porte.reponse = { erreur };
       expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: attendu });
