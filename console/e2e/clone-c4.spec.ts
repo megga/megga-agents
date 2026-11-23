@@ -99,11 +99,14 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(page).toHaveURL(`${APP}/clone/a-valider`);
   const cartes = page.locator('[data-testid^="carte-"]');
   await expect(cartes).toHaveCount(2);
-  // Chaque carte : l'action en mots, ce qui l'a provoquée, l'aperçu exact, le temps qui reste.
+  // Chaque carte : l'action en mots (l'adresse : le nom écrit dans le champ n'est jamais repris), ce qui l'a provoquée,
+  // l'aperçu exact ; aucun délai.
   const mail = cartes.nth(0);
-  await expect(mail.getByText("Écrire à Julie Martin")).toBeVisible();
+  await expect(mail.getByText("Écrire à julie.martin@atelier-martin.fr")).toBeVisible();
   await expect(mail.getByTestId("cause")).toContainText("Votre demande");
-  await expect(mail.getByText("julie.martin@atelier-martin.fr", { exact: true })).toBeVisible();
+  // L'adresse une seule fois : dans l'action, sans ligne « À » (pas de nom confirmé).
+  await expect(mail.getByText("julie.martin@atelier-martin.fr", { exact: true })).toHaveCount(0);
+  await expect(mail.getByText("À", { exact: true })).toHaveCount(0);
   await expect(mail.getByText("Re: Rendez-vous de jeudi", { exact: true })).toBeVisible();
   await expect(mail.getByRole("textbox")).toHaveValue(corps);
   await expect(page.getByText(/Expire/)).toHaveCount(0);
@@ -135,7 +138,6 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await cartes.nth(0).getByRole("button", { name: "Refuser" }).click();
   await confirmer(page, "Refuser");
   await expect(cartes).toHaveCount(7);
-  // Une correction en cours bloque le lot : elle ne serait pas envoyée.
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
     await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
@@ -145,6 +147,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   }
   const lot = page.getByTestId("lot-mails:envoyer");
   await expect(lot).toContainText("Mails à envoyer");
+  // Une correction en cours bloque le lot : elle ne serait pas envoyée.
   const derniere = cartes.nth(0).getByRole("textbox");
   const avant = await derniere.inputValue();
   await derniere.fill(`${avant}\n`);
@@ -180,7 +183,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   const invitation = lignes.filter({ hasText: "Créer « Point budget »" });
   await invitation.locator("summary").click();
   await expect(invitation).toContainText("paul@cabinet-exemple.fr");
-  const refuse = lignes.filter({ hasText: "Refusé" }).filter({ hasText: "Écrire à Julie Martin" });
+  const refuse = lignes.filter({ hasText: "Refusé" }).filter({ hasText: "Écrire à julie.martin@atelier-martin.fr" });
   await refuse.locator("summary").click();
   await expect(refuse).toContainText("Point 0");
   // (la demande de l'essai contient le texte, d'où la cause : seul le texte envoyé est cherché, un paragraphe à part)

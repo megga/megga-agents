@@ -203,6 +203,7 @@ export const TC = {
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
+  regleInterdit: "Une de vos règles l'interdit.",
   valider: "Valider",
   confirmer: {
     envoyer_mail: "Envoyer ce mail ?",

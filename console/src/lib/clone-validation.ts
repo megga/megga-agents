@@ -84,7 +84,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   if (!c.de) return TC.causes.mailRecu;
   if (estArchive(a) && a.mail && a.mail.de.adresse === c.de.adresse && a.mail.sujet === c.sujet) return null;
   // Une réponse au mail qui l'a provoquée : l'action nomme déjà l'expéditeur, l'objet redit le sujet.
-  if (estMail(a) && a.reponseA && a.a.adresse.toLowerCase() === c.de.adresse.toLowerCase()) return null;
+  if (estMail(a) && a.reponseA && a.reponseA.de.adresse.toLowerCase() === c.de.adresse.toLowerCase() && a.reponseA.sujet === c.sujet) return null;
   return TC.causes.mail(qui(c.de), c.sujet ?? "");
 }
 

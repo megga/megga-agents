@@ -83,6 +83,7 @@ describe("les routes de la file et du journal", () => {
       ["clone coupé par MEGGA : rien ne part", TC.cloneCoupe],
       ["texte invalide : un secret n'est jamais retenu", TC.erreurSecret],
       ["seul le texte d'un message se modifie ici", TC.erreurGenerale],
+      ["interdit par une règle du titulaire", TC.regleInterdit],
     ]) {
       porte.reponse = { erreur };
       expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: attendu });
@@ -136,6 +137,8 @@ describe("l'action en mots", () => {
     // Une réponse au mail qui l'a provoquée : la cause redirait l'expéditeur et le sujet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, mail)).toBeNull();
     expect(causeEnMots({ genre: "mail", de: { adresse: "paul@x.fr", nom: "Paul" }, sujet: "Devis" }, mail)).toBe("Mail de Paul : Devis");
+    // Un autre mail de la même personne que celui auquel on répond : la cause reste.
+    expect(causeEnMots({ genre: "mail", de: julie, sujet: "Facture" }, mail)).toBe("Mail de Julie Martin : Facture");
     const archive: Apercu = { outil: "archiver_mail", mail: { de: julie, sujet: "jeudi" } };
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, archive)).toBeNull();
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);

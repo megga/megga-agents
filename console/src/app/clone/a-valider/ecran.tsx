@@ -45,6 +45,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
             type="button"
             className={PLEIN}
             disabled={l.some((c) => corrigees.has(c.id))}
+            aria-label={`${TC.toutValider(l.length)} : ${TC.genresAction[g]}`}
             onClick={() => {
               setNote(null);
               setDernierLot(g);
@@ -71,6 +72,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
         faire={async () => {
           const [domaine, genre] = (dernierLot ?? ":").split(":");
           const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids: choisi.map((c) => c.id) });
+          // Une panne n'empêche pas la suite chez le clone : la file relue dit ce qui est parti.
           if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
           else if (Number(r.corps.valides) < choisi.length) setNote(TC.lotPartiel(Number(r.corps.valides) || 0, choisi.length));
           await relire();
@@ -97,7 +99,8 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
   if (estMail(a))
     return (
       <>
-        <Ligne nom={TC.a}>{a.a.adresse}</Ligne>
+        {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
+        {a.a.nom && <Ligne nom={TC.a}>{a.a.adresse}</Ligne>}
         <Ligne nom={TC.objet}>{a.sujet}</Ligne>
       </>
     );
@@ -165,7 +168,7 @@ function CarteAValider({
             setTexte(e.target.value);
             corriger(c.id, e.target.value !== corps);
           }}
-          className="trait w-full resize-y rounded-xl bg-bg px-3 py-2.5 text-[15px] leading-relaxed outline-none"
+          className="trait w-full resize-y rounded-xl bg-bg px-3 py-2.5 text-[15px] leading-relaxed outline-none focus-visible:border-trait-fort"
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +200,11 @@ function CarteAValider({
               signaler(erreur);
               corriger(c.id, false);
               await relire();
-            } else setSouci(erreur);
+            } else {
+              setSouci(erreur);
+              // Une panne (le délai dépassé) : l'action a pu partir chez le clone ; la file relue le dit.
+              if (erreur === TC.erreurGenerale) await relire();
+            }
             return;
           }
           corriger(c.id, false);

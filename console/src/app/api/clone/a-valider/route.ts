@@ -31,7 +31,8 @@ export async function POST(requete: Request): Promise<Response> {
       const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
       const nom = (v: unknown) => typeof v === "string" && /^[a-z_]{1,40}$/.test(v);
       if (!nom(c.domaine) || !nom(c.genre) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
-      const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/lot", { domaine: String(c.domaine), genre: String(c.genre), ids });
+      // Un lot attend derrière la tâche en cours du clone, puis fait chaque action : jusqu'à 80 secondes.
+      const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/lot", { domaine: String(c.domaine), genre: String(c.genre), ids }, process.env, 80_000);
       const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
       return Response.json({ valides: n(r.valides), ecartes: n(r.ecartes) }, { headers: { "cache-control": "no-store" } });
     }
@@ -39,13 +40,14 @@ export async function POST(requete: Request): Promise<Response> {
     if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
     if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
     const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
-    const r = await auClone<{ etat?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps });
+    const r = await auClone<{ etat?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
     return Response.json({ etat: String(r.etat ?? "") }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
     if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
     if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);
+    if (statut === 400 && e instanceof RefusPorte && /interdit par une règle/.test(e.message)) return refus(409, TC.regleInterdit);
     if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
     return refus(statut === 400 ? 409 : 503);
   }
