@@ -70,13 +70,13 @@ describe("les comptes Google", () => {
     const verificateur = new URLSearchParams(echange.corps).get("code_verifier")!;
     expect(b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificateur)))).toBe(u2.searchParams.get("code_challenge"));
 
-    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example" }]);
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example", agir: false }]);
     expect((await appel("/comptes/lien", jeton, { service: "gmail" })).statut).toBe(400); // déjà branché
     // Les jetons, chiffrés en base ; l'export dit ce qui est branché, sans jeton.
     const brut = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (_o, e) => JSON.stringify(e.storage.sql.exec("SELECT * FROM comptes").toArray()));
     expect(brut).not.toMatch(/rt-gmail|at-code|camille@/);
     const ex = (await appel("/export", jeton)).corps as Json;
-    expect(ex.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example" }]);
+    expect(ex.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example", agir: false }]);
     expect(JSON.stringify(ex)).not.toMatch(/rt-gmail|at-code/);
   });
 
@@ -109,7 +109,7 @@ describe("les comptes Google", () => {
     ({ etat } = await lien(jeton, "google_agenda"));
     expect((await appel("/comptes/retour", jeton, { code: "code-autre-compte", etat })).corps.erreur).toMatch(/autre compte Google/);
     expect(new URLSearchParams((await versGoogle()).find((x) => x.chemin === "/revoke")!.corps).get("token")).toBe("rt-autre");
-    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example" }]);
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example", agir: false }]);
 
     // Un lien de plus de 10 minutes.
     ({ etat } = await lien(jeton, "google_agenda"));
@@ -151,7 +151,7 @@ describe("les comptes Google", () => {
     await appel("/comptes/retour", jeton, { code: "code-gmail", etat });
     ({ etat } = await lien(jeton, "google_agenda"));
     expect((await appel("/comptes/retour", jeton, { code: "code-adresse-non-verifiee", etat })).corps.erreur).toMatch(/autre compte Google/);
-    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example" }]);
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "branche", compte: "camille@gmail.example", agir: false }]);
   });
 
   it("une révocation que Google n'a pas confirmée est réessayée, et l'ancienne autorisation ne revient pas", async () => {

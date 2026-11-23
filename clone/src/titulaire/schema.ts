@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 8;
+export const VERSION_SCHEMA = 9;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -49,11 +49,14 @@ export const MIGRATIONS: Record<number, string[]> = {
   // C4.1 : ce qui a provoqué une tâche (la demande du titulaire, le mail reçu), et pourquoi une action attend son accord.
   // Les propositions déjà closes perdent leur entrée, comme celles qui se closent désormais.
   8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT", "UPDATE a_valider SET entree_c = '' WHERE etat <> 'en_attente'"],
+  // C4.2 : les sorties vers Google, une table neuve (SCHEMA).
+  9: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
 export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
+CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 `;
 
@@ -122,6 +125,13 @@ CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
   motif TEXT);
+-- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
+-- mail, archive, evenement ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
+-- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
+-- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
+CREATE TABLE IF NOT EXISTS sorties (
+  id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);

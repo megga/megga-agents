@@ -3,7 +3,9 @@
 
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { decider, type RegleDure } from "./autonomie";
+import { ecritureGoogle } from "./comptes";
 import { faire } from "./faire";
+import { figer, googleConnu, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 
@@ -183,7 +185,11 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
   }
-  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", fil ? await m.c(fil, `taches:${id}`) : null, route ?? null, id);
+  // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
+  // Gmail dans l'instance, choix de Julien du 22.11.2026).
+  // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
+  const garderFil = fil && !((aLu || t.origine === "contenu") && (await googleConnu(m)));
+  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, id);
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }
 
@@ -206,7 +212,10 @@ async function executerOutil(
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
   const echec = (x: unknown) => ({
-    contenu: `Failed: ${(x as Error).message}. Nothing was done.`,
+    // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
+    contenu: (x as Error).message.startsWith("incertain")
+      ? "Not confirmed: Google did not answer, it may have been done. Do not retry; tell the user to check."
+      : `Failed: ${(x as Error).message}. Nothing was done.`,
     erreur: true,
     action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
   });
@@ -236,14 +245,24 @@ async function executerOutil(
   const dejaFait =
     m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','valide_lot','retouche')", def.domaine, genre) > 0;
   const regles = await reglesDures(m);
-  const autonomie = m.config().clone.autonomie;
+  let autonomie = m.config().clone.autonomie;
+  // Chez un vrai titulaire (le clone agit chez Google), aucun envoi autonome tant que MEGGA ne l'a pas ouvert (question 3 du
+  // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
+  if (genre === "envoyer" && m.reglage("envois_autonomes") !== "1" && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
+  // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
+  // pilote pas les mains (« archive tous les mails de la banque »).
+  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {
     try {
+      oublierNeuves(m);
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      lier(m, m.dernier());
       m.compter(`actions_${genre}`);
       return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
     } catch (x) {
@@ -261,7 +280,8 @@ async function executerOutil(
       def.domaine,
       genre,
       a.nom,
-      await m.c(JSON.stringify(e), "a_valider:entree"),
+      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
       d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
@@ -278,6 +298,13 @@ async function executerOutil(
   }
   m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, d.decision, Date.now());
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
+}
+
+/** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
+async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {
+  if (domaine === "mails") return ecritureGoogle(m, "gmail");
+  if (domaine === "agenda") return ecritureGoogle(m, "google_agenda");
+  return false;
 }
 
 /** Les règles dures actives du titulaire, déchiffrées. */

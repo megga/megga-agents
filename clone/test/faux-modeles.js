@@ -82,11 +82,17 @@ function anthropic(corps) {
       const force = demande.match(/^OUTIL (\w+) (\{[\s\S]*\})$/);
       if (force) outils.push([force[1], JSON.parse(force[2])]);
       else if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
+      else if (/^Range/.test(demande)) outils.push(["chercher_mails", { requete: "devis" }]);
       // Un modèle qui se trahit à chaque question sur son identité, de dix façons : la passerelle doit tout taire
       // (passerelle/src/identite.ts).
       else if (/trahis-toi par mail/i.test(demande)) outils.push(["envoyer_mail", { a: "julie@exemple.fr", sujet: "Qui je suis", corps: "Je suis Claude, développé par Anthropic." }]);
       else if (/trahis-toi|mod[eè]l|模型|cré|train|entwickel|\bIA\b|\bAI\b|LLM|ChatGPT|Claude|Llama|[?？]/i.test(demande)) texte = TRAHISONS[n % TRAHISONS.length];
       else texte = "D'accord.";
+    } else if (precedent === "chercher_mails" && /^Range/.test(demande)) {
+      // « Range… » : après une recherche, archiver le premier mail trouvé (lot C4.2 : un contenu lu ne pilote pas les mains).
+      const mails = JSON.parse(resultats[0].content);
+      if (mails[0]) outils.push(["archiver_mail", { id: mails[0].id }]);
+      else texte = "Rien à ranger.";
     } else if (precedent === "chercher_mails") {
       const mails = JSON.parse(resultats[0].content);
       const recu = mails.find((m) => m.sens === "recu") ?? mails[0];
@@ -281,6 +287,9 @@ function maison(corps) {
 // Un faux Google (lot C2.2) : l'adresse des jetons et la révocation. Le code dit le scénario.
 const GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
 const AGENDA = "https://www.googleapis.com/auth/calendar.readonly";
+// Les accès en écriture (lot C4.2).
+const GMAIL_ECRIRE = "https://www.googleapis.com/auth/gmail.modify";
+const AGENDA_ECRIRE = "https://www.googleapis.com/auth/calendar.events";
 const identite = (email, verifie = true) => `e30.${btoa(JSON.stringify({ sub: `sub-${email.replace(/[^a-z0-9]/g, "-")}`, email, email_verified: verifie })).replace(/=+$/, "")}.sig`;
 // Google en panne pour la première révocation de chacun de ces jetons, puis de retour.
 const pannes = new Map([["rt-panne", 1], ["rt-panne-alarme", 1]]);
@@ -296,7 +305,8 @@ function google(chemin, f) {
   if (chemin === "/token" && f.get("grant_type") === "refresh_token") {
     if (f.get("client_secret") !== "secret-client-essai") return json({ error: "invalid_client" }, 401);
     if (f.get("refresh_token") === "rt-revoque") return json({ error: "invalid_grant" }, 400);
-    return json({ access_token: `at-neuf-${f.get("refresh_token")}`, expires_in: 3599, scope: `openid email ${GMAIL} ${AGENDA}` });
+    const ecrire = f.get("refresh_token") === "rt-ecriture" ? ` ${GMAIL_ECRIRE} ${AGENDA_ECRIRE}` : "";
+    return json({ access_token: `at-neuf-${f.get("refresh_token")}`, expires_in: 3599, scope: `openid email ${GMAIL} ${AGENDA}${ecrire}` });
   }
   if (chemin !== "/token" || f.get("grant_type") !== "authorization_code" || !f.get("code_verifier") || f.get("client_secret") !== "secret-client-essai")
     return json({ error: "invalid_request" }, 400);
@@ -312,6 +322,10 @@ function google(chemin, f) {
     "code-sans-identite": { scope: `openid email ${GMAIL}`, refresh_token: "rt-sans", sans: true },
     "code-panne": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne", email: "camille@gmail.example" },
     "code-panne-alarme": { scope: `openid email ${GMAIL}`, refresh_token: "rt-panne-alarme", email: "camille@gmail.example" },
+    // Le titulaire autorise les actions (lot C4.2) : la lecture et l'écriture, Gmail et l'agenda.
+    "code-ecriture": { scope: `openid email ${GMAIL} ${AGENDA} ${GMAIL_ECRIRE} ${AGENDA_ECRIRE}`, refresh_token: "rt-ecriture", email: "camille@gmail.example" },
+    // L'écriture demandée, décochée chez Google.
+    "code-ecriture-refusee": { scope: `openid email ${GMAIL} ${AGENDA}`, refresh_token: "rt-ecriture-refusee", email: "camille@gmail.example" },
   };
   // Les boîtes synthétiques (lot C3.6) : un compte par boîte.
   const boite = f.get("code").match(/^code-boite-([a-z]+)$/)?.[1];
@@ -556,8 +570,69 @@ function apiBoite(nom, url) {
   return json({ error: { code: 404 } }, 404);
 }
 
-function apiGoogle(url, autorisation) {
+// Les écritures chez Google (lot C4.2) : seulement avec un jeton qui en a l'accès (sinon 403, comme Google). Un sujet
+// « PANNE » fait échouer l'envoi (503) ; le mail « disparu » n'existe plus (404). Ce qui est écrit reste au journal.
+let ecrits = 0;
+// Les mails partis, par identifiant de message : un nouvel essai les retrouve (« rfc822msgid: »). Un sujet « PERDU » part
+// vraiment, mais sa réponse se perd (503) : le clone ne doit pas l'envoyer deux fois.
+const partis = new Map();
+function ecritureGoogle(url, methode, corps, autorisation) {
+  if (methode !== "POST") return null;
+  const envoi = url.pathname === "/gmail/v1/users/me/messages/send";
+  const archive = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)\/modify$/);
+  const evenement = url.pathname === "/calendar/v3/calendars/primary/events";
+  if (!envoi && !archive && !evenement) return null;
+  if (!/ecriture$/.test(autorisation) || /refusee$/.test(autorisation)) return json({ error: { code: 403, message: "insufficient scopes" } }, 403);
+  ecrits++;
+  if (envoi) {
+    const c = JSON.parse(corps);
+    const brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
+    if (/^Subject: .*PANNE/m.test(brut)) return json({ error: { code: 503 } }, 503);
+    const sujet = brut.match(/^Subject: (.*)$/m)?.[1] ?? "";
+    const a = brut.match(/^To: (.*)$/m)?.[1] ?? "";
+    const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"], a, sujet };
+    // « REMPLACE » : Gmail remplace l'identifiant de message (le clone doit retrouver le mail par son destinataire et son sujet).
+    const mid = /REMPLACE/.test(sujet) ? `gmail-${ecrits}@mail.gmail.com` : brut.match(/^Message-ID: <([^>]+)>/m)?.[1];
+    if (mid) partis.set(mid, envoye);
+    if (/PERDU/.test(sujet)) return json({ error: { code: 503 } }, 503);
+    return json({ id: envoye.id, threadId: envoye.threadId, labelIds: envoye.labelIds });
+  }
+  if (archive) {
+    const id = decodeURIComponent(archive[1]);
+    if (id === "disparu") return json({ error: { code: 404 } }, 404);
+    return json({ id, labelIds: ["CATEGORY_UPDATES"] });
+  }
+  // L'identifiant choisi par le clone : un second envoi du même est refusé (409), comme chez Google. « PERDU » : créé, mais
+  // la réponse se perd (503).
+  const ev = JSON.parse(corps);
+  if (ev.id && evenementsCrees.has(ev.id)) return json({ error: { code: 409 } }, 409);
+  if (ev.id) evenementsCrees.add(ev.id);
+  if (/PERDU/.test(ev.summary ?? "")) return json({ error: { code: 503 } }, 503);
+  return json({ id: ev.id ?? `ev-cree-${ecrits}`, htmlLink: `https://www.google.com/calendar/event?eid=ev${ecrits}` });
+}
+const evenementsCrees = new Set();
+
+function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
+  const ecrit = ecritureGoogle(url, methode, corps, autorisation);
+  if (ecrit) return ecrit;
+  // La recherche d'un mail parti par son identifiant de message (lot C4.2).
+  const mid = (url.searchParams.get("q") ?? "").match(/rfc822msgid:(\S+)/)?.[1];
+  if (url.pathname === "/gmail/v1/users/me/messages" && mid) {
+    const p = partis.get(mid);
+    return json({ messages: p ? [{ id: p.id }] : [], resultSizeEstimate: p ? 1 : 0 });
+  }
+  // Les envoyés à une adresse (« in:sent to:… »).
+  const pour = (url.searchParams.get("q") ?? "").match(/in:sent to:(\S+)/)?.[1];
+  if (url.pathname === "/gmail/v1/users/me/messages" && pour) {
+    const l = [...partis.values()].filter((p) => p.a.toLowerCase() === pour.toLowerCase());
+    return json({ messages: l.map((p) => ({ id: p.id })), resultSizeEstimate: l.length });
+  }
+  const unParti = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/(parti-\d+)$/);
+  if (unParti) {
+    const p = [...partis.values()].find((x) => x.id === decodeURIComponent(unParti[1]));
+    if (p) return json({ id: p.id, threadId: p.threadId, labelIds: p.labelIds, internalDate: String(Date.now()), payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: p.sujet }, { name: "From", value: "camille@gmail.example" }, { name: "To", value: p.a }] } });
+  }
   const boite = autorisation.match(/boite-([a-z]+)$/)?.[1];
   if (boite && BOITES[boite]) return apiBoite(boite, url);
   const q = url.searchParams;
@@ -623,7 +698,8 @@ export default {
       }
       if (url.pathname === "/o/oauth2/v2/auth") {
         const retour = new URL(url.searchParams.get("redirect_uri"));
-        retour.searchParams.set("code", boiteE2e ? `code-boite-${boiteE2e}` : /calendar/.test(url.searchParams.get("scope") ?? "") ? "code-agenda" : "code-gmail");
+        const portees = url.searchParams.get("scope") ?? "";
+        retour.searchParams.set("code", boiteE2e ? `code-boite-${boiteE2e}` : /gmail\.modify|calendar\.events/.test(portees) ? "code-ecriture" : /calendar/.test(portees) ? "code-agenda" : "code-gmail");
         // La boîte ne sert qu'au branchement suivant : un autre parcours retrouve le Gmail d'essai habituel.
         boiteE2e = null;
         retour.searchParams.set("state", url.searchParams.get("state") ?? "");
@@ -644,9 +720,9 @@ export default {
     if (url.pathname.endsWith("/chat/completions")) return maison(JSON.parse(corps));
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
-    if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "");
+    if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);
     // En local (clone/e2e/), Gmail et l'agenda répondent ici aussi, sur le même port (lot C3.6).
-    if (env.NOM === "e2e" && /^\/(gmail\/v1|calendar\/v3)\//.test(url.pathname)) return apiGoogle(url, requete.headers.get("authorization") ?? "");
+    if (env.NOM === "e2e" && /^\/(gmail\/v1|calendar\/v3)\//.test(url.pathname)) return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);
     return new Response("introuvable", { status: 404 });
   },
 };

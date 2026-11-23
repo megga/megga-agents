@@ -4,6 +4,8 @@
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
 import { decider, type Domaine, type Genre } from "./autonomie";
+import { ecritureGoogle } from "./comptes";
+import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
@@ -15,7 +17,7 @@ export type Contact = { adresse: string; nom: string | null };
 export type MailVu = { de: Contact; sujet: string } | null;
 
 export type Apercu =
-  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu }
+  | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string }
   | { outil: "archiver_mail"; mail: MailVu }
   | { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] }
   | { outil: string };
@@ -78,7 +80,15 @@ export function sansTexte(e: Record<string, unknown>): Record<string, unknown> {
 export async function apercu(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>): Promise<Apercu> {
   switch (outil) {
     case "envoyer_mail":
-      return { outil, a: contact(s(e.a), annu), sujet: s(e.sujet), corps: s(e.corps), reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu) };
+      return {
+        outil,
+        a: contact(s(e.a), annu),
+        sujet: s(e.sujet),
+        corps: s(e.corps),
+        reponseA: e.en_reponse_a === undefined ? null : await mailVu(m, e.en_reponse_a, annu),
+        // Chez Gmail (lot C4.2), la signature discrète part avec le texte : l'aperçu la montre.
+        ...((await ecritureGoogle(m, "gmail")) ? { signature: signature(m) } : {}),
+      };
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };
     case "creer_evenement":
@@ -183,6 +193,30 @@ export async function attente(m: Magasin) {
   return l;
 }
 
+/** Ce que Google dit d'une ligne du journal (lot C4.2) : son état, et le lien vers l'objet (chiffré dans l'instance). */
+async function sortieDe(m: Magasin, episode: number) {
+  const s = m.sql<{ etat: string; lien: string | null; part_le: number; signature: string | null }>(
+    "SELECT etat, lien, part_le, signature FROM sorties WHERE episode = ? ORDER BY id DESC LIMIT 1",
+    episode,
+  )[0];
+  if (!s) return null;
+  return {
+    etat: s.etat,
+    lien: s.lien ? await m.d(s.lien, "sorties:lien").catch(() => null) : null,
+    // Un mail dans sa fenêtre : l'heure où il part (l'écran se relit alors) ; la signature partie avec lui.
+    ...(s.etat === "en_attente" ? { part: new Date(s.part_le).toISOString() } : {}),
+    ...(s.signature ? { signature: s.signature } : {}),
+  };
+}
+
+/** L'aperçu d'une ligne du journal : la signature est celle partie avec le mail, ou aucune. */
+async function apercuJournal(m: Magasin, outil: string, e: Record<string, unknown>, annu: Map<string, string>, signe: string | null): Promise<Apercu> {
+  const a = await apercu(m, outil, e, annu).catch((): Apercu => ({ outil }));
+  if (a.outil !== "envoyer_mail") return a;
+  const { signature: _actuelle, ...reste } = a as Extract<Apercu, { outil: "envoyer_mail" }>;
+  return signe ? { ...reste, signature: signe } : reste;
+}
+
 /** Les résultats d'une action vraiment partie. */
 const PARTIES = new Set(["fait", "valide", "valide_lot", "retouche"]);
 
@@ -200,15 +234,20 @@ export async function journal(m: Magasin, limite = 100) {
     const outil = blanc < 0 ? resume : resume.slice(0, blanc);
     // Un résumé d'une autre forme : l'outil seul.
     const entree = blanc < 0 ? {} : objet(resume.slice(blanc + 1));
-    // Le texte d'un mail n'est gardé à l'écran que s'il est vraiment parti (un épisode observé ou bloqué garde son entrée).
-    if (!PARTIES.has(e.resultat)) delete entree.corps;
+    // Le texte d'un mail ne va à l'écran que s'il est vraiment parti : ni observé, ni bloqué, ni annulé, ni en échec, ni encore
+    // dans sa fenêtre. La signature, celle qui est partie avec lui (jamais celle d'aujourd'hui).
+    const sortie = await sortieDe(m, e.id);
+    const parti = PARTIES.has(e.resultat) && (!sortie || sortie.etat === "parti");
+    if (!parti) delete entree.corps;
     l.push({
       id: e.id,
       domaine: e.domaine,
       genre: e.genre,
-      apercu: await apercu(m, outil, entree, annu).catch((): Apercu => ({ outil })),
+      apercu: await apercuJournal(m, outil, entree, annu, parti ? (sortie?.signature ?? null) : null),
       cause: await causeDe(m, e.tache, annu).catch(() => null),
       resultat: e.resultat,
+      // Ce que Google en dit (lot C4.2) : en_attente (annulable), parti, annule, echec ; et le lien vers l'objet.
+      sortie,
       distance: e.distance,
       le: new Date(e.le).toISOString(),
     });

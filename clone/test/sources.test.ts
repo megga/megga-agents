@@ -162,7 +162,8 @@ describe("les sources de l'ingestion", () => {
       corps: ["", "", ""],
       titres: ["Rendez-vous avec Julie", "Congés"],
       avec: ["julie@exemple.fr"],
-      boite: 0,
+      // Gmail branché (lot C4.2), le clone cherche dans la vraie boîte : les trois reçus, sous les numéros de l'ingestion.
+      boite: 3,
       nonLus: 0,
       attend: ["Question 0"],
       // Ce qu'un mail demande de noter ne l'est pas : seulement un nom de service, sans adresse.
@@ -192,7 +193,7 @@ describe("les sources de l'ingestion", () => {
     await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
     await jouer(titulaire);
     expect((await sources(jeton)).gmail_recus.etat).toBe("a_rebrancher");
-    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "a_rebrancher", compte: "camille@gmail.example" }]);
+    expect((await appel("/accueil", jeton)).corps.comptes).toEqual([{ service: "gmail", etat: "a_rebrancher", compte: "camille@gmail.example", agir: false }]);
     // Un autre compte Google ne prend pas sa place.
     const u = new URL((await appel("/comptes/lien", jeton, { service: "google_agenda" })).corps.url);
     expect((await appel("/comptes/retour", jeton, { code: "code-autre-compte", etat: u.searchParams.get("state") })).statut).toBe(400);

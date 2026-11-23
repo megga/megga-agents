@@ -34,14 +34,15 @@ import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
-import { PORTEES, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
-import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
+import { PORTEES, PORTEES_ECRITURE, SERVICES_GOOGLE, type ServiceGoogle } from "../../commun/relais";
+import { auHasard, compteGoogle, comptesBranches, defiDe, echeanceRevocations, ecrituresDe, egales, jetonsGoogle, type JetonsGardes, reessayerRevocations, revoquer, servicesDe } from "./comptes";
 import { corrigerPortrait, faire } from "./faire";
 import { ACCUEIL, OUVERTURE } from "./identite";
 import * as lectures from "./lectures";
 import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
+import * as mains from "./mains";
 import * as validation from "./validation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
@@ -537,21 +538,29 @@ export class Titulaire extends DurableObject<Env> {
    * PKCE restent ici : seul le retour présenté avec la session de ce titulaire peut s'en servir. Un nouveau lien remplace
    * le précédent.
    */
-  async lienCompte(service: string): Promise<{ url: string }> {
-    return this.enSerie(() => this.lienCompteEnSerie(service));
+  async lienCompte(service: string, ecriture = false): Promise<{ url: string }> {
+    return this.enSerie(() => this.lienCompteEnSerie(service, ecriture));
   }
 
-  private async lienCompteEnSerie(service: string): Promise<{ url: string }> {
+  /**
+   * ecriture (lot C4.2) : l'autorisation de plus qui permet d'agir (envoyer, archiver, créer un événement), pour un service
+   * déjà branché en lecture.
+   */
+  private async lienCompteEnSerie(service: string, ecriture: boolean): Promise<{ url: string }> {
     const m = this.m;
     m.titulaire;
     if (!SERVICES_GOOGLE.includes(service as ServiceGoogle)) throw new Error("service inconnu");
-    if (servicesDe(await jetonsGoogle(m)).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
+    const j = await jetonsGoogle(m);
+    if (ecriture) {
+      if (!servicesDe(j).includes(service as ServiceGoogle)) throw new Error("service non branché : le brancher d'abord");
+      if (ecrituresDe(j).includes(service as ServiceGoogle)) throw new Error("actions déjà autorisées");
+    } else if (servicesDe(j).includes(service as ServiceGoogle)) throw new Error("compte déjà branché");
     // Une autorisation qu'on n'a pas pu retirer reviendrait avec ce consentement : on réessaie d'abord.
     await reessayerRevocations(m);
     const etat = auHasard(32);
     const verificateur = auHasard(48);
-    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur) });
-    m.poser("google_attente", JSON.stringify({ etat, service, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
+    const url = await this.env.RELAIS.lienGoogle({ service: service as ServiceGoogle, etat, defi: await defiDe(verificateur), ...(ecriture ? { ecriture: true } : {}) });
+    m.poser("google_attente", JSON.stringify({ etat, service, ecriture, verificateur_c: await m.c(verificateur, "reglages:google_attente"), expire: Date.now() + 10 * 60_000 }));
     return { url };
   }
 
@@ -563,7 +572,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; verificateur_c: string; expire: number } | null;
+      const a = JSON.parse(m.reglage("google_attente") ?? "null") as { etat: string; service: ServiceGoogle; ecriture?: boolean; verificateur_c: string; expire: number } | null;
       if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
       // À usage unique, même quand la suite échoue.
       m.sql("DELETE FROM reglages WHERE cle = 'google_attente'");
@@ -581,8 +590,10 @@ export class Titulaire extends DurableObject<Env> {
       }
       // Seulement les accès demandés ici et ceux que ce titulaire a déjà donnés dans cette instance, et encore valables :
       // une autorisation ancienne, oubliée chez Google, ne revient pas sans son consentement.
-      const voulues = new Set([PORTEES[a.service], ...(avant?.portees ?? [])]);
+      const voulues = new Set([PORTEES[a.service], ...(a.ecriture ? [PORTEES_ECRITURE[a.service]] : []), ...(avant?.portees ?? [])]);
       const portees = j.portees.filter((p) => voulues.has(p));
+      // L'écriture demandée et décochée chez Google : rien ne change, la lecture déjà donnée reste.
+      if (a.ecriture && !portees.includes(PORTEES_ECRITURE[a.service])) throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
       // L'accès décoché chez Google : rien n'est gardé. La première autorisation est retirée ; une autorisation déjà là
       // (Gmail, quand on branche l'agenda) reste, puisque Google les tient ensemble.
       if (!portees.includes(PORTEES[a.service])) {
@@ -821,6 +832,14 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
+      // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
+      m.sql("DELETE FROM mails WHERE source = 'outil'");
+      m.sql("DELETE FROM evenements WHERE source = 'outil'");
+      const annules = await mains.annulerTout(m);
+      m.sql("UPDATE sorties SET lien = NULL");
+      for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c("Un mail en attente n'est pas parti : Google est débranché.", "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -873,7 +892,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number }> {
+  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
     return this.enSerie(() => this.trancherUn(id, decision, corps));
   }
@@ -924,7 +943,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number }> {
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
@@ -936,6 +955,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
+    if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
     // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).
     if (decision !== "non") {
@@ -962,6 +983,7 @@ export class Titulaire extends DurableObject<Env> {
       // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
+    mains.oublierNeuves(m);
     await faire(m, v.outil, entree);
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
@@ -975,13 +997,32 @@ export class Titulaire extends DurableObject<Env> {
       dist,
       Date.now(),
     );
+    const episode = m.dernier();
+    mains.lier(m, episode);
+    // Un mail parti chez Gmail attend dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler.
+    const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
+    const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
-    return { etat: resultat, distance: dist };
+    return { etat: resultat, distance: dist, ...envoi };
   }
 
   async journal() {
-    this.m.titulaire;
-    return validation.journal(this.m);
+    const m = this.m;
+    m.titulaire;
+    if (m.compte("SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente' AND genre = 'mail' AND part_le < ?", Date.now() - 120_000))
+      await this.enSerie(() => mains.relancerPerdus(m));
+    return validation.journal(m);
+  }
+
+  /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
+  async annulerEnvoi(episode: number): Promise<{ annule: true }> {
+    const m = this.m;
+    m.titulaire;
+    return this.enSerie(async () => {
+      if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
+      await mains.oublierTexte(m, episode);
+      return { annule: true as const };
+    });
   }
 
   async notifications() {
@@ -1039,7 +1080,7 @@ export class Titulaire extends DurableObject<Env> {
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
     if (m.reglage("coupe_megga") === "1")
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre <> 'expiration'",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -1062,7 +1103,10 @@ export class Titulaire extends DurableObject<Env> {
         }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
     }
+    // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
+    await this.enSerie(() => mains.relancerPerdus(m));
     // Les propositions échues dont l'échéance s'est perdue.
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
       await this.enSerie(() => validation.expirerEchues(m));
