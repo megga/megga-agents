@@ -44,7 +44,7 @@ export function EcranBrouillons({ initial }: { initial: Brouillon[] }) {
               const r = await poster("/api/clone/brouillons", { geste: "preparer" });
               if (!r.ok) setNote(TC.erreurGenerale);
               else if (r.corps.raison === "aucun") setNote(TC.aucunBrouillon);
-              else if (r.corps.raison === "compte") setNote(TC.brancherDabord(TC.services.gmail));
+              else if (r.corps.raison === "compte") setNote(TC.aucuneBoite);
               else if (r.corps.raison) setNote(TC.erreurGenerale);
               await relire();
             } finally {

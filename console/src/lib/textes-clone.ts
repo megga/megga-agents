@@ -118,7 +118,7 @@ export const TC = {
   effacerSource: "Effacer",
   effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s} ?`,
   lus: (lus: number, sur: number) => (sur > lus ? `${lus} sur ${sur}` : `${lus}`),
-  brancherDabord: (s: string) => `${s} n'est pas branché.`,
+  aucuneBoite: "Aucune boîte mail branchée.",
   appris: (a: { personnes: number; faits: number }) =>
     [
       a.personnes ? `${a.personnes} ${a.personnes > 1 ? "contacts reconnus" : "contact reconnu"}` : "",
@@ -234,8 +234,9 @@ export const TC = {
   laisserPartir: "Laisser partir",
   autorisationRefusee: "Autorisation refusée.",
   mailIntrouvable: "Ce mail n'est plus dans la boîte.",
-  googleDebranche: "Google est débranché.",
-  reponsePerdue: "Pas de réponse de Google.",
+  // Sans nom de fournisseur : Google ou Microsoft (lot C4.5 du clone).
+  compteDebranche: "Compte débranché.",
+  reponsePerdue: "Pas de réponse de votre compte.",
   ouvrir: "Ouvrir",
   signature: "Signature",
   regleInterdit: "Une de vos règles l'interdit.",
