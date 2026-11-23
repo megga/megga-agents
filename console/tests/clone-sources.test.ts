@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as lireBrouillons, POST as brouillons } from "@/app/api/clone/brouillons/route";
+import { GET as lireJeu, POST as jeu } from "@/app/api/clone/jeu/route";
 import { GET as lireQuestions, POST as questions } from "@/app/api/clone/questions/route";
 import { GET as lireSources, POST as sources } from "@/app/api/clone/sources/route";
 import { oublierSessions } from "@/lib/clone";
+import { nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Mes sources, les brouillons du premier service et les questions (lot C3.4) : des routes qui parlent à la porte au nom du
@@ -139,5 +141,59 @@ describe("les routes des sources, des brouillons et des questions", () => {
     for (const c of [{ id: 5, oui: "oui" }, { id: 0, oui: true }, { id: 1.5, oui: false }, {}])
       expect((await questions(ecrit("/api/clone/questions", c))).status).toBe(400);
     expect(porte.appels).toHaveLength(1);
+  });
+
+  it("le jeu : commencer, préparer un tour, répondre a ou b ; rien d'autre de la porte ne passe", async () => {
+    etat.titulaire = null;
+    expect((await lireJeu(lu("/api/clone/jeu"))).status).toBe(401);
+    etat.titulaire = "t_essai";
+    expect((await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }, "https://pirate.example"))).status).toBe(403);
+    porte.reponse = { tours: 5, raison: "<script>", x: 1 };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }))).json()).toEqual({ tours: 5 });
+    // Le tour, champ par champ : jamais la bonne réponse, même si la porte l'envoyait.
+    porte.reponse = { tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y", vrai: "a" } };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y" } });
+    porte.reponse = { juste: true, vrai: "b", finie: false, texte: "secret" };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "b", remarque: "  trop long  " }))).json()).toEqual({ juste: true, vrai: "b", finie: false });
+    porte.reponse = { partie: { tours: 1, trompes: 0, finie: false, total: 5, vrai: "a" }, tour: { id: 4, a: "x", b: "y", vrai: "b" }, historique: [{ le: "2026-11-23", tours: 5, trompes: 2, x: 1 }] };
+    expect(await (await lireJeu(lu("/api/clone/jeu"))).json()).toEqual({
+      partie: { tours: 1, trompes: 0, finie: false, total: 5 },
+      tour: { id: 4, numero: 1, de: "", sujet: "", recu: "", a: "x", b: "y" },
+      historique: [{ le: "2026-11-23", tours: 5, trompes: 2 }],
+    });
+    porte.appels.splice(-1);
+    expect(porte.appels.map((a) => [a.chemin, a.corps])).toEqual([
+      ["/jeu", {}],
+      ["/jeu/tour", {}],
+      ["/jeu/repondre", { tour: 3, choix: "b", remarque: "trop long" }],
+    ]);
+    for (const c of [{ geste: "repondre", tour: 3, choix: "c" }, { geste: "repondre", tour: 0, choix: "a" }, { geste: "tricher" }, null])
+      expect((await jeu(ecrit("/api/clone/jeu", c))).status).toBe(400);
+    // Un tour déjà répondu : 409, l'écran relit ; une remarque avec un secret : son message.
+    porte.statut = 400;
+    porte.reponse = { erreur: "tour introuvable" };
+    expect((await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a" }))).status).toBe(409);
+    porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a", remarque: "mdp" }))).json()).toEqual({ erreur: TC.erreurSecret });
+  });
+});
+
+describe("le nom d'un expéditeur", () => {
+  it("garde le nom, sans l'adresse ; l'adresse seule s'il n'y a pas de nom", () => {
+    expect(nomDe("Paul Durand <paul@exemple.fr>")).toBe("Paul Durand");
+    expect(nomDe('"Durand, Paul" <paul@exemple.fr>')).toBe("Durand, Paul");
+    expect(nomDe("<paul@exemple.fr>")).toBe("paul@exemple.fr");
+    expect(nomDe("paul@exemple.fr")).toBe("paul@exemple.fr");
+    // Des en-têtes réels : guillemets échappés, chevrons dans le nom, apostrophes, listes, forme ancienne, en-tête coupé.
+    expect(nomDe('"Paul \\"Le Grand\\" Durand" <p@x.fr>')).toBe('Paul "Le Grand" Durand');
+    expect(nomDe('"Paul <Le Grand>" <p@x.fr>')).toBe("Paul <Le Grand>");
+    expect(nomDe('Paul "le chef" <p@x.fr>')).toBe('Paul "le chef"');
+    expect(nomDe("'Paul' <p@x.fr>")).toBe("Paul");
+    expect(nomDe("Paul <p@x.fr>, Marie <m@x.fr>")).toBe("Paul");
+    expect(nomDe('"Durand, Paul" <p@x.fr>, Marie <m@x.fr>')).toBe("Durand, Paul");
+    expect(nomDe("p@x.fr (Paul Durand)")).toBe("Paul Durand");
+    expect(nomDe("Paul Durand <paul@exemple.f")).toBe("Paul Durand");
+    expect(nomDe("")).toBe("");
+    expect(nomDe("   ")).toBe("");
   });
 });

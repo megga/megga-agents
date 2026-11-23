@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
@@ -46,16 +47,17 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
     };
   }, [enCours, relire]);
   const appris = TC.appris(etat.appris);
-  // Un service non branché se dit une fois, pas sur chaque carte.
-  const nonBranches = [...new Set(etat.sources.filter((s) => !s.branche && s.etat === "non_choisie").map((s) => TC.services[s.service] ?? s.service))];
   return (
     <>
       {appris && <p className="text-[14px] text-muted-ink" data-testid="appris">{appris}</p>}
-      {nonBranches.map((n) => (
-        <p key={n} className="text-[14px] text-muted-ink">{TC.brancherDabord(n)}</p>
-      ))}
-      {etat.sources.map((s) => (
-        <CarteSource key={s.genre} source={s} demander={(g, mois) => setGeste({ source: s, geste: g, mois })} />
+      {etat.sources.map((s, i) => (
+        <CarteSource
+          key={s.genre}
+          source={s}
+          // Un service pas branché se dit une fois : le lien vers Mes comptes sur la première de ses cartes seulement.
+          lien={!s.branche && etat.sources.findIndex((x) => !x.branche && x.service === s.service) === i}
+          demander={(g, mois) => setGeste({ source: s, geste: g, mois })}
+        />
       ))}
       {souci && <p role="status" className="text-[14px] text-muted-ink">{souci}</p>}
       <Confirmer
@@ -85,7 +87,7 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
   );
 }
 
-function CarteSource({ source: s, demander }: { source: Source; demander: (g: Geste["geste"], mois: number) => void }) {
+function CarteSource({ source: s, lien, demander }: { source: Source; lien: boolean; demander: (g: Geste["geste"], mois: number) => void }) {
   const nom = TC.genresSource[s.genre] ?? s.genre;
   const choisie = s.etat !== "non_choisie";
   const [mois, setMois] = useState<number>(s.mois ?? s.moisParDefaut);
@@ -98,7 +100,7 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
     <div className={cadre(false)} data-testid={`source-${s.genre}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <b className="min-w-0 flex-1">{nom}</b>
-        <span className="text-[14px] text-muted-ink">{s.branche || choisie ? TC.etatsSource[s.etat] ?? s.etat : TC.nonBranche}</span>
+        {(s.branche || choisie) && <span className="text-[14px] text-muted-ink">{TC.etatsSource[s.etat] ?? s.etat}</span>}
       </div>
       {choisie && (
         <div className="flex items-center gap-3">
@@ -130,6 +132,13 @@ function CarteSource({ source: s, demander }: { source: Source; demander: (g: Ge
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Un service pas branché (jamais, débranché, ou à rebrancher) : le chemin vers Mes comptes, où il se branche avec sa
+            confirmation. */}
+        {lien && (
+          <Link href="/clone/comptes" className={CONTOUR + " inline-flex items-center"}>
+            {(s.etat === "a_rebrancher" ? TC.rebrancher : TC.brancher)(TC.services[s.service] ?? s.service)}
+          </Link>
+        )}
         {s.branche && lisible && <button type="button" className={PLEIN} onClick={() => demander("lire", mois)}>{TC.lire}</button>}
         {s.etat === "en_cours" && <button type="button" className={CONTOUR} onClick={() => demander("arreter", mois)}>{TC.arreter}</button>}
         {choisie && <button type="button" className={CONTOUR} onClick={() => demander("effacer", mois)}>{TC.effacerSource}</button>}
