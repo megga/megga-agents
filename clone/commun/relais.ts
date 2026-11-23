@@ -60,8 +60,12 @@ export interface RelaisRpc {
   echangerGoogle(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
   /** Un jeton d'accès neuf, d'après le jeton de longue durée ; null si l'autorisation n'existe plus chez Google. */
   renouvelerGoogle(renouvellement: string): Promise<{ acces: string; expire: number; portees: string[] } | null>;
-  /** Un lot de mails Gmail (une recherche Gmail, 20 au plus), et la page suivante. Sans corps : les en-têtes seulement. */
+  /** Un lot de mails Gmail (une recherche Gmail, 20 au plus), et la page suivante. Sans corps (corps: false) : les en-têtes seulement. */
   lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number; corps?: boolean }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }>;
+  /** Un mail, relu chez Gmail par son identifiant, avec son corps (le premier service, lot C3.4) ; null s'il n'existe plus. */
+  mailGmail(d: { acces: string; id: string }): Promise<MailLu | null>;
+  /** Les mails d'un fil Gmail, avec leur corps, dans l'ordre (le jeu « Qui a écrit ça ? », lot C3.5) ; les 20 derniers ; [] s'il n'existe plus. */
+  filGmail(d: { acces: string; fil: string }): Promise<MailLu[]>;
   /** Un lot d'événements de l'agenda principal, d'une date à une autre, et la page suivante. */
   lotAgenda(d: { acces: string; depuis: string; jusqua: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */

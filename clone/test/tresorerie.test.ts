@@ -53,11 +53,15 @@ describe("le coût", () => {
   it("chaque tâche est comptée chez le titulaire et chez le fournisseur", async () => {
     const { jeton } = await inscrire("cout@exemple.fr");
     const avant = (await caisse("anthropic").etat()).depense;
+    const avantMaison = (await caisse("maison").etat()).depense;
     await appel("/messages", jeton, { texte: "Bonjour." });
     const apres = (await caisse("anthropic").etat()).depense;
     expect(apres - avant).toBe(540);
+    // Le détecteur d'entités et les vecteurs du tour, sur les modèles maison, sont comptés aussi.
+    const maison = (await caisse("maison").etat()).depense - avantMaison;
+    expect(maison).toBeGreaterThan(0);
     const releves = (await (await SELF.fetch("https://clone.megga.ai/interne/releves", { headers: { authorization: "Bearer admin-essai" } })).json()) as Json[];
-    expect(releves.find((r) => r.releve.cout_micro)?.releve.cout_micro).toBe(540);
+    expect(releves.find((r) => r.releve.cout_micro)?.releve.cout_micro).toBe(540 + maison);
   });
 });
 

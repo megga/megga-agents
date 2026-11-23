@@ -22,7 +22,8 @@ const inscrire = async (courriel: string) =>
 
 async function sorties() {
   const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
-  return j.filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")).map((x) => x.corps);
+  // Sans le détecteur d'entités maison, qui relit le tour avant sa sortie.
+  return j.filter((x) => (x.chemin === "/v1/messages" || x.chemin.endsWith("/chat/completions")) && !x.corps.includes("List every value in this text")).map((x) => x.corps);
 }
 
 beforeEach(async () => {

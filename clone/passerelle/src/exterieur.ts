@@ -35,7 +35,7 @@ export function versBlocs(contenu: Anthropic.Beta.Messages.BetaContentBlock[]): 
 export async function appelerExterieur(
   env: EnvExterieur,
   gamme: Gamme,
-  systeme: string,
+  systeme: { stable: string; variable: string },
   messages: Anthropic.Beta.Messages.BetaMessageParam[],
   outils: OutilDef[],
 ): Promise<Sortie> {
@@ -53,7 +53,12 @@ export async function appelerExterieur(
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "medium" },
-        system: [{ type: "text", text: systeme, cache_control: { type: "ephemeral" } }],
+        // La partie stable des consignes en tête, gardée en cache ; la partie du tour ensuite, en cache aussi pour les tours
+        // suivants de la même tâche (lot C3.3).
+        system: [
+          { type: "text", text: systeme.stable, cache_control: { type: "ephemeral" } },
+          ...(systeme.variable ? [{ type: "text" as const, text: systeme.variable, cache_control: { type: "ephemeral" as const } }] : []),
+        ],
         tools: outils.map((o) => ({ name: o.nom, description: o.description, input_schema: o.schema as Anthropic.Beta.Messages.BetaTool.InputSchema })),
         messages: suite,
       });

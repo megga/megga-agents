@@ -6,6 +6,8 @@ import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
 import { ETAPES, SERVICES } from "./outils";
+import { oublierQuestions } from "./consolidation";
+import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
@@ -206,11 +208,18 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
+    oublierVecteurs(m);
     return;
   }
   if (!c.valeur) throw new Error("valeur attendue");
   if (contientSecret(c.valeur)) throw new Error("valeur invalide : un secret n'est jamais retenu");
-  if (c.genre === "fait") m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+  if (c.genre === "fait") {
+    m.sql("UPDATE faits SET valeur_c = ?, confirme = 1, certitude = 1, source = 'dit' WHERE id = ?", await m.c(c.valeur, "faits:valeur"), c.id);
+    // Les questions qui citaient l'ancienne valeur n'ont plus lieu d'être, ni son vecteur.
+    oublierQuestions(m, "fait", c.id);
+    oublierVecteur(m, "fait", c.id);
+  }
   else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
   else {

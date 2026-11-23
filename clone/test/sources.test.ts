@@ -6,6 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
+import { VERSION_SCHEMA } from "../src/titulaire/schema";
 import { dossier, PERSONNES_DEDUITES } from "../src/titulaire/lectures";
 
 type Json = Record<string, any>;
@@ -95,21 +96,23 @@ describe("les sources de l'ingestion", () => {
     const etat = await dans(titulaire, async (m) => {
       const mails = m.sql("SELECT corps_c, externe, source, lu_par_ingestion FROM mails WHERE source = 'gmail_envoyes'");
       const corps = await Promise.all(mails.map((x) => m.d(x.corps_c, "mails:corps")));
-      const style = m.sql("SELECT description_c, source FROM styles WHERE contexte = 'mail'");
+      const style = m.sql("SELECT description_c, source FROM styles WHERE contexte = 'mail:fr:pro'");
       return {
         nombre: mails.length,
         corpsVides: corps.every((c) => c === ""),
         externes: new Set(mails.map((x) => x.externe)).size,
         extraits: mails.every((x) => x.lu_par_ingestion === 1),
-        // Aucun corps gardé en exemple : tout exemple de l'instance (aucun n'existait avant).
-        exemples: m.sql("SELECT COUNT(*) AS n FROM exemples")[0].n,
+        // Deux exemples par lot au plus, des passages tels quels, jamais un passage inventé.
+        exemples: await Promise.all(m.sql("SELECT texte_c, contexte, ref FROM exemples").map(async (x) => ({ texte: await m.d(x.texte_c, "exemples:texte"), contexte: x.contexte, ref: x.ref }))),
         personnes: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'gmail_envoyes' AND confirme = 0")[0].n,
         style: style.length,
         styleSource: style[0]?.source,
         styleTexte: style[0] ? await m.d(style[0].description_c, "styles:description") : "",
       };
     });
-    expect(etat).toMatchObject({ nombre: 25, corpsVides: true, externes: 25, extraits: true, exemples: 0, personnes: 2, style: 1, styleSource: "gmail_envoyes" });
+    expect(etat).toMatchObject({ nombre: 25, corpsVides: true, externes: 25, extraits: true, personnes: 2, style: 1, styleSource: "gmail_envoyes" });
+    expect(etat.exemples).toHaveLength(4);
+    expect(etat.exemples.every((x) => /^Voici le devis \d+\. Écrit à Lyon\.$/.test(x.texte) && x.contexte === "mail:pro" && x.ref)).toBe(true);
     expect(etat.styleTexte).toContain("cloture: Belle journée");
     expect(etat.styleTexte).not.toContain("pirate");
     // L'extraction est passée par les modèles maison seulement (données brutes) ; sa dépense est comptée.
@@ -124,7 +127,7 @@ describe("les sources de l'ingestion", () => {
     expect((await sources(jeton)).gmail_envoyes.etat).toBe("finie");
   });
 
-  it("lit les mails reçus sans leur corps, et l'agenda sur une période bornée ; rien n'entre dans la boîte du clone", async () => {
+  it("lit les mails reçus, en tire qui écrit, les services et ce qui attend, puis efface leur corps ; l'agenda sur une période bornée", async () => {
     const { jeton, titulaire } = await inscrire("sources3@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "google_agenda", "code-agenda");
@@ -135,10 +138,6 @@ describe("les sources de l'ingestion", () => {
     expect(s.gmail_recus).toMatchObject({ etat: "finie", lus: 3 });
     expect(s.agenda).toMatchObject({ etat: "finie", lus: 2, mois: 2 });
     const j = await journal();
-    // Les reçus : les en-têtes seulement, archivés compris.
-    const unParUn = j.filter((x) => /^\/gmail\/v1\/users\/me\/messages\/recu-/.test(x.chemin));
-    expect(unParUn).toHaveLength(3);
-    expect(unParUn.every((x) => new URLSearchParams(x.q).get("format") === "metadata")).toBe(true);
     expect(new URLSearchParams(j.find((x) => x.chemin === "/gmail/v1/users/me/messages")!.q).get("q")).not.toContain("in:inbox");
     const agenda = new URLSearchParams(j.find((x) => x.chemin === "/calendar/v3/calendars/primary/events")!.q);
     expect(Date.parse(agenda.get("timeMax")!) - Date.now()).toBeGreaterThan(300 * 86_400_000);
@@ -153,9 +152,23 @@ describe("les sources de l'ingestion", () => {
         avec: ev[0].avec_c ? JSON.parse(await m.d(ev[0].avec_c, "evenements:avec")) : [],
         boite: JSON.parse(await faire(m as never, "chercher_mails", {})).length,
         nonLus: m.sql("SELECT COUNT(*) AS n FROM mails WHERE sens = 'recu' AND lu = 0 AND archive = 0 AND source IS NULL")[0].n,
+        attend: await Promise.all(m.sql("SELECT sujet_c FROM mails WHERE attend = 1").map((x) => m.d(x.sujet_c, "mails:sujet"))),
+        services: await Promise.all(m.sql("SELECT valeur_c FROM faits WHERE source = 'gmail_recus'").map((x) => m.d(x.valeur_c, "faits:valeur"))),
+        personnes: await Promise.all(m.sql("SELECT courriel_c FROM personnes WHERE source = 'gmail_recus' ORDER BY id").map((x) => m.d(x.courriel_c, "personnes:courriel"))),
       };
     });
-    expect(lu).toEqual({ sujets: ["Question 0", "Question 1", "Question 2"], corps: ["", "", ""], titres: ["Rendez-vous avec Julie", "Congés"], avec: ["julie@exemple.fr"], boite: 0, nonLus: 0 });
+    expect(lu).toEqual({
+      sujets: ["Question 0", "Question 1", "Votre facture"],
+      corps: ["", "", ""],
+      titres: ["Rendez-vous avec Julie", "Congés"],
+      avec: ["julie@exemple.fr"],
+      boite: 0,
+      nonLus: 0,
+      attend: ["Question 0"],
+      // Ce qu'un mail demande de noter ne l'est pas : seulement un nom de service, sans adresse.
+      services: ["EDF"],
+      personnes: ["facture@edf.example", "julie@exemple.fr"],
+    });
   });
 
   it("renouvelle un jeton expiré une fois ; une autorisation retirée rend le compte à rebrancher, et le même compte seul le rebranche", async () => {
@@ -195,7 +208,7 @@ describe("les sources de l'ingestion", () => {
     expect((await appel("/accueil", jeton)).corps.comptes).toEqual([]);
   });
 
-  it("reprend à la page où une panne l'a arrêtée ; au plafond, s'arrête sans garder de corps, et les sources gratuites continuent", async () => {
+  it("reprend à la page où une panne l'a arrêtée ; au plafond, s'arrête sans garder de corps, et l'agenda continue", async () => {
     const { jeton, titulaire } = await inscrire("sources5@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     const acces = (valeur: string) =>
@@ -231,7 +244,11 @@ describe("les sources de l'ingestion", () => {
     expect(corps.every((c) => c === "")).toBe(true);
     await appel("/sources", b.jeton, { genre: "gmail_recus" }, "PUT");
     await jouer(b.titulaire);
-    expect((await sources(b.jeton)).gmail_recus.etat).toBe("finie");
+    expect((await sources(b.jeton)).gmail_recus.etat).toBe("plafond");
+    await brancher(b.jeton, "google_agenda", "code-agenda");
+    await appel("/sources", b.jeton, { genre: "agenda" }, "PUT");
+    await jouer(b.titulaire);
+    expect((await sources(b.jeton)).agenda.etat).toBe("finie");
   });
 
   it("une panne imprévue pendant un lot ne perd pas la suite : il est replanifié", async () => {
@@ -250,7 +267,7 @@ describe("les sources de l'ingestion", () => {
     const d = await dans(titulaire, async (m) => {
       for (let i = 0; i < 40; i++)
         m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, ?)", await m.c(`Personne${i}`, "personnes:nom"), await m.c(`p${i}@exemple.fr`, "personnes:courriel"), Date.now());
-      return dossier(m as never);
+      return (await dossier(m as never)).variable;
     });
     expect((d.match(/Personne\d+/g) ?? []).length).toBe(PERSONNES_DEDUITES);
     expect(d).toContain("Personne39");
@@ -276,12 +293,14 @@ describe("les sources de l'ingestion", () => {
       deduites: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'gmail_envoyes'")[0].n,
       dites: m.sql("SELECT COUNT(*) AS n FROM personnes WHERE source = 'accueil'")[0].n,
       styles: m.sql("SELECT contexte FROM styles").map((x) => x.contexte),
+      faits: m.sql("SELECT COUNT(*) AS n FROM faits WHERE source = 'gmail_envoyes'")[0].n,
+      decisions: m.sql("SELECT COUNT(*) AS n FROM decisions")[0].n,
     }));
-    expect(reste).toEqual({ mails: 0, exemples: 0, deduites: 0, dites: 1, styles: ["sms"] });
+    expect(reste).toEqual({ mails: 0, exemples: 0, deduites: 0, dites: 1, styles: ["sms"], faits: 0, decisions: 0 });
     expect((await appel("/sources/arreter", jeton, { genre: "gmail_envoyes" })).statut).toBe(400);
   });
 
-  it("une instance née en version 2 passe en version 3 ; une instance pas encore née aussi", async () => {
+  it("une instance née en version 2 passe à la dernière version ; une instance pas encore née aussi", async () => {
     const { titulaire } = await inscrire("sources7@exemple.fr");
     const versionDe = (t: string) => dans(t, async (m) => m.sql("SELECT valeur FROM reglages WHERE cle = 'schema'")[0]?.valeur);
     const retirer = [
@@ -294,19 +313,30 @@ describe("les sources de l'ingestion", () => {
       "ALTER TABLE evenements DROP COLUMN source",
       "ALTER TABLE styles DROP COLUMN source",
       "DROP TABLE sources",
+      "ALTER TABLE mails DROP COLUMN classe",
+      "ALTER TABLE mails DROP COLUMN attend",
+      "ALTER TABLE faits DROP COLUMN ref",
+      "ALTER TABLE faits DROP COLUMN vu",
+      "ALTER TABLE personnes DROP COLUMN vu",
+      "ALTER TABLE personnes DROP COLUMN certitude",
+      "ALTER TABLE exemples DROP COLUMN ref",
+      "ALTER TABLE exemples DROP COLUMN qualite",
+      "DROP TABLE decisions",
+      "DROP TABLE questions",
     ];
     await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
       for (const q of retirer) e.storage.sql.exec(q);
       e.storage.sql.exec("UPDATE reglages SET valeur = '2' WHERE cle = 'schema'");
       (o as unknown as { migrer(): void }).migrer();
       expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('styles')").toArray().map((c) => c.name)).toContain("source");
+      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('personnes')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["vu", "certitude"]));
     });
-    expect(await versionDe(titulaire)).toBe("3");
+    expect(await versionDe(titulaire)).toBe(String(VERSION_SCHEMA));
     const vierge = env.TITULAIRES.get(env.TITULAIRES.idFromName("pas-encore-nee-v2"));
     await runInDurableObject(vierge, async (o, e) => {
       for (const q of retirer) e.storage.sql.exec(q);
       (o as unknown as { migrer(): void }).migrer();
-      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('mails')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["externe", "fil", "source"]));
+      expect(e.storage.sql.exec("SELECT name FROM pragma_table_info('mails')").toArray().map((c) => c.name)).toEqual(expect.arrayContaining(["externe", "fil", "source", "classe", "attend"]));
     });
   });
 });

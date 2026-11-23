@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 3;
+export const VERSION_SCHEMA = 7;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -27,6 +27,25 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE evenements ADD COLUMN source TEXT",
     "ALTER TABLE styles ADD COLUMN source TEXT",
   ],
+  // C3.2 : la classe de chaque mail lu, les reçus qui attendent une réponse ; ce qui est tiré des mails, avec le mail
+  // d'où il vient (ref) et le nombre de mails qui le disent (vu) ; les exemples rangés par contexte. Les décisions et les
+  // questions sont des tables neuves (SCHEMA).
+  4: [
+    "ALTER TABLE mails ADD COLUMN classe TEXT",
+    "ALTER TABLE mails ADD COLUMN attend INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE faits ADD COLUMN ref INTEGER",
+    "ALTER TABLE faits ADD COLUMN vu INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE personnes ADD COLUMN vu INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE personnes ADD COLUMN certitude REAL NOT NULL DEFAULT 0.3",
+    "ALTER TABLE exemples ADD COLUMN ref INTEGER",
+    "ALTER TABLE exemples ADD COLUMN qualite REAL NOT NULL DEFAULT 0",
+  ],
+  // C3.3 : les vecteurs, une table neuve (SCHEMA) ; rien à changer dans les tables d'avant.
+  5: [],
+  // C3.4 : les brouillons du premier service, une table neuve (SCHEMA).
+  6: [],
+  // C3.5 : le jeu « Qui a écrit ça ? », des tables neuves (SCHEMA).
+  7: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -39,18 +58,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHE
 export const PREUVES: [number, string, string][] = [
   [1, "missions", "corvee_c"],
   [2, "mails", "externe"],
+  [3, "mails", "classe"],
 ];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 
 -- Le modèle de soi.
+-- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent.
 CREATE TABLE IF NOT EXISTS faits (
   id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
-  certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS personnes (
   id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
-  source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
 CREATE TABLE IF NOT EXISTS regles (
   id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
@@ -60,7 +83,30 @@ CREATE TABLE IF NOT EXISTS missions (
   id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
   corvee_c TEXT, frequence TEXT, autonomie TEXT);
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
-CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL,
+  ref INTEGER, qualite REAL NOT NULL DEFAULT 0);
+-- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison.
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
+  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+-- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
+-- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
+CREATE TABLE IF NOT EXISTS brouillons (
+  id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Le jeu « Qui a écrit ça ? » (C3.5). Une partie : cinq tours au plus ; trompes, les tours où le titulaire a pris la
+-- réponse du clone pour la sienne. Un tour : un fil de Gmail (fil, et le mail envoyé par le titulaire) ; ses textes (le mail
+-- reçu, les deux réponses) n'existent que le temps du tour, puis s'effacent : il ne reste que le résultat.
+CREATE TABLE IF NOT EXISTS jeu_parties (id INTEGER PRIMARY KEY, cree_le INTEGER NOT NULL, finie INTEGER NOT NULL DEFAULT 0, tours INTEGER NOT NULL DEFAULT 0, trompes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS jeu_tours (
+  id INTEGER PRIMARY KEY, partie INTEGER NOT NULL, rang INTEGER NOT NULL, fil TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'a_jouer',
+  de_c TEXT, sujet_c TEXT, recu_c TEXT, a_c TEXT, b_c TEXT, vrai TEXT, choix TEXT, cree_le INTEGER NOT NULL, essais INTEGER NOT NULL DEFAULT 0, pret_le INTEGER);
+-- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
+CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
+-- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui
+-- contredit ce qu'il a dit. genre : personne, conflit ; ref : la ligne en question ; etat : nouvelle, posee, repondue.
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
 
 -- Le travail du clone.
 CREATE TABLE IF NOT EXISTS taches (
@@ -89,7 +135,7 @@ CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT 
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
   le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,
-  externe TEXT, fil TEXT, source TEXT);
+  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL,
   externe TEXT, source TEXT);
 
