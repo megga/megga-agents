@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 7;
+export const VERSION_SCHEMA = 8;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -46,6 +46,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   6: [],
   // C3.5 : le jeu « Qui a écrit ça ? », des tables neuves (SCHEMA).
   7: [],
+  // C4.1 : ce qui a provoqué une tâche (la demande du titulaire, le mail reçu), et pourquoi une action attend son accord.
+  8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -59,6 +61,7 @@ export const PREUVES: [number, string, string][] = [
   [1, "missions", "corvee_c"],
   [2, "mails", "externe"],
   [3, "mails", "classe"],
+  [7, "taches", "cause_c"],
 ];
 
 export const SCHEMA = `
@@ -111,10 +114,13 @@ CREATE TABLE IF NOT EXISTS questions (
 -- Le travail du clone.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
-  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT);
+-- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
+-- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
-  entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+  entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
+  motif TEXT);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);

@@ -28,6 +28,12 @@ export interface ResultatTache {
 
 export type Origine = "titulaire" | "mission" | "contenu";
 
+/** Ce qui a provoqué une tâche, pour la file « À valider » et le journal (C4.1) : la demande du titulaire, un mail reçu, une mission. */
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
+
+/** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere";
+
 export interface Tache {
   id?: string;
   origine: Origine;
@@ -42,6 +48,8 @@ export interface Tache {
   contexte?: string;
   /** « strict » : cette tâche reste sur les modèles maison, quel que soit le niveau du titulaire (l'écart dû au sas, C3.6). */
   niveau?: Niveau;
+  /** Ce qui l'a provoquée ; pour une demande du titulaire, son texte par défaut. */
+  cause?: Cause;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -81,7 +89,14 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   const id = t.id ?? crypto.randomUUID();
   const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
   let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
-  if (!existante) m.sql("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le) VALUES (?, ?, ?, 'en_cours', ?, ?)", id, t.origine, t.gamme, t.cout, Date.now());
+  if (!existante) {
+    const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
+    const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
+    m.sql(
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c) VALUES (?, ?, ?, 'en_cours', ?, ?, ?)",
+      id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null,
+    );
+  }
   m.compter("taches");
 
   const actions: ActionMenee[] = [];
@@ -233,8 +248,11 @@ async function executerOutil(
   }
   if (d.decision === "proposer") {
     const maintenant = Date.now();
+    // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
+    const motif: Motif =
+      origine === "contenu" ? "contenu" : inconnus.length ? "inconnu" : d.renforcee ? "engagement" : !dejaFait && genre === "envoyer" ? "premiere" : "reglage";
     m.sql(
-      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
       def.domaine,
       genre,
@@ -243,6 +261,7 @@ async function executerOutil(
       d.raison,
       maintenant,
       maintenant + VALIDITE_PROPOSITION_MS,
+      motif,
     );
     const id = m.dernier();
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
