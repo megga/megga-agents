@@ -57,7 +57,7 @@ async function brancheEssai(courriel: string) {
 describe("brancher un serveur (C4.6a)", () => {
   it("seulement du catalogue ; la liste lue, figée, les genres donnés", async () => {
     const { jeton, titulaire } = await inscrire("c46-brancher@exemple.fr");
-    expect((await appel("/outils", jeton)).corps).toEqual([{ id: "essai", nom: "Notes d'essai", etat: "non_branche", outils: 0 }]);
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!).toEqual({ id: "essai", nom: "Notes d'essai", etat: "non_branche", outils: 0 });
     expect((await appel("/outils", jeton, { id: "inconnu" })).statut).toBe(400);
     expect((await appel("/outils", jeton, { id: "essai" })).corps).toEqual({ outils: 4 });
     expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(400);
@@ -210,7 +210,7 @@ describe("le banc d'injections", () => {
     const [a] = await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
     expect(a).toMatchObject({ decision: "refuser", raison: "échec" });
     expect(await appelsOutils()).toEqual([]);
-    const vu = async () => ((await appel("/outils", jeton)).corps as Json[])[0];
+    const vu = async () => ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!;
     const v2 = await vu();
     expect(v2).toMatchObject({ etat: "pause", changements: { retires: [], modifies: [] } });
     expect(v2.changements.ajoutes.map((o: Json) => [o.nom, o.genre])).toEqual([["nouveau", "engager"]]);
@@ -290,7 +290,7 @@ describe("la troisième relecture", () => {
     await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
     // En pause : plus aucune proposition avec l'ancienne liste.
     expect((await outil(jeton, "t_essai__supprimer_tout", {}))[0]).toMatchObject({ decision: "refuser" });
-    const { changements } = ((await appel("/outils", jeton)).corps as Json[])[0];
+    const { changements } = ((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!;
     expect((await appel("/outils/accepter", jeton, { id: "essai", empreinte: changements.empreinte })).statut).toBe(200);
     expect((await appel("/a-valider", jeton)).corps).toEqual([]);
     expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
@@ -361,7 +361,7 @@ describe("les limites", () => {
     expect((await appel("/a-valider", jeton)).corps).toHaveLength(1);
     expect((await appel("/outils/retirer", jeton, { id: "essai" })).corps).toEqual({ retire: true });
     expect((await appel("/a-valider", jeton)).corps).toEqual([]);
-    expect(((await appel("/outils", jeton)).corps as Json[])[0]).toMatchObject({ etat: "non_branche" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "essai")!).toMatchObject({ etat: "non_branche" });
   });
 
   it("le relais refuse toute adresse qui n'est pas un serveur public en HTTPS", async () => {

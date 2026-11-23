@@ -9,9 +9,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import * as mcp from "./mcp";
+import * as oauth from "./oauth-outils";
 import * as ms from "./microsoft";
+import type { ConfigOAuth } from "../../commun/tiers";
 
-export interface EnvRelais extends ms.EnvMicrosoft {
+export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -450,6 +452,18 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }) {
     return mcp.appelerOutilTiers(d);
+  }
+  preparerOutils(d: { url: string }) {
+    return oauth.preparerOutils(this.env, d);
+  }
+  async lienOutils(d: { config: ConfigOAuth; serveur: string; etat: string; defi: string }) {
+    return oauth.lienOutils(this.env, d);
+  }
+  echangerOutils(d: { config: ConfigOAuth; serveur: string; code: string; verificateur: string }) {
+    return oauth.echangerOutils(this.env, d);
+  }
+  renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }) {
+    return oauth.renouvelerOutils(d);
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.

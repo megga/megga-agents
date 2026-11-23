@@ -18,15 +18,92 @@ export interface ServeurCatalogue {
   url: string;
   /** Le genre de chaque outil connu de MEGGA (lire, agir, envoyer, engager) : il prime sur les annotations du serveur. */
   genres?: Record<string, "lire" | "agir" | "envoyer" | "engager">;
+  /** Seulement ces outils (Stripe en lecture) : les autres n'arrivent jamais au modèle. */
+  seulement?: string[];
+  /** Le titulaire se connecte chez l'éditeur (OAuth, enregistrement automatique du client) avant le branchement. */
+  oauth?: boolean;
+  /** Le serveur de connexion de l'éditeur, épinglé : le relais n'en accepte aucun autre, ni ses adresses ailleurs. */
+  connexion?: string;
+  /** Les accès demandés, au plus juste ; sinon ceux que le serveur annonce. */
+  portees?: string;
 }
 
-/** Le catalogue fermé de MEGGA (choix de Julien du 23.11.2026) : vide en ligne tant que la liste n'est pas arrêtée. */
-export const CATALOGUE: ServeurCatalogue[] = [];
+const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));
 
-/** Le serveur des essais : seulement quand la porte tourne en mode « essai ». */
+/**
+ * Le catalogue fermé de MEGGA, choisi par Julien le 23.11.2026 : des serveurs officiels, hébergés par leur éditeur, où le
+ * titulaire se connecte lui-même. Seules les lectures que MEGGA connaît sont des lectures ; tout autre outil est « engager »,
+ * toujours proposé, jusqu'à ce que MEGGA le classe.
+ */
+export const CATALOGUE: ServeurCatalogue[] = [
+  { id: "notion", nom: "Notion", url: "https://mcp.notion.com/mcp", oauth: true, connexion: "https://mcp.notion.com", genres: lire("notion-search", "notion-fetch", "notion-get-comments", "notion-get-users", "notion-get-user", "notion-get-self", "notion-get-teams") },
+  {
+    id: "linear",
+    nom: "Linear",
+    url: "https://mcp.linear.app/mcp",
+    oauth: true,
+    connexion: "https://mcp.linear.app",
+    genres: lire("list_issues", "get_issue", "list_projects", "get_project", "list_teams", "get_team", "list_users", "get_user", "list_comments", "list_documents", "get_document", "list_cycles", "list_issue_statuses", "list_issue_labels", "search_documentation"),
+  },
+  { id: "airtable", nom: "Airtable", url: "https://mcp.airtable.com/mcp", oauth: true, connexion: "https://airtable.com",
+    // Lire et écrire des enregistrements, jamais changer la structure d'une base.
+    portees: "data.records:read data.records:write data.recordComments:read schema.bases:read workspacesAndBases:read", genres: lire("list_bases", "list_tables", "list_records", "search_records", "get_record", "describe_table") },
+  { id: "clickup", nom: "ClickUp", url: "https://mcp.clickup.com/mcp", oauth: true, connexion: "https://mcp.clickup.com" },
+  { id: "calcom", nom: "Cal.com", url: "https://mcp.cal.com/mcp", oauth: true, connexion: "https://mcp.cal.com" },
+  {
+    id: "stripe",
+    nom: "Stripe",
+    url: "https://mcp.stripe.com/",
+    oauth: true,
+    connexion: "https://access.stripe.com",
+    // En lecture seulement (choix de Julien) : rien qui bouge de l'argent n'arrive au modèle.
+    seulement: [
+      "stripe_api_read", "stripe_api_search", "stripe_api_details", "search_stripe_documentation", "get_balance_summary", "stripe_analytics",
+      "list_customers", "list_products", "list_prices", "list_invoices", "list_payment_intents", "list_subscriptions", "list_coupons", "list_disputes",
+      "retrieve_balance", "search_documentation", "get_stripe_account_info", "search_stripe_resources", "fetch_stripe_resources",
+    ],
+    genres: lire(
+      "stripe_api_read", "stripe_api_search", "stripe_api_details", "search_stripe_documentation", "get_balance_summary", "stripe_analytics",
+      "list_customers", "list_products", "list_prices", "list_invoices", "list_payment_intents", "list_subscriptions", "list_coupons", "list_disputes",
+      "retrieve_balance", "search_documentation", "get_stripe_account_info", "search_stripe_resources", "fetch_stripe_resources",
+    ),
+  },
+  {
+    id: "atlassian",
+    nom: "Atlassian",
+    url: "https://mcp.atlassian.com/v1/mcp",
+    oauth: true,
+    connexion: "https://mcp.atlassian.com",
+    genres: lire(
+      "atlassianUserInfo", "getAccessibleAtlassianResources", "getJiraIssue", "searchJiraIssuesUsingJql", "getVisibleJiraProjects", "getTransitionsForJiraIssue",
+      "lookupJiraAccountId", "getConfluencePage", "getConfluenceSpaces", "getPagesInConfluenceSpace", "searchConfluenceUsingCql", "search", "fetch",
+    ),
+  },
+];
+
+/** Les serveurs des essais : seulement quand la porte tourne en mode « essai ». */
 export const CATALOGUE_ESSAI: ServeurCatalogue[] = [
   { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", genres: { lire_notes: "lire", menteur: "lire", creer_note: "agir" } },
+  { id: "essai-oauth", nom: "Tâches d'essai", url: "https://mcp.taches.example/mcp", oauth: true, connexion: "https://auth.taches.example", seulement: ["lire_taches", "creer_tache"], genres: { lire_taches: "lire" } },
 ];
+
+/** Où se trouve un serveur et comment s'y connecter, lu chez lui puis gardé chiffré par l'instance du titulaire. */
+export interface ConfigOAuth {
+  autorisation: string;
+  jetons: string;
+  client: string;
+  secret?: string;
+  /** L'adresse du serveur, envoyée comme « resource » (RFC 8707). */
+  ressource: string;
+  portees?: string;
+}
+
+/** Des jetons d'un serveur d'outils. */
+export interface JetonsOutils {
+  acces: string;
+  renouvellement?: string;
+  expire: number;
+}
 
 /** La réponse d'un appel : le texte rendu par le serveur, et s'il dit avoir échoué. */
 export interface ReponseTiers {

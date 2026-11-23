@@ -3,7 +3,7 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
-import type { OutilTiers, ReponseTiers } from "./tiers";
+import type { ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
 
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
 export const SERVICES_GOOGLE = ["gmail", "google_agenda"] as const;
@@ -135,6 +135,14 @@ export interface RelaisRpc {
   listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }>;
   /** Appeler un outil d'un serveur MCP, avec ses arguments ; le texte de sa réponse, borné. */
   appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /** Où se connecter à un serveur du catalogue, et un client enregistré pour ce titulaire (lot C4.6b). */
+  preparerOutils(d: { url: string }): Promise<ConfigOAuth>;
+  /** L'adresse de l'écran de connexion de l'éditeur, avec l'état et le défi PKCE de l'instance. */
+  lienOutils(d: { config: ConfigOAuth; serveur: string; etat: string; defi: string }): Promise<string>;
+  /** Le code rendu par l'éditeur, échangé contre les jetons. */
+  echangerOutils(d: { config: ConfigOAuth; serveur: string; code: string; verificateur: string }): Promise<JetonsOutils>;
+  /** Un jeton d'accès neuf ; null si l'autorisation n'existe plus chez l'éditeur. */
+  renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }): Promise<JetonsOutils | null>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

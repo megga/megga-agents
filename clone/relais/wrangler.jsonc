@@ -14,6 +14,7 @@
     // Le retour du consentement de Google : la console, qui remet le code et l'état à la porte, au nom du titulaire.
     // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.
     "GOOGLE_RETOUR": "https://app.megga.ai/api/clone/google",
+    "OUTILS_RETOUR": "https://app.megga.ai/api/clone/outils",
     "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",
     "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token",
     // La lecture des mails et de l'agenda (lot C3.1).
