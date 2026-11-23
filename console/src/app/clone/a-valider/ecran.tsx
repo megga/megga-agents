@@ -19,7 +19,8 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
   const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
   // Un mail validé, dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler d'ici.
   const [envoi, setEnvoi] = useState<{ id: number; part: number } | null>(null);
-  const [annuler, setAnnuler] = useState(false);
+  // L'envoi visé, gardé à l'ouverture de la confirmation : la fenêtre peut se refermer pendant qu'elle est ouverte.
+  const [annuler, setAnnuler] = useState<number | null>(null);
   // Le mail parti (sa fenêtre passée) : plus rien à annuler d'ici, la note s'efface.
   useEffect(() => {
     if (!envoi) return;
@@ -76,7 +77,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
             </p>
           )}
           {envoi !== null && (
-            <button type="button" className="text-[13.5px] font-semibold text-muted-ink" onClick={() => setAnnuler(true)} data-testid="annuler-envoi">
+            <button type="button" className="text-[13.5px] font-semibold text-muted-ink" onClick={() => setAnnuler(envoi.id)} data-testid="annuler-envoi">
               {TC.annulerEnvoi}
             </button>
           )}
@@ -98,11 +99,11 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
       <Confirmer
         question={TC.annulerEnvoiConfirmer}
         action={TC.annulerEnvoi}
-        ouvert={annuler}
-        fermer={() => setAnnuler(false)}
+        ouvert={annuler !== null}
+        fermer={() => setAnnuler(null)}
         renoncer={TC.laisserPartir}
         faire={async () => {
-          const r = await poster("/api/clone/journal", { geste: "annuler", id: envoi?.id });
+          const r = await poster("/api/clone/journal", { geste: "annuler", id: annuler });
           // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir.
           if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi(null);
           setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);

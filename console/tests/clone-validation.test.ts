@@ -86,6 +86,10 @@ describe("les routes de la file et du journal", () => {
       ["texte invalide : un secret n'est jamais retenu", TC.erreurSecret],
       ["seul le texte d'un message se modifie ici", TC.erreurGenerale],
       ["interdit par une règle du titulaire", TC.regleInterdit],
+      ["mail introuvable : il n'est plus dans la boîte", TC.mailIntrouvable],
+      ["clone en pause : rien ne part", TC.enPause],
+      ["compte Google débranché : rien ne part", TC.googleDebranche],
+      ["incertain : réponse de Google perdue", TC.reponsePerdue],
     ]) {
       porte.reponse = { erreur };
       expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: attendu });

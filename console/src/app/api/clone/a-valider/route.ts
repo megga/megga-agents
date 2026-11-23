@@ -53,6 +53,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /interdit par une règle/.test(e.message)) return refus(409, TC.regleInterdit);
     if (statut === 400 && e instanceof RefusPorte && /non autorisées/.test(e.message)) return refus(409, TC.actionsNonAutorisees);
     if (statut === 400 && e instanceof RefusPorte && /à rebrancher/.test(e.message)) return refus(409, TC.aRebrancher);
+    if (statut === 400 && e instanceof RefusPorte && /^mail introuvable/.test(e.message)) return refus(409, TC.mailIntrouvable);
+    if (statut === 400 && e instanceof RefusPorte && /en pause/.test(e.message)) return refus(409, TC.enPause);
+    if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.googleDebranche);
+    if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
     if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
     return refus(statut === 400 ? 409 : 503);
   }
