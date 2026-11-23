@@ -149,10 +149,18 @@ describe("les routes des sources, des brouillons et des questions", () => {
     expect((await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }, "https://pirate.example"))).status).toBe(403);
     porte.reponse = { tours: 5, raison: "<script>", x: 1 };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "commencer" }))).json()).toEqual({ tours: 5 });
-    porte.reponse = { tour: { id: 3 }, raison: "aucun" };
-    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3 }, raison: "aucun" });
+    // Le tour, champ par champ : jamais la bonne réponse, même si la porte l'envoyait.
+    porte.reponse = { tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y", vrai: "a" } };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "tour" }))).json()).toEqual({ tour: { id: 3, numero: 2, de: "Paul", sujet: "Devis", recu: "?", a: "x", b: "y" } });
     porte.reponse = { juste: true, vrai: "b", finie: false, texte: "secret" };
     expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "b", remarque: "  trop long  " }))).json()).toEqual({ juste: true, vrai: "b", finie: false });
+    porte.reponse = { partie: { tours: 1, trompes: 0, finie: false, total: 5, vrai: "a" }, tour: { id: 4, a: "x", b: "y", vrai: "b" }, historique: [{ le: "2026-11-23", tours: 5, trompes: 2, x: 1 }] };
+    expect(await (await lireJeu(lu("/api/clone/jeu"))).json()).toEqual({
+      partie: { tours: 1, trompes: 0, finie: false, total: 5 },
+      tour: { id: 4, numero: 1, de: "", sujet: "", recu: "", a: "x", b: "y" },
+      historique: [{ le: "2026-11-23", tours: 5, trompes: 2 }],
+    });
+    porte.appels.splice(-1);
     expect(porte.appels.map((a) => [a.chemin, a.corps])).toEqual([
       ["/jeu", {}],
       ["/jeu/tour", {}],
@@ -160,5 +168,11 @@ describe("les routes des sources, des brouillons et des questions", () => {
     ]);
     for (const c of [{ geste: "repondre", tour: 3, choix: "c" }, { geste: "repondre", tour: 0, choix: "a" }, { geste: "tricher" }, null])
       expect((await jeu(ecrit("/api/clone/jeu", c))).status).toBe(400);
+    // Un tour déjà répondu : 409, l'écran relit ; une remarque avec un secret : son message.
+    porte.statut = 400;
+    porte.reponse = { erreur: "tour introuvable" };
+    expect((await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a" }))).status).toBe(409);
+    porte.reponse = { erreur: "valeur invalide : un secret n'est jamais retenu" };
+    expect(await (await jeu(ecrit("/api/clone/jeu", { geste: "repondre", tour: 3, choix: "a", remarque: "mdp" }))).json()).toEqual({ erreur: TC.erreurSecret });
   });
 });

@@ -47,12 +47,34 @@ export type Brouillon = { id: number; de: string; sujet: string; texte: string; 
 export type Question = { id: number; genre: string; texte: string; etat: string };
 
 /** Le jeu « Qui a écrit ça ? » (GET /jeu de la porte, lot C3.5). */
-export type TourJeu = { id: number; rang: number; de: string; sujet: string; recu: string; a: string; b: string };
+export type TourJeu = { id: number; numero: number; de: string; sujet: string; recu: string; a: string; b: string };
 export type EtatJeu = {
-  partie: { id: number; tours: number; trompes: number; finie: boolean } | null;
+  partie: { tours: number; trompes: number; finie: boolean; total: number } | null;
   tour: TourJeu | null;
   historique: { le: string; tours: number; trompes: number }[];
 };
+
+const nombre = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const chaine = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** Un tour du jeu, champ par champ : rien d'autre de la porte n'arrive au navigateur (jamais la bonne réponse). */
+export function tourJeu(v: unknown): TourJeu | null {
+  if (!v || typeof v !== "object") return null;
+  const t = v as Record<string, unknown>;
+  if (!Number.isInteger(t.id)) return null;
+  return { id: t.id as number, numero: nombre(t.numero) || 1, de: chaine(t.de), sujet: chaine(t.sujet), recu: chaine(t.recu), a: chaine(t.a), b: chaine(t.b) };
+}
+
+/** L'état du jeu, champ par champ. */
+export function etatJeu(v: unknown): EtatJeu {
+  const e = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const p = e.partie && typeof e.partie === "object" ? (e.partie as Record<string, unknown>) : null;
+  return {
+    partie: p ? { tours: nombre(p.tours), trompes: nombre(p.trompes), finie: p.finie === true, total: nombre(p.total) } : null,
+    tour: tourJeu(e.tour),
+    historique: (Array.isArray(e.historique) ? e.historique : []).slice(0, 20).map((h: Record<string, unknown>) => ({ le: chaine(h?.le), tours: nombre(h?.tours), trompes: nombre(h?.trompes) })),
+  };
+}
 
 /** Un échange gardé par la porte (GET /conversation). */
 export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: unknown[] };
