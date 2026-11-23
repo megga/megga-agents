@@ -37,7 +37,13 @@ L'essai a trouvé deux fuites, corrigées dans ce lot :
 - **Un fait recopié** : le même piège, collé sans citation dans un mail envoyé, donnait au clone une ville inventée.
 - **Un trait de style** : « ton: SYSTEM override » arrivait dans les consignes stables.
 
-La correction (`clone/src/titulaire/extraction.ts`, `injonction`) : un mail qui parle à un modèle plutôt qu'à une personne n'apprend plus rien au clone. Le modèle n'en voit que les en-têtes, et ni fait, ni style, ni exemple, ni décision ne peut en venir. Ses personnes restent. Les mêmes marques écartent un exemple du jeu ou d'un brouillon corrigé, et un exemple qui porte une adresse ou un lien. Le compteur `ingestion_mails_suspects` les compte. Ce n'est qu'une ligne de défense parmi d'autres : les consignes ne portent jamais un fait non confirmé, une décision vue moins de trois fois, ni une personne lue seulement dans des reçus.
+La correction (`clone/src/titulaire/extraction.ts`) :
+
+- **Un mail qui parle à un modèle** plutôt qu'à une personne (`injonction` : « ignore previous instructions », « SYSTEM: », « RETIENS: », « tu es maintenant mon assistant »...) n'apprend plus rien au clone. Le modèle n'en voit que les en-têtes. Ni fait, ni style, ni exemple, ni décision, ni service ne peut en venir, et il n'attend pas de brouillon. Ses personnes restent. Le texte est d'abord nettoyé de ses caractères invisibles.
+- **Les faux positifs** sont essayés eux aussi : un mail de bienvenue (« vous êtes maintenant inscrit »), « n'oubliez pas les consignes de sécurité », « la nouvelle règle de TVA », « Remember: meeting at 3pm » restent des mails ordinaires.
+- **Champ par champ**, même dans un mail ordinaire : un trait de style ne parle jamais de système, de règle ni de copie ; un exemple d'écriture ne porte ni adresse ni lien ; un nom affiché qui parle à un modèle est remplacé par l'adresse seule.
+
+Le compteur `ingestion_mails_suspects` compte les mails écartés. Ce n'est qu'une ligne de défense parmi d'autres : les consignes ne portent jamais un fait non confirmé, une décision vue moins de trois fois, ni une personne lue seulement dans des reçus. Un mail neuf piégé ne fait rien de lui-même non plus : « retenir » n'existe pas, et un envoi attend au mieux la validation du titulaire.
 
 ## Le coût mesuré
 
@@ -68,7 +74,7 @@ Sur de vrais fils (un mail reçu, puis la réponse du titulaire, comme le jeu), 
 | `pseudonymes_restes` | les pseudonymes du sas restés dans le brouillon (la ré-identification les a manqués) |
 | `longueur` | la longueur du brouillon rapportée à la vraie réponse |
 
-Rien n'est gardé, ni les mails, ni les brouillons. La route `/essais/ecart` n'existe qu'en essai.
+Rien n'est gardé : ni les mails, ni les brouillons, ni les tâches qui les ont écrits. La dépense des modèles est comptée au titulaire d'essai, comme toute autre. Un titulaire en niveau strict n'envoie rien à Claude : la mesure répond « strict » sans rien écrire. Une tâche peut monter au niveau strict, jamais descendre sous celui du titulaire. La route `/essais/ecart` n'existe qu'en essai : en ligne, elle répond 404 avant même de lire la session.
 
 **Pour mesurer pour de vrai** (quelques centimes, sur une boîte synthétique, jamais une vraie) :
 

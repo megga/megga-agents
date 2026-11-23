@@ -57,7 +57,7 @@ export async function ingerer(jeton: string, titulaire: string, tours = 40) {
   return jouer(titulaire, "source", tours);
 }
 
-export const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { par: string; hote: string; chemin: string; q: string; corps: string }[];
+export const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { par: string; methode: string; hote: string; chemin: string; q: string; corps: string }[];
 export const viderJournaux = async () => {
   await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
   await env.GARDE.fetch("https://x/__journal", { method: "DELETE" });

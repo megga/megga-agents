@@ -30,12 +30,14 @@ try {
   const lien = new URL((await porte("/comptes/lien", { jeton, corps: { service: "gmail" } })).url);
   await porte("/comptes/retour", { jeton, corps: { code: `code-boite-${BOITE}`, etat: lien.searchParams.get("state") } });
   await porte("/sources", { jeton, corps: { genre: "gmail_envoyes" }, methode: "PUT" });
-  // Les lots se suivent par l'alarme, une seconde l'un après l'autre.
-  for (let i = 0; i < 120; i++) {
-    const s = (await porte("/sources", { jeton })).find((x) => x.genre === "gmail_envoyes");
-    if (s.etat !== "en_cours") break;
-    await new Promise((f) => setTimeout(f, 1000));
+  // Les lots se suivent par l'alarme, une seconde l'un après l'autre ; sans lecture finie, aucune mesure.
+  let etat = "";
+  for (let i = 0; i < 300 && (etat === "" || etat === "en_cours"); i++) {
+    etat = (await porte("/sources", { jeton })).find((x) => x.genre === "gmail_envoyes")?.etat ?? "absente";
+    if (etat === "en_cours") await new Promise((f) => setTimeout(f, 1000));
   }
+  if (etat !== "finie") throw new Error(`La lecture des envoyés n'est pas finie (${etat}) : aucune mesure.`);
+  // Une recherche lit vingt envoyés au plus : « fils » dit combien ont vraiment été comparés.
   const r = await porte("/essais/ecart", { jeton, corps: { n: FILS } });
   console.log(JSON.stringify(r, null, 2));
 } finally {

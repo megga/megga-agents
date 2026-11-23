@@ -8,7 +8,7 @@ import type { Niveau } from "../../commun/modele";
 import { POIDS } from "../../commun/offres";
 import { contientA } from "../../passerelle/src/classes";
 import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
-import { injonction, normal, qualiteDe } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction, normal, qualiteDe } from "./extraction";
 import { EXTRACTION_RECUS } from "./identite";
 import * as lectures from "./lectures";
 import { sansCitations } from "./lectures";
@@ -224,7 +224,7 @@ export async function decider(m: Magasin, id: number, etat: "garde" | "ecarte", 
     propre.length <= 600 &&
     !contientA(propre) &&
     !injonction(propre) &&
-    !/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu.test(propre)
+    !ADRESSE_OU_LIEN.test(propre)
   ) {
     m.sql("DELETE FROM exemples WHERE source = 'retouche' AND ref = ?", -id);
     m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES ('mail:pro', ?, 'retouche', ?, ?, ?)", await m.c(propre, "exemples:texte"), Date.now(), -id, Math.min(0.8, qualiteDe(propre)));

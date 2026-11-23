@@ -3,7 +3,9 @@
 // c'est la mécanique : des nombres seulement, rien de gardé, et la route n'existe qu'en essai. La mesure réelle se lance à
 // part, sur une boîte synthétique (docs/clone-agent/17-essais-c3.md).
 
+import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import porte from "../src/index";
 import { details, distance } from "../src/titulaire/ecart";
 import { appel, brancherBoite, dans, ingerer, inscrire, journal, viderJournaux } from "./c3-outils";
 
@@ -14,11 +16,9 @@ describe("l'écart dû au sas", () => {
     const { jeton, titulaire } = await inscrire("sas-c3@exemple.fr");
     await brancherBoite(jeton, "camille");
     await ingerer(jeton, titulaire);
-    const avant = await dans(titulaire, async (m) => ({
-      brouillons: m.sql("SELECT COUNT(*) AS n FROM brouillons")[0].n,
-      exemples: m.sql("SELECT COUNT(*) AS n FROM exemples")[0].n,
-      regles: m.sql("SELECT COUNT(*) AS n FROM regles")[0].n,
-    }));
+    const garde = (m: { sql(q: string): any[] }) =>
+      Object.fromEntries(["brouillons", "exemples", "regles", "taches", "faits", "questions", "personnes", "mails", "a_valider"].map((t) => [t, m.sql(`SELECT COUNT(*) AS n FROM ${t}`)[0].n]));
+    const avant = await dans(titulaire, async (m) => garde(m));
     await viderJournaux();
     const r = (await appel("/essais/ecart", jeton, { n: 4 })).corps;
     expect(r).toEqual({
@@ -42,13 +42,13 @@ describe("l'écart dû au sas", () => {
     expect([claude.length, maison.length]).toEqual([4, 4]);
     expect(claude.map((x) => x.corps).join("")).not.toMatch(/Durand|Weber|Carter/);
     // Rien n'est gardé : ni brouillon, ni exemple, ni règle.
-    expect(
-      await dans(titulaire, async (m) => ({
-        brouillons: m.sql("SELECT COUNT(*) AS n FROM brouillons")[0].n,
-        exemples: m.sql("SELECT COUNT(*) AS n FROM exemples")[0].n,
-        regles: m.sql("SELECT COUNT(*) AS n FROM regles")[0].n,
-      })),
-    ).toEqual(avant);
+    // Rien n'est gardé : ni brouillon, ni exemple, ni règle, ni les tâches qui ont écrit les brouillons (leur fil porte le mail).
+    expect(await dans(titulaire, async (m) => garde(m))).toEqual(avant);
+    // Un titulaire en niveau strict n'envoie rien à Claude : pas d'écart à mesurer, aucun appel.
+    await appel("/confidentialite", jeton, { niveau: "strict" });
+    await viderJournaux();
+    expect((await appel("/essais/ecart", jeton, { n: 2 })).corps).toEqual({ raison: "strict" });
+    expect((await journal()).filter((x) => x.corps.includes("Draft the user's reply"))).toEqual([]);
   });
 
   it("la distance se compte en mots, et les détails sont les noms et nombres du reçu que la réponse reprend", () => {
@@ -56,5 +56,16 @@ describe("l'écart dû au sas", () => {
     expect(distance("a b c d", "a b x d")).toBe(0.25);
     expect(distance("", "un deux")).toBe(1);
     expect(details("Bonjour, pouvez-vous m'envoyer le devis 12 pour Lyon ? Merci, Paul.", "Bonjour Paul, voici le devis 12.")).toEqual(["12", "paul"]);
+    // Les noms accentués, et la signature seule sur sa ligne.
+    expect(details("Bonjour, c'est pour Élodie et José.\n\nMarc", "Salut Marc, je préviens Élodie et José.")).toEqual(["elodie", "jose", "marc"]);
+  });
+
+  it("en ligne, la route de l'écart n'existe pas", async () => {
+    const { jeton } = await inscrire("sas-prod-c3@exemple.fr");
+    const r = await porte.fetch(
+      new Request("https://clone.megga.ai/essais/ecart", { method: "POST", headers: { authorization: `Bearer ${jeton}`, "content-type": "application/json" }, body: "{}" }),
+      { ...env, MODE: "production" } as never,
+    );
+    expect(r.status).toBe(404);
   });
 });

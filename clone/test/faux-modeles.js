@@ -635,7 +635,7 @@ export default {
       if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", hote: url.host, chemin: url.pathname, q: url.search, corps });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));

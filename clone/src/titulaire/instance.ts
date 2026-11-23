@@ -769,6 +769,8 @@ export class Titulaire extends DurableObject<Env> {
 
   /** L'écart dû au sas, en nombres (lot C3.6) : réservé aux essais, la porte ne l'ouvre qu'en mode essai. */
   async ecart(n: number) {
+    // La porte ne l'ouvre qu'en essai ; l'instance le vérifie aussi.
+    if (this.env.MODE !== "essai") throw new Error("introuvable");
     return this.enSerie(async () => ecart.mesurerEcart(this.m, n));
   }
 

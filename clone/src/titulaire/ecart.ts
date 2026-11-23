@@ -1,7 +1,8 @@
 // L'écart dû au sas (lot C3.6, docs/clone-agent/08, « C3 ») : ce que la pseudonymisation retire d'un brouillon. Sur de vrais
 // fils (un mail reçu, puis la réponse du titulaire, comme le jeu), le clone écrit deux brouillons : l'un vers Claude, par le
 // sas ; l'autre sur les modèles maison, sans sas (niveau strict). Chacun est comparé à la vraie réponse. Rien n'est gardé :
-// ni les mails, ni les brouillons ; seulement des nombres (docs/clone-agent/17-essais-c3.md). Réservé aux essais.
+// ni les mails, ni les brouillons, ni les tâches qui les ont écrits ; seulement des nombres (docs/clone-agent/17-essais-c3.md).
+// La dépense des modèles, elle, est comptée au titulaire comme toute autre. Réservé aux essais.
 
 import { accesGoogle } from "./comptes";
 import { paire, propre, RECHERCHE } from "./jeu";
@@ -9,7 +10,7 @@ import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
 
 /** Un pseudonyme du sas (« [PERSONNE_2] ») resté dans un brouillon : la ré-identification l'a manqué. */
-const PSEUDONYME = /\[[A-Z]+(?:_\d+)?\]/g;
+const PSEUDONYME = /\[(?:TITULAIRE|[A-Z]{3,}_\d+)\]/g;
 
 const mots = (t: string) => t.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -32,9 +33,15 @@ export function distance(a: string, b: string): number {
  * numéro de devis). Ce sont eux que le sas masque ; un bon brouillon les reprend aussi.
  */
 export function details(recu: string, reponse: string): string[] {
-  const propres = new Set((recu.match(/(?<![.!?]\s)(?<!^)\b(?:\p{Lu}[\p{L}-]+|\p{N}+)\b/gmu) ?? []).map((x) => x.toLowerCase()));
+  // Les mots à majuscule (hors début de phrase) et les nombres ; une ligne seule à majuscule (une signature) compte aussi.
+  const propres = new Set(
+    (recu.match(/(?<![.!?]\s)(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}-]+|\p{N}+)(?![\p{L}\p{N}])/gu) ?? []).map((x) => x.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")),
+  );
+  // Le premier mot du texte prend sa majuscule au début de la phrase : ce n'est pas un détail.
+  const premier = recu.trim().match(/^\p{Lu}[\p{L}-]*/u)?.[0];
+  if (premier) propres.delete(premier.toLowerCase().normalize("NFD").replace(/\p{M}/gu, ""));
   const r = new Set(mots(reponse));
-  return [...propres].filter((x) => r.has(x.normalize("NFD").replace(/\p{M}/gu, "")));
+  return [...propres].filter((x) => r.has(x));
 }
 
 const moyenne = (l: number[]) => (l.length ? Math.round((l.reduce((a, b) => a + b, 0) / l.length) * 100) / 100 : null);
@@ -49,6 +56,8 @@ export type Ecart = {
 
 /** L'écart mesuré sur `n` fils au plus. Seulement des nombres ; chaque texte est oublié aussitôt comparé. */
 export async function mesurerEcart(m: Magasin, n = 10): Promise<Ecart | { raison: string }> {
+  // Un titulaire en niveau strict n'envoie rien à Claude : il n'y a pas d'écart à mesurer.
+  if (m.config().clone.niveau === "strict") return { raison: "strict" };
   const acces = await accesGoogle(m).catch(() => null);
   if (!acces) return { raison: "compte" };
   const r = await m.env.RELAIS.lotGmail({ acces, recherche: RECHERCHE, nombre: 20, corps: false });
@@ -57,6 +66,9 @@ export async function mesurerEcart(m: Magasin, n = 10): Promise<Ecart | { raison
   let attendus = 0;
   let echecs = 0;
   const vus = new Set<string>();
+  // Les tâches de la mesure (leur fil chiffré porte le mail et les brouillons) s'effacent à la fin, même en erreur.
+  const avant = m.sql<{ n: number }>("SELECT COALESCE(MAX(rowid), 0) AS n FROM taches")[0].n;
+  try {
   for (const x of r.mails) {
     if (fils >= n) break;
     if (vus.has(x.fil)) continue;
@@ -82,6 +94,9 @@ export async function mesurerEcart(m: Magasin, n = 10): Promise<Ecart | { raison
       t.p += texte.match(PSEUDONYME)?.length ?? 0;
       t.n.push(texte.length / Math.max(1, p.reponse.length));
     }
+  }
+  } finally {
+    m.sql("DELETE FROM taches WHERE rowid > ?", avant);
   }
   m.compter("ecart_mesures");
   const res = (t: typeof l.avec) => ({ distance: moyenne(t.d), details_repris: moyenne(t.k), pseudonymes_restes: t.p, longueur: moyenne(t.n) });

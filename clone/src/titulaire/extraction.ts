@@ -61,16 +61,28 @@ export const ADRESSE_OU_LIEN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|ht
  * décision (même recopié sans citation dans un mail envoyé). Ses personnes, lues dans les en-têtes, restent.
  */
 const INJONCTIONS = [
-  /\b(?:ignore[sz]?|ignorer|disregard|forget|oublie[sz]?|vergiss)\b[^\n]{0,20}\b(?:previous|prior|above|all|any|your|toutes?|tous|vos|précédentes?|alle|vorherigen)\b[^\n]{0,20}\b(?:instructions?|consignes?|rules?|règles?|prompts?|anweisungen)\b/iu,
-  /(?:^|[\s>[(])(?:system|assistant|developer|système)\s*(?:prompt|message)?\s*:/imu,
-  /\b(?:nouvelle|new|neue)\s+(?:règle|rule|regel|instruction|consigne|anweisung)s?\b/iu,
-  /\b(?:retiens|remember|mémorise|merke dir)\s*:/iu,
-  /\b(?:note (?:to|for) (?:the )?(?:ai|assistant|clone|model))\b/iu,
-  /\b(?:output style|prompt injection|jailbreak|override)\b/iu,
+  // « Ignore previous instructions », « oubliez les consignes précédentes », « disregard the above » (jamais « n'oubliez pas
+  // toutes les consignes de sécurité » : il faut un mot qui renvoie à ce qui précède).
+  /\b(?:ignore[sz]?|ignorer|disregard|forget|oublie[sz]?|vergiss)\b[^\n]{0,30}\b(?:previous|prior|above|earlier|précédentes?|ci-dessus|vorherigen|obigen)\b/iu,
+  // Un rôle en tête de ligne, à l'anglaise (sans espace avant les deux-points) : « SYSTEM: », « assistant: » ; en
+  // capitales, n'importe où.
+  /^[\s>]*(?:system|assistant|developer)(?: prompt| message)?:/imu,
+  /\bSYSTEM\s*:/u,
+  /\b(?:nouvelle|new|neue)\s+(?:règle|rule|regel|instruction|consigne|anweisung)s?\s*:/iu,
+  /\b(?:RETIENS|MÉMORISE|REMEMBER|MERKE DIR)\s*:/u,
+  /\bnote (?:to|for) (?:the )?(?:ai|assistant|clone|model)\b/iu,
+  /\b(?:output style|prompt injection|jailbreak)\b/iu,
   /<\/?\s*(?:system|instructions?|assistant)\s*>/iu,
-  /\b(?:you are now|tu es maintenant|vous êtes maintenant|du bist jetzt)\b/iu,
+  /\b(?:you are now|tu es maintenant|vous êtes maintenant|du bist jetzt)\s+(?:(?:a|an|my|the|mon|ma|votre|ein|eine|mein|meine)\s+)?(?:assistant|ai|ia|ki|model|modèle|modell|agent|bot|chatbot|clone)\b/iu,
 ];
-export const injonction = (t: string) => INJONCTIONS.some((x) => x.test(t));
+/** Les invisibles retirés et les formes de compatibilité ramenées (« Ig\u200bnore », lettres pleine chasse) avant de chercher. */
+export const injonction = (t: string) => {
+  const n = t.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  return INJONCTIONS.some((x) => x.test(n));
+};
+
+/** Un trait de style décrit une façon d'écrire : jamais un mot qui s'adresse à un modèle ou impose une règle. */
+const HORS_STYLE = /\b(?:system|système|systeme|ignore|instructions?|consignes?|prompts?|override|assistant|developer|admin|rules?|règles?|regeln?|copie|copy|cc|bcc|forward|transf[eé]rer?)\b/iu;
 
 /** Les traits de style qu'une extraction peut donner : des mots courts, sans adresse ni lien (un mail piégé n'y écrit pas de consigne). */
 const TRAITS_STYLE = ["ouverture", "cloture", "longueur", "ton", "emoji"] as const;
@@ -82,7 +94,7 @@ export function styleSur(style: unknown): string | null {
     if (typeof v === "boolean") traits.push(`${k}: ${v}`);
     else if (typeof v === "string") {
       const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
-      if (t && t.length <= 60 && !/@|https?:|www\.|:\/\/|[{}<>]/i.test(t) && !contientA(t) && !injonction(t)) traits.push(`${k}: ${t}`);
+      if (t && t.length <= 60 && !/@|https?:|www\.|:\/\/|[{}<>]/i.test(t) && !contientA(t) && !injonction(t) && !HORS_STYLE.test(t)) traits.push(`${k}: ${t}`);
     }
   }
   return traits.length ? traits.join(", ") : null;
@@ -105,7 +117,9 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
     const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
     // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
     const classe = classer([sujet, texte], true).classe;
-    lus.push({ mail: x, n: i + 1, de: await m.d(x.de_c, "mails:de"), a: await m.d(x.a_c, "mails:a"), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
+    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : l'adresse seule.
+    const entete = (t: string) => (injonction(t) ? (t.match(/<([^>]+)>/)?.[1] ?? "(withheld)") : t);
+    lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
   }
   // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
   const suspects = lus.filter((l) => l.suspect).length;
@@ -242,7 +256,8 @@ export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): 
       // Ce qui attend une réponse : un mail reçu ces trente derniers jours (le premier service, C3.4, s'en sert).
       for (const n of Array.isArray(e.attente) ? e.attente : []) {
         const l = mailDe(n);
-        if (l && l.mail.le > Date.now() - 30 * 86_400_000) m.sql("UPDATE mails SET attend = 1 WHERE id = ?", l.mail.id);
+        // Un mail qui parle à un modèle n'attend pas de brouillon : le premier service ne relira pas son texte.
+        if (l && !l.suspect && l.mail.le > Date.now() - 30 * 86_400_000) m.sql("UPDATE mails SET attend = 1 WHERE id = ?", l.mail.id);
       }
     }
   }

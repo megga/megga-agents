@@ -13,7 +13,7 @@ import { sansCitations } from "./lectures";
 import type { Magasin } from "./magasin";
 import { rediger } from "./premier";
 import { contientSecret } from "./secrets";
-import { injonction, normal } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction, normal } from "./extraction";
 
 export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
@@ -30,7 +30,6 @@ const ESSAIS = 2;
 const RECHERCHES_PAR_JOUR = 6;
 /** Les textes d'un tour prêt et jamais joué s'effacent après ce délai. */
 export const TOUR_EXPIRE = 24 * 3600_000;
-const ADRESSE_OU_LIEN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu;
 
 type Raison = "compte" | "aucun" | "panne" | "pause" | "plafond" | "limite";
 
