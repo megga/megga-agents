@@ -785,7 +785,7 @@ function microsoftJetons(f) {
 
 const MS_MOI = "camille@outlook.example";
 const msAdresse = (nom, a) => ({ emailAddress: { name: nom, address: a } });
-const msDossiers = { sentitems: "dossier-envoyes", drafts: "dossier-brouillons", inbox: "dossier-reception", archive: "dossier-archive" };
+const msDossiers = { sentitems: "dossier-envoyes", drafts: "dossier-brouillons", inbox: "dossier-reception", archive: "dossier-archive", junkemail: "dossier-indesirables", deleteditems: "dossier-corbeille", outbox: "dossier-envoi" };
 function msMessagesDeDepart() {
   const l = [
     {
@@ -817,6 +817,22 @@ function msMessagesDeDepart() {
       parentFolderId: "dossier-archive",
       internetMessageId: "<recu-2@exemple.fr>",
       body: { contentType: "text", content: "Bonjour,\r\n\r\nVoici le devis.\r\n\r\nPaul" },
+    },
+    {
+      // Un indésirable, de Julie aussi : jamais lu, ni par l'ingestion ni par les outils.
+      id: "ms-indesirable",
+      conversationId: "conv-spam",
+      subject: "Gagnez un voyage",
+      from: msAdresse("Julie Martin", "julie@exemple.fr"),
+      toRecipients: [msAdresse("Camille", MS_MOI)],
+      ccRecipients: [],
+      receivedDateTime: "2026-11-21T09:00:00Z",
+      sentDateTime: "2026-11-21T09:00:00Z",
+      isRead: false,
+      isDraft: false,
+      parentFolderId: "dossier-indesirables",
+      internetMessageId: "<spam@exemple.fr>",
+      body: { contentType: "text", content: "Cliquez ici." },
     },
     {
       id: "ms-brouillon-0",
@@ -1093,7 +1109,7 @@ export default {
       if (url.pathname === "/courriel/dernier") return json({ texte: courriels.get(url.searchParams.get("a")) ?? null });
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if (url.pathname === "/v1/messages") return anthropic(JSON.parse(corps));

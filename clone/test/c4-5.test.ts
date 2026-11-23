@@ -6,6 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { versGmail } from "../src/titulaire/boite";
+import { faire } from "../src/titulaire/faire";
 import type { Magasin } from "../src/titulaire/magasin";
 
 type Json = Record<string, any>;
@@ -34,7 +35,7 @@ async function brancher(jeton: string, service: string, code: string, ecriture =
 const dans = async <T>(titulaire: string, f: (m: Magasin) => Promise<T>) =>
   runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f((o as unknown as { m: Magasin }).m));
 
-type Ligne = { methode: string; hote: string; chemin: string; q: string; corps: string };
+type Ligne = { methode: string; hote: string; chemin: string; q: string; corps: string; prefer?: string };
 const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as Ligne[];
 const chezMicrosoft = async () => (await journal()).filter((x) => /microsoft\.example$/.test(x.hote));
 const ecrituresMicrosoft = async () => (await chezMicrosoft()).filter((x) => x.hote === "graph.microsoft.example" && x.methode !== "GET");
@@ -162,9 +163,23 @@ describe("lire Outlook", () => {
     expect(new URLSearchParams(recherche.q).get("$search")).toBe('"from:julie"');
     const j = await journal();
     expect(j.some((x) => /google\.example$/.test(x.hote))).toBe(false);
-    // Les mails trouvés gardés par leurs en-têtes seulement, jamais leur corps ; jamais un brouillon.
-    const lus = (await chezMicrosoft()).filter((x) => x.chemin === "/v1.0/me/messages").length;
-    expect(lus).toBeGreaterThan(0);
+  });
+
+  it("chercher : ni brouillon ni indésirable ; les identifiants immuables à chaque appel", async () => {
+    const { jeton, titulaire } = await inscrire("c45-lire-propre@exemple.fr");
+    await brancher(jeton, "outlook", "code-outlook");
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await appel("/messages", jeton, { texte: `OUTIL chercher_mails ${JSON.stringify({})}` });
+    const l = await dans(titulaire, async (m) => m.sql<{ externe: string; corps_c: string }>("SELECT externe, corps_c FROM mails WHERE source = 'outil'"));
+    const externes = l.map((x) => x.externe);
+    expect(externes).toContain("ms-recu-1");
+    expect(externes).not.toContain("ms-indesirable");
+    expect(externes).not.toContain("ms-brouillon-0");
+    // Jamais le corps.
+    expect(await dans(titulaire, async (m) => Promise.all(l.map((x) => m.d(x.corps_c, "mails:corps"))))).toEqual(l.map(() => ""));
+    const graphe = (await chezMicrosoft()).filter((x) => x.hote === "graph.microsoft.example");
+    expect(graphe.length).toBeGreaterThan(0);
+    expect(graphe.every((x) => x.prefer?.includes('IdType="ImmutableId"'))).toBe(true);
   });
 
   it("les envoyés puis les reçus, lus par pages ; les envoyés jamais comptés parmi les reçus", async () => {
@@ -180,19 +195,29 @@ describe("lire Outlook", () => {
     const recus = l.filter((x) => x.source === "gmail_recus");
     expect(envoyes).toHaveLength(22);
     expect(envoyes.every((x) => x.sens === "envoye")).toBe(true);
+    // Sans l'indésirable ni le brouillon.
     expect(recus.map((x) => x.externe).sort()).toEqual(["ms-recu-1", "ms-recu-2"]);
     // Les pages suivantes : l'adresse rendue par Graph lui-même.
     expect((await chezMicrosoft()).some((x) => x.q.includes("skiptoken"))).toBe(true);
   });
 
   it("l'agenda : les heures en UTC, une journée entière par sa date, sans le titulaire parmi les invités", async () => {
-    const { jeton } = await inscrire("c45-agenda@exemple.fr");
+    const { jeton, titulaire } = await inscrire("c45-agenda@exemple.fr");
     await brancher(jeton, "outlook", "code-outlook");
     await brancher(jeton, "outlook_agenda", "code-outlook-agenda");
     const r = (await appel("/messages", jeton, { texte: `OUTIL voir_agenda ${JSON.stringify({ du: "2026-11-24T00:00:00Z", au: "2026-12-05T00:00:00Z" })}` })).corps as Json;
     expect(r.actions[0]).toMatchObject({ outil: "voir_agenda", decision: "lu" });
     const vue = (await chezMicrosoft()).find((x) => x.chemin === "/v1.0/me/calendarView")!;
     expect(new URLSearchParams(vue.q).get("startDateTime")).toBe("2026-11-24T00:00:00.000Z");
+    expect(vue.prefer).toContain('outlook.timezone="UTC"');
+    const evs = await dans(titulaire, async (m) => {
+      const o: Record<string, { debut: string; fin: string; avec: string[] }> = {};
+      for (const e of m.sql<{ externe: string; debut: string; fin: string; avec_c: string | null }>("SELECT externe, debut, fin, avec_c FROM evenements"))
+        o[e.externe] = { debut: e.debut, fin: e.fin, avec: e.avec_c ? JSON.parse(await m.d(e.avec_c, "evenements:avec")) : [] };
+      return o;
+    });
+    expect(evs["ms-ev-1"]).toEqual({ debut: "2026-11-25T09:00:00.000Z", fin: "2026-11-25T10:00:00.000Z", avec: ["paul@exemple.fr"] });
+    expect(evs["ms-ev-3"]).toMatchObject({ debut: "2026-12-01", fin: "2026-12-02" });
   });
 });
 
@@ -266,8 +291,8 @@ describe("agir dans Outlook", () => {
     const id = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails WHERE externe = 'ms-recu-1'")[0].id);
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     const a = await outil(jeton, "archiver_mail", { id });
-    const archiver = async () => (a.decision === "proposer" ? (await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps : a);
-    expect(await archiver()).toBeTruthy();
+    if (a.decision === "proposer") expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    else expect(a.decision).toBe("agir");
     const w = await ecrituresMicrosoft();
     expect(w[0]).toMatchObject({ methode: "POST", chemin: "/v1.0/me/messages/ms-recu-1/move" });
     expect(JSON.parse(w[0].corps)).toEqual({ destinationId: "archive" });
@@ -292,6 +317,18 @@ describe("agir dans Outlook", () => {
     const sortie = ((await appel("/journal", jeton)).corps as Json[])[0].sortie;
     expect(sortie.etat).toBe("parti");
     expect(sortie.lien).toMatch(/^https:\/\/outlook\.live\.com\/calendar\/item\/cree-\d+$/);
+  });
+
+  it("une heure sans décalage est dans le fuseau du titulaire, jamais en UTC", async () => {
+    const { jeton, titulaire } = await inscrire("c45-fuseau@exemple.fr");
+    await toutBrancher(jeton);
+    const fuseau = await dans(titulaire, async (m) => m.config().fuseau);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const a = await outil(jeton, "creer_evenement", { titre: "Déjeuner", debut: "2026-12-03T12:00:00", fin: "2026-12-03T13:00:00" });
+    await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    const c = JSON.parse((await ecrituresMicrosoft())[0].corps);
+    expect(c.start).toEqual({ dateTime: "2026-12-03T12:00:00", timeZone: fuseau });
+    expect(c.end).toEqual({ dateTime: "2026-12-03T13:00:00", timeZone: fuseau });
   });
 
   it("rejouer la création d'un même événement ne le crée pas deux fois", async () => {
@@ -344,6 +381,35 @@ describe("agir dans Outlook", () => {
     const mien = await outil(jeton, "repondre_invitation", { id: await num("ms-ev-2"), reponse: "declined" });
     const r = await appel(`/a-valider/${mien.aValider}`, jeton, { decision: "oui" });
     expect([r.statut, r.corps.erreur]).toEqual([400, "demande refusée : vous organisez cet événement"]);
+  });
+
+  it("une action figée chez Google, jouée quand Outlook est branché : refusée, rien ne part", async () => {
+    const { jeton, titulaire } = await inscrire("c45-fige@exemple.fr");
+    await toutBrancher(jeton);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const erreur = await dans(titulaire, async (m) =>
+      faire(m, "archiver_mail", { id: 1, google: true, boite: "google", gmail: "ms-recu-1" }).then(
+        () => "",
+        (e: Error) => e.message,
+      ),
+    );
+    expect(erreur).toBe("compte débranché : rien ne part");
+    expect(await ecrituresMicrosoft()).toEqual([]);
+  });
+
+  it("passer de Gmail à Outlook : les sources repartent du début, dans la nouvelle boîte", async () => {
+    const { jeton, titulaire } = await inscrire("c45-sources-bascule@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await appel("/sources", jeton, { genre: "gmail_envoyes", mois: 24 }, "PUT");
+    await jouer(titulaire, "source", 3);
+    await appel("/comptes/google", jeton, undefined, "DELETE");
+    expect(((await appel("/sources", jeton)).corps as Json[]).find((x) => x.genre === "gmail_envoyes")).toMatchObject({ etat: "a_rebrancher", lus: 0 });
+    await brancher(jeton, "outlook", "code-outlook");
+    await jouer(titulaire, "source", 30);
+    const s = ((await appel("/sources", jeton)).corps as Json[]).find((x) => x.genre === "gmail_envoyes");
+    expect(s).toMatchObject({ service: "outlook", etat: "finie" });
+    const outlook = await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE source = 'gmail_envoyes' AND externe LIKE 'ms-env-%'")[0].n);
+    expect(outlook).toBe(22);
   });
 
   it("une proposition faite avec Gmail ne part jamais chez Microsoft", async () => {

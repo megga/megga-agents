@@ -258,7 +258,7 @@ async function executerOutil(
   const echec = (x: unknown) => ({
     // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
     contenu: (x as Error).message.startsWith("incertain")
-      ? "Not confirmed: Google did not answer, it may have been done. Do not retry; tell the user to check."
+      ? "Not confirmed: the mailbox provider did not answer, it may have been done. Do not retry; tell the user to check."
       : `Failed: ${(x as Error).message}. Nothing was done.`,
     erreur: true,
     action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },

@@ -137,7 +137,9 @@ function versMail(x: Message, envoyes: string | null, avecCorps: boolean, envoye
 }
 
 /** Un terme pour une recherche KQL : sans guillemets ni parenthèses, qui changeraient la recherche. */
-const terme = (v: unknown) => String(v ?? "").replace(/["()\r\n{}:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+const terme = (v: unknown) => String(v ?? "").replace(/["()\r\n{}:\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+/** « from:Jean from:Dupont » : chaque mot dans le champ (« from:Jean Dupont » chercherait « Dupont » partout). */
+const champ = (nom: string, v: string | undefined) => (v ? terme(v).split(" ").filter(Boolean).map((x) => `${nom}:${x}`).join(" ") : "");
 const chaine = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
 export function lienMicrosoft(env: EnvMicrosoft, d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): string {
@@ -221,6 +223,16 @@ export async function renouvelerMicrosoft(env: EnvMicrosoft, d: { renouvellement
   };
 }
 
+/** Les dossiers jamais lus : brouillons, indésirables, corbeille, boîte d'envoi. */
+async function ecartesDe(env: EnvMicrosoft, acces: string): Promise<string[]> {
+  const l: string[] = [];
+  for (const nom of ["drafts", "junkemail", "deleteditems", "outbox"]) {
+    const id = await dossier(env, acces, nom);
+    if (id) l.push(id);
+  }
+  return l;
+}
+
 /** L'identifiant d'un dossier connu (« sentitems », « drafts ») ; null s'il n'existe pas. */
 async function dossier(env: EnvMicrosoft, acces: string, nom: string): Promise<string | null> {
   try {
@@ -242,11 +254,12 @@ export async function lotOutlook(
   const nombre = Math.min(20, Math.max(1, d.nombre ?? 20));
   const avecCorps = d.corps !== false;
   const envoyes = r.dossier === "envoyes" ? null : await dossier(env, d.acces, "sentitems");
-  const brouillons = r.dossier === "recus" || r.dossier === "tous" ? await dossier(env, d.acces, "drafts") : null;
+  // Comme chez Gmail : jamais les brouillons, les indésirables, la corbeille ni la boîte d'envoi.
+  const ecartes = r.dossier === "recus" || r.dossier === "tous" ? await ecartesDe(env, d.acces) : [];
   const champDate = r.dossier === "envoyes" ? "sentDateTime" : "receivedDateTime";
   // Des mots, un expéditeur, un destinataire : une recherche KQL, qui ne se combine pas avec un filtre ; la date et le
   // reste sont alors filtrés ici.
-  const kql = [r.de ? `from:${terme(r.de)}` : "", r.a ? `to:${terme(r.a)}` : "", r.mots ? terme(r.mots) : ""].filter((x) => x && !/:$/.test(x)).join(" ");
+  const kql = [champ("from", r.de), champ("to", r.a), r.mots ? terme(r.mots) : ""].filter(Boolean).join(" ");
   let url: string;
   if (d.page) {
     // La page suivante : une adresse rendue par Graph lui-même, jamais une autre.
@@ -272,7 +285,7 @@ export async function lotOutlook(
   const liste = await lire<{ value?: Message[]; "@odata.nextLink"?: string; "@odata.count"?: number }>(url, d.acces);
   const mails: MailLu[] = [];
   for (const x of liste.value ?? []) {
-    if (x.isDraft || (brouillons && x.parentFolderId === brouillons)) continue;
+    if (x.isDraft || (x.parentFolderId && ecartes.includes(x.parentFolderId))) continue;
     if (r.dossier === "recus" && envoyes && x.parentFolderId === envoyes) continue;
     if (kql) {
       const date = Date.parse((r.dossier === "envoyes" ? x.sentDateTime : x.receivedDateTime) ?? "");
@@ -305,11 +318,12 @@ export async function mailOutlook(env: EnvMicrosoft, d: { acces: string; id: str
 export async function filOutlook(env: EnvMicrosoft, d: { acces: string; fil: string }): Promise<MailLu[]> {
   if (!d.acces || !ID.test(d.fil)) throw new Error("demande invalide");
   const envoyes = await dossier(env, d.acces, "sentitems");
+  const ecartes = await ecartesDe(env, d.acces);
   const q = new URLSearchParams({ $filter: `conversationId eq ${chaine(d.fil)}`, $top: "50", $select: `${CHAMPS},body` });
   const r = await lire<{ value?: Message[] }>(`${graph(env)}/me/messages?${q}`, d.acces);
-  // Dans l'ordre, sans les brouillons ; les vingt derniers.
+  // Dans l'ordre, sans les brouillons, les indésirables ni la corbeille ; les vingt derniers.
   return (r.value ?? [])
-    .filter((x) => !x.isDraft)
+    .filter((x) => !x.isDraft && !(x.parentFolderId && ecartes.includes(x.parentFolderId)))
     .map((x) => versMail(x, envoyes, true))
     .sort((a, b) => a.date - b.date)
     .slice(-20);
@@ -385,11 +399,18 @@ export async function envoyerOutlook(env: EnvMicrosoft, d: { acces: string; a: s
     body: { contentType: "Text", content: d.corps },
     toRecipients: [{ emailAddress: { address: a } }],
   };
-  const brouillon = d.enReponseA
-    ? await ecrire<Message>(`${base}/me/messages/${segment(d.enReponseA)}/createReply`, d.acces, "POST", {})
-    : await ecrire<Message>(`${base}/me/messages`, d.acces, "POST", contenu);
+  // Un essai d'avant a pu laisser son brouillon, déjà à notre identifiant : il est repris, jamais doublé (sinon le
+  // titulaire trouverait dans ses brouillons un second exemplaire, prêt à partir).
+  const q = new URLSearchParams({ $filter: `internetMessageId eq ${chaine(d.messageId)}`, $top: "1", $select: "id,conversationId,isDraft" });
+  const deja = (await lire<{ value?: Message[] }>(`${base}/me/mailFolders/drafts/messages?${q}`, d.acces)).value?.find((x) => x.isDraft !== false && ID.test(x.id));
+  let brouillon: Message | null = deja ?? null;
+  if (!brouillon) {
+    brouillon = d.enReponseA
+      ? await ecrire<Message>(`${base}/me/messages/${segment(d.enReponseA)}/createReply`, d.acces, "POST", {})
+      : await ecrire<Message>(`${base}/me/messages`, d.acces, "POST", contenu);
+  }
   if (!brouillon || typeof brouillon.id !== "string" || !ID.test(brouillon.id)) throw new Error("Microsoft n'a pas confirmé le brouillon");
-  await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA ? contenu : {}), internetMessageId: d.messageId });
+  await ecrire<Message>(`${base}/me/messages/${segment(brouillon.id)}`, d.acces, "PATCH", { ...(d.enReponseA || deja ? contenu : {}), internetMessageId: d.messageId });
   await ecrire(`${base}/me/messages/${segment(brouillon.id)}/send`, d.acces, "POST", undefined);
   // L'identifiant immuable du brouillon reste celui du mail parti, rangé dans les envoyés.
   return { id: brouillon.id, fil: brouillon.conversationId ?? brouillon.id };
@@ -428,8 +449,14 @@ export async function etiqueterOutlook(env: EnvMicrosoft, d: { acces: string; id
 }
 
 const FUSEAU = /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/;
-/** Une heure donnée avec son décalage, en UTC pour Graph. */
-const enUtc = (v: string) => ({ dateTime: new Date(v).toISOString().replace(/Z$/, ""), timeZone: "UTC" });
+/**
+ * Une heure pour Graph : avec son décalage (« Z », « +01:00 »), convertie en UTC ; sans, une heure locale dans le fuseau du
+ * titulaire, comme chez Google (jamais lue en UTC par erreur).
+ */
+const heureGraph = (v: string, fuseau: string) =>
+  /(?:[zZ]|[+-]\d\d:?\d\d)$/.test(v.trim())
+    ? { dateTime: new Date(v).toISOString().replace(/Z$/, ""), timeZone: "UTC" }
+    : { dateTime: v.trim().slice(0, 19), timeZone: fuseau };
 
 export async function creerEvenementMicrosoft(env: EnvMicrosoft, d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree> {
   // L'identifiant choisi par le clone devient l'identifiant de transaction : un second essai n'est pas créé deux fois.
@@ -441,17 +468,17 @@ export async function creerEvenementMicrosoft(env: EnvMicrosoft, d: { acces: str
   // Avec des invités, Microsoft leur envoie l'invitation ; sans, rien ne part.
   const r = await ecrire<Evenement>(`${graph(env)}/me/events`, d.acces, "POST", {
     subject: d.titre,
-    start: enUtc(d.debut),
-    end: enUtc(d.fin),
+    start: heureGraph(d.debut, d.fuseau),
+    end: heureGraph(d.fin, d.fuseau),
     transactionId: d.id,
     ...(avec.length ? { attendees: avec.map((address) => ({ emailAddress: { address }, type: "required" })) } : {}),
-  }).catch((x) => {
-    if (/\(409\)/.test((x as Error).message)) return { id: "", webLink: undefined } as Evenement;
-    throw x;
+  }).catch(async (x) => {
+    if (!/\(409\)/.test((x as Error).message)) throw x;
+    // Déjà créé à un essai d'avant : c'est fait ; l'événement retrouvé par son identifiant de transaction.
+    const q = new URLSearchParams({ $filter: `transactionId eq ${chaine(d.id)}`, $top: "1", $select: "id,webLink" });
+    return (await lire<{ value?: Evenement[] }>(`${graph(env)}/me/events?${q}`, d.acces)).value?.[0] ?? null;
   });
-  if (!r || typeof r.id !== "string") throw new Error("Microsoft n'a pas confirmé l'événement");
-  // Déjà créé à un essai d'avant : c'est fait, sans son identifiant.
-  if (!r.id) return { id: d.id, lien: null };
+  if (!r || typeof r.id !== "string" || !ID.test(r.id)) throw new Error("Microsoft n'a pas confirmé l'événement");
   return { id: r.id, lien: lienAgenda(r.webLink) };
 }
 
@@ -463,8 +490,8 @@ export async function modifierEvenementMicrosoft(env: EnvMicrosoft, d: { acces: 
     ...(d.titre !== undefined ? { subject: d.titre } : {}),
     // Une heure donnée à un événement d'une journée entière : il n'est plus d'une journée entière.
     ...(d.debut !== undefined || d.fin !== undefined ? { isAllDay: false } : {}),
-    ...(d.debut !== undefined ? { start: enUtc(d.debut) } : {}),
-    ...(d.fin !== undefined ? { end: enUtc(d.fin) } : {}),
+    ...(d.debut !== undefined ? { start: heureGraph(d.debut, d.fuseau) } : {}),
+    ...(d.fin !== undefined ? { end: heureGraph(d.fin, d.fuseau) } : {}),
   };
   if (!Object.keys(changes).length) throw new Error("demande invalide");
   // Seulement un événement que le titulaire organise : Outlook n'a pas d'invités qui modifient l'événement d'un autre.
@@ -479,11 +506,11 @@ export async function modifierEvenementMicrosoft(env: EnvMicrosoft, d: { acces: 
 export async function repondreInvitationMicrosoft(env: EnvMicrosoft, d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree> {
   if (!d.acces || !ID.test(d.id) || !["accepted", "declined", "tentative"].includes(d.reponse)) throw new Error("demande invalide");
   const url = `${graph(env)}/me/events/${segment(d.id)}`;
-  const ev = await lire<Evenement & { responseRequested?: boolean }>(`${url}?$select=id,isOrganizer,responseStatus,webLink`, d.acces);
+  const ev = await lire<Evenement & { responseRequested?: boolean }>(`${url}?$select=id,isOrganizer,responseStatus,responseRequested,webLink`, d.acces);
   if (ev.isOrganizer === true) throw new Error("demande refusée : vous organisez cet événement");
   if (!ev.responseStatus || ev.responseStatus.response === "organizer") throw new Error("demande refusée : le titulaire n'est pas invité");
   const action = d.reponse === "accepted" ? "accept" : d.reponse === "declined" ? "decline" : "tentativelyAccept";
-  // L'organisateur est prévenu de la réponse.
-  await ecrire(`${url}/${action}`, d.acces, "POST", { sendResponse: true });
+  // L'organisateur est prévenu de la réponse, sauf s'il n'en demande pas.
+  await ecrire(`${url}/${action}`, d.acces, "POST", { sendResponse: ev.responseRequested !== false });
   return { id: ev.id, lien: lienAgenda(ev.webLink) };
 }

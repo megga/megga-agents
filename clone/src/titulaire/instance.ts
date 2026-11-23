@@ -628,7 +628,8 @@ export class Titulaire extends DurableObject<Env> {
       );
       const accordees = j.portees.filter((p) => voulues.has(p.toLowerCase()));
       // Chez Microsoft, les accords s'ajoutent : ceux déjà donnés restent, même quand le jeton neuf ne les redit pas.
-      const portees = f === "microsoft" ? [...new Set([...(avant?.portees ?? []), ...accordees])] : accordees;
+      // Seulement d'une boîte encore branchée : à rebrancher, ses anciens accords ont pu être retirés chez Microsoft.
+      const portees = f === "microsoft" && g?.etat === "branche" ? [...new Set([...(avant?.portees ?? []), ...accordees])] : accordees;
       const essai = { portees };
       // L'écriture demandée et décochée : rien ne change, la lecture déjà donnée reste.
       if (a.ecriture && !ecrituresDe(essai as JetonsGardes).includes(a.service)) throw new Error("autorisation invalide : l'accès demandé n'a pas été accordé");
@@ -883,6 +884,10 @@ export class Titulaire extends DurableObject<Env> {
         revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       }
       m.sql("DELETE FROM comptes WHERE fournisseur = ?", fournisseur);
+      // Les sources repartent du début à la prochaine boîte : une page de lecture ne vaut que chez son fournisseur (lot
+      // C4.5). Une source au plafond le reste ; une arrêtée aussi.
+      m.sql("UPDATE sources SET page = NULL, lus = 0, estimation = 0, etat = CASE WHEN etat IN ('en_cours', 'finie', 'a_rebrancher') THEN 'a_rebrancher' ELSE etat END, maj_le = ?", Date.now());
+      m.sql("DELETE FROM echeances WHERE genre = 'source'");
       // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
       // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
       m.sql("DELETE FROM mails WHERE source = 'outil'");
