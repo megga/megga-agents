@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type Apercu, type Carte, causeEnMots, estArchive, estEvenement, estMail, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
+import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
 
@@ -157,6 +157,27 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
         {a.avec.length > 0 && <Ligne nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Ligne>}
       </>
     );
+  if (estEtiquette(a))
+    return (
+      <>
+        <Ligne nom={TC.etiquette}>{a.etiquette}</Ligne>
+        {a.mail && <Ligne nom={TC.objet}>{a.mail.sujet}</Ligne>}
+      </>
+    );
+  if (estModification(a)) {
+    const ev = a.evenement;
+    const changeHeure = !!(a.debut || a.fin);
+    return (
+      <>
+        {a.titre && <Ligne nom={TC.titreLigne}>{a.titre}</Ligne>}
+        {ev && changeHeure && <Ligne nom={TC.avant}>{plage(ev.debut, ev.fin)}</Ligne>}
+        {changeHeure && <Ligne nom={TC.apres}>{plage(a.debut ?? ev?.debut ?? "", a.fin ?? ev?.fin ?? "")}</Ligne>}
+        {ev && !changeHeure && <Ligne nom={TC.quand}>{plage(ev.debut, ev.fin)}</Ligne>}
+        {ev && ev.avec.length > 0 && <Ligne nom={TC.invites}>{ev.avec.join(", ")}</Ligne>}
+      </>
+    );
+  }
+  if (estReponse(a)) return a.evenement ? <Ligne nom={TC.quand}>{plage(a.evenement.debut, a.evenement.fin)}</Ligne> : null;
   return null;
 }
 

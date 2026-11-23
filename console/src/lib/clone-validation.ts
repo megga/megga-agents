@@ -9,7 +9,11 @@ export type MailVu = { de: Contact; sujet: string } | null;
 export type ApercuMail = { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string };
 export type ApercuArchive = { outil: "archiver_mail"; mail: MailVu };
 export type ApercuEvenement = { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] };
-export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | { outil: string };
+export type EvenementVu = { titre: string; debut: string; fin: string; avec: string[] } | null;
+export type ApercuEtiquette = { outil: "etiqueter_mail"; mail: MailVu; etiquette: string };
+export type ApercuModification = { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string };
+export type ApercuReponse = { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string };
+export type Apercu = ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | { outil: string };
 
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "regle" } | null;
 
@@ -62,6 +66,9 @@ export function texteParti(a: ApercuMail): string {
 export const estMail = (a: Apercu): a is ApercuMail => a.outil === "envoyer_mail";
 export const estArchive = (a: Apercu): a is ApercuArchive => a.outil === "archiver_mail";
 export const estEvenement = (a: Apercu): a is ApercuEvenement => a.outil === "creer_evenement";
+export const estEtiquette = (a: Apercu): a is ApercuEtiquette => a.outil === "etiqueter_mail";
+export const estModification = (a: Apercu): a is ApercuModification => a.outil === "modifier_evenement";
+export const estReponse = (a: Apercu): a is ApercuReponse => a.outil === "repondre_invitation";
 
 export const qui = (c: Contact) => c.nom?.trim() || c.adresse;
 
@@ -92,6 +99,10 @@ export function phrase(a: Apercu): string {
   if (estMail(a)) return a.reponseA ? TC.actions.repondre(qui(a.a)) : TC.actions.ecrire(qui(a.a));
   if (estArchive(a)) return a.mail ? TC.actions.archiverDe(qui(a.mail.de)) : TC.actions.archiver;
   if (estEvenement(a)) return TC.actions.creer(a.titre);
+  if (estEtiquette(a)) return a.mail ? TC.actions.etiqueterDe(qui(a.mail.de)) : TC.actions.etiqueter;
+  if (estModification(a)) return a.evenement ? TC.actions.modifier(a.evenement.titre) : TC.actions.modifierUn;
+  // Une réponse inconnue n'est jamais dite « accepter ».
+  if (estReponse(a)) return TC.actions.repondreInvitation[a.reponse]?.(a.evenement?.titre ?? "") ?? TC.actions.autre;
   return TC.actions.autre;
 }
 
@@ -100,6 +111,9 @@ export function verbe(a: Apercu): string {
   if (estMail(a)) return TC.envoyer;
   if (estArchive(a)) return TC.archiver;
   if (estEvenement(a)) return a.avec.length ? TC.inviter : TC.creerEvenement;
+  if (estEtiquette(a)) return TC.etiqueter;
+  if (estModification(a)) return TC.modifier;
+  if (estReponse(a)) return TC.envoyerReponse;
   return TC.valider;
 }
 

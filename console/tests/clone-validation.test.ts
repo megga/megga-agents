@@ -207,6 +207,21 @@ describe("l'action en mots", () => {
     expect(plage("2026-12-01T14:00", "2026-12-02T09:00")).toBe("mar. 1 déc., 14 h à mer. 2 déc., 9 h");
   });
 
+  it("étiqueter, modifier, répondre à une invitation (C4.2c) : une phrase et un verbe", () => {
+    expect(phrase({ outil: "etiqueter_mail", mail: { de: julie, sujet: "Facture" }, etiquette: "Factures" })).toBe("Étiqueter le mail de Julie Martin");
+    expect(verbe({ outil: "etiqueter_mail", mail: null, etiquette: "x" })).toBe(TC.etiqueter);
+    const ev = { titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: ["paul@x.fr"] };
+    expect(phrase({ outil: "modifier_evenement", evenement: ev, debut: "2026-12-01T16:00" })).toBe("Modifier « Point budget »");
+    expect(phrase({ outil: "modifier_evenement", evenement: null })).toBe(TC.actions.modifierUn);
+    expect(verbe({ outil: "modifier_evenement", evenement: ev })).toBe(TC.modifier);
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "accepted" })).toBe("Accepter « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe("Décliner « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "tentative" })).toBe("Répondre peut-être à « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: null, reponse: "declined" })).toBe("Décliner une invitation");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "autre" })).toBe(TC.actions.autre);
+    expect(verbe({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe(TC.envoyerReponse);
+  });
+
   it("la cause, sauf quand elle redit l'action", () => {
     expect(causeEnMots({ genre: "demande", texte: "Réponds à Julie" }, mail)).toBe("Votre demande : « Réponds à Julie »");
     expect(causeEnMots({ genre: "demande", texte: "x".repeat(300) }, mail)).toHaveLength("Votre demande : « ".length + 141 + " »".length);
