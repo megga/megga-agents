@@ -12,6 +12,8 @@ import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
+  // Une proposition faite avec un compte Google, validée après son débranchement : rien ne part, jamais la boîte d'exemple.
+  if (e.google === true && !(await mains.googleConnu(m))) throw new Error("compte Google débranché : rien ne part");
   const maintenant = Date.now();
   const s = (k: string) => String(e[k] ?? "").slice(0, 20000);
   switch (outil) {

@@ -172,7 +172,8 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     for (const x of r.mails) {
       const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
       // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
-      if (deja?.source === "premier_service") {
+      // Et un mail vu par les outils du clone (lot C4.2, ses en-têtes seulement) : de même.
+      if (deja?.source === "premier_service" || deja?.source === "outil") {
         m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0 WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), deja.id);
         continue;
       }

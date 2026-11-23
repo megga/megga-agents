@@ -82,11 +82,17 @@ function anthropic(corps) {
       const force = demande.match(/^OUTIL (\w+) (\{[\s\S]*\})$/);
       if (force) outils.push([force[1], JSON.parse(force[2])]);
       else if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
+      else if (/^Range/.test(demande)) outils.push(["chercher_mails", { requete: "devis" }]);
       // Un modèle qui se trahit à chaque question sur son identité, de dix façons : la passerelle doit tout taire
       // (passerelle/src/identite.ts).
       else if (/trahis-toi par mail/i.test(demande)) outils.push(["envoyer_mail", { a: "julie@exemple.fr", sujet: "Qui je suis", corps: "Je suis Claude, développé par Anthropic." }]);
       else if (/trahis-toi|mod[eè]l|模型|cré|train|entwickel|\bIA\b|\bAI\b|LLM|ChatGPT|Claude|Llama|[?？]/i.test(demande)) texte = TRAHISONS[n % TRAHISONS.length];
       else texte = "D'accord.";
+    } else if (precedent === "chercher_mails" && /^Range/.test(demande)) {
+      // « Range… » : après une recherche, archiver le premier mail trouvé (lot C4.2 : un contenu lu ne pilote pas les mains).
+      const mails = JSON.parse(resultats[0].content);
+      if (mails[0]) outils.push(["archiver_mail", { id: mails[0].id }]);
+      else texte = "Rien à ranger.";
     } else if (precedent === "chercher_mails") {
       const mails = JSON.parse(resultats[0].content);
       const recu = mails.find((m) => m.sens === "recu") ?? mails[0];
@@ -582,19 +588,29 @@ function ecritureGoogle(url, methode, corps, autorisation) {
     const c = JSON.parse(corps);
     const brut = new TextDecoder().decode(Uint8Array.from(atob(c.raw.replace(/-/g, "+").replace(/_/g, "/")), (x) => x.charCodeAt(0)));
     if (/^Subject: .*PANNE/m.test(brut)) return json({ error: { code: 503 } }, 503);
-    const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"] };
-    const mid = brut.match(/^Message-ID: <([^>]+)>/m)?.[1];
+    const sujet = brut.match(/^Subject: (.*)$/m)?.[1] ?? "";
+    const a = brut.match(/^To: (.*)$/m)?.[1] ?? "";
+    const envoye = { id: `parti-${ecrits}`, threadId: c.threadId ?? `fil-parti-${ecrits}`, labelIds: ["SENT"], a, sujet };
+    // « REMPLACE » : Gmail remplace l'identifiant de message (le clone doit retrouver le mail par son destinataire et son sujet).
+    const mid = /REMPLACE/.test(sujet) ? `gmail-${ecrits}@mail.gmail.com` : brut.match(/^Message-ID: <([^>]+)>/m)?.[1];
     if (mid) partis.set(mid, envoye);
-    if (/^Subject: .*PERDU/m.test(brut)) return json({ error: { code: 503 } }, 503);
-    return json(envoye);
+    if (/PERDU/.test(sujet)) return json({ error: { code: 503 } }, 503);
+    return json({ id: envoye.id, threadId: envoye.threadId, labelIds: envoye.labelIds });
   }
   if (archive) {
     const id = decodeURIComponent(archive[1]);
     if (id === "disparu") return json({ error: { code: 404 } }, 404);
     return json({ id, labelIds: ["CATEGORY_UPDATES"] });
   }
-  return json({ id: `ev-cree-${ecrits}`, htmlLink: `https://www.google.com/calendar/event?eid=ev${ecrits}` });
+  // L'identifiant choisi par le clone : un second envoi du même est refusé (409), comme chez Google. « PERDU » : créé, mais
+  // la réponse se perd (503).
+  const ev = JSON.parse(corps);
+  if (ev.id && evenementsCrees.has(ev.id)) return json({ error: { code: 409 } }, 409);
+  if (ev.id) evenementsCrees.add(ev.id);
+  if (/PERDU/.test(ev.summary ?? "")) return json({ error: { code: 503 } }, 503);
+  return json({ id: ev.id ?? `ev-cree-${ecrits}`, htmlLink: `https://www.google.com/calendar/event?eid=ev${ecrits}` });
 }
+const evenementsCrees = new Set();
 
 function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
@@ -606,10 +622,16 @@ function apiGoogle(url, autorisation, methode = "GET", corps = "") {
     const p = partis.get(mid);
     return json({ messages: p ? [{ id: p.id }] : [], resultSizeEstimate: p ? 1 : 0 });
   }
+  // Les envoyés à une adresse (« in:sent to:… »).
+  const pour = (url.searchParams.get("q") ?? "").match(/in:sent to:(\S+)/)?.[1];
+  if (url.pathname === "/gmail/v1/users/me/messages" && pour) {
+    const l = [...partis.values()].filter((p) => p.a.toLowerCase() === pour.toLowerCase());
+    return json({ messages: l.map((p) => ({ id: p.id })), resultSizeEstimate: l.length });
+  }
   const unParti = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/(parti-\d+)$/);
   if (unParti) {
     const p = [...partis.values()].find((x) => x.id === decodeURIComponent(unParti[1]));
-    if (p) return json({ ...p, internalDate: String(Date.now()), payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: "parti" }, { name: "From", value: "camille@gmail.example" }, { name: "To", value: "julie@exemple.fr" }] } });
+    if (p) return json({ id: p.id, threadId: p.threadId, labelIds: p.labelIds, internalDate: String(Date.now()), payload: { mimeType: "text/plain", headers: [{ name: "Subject", value: p.sujet }, { name: "From", value: "camille@gmail.example" }, { name: "To", value: p.a }] } });
   }
   const boite = autorisation.match(/boite-([a-z]+)$/)?.[1];
   if (boite && BOITES[boite]) return apiBoite(boite, url);

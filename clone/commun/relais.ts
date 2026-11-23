@@ -97,7 +97,7 @@ export interface RelaisRpc {
   /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
   archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
   /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */
-  creerEvenementGoogle(d: { acces: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
+  creerEvenementGoogle(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
   revoquerGoogle(jeton: string): Promise<boolean>;
 }

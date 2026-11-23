@@ -194,14 +194,79 @@ describe("les mains Google (C4.2)", () => {
     expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM evenements")[0].n)).toBe(0);
   });
 
-  it("un mail lu par le tri ne pilote jamais les mains : archiver devient une proposition", async () => {
+  it("un contenu lu ne pilote jamais les mains : l'archivage qui suit une lecture est proposé, jamais fait seul", async () => {
     const { jeton } = await inscrire("c42-tri@exemple.fr");
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "gmail", "code-ecriture", true);
-    // Une demande du titulaire qui lit d'abord ses mails : l'archivage qui suit est proposé, jamais fait seul.
-    const r = (await appel("/messages", jeton, { texte: `OUTIL chercher_mails ${JSON.stringify({ requete: "devis" })}` })).corps as Json;
-    expect(r.actions[0]).toMatchObject({ decision: "lu" });
+    // Archiver est en « agir » par défaut : sans lecture avant, il se ferait seul.
+    const r = (await appel("/messages", jeton, { texte: "Range mes mails de devis." })).corps as Json;
+    expect(r.actions.map((a: Json) => [a.outil, a.decision])).toEqual([
+      ["chercher_mails", "lu"],
+      ["archiver_mail", "proposer"],
+    ]);
+    expect((await appel("/a-valider", jeton)).corps[0]).toMatchObject({ outil: "archiver_mail", motif: "contenu", lot: false });
     expect(await ecritures()).toEqual([]);
+  });
+
+  it("Gmail remplace l'identifiant de message et la réponse se perd : le mail est retrouvé, jamais renvoyé", async () => {
+    const { jeton, titulaire } = await inscrire("c42-remplace@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "REMPLACE PERDU", corps: "Bonjour" });
+    await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    for (let i = 0; i < 3; i++) await fenetrePassee(titulaire);
+    expect((await ecritures()).filter((x) => x.chemin.endsWith("/send"))).toHaveLength(1);
+    expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
+  });
+
+  it("un événement dont la réponse se perd : revalidé, il n'est jamais créé deux fois", async () => {
+    const { jeton } = await inscrire("c42-ev-perdu@exemple.fr");
+    await brancher(jeton, "google_agenda", "code-agenda");
+    await brancher(jeton, "google_agenda", "code-ecriture", true);
+    const a = await outil(jeton, "creer_evenement", { titre: "PERDU Point", debut: "2026-12-03T09:00:00", fin: "2026-12-03T10:00:00", avec: ["paul@cabinet-exemple.fr"] });
+    expect(a.decision).toBe("proposer");
+    const r1 = await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" });
+    expect(r1.statut).toBe(400);
+    expect((await appel("/a-valider", jeton)).corps).toHaveLength(1);
+    // Revalidé : le même identifiant, Google dit 409 (déjà créé), c'est fait.
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    const posts = (await ecritures()).filter((x) => x.chemin.endsWith("/events"));
+    expect(posts).toHaveLength(2);
+    expect(new Set(posts.map((x) => JSON.parse(x.corps).id)).size).toBe(1);
+  });
+
+  it("débrancher Google : les propositions en attente expirent, rien ne retombe sur la boîte d'exemple", async () => {
+    const { jeton, titulaire } = await inscrire("c42-debranche@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await brancher(jeton, "gmail", "code-ecriture", true);
+    const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour" });
+    const b = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Fenêtre", corps: "Bonjour" });
+    await appel(`/a-valider/${b.aValider}`, jeton, { decision: "oui" });
+    expect((await appel("/comptes/google", jeton, undefined, "DELETE")).statut).toBe(200);
+    expect((await appel("/a-valider", jeton)).corps).toEqual([]);
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
+    await fenetrePassee(titulaire);
+    expect((await ecritures()).filter((x) => x.chemin.endsWith("/send"))).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'")[0].n)).toBe(0);
+    const j = (await appel("/journal", jeton)).corps as Json[];
+    expect(j.map((l) => [l.resultat, l.sortie?.etat ?? null])).toEqual([
+      ["expire", null],
+      ["valide", "annule"],
+    ]);
+    // Le texte du mail annulé ne reste pas au journal.
+    expect(j[1].apercu.corps).toBe("");
+    const resume = await dans(titulaire, async (m) => m.d(m.sql<{ resume_c: string }>("SELECT resume_c FROM episodes WHERE resultat = 'valide'")[0].resume_c, "episodes:resume"));
+    expect(resume).not.toContain("Bonjour");
+  });
+
+  it("le fil d'une tâche qui a reçu le corps d'un mail de Gmail n'est jamais gardé", async () => {
+    const { jeton, titulaire } = await inscrire("c42-fil@exemple.fr");
+    await brancher(jeton, "gmail", "code-gmail");
+    await appel("/messages", jeton, { texte: "Range mes mails de devis." });
+    await appel("/messages", jeton, { texte: "Bonjour." });
+    const fils = await dans(titulaire, async (m) => m.sql<{ origine: string; fil: number }>("SELECT origine, fil_c IS NOT NULL AS fil FROM taches ORDER BY cree_le"));
+    // La première a lu Gmail : pas de fil ; la seconde n'a rien lu : son fil est gardé.
+    expect(fils.slice(-2).map((x) => x.fil)).toEqual([0, 1]);
   });
 
   it("le clone en pause : le mail validé ne part pas, et rien ne se valide", async () => {
@@ -266,7 +331,7 @@ describe("les mains Google (C4.2)", () => {
     const [cree] = await ecritures();
     expect(cree.chemin).toBe("/calendar/v3/calendars/primary/events");
     expect(cree.q).toBe("?sendUpdates=none");
-    expect(JSON.parse(cree.corps)).toEqual({ summary: "Bloc de travail", start: { dateTime: "2026-12-02T09:00:00", timeZone: "Europe/Paris" }, end: { dateTime: "2026-12-02T11:00:00", timeZone: "Europe/Paris" } });
+    expect(JSON.parse(cree.corps)).toEqual({ id: expect.stringMatching(/^[a-v0-9]{26}$/), summary: "Bloc de travail", start: { dateTime: "2026-12-02T09:00:00", timeZone: "Europe/Paris" }, end: { dateTime: "2026-12-02T11:00:00", timeZone: "Europe/Paris" } });
     expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti", lien: expect.stringMatching(/^https:\/\/www\.google\.com\/calendar\/event/) });
     const a = await outil(jeton, "creer_evenement", { titre: "Point", debut: "2026-12-03T09:00:00", fin: "2026-12-03T10:00:00", avec: ["paul@cabinet-exemple.fr"] });
     expect(a.decision).toBe("proposer");

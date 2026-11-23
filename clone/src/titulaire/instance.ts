@@ -832,9 +832,14 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
-      // Les en-têtes des mails lus par les outils, et les mails encore dans leur fenêtre : plus rien de Gmail ne reste ni ne part.
+      // Les en-têtes et les événements tirés par les outils, les liens vers Google, et les mails encore dans leur fenêtre : plus
+      // rien de Google ne reste ni ne part. Les propositions mails et agenda en attente expirent (elles visaient Google).
       m.sql("DELETE FROM mails WHERE source = 'outil'");
-      m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE etat = 'en_attente'");
+      m.sql("DELETE FROM evenements WHERE source = 'outil'");
+      const annules = await mains.annulerTout(m);
+      m.sql("UPDATE sorties SET lien = NULL");
+      for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c("Un mail en attente n'est pas parti : Google est débranché.", "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -1002,8 +1007,11 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   async journal() {
-    this.m.titulaire;
-    return validation.journal(this.m);
+    const m = this.m;
+    m.titulaire;
+    if (m.compte("SELECT COUNT(*) AS n FROM sorties WHERE etat = 'en_attente' AND genre = 'mail' AND part_le < ?", Date.now() - 120_000))
+      await this.enSerie(() => mains.relancerPerdus(m));
+    return validation.journal(m);
   }
 
   /** Annuler un mail encore dans sa fenêtre d'annulation (lot C4.2), par sa ligne du journal. */
@@ -1012,6 +1020,7 @@ export class Titulaire extends DurableObject<Env> {
     m.titulaire;
     return this.enSerie(async () => {
       if (!mains.annuler(m, episode)) throw new Error("envoi introuvable ou déjà parti");
+      await mains.oublierTexte(m, episode);
       return { annule: true as const };
     });
   }
@@ -1096,6 +1105,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
     }
+    // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
+    await this.enSerie(() => mains.relancerPerdus(m));
     // Les propositions échues dont l'échéance s'est perdue.
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
       await this.enSerie(() => validation.expirerEchues(m));

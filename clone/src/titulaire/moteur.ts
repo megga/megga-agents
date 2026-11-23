@@ -187,7 +187,8 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   }
   // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
-  const garderFil = fil && !(aLu && (await googleConnu(m)));
+  // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
+  const garderFil = fil && !((aLu || t.origine === "contenu") && (await googleConnu(m)));
   m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, id);
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }
@@ -211,7 +212,10 @@ async function executerOutil(
   const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
   if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
   const echec = (x: unknown) => ({
-    contenu: `Failed: ${(x as Error).message}. Nothing was done.`,
+    // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
+    contenu: (x as Error).message.startsWith("incertain")
+      ? "Not confirmed: Google did not answer, it may have been done. Do not retry; tell the user to check."
+      : `Failed: ${(x as Error).message}. Nothing was done.`,
     erreur: true,
     action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
   });

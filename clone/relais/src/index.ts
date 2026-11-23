@@ -89,9 +89,12 @@ function corpsDe(p: Partie | undefined): string {
 }
 
 async function lireApi<T>(url: string, acces: string): Promise<T> {
-  const r = await fetch(url, { headers: { authorization: `Bearer ${acces}` }, signal: AbortSignal.timeout(DELAI) });
+  const r = await fetch(url, { headers: { authorization: `Bearer ${acces}` }, signal: AbortSignal.timeout(DELAI) }).catch(() => {
+    throw new Error("Google non disponible (délai)");
+  });
   console.log(JSON.stringify({ relais: "google-lecture", statut: r.status }));
   if (r.status === 401) throw new Error("accès refusé par Google");
+  if (r.status === 404) throw new Error("introuvable chez Google (404)");
   if (!r.ok) throw new Error(`Google non disponible (${r.status})`);
   return r.json() as Promise<T>;
 }
@@ -100,17 +103,21 @@ const DELAI = 10_000;
 
 /** Une écriture chez Google (lot C4.2) : son statut au journal, jamais son contenu ; rendue seulement si Google l'a acceptée. */
 async function ecrireApi<T>(url: string, acces: string, methode: string, corps: unknown): Promise<T> {
+  // Une réponse qui ne vient pas : Google a pu faire l'écriture. Jamais « rien n'est fait » : « incertain ».
   const r = await fetch(url, {
     method: methode,
     headers: { authorization: `Bearer ${acces}`, "content-type": "application/json" },
     body: JSON.stringify(corps),
     signal: AbortSignal.timeout(DELAI),
+  }).catch(() => {
+    throw new Error("incertain : réponse de Google perdue");
   });
   console.log(JSON.stringify({ relais: "google-ecriture", statut: r.status }));
   if (r.status === 401 || r.status === 403) throw new Error("accès refusé par Google");
   if (r.status === 404) throw new Error("introuvable chez Google (404)");
-  // Un autre refus (une demande que Google n'accepte pas) : définitif, jamais réessayé.
-  if (r.status >= 400 && r.status < 500) throw new Error(`demande refusée par Google (${r.status})`);
+  if (r.status === 409) throw new Error("déjà fait chez Google (409)");
+  // Trop de demandes : une panne passagère. Un autre refus (une demande que Google n'accepte pas) : définitif.
+  if (r.status !== 429 && r.status >= 400 && r.status < 500) throw new Error(`demande refusée par Google (${r.status})`);
   if (!r.ok) throw new Error(`Google non disponible (${r.status})`);
   return r.json() as Promise<T>;
 }
@@ -341,19 +348,30 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     }
   }
 
-  async creerEvenementGoogle(d: { acces: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree> {
+  async creerEvenementGoogle(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree> {
+    // L'identifiant choisi par le clone (base32hex) : un second essai du même événement est refusé par Google (409), jamais
+    // créé deux fois, ni les invitations envoyées deux fois.
+    if (!/^[a-v0-9]{5,1024}$/.test(d.id ?? "")) throw new Error("demande invalide");
     const avec = d.avec.map(adresse);
     if (!d.acces || !d.titre || d.titre.length > 300 || Number.isNaN(Date.parse(d.debut)) || Number.isNaN(Date.parse(d.fin)) || avec.length > 50 || avec.some((x) => !x))
       throw new Error("demande invalide");
     if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(d.fuseau)) throw new Error("demande invalide");
     // Avec des invités, Google leur envoie l'invitation ; sans, rien ne part.
     const q = new URLSearchParams({ sendUpdates: avec.length ? "all" : "none" });
-    const r = await ecrireApi<{ id?: string; htmlLink?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces, "POST", {
+    let r: { id?: string; htmlLink?: string };
+    try {
+      r = await ecrireApi<{ id?: string; htmlLink?: string }>(`${this.env.GOOGLE_AGENDA_URL.replace(/\/$/, "")}/calendar/v3/calendars/primary/events?${q}`, d.acces, "POST", {
+      id: d.id,
       summary: d.titre,
       start: { dateTime: d.debut, timeZone: d.fuseau },
       end: { dateTime: d.fin, timeZone: d.fuseau },
       ...(avec.length ? { attendees: avec.map((email) => ({ email })) } : {}),
     });
+    } catch (x) {
+      // Déjà créé à un essai d'avant : c'est fait.
+      if (/\(409\)/.test((x as Error).message)) return { id: d.id, lien: null };
+      throw x;
+    }
     if (typeof r.id !== "string") throw new Error("Google n'a pas confirmé l'événement");
     return { id: r.id, lien: typeof r.htmlLink === "string" && r.htmlLink.startsWith("https://www.google.com/calendar/") ? r.htmlLink : null };
   }

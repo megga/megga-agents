@@ -55,6 +55,28 @@ function noter(m: Magasin): void {
   neuves.set(m, [...(neuves.get(m) ?? []), m.dernier()]);
 }
 
+/** Un identifiant d'événement pour Google : base32hex (a à v, 0 à 9). */
+const idEvenement = () => Array.from(crypto.getRandomValues(new Uint8Array(26)), (o) => "0123456789abcdefghijklmnopqrstuv"[o % 32]).join("");
+const idEvenementValide = (v: unknown): v is string => typeof v === "string" && /^[a-v0-9]{5,1024}$/.test(v);
+
+/** Le texte d'un mail retiré de sa ligne du journal : un mail annulé ou en échec n'est jamais parti. */
+async function effacerTexte(m: Magasin, sortie: number): Promise<void> {
+  const ep = m.sql<{ id: number; resume_c: string }>(
+    "SELECT e.id, e.resume_c FROM episodes e JOIN sorties s ON s.episode = e.id WHERE s.id = ?",
+    sortie,
+  )[0];
+  if (!ep) return;
+  const resume = await m.d(ep.resume_c, "episodes:resume").catch(() => "");
+  const blanc = resume.indexOf(" ");
+  if (blanc < 0) return;
+  try {
+    const { corps: _c, ...reste } = JSON.parse(resume.slice(blanc + 1)) as Record<string, unknown>;
+    m.sql("UPDATE episodes SET resume_c = ? WHERE id = ?", await m.c(`${resume.slice(0, blanc)} ${JSON.stringify(reste)}`, "episodes:resume"), ep.id);
+  } catch {
+    // Un résumé d'une autre forme : laissé tel quel.
+  }
+}
+
 /** Un numéro de mail lu comme tel (un nombre, ou un texte de chiffres) ; null sinon. */
 const numero = (v: unknown): number | null => {
   const n = typeof v === "string" && /^\d{1,12}$/.test(v) ? Number(v) : v;
@@ -65,7 +87,11 @@ const numero = (v: unknown): number | null => {
  * L'entrée d'une proposition, avec l'identifiant chez Gmail de chaque mail désigné par son numéro (figé à la proposition) :
  * au moment d'agir, un numéro repris par un autre mail est refusé.
  */
-export async function figer(m: Magasin, outil: string, e: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function figer(m: Magasin, outil: string, e0: Record<string, unknown>): Promise<Record<string, unknown>> {
+  // Une proposition faite avec un compte Google ne se fait que chez Google : débranché, elle ne retombe jamais sur la boîte
+  // d'exemple. Un événement reçoit son identifiant chez Google dès la proposition (un second essai ne le crée pas deux fois).
+  const e: Record<string, unknown> = (await googleConnu(m)) ? { ...e0, google: true } : { ...e0 };
+  if (outil === "creer_evenement" && !idEvenementValide(e.google_id)) e.google_id = idEvenement();
   const externe = (v: unknown) => {
     const n = numero(v);
     return n ? (m.sql<{ externe: string | null }>("SELECT externe FROM mails WHERE id = ?", n)[0]?.externe ?? null) : null;
@@ -180,10 +206,11 @@ async function notifier(m: Magasin, texte: string): Promise<void> {
  * la confirmation de Gmail, jamais « en échec » après elle.
  */
 export async function partir(m: Magasin, id: number): Promise<void> {
-  const s = m.sql<{ etat: string; entree_c: string | null; essais: number }>("SELECT etat, entree_c, essais FROM sorties WHERE id = ? AND genre = 'mail'", id)[0];
+  const s = m.sql<{ etat: string; entree_c: string | null; essais: number; cree_le: number }>("SELECT etat, entree_c, essais, cree_le FROM sorties WHERE id = ? AND genre = 'mail'", id)[0];
   if (!s || s.etat !== "en_attente") return;
   const echouer = async (sujet: string) => {
     m.sql("UPDATE sorties SET etat = 'echec', entree_c = NULL WHERE id = ?", id);
+    await effacerTexte(m, id);
     m.compter("mails_en_echec");
     await notifier(m, sujet ? `Un mail n'est pas parti : ${sujet.slice(0, 120)}` : "Un mail n'est pas parti.");
   };
@@ -197,24 +224,30 @@ export async function partir(m: Magasin, id: number): Promise<void> {
   }
   if (m.reglage("coupe_megga") === "1" || m.reglage("pause") === "1") {
     m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
-    await notifier(m, "Un mail n'est pas parti : votre clone est en pause.");
+    await effacerTexte(m, id);
+    await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");
     return;
   }
   let r: { id: string; fil: string } | null = null;
   try {
     const acces = await accesPour(m, "gmail", true);
     // Un nouvel essai : le mail est peut-être parti à l'essai d'avant (une réponse perdue). Gmail le dit.
-    if (s.essais > 0) {
-      const deja = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent rfc822msgid:${mail.messageId.replace(/[<>]/g, "")}`, nombre: 1, corps: false });
-      if (deja.mails[0]) r = { id: deja.mails[0].id, fil: deja.mails[0].fil };
-    }
+    if (s.essais > 0) r = await dejaParti(m, acces, mail, s.cree_le);
     r ??= await m.env.RELAIS.envoyerGmail({ acces, ...mail });
   } catch (x) {
-    const definitif = /non autorisées|rebrancher|non branché|invalide|refusé/.test((x as Error).message);
+    const message = (x as Error).message;
+    const definitif = /non autorisées|rebrancher|non branché|invalide|refusé|introuvable/.test(message);
     if (!definitif && s.essais < ESSAIS_ENVOI) {
       const part = Date.now() + 60_000;
       m.sql("UPDATE sorties SET essais = essais + 1, part_le = ? WHERE id = ?", part, id);
       await m.planifier("envoi", part, { id });
+      return;
+    }
+    // Les essais épuisés, le dernier sans réponse de Gmail (délai) : le mail a pu partir. Jamais « échec » à tort.
+    if (message.startsWith("incertain")) {
+      m.sql("UPDATE sorties SET etat = 'incertain', entree_c = NULL WHERE id = ?", id);
+      m.compter("mails_incertains");
+      await notifier(m, `Un mail est peut-être parti, à vérifier dans Gmail : ${mail.sujet.slice(0, 120)}`);
       return;
     }
     await echouer(mail.sujet);
@@ -232,6 +265,27 @@ export async function partir(m: Magasin, id: number): Promise<void> {
   }
 }
 
+/**
+ * Le mail est-il déjà parti (un essai d'avant dont la réponse s'est perdue) ? Par son identifiant de message d'abord ; Gmail
+ * pouvant le remplacer, aussi par le destinataire et le sujet, parmi les envoyés depuis sa création.
+ */
+async function dejaParti(m: Magasin, acces: string, mail: { a: string; sujet: string; messageId: string }, depuis: number): Promise<{ id: string; fil: string } | null> {
+  const parId = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent rfc822msgid:${mail.messageId.replace(/[<>]/g, "")}`, nombre: 1, corps: false });
+  if (parId.mails[0]) return { id: parId.mails[0].id, fil: parId.mails[0].fil };
+  const a = (mail.a.match(/<([^>]+)>/)?.[1] ?? mail.a).trim().toLowerCase();
+  const recents = await m.env.RELAIS.lotGmail({ acces, recherche: `in:sent to:${a} after:${Math.floor(depuis / 1000) - 60}`, nombre: 20, corps: false });
+  const x = recents.mails.find((y) => y.sujet === mail.sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
+  return x ? { id: x.id, fil: x.fil } : null;
+}
+
+/** Un envoi resté en attente au-delà de sa fenêtre (une instance redémarrée pendant l'appel) : rejoué, en vérifiant d'abord. */
+export async function relancerPerdus(m: Magasin): Promise<void> {
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM sorties WHERE etat = 'en_attente' AND genre = 'mail' AND part_le < ?", Date.now() - 120_000)) {
+    m.sql("UPDATE sorties SET essais = MAX(essais, 1), part_le = ? WHERE id = ?", Date.now(), id);
+    await m.planifier("envoi", Date.now(), { id });
+  }
+}
+
 /** Annuler un mail encore dans sa fenêtre, par sa ligne du journal. Vrai s'il ne partira pas. */
 export function annuler(m: Magasin, episode: number): boolean {
   const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'en_attente'", episode)[0];
@@ -240,6 +294,22 @@ export function annuler(m: Magasin, episode: number): boolean {
   m.compter("mails_annules");
   return true;
 }
+
+/** Débrancher Google : chaque mail encore dans sa fenêtre est annulé, son texte retiré du journal. Rend leur nombre. */
+export async function annulerTout(m: Magasin): Promise<number> {
+  const l = m.sql<{ id: number }>("SELECT id FROM sorties WHERE etat = 'en_attente'");
+  for (const { id } of l) {
+    m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
+    await effacerTexte(m, id);
+  }
+  return l.length;
+}
+
+/** Le texte d'un mail annulé, retiré de sa ligne du journal (après annuler). */
+export const oublierTexte = (m: Magasin, episode: number) => {
+  const s = m.sql<{ id: number }>("SELECT id FROM sorties WHERE episode = ? AND genre = 'mail' AND etat = 'annule'", episode)[0];
+  return s ? effacerTexte(m, s.id) : Promise.resolve();
+};
 
 /** Les sorties faites pendant cette action, et elles seules, rattachées à sa ligne du journal (écrite juste après). */
 export function lier(m: Magasin, episode: number): void {
@@ -275,6 +345,7 @@ export async function creerEvenement(m: Magasin, e: Record<string, unknown>): Pr
   const avec = Array.isArray(e.avec) ? e.avec.map(String) : [];
   const r = await m.env.RELAIS.creerEvenementGoogle({
     acces: await accesPour(m, "google_agenda", true),
+    id: idEvenementValide(e.google_id) ? e.google_id : idEvenement(),
     titre: String(e.titre ?? "").slice(0, 300),
     debut: String(e.debut ?? ""),
     fin: String(e.fin ?? ""),
