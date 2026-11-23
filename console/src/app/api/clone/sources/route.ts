@@ -1,0 +1,38 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auClone, RefusPorte } from "@/lib/clone";
+import { GENRES_SOURCE, type GenreSource, type Ingestion, PERIODES } from "@/lib/clone-accueil";
+import { titulaireDe } from "@/lib/clone-session";
+import { TC } from "@/lib/textes-clone";
+
+// Mes sources (lot C3.4) : ce que le clone lit chez Google, où il en est, et ce qu'il en a appris ; lire une source sur une
+// période, l'arrêter, ou l'arrêter et tout effacer. Le titulaire confirme chaque geste à l'écran avant cet appel.
+
+const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
+
+export async function GET(requete: Request): Promise<Response> {
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  try {
+    return Response.json(await auClone<Ingestion>(t.lien.titulaire, "/ingestion"), { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("sources du clone :", e instanceof RefusPorte ? e.statut : "panne");
+    return refus(503);
+  }
+}
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403);
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  const c = (await requete.json().catch(() => null)) as { geste?: unknown; genre?: unknown; mois?: unknown } | null;
+  const genre = c?.genre as GenreSource;
+  if (!c || !GENRES_SOURCE.includes(genre) || !["lire", "arreter", "effacer"].includes(String(c.geste))) return refus(400, TC.erreurChamps);
+  if (c.geste === "lire" && !PERIODES.includes(Number(c.mois) as (typeof PERIODES)[number])) return refus(400, TC.erreurChamps);
+  try {
+    if (c.geste === "lire") await auClone(t.lien.titulaire, "/sources", { genre, mois: Number(c.mois) }, process.env, 20_000, "PUT");
+    else await auClone(t.lien.titulaire, "/sources/arreter", { genre, effacer: c.geste === "effacer" });
+    return Response.json(await auClone<Ingestion>(t.lien.titulaire, "/ingestion"), { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    return refus(e instanceof RefusPorte && e.statut === 400 ? 400 : 503);
+  }
+}

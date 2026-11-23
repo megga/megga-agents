@@ -30,12 +30,21 @@ export type EtatAccueil = {
 /** Le portrait (GET /portrait de la porte). */
 export type Portrait = {
   prenom: string;
-  faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean }[];
-  personnes: { id: number; nom: string; courriel: string; lien: string | null; tutoiement: boolean; source: string; confirme: boolean }[];
+  faits: { id: number; attribut: string; valeur: string; source: string; certitude: number; confirme: boolean; sensible: boolean; vu?: number }[];
+  personnes: { id: number; nom: string; courriel: string; lien: string | null; tutoiement: boolean; source: string; confirme: boolean; vu?: number }[];
   regles: { id: number; texte: string; domaine: string | null; active: boolean }[];
   missions: { id: number; description: string; corvee: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }[];
   styles: { contexte: string; description: string }[];
 };
+
+/** Les sources que le clone lit chez Google, et ce qu'il en a appris (GET /ingestion de la porte, lot C3.4). */
+export const GENRES_SOURCE = ["gmail_envoyes", "gmail_recus", "agenda"] as const;
+export type GenreSource = (typeof GENRES_SOURCE)[number];
+export const PERIODES = [1, 3, 6, 12, 24] as const;
+export type Source = { genre: GenreSource; service: string; branche: boolean; moisParDefaut: number; etat: string; mois?: number; lus?: number; estimation?: number };
+export type Ingestion = { sources: Source[]; appris: { mails: number; evenements: number; personnes: number; faits: number; exemples: number; decisions: number; questions: number } };
+export type Brouillon = { id: number; de: string; sujet: string; texte: string; etat: "propose" | "garde"; lien: string | null };
+export type Question = { id: number; genre: string; texte: string; etat: string };
 
 /** Un échange gardé par la porte (GET /conversation). */
 export type Echange = { id: number; auteur: "titulaire" | "clone"; canal: string; texte: string; le: string; cartes?: unknown[] };

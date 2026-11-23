@@ -59,17 +59,18 @@ export const CONTOUR = "trait h-10 rounded-full bg-bg px-5 text-[14.5px] font-se
 const SOUCI = "text-[14px] text-muted-ink";
 
 /** Brancher un compte : le lien de Google, puis l'écran de consentement. depuis : l'écran où revenir après Google. */
-export function BrancherCompte({ service, occupe = false, depuis }: { service: string; occupe?: boolean; depuis?: "comptes" }) {
+export function BrancherCompte({ service, occupe = false, depuis, libelle }: { service: string; occupe?: boolean; depuis?: "comptes"; libelle?: string }) {
   const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   const nom = TC.services[service] ?? service;
+  const action = libelle ?? TC.brancher(nom);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={PLEIN} disabled={occupe} onClick={() => setOuvert(true)}>{TC.brancher(nom)}</button>
+      <button type="button" className={PLEIN} disabled={occupe} onClick={() => setOuvert(true)}>{action}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
       <Confirmer
-        question={TC.brancherConfirmer(nom)}
-        action={TC.brancher(nom)}
+        question={libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
+        action={action}
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
         faire={async () => {
@@ -119,8 +120,9 @@ type Ligne = {
   aConfirmer: boolean;
 };
 
-/** D'où vient une ligne (docs/clone-agent/04, « Tout est sourcé »). */
-function sourceDe(s: string): string | null {
+/** D'où vient une ligne (docs/clone-agent/04, « Tout est sourcé ») : « Lu dans 14 mails » quand plusieurs mails le disent. */
+function sourceDe(s: string, vu?: number): string | null {
+  if (vu && vu > 1 && s.startsWith("gmail_")) return TC.luDans(vu);
   return TC.sources[s] ?? null;
 }
 
@@ -128,11 +130,11 @@ function lignes(p: Portrait, toutesLesMissions: boolean): { titre: string; l: Li
   return [
     {
       titre: TC.sections.faits,
-      l: p.faits.map((f) => ({ genre: "fait" as const, id: f.id, texte: `${f.attribut} : ${f.valeur}`, valeur: f.valeur, source: sourceDe(f.source), aConfirmer: !f.confirme })),
+      l: p.faits.map((f) => ({ genre: "fait" as const, id: f.id, texte: `${f.attribut} : ${f.valeur}`, valeur: f.valeur, source: sourceDe(f.source, f.vu), aConfirmer: !f.confirme })),
     },
     {
       titre: TC.sections.personnes,
-      l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, valeur: x.lien ?? "", source: sourceDe(x.source), aConfirmer: !x.confirme })),
+      l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, valeur: x.lien ?? "", source: sourceDe(x.source, x.vu), aConfirmer: !x.confirme })),
     },
     { titre: TC.sections.regles, l: p.regles.filter((r) => r.active).map((r) => ({ genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: null, aConfirmer: false })) },
     // Dans le fil de l'accueil, une mission proposée a sa propre carte : le portrait n'y montre que celles acceptées.
