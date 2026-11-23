@@ -8,13 +8,13 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, Message, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, Classe, Connu, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
 import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
-import { appelerExterieur, type EnvExterieur } from "./exterieur";
+import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
 import { detecter, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
@@ -40,6 +40,8 @@ interface Fil {
   /** Ce que le détecteur d'entités a trouvé dans la tâche (lot C3.3), masqué à chaque tour, et les textes déjà lus. */
   detectes?: Connu[];
   lus?: string[];
+  /** Le palier extérieur atteint par la tâche (lot C4.4) : elle n'en redescend jamais. */
+  palier?: Palier;
 }
 
 /** L'empreinte courte d'un texte déjà passé au détecteur : il n'y repasse pas à chaque tour. */
@@ -49,6 +51,8 @@ async function empreinte(t: string): Promise<string> {
 }
 
 const RANG: Record<Classe, number> = { C: 0, B: 1, A: 2 };
+const RANG_PALIER: Record<Palier, number> = { leger: 0, standard: 1, difficile: 2 };
+const plusHaut = (a: Palier, b: Palier): Palier => (RANG_PALIER[a] >= RANG_PALIER[b] ? a : b);
 const textes = (m: Message[]) => m.flatMap((x) => x.blocs.map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
 
 export class Passerelle extends WorkerEntrypoint<Env> {
@@ -148,19 +152,34 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       }
     }
 
-    // 4 bis. La trésorerie : l'appel réserve son coût le plus haut. Claude au plafond, la tâche passe aux modèles
+    // 4 bis. Le palier extérieur (lot C4.4) : le modèle léger d'abord ; le standard pour un texte dans le style du titulaire,
+    // ou pour une tâche déjà montée ; le difficile seulement sur demande de l'instance. Tous reçoivent le même texte
+    // pseudonymisé : monter change de modèle, jamais de route.
+    const depart: Montee | undefined = req.gamme === "difficile" ? undefined : req.reflechie ? "difficile" : req.style ? "style" : undefined;
+    const demande: Palier = req.gamme === "difficile" ? "difficile" : depart ? "standard" : "leger";
+    // Une tâche difficile que l'offre n'ouvre plus ne reste pas au palier difficile.
+    let palier: Palier = req.reflechie ? "standard" : plusHaut(fil.palier ?? "leger", demande);
+    // Une tâche qui part d'emblée au standard compte comme une montée, au premier tour qui l'y mène.
+    let montee: Montee | undefined = depart && RANG_PALIER[fil.palier ?? "leger"] < RANG_PALIER.standard ? depart : undefined;
+    const prixDe = (p: Palier, long: boolean) =>
+      lirePrix(p === "difficile" ? this.env.PRIX_DIFFICILE : p === "standard" ? this.env.PRIX_STANDARD : long ? this.env.PRIX_LEGER_LONG : this.env.PRIX_LEGER);
+
+    // 4 ter. La trésorerie : l'appel réserve son coût le plus haut. Claude au plafond, la tâche passe aux modèles
     // maison ; les modèles maison au plafond, rien ne part.
-    const PRIX_EXT = lirePrix(req.gamme === "difficile" ? this.env.PRIX_DIFFICILE : this.env.PRIX_STANDARD);
     const PRIX_MAISON = lirePrix(req.gamme === "simple" ? this.env.PRIX_MAISON_PETIT : this.env.PRIX_MAISON_GRAND);
     let reserve: Reservation = null;
     const gratuit = req.gratuit === true;
+    // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel). Le modèle léger, sur une
+    // requête qui peut passer le seuil, est réservé au prix long.
+    const caracteres = JSON.stringify([systemeSortant, variableSortant, fil.natif, ajouts, req.outils]).length;
+    const maximum = (p: Palier) => coutMaximal(prixDe(p, Math.ceil(caracteres / 2) > SEUIL_LONG), caracteres, 16_000);
     if (route === "exterieur") {
-      // Une réponse de 16 000 jetons au plus (un rare pause_turn de plus est réglé au coût réel).
-      reserve = await reserverSur(this.env, "anthropic", coutMaximal(PRIX_EXT, JSON.stringify([systemeSortant, variableSortant, fil.natif, ajouts, req.outils]).length, 16_000), gratuit);
+      reserve = await reserverSur(this.env, "anthropic", maximum(palier), gratuit);
       if (!reserve) {
         route = "maison";
         motif = "plafond-fournisseur";
         masques = 0;
+        montee = undefined;
       }
     }
     let maisonFermee = false;
@@ -173,20 +192,62 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     let blocs: Bloc[];
     let arret: ReponseModele["arret"];
     let usage: ReponseModele["usage"];
+    const appels: { palier: Palier; cout: number }[] = [];
+    const appelsUsage: Sortie["usage"][] = [];
     // Un appel interrompu (une réponse illisible, une panne) règle sa réservation avant de remonter : au coût de
-    // l'appel s'il a eu lieu, à zéro sinon.
+    // l'appel s'il a eu lieu, à zéro sinon. `paye` : ce qui reste à régler sur la réservation en cours.
     let paye = 0;
     try {
       if (route === "exterieur") {
         fil.route = "exterieur";
         fil.natif.push(...ajouts);
-        const s = await appelerExterieur(this.env, req.gamme, { stable: systemeSortant, variable: variableSortant }, fil.natif, req.outils);
-        paye = cout(PRIX_EXT, s.usage);
+        const appeler = async (p: Palier): Promise<Sortie> => {
+          const s = await appelerExterieur(this.env, p, { stable: systemeSortant, variable: variableSortant }, fil.natif, req.outils);
+          paye = cout(prixDe(p, s.long), s.usage);
+          appels.push({ palier: p, cout: paye });
+          appelsUsage.push(s.usage);
+          return s;
+        };
+        let s = await appeler(palier);
+        // La montée d'un palier : le modèle léger a échoué (erreur, refus, réponse vide ou coupée), ou il veut écrire au nom
+        // du titulaire. Sa réponse est écartée (jamais ajoutée au fil) et le même tour rejoué au palier standard ; son coût
+        // reste compté. Le standard au plafond : la réponse du léger est écartée quand même, et le tour finit en erreur
+        // (jamais une écriture du léger au nom du titulaire).
+        if (palier === "leger") {
+          const ecritures = new Set(req.ecritures ?? []);
+          const raison: Montee | null =
+            s.arret === "erreur" || s.arret === "refus" || !s.blocs.length
+              ? "echec"
+              : s.blocs.some((b) => b.type === "outil" && ecritures.has(b.nom))
+                ? "ecriture"
+                : null;
+          if (raison) {
+            await reglerSur(this.env, "anthropic", reserve, paye, gratuit);
+            reserve = null;
+            paye = 0;
+            const r = await reserverSur(this.env, "anthropic", maximum("standard"), gratuit);
+            if (r) {
+              reserve = r;
+              palier = "standard";
+              montee = raison;
+              s = await appeler(palier);
+            } else s = { ...s, contenu: [], blocs: [], arret: "erreur" };
+          }
+        }
+        fil.palier = palier;
         if (s.contenu.length) fil.natif.push({ role: "assistant", content: s.contenu as Anthropic.Beta.Messages.BetaContentBlockParam[] });
         // 5. Le retour, ré-identifié.
         const f = (x: string) => reidentifier(x, fil.table);
         blocs = s.blocs.map((b) => transformer(b, f) as Bloc);
-        ({ arret, usage } = s);
+        arret = s.arret;
+        // Les jetons de tous les appels du tour, montée comprise.
+        usage = { entree: 0, sortie: 0, cache: 0, creation: 0 };
+        for (const a of appelsUsage) {
+          usage.entree += a.entree;
+          usage.sortie += a.sortie;
+          usage.cache += a.cache;
+          usage.creation = (usage.creation ?? 0) + a.creation;
+        }
       } else if (maisonFermee) {
         // Les modèles maison aussi au plafond : rien ne part.
         fil.route = "maison";
@@ -204,9 +265,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
       if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye, gratuit);
       throw e;
     }
-    // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur.
-    const appel = cout(route === "exterieur" ? PRIX_EXT : PRIX_MAISON, usage);
-    if (reserve || appel) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, appel, gratuit);
+    // 5 bis. Le coût réel de l'appel remplace sa réservation, chez son fournisseur (une montée a déjà réglé le léger).
+    if (reserve || paye) await reglerSur(this.env, route === "exterieur" ? "anthropic" : "maison", reserve, paye, gratuit);
+    const appel = route === "exterieur" ? appels.reduce((t, a) => t + a.cout, 0) : paye;
     // Le titulaire paie aussi le détecteur (déjà réglé chez les modèles maison).
     const depense = appel + coutDetection;
     // 6. L'identité : aucune technique nommée ne sort, quelle que soit la route. Une extraction, lue par le moteur et
@@ -221,8 +282,9 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     if (blocs.length) fil.neutre.push({ role: "clone", blocs });
 
     // Le journal de la passerelle : des nombres et des genres, jamais de contenu ni de nom.
-    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, cout: depense, identite: tu.tu }));
-    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu };
+    const ext = route === "exterieur" ? { palier, ...(montee ? { montee } : {}), appels } : {};
+    console.log(JSON.stringify({ passerelle: "tour", titulaire: req.titulaire, tache: req.tache, classe: fil.classe, route, motif, masques, arret, usage, cout: depense, identite: tu.tu, ...ext }));
+    return { route, classe: fil.classe, arret, blocs, fil: JSON.stringify(fil), usage, cout: depense, masques, motif, identite: tu.tu, ...ext };
   }
 
   /** Les vecteurs de quelques textes, sur le modèle d'embedding maison : rien ne sort. Au plafond, rien n'est calculé. */

@@ -17,7 +17,10 @@ export type Fournisseur = "anthropic" | "maison";
 
 export interface EnvTresorerie {
   TRESORERIE: DurableObjectNamespace<Tresorerie>;
-  /** Prix « entrée,sortie,cache » en dollars par million de jetons, par gamme de modèle. */
+  /** Prix « entrée,sortie,cache » en dollars par million de jetons, par palier de modèle. */
+  PRIX_LEGER: string;
+  /** Le modèle léger au-delà de 100 000 jetons lus par requête (exterieur.ts, SEUIL_LONG). */
+  PRIX_LEGER_LONG: string;
   PRIX_STANDARD: string;
   PRIX_DIFFICILE: string;
   PRIX_MAISON_PETIT: string;

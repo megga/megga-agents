@@ -340,5 +340,24 @@ export function releve(m: Magasin): Record<string, number | string> {
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");
   r.faits = m.compte("SELECT COUNT(*) AS n FROM faits");
+  // La part du palier léger (lot C4.4), en pour cent des tours répondus par un modèle extérieur : la première mesure de la
+  // rentabilité.
+  const tours = (p: string) => Number(r[`tours_${p}`] ?? 0);
+  const exterieurs = tours("leger") + tours("standard") + tours("difficile");
+  r.part_leger = exterieurs ? Math.round((100 * tours("leger")) / exterieurs) : 0;
+  // Le coût réel des tâches, en millionièmes de dollar : par origine, par mission, et celui d'un crédit (visé : 20 000).
+  const agregats = (cle: string, x: { n: number; credits: number; cout: number; maxi: number }) => {
+    r[`${cle}_nombre`] = x.n;
+    r[`${cle}_credits`] = x.credits;
+    r[`${cle}_cout`] = x.cout;
+    r[`${cle}_cout_moyen`] = x.n ? Math.round(x.cout / x.n) : 0;
+    r[`${cle}_cout_max`] = x.maxi;
+  };
+  const champs = "COUNT(*) AS n, COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout, COALESCE(MAX(cout), 0) AS maxi";
+  type Agregat = { n: number; credits: number; cout: number; maxi: number };
+  for (const x of m.sql<Agregat & { origine: string }>(`SELECT origine, ${champs} FROM taches GROUP BY origine`)) agregats(`origine_${x.origine}`, x);
+  for (const x of m.sql<Agregat & { mission: number }>(`SELECT mission, ${champs} FROM taches WHERE mission IS NOT NULL GROUP BY mission`)) agregats(`mission_${x.mission}`, x);
+  const payees = m.sql<{ credits: number; cout: number }>("SELECT COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout FROM taches WHERE credits > 0")[0];
+  r.cout_par_credit = payees?.credits ? Math.round(payees.cout / payees.credits) : 0;
   return r;
 }
