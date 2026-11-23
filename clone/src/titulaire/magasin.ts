@@ -157,7 +157,7 @@ export class Magasin {
     const periode = this.reglage("periode") ?? "";
     if (this.reglage("alerte_credits") === periode) return false;
     this.poser("alerte_credits", periode);
-    this.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await this.c(`Vous avez utilisé ${Math.round(SEUIL_ALERTE * 100)} % de vos crédits du mois.`, "notifications:texte"), Date.now());
+    this.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await this.c(`Vous avez utilisé ${Math.round(SEUIL_ALERTE * 100)}\u00a0% de vos crédits du mois.`, "notifications:texte"), Date.now());
     this.compter("alertes_credits");
     return true;
   }

@@ -174,7 +174,7 @@ describe("rien ne sort de ce que le sas et les niveaux interdisent", () => {
 describe("les crédits", () => {
   it("l'alerte à 80 % : une seule notification par mois, même après une recharge", async () => {
     const { jeton, titulaire } = await inscrire("c44-alerte@exemple.fr");
-    const texte = "Vous avez utilisé 80 % de vos crédits du mois.";
+    const texte = "Vous avez utilisé 80\u00a0% de vos crédits du mois.";
     // Free : 25 crédits ; le seuil est à 20.
     await poser(titulaire, "periode", new Date().toISOString().slice(0, 7));
     await poser(titulaire, "credits_utilises", 18);
