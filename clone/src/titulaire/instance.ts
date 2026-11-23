@@ -58,6 +58,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as tiers from "./tiers";
 import * as validation from "./validation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
@@ -499,7 +500,7 @@ export class Titulaire extends DurableObject<Env> {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, nouveaux: [demande], contexte,
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: [...OUTILS_CLONE, ...tiers.outilsTiers(m)], nouveaux: [demande], contexte,
         });
       } catch (e) {
         await garder(null, 0);
@@ -871,6 +872,41 @@ export class Titulaire extends DurableObject<Env> {
    * jeton est gardé pour réessayer, comptes.ts, revoquer, et la réponse le dit). Chez Microsoft (lot C4.5), les jetons
    * effacés seulement : Microsoft n'a pas de révocation propre à une application (choix de Julien du 23.11.2026).
    */
+  // ---------- Les outils tiers (lot C4.6a) ----------
+
+  /** Les serveurs du catalogue, branchés ou non. */
+  async outilsTiers() {
+    this.m.titulaire;
+    return tiers.serveurs(this.m);
+  }
+
+  /** Brancher un serveur du catalogue (le titulaire a confirmé à l'écran). */
+  async brancherOutils(id: string): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.brancher(this.m, id);
+    });
+  }
+
+  /** Accepter la nouvelle liste d'un serveur en pause. */
+  async accepterOutils(id: string, vue: string): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      const { outils, expirees } = await tiers.accepter(this.m, id, vue);
+      for (const p of expirees) await validation.expirer(this.m, p);
+      return { outils };
+    });
+  }
+
+  /** Retirer un serveur ; ses propositions en attente expirent. */
+  async retirerOutils(id: string): Promise<{ retire: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      for (const p of tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
+      return { retire: true as const };
+    });
+  }
+
   async debrancher(fournisseur: string): Promise<{ revoque: boolean }> {
     return this.enSerie(async () => {
       const m = this.m;
@@ -1034,7 +1070,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     let dist = 0;
     if (decision === "modifier") {
-      if (!corps || typeof entree.corps !== "string") throw new Error("seul le texte d'un message se modifie ici");
+      if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
       // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).

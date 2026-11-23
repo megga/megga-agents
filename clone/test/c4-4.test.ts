@@ -272,7 +272,7 @@ describe("le relevé chiffré", () => {
 
   it("une instance née en version 9 reçoit le coût et la mission de ses tâches", async () => {
     const { titulaire } = await inscrire("c44-migration@exemple.fr");
-    expect(VERSION_SCHEMA).toBe(10);
+    expect(VERSION_SCHEMA).toBeGreaterThanOrEqual(10);
     expect(MIGRATIONS[10]).toHaveLength(2);
     await dans(titulaire, async (m) => {
       m.sql("ALTER TABLE taches DROP COLUMN cout");
@@ -286,7 +286,7 @@ describe("le relevé chiffré", () => {
       const colonnes = e.storage.sql.exec("SELECT name FROM pragma_table_info('taches')").toArray().map((c) => c.name);
       expect(colonnes).toContain("cout");
       expect(colonnes).toContain("mission");
-      expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe("10");
+      expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe(String(VERSION_SCHEMA));
     });
   });
 });

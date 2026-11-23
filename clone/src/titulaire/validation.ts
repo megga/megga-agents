@@ -9,6 +9,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
+import { aEnvoyer, estTiers } from "./tiers";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
 export const LOT_APRES = 5;
@@ -24,6 +25,7 @@ export type Apercu =
   | { outil: "etiqueter_mail"; mail: MailVu; etiquette: string }
   | { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string }
   | { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string }
+  | { outil: string; serveur: string; nom: string; arguments: Record<string, unknown> }
   | { outil: string };
 
 export type CauseLisible =
@@ -129,8 +131,11 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       return { outil, evenement: await evenementVu(m, e.id, e.avant), reponse: s(e.reponse) };
     case "creer_evenement":
       return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
-    default:
-      return { outil };
+    default: {
+      // Un appel tiers (lot C4.6a) : le serveur, l'outil et les arguments exacts qui partiront, rien de plus.
+      const t = estTiers(outil) ? aEnvoyer(m, outil, e) : null;
+      return t ? { outil, serveur: t.serveur, nom: t.outil, arguments: t.arguments } : { outil };
+    }
   }
 }
 

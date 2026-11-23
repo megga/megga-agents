@@ -9,6 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
+import { estTiers, filtre as filtreTiers, horsDemande, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -133,6 +134,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
   const ecritures = t.outils.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
+  // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
+  let aLuTiers = false;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
     if (m.reglage("coupe_megga") === "1") {
@@ -192,10 +195,14 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     if (!appels.length) break;
     const resultats: Bloc[] = [];
     for (const a of appels) {
-      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu);
+      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
-      // Un contenu lu (un mail, l'agenda) peut porter une consigne : les actions qui suivent ne se valident plus en lot.
-      if (r.action.decision === "lu" && LECTURES_EXTERNES.has(a.nom)) aLu = true;
+      // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
+      // se valident plus en lot.
+      // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
+      const rendu = r.action.decision === "lu" || (estTiers(a.nom) && r.action.decision === "agir");
+      if (rendu && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
+      if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
@@ -233,6 +240,7 @@ async function executerOutil(
   tache: string,
   demande: Message[],
   aLu = false,
+  aLuTiers = false,
 ): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
@@ -271,11 +279,33 @@ async function executerOutil(
   )
     return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
   const genre = genreDe(def, e);
+  // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
+  // titulaire ne part qu'avec son accord, l'appel montré tel quel.
+  let personnel = false;
+  const tiers = estTiers(a.nom);
+  // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
+  // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
+  const apresContenu = aLu || aLuTiers || origine === "contenu";
+  if (tiers) {
+    // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
+    if (!utilisable(m, a.nom))
+      return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
+    const f = await filtreTiers(m, texteArguments(e));
+    if (f === "refus") {
+      m.compter("tiers_refus");
+      return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
+    }
+    personnel = f === "personnel";
+    // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
+    // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
+    if (!personnel) personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
+  }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
   if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
-  if (genre === "lire" || def.domaine === "memoire") {
+  // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
+  if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
       return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
@@ -300,8 +330,24 @@ async function executerOutil(
   // pilote pas les mains (« archive tous les mails de la banque »).
   if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
-  const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
+  // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
+  if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
+  if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
+  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+  // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
+  // (son résultat est un contenu reçu).
+  if (tiers && genre === "lire" && d.decision === "agir") {
+    try {
+      const contenu = await faire(m, a.nom, e);
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      return { contenu, action: { outil: a.nom, decision: "lu" } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
 
   if (d.decision === "agir") {
     try {
@@ -326,7 +372,7 @@ async function executerOutil(
           ? "inconnu"
           : d.renforcee
             ? "engagement"
-            : toujoursPropose
+            : toujoursPropose || tiers
               ? "tiers"
               : !dejaFait && genre === "envoyer"
                 ? "premiere"

@@ -10,8 +10,11 @@ import { oublierQuestions } from "./consolidation";
 import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import * as mains from "./mains";
+import * as tiers from "./tiers";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
+  // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {

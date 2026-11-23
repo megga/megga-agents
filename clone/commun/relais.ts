@@ -3,6 +3,8 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
+import type { OutilTiers, ReponseTiers } from "./tiers";
+
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
 export const SERVICES_GOOGLE = ["gmail", "google_agenda"] as const;
 export type ServiceGoogle = (typeof SERVICES_GOOGLE)[number];
@@ -126,6 +128,13 @@ export interface EvenementLu {
 }
 
 export interface RelaisRpc {
+  /**
+   * Les outils d'un serveur MCP (lot C4.6a) : la liste qu'il annonce, bornée. Le relais seul lui parle, et seulement à
+   * cette adresse.
+   */
+  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }>;
+  /** Appeler un outil d'un serveur MCP, avec ses arguments ; le texte de sa réponse, borné. */
+  appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */
