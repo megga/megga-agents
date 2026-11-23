@@ -57,6 +57,29 @@ export const OUTILS_CLONE: DefOutil[] = [
     domaine: "agenda",
     genre: (e) => (Array.isArray(e.avec) && e.avec.length ? "envoyer" : "agir"),
   },
+  // C4.2c : étiqueter un mail, modifier un événement, répondre à une invitation.
+  {
+    nom: "etiqueter_mail",
+    description: "Add a label to an email (the label is created if it does not exist).",
+    schema: objet({ id: { type: "integer" }, etiquette: texte("Label name, short") }, ["id", "etiquette"]),
+    domaine: "mails",
+    genre: "agir",
+  },
+  {
+    nom: "modifier_evenement",
+    description: "Change the title or the time of a calendar event listed by voir_agenda. Its guests are told by Google. May wait for the user's approval.",
+    schema: objet({ id: { type: "integer" }, titre: texte("New title"), debut: texte("New ISO date-time"), fin: texte("New ISO date-time") }, ["id"]),
+    domaine: "agenda",
+    // Un événement peut avoir des invités, que Google prévient : toujours un envoi, jamais une action sans tiers.
+    genre: "envoyer",
+  },
+  {
+    nom: "repondre_invitation",
+    description: "Answer an invitation listed by voir_agenda: accepted, declined or tentative. The organizer is told by Google. May wait for the user's approval.",
+    schema: objet({ id: { type: "integer" }, reponse: { type: "string", enum: ["accepted", "declined", "tentative"] } }, ["id", "reponse"]),
+    domaine: "agenda",
+    genre: "envoyer",
+  },
   {
     nom: "retenir",
     description: "Remember a lasting fact about the user that they told or confirmed.",

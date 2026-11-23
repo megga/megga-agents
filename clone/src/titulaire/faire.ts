@@ -85,6 +85,24 @@ export async function faire(m: Magasin, outil: string, e: Record<string, unknown
         maintenant,
       );
       return "Created.";
+    // C4.2c. Sans compte Google, la boîte et l'agenda d'exemple : rien d'autre à faire qu'acquitter (ou changer l'événement).
+    case "etiqueter_mail":
+      if (await mains.googleConnu(m)) return mains.etiqueter(m, e);
+      if (!m.sql("SELECT 1 FROM mails WHERE id = ? AND source IS NULL", Number(e.id)).length) throw new Error("no such email");
+      return "Labelled.";
+    case "modifier_evenement": {
+      if (await mains.googleConnu(m)) return mains.modifierEvenement(m, e);
+      const v = m.sql<{ id: number }>("SELECT id FROM evenements WHERE id = ? AND externe IS NULL", Number(e.id))[0];
+      if (!v) throw new Error("no such event");
+      if (typeof e.titre === "string" && e.titre.trim()) m.sql("UPDATE evenements SET titre_c = ? WHERE id = ?", await m.c(e.titre.trim(), "evenements:titre"), v.id);
+      if (typeof e.debut === "string" && e.debut.trim()) m.sql("UPDATE evenements SET debut = ? WHERE id = ?", e.debut.trim(), v.id);
+      if (typeof e.fin === "string" && e.fin.trim()) m.sql("UPDATE evenements SET fin = ? WHERE id = ?", e.fin.trim(), v.id);
+      return "Changed.";
+    }
+    case "repondre_invitation":
+      if (await mains.googleConnu(m)) return mains.repondreInvitation(m, e);
+      if (!m.sql("SELECT 1 FROM evenements WHERE id = ? AND externe IS NULL", Number(e.id)).length) throw new Error("no such event");
+      return "Answered.";
     case "retenir":
       // Jamais un secret dans le modèle de soi, même en note à confirmer (un code lu dans un mail).
       if (contientSecret(s("fait"))) throw new Error("a secret is never recorded");

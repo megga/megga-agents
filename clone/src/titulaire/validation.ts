@@ -15,11 +15,15 @@ export const LOT_APRES = 5;
 
 export type Contact = { adresse: string; nom: string | null };
 export type MailVu = { de: Contact; sujet: string } | null;
+export type EvenementVu = { titre: string; debut: string; fin: string; avec: string[] } | null;
 
 export type Apercu =
   | { outil: "envoyer_mail"; a: Contact; sujet: string; corps: string; reponseA: MailVu; signature?: string }
   | { outil: "archiver_mail"; mail: MailVu }
   | { outil: "creer_evenement"; titre: string; debut: string; fin: string; avec: Contact[] }
+  | { outil: "etiqueter_mail"; mail: MailVu; etiquette: string }
+  | { outil: "modifier_evenement"; evenement: EvenementVu; titre?: string; debut?: string; fin?: string }
+  | { outil: "repondre_invitation"; evenement: EvenementVu; reponse: string }
   | { outil: string };
 
 export type CauseLisible =
@@ -57,6 +61,18 @@ async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promi
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 
+/** Un événement de l'agenda par son numéro : titre, heures et invités, tels que l'instance les connaît. */
+async function evenementVu(m: Magasin, id: unknown): Promise<EvenementVu> {
+  const v = m.sql<{ titre_c: string; debut: string; fin: string; avec_c: string | null }>("SELECT titre_c, debut, fin, avec_c FROM evenements WHERE id = ?", Number(id))[0];
+  if (!v) return null;
+  return {
+    titre: await m.d(v.titre_c, "evenements:titre"),
+    debut: v.debut,
+    fin: v.fin,
+    avec: v.avec_c ? (JSON.parse(await m.d(v.avec_c, "evenements:avec")) as string[]) : [],
+  };
+}
+
 /** Un objet JSON, ou {} pour tout le reste (illisible, null, tableau, texte). */
 function objet(t: string): Record<string, unknown> {
   try {
@@ -91,6 +107,18 @@ export async function apercu(m: Magasin, outil: string, e: Record<string, unknow
       };
     case "archiver_mail":
       return { outil, mail: await mailVu(m, e.id, annu) };
+    case "etiqueter_mail":
+      return { outil, mail: await mailVu(m, e.id, annu), etiquette: s(e.etiquette) };
+    case "modifier_evenement":
+      return {
+        outil,
+        evenement: await evenementVu(m, e.id),
+        ...(s(e.titre) ? { titre: s(e.titre) } : {}),
+        ...(s(e.debut) ? { debut: s(e.debut) } : {}),
+        ...(s(e.fin) ? { fin: s(e.fin) } : {}),
+      };
+    case "repondre_invitation":
+      return { outil, evenement: await evenementVu(m, e.id), reponse: s(e.reponse) };
     case "creer_evenement":
       return { outil, titre: s(e.titre), debut: s(e.debut), fin: s(e.fin), avec: Array.isArray(e.avec) ? e.avec.map((x) => contact(s(x), annu)) : [] };
     default:

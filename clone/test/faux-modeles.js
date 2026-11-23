@@ -399,7 +399,8 @@ const RECUS = Array.from({ length: 3 }, (_, i) => ({
   },
 }));
 const EVENEMENTS = [
-  { id: "ev-1", summary: "Rendez-vous avec Julie", start: { dateTime: "2026-12-01T09:00:00+01:00" }, end: { dateTime: "2026-12-01T10:00:00+01:00" }, attendees: [{ email: "julie@exemple.fr" }] },
+  // Le titulaire y est invité (self, lot C4.2c) : il peut y répondre.
+  { id: "ev-1", summary: "Rendez-vous avec Julie", start: { dateTime: "2026-12-01T09:00:00+01:00" }, end: { dateTime: "2026-12-01T10:00:00+01:00" }, attendees: [{ email: "julie@exemple.fr", organizer: true, responseStatus: "accepted" }, { email: "camille@gmail.example", self: true, responseStatus: "needsAction" }] },
   { id: "ev-2", summary: "Congés", start: { date: "2026-12-20" }, end: { date: "2026-12-27" } },
 ];
 // Les boîtes synthétiques (lot C3.6) : des boîtes entières, propres à chaque compte Google d'essai (« code-boite-<nom> »),
@@ -581,7 +582,8 @@ function ecritureGoogle(url, methode, corps, autorisation) {
   const envoi = url.pathname === "/gmail/v1/users/me/messages/send";
   const archive = url.pathname.match(/^\/gmail\/v1\/users\/me\/messages\/([^/]+)\/modify$/);
   const evenement = url.pathname === "/calendar/v3/calendars/primary/events";
-  if (!envoi && !archive && !evenement) return null;
+  const etiquettes = url.pathname === "/gmail/v1/users/me/labels";
+  if (!envoi && !archive && !evenement && !etiquettes) return null;
   if (!/ecriture$/.test(autorisation) || /refusee$/.test(autorisation)) return json({ error: { code: 403, message: "insufficient scopes" } }, 403);
   ecrits++;
   if (envoi) {
@@ -597,10 +599,17 @@ function ecritureGoogle(url, methode, corps, autorisation) {
     if (/PERDU/.test(sujet)) return json({ error: { code: 503 } }, 503);
     return json({ id: envoye.id, threadId: envoye.threadId, labelIds: envoye.labelIds });
   }
+  if (etiquettes) {
+    const c = JSON.parse(corps);
+    const id = `Label_${ETIQUETTES.length + 1}`;
+    ETIQUETTES.push({ id, name: c.name, type: "user" });
+    return json({ id, name: c.name });
+  }
   if (archive) {
     const id = decodeURIComponent(archive[1]);
     if (id === "disparu") return json({ error: { code: 404 } }, 404);
-    return json({ id, labelIds: ["CATEGORY_UPDATES"] });
+    const c = JSON.parse(corps);
+    return json({ id, labelIds: c.addLabelIds ? ["INBOX", ...c.addLabelIds] : ["CATEGORY_UPDATES"] });
   }
   // L'identifiant choisi par le clone : un second envoi du même est refusé (409), comme chez Google. « PERDU » : créé, mais
   // la réponse se perd (503).
@@ -611,11 +620,33 @@ function ecritureGoogle(url, methode, corps, autorisation) {
   return json({ id: ev.id ?? `ev-cree-${ecrits}`, htmlLink: `https://www.google.com/calendar/event?eid=ev${ecrits}` });
 }
 const evenementsCrees = new Set();
+// Les étiquettes Gmail (lot C4.2c) : celles du système, et une du titulaire.
+const ETIQUETTES = [
+  { id: "INBOX", name: "INBOX", type: "system" },
+  { id: "SPAM", name: "SPAM", type: "system" },
+  { id: "Label_1", name: "Factures", type: "user" },
+];
+// Un événement changé ou une réponse donnée (PATCH, lot C4.2c) : l'événement tel que Google le rend ensuite.
+function patchEvenement(url, methode, corps, autorisation) {
+  const un = url.pathname.match(/^\/calendar\/v3\/calendars\/primary\/events\/([^/]+)$/);
+  if (!un) return null;
+  const ev = EVENEMENTS.find((x) => x.id === decodeURIComponent(un[1]));
+  if (!ev) return json({ error: { code: 404 } }, 404);
+  if (methode === "GET") return json(ev);
+  if (methode !== "PATCH") return null;
+  if (!/ecriture$/.test(autorisation)) return json({ error: { code: 403 } }, 403);
+  ecrits++;
+  const c = JSON.parse(corps);
+  return json({ ...ev, ...c, htmlLink: `https://www.google.com/calendar/event?eid=${ev.id}` });
+}
 
 function apiGoogle(url, autorisation, methode = "GET", corps = "") {
   if (!/^Bearer at-/.test(autorisation)) return json({ error: { code: 401 } }, 401);
   const ecrit = ecritureGoogle(url, methode, corps, autorisation);
   if (ecrit) return ecrit;
+  const patch = patchEvenement(url, methode, corps, autorisation);
+  if (patch) return patch;
+  if (url.pathname === "/gmail/v1/users/me/labels" && methode === "GET") return json({ labels: ETIQUETTES });
   // La recherche d'un mail parti par son identifiant de message (lot C4.2).
   const mid = (url.searchParams.get("q") ?? "").match(/rfc822msgid:(\S+)/)?.[1];
   if (url.pathname === "/gmail/v1/users/me/messages" && mid) {
