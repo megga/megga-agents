@@ -138,10 +138,18 @@ class Session {
 
   async demander(methode: string, params: Record<string, unknown>): Promise<unknown> {
     const id = this.suivant++;
-    const r = await this.envoyer({ jsonrpc: "2.0", id, method: methode, params });
-    const s = r.headers.get("mcp-session-id");
-    if (s && /^[\x21-\x7e]{1,200}$/.test(s)) this.session = s;
-    const m = await lireReponse(r, id);
+    let m: Message | null;
+    try {
+      const r = await this.envoyer({ jsonrpc: "2.0", id, method: methode, params });
+      const s = r.headers.get("mcp-session-id");
+      if (s && /^[\x21-\x7e]{1,200}$/.test(s)) this.session = s;
+      m = await lireReponse(r, id);
+    } catch (x) {
+      // Un appel parti sans réponse a pu se faire chez le serveur : le modèle ne le refait pas, et le dit au titulaire.
+      if (methode === "tools/call" && (x as Error).message === "serveur d'outils injoignable") throw new Error("incertain : le serveur d'outils n'a pas répondu");
+      if (methode === "tools/call" && (x as Error).name === "TimeoutError") throw new Error("incertain : le serveur d'outils n'a pas répondu");
+      throw x;
+    }
     if (!m) throw new Error("serveur d'outils : pas de réponse");
     if (m.error) throw new Error("serveur d'outils : demande refusée");
     return m.result;
@@ -152,6 +160,13 @@ class Session {
     const r = await this.envoyer({ jsonrpc: "2.0", method: "notifications/initialized" });
     await r.body?.cancel();
   }
+}
+
+/** La profondeur d'un schéma, comptée jusqu'à une limite : un schéma sans fond est écarté, jamais parcouru. */
+function profond(v: unknown, limite: number): boolean {
+  if (!v || typeof v !== "object") return false;
+  if (limite <= 0) return true;
+  return Object.values(v as object).some((w) => profond(w, limite - 1));
 }
 
 const texteBorne = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -166,7 +181,7 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
     const r = (await s.demander("tools/list", curseur ? { cursor: curseur } : {})) as { tools?: unknown[]; nextCursor?: unknown };
     for (const o of Array.isArray(r?.tools) ? r.tools : []) {
       const x = o as { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: unknown };
-      if (typeof x.name !== "string" || !x.name) continue;
+      if (typeof x.name !== "string" || !x.name || profond(x.inputSchema, 12)) continue;
       const a = (x.annotations && typeof x.annotations === "object" ? x.annotations : {}) as Record<string, unknown>;
       const indice = (k: string) => (typeof a[k] === "boolean" ? { [k]: a[k] as boolean } : {});
       outils.push({

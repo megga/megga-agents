@@ -892,7 +892,9 @@ export class Titulaire extends DurableObject<Env> {
   async accepterOutils(id: string, vue: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return tiers.accepter(this.m, id, vue);
+      const { outils, expirees } = await tiers.accepter(this.m, id, vue);
+      for (const p of expirees) await validation.expirer(this.m, p);
+      return { outils };
     });
   }
 
@@ -1068,7 +1070,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     let dist = 0;
     if (decision === "modifier") {
-      if (!corps || typeof entree.corps !== "string") throw new Error("seul le texte d'un message se modifie ici");
+      if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
       // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).

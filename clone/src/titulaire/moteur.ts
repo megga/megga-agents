@@ -9,7 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, texteArguments } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -199,8 +199,10 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
-      if (r.action.decision === "lu" && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
-      if (r.action.decision === "lu" && estTiers(a.nom)) aLuTiers = true;
+      // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
+      const rendu = r.action.decision === "lu" || (estTiers(a.nom) && r.action.decision === "agir");
+      if (rendu && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
+      if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
     }
     nouveaux = [{ role: "titulaire", blocs: resultats }];
@@ -285,6 +287,9 @@ async function executerOutil(
   // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
   const apresContenu = aLu || aLuTiers || origine === "contenu";
   if (tiers) {
+    // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
+    if (!utilisable(m, a.nom))
+      return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
     const f = await filtreTiers(m, texteArguments(e));
     if (f === "refus") {
       m.compter("tiers_refus");
@@ -367,7 +372,7 @@ async function executerOutil(
           ? "inconnu"
           : d.renforcee
             ? "engagement"
-            : toujoursPropose || personnel
+            : toujoursPropose || tiers
               ? "tiers"
               : !dejaFait && genre === "envoyer"
                 ? "premiere"

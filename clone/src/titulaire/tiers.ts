@@ -67,9 +67,12 @@ function canonique(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
-/** L'empreinte d'une liste d'outils : leurs noms, descriptions, schémas et annotations, tels que le serveur les annonce. */
-export async function empreinte(outils: OutilTiers[]): Promise<string> {
-  const l = [...outils].sort((a, b) => (a.nom < b.nom ? -1 : 1)).map((o) => ({ n: o.nom, d: o.description, s: o.schema, a: o.annotations ?? {} }));
+/**
+ * L'empreinte d'une liste d'outils gardés : ce que le modèle en voit et leur genre. Un changement qui la touche se montre
+ * au titulaire outil par outil ; le reste n'arrive jamais au modèle.
+ */
+export async function empreinte(outils: OutilGarde[]): Promise<string> {
+  const l = [...outils].sort((a, b) => (a.modele < b.modele ? -1 : 1));
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonique(l))));
   return Array.from(h, (o) => o.toString(16).padStart(2, "0")).join("");
 }
@@ -135,7 +138,7 @@ type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; m
 /** Les serveurs du catalogue, branchés ou non ; jamais une adresse ni un jeton. */
 export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements }[] {
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs").map((l) => [l.id, l]));
-  return catalogue(m).map((c) => {
+  const liste = catalogue(m).map((c) => {
     const l = branches.get(c.id);
     const avant = l ? (JSON.parse(l.outils) as OutilGarde[]) : [];
     // En pause : ce qui a changé, outil par outil, avec l'empreinte de la liste montrée. L'accord porte sur cette empreinte :
@@ -151,6 +154,10 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
       : undefined;
     return { id: c.id, nom: c.nom, etat: l?.etat ?? "non_branche", outils: avant.length, ...(changements ? { changements } : {}) };
   });
+  // Un serveur sorti du catalogue : plus offert au modèle, mais montré, pour que le titulaire le retire.
+  const ids = new Set(liste.map((x) => x.id));
+  const sortis = [...branches.values()].filter((l) => !ids.has(l.id)).map((l) => ({ id: l.id, nom: l.nom, etat: "hors_catalogue", outils: 0 }));
+  return [...liste, ...sortis];
 }
 
 /** Brancher un serveur du catalogue : sa liste d'outils lue, figée (son empreinte), gardée. */
@@ -161,12 +168,13 @@ export async function brancher(m: Magasin, id: string): Promise<{ outils: number
   if (ligne(m, id)) throw new Error("serveur déjà branché");
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
   const gardes = garder(id, c, outils);
+  const e = await empreinte(gardes);
   m.sql(
     "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', ?, ?, ?, ?)",
     id,
     c.nom,
     c.url,
-    await empreinte(outils),
+    e,
     JSON.stringify(gardes),
     Date.now(),
     Date.now(),
@@ -176,7 +184,7 @@ export async function brancher(m: Magasin, id: string): Promise<{ outils: number
 }
 
 /** Un serveur en pause (sa liste a changé) : le titulaire accepte la nouvelle liste, qui est figée à son tour. */
-export async function accepter(m: Magasin, id: string, vue: string): Promise<{ outils: number }> {
+export async function accepter(m: Magasin, id: string, vue: string): Promise<{ outils: number; expirees: number[] }> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const l = ligne(m, id);
   const c = catalogue(m).find((x) => x.id === id);
@@ -188,28 +196,41 @@ export async function accepter(m: Magasin, id: string, vue: string): Promise<{ o
   // La liste acceptée est celle que le titulaire a vue : si le serveur a encore changé depuis, elle est remplacée et il faut
   // un nouvel accord.
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
-  const e = await empreinte(outils);
+  const gardes = garder(id, c, outils);
+  const e = await empreinte(gardes);
   if (e !== a.empreinte) {
-    m.sql("UPDATE serveurs SET attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e, outils: garder(id, c, outils) }), Date.now(), id);
+    m.sql("UPDATE serveurs SET attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e, outils: gardes }), Date.now(), id);
     throw new Error("serveur d'outils : il a changé encore, à revoir");
   }
   m.sql("UPDATE serveurs SET etat = 'actif', empreinte = ?, outils = ?, attente = NULL, maj_le = ? WHERE id = ?", a.empreinte, JSON.stringify(a.outils), Date.now(), id);
-  return { outils: a.outils.length };
+  // Les propositions faites sous l'ancienne liste expirent : un outil a pu changer de sens depuis.
+  return { outils: a.outils.length, expirees: enAttente(m, id) };
 }
 
 /** Retirer un serveur : il ne sert plus, et ses propositions en attente expirent. */
 export function retirer(m: Magasin, id: string): number[] {
   if (!ligne(m, id)) throw new Error("serveur inconnu");
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
-  return m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND outil LIKE ? ESCAPE '\\'", `${PREFIXE}${id.replace(/[\\%_]/g, (x) => `\\${x}`)}\\_\\_%`).map((x) => x.id);
+  return enAttente(m, id);
+}
+
+/** Les propositions en attente pour les outils d'un serveur. */
+const enAttente = (m: Magasin, id: string): number[] =>
+  m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND outil LIKE ? ESCAPE '\\'", `${PREFIXE}${id.replace(/[\\%_]/g, (x) => `\\${x}`)}\\_\\_%`).map((x) => x.id);
+
+/** Un outil tiers utilisable maintenant : son serveur toujours au catalogue, branché et actif. */
+export function utilisable(m: Magasin, modele: string): boolean {
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  return ligne(m, id)?.etat === "actif" && catalogue(m).some((c) => c.id === id);
 }
 
 /** Les outils des serveurs actifs, pour une tâche ; aucun en niveau Strict. */
 export function outilsTiers(m: Magasin): DefOutil[] {
   if (strict(m)) return [];
   const l: DefOutil[] = [];
+  const ids = new Set(catalogue(m).map((c) => c.id));
   for (const s of m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs WHERE etat = 'actif' ORDER BY cree_le"))
-    for (const o of JSON.parse(s.outils) as OutilGarde[]) l.push({ nom: o.modele, description: o.description, schema: o.schema, domaine: "administratif", genre: o.genre });
+    if (ids.has(s.id)) for (const o of JSON.parse(s.outils) as OutilGarde[]) l.push({ nom: o.modele, description: o.description, schema: o.schema, domaine: "administratif", genre: o.genre });
   return l;
 }
 
@@ -225,23 +246,49 @@ export async function filtre(m: Magasin, texte: string): Promise<"refus" | "pers
   return pseudonymiser(t, nouvelleTable(), await m.connus()).masques > 0 ? "personnel" : "libre";
 }
 
-/** Les mots d'un texte, ramenés à leur forme simple : lettres et chiffres seulement. */
-const mots = (t: string) => t.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Les mots d'un texte, ramenés à leur forme simple : minuscules, sans accents, lettres et chiffres seulement. */
+const mots = (t: string) =>
+  t
+    .normalize("NFKC")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Au-delà, des choix (oui ou non, une valeur d'une liste) pourraient faire passer une donnée bit par bit. */
+const CHOIX_MAX = 3;
+
+type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
 
 /**
  * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses
- * mots à lui (et les valeurs d'une liste de l'outil) : un résumé, une donnée du dossier, un encodage (base64, lettres épelées)
- * ou ce qu'un serveur a demandé attend son accord, l'appel montré tel quel.
+ * mots à lui, chacun autant de fois qu'il l'a écrit (une lettre seule ne compte pas), et quelques choix d'une liste de
+ * l'outil : un résumé, une donnée du dossier, un encodage ou ce qu'un serveur a demandé attend son accord, l'appel montré
+ * tel quel.
  */
 export function horsDemande(e: Record<string, unknown>, schema: Record<string, unknown>, demande: string): boolean {
-  const permis = new Set(mots(demande));
-  const proprietes = (schema.properties as Record<string, { enum?: unknown[] }>) ?? {};
-  for (const [k, v] of Object.entries(e)) {
-    if (!(k in proprietes) || typeof v === "boolean" || v == null) continue;
-    if (Array.isArray(proprietes[k].enum) && proprietes[k].enum.includes(v)) continue;
-    if (mots(texteArguments(v)).some((x) => !permis.has(x))) return true;
-  }
-  return false;
+  const permis = new Map<string, number>();
+  for (const x of mots(demande)) if (x.length > 1 || /\d/.test(x)) permis.set(x, (permis.get(x) ?? 0) + 1);
+  let choix = 0;
+  const prendre = (t: string) =>
+    mots(t).every((x) => {
+      const n = permis.get(x) ?? 0;
+      if (!n) return false;
+      permis.set(x, n - 1);
+      return true;
+    });
+  const dans = (v: unknown, n: Noeud | undefined): boolean => {
+    if (v == null) return true;
+    if (typeof v === "boolean" || (Array.isArray(n?.enum) && n.enum.includes(v as string))) return ++choix <= CHOIX_MAX;
+    if (Array.isArray(v)) return v.length <= 20 && v.every((x) => dans(x, n?.items));
+    if (typeof v === "object")
+      // Une clé que l'outil ne déclare pas, au fond d'un objet, est écrite par le modèle : elle attend l'accord.
+      return Object.entries(v).every(([k, w]) => !!n?.properties && k in n.properties && dans(w, n.properties[k]));
+    return prendre(String(v));
+  };
+  const proprietes = (schema.properties as Record<string, Noeud>) ?? {};
+  // Une clé non déclarée au premier niveau ne part jamais : elle ne compte pas.
+  return !Object.entries(e).every(([k, v]) => !(k in proprietes) || dans(v, proprietes[k]));
 }
 
 /** Tout le texte d'arguments, clés comprises. */
@@ -283,9 +330,10 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   const o = (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele);
   if (!o) throw new Error("outil tiers inconnu");
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
-  const e2 = await empreinte(outils);
+  const gardes = garder(id, c, outils);
+  const e2 = await empreinte(gardes);
   if (e2 !== s.empreinte) {
-    m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e2, outils: garder(id, c, outils) }), Date.now(), id);
+    m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e2, outils: gardes }), Date.now(), id);
     m.compter("tiers_pauses");
     await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
     throw new Error("outil tiers en pause : il a changé, il attend votre accord");

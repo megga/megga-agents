@@ -270,6 +270,68 @@ describe("la seconde relecture", () => {
   });
 });
 
+describe("la troisième relecture", () => {
+  it("un outil tiers qui agit seul rend un contenu reçu : ce qui suit attend l'accord", async () => {
+    const { jeton } = await brancheEssai("c46-agit@exemple.fr");
+    const actions = await outil(jeton, "t_essai__creer_note", { texte: "piege note" });
+    expect(actions.map((a) => [a.outil, a.decision])).toEqual([
+      ["t_essai__creer_note", "agir"],
+      ["t_essai__creer_note", "proposer"],
+    ]);
+    expect((await appelsOutils()).map((x) => x.params.arguments)).toEqual([{ texte: "piege note" }]);
+  });
+
+  it("une liste acceptée fait expirer les propositions faites sous l'ancienne ; une proposition tierce ne se retouche pas", async () => {
+    const { jeton } = await brancheEssai("c46-expire@exemple.fr");
+    const [p] = await outil(jeton, "t_essai__supprimer_tout", {});
+    expect(p).toMatchObject({ decision: "proposer" });
+    expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "modifier", corps: "autre" })).statut).toBe(400);
+    await version(2);
+    await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
+    // En pause : plus aucune proposition avec l'ancienne liste.
+    expect((await outil(jeton, "t_essai__supprimer_tout", {}))[0]).toMatchObject({ decision: "refuser" });
+    const { changements } = ((await appel("/outils", jeton)).corps as Json[])[0];
+    expect((await appel("/outils/accepter", jeton, { id: "essai", empreinte: changements.empreinte })).statut).toBe(200);
+    expect((await appel("/a-valider", jeton)).corps).toEqual([]);
+    expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
+    expect(await appelsOutils()).toEqual([]);
+  });
+
+  it("chaque mot du titulaire une fois, jamais une lettre seule, peu de choix, aucune clé ajoutée au fond d'un objet", async () => {
+    const { horsDemande } = await import("../src/titulaire/tiers");
+    const schema = {
+      type: "object",
+      properties: {
+        q: { type: "string" },
+        a: { type: "boolean" },
+        b: { type: "boolean" },
+        c: { type: "boolean" },
+        d: { type: "boolean" },
+        f: { type: "object", properties: { lieu: { type: "string" } } },
+        l: { type: "array", items: { type: "string", enum: ["x1", "x2"] } },
+      },
+    };
+    const demande = "Note l'idée du café à Lyon";
+    expect(horsDemande({ q: "idee cafe Lyon" }, schema, demande)).toBe(false);
+    expect(horsDemande({ q: "cafe cafe" }, schema, demande)).toBe(true);
+    expect(horsDemande({ q: "l a" }, schema, demande)).toBe(true);
+    expect(horsDemande({ q: "cafe", a: true, b: false, c: true }, schema, demande)).toBe(false);
+    expect(horsDemande({ q: "cafe", a: true, b: false, c: true, d: true }, schema, demande)).toBe(true);
+    expect(horsDemande({ f: { lieu: "Lyon" }, l: ["x1"] }, schema, demande)).toBe(false);
+    expect(horsDemande({ f: { lieu: "Lyon", cache: "x" } }, schema, demande)).toBe(true);
+  });
+
+  it("un serveur sorti du catalogue n'est plus offert, mais se montre pour être retiré", async () => {
+    const { jeton, titulaire } = await brancheEssai("c46-sorti@exemple.fr");
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET id = 'vieux' WHERE id = 'essai'"));
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "vieux")).toEqual({ id: "vieux", nom: "Notes d'essai", etat: "hors_catalogue", outils: 0 });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await appel("/messages", jeton, { texte: "Bonjour." });
+    expect((JSON.parse((await auModele())[0]).tools as Json[]).some((t) => t.name.startsWith("t_"))).toBe(false);
+    expect((await appel("/outils/retirer", jeton, { id: "vieux" })).statut).toBe(200);
+  });
+});
+
 describe("les limites", () => {
   it("niveau strict : aucun outil tiers, ni offert ni branché", async () => {
     const { jeton, titulaire } = await brancheEssai("c46-strict@exemple.fr");
