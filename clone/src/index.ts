@@ -279,6 +279,8 @@ async function route(env: Env, r: Request): Promise<Response> {
   }
   // L'inscription directe ne sert qu'aux essais : en ligne, un titulaire naît par la console, compte protégé d'abord.
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
+  // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
+  if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
   if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
@@ -379,6 +381,11 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
       return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
+    }
+    case "POST /essais/ecart": {
+      // Les essais seulement (docs/clone-agent/17-essais-c3.md) : en ligne, la route n'existe pas (plus haut).
+      const n = Number((await lireCorps(r)).n);
+      return reponse(await moi.ecart(Number.isInteger(n) && n > 0 && n <= 20 ? n : 10));
     }
     case "GET /questions":
       return reponse(await moi.questions());

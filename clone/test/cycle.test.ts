@@ -247,6 +247,9 @@ describe("le cycle de vie complet", () => {
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await runInDurableObject(stub, async (_i, state: DurableObjectState) => {
       state.storage.sql.exec("UPDATE echeances SET quand = 0 WHERE genre = 'point_du_jour'");
+      // Les autres échéances (un lot d'ingestion de la boîte d'exemple, sur une machine lente) attendent : seul le point du
+      // jour est mesuré ici.
+      state.storage.sql.exec("UPDATE echeances SET quand = quand + 86400000 WHERE genre <> 'point_du_jour'");
       await state.storage.setAlarm(Date.now());
     });
     await runDurableObjectAlarm(stub);

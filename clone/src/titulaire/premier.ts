@@ -4,10 +4,11 @@
 // écrit chez Google (choix de Julien du 22.11.2026, lecture seule). Le corps d'un mail n'est relu chez Gmail que le temps
 // d'écrire le brouillon, puis oublié.
 
+import type { Niveau } from "../../commun/modele";
 import { POIDS } from "../../commun/offres";
 import { contientA } from "../../passerelle/src/classes";
 import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
-import { normal, qualiteDe } from "./extraction";
+import { ADRESSE_OU_LIEN, injonction, normal, qualiteDe } from "./extraction";
 import { EXTRACTION_RECUS } from "./identite";
 import * as lectures from "./lectures";
 import { sansCitations } from "./lectures";
@@ -28,12 +29,13 @@ export type Brouillon = { id: number; de: string; sujet: string; texte: string; 
  * La réponse que le clone écrirait à un mail, dans le style du titulaire, sans outil (rien ne part) : le premier service et
  * le jeu « Qui a écrit ça ? ». null si la tâche n'a pas abouti (clone coupé, plafond, panne, refus).
  */
-export async function rediger(m: Magasin, mail: { de: string; sujet: string; corps: string }, cout: number, exclure?: Set<number>): Promise<string | null> {
+export async function rediger(m: Magasin, mail: { de: string; sujet: string; corps: string }, cout: number, exclure?: Set<number>, niveau?: Niveau): Promise<string | null> {
   const d = await lectures.dossier(m, `${mail.de}\n${mail.sujet}\n${mail.corps.slice(0, 2000)}`, true, exclure);
   const r = await executerTache(m, {
     origine: "contenu",
     gamme: "standard",
     cout,
+    ...(niveau ? { niveau } : {}),
     systeme: `${d.stable}\n${BROUILLON}`,
     variable: d.variable,
     outils: [],
@@ -221,7 +223,8 @@ export async function decider(m: Magasin, id: number, etat: "garde" | "ecarte", 
     propre.length >= 20 &&
     propre.length <= 600 &&
     !contientA(propre) &&
-    !/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu.test(propre)
+    !injonction(propre) &&
+    !ADRESSE_OU_LIEN.test(propre)
   ) {
     m.sql("DELETE FROM exemples WHERE source = 'retouche' AND ref = ?", -id);
     m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES ('mail:pro', ?, 'retouche', ?, ?, ?)", await m.c(propre, "exemples:texte"), Date.now(), -id, Math.min(0.8, qualiteDe(propre)));

@@ -1,7 +1,7 @@
 // Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
-import type { Bloc, Gamme, Message } from "../../commun/modele";
+import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { decider, type RegleDure } from "./autonomie";
 import { faire } from "./faire";
 import type { Magasin } from "./magasin";
@@ -40,6 +40,8 @@ export interface Tache {
   nouveaux: Message[];
   /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
   contexte?: string;
+  /** « strict » : cette tâche reste sur les modèles maison, quel que soit le niveau du titulaire (l'écart dû au sas, C3.6). */
+  niveau?: Niveau;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -99,7 +101,8 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   let route: string | undefined;
   const connus = await m.connus();
   const config = m.config();
-  const niveau = config.clone.niveau;
+  // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
+  const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
