@@ -3,6 +3,7 @@
 import { accesGoogle, jetonsGoogle, servicesDe } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
+import { vectoriser } from "./sens";
 
 const LOT_INGESTION = 20;
 
@@ -114,6 +115,8 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     );
     if (enAttente.length) {
       if ((await extraireLot(m, enAttente, recus)) === "reporte") return plus_tard(6 * 3600_000);
+      // Les exemples et décisions du lot, vectorisés tout de suite pour le dossier du tour (lot C3.3).
+      await vectoriser(m, 50);
       return plus_tard(1000);
     }
   }
@@ -167,7 +170,13 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
     const recherche = !recus ? `in:sent after:${AN_MOIS_JOUR(s.depuis)}` : `-in:sent -in:chats -in:drafts after:${AN_MOIS_JOUR(s.depuis)}`;
     const r = await m.env.RELAIS.lotGmail({ acces, recherche, nombre: Math.min(LOT_INGESTION, max - s.lus), ...(s.page ? { page: s.page } : {}) });
     for (const x of r.mails) {
-      if (m.sql("SELECT 1 FROM mails WHERE externe = ?", x.id).length) continue;
+      const deja = m.sql<{ id: number; source: string | null }>("SELECT id, source FROM mails WHERE externe = ?", x.id)[0];
+      // Un mail vu par le premier service (sans rien en tirer) : la source le reprend, et il s'extrait comme les autres.
+      if (deja?.source === "premier_service") {
+        m.sql("UPDATE mails SET source = ?, corps_c = ?, lu_par_ingestion = 0 WHERE id = ?", genre, await m.c(x.corps, "mails:corps"), deja.id);
+        continue;
+      }
+      if (deja) continue;
       // Un mail garde son corps jusqu'à son extraction, au tour suivant. Il n'entre pas dans la boîte du clone (source non nulle).
       m.sql(
         "INSERT INTO mails (sens, de_c, a_c, sujet_c, corps_c, le, lu, lu_par_ingestion, externe, fil, source) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)",

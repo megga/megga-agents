@@ -27,7 +27,7 @@ export interface OutilDef {
 /** Une valeur que l'instance sait être une donnée personnelle : la passerelle la remplace toujours par un jeton. */
 export interface Connu {
   valeur: string;
-  genre: "titulaire" | "personne" | "organisation" | "courriel" | "telephone" | "adresse";
+  genre: "titulaire" | "personne" | "organisation" | "courriel" | "telephone" | "adresse" | "identifiant";
 }
 
 /**
@@ -46,6 +46,11 @@ export interface RequeteModele {
   gamme: Gamme;
   niveau: Niveau;
   systeme: string;
+  /**
+   * La partie des consignes propre à ce tour (le dossier du tour, lot C3.3), placée après `systeme` : `systeme` reste
+   * stable d'un tour à l'autre et profite du cache du fournisseur.
+   */
+  variable?: string;
   outils: OutilDef[];
   /** Le fil rendu par la passerelle au tour précédent de la même tâche ; vide au premier tour. */
   fil?: string;
@@ -86,4 +91,9 @@ export interface ReponseModele {
 /** Ce que la passerelle expose, par une liaison de service : rien d'autre. */
 export interface PasserelleRpc {
   generer(requete: RequeteModele): Promise<ReponseModele>;
+  /**
+   * Les vecteurs de quelques textes (lot C3.3), sur le modèle d'embedding maison : la recherche par le sens se fait dans
+   * l'instance, parmi les vecteurs du seul titulaire. Le coût en millionièmes de dollar.
+   */
+  vecteurs(d: { titulaire: string; textes: string[]; gratuit?: boolean }): Promise<{ vecteurs: number[][]; cout: number }>;
 }

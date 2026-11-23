@@ -80,7 +80,7 @@ describe("l'extraction riche", () => {
     expect(certitudeDe(1)).toBe(0.3);
     expect(certitudeDe(2)).toBe(0.51);
     // Un fait lu n'entre jamais dans les consignes du clone tant que le titulaire ne l'a pas confirmé.
-    expect(await dans(titulaire, async (m) => (await import("../src/titulaire/lectures")).dossier(m as never))).not.toContain("ville: Lyon");
+    expect(await dans(titulaire, async (m) => JSON.stringify(await (await import("../src/titulaire/lectures")).dossier(m as never)))).not.toContain("ville: Lyon");
   });
 
   it("classe chaque mail : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles", async () => {
@@ -195,7 +195,7 @@ describe("l'extraction riche", () => {
     const d = await dans(titulaire, async (m) => {
       m.sql("UPDATE personnes SET vu = 50");
       await consolider(m as never);
-      return (await import("../src/titulaire/lectures")).dossier(m as never);
+      return JSON.stringify(await (await import("../src/titulaire/lectures")).dossier(m as never));
     });
     expect(d).not.toContain("EDF");
     expect(d).not.toContain("julie@exemple.fr");

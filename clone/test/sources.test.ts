@@ -267,7 +267,7 @@ describe("les sources de l'ingestion", () => {
     const d = await dans(titulaire, async (m) => {
       for (let i = 0; i < 40; i++)
         m.sql("INSERT INTO personnes (nom_c, courriel_c, source, confirme, cree_le) VALUES (?, ?, 'gmail_envoyes', 0, ?)", await m.c(`Personne${i}`, "personnes:nom"), await m.c(`p${i}@exemple.fr`, "personnes:courriel"), Date.now());
-      return dossier(m as never);
+      return (await dossier(m as never)).variable;
     });
     expect((d.match(/Personne\d+/g) ?? []).length).toBe(PERSONNES_DEDUITES);
     expect(d).toContain("Personne39");

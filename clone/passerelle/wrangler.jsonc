@@ -22,6 +22,9 @@
     // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14).
     "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
     "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
+    // Le modèle d'embedding (lot C3.3, choix de Julien du 22.11.2026) et son prix (0,0118 $ par million de jetons lus).
+    "MAISON_MODELE_VECTEURS": "@cf/baai/bge-m3",
+    "PRIX_MAISON_VECTEURS": "0.0118,0,0",
     // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 sur la page des
     // prix de Workers AI).
     "PRIX_STANDARD": "2,10,0.1",

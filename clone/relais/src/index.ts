@@ -120,7 +120,56 @@ function identiteDe(jetonIdentite: unknown): { sujet: string; courriel: string }
   }
 }
 
+type Message = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: Partie & { headers?: { name: string; value: string }[] } };
+
+/** Un mail lu chez Gmail : ses en-têtes, et son corps en texte si on le demande (sinon rien d'autre ne passe). */
+async function lireMessage(base: string, acces: string, id: string, avecCorps: boolean): Promise<MailLu> {
+  const format = avecCorps ? "format=full" : "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject";
+  return versMail(await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(id)}?${format}`, acces), avecCorps);
+}
+
+/** Un message déjà lu (dans un fil), mis au format d'un mail lu. */
+function versMail(x: Message, avecCorps: boolean): MailLu {
+  const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
+  return {
+    id: x.id,
+    fil: x.threadId,
+    sens: x.labelIds?.includes("SENT") ? "envoye" : "recu",
+    de: entete("from").slice(0, 300),
+    a: [entete("to"), entete("cc")].filter(Boolean).join(", ").slice(0, 1000),
+    sujet: entete("subject").slice(0, 300),
+    date: Number(x.internalDate) || Date.now(),
+    corps: avecCorps ? corpsDe(x.payload) : "",
+  };
+}
+
 export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
+  async filGmail(d: { acces: string; fil: string }): Promise<MailLu[]> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,100}$/.test(d.fil)) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    let r: { messages?: Message[] };
+    try {
+      r = await lireApi<{ messages?: Message[] }>(`${base}/gmail/v1/users/me/threads/${encodeURIComponent(d.fil)}?format=full`, d.acces);
+    } catch (e) {
+      // Un fil supprimé entre-temps : il n'a plus de mail.
+      if (e instanceof Error && /\(404\)/.test(e.message)) return [];
+      throw e;
+    }
+    // Les vingt derniers : la réponse la plus récente et ce qui la précède.
+    return (r.messages ?? []).slice(-20).map((x) => versMail(x, true));
+  }
+
+  async mailGmail(d: { acces: string; id: string }): Promise<MailLu | null> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,100}$/.test(d.id)) throw new Error("demande invalide");
+    try {
+      return await lireMessage(this.env.GOOGLE_GMAIL_URL.replace(/\/$/, ""), d.acces, d.id, true);
+    } catch (e) {
+      // Un mail supprimé entre-temps : il n'existe plus.
+      if (e instanceof Error && /\(404\)/.test(e.message)) return null;
+      throw e;
+    }
+  }
+
   async lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string }): Promise<string> {
     const { id } = lire(this.env);
     if (!SERVICES_GOOGLE.includes(d.service)) throw new Error("service inconnu");
@@ -192,23 +241,7 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     if (d.page) q.set("pageToken", d.page);
     const liste = await lireApi<{ messages?: { id: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(`${base}/gmail/v1/users/me/messages?${q}`, d.acces);
     const mails: MailLu[] = [];
-    for (const m of liste.messages ?? []) {
-      type Message = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: Partie & { headers?: { name: string; value: string }[] } };
-      // Sans corps (les reçus) : les en-têtes seulement, rien d'autre ne passe.
-      const format = d.corps === false ? "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject" : "format=full";
-      const x = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?${format}`, d.acces);
-      const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
-      mails.push({
-        id: x.id,
-        fil: x.threadId,
-        sens: x.labelIds?.includes("SENT") ? "envoye" : "recu",
-        de: entete("from").slice(0, 300),
-        a: [entete("to"), entete("cc")].filter(Boolean).join(", ").slice(0, 1000),
-        sujet: entete("subject").slice(0, 300),
-        date: Number(x.internalDate) || Date.now(),
-        corps: d.corps === false ? "" : corpsDe(x.payload),
-      });
-    }
+    for (const m of liste.messages ?? []) mails.push(await lireMessage(base, d.acces, m.id, d.corps !== false));
     return { mails, suivante: liste.nextPageToken ?? null, estimation: Number(liste.resultSizeEstimate) || mails.length };
   }
 
