@@ -29,6 +29,8 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import * as ecart from "./ecart";
+import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
 import { effacerEnAttente, type GenreSource, lotIngestion, lotSource, pointDuJour, prochainHoraire, SOURCES } from "./echeances";
@@ -706,6 +708,9 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("DELETE FROM exemples WHERE source = ?", genre);
       m.sql("DELETE FROM faits WHERE source = ? AND confirme = 0", genre);
       m.sql("DELETE FROM decisions WHERE source = ?", genre);
+      // Le jeu : ses tours en cours s'effacent ; ses exemples (des réponses envoyées) partent avec les mails envoyés.
+      jeu.expirer(m, true);
+      if (genre === "gmail_envoyes") m.sql("DELETE FROM exemples WHERE source = 'jeu'");
       // Les brouillons des mails effacés (le premier service).
       m.sql("DELETE FROM brouillons WHERE mail NOT IN (SELECT id FROM mails)");
       oublierVecteurs(m);
@@ -748,6 +753,42 @@ export class Titulaire extends DurableObject<Env> {
     return { sources: await this.sources(), appris: premier.appris(this.m) };
   }
 
+  // ---------- Le jeu « Qui a écrit ça ? » (lot C3.5) ----------
+
+  async jeu() {
+    this.m.titulaire;
+    return jeu.etat(this.m);
+  }
+
+  async commencerJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.commencer(this.m);
+    });
+  }
+
+  /** L'écart dû au sas, en nombres (lot C3.6) : réservé aux essais, la porte ne l'ouvre qu'en mode essai. */
+  async ecart(n: number) {
+    // La porte ne l'ouvre qu'en essai ; l'instance le vérifie aussi.
+    if (this.env.MODE !== "essai") throw new Error("introuvable");
+    return this.enSerie(async () => ecart.mesurerEcart(this.m, n));
+  }
+
+  async tourDuJeu() {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.tourSuivant(this.m);
+    });
+  }
+
+  async repondreJeu(id: number, choix: string, remarque?: string) {
+    if (choix !== "a" && choix !== "b") throw new Error("choix : a ou b");
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.repondre(this.m, id, choix, remarque);
+    });
+  }
+
   /** Les questions de la consolidation qui attendent la réponse du titulaire. */
   async questions(): Promise<{ id: number; genre: string; texte: string; etat: string }[]> {
     const m = this.m;
@@ -779,6 +820,8 @@ export class Titulaire extends DurableObject<Env> {
       await reessayerRevocations(m);
       const revoque = await revoquer(m, j.renouvellement ?? j.acces, j.sujet);
       m.sql("DELETE FROM comptes WHERE fournisseur = 'google'");
+      // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
+      jeu.expirer(m, true);
       m.compter("debranchements");
       return { revoque };
     });

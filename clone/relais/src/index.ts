@@ -125,7 +125,11 @@ type Message = { id: string; threadId: string; labelIds?: string[]; internalDate
 /** Un mail lu chez Gmail : ses en-têtes, et son corps en texte si on le demande (sinon rien d'autre ne passe). */
 async function lireMessage(base: string, acces: string, id: string, avecCorps: boolean): Promise<MailLu> {
   const format = avecCorps ? "format=full" : "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject";
-  const x = await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(id)}?${format}`, acces);
+  return versMail(await lireApi<Message>(`${base}/gmail/v1/users/me/messages/${encodeURIComponent(id)}?${format}`, acces), avecCorps);
+}
+
+/** Un message déjà lu (dans un fil), mis au format d'un mail lu. */
+function versMail(x: Message, avecCorps: boolean): MailLu {
   const entete = (nom: string) => x.payload?.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? "";
   return {
     id: x.id,
@@ -140,6 +144,21 @@ async function lireMessage(base: string, acces: string, id: string, avecCorps: b
 }
 
 export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
+  async filGmail(d: { acces: string; fil: string }): Promise<MailLu[]> {
+    if (!d.acces || !/^[A-Za-z0-9_-]{1,100}$/.test(d.fil)) throw new Error("demande invalide");
+    const base = this.env.GOOGLE_GMAIL_URL.replace(/\/$/, "");
+    let r: { messages?: Message[] };
+    try {
+      r = await lireApi<{ messages?: Message[] }>(`${base}/gmail/v1/users/me/threads/${encodeURIComponent(d.fil)}?format=full`, d.acces);
+    } catch (e) {
+      // Un fil supprimé entre-temps : il n'a plus de mail.
+      if (e instanceof Error && /\(404\)/.test(e.message)) return [];
+      throw e;
+    }
+    // Les vingt derniers : la réponse la plus récente et ce qui la précède.
+    return (r.messages ?? []).slice(-20).map((x) => versMail(x, true));
+  }
+
   async mailGmail(d: { acces: string; id: string }): Promise<MailLu | null> {
     if (!d.acces || !/^[A-Za-z0-9_-]{1,100}$/.test(d.id)) throw new Error("demande invalide");
     try {
