@@ -235,9 +235,7 @@ async function executerOutil(
   const inconnus = await destinatairesInconnus(m, a.nom, e, origine === "titulaire" ? demande : []);
   const dejaFait =
     m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','valide_lot','retouche')", def.domaine, genre) > 0;
-  const regles: RegleDure[] = [];
-  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
-    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
+  const regles = await reglesDures(m);
   const autonomie = m.config().clone.autonomie;
   const d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
@@ -282,8 +280,16 @@ async function executerOutil(
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 
+/** Les règles dures actives du titulaire, déchiffrées. */
+export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
+  const regles: RegleDure[] = [];
+  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
+    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
+  return regles;
+}
+
 /** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
-async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
+export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
   const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
   if (!cibles.length) return [];
   // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à

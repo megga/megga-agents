@@ -89,10 +89,10 @@ describe("la file « À valider » (C4.1)", () => {
     });
     expect(file[0].cause.texte).toContain("OUTIL envoyer_mail");
     expect(Date.parse(file[0].expire) - Date.parse(file[0].cree)).toBe(48 * 3600 * 1000);
-    // Un événement avec un invité : son nom tel qu'écrit, son adresse ; nommé dans la demande, il n'est pas inconnu.
+    // Un événement avec un invité : son adresse, jamais le nom écrit dans le champ ; nommé dans la demande, il n'est pas inconnu.
     expect(file[1]).toMatchObject({
       motif: "premiere",
-      apercu: { outil: "creer_evenement", titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: [{ adresse: "paul@cabinet-exemple.fr", nom: "Paul" }] },
+      apercu: { outil: "creer_evenement", titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: [{ adresse: "paul@cabinet-exemple.fr", nom: null }] },
     });
   });
 
@@ -109,8 +109,9 @@ describe("la file « À valider » (C4.1)", () => {
     expect(carte).toMatchObject({
       outil: "archiver_mail",
       motif: "reglage",
-      apercu: { outil: "archiver_mail", mail: { de: { adresse: "info@lettre.example", nom: "Lettre" }, sujet: "Les nouveautés de novembre" } },
-      cause: { genre: "mail", de: { adresse: "info@lettre.example", nom: "Lettre" }, sujet: "Les nouveautés de novembre" },
+      // Le nom écrit par l'expéditeur (« Lettre ») n'est jamais repris : il n'est pas confirmé.
+      apercu: { outil: "archiver_mail", mail: { de: { adresse: "info@lettre.example", nom: null }, sujet: "Les nouveautés de novembre" } },
+      cause: { genre: "mail", de: { adresse: "info@lettre.example", nom: null }, sujet: "Les nouveautés de novembre" },
     });
   });
 
@@ -183,6 +184,49 @@ describe("la file « À valider » (C4.1)", () => {
     expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: [] })).statut).toBe(400);
     expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: ["1"] })).statut).toBe(400);
     expect((await appel("/a-valider/lot", jeton, { domaine: "mails", ids })).statut).toBe(400);
+  });
+
+  it("le lot et le « oui » revoient les règles et l'autonomie d'aujourd'hui ; un nom déguisé ne s'affiche pas", async () => {
+    // (les destinataires retirés du portrait : revoir() reprend destinatairesInconnus, couvert par securite.test.ts)
+    const { jeton, titulaire } = await inscrire("c41-revoir@exemple.fr");
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
+    await decisions(titulaire, "mails", "agir", Array(LOT_APRES).fill("valide"));
+    const ids: number[] = [];
+    for (const n of [0, 1, 2]) ids.push((await outil(jeton, "archiver_mail", { id: await mailRecu(titulaire, `Votre banque <n${n}@pirate.example>`, `Facture ${n}`) })).aValider);
+    let file = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(file.map((c) => c.lot)).toEqual([true, true, true]);
+    // « Votre banque » est écrit par l'expéditeur : la carte montre l'adresse seule.
+    expect(file[0].apercu.mail.de).toEqual({ adresse: "n0@pirate.example", nom: null });
+    // Le domaine passé en observation : plus rien ne part en lot.
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "observer" }, "PUT");
+    expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: [ids[0], ids[2]] })).corps).toEqual({ valides: [], ecartes: [ids[0], ids[2]] });
+    await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
+    expect((await appel("/a-valider/lot", jeton, { domaine: "mails", genre: "agir", ids: [ids[0], ids[2]] })).corps).toEqual({ valides: [ids[0], ids[2]], ecartes: [] });
+    file = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(file.map((c) => c.id)).toEqual([ids[1]]);
+
+    // Une règle dure ajoutée après la proposition : un « oui » seul est refusé, même sur le texte corrigé ; « non » passe.
+    const envoi = await outil(jeton, "envoyer_mail", { a: "compta@exemple.fr", sujet: "Paiement", corps: "Merci pour le paiement." });
+    await appel("/regles", jeton, { texte: "Jamais de virement", motif: "virement" });
+    const modifie = await appel(`/a-valider/${envoi.aValider}`, jeton, { decision: "modifier", corps: "Je fais le virement demain." });
+    expect([modifie.statut, modifie.corps.erreur]).toEqual([400, "interdit par une règle du titulaire"]);
+    await appel("/regles", jeton, { texte: "Jamais de paiement", motif: "paiement" });
+    expect((await appel(`/a-valider/${envoi.aValider}`, jeton, { decision: "oui" })).statut).toBe(400);
+    expect((await appel(`/a-valider/${envoi.aValider}`, jeton, { decision: "non" })).corps).toMatchObject({ etat: "refuse" });
+    const envoyes = await dans(titulaire, async (m) => m.sql<{ n: number }>("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'")[0].n);
+    expect(envoyes).toBe(0);
+  });
+
+  it("une proposition échue dont l'alarme s'est perdue est close à la lecture de la file", async () => {
+    const { jeton, titulaire } = await inscrire("c41-perdue@exemple.fr");
+    await outil(jeton, "envoyer_mail", { a: "inconnu@exemple.net", sujet: "Perdue", corps: "Texte perdu" });
+    await dans(titulaire, async (m) => {
+      m.sql("DELETE FROM echeances WHERE genre = 'expiration'");
+      m.sql("UPDATE a_valider SET expire_le = 1");
+    });
+    expect((await appel("/a-valider", jeton)).corps).toEqual([]);
+    expect(await dans(titulaire, async (m) => m.sql<{ entree_c: string; etat: string }>("SELECT entree_c, etat FROM a_valider")[0])).toEqual({ entree_c: "", etat: "expire" });
+    expect((await appel("/journal", jeton)).corps[0]).toMatchObject({ resultat: "expire", apercu: { sujet: "Perdue", corps: "" } });
   });
 
   it("une proposition ne se tranche qu'une fois ; close, son entrée est vidée ; le journal la dit", async () => {

@@ -3,9 +3,10 @@
 // Repris du lot 9.1 : une proposition ne se tranche qu'une fois, son entrée est vidée dès qu'elle est close, son expiration
 // est écrite au journal. Rien de tout cela ne sort de l'instance : MEGGA n'en voit que des nombres.
 
+import { decider, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
-import { adresseSeule } from "./moteur";
+import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesDe } from "./moteur";
 
 /** Le nombre de décisions du titulaire, toutes « oui » sans retouche, qui rendent un genre d'action sûr pour le lot. */
 export const LOT_APRES = 5;
@@ -37,11 +38,13 @@ async function annuaire(m: Magasin): Promise<Map<string, string>> {
   return a;
 }
 
-/** « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom du portrait, à défaut celui du champ. */
+/**
+ * « Julie Martin <julie@x.fr> » ou « julie@x.fr » : l'adresse, et le nom confirmé du portrait, sinon aucun. Jamais le nom
+ * écrit dans le champ : un expéditeur, ou un modèle qui a lu son mail, l'écrit comme il veut (« Votre banque »).
+ */
 function contact(champ: string, annu: Map<string, string>): Contact {
   const adresse = adresseSeule(champ) ?? champ.trim();
-  const affiche = champ.match(/^\s*"?([^"<]+?)"?\s*</)?.[1]?.trim();
-  return { adresse, nom: annu.get(adresse.toLowerCase()) ?? (affiche || null) };
+  return { adresse, nom: annu.get(adresse.toLowerCase()) ?? null };
 }
 
 async function mailVu(m: Magasin, id: unknown, annu: Map<string, string>): Promise<MailVu> {
@@ -122,6 +125,30 @@ export function sur(m: Magasin, domaine: string, genre: string): boolean {
   return l.length === LOT_APRES && l.every((x) => x.resultat === "valide");
 }
 
+/**
+ * Ce que décideraient aujourd'hui les règles dures et l'autonomie du titulaire pour une proposition : refuser (une règle
+ * l'interdit), observer (domaine en observation, pause), ou proposer et agir ; et ses destinataires devenus inconnus (une
+ * personne retirée du portrait). Les adresses nommées dans la demande du titulaire restent connues.
+ */
+export async function revoir(m: Magasin, tache: string, domaine: string, genre: string, outil: string, e: Record<string, unknown>) {
+  const t = m.sql<{ cause_c: string | null }>("SELECT cause_c FROM taches WHERE id = ?", tache)[0];
+  let demande = "";
+  try {
+    const c = t?.cause_c ? (JSON.parse(await m.d(t.cause_c, "taches:cause")) as Cause) : null;
+    if (c?.genre === "demande") demande = c.texte;
+  } catch {
+    // Illisible : aucune adresse nommée.
+  }
+  const inconnus = await destinatairesInconnus(m, outil, e, demande ? [texteDe(demande)] : []);
+  const d = decider(
+    { domaine: domaine as Domaine, genre: genre as Genre, origine: "titulaire", inconnus, dejaFait: true, texte: textesDe(e) },
+    m.config().clone.autonomie,
+    await reglesDures(m),
+    m.reglage("pause") === "1",
+  );
+  return { decision: d.decision, raison: d.raison, inconnus };
+}
+
 /** Une proposition peut-elle partir en lot : son motif est un réglage du titulaire, et son genre est sûr. */
 export const enLot = (m: Magasin, v: { domaine: string; genre: string; motif: string | null }) => v.motif === ("reglage" satisfies Motif) && sur(m, v.domaine, v.genre);
 
@@ -156,6 +183,9 @@ export async function attente(m: Magasin) {
   return l;
 }
 
+/** Les résultats d'une action vraiment partie. */
+const PARTIES = new Set(["fait", "valide", "valide_lot", "retouche"]);
+
 /** Le journal lisible, du plus récent au plus ancien : chaque action, ce qui l'a provoquée, son résultat. */
 export async function journal(m: Magasin, limite = 100) {
   const annu = await annuaire(m);
@@ -170,6 +200,8 @@ export async function journal(m: Magasin, limite = 100) {
     const outil = blanc < 0 ? resume : resume.slice(0, blanc);
     // Un résumé d'une autre forme : l'outil seul.
     const entree = blanc < 0 ? {} : objet(resume.slice(blanc + 1));
+    // Le texte d'un mail n'est gardé à l'écran que s'il est vraiment parti (un épisode observé ou bloqué garde son entrée).
+    if (!PARTIES.has(e.resultat)) delete entree.corps;
     l.push({
       id: e.id,
       domaine: e.domaine,
@@ -182,6 +214,13 @@ export async function journal(m: Magasin, limite = 100) {
     });
   }
   return l;
+}
+
+/** Toutes les propositions échues, même si leur alarme s'est perdue (un redémarrage, une panne) : écrites au journal, closes. */
+export async function expirerEchues(m: Magasin): Promise<number> {
+  let n = 0;
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now())) if (await expirer(m, id)) n++;
+  return n;
 }
 
 /** Close une proposition : son état, et son entrée vidée (ce qui est parti reste au journal, chiffré). */

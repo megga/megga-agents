@@ -864,8 +864,12 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   async aValider() {
-    this.m.titulaire;
-    return validation.attente(this.m);
+    const m = this.m;
+    m.titulaire;
+    // Une alarme perdue ne laisse jamais une proposition échue en attente : elle est close ici, en série avec les gestes.
+    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
+      await this.enSerie(() => validation.expirerEchues(m));
+    return validation.attente(m);
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
@@ -892,6 +896,13 @@ export class Titulaire extends DurableObject<Env> {
           ecartes.push(id);
           continue;
         }
+        // Revue avec les règles et l'autonomie d'aujourd'hui : une règle ajoutée, un domaine passé en observation, un
+        // destinataire retiré du portrait la font écarter du lot.
+        const r = await this.revoirProposition(id);
+        if (!r || (r.decision !== "proposer" && r.decision !== "agir") || r.inconnus.length) {
+          ecartes.push(id);
+          continue;
+        }
         try {
           await this.trancherUn(id, "oui", undefined, true);
           valides.push(id);
@@ -902,6 +913,14 @@ export class Titulaire extends DurableObject<Env> {
       if (valides.length) m.compter("validations_en_lot", valides.length);
       return { valides, ecartes };
     });
+  }
+
+  private async revoirProposition(id: number) {
+    const m = this.m;
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string }>("SELECT tache, domaine, genre, outil, entree_c FROM a_valider WHERE id = ?", id)[0];
+    if (!v) return null;
+    const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    return validation.revoir(m, v.tache, v.domaine, v.genre, v.outil, entree);
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
@@ -918,6 +937,11 @@ export class Titulaire extends DurableObject<Env> {
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
+    // Une règle dure ajoutée depuis la proposition l'emporte sur un « oui » (le texte corrigé compris).
+    if (decision !== "non") {
+      const r = await validation.revoir(m, v.tache, v.domaine, v.genre, v.outil, decision === "modifier" && corps ? { ...entree, corps } : entree);
+      if (r.decision === "refuser") throw new Error("interdit par une règle du titulaire");
+    }
     if (decision === "non") {
       validation.clore(m, id, "refuse");
       m.sql(
@@ -1039,6 +1063,9 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
     }
+    // Les propositions échues dont l'échéance s'est perdue.
+    if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
+      await this.enSerie(() => validation.expirerEchues(m));
     const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
     if (prochaine) await this.ctx.storage.setAlarm(prochaine);
   }
