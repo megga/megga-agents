@@ -889,10 +889,10 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Accepter la nouvelle liste d'un serveur en pause. */
-  async accepterOutils(id: string): Promise<{ outils: number }> {
+  async accepterOutils(id: string, vue: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return tiers.accepter(this.m, id);
+      return tiers.accepter(this.m, id, vue);
     });
   }
 

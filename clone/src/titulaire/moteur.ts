@@ -9,7 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, texteArguments } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, texteArguments } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -291,6 +291,9 @@ async function executerOutil(
       return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
     }
     personnel = f === "personnel";
+    // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
+    // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
+    if (!personnel) personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
@@ -324,17 +327,22 @@ async function executerOutil(
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
   let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
-  if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données personnelles partiraient vers un outil tiers." };
+  // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
+  if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
+  if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
   else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
-  // Une lecture tierce permise : faite, et rendue comme une lecture (son résultat est un contenu reçu).
+  const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+  // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
+  // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
     try {
-      return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
+      const contenu = await faire(m, a.nom, e);
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       return echec(x);
     }
   }
-  const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
 
   if (d.decision === "agir") {
     try {

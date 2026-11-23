@@ -127,19 +127,26 @@ function ligne(m: Magasin, id: string): Ligne | undefined {
   return m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs WHERE id = ?", id)[0];
 }
 
+/** Un outil tel que le titulaire le voit avant d'accepter une liste : son nom, ce qu'il dit faire, son genre. */
+type OutilVu = { nom: string; description: string; genre: Genre };
+const vu = (o: OutilGarde): OutilVu => ({ nom: o.nom, description: o.description, genre: o.genre });
+type Changements = { empreinte: string; ajoutes: OutilVu[]; retires: string[]; modifies: OutilVu[] };
+
 /** Les serveurs du catalogue, branchés ou non ; jamais une adresse ni un jeton. */
-export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: { ajoutes: string[]; retires: string[]; modifies: string[] } }[] {
+export function serveurs(m: Magasin): { id: string; nom: string; etat: string; outils: number; changements?: Changements }[] {
   const branches = new Map(m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs").map((l) => [l.id, l]));
   return catalogue(m).map((c) => {
     const l = branches.get(c.id);
     const avant = l ? (JSON.parse(l.outils) as OutilGarde[]) : [];
-    // En pause : ce qui a changé, outil par outil, pour que le titulaire accepte une liste qu'il a vue.
+    // En pause : ce qui a changé, outil par outil, avec l'empreinte de la liste montrée. L'accord porte sur cette empreinte :
+    // une liste que le titulaire n'a pas vue n'est jamais acceptée.
     const a = l?.attente ? (JSON.parse(l.attente) as Attente) : null;
-    const changements = a
+    const changements: Changements | undefined = a
       ? {
-          ajoutes: a.outils.filter((o) => !avant.some((x) => x.nom === o.nom)).map((o) => o.nom),
+          empreinte: a.empreinte,
+          ajoutes: a.outils.filter((o) => !avant.some((x) => x.nom === o.nom)).map(vu),
           retires: avant.filter((o) => !a.outils.some((x) => x.nom === o.nom)).map((o) => o.nom),
-          modifies: a.outils.filter((o) => avant.some((x) => x.nom === o.nom && JSON.stringify(x) !== JSON.stringify(o))).map((o) => o.nom),
+          modifies: a.outils.filter((o) => avant.some((x) => x.nom === o.nom && JSON.stringify(x) !== JSON.stringify(o))).map(vu),
         }
       : undefined;
     return { id: c.id, nom: c.nom, etat: l?.etat ?? "non_branche", outils: avant.length, ...(changements ? { changements } : {}) };
@@ -169,13 +176,15 @@ export async function brancher(m: Magasin, id: string): Promise<{ outils: number
 }
 
 /** Un serveur en pause (sa liste a changé) : le titulaire accepte la nouvelle liste, qui est figée à son tour. */
-export async function accepter(m: Magasin, id: string): Promise<{ outils: number }> {
+export async function accepter(m: Magasin, id: string, vue: string): Promise<{ outils: number }> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const l = ligne(m, id);
   const c = catalogue(m).find((x) => x.id === id);
   if (!l || !c) throw new Error("serveur inconnu");
   if (l.etat !== "pause" || !l.attente) throw new Error("serveur déjà actif");
   const a = JSON.parse(l.attente) as Attente;
+  // L'accord porte sur la liste montrée (son empreinte) : une autre, arrivée entre-temps, se revoit d'abord.
+  if (vue !== a.empreinte) throw new Error("serveur d'outils : il a changé encore, à revoir");
   // La liste acceptée est celle que le titulaire a vue : si le serveur a encore changé depuis, elle est remplacée et il faut
   // un nouvel accord.
   const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
@@ -210,13 +219,48 @@ export function outilsTiers(m: Magasin): DefOutil[] {
  * propre), ou « libre ». Les clés des arguments comptent comme leurs valeurs.
  */
 export async function filtre(m: Magasin, texte: string): Promise<"refus" | "personnel" | "libre"> {
-  if (contientA(texte) || contientSecret(texte)) return "refus";
-  return pseudonymiser(texte, nouvelleTable(), await m.connus()).masques > 0 ? "personnel" : "libre";
+  // Les crochets ôtés : « [ACME] » ne passe pas pour un jeton du sas.
+  const t = texte.replace(/[[\]]/g, " ");
+  if (contientA(t) || contientSecret(t)) return "refus";
+  return pseudonymiser(t, nouvelleTable(), await m.connus()).masques > 0 ? "personnel" : "libre";
+}
+
+/** Les mots d'un texte, ramenés à leur forme simple : lettres et chiffres seulement. */
+const mots = (t: string) => t.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Les arguments portent-ils un mot que le titulaire n'a pas écrit pour cette tâche ? Un outil tiers n'agit seul qu'avec ses
+ * mots à lui (et les valeurs d'une liste de l'outil) : un résumé, une donnée du dossier, un encodage (base64, lettres épelées)
+ * ou ce qu'un serveur a demandé attend son accord, l'appel montré tel quel.
+ */
+export function horsDemande(e: Record<string, unknown>, schema: Record<string, unknown>, demande: string): boolean {
+  const permis = new Set(mots(demande));
+  const proprietes = (schema.properties as Record<string, { enum?: unknown[] }>) ?? {};
+  for (const [k, v] of Object.entries(e)) {
+    if (!(k in proprietes) || typeof v === "boolean" || v == null) continue;
+    if (Array.isArray(proprietes[k].enum) && proprietes[k].enum.includes(v)) continue;
+    if (mots(texteArguments(v)).some((x) => !permis.has(x))) return true;
+  }
+  return false;
 }
 
 /** Tout le texte d'arguments, clés comprises. */
 export const texteArguments = (v: unknown): string =>
   Array.isArray(v) ? v.map(texteArguments).join("\n") : v && typeof v === "object" ? Object.entries(v).map(([k, w]) => `${k}\n${texteArguments(w)}`).join("\n") : v == null ? "" : String(v);
+
+/** Seulement les arguments que l'outil déclare : jamais une clé interne du clone, jamais une clé de plus. */
+function envoyes(o: OutilGarde, e: Record<string, unknown>): Record<string, unknown> {
+  const declares = Object.keys((o.schema.properties as Record<string, unknown>) ?? {});
+  return Object.fromEntries(Object.entries(e).filter(([k]) => !INTERNES.includes(k) && declares.includes(k)));
+}
+
+/** Ce qui partira vers le serveur, tel quel : pour l'aperçu d'un appel tiers proposé. */
+export function aEnvoyer(m: Magasin, modele: string, e: Record<string, unknown>): { serveur: string; outil: string; arguments: Record<string, unknown> } | null {
+  const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
+  const s = ligne(m, id);
+  const o = s ? (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele) : undefined;
+  return s && o ? { serveur: s.nom, outil: o.nom, arguments: envoyes(o, e) } : null;
+}
 
 /** Un texte rendu par un serveur, dans un bloc de données : jamais une consigne, jamais un secret. */
 const bloc = (t: string) => t.replace(/>{3,}/g, (x) => x.split("").join(" ")).replace(/<{3,}/g, (x) => x.split("").join(" "));
@@ -246,10 +290,7 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
     await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
     throw new Error("outil tiers en pause : il a changé, il attend votre accord");
   }
-  // Seulement les arguments que l'outil déclare : jamais une clé interne du clone, jamais une clé de plus.
-  const declares = Object.keys((o.schema.properties as Record<string, unknown>) ?? {});
-  const args = Object.fromEntries(Object.entries(e).filter(([k]) => !INTERNES.includes(k) && declares.includes(k)));
-  const r = await m.env.RELAIS.appelerOutilTiers({ url: c.url, outil: o.nom, arguments: args });
+  const r = await m.env.RELAIS.appelerOutilTiers({ url: c.url, outil: o.nom, arguments: envoyes(o, e) });
   m.compter("tiers_appels");
   // Le texte rendu, sans secret, sans caractère de contrôle ni invisible (les retours à la ligne gardés), ramené à ses formes
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise).

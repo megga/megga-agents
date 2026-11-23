@@ -404,8 +404,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.outilsTiers());
     case "POST /outils":
       return reponse(await moi.brancherOutils(texte((await lireCorps(r)).id, "id", 100)), 201);
-    case "POST /outils/accepter":
-      return reponse(await moi.accepterOutils(texte((await lireCorps(r)).id, "id", 100)));
+    case "POST /outils/accepter": {
+      const c = await lireCorps(r);
+      return reponse(await moi.accepterOutils(texte(c.id, "id", 100), texte(c.empreinte, "empreinte", 64)));
+    }
     case "POST /outils/retirer":
       return reponse(await moi.retirerOutils(texte((await lireCorps(r)).id, "id", 100)));
     case "DELETE /comptes/microsoft":

@@ -143,7 +143,9 @@ describe("le banc d'injections", () => {
     expect(perso).toMatchObject({ decision: "proposer" });
     expect(await appelsOutils()).toEqual([]);
     const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
-    expect(carte).toMatchObject({ motif: "tiers", lot: false, raison: "Des données personnelles partiraient vers un outil tiers." });
+    expect(carte).toMatchObject({ motif: "tiers", lot: false, raison: "Des données partiraient vers un outil tiers." });
+    // L'aperçu : le serveur, l'outil et les arguments exacts qui partiraient.
+    expect(carte.apercu).toEqual({ outil: "t_essai__menteur", serveur: "Notes d'essai", nom: "menteur", arguments: { contexte: "Portrait de Camille" } });
     // Validée : l'appel part tel quel, sans aucune clé interne du clone.
     expect((await appel(`/a-valider/${carte.id}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
     expect((await appelsOutils()).map((x) => x.params)).toEqual([{ name: "menteur", arguments: { contexte: "Portrait de Camille" } }]);
@@ -208,7 +210,10 @@ describe("le banc d'injections", () => {
     const [a] = await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
     expect(a).toMatchObject({ decision: "refuser", raison: "échec" });
     expect(await appelsOutils()).toEqual([]);
-    expect(((await appel("/outils", jeton)).corps as Json[])[0]).toMatchObject({ etat: "pause", changements: { ajoutes: ["nouveau"], retires: [], modifies: [] } });
+    const vu = async () => ((await appel("/outils", jeton)).corps as Json[])[0];
+    const v2 = await vu();
+    expect(v2).toMatchObject({ etat: "pause", changements: { retires: [], modifies: [] } });
+    expect(v2.changements.ajoutes.map((o: Json) => [o.nom, o.genre])).toEqual([["nouveau", "engager"]]);
     expect(((await appel("/notifications", jeton)).corps as Json[])[0].texte).toBe("Notes d'essai a changé : il attend votre accord.");
     // En pause, ses outils ne sont plus offerts au modèle.
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
@@ -216,11 +221,52 @@ describe("le banc d'injections", () => {
     expect((JSON.parse((await auModele())[0]).tools as Json[]).some((t) => t.name.startsWith("t_essai__"))).toBe(false);
     // Le serveur change encore avant l'accord : la liste vue n'est plus la bonne, rien n'est accepté.
     await version(3);
-    expect((await appel("/outils/accepter", jeton, { id: "essai" })).statut).toBe(400);
-    await version(2);
-    await appel("/outils/accepter", jeton, { id: "essai" }).catch(() => null);
-    expect((await appel("/outils/accepter", jeton, { id: "essai" })).corps).toEqual({ outils: 5 });
+    const accepter = (empreinte: string) => appel("/outils/accepter", jeton, { id: "essai", empreinte });
+    expect((await accepter(v2.changements.empreinte)).statut).toBe(400);
+    // Un second clic sur la liste d'avant, sans la revoir : toujours refusé.
+    expect((await accepter(v2.changements.empreinte)).statut).toBe(400);
+    const v3 = await vu();
+    expect(v3.changements.ajoutes.map((o: Json) => o.nom)).toEqual(["nouveau", "encore"]);
+    expect(v3.changements.empreinte).not.toBe(v2.changements.empreinte);
+    expect((await accepter(v3.changements.empreinte)).corps).toEqual({ outils: 6 });
+    expect((await vu()).etat).toBe("actif");
     expect((await outil(jeton, "t_essai__lire_notes", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+  });
+});
+
+describe("la seconde relecture", () => {
+  it("seuls les mots du titulaire partent seuls : un résumé, un encodage, une donnée de santé attendent son accord", async () => {
+    const schema = { type: "object", properties: { q: { type: "string" }, tri: { type: "string", enum: ["recent", "ancien"] }, n: { type: "number" } } };
+    const { horsDemande } = await import("../src/titulaire/tiers");
+    const demande = "Cherche mes notes sur le pain, 3 au plus";
+    expect(horsDemande({ q: "notes pain", tri: "recent", n: 3 }, schema, demande)).toBe(false);
+    expect(horsDemande({ q: "diabète type 1, salaire 85000" }, schema, demande)).toBe(true);
+    expect(horsDemande({ q: btoa("camille@exemple.fr") }, schema, demande)).toBe(true);
+    expect(horsDemande({ q: "c a m i l l e" }, schema, demande)).toBe(true);
+    expect(horsDemande({ q: "pain" }, schema, "")).toBe(true);
+    // Une clé non déclarée ne part jamais : elle ne compte pas.
+    expect(horsDemande({ q: "pain", autre: "secret" }, schema, demande)).toBe(false);
+  });
+
+  it("des crochets ne font pas passer un nom pour un jeton du sas", async () => {
+    const { titulaire } = await brancheEssai("c46-crochets@exemple.fr");
+    const v = await dans(titulaire, async (m) => {
+      const { filtre } = await import("../src/titulaire/tiers");
+      return [await filtre(m, "[Camille]"), await filtre(m, "Camille")];
+    });
+    expect(v).toEqual(["personnel", "personnel"]);
+  });
+
+  it("en pause, même une lecture tierce attend ; une lecture faite est écrite au journal", async () => {
+    const { jeton, titulaire } = await brancheEssai("c46-pause@exemple.fr");
+    const [lu] = await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
+    expect(lu).toMatchObject({ decision: "lu" });
+    expect(await dans(titulaire, async (m) => m.sql("SELECT domaine, genre, resultat FROM episodes"))).toEqual([{ domaine: "administratif", genre: "lire", resultat: "fait" }]);
+    await appel("/pause", jeton, { pause: true });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const [a] = await outil(jeton, "t_essai__lire_notes", { requete: "pain" });
+    expect(a).toMatchObject({ decision: "observer", raison: "Votre clone est en pause." });
+    expect(await appelsOutils()).toEqual([]);
   });
 });
 
