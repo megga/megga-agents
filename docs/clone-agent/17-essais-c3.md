@@ -88,6 +88,16 @@ cd clone && FILS=10 node e2e/ecart.mjs
 
 `ANTHROPIC_API_KEY` doit être dans l'environnement de celui qui lance (Julien). Le titulaire d'essai est effacé à la fin. Le résultat se lit dans le terminal, en nombres. Sans `reel`, le même script joue la mécanique avec le faux modèle.
 
+## Le parcours des écrans
+
+Mes sources, Questions, Brouillons et une partie du jeu, sur la boîte synthétique « camille » ; chaque geste passe par sa confirmation. Le faux Google local ouvre la boîte (`POST /__boite`, `clone/e2e/`). Comme pour C2, `CLONE_DIR` nomme une copie de `clone/` de la branche du clone :
+
+```bash
+cd console && E2E_CLONE_SEUL=1 CLONE_DIR=../clone npx playwright test e2e/clone-c3.spec.ts
+```
+
+`E2E_CAPTURES=<dossier>` garde une capture de chaque écran. Les premières captures ont montré deux défauts, corrigés : Mes sources disait deux fois qu'un service n'était pas branché, et Brouillons et le jeu montraient l'adresse entière de l'expéditeur.
+
 ## Le jeu perdu une fois sur deux, sur la boîte de Julien
 
 C'est le critère de fin de C3. C'est un essai réel, que Julien lance lui-même : MEGGA ne lit jamais sa boîte, et Claude non plus.
