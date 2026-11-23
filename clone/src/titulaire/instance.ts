@@ -678,6 +678,7 @@ export class Titulaire extends DurableObject<Env> {
     const m = this.m;
     m.titulaire;
     const j = await jetonsBoite(m);
+    const f = (await compteBoite(m))?.fournisseur;
     const lignes = new Map(
       m.sql<{ genre: string; mois: number; etat: string; lus: number; estimation: number }>("SELECT genre, mois, etat, lus, estimation FROM sources").map((l) => [l.genre, l]),
     );
@@ -685,8 +686,8 @@ export class Titulaire extends DurableObject<Env> {
       const l = lignes.get(genre);
       return {
         genre,
-        // Le service de la boîte branchée (Gmail ou Outlook) ; sans boîte, celui de Google.
-        service: serviceDe(j?.fournisseur ?? "google", SOURCES[genre].domaine),
+        // Le service de la boîte gardée, même à rebrancher (Gmail ou Outlook) ; sans boîte, celui de Google.
+        service: serviceDe(f ?? "google", SOURCES[genre].domaine),
         branche: brancheDe(j, SOURCES[genre].domaine),
         moisParDefaut: SOURCES[genre].mois,
         ...(l ? { mois: l.mois, etat: l.etat, lus: l.lus, estimation: l.estimation } : { etat: "non_choisie" }),

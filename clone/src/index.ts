@@ -361,7 +361,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /comptes/retour": {
       const c = await lireCorps(r);
-      return reponse(await moi.retourCompte(texte(c.code, "code", 2000), texte(c.etat, "etat", 200)));
+      return reponse(await moi.retourCompte(texte(c.code, "code", 4000), texte(c.etat, "etat", 200)));
     }
     case "GET /ingestion":
       return reponse(await moi.ingestion());

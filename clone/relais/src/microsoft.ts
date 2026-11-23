@@ -278,7 +278,8 @@ export async function lotOutlook(
       if (filtre.length) q.set("$filter", filtre.join(" and "));
       // Le tri seulement sur la date déjà filtrée (Graph refuse un tri sur un autre champ que le premier du filtre).
       if (!filtre.length || r.depuis) q.set("$orderby", `${champDate} desc`);
-      q.set("$count", "true");
+      // Le compte seulement d'un seul dossier : dans toute la boîte, il compterait aussi les envoyés.
+      if (r.dossier === "envoyes" || r.dossier === "reception") q.set("$count", "true");
     }
     url = `${base}${chemin}?${q}`;
   }
@@ -474,9 +475,12 @@ export async function creerEvenementMicrosoft(env: EnvMicrosoft, d: { acces: str
     ...(avec.length ? { attendees: avec.map((address) => ({ emailAddress: { address }, type: "required" })) } : {}),
   }).catch(async (x) => {
     if (!/\(409\)/.test((x as Error).message)) throw x;
-    // Déjà créé à un essai d'avant : c'est fait ; l'événement retrouvé par son identifiant de transaction.
+    // Déjà créé à un essai d'avant : l'événement retrouvé par son identifiant de transaction. Introuvable ainsi : jamais
+    // « échec » pour un événement qui existe peut-être, « incertain ».
     const q = new URLSearchParams({ $filter: `transactionId eq ${chaine(d.id)}`, $top: "1", $select: "id,webLink" });
-    return (await lire<{ value?: Evenement[] }>(`${graph(env)}/me/events?${q}`, d.acces)).value?.[0] ?? null;
+    const trouve = await lire<{ value?: Evenement[] }>(`${graph(env)}/me/events?${q}`, d.acces).catch(() => null);
+    if (!trouve?.value?.[0]) throw new Error("incertain : événement peut-être déjà créé chez Microsoft");
+    return trouve.value[0];
   });
   if (!r || typeof r.id !== "string" || !ID.test(r.id)) throw new Error("Microsoft n'a pas confirmé l'événement");
   return { id: r.id, lien: lienAgenda(r.webLink) };

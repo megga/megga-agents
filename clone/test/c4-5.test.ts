@@ -150,6 +150,8 @@ describe("brancher Outlook (C4.5)", () => {
     const a = await outil(jeton, "chercher_mails", {});
     expect(a.decision).toBe("refuser");
     expect(((await appel("/accueil", jeton)).corps.comptes as Json[])[0]).toMatchObject({ service: "outlook", etat: "a_rebrancher" });
+    // Les sources disent Outlook, même à rebrancher (jamais « Rebrancher Gmail »).
+    expect(((await appel("/sources", jeton)).corps as Json[]).map((x) => x.service)).toEqual(["outlook", "outlook", "outlook_agenda"]);
   });
 });
 
@@ -340,6 +342,28 @@ describe("agir dans Outlook", () => {
       return [(await m.env.RELAIS.creerEvenementMicrosoft(d)).id, (await m.env.RELAIS.creerEvenementMicrosoft(d)).id];
     });
     expect(ids[0]).toBe(ids[1]);
+  });
+
+  it("un événement déjà là selon Microsoft (409), introuvable par sa transaction : « incertain », jamais « échec »", async () => {
+    const { jeton, titulaire } = await inscrire("c45-doublon@exemple.fr");
+    await toutBrancher(jeton);
+    const erreur = await dans(titulaire, async (m) => {
+      const acces = (JSON.parse(await m.d(m.sql<{ jetons_c: string }>("SELECT jetons_c FROM comptes")[0].jetons_c, "comptes:microsoft")) as { acces: string }).acces;
+      return m.env.RELAIS.creerEvenementMicrosoft({ acces, id: "abcdefghijklmnopqrstuv0124", titre: "DOUBLON", debut: "2026-12-04T10:00:00Z", fin: "2026-12-04T11:00:00Z", avec: [], fuseau: "Europe/Paris" }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    });
+    expect(erreur).toMatch(/^incertain/);
+  });
+
+  it("un code de Microsoft long (comptes d'entreprise) passe la porte", async () => {
+    const { jeton } = await inscrire("c45-code-long@exemple.fr");
+    const u = new URL((await appel("/comptes/lien", jeton, { service: "outlook" })).corps.url);
+    const r = await appel("/comptes/retour", jeton, { code: "c".repeat(3000), etat: u.searchParams.get("state") });
+    // Refusé par Microsoft (le faux ne connaît pas ce code), jamais par sa longueur.
+    expect(r.statut).toBe(400);
+    expect(r.corps.erreur).toBe("code invalide ou expiré");
   });
 
   it("le relais ne suit jamais une page suivante hors de Graph", async () => {

@@ -1037,6 +1037,8 @@ function graphe(url, methode, corps, autorisation) {
     if (!a("Calendars.ReadWrite")) return msErreur(403);
     msEcrits++;
     const c = JSON.parse(corps);
+    // « DOUBLON » : Graph répond 409, et ne sait pas retrouver l'événement par sa transaction.
+    if (/DOUBLON/.test(c.subject ?? "")) return msErreur(409);
     // Le même identifiant de transaction : l'événement déjà créé, jamais un second.
     if (c.transactionId && msTransactions.has(c.transactionId)) return json(msTransactions.get(c.transactionId), 201);
     const ev = { id: `ms-ev-cree-${msEcrits}`, subject: c.subject, isAllDay: false, isOrganizer: true, start: c.start, end: c.end, attendees: c.attendees ?? [], responseStatus: { response: "organizer" }, webLink: `https://outlook.live.com/calendar/item/cree-${msEcrits}` };
