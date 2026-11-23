@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { type EtatAccueil, SERVICES } from "@/lib/clone-accueil";
+import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { BrancherCompte, cadre, Confirmer, CONTOUR, lireJson, poster } from "../gestes";
 
@@ -28,14 +28,16 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   // Un compte à rebrancher (l'autorisation retirée chez Google, lot C3.1) reste le compte de l'écran : on le rebranche, ou
   // on le débranche.
   const branches = etat.comptes.filter((c) => (c.etat === "branche" || c.etat === "a_rebrancher") && (SERVICES as readonly string[]).includes(c.service));
-  const libres = SERVICES.filter((s) => !branches.some((c) => c.service === s));
+  // Une seule boîte à la fois (lot C4.5) : une boîte branchée ne laisse à brancher que ses autres services.
+  const fournisseur = branches.length ? fournisseurDe(branches[0].service) : null;
+  const libres = SERVICES.filter((s) => !branches.some((c) => c.service === s) && (!fournisseur || fournisseurDe(s) === fournisseur));
   const compte = branches.find((c) => c.compte)?.compte;
   return (
     <>
-      {branches.length > 0 && (
-        <div className={cadre(false)} data-testid="compte-google">
+      {fournisseur && (
+        <div className={cadre(false)} data-testid={`compte-${fournisseur}`}>
           <div className="flex flex-col gap-0.5">
-            <b>{TC.google}</b>
+            <b>{TC.fournisseurs[fournisseur]}</b>
             {compte && <span className="text-[14px] text-muted-ink">{compte}</span>}
           </div>
           {branches.map((c) =>
@@ -63,12 +65,12 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
       ))}
       {note && <p role="status" className="text-[14px] text-muted-ink">{note}</p>}
       <Confirmer
-        question={TC.debrancherConfirmer}
+        question={TC.debrancherConfirmer(TC.fournisseurs[fournisseur ?? "google"])}
         action={TC.debrancher}
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
         faire={async () => {
-          const r = await poster("/api/clone/comptes/debrancher", {});
+          const r = await poster("/api/clone/comptes/debrancher", { fournisseur: fournisseur ?? "google" });
           // Un refus alors que Google n'est plus branché : déjà débranché ailleurs (un autre onglet), l'écran relu le montre.
           // Sinon, ou si l'écran ne se relit pas, le souci est dit : jamais « débranché » sur un écran qui dit le contraire.
           const relu = await relire();

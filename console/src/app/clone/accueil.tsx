@@ -255,7 +255,7 @@ function CarteAccueilClone({ carte, etat, portrait, occupe, relire }: {
               {branche.compte && <span className="text-[14px] text-muted-ink">{branche.compte}</span>}
             </div>
             {/* Le premier service (lot C3.4) : dès Gmail branché, trois réponses préparées sur sa vraie boîte. */}
-            {carte.service === "gmail" && <PremierService />}
+            {(carte.service === "gmail" || carte.service === "outlook") && <PremierService />}
           </>
         ) : (
           <BrancherCompte service={carte.service} occupe={occupe} {...(aRebrancher ? { libelle: TC.rebrancher(nom) } : {})} />

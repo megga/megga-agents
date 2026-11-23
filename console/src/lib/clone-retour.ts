@@ -1,0 +1,44 @@
+import { auClone, RefusPorte } from "@/lib/clone";
+import { RETOUR_TEMOIN, type Fournisseur } from "@/lib/clone-accueil";
+import { titulaireDe } from "@/lib/clone-session";
+import { origines } from "@/lib/hotes";
+
+// Le retour de l'écran de consentement d'un fournisseur (Google au lot C2.3, Microsoft au lot C4.5 du clone) : l'adresse
+// déclarée chez lui (docs/clone-agent/15). Le code et l'état vont à la porte, au nom du titulaire de la session : l'état n'y
+// vaut que pour lui, une fois, 10 minutes. Puis retour à l'espace du clone, qui dit seulement si c'est branché.
+
+/** L'adresse de l'espace client (app.megga.ai), jamais celle de l'admin (console.megga.ai). */
+const espace = (requete: Request) => origines().app ?? new URL(requete.url).origin;
+
+/** Le chemin du retour de ce fournisseur : le témoin n'est lu que là. */
+export const cheminRetour = (f: Fournisseur) => `/api/clone/${f}`;
+
+/** Le témoin de retour, posé pour 10 minutes ou effacé, sur le chemin du retour de ce fournisseur. */
+export const temoinRetour = (f: Fournisseur, depuisComptes: boolean) =>
+  `${RETOUR_TEMOIN}=${depuisComptes ? "comptes" : ""}; Path=${cheminRetour(f)}; Max-Age=${depuisComptes ? 600 : 0}; HttpOnly; Secure; SameSite=Lax`;
+
+export async function retourCompte(requete: Request, f: Fournisseur): Promise<Response> {
+  const effacer = temoinRetour(f, false);
+  /** Retour à l'espace, ou à Mes comptes si l'on en est parti (le témoin posé par le lien), qui s'efface. */
+  const vers = (resultat: "branche" | "refuse" | "erreur") => {
+    const depuisComptes = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_TEMOIN}=comptes`);
+    const u = new URL(depuisComptes ? "/clone/comptes" : "/clone", espace(requete));
+    u.searchParams.set("compte", resultat);
+    return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });
+  };
+  const t = await titulaireDe(requete);
+  // Sans session : la connexion, et le témoin de retour s'efface aussi.
+  if (!t) return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString(), "set-cookie": effacer } });
+  const q = new URL(requete.url).searchParams;
+  const code = q.get("code") ?? "";
+  const etat = q.get("state") ?? "";
+  if (q.get("error") || !code || !etat) return vers("refuse");
+  if (code.length > 4000 || etat.length > 200) return vers("erreur");
+  try {
+    await auClone(t.lien.titulaire, "/comptes/retour", { code, etat }, process.env, 30_000);
+    return vers("branche");
+  } catch (e) {
+    console.error(`retour de ${f} :`, e instanceof RefusPorte ? e.statut : "panne");
+    return vers(e instanceof RefusPorte && e.statut === 400 ? "refuse" : "erreur");
+  }
+}
