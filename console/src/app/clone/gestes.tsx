@@ -21,15 +21,29 @@ export async function poster(chemin: string, corps: unknown): Promise<{ ok: bool
   return { ok: !!r?.ok, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
-/** Une confirmation avant chaque geste : la question, Annuler, et le geste. */
-export function Confirmer({ question, action, ouvert, fermer, faire }: { question: string; action: string; ouvert: boolean; fermer: () => void; faire: () => Promise<void> }) {
+/** Une confirmation avant chaque geste : la question, Annuler (ou un autre mot pour renoncer), et le geste. */
+export function Confirmer({
+  question,
+  action,
+  ouvert,
+  fermer,
+  faire,
+  renoncer = TC.annuler,
+}: {
+  question: string;
+  action: string;
+  ouvert: boolean;
+  fermer: () => void;
+  faire: () => Promise<void>;
+  renoncer?: string;
+}) {
   const [occupe, setOccupe] = useState(false);
   return (
     <Dialog open={ouvert} onOpenChange={(o) => !o && !occupe && fermer()}>
       <DialogContent className="max-w-[360px] rounded-[24px]">
         <DialogTitle className="pr-6 text-[17px] font-bold">{question}</DialogTitle>
         <div className="mt-2 flex gap-2">
-          <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={fermer}>{TC.annuler}</Button>
+          <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={fermer}>{renoncer}</Button>
           <Button
             type="button"
             className="h-10 flex-1 rounded-full font-bold"

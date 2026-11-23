@@ -10,7 +10,11 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   const router = useRouter();
   const [etat, setEtat] = useState<EtatAccueil>(initial);
   const [ouvert, setOuvert] = useState(false);
-  const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.compteRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Un refus chez Google quand un compte est déjà branché : c'est l'autorisation d'agir qui a été refusée (lot C4.2), pas le compte.
+  const dejaBranche = initial.comptes.some((c) => c.etat === "branche" && (SERVICES as readonly string[]).includes(c.service));
+  const [note, setNote] = useState<string | null>(
+    retour === "refuse" ? (dejaBranche ? TC.autorisationRefusee : TC.compteRefuse) : retour === "erreur" ? TC.erreurGenerale : null,
+  );
   const relire = useCallback(async () => {
     const e = await lireJson<EtatAccueil>("/api/clone/accueil");
     if (e) setEtat(e);

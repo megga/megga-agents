@@ -26,7 +26,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!t) return refus(401);
   const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown } | null;
   const id = c?.id;
-  if (c?.geste !== "annuler" || !Number.isInteger(id) || (id as number) <= 0) return refus(400, TC.erreurChamps);
+  if (c?.geste !== "annuler" || !Number.isInteger(id) || (id as number) <= 0 || (id as number) > 2 ** 31) return refus(400, TC.erreurChamps);
   try {
     await auClone(t.lien.titulaire, `/journal/${id}/annuler`, {});
     return Response.json({ annule: true }, { headers: { "cache-control": "no-store" } });

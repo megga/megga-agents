@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, quand, textePartie } from "@/lib/clone-validation";
+import { useCallback, useEffect, useState } from "react";
+import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, quand, textePartie, texteParti } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { ApercuFixe } from "../a-valider/ecran";
 import { Confirmer, lireJson, poster } from "../gestes";
@@ -18,6 +18,13 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
     const l = await lireJson<LigneJournal[]>("/api/clone/journal");
     if (l) setLignes(l);
   }, []);
+  // Un mail dans sa fenêtre : le journal se relit quand il part, pour dire Validé (ou Échec).
+  const prochain = Math.min(...lignes.flatMap((l) => (l.sortie?.etat === "en_attente" && l.sortie.part ? [Date.parse(l.sortie.part)] : [])));
+  useEffect(() => {
+    if (!Number.isFinite(prochain)) return;
+    const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
+    return () => clearTimeout(t);
+  }, [prochain, relire]);
   if (!lignes.length) return <p className="text-[14px] text-muted-ink">{TC.journalVide}</p>;
   return (
     <>
@@ -46,11 +53,17 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
                   {estMail(l.apercu) && l.apercu.corps && textePartie(l) && (
                     // Parti chez Gmail, le texte avec sa signature, tel qu'il est parti.
                     <p className="m-0 whitespace-pre-wrap text-[14.5px] leading-relaxed">
-                      {l.sortie?.etat === "parti" && l.apercu.signature ? `${l.apercu.corps.trimEnd()}\n\n${l.apercu.signature}` : l.apercu.corps}
+                      {texteParti(l.apercu)}
                     </p>
                   )}
                   {lien && (
-                    <a href={lien} target="_blank" rel="noopener noreferrer" className="self-start text-[14px] font-semibold underline underline-offset-2">
+                    <a
+                      href={lien}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${TC.ouvrir} : ${phrase(l.apercu)}`}
+                      className="self-start text-[14px] font-semibold underline underline-offset-2"
+                    >
                       {TC.ouvrir}
                     </a>
                   )}
@@ -60,6 +73,7 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
                 <div className="px-4 pb-3 max-[760px]:px-3">
                   <button
                     type="button"
+                    aria-label={`${TC.annulerEnvoi} : ${phrase(l.apercu)}`}
                     className="text-[13.5px] font-semibold text-muted-ink"
                     onClick={() => {
                       setNote(null);
@@ -77,6 +91,7 @@ export function EcranJournal({ lignes: initiales }: { lignes: LigneJournal[] }) 
       <Confirmer
         question={TC.annulerEnvoiConfirmer}
         action={TC.annulerEnvoi}
+        renoncer={TC.laisserPartir}
         ouvert={annuler !== null}
         fermer={() => setAnnuler(null)}
         faire={async () => {

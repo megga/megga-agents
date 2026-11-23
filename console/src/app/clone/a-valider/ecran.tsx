@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEvenement, estMail, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
@@ -18,8 +18,17 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
   const [note, setNote] = useState<string | null>(null);
   const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
   // Un mail validé, dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler d'ici.
-  const [envoi, setEnvoi] = useState<number | null>(null);
+  const [envoi, setEnvoi] = useState<{ id: number; part: number } | null>(null);
   const [annuler, setAnnuler] = useState(false);
+  // Le mail parti (sa fenêtre passée) : plus rien à annuler d'ici, la note s'efface.
+  useEffect(() => {
+    if (!envoi) return;
+    const t = setTimeout(() => {
+      setEnvoi(null);
+      setNote((n) => (n === TC.envoiEnCours ? null : n));
+    }, Math.max(0, envoi.part - Date.now()) + 1000);
+    return () => clearTimeout(t);
+  }, [envoi]);
   const relire = useCallback(async () => {
     const l = await lireJson<Carte[]>("/api/clone/a-valider");
     if (l) setListe(l);
@@ -51,7 +60,6 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
             aria-label={`${TC.toutValider(l.length)} : ${TC.genresAction[g]}`}
             onClick={() => {
               setNote(null);
-              setEnvoi(null);
               setDernierLot(g);
               setLot(g);
             }}
@@ -68,7 +76,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
             </p>
           )}
           {envoi !== null && (
-            <button type="button" className="text-[13.5px] font-semibold text-muted-ink" onClick={() => setAnnuler(true)}>
+            <button type="button" className="text-[13.5px] font-semibold text-muted-ink" onClick={() => setAnnuler(true)} data-testid="annuler-envoi">
               {TC.annulerEnvoi}
             </button>
           )}
@@ -81,7 +89,8 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
           relire={relire}
           signaler={(t, e) => {
             setNote(t);
-            setEnvoi(e ?? null);
+            // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
+            if (e) setEnvoi(e);
           }}
           corriger={corriger}
         />
@@ -91,9 +100,11 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
         action={TC.annulerEnvoi}
         ouvert={annuler}
         fermer={() => setAnnuler(false)}
+        renoncer={TC.laisserPartir}
         faire={async () => {
-          const r = await poster("/api/clone/journal", { geste: "annuler", id: envoi });
-          setEnvoi(null);
+          const r = await poster("/api/clone/journal", { geste: "annuler", id: envoi?.id });
+          // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir.
+          if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi(null);
           setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
         }}
       />
@@ -119,7 +130,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
 export function Ligne({ nom, children }: { nom: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 gap-3 text-[14.5px]">
-      <span className="w-16 flex-none text-muted-ink">{nom}</span>
+      <span className="w-20 flex-none text-muted-ink">{nom}</span>
       <span className="min-w-0 flex-1 break-words" suppressHydrationWarning>
         {children}
       </span>
@@ -156,7 +167,7 @@ function CarteAValider({
 }: {
   carte: Carte;
   relire: () => Promise<unknown>;
-  signaler: (t: string | null, envoi?: number) => void;
+  signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
   corriger: (id: number, oui: boolean) => void;
 }) {
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
@@ -244,7 +255,10 @@ function CarteAValider({
           }
           corriger(c.id, false);
           // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
-          if (Number.isInteger(r.corps.envoi)) signaler(TC.envoiEnCours, r.corps.envoi as number);
+          if (Number.isInteger(r.corps.envoi)) {
+            const part = Date.parse(String(r.corps.part ?? ""));
+            signaler(TC.envoiEnCours, { id: r.corps.envoi as number, part: Number.isNaN(part) ? Date.now() + 20_000 : part });
+          }
           await relire();
         }}
       />

@@ -40,9 +40,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
     if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
     const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
-    const r = await auClone<{ etat?: unknown; envoi?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
+    const r = await auClone<{ etat?: unknown; envoi?: unknown; part?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
     // envoi (lot C4.2) : la ligne du journal d'un mail dans sa fenêtre d'annulation, pour l'annuler d'ici.
-    const envoi = Number.isInteger(r.envoi) && (r.envoi as number) > 0 ? { envoi: r.envoi as number } : {};
+    const part = typeof r.part === "string" && !Number.isNaN(Date.parse(r.part)) ? { part: new Date(r.part).toISOString() } : {};
+    const envoi = Number.isInteger(r.envoi) && (r.envoi as number) > 0 ? { envoi: r.envoi as number, ...part } : {};
     return Response.json({ etat: String(r.etat ?? ""), ...envoi }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;

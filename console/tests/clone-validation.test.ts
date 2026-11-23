@@ -3,7 +3,7 @@ import { GET as lireFile, POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as lienCompte } from "@/app/api/clone/comptes/lien/route";
 import { GET as lireJournal, POST as journal } from "@/app/api/clone/journal/route";
 import { oublierSessions } from "@/lib/clone";
-import { type Apercu, causeEnMots, etatLigne, type LigneJournal, lienSur, phrase, plage, textePartie, verbe } from "@/lib/clone-validation";
+import { type Apercu, causeEnMots, etatLigne, type LigneJournal, lienSur, phrase, plage, textePartie, texteParti, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » et le journal (lot C4.1) : des routes qui parlent à la porte au nom du titulaire seul, depuis la
@@ -129,14 +129,14 @@ describe("les mains Google, côté console (C4.2)", () => {
     porte.reponse = { erreur: "envoi introuvable ou déjà parti" };
     expect(await (await journal(ecritJ({ geste: "annuler", id: 7 }))).json()).toEqual({ erreur: TC.dejaParti });
     expect((await journal(ecritJ({ geste: "annuler", id: 7 }, "https://pirate.example"))).status).toBe(403);
-    for (const c of [{ geste: "supprimer", id: 7 }, { geste: "annuler", id: "7" }, { geste: "annuler", id: 0 }]) expect((await journal(ecritJ(c))).status).toBe(400);
+    for (const c of [{ geste: "supprimer", id: 7 }, { geste: "annuler", id: "7" }, { geste: "annuler", id: 0 }, { geste: "annuler", id: 1e300 }]) expect((await journal(ecritJ(c))).status).toBe(400);
     etat.titulaire = null;
     expect((await lireJournal(lu("/api/clone/journal"))).status).toBe(401);
   });
 
   it("le « oui » d'un mail rend sa ligne d'envoi ; l'accès refusé est dit", async () => {
-    porte.reponse = { etat: "valide", envoi: 12, autre: "x" };
-    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ etat: "valide", envoi: 12 });
+    porte.reponse = { etat: "valide", envoi: 12, part: "2026-11-23T12:00:20.000Z", autre: "x" };
+    expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ etat: "valide", envoi: 12, part: "2026-11-23T12:00:20.000Z" });
     porte.reponse = { etat: "valide", envoi: "12" };
     expect(await (await file(ecrit({ geste: "oui", id: 3 }))).json()).toEqual({ etat: "valide" });
     porte.statut = 400;
@@ -172,6 +172,16 @@ describe("les mains Google, côté console (C4.2)", () => {
     expect(lienSur("https://www.google.com/calendar/event?eid=x")).toBe("https://www.google.com/calendar/event?eid=x");
     expect(lienSur("https://mail.google.com.pirate.example/")).toBeNull();
     expect(lienSur("javascript:alert(1)")).toBeNull();
+    // Une adresse que le navigateur ramènerait ailleurs (une redirection de Google) : refusée.
+    expect(lienSur("https://www.google.com/calendar/../url?q=https://pirate.example")).toBeNull();
+    expect(lienSur("http://mail.google.com/mail/x")).toBeNull();
+    // Un état inconnu n'est jamais montré tel quel.
+    expect(etatLigne(l("inconnu", { etat: "autre", lien: null }))).toBe(TC.actions.autre);
+    // Le texte parti, avec sa signature, une fois.
+    const parti = { outil: "envoyer_mail" as const, a: { adresse: "a@b.fr", nom: null }, sujet: "s", corps: "Bonjour", reponseA: null, signature: "Rédigé avec mon assistant" };
+    expect(texteParti(parti)).toBe("Bonjour\n\nRédigé avec mon assistant");
+    expect(texteParti({ ...parti, corps: "Bonjour\n\nRédigé avec mon assistant" })).toBe("Bonjour\n\nRédigé avec mon assistant");
+    expect(texteParti({ ...parti, signature: undefined })).toBe("Bonjour");
   });
 });
 

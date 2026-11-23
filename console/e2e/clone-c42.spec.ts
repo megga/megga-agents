@@ -89,13 +89,14 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(page.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
   await capture(page, "c42-2-comptes-agir");
 
-  // Deux mails préparés par le clone.
+  // Trois mails préparés par le clone.
   await page.goto(`${APP}/clone`);
   await outil(page, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis été", corps: "Bonjour Julie,\n\nVoici le devis.\n\nBelle journée" });
+  await outil(page, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Relance", corps: "Bonjour Julie,\n\nPetite relance.\n\nBelle journée" });
   await outil(page, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Facture", corps: "Bonjour Julie,\n\nVoici la facture.\n\nBelle journée" });
   await page.goto(`${APP}/clone/a-valider`);
   const cartes = page.locator('[data-testid^="carte-"]');
-  await expect(cartes).toHaveCount(2);
+  await expect(cartes).toHaveCount(3);
   // La signature qui partira avec le texte, à l'aperçu.
   await expect(cartes.nth(0)).toContainText("SignatureRédigé avec mon assistant");
   await capture(page, "c42-3-a-valider-signature");
@@ -105,10 +106,21 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await confirmer(page, "Envoyer");
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await capture(page, "c42-4-envoi-en-cours");
-  await page.getByRole("button", { name: "Annuler l'envoi" }).click();
+  await page.getByTestId("annuler-envoi").click();
   await expect(page.getByRole("dialog")).toContainText("Annuler l'envoi de ce mail ?");
+  // Renoncer se dit « Laisser partir » : jamais deux « Annuler » dans la même fenêtre.
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Laisser partir" })).toBeVisible();
   await confirmer(page, "Annuler l'envoi");
   await expect(page.getByText("Envoi annulé.")).toBeVisible();
+
+  // Le deuxième : envoyé, puis annulé depuis le journal.
+  await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await confirmer(page, "Envoyer");
+  await page.goto(`${APP}/clone/journal`);
+  await page.getByRole("button", { name: /^Annuler l'envoi/ }).click();
+  await confirmer(page, "Annuler l'envoi");
+  await expect(page.getByText("Envoi annulé.")).toBeVisible();
+  await page.goto(`${APP}/clone/a-valider`);
 
   // Le second part vraiment, après sa fenêtre.
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
@@ -116,19 +128,16 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]');
-  await expect(lignes).toHaveCount(2);
-  await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(1);
-  // La fenêtre de 20 secondes passée, le journal relu dit Validé, avec le lien vers le fil chez Gmail.
-  await expect(async () => {
-    await page.reload();
-    await expect(lignes.filter({ hasText: "Validé" })).toHaveCount(1);
-  }).toPass({ timeout: 60_000, intervals: [3_000] });
+  await expect(lignes).toHaveCount(3);
+  await expect(lignes.filter({ hasText: "Annulé" })).toHaveCount(2);
+  // La fenêtre passée, le journal se relit seul et dit Validé, avec le lien vers le fil chez Gmail.
+  await expect(lignes.filter({ hasText: "Validé" })).toHaveCount(1, { timeout: 60_000 });
   const parti = lignes.filter({ hasText: "Validé" });
   await parti.locator("summary").click();
   await expect(parti.getByRole("link", { name: "Ouvrir" })).toHaveAttribute("href", /^https:\/\/mail\.google\.com\/mail\/\?authuser=/);
   await expect(parti.locator("p")).toContainText("Voici la facture.");
   await expect(parti.locator("p")).toContainText("Rédigé avec mon assistant");
-  const annule = lignes.filter({ hasText: "Annulé" });
+  const annule = lignes.filter({ hasText: "Annulé" }).first();
   await annule.locator("summary").click();
   await expect(annule.locator("p")).toHaveCount(0);
   await capture(page, "c42-5-journal");

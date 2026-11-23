@@ -27,18 +27,37 @@ export type Carte = {
 };
 
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
-export type Sortie = { etat: string; lien: string | null } | null;
+export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
 
 export type LigneJournal = { id: number; domaine: string; genre: string; apercu: Apercu; cause: Cause; resultat: string; sortie?: Sortie; le: string };
 
 /** Le mot d'une ligne du journal : ce que Google en dit quand l'action n'est pas (encore) partie, sinon le résultat. */
-export const etatLigne = (l: LigneJournal) => (l.sortie && l.sortie.etat !== "parti" ? TC.resultats[l.sortie.etat] : TC.resultats[l.resultat]) ?? l.resultat;
+export const etatLigne = (l: LigneJournal) =>
+  (l.sortie && l.sortie.etat !== "parti" ? TC.resultats[l.sortie.etat] : undefined) ?? TC.resultats[l.resultat] ?? TC.actions.autre;
 
 /** Le texte d'un mail n'est montré que s'il est vraiment parti (ou part, s'il n'est pas allé chez Google). */
 export const textePartie = (l: LigneJournal) => PARTIE.has(l.resultat) && (!l.sortie || l.sortie.etat === "parti");
 
 /** Un lien vers Gmail ou l'agenda, et rien d'autre. */
-export const lienSur = (u: string | null | undefined) => (u && /^https:\/\/(mail\.google\.com|www\.google\.com\/calendar)\//.test(u) ? u : null);
+export function lienSur(u: string | null | undefined): string | null {
+  if (!u) return null;
+  try {
+    // L'adresse lue comme le navigateur la lira (« /calendar/../url » ramené à « /url ») : Gmail, ou l'agenda, rien d'autre.
+    const x = new URL(u);
+    if (x.protocol !== "https:") return null;
+    if (x.host === "mail.google.com" && x.pathname.startsWith("/mail/")) return x.toString();
+    if (x.host === "www.google.com" && x.pathname.startsWith("/calendar/")) return x.toString();
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Le texte d'un mail parti, avec sa signature telle qu'elle est partie (une fois). */
+export function texteParti(a: ApercuMail): string {
+  const sig = a.signature;
+  return sig && !a.corps.trimEnd().endsWith(sig) ? `${a.corps.trimEnd()}\n\n${sig}` : a.corps;
+}
 
 export const estMail = (a: Apercu): a is ApercuMail => a.outil === "envoyer_mail";
 export const estArchive = (a: Apercu): a is ApercuArchive => a.outil === "archiver_mail";
