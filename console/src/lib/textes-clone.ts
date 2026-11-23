@@ -196,6 +196,8 @@ export const TC = {
       declined: (titre: string) => (titre ? `Décliner « ${titre} »` : "Décliner une invitation"),
       tentative: (titre: string) => (titre ? `Répondre « Peut-être » à « ${titre} »` : "Répondre « Peut-être » à une invitation"),
     } as Record<string, (titre: string) => string>,
+    // Un outil tiers (lot C4.6a du clone) : son nom chez l'éditeur, et l'éditeur.
+    tiers: (outil: string, serveur: string) => `Utiliser ${outil} sur ${serveur}`,
     autre: "Une action",
   },
   causes: {
@@ -296,4 +298,26 @@ export const TC = {
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
+  // Les outils tiers (lots C4.6a et C4.6b du clone)
+  outilsTitre: "Outils",
+  nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
+  outilAChange: "Sa liste a changé",
+  horsCatalogue: "Plus proposé",
+  accepterListeConfirmer: (s: string) => `Accepter la nouvelle liste de ${s} ?`,
+  retirerServeurConfirmer: (s: string) => `Retirer ${s} ?`,
+  outilsAjoutes: "Nouveaux",
+  outilsModifies: "Changés",
+  outilsRetires: "Retirés",
+  outilRefuse: "Outil non branché.",
+  outilsStrict: "Aucun outil tiers au niveau Strict.",
+  outilsAChange: "La liste a encore changé.",
+  outilDejaBranche: "Déjà branché.",
+  plafondOutils: "Limite d'outils atteinte ce mois-ci.",
+  outilInterdit: "Le service a refusé.",
+  outilEnAttente: "Outil en attente de votre accord.",
+  outilARebrancher: "Connexion à refaire.",
+  // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
+  genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
+  outilSansReponse: "Pas de réponse du service.",
+  outilDisparu: "Cet outil n'est plus branché.",
 } as const;
