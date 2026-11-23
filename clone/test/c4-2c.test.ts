@@ -151,7 +151,7 @@ describe("étiqueter, modifier un événement, répondre à une invitation (C4.2
     // Un « avant » donné par le modèle n'est jamais repris : l'aperçu ne ment pas.
     const faux = await outil(jeton, "modifier_evenement", { id: 999, titre: "X", avant: { titre: "Réunion banque", debut: "2026-12-05T10:00", fin: "2026-12-05T11:00" } });
     const carte = ((await appel("/a-valider", jeton)).corps as Json[]).find((c) => c.id === faux.aValider);
-    expect(carte.apercu.evenement).toBeNull();
+    expect(carte?.apercu.evenement).toBeNull();
   });
 
   it("un événement figé à la proposition : repris par un autre, il est refusé", async () => {
