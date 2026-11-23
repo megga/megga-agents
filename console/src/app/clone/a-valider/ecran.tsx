@@ -1,0 +1,209 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { type Apercu, type Carte, causeEnMots, estArchive, estEvenement, estMail, groupe, phrase, plage, verbe } from "@/lib/clone-validation";
+import { TC } from "@/lib/textes-clone";
+import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
+
+// La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
+// de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Refuser l'écarte.
+// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Chaque geste passe par une
+// confirmation.
+
+export function EcranAValider({ initial }: { initial: Carte[] }) {
+  const [liste, setListe] = useState<Carte[]>(initial);
+  const [lot, setLot] = useState<string | null>(null);
+  // Le dernier lot ouvert : la fenêtre garde son texte le temps de se fermer.
+  const [dernierLot, setDernierLot] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
+  const relire = useCallback(async () => {
+    const l = await lireJson<Carte[]>("/api/clone/a-valider");
+    if (l) setListe(l);
+  }, []);
+  const corriger = useCallback((id: number, oui: boolean) => {
+    setCorrigees((s) => {
+      if (s.has(id) === oui) return s;
+      const n = new Set(s);
+      if (oui) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  }, []);
+  // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
+  const lots = new Map<string, Carte[]>();
+  for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
+  const enLot = [...lots].filter(([, l]) => l.length > 1);
+  const choisi = dernierLot ? (lots.get(dernierLot) ?? []) : [];
+  return (
+    <>
+      {!liste.length && <p className="text-[14px] text-muted-ink">{TC.rienAValider}</p>}
+      {enLot.map(([g, l]) => (
+        <div key={g} className="trait flex items-center justify-between gap-3 rounded-[22px] bg-bg p-4 max-[760px]:p-3" data-testid={`lot-${g}`}>
+          <b className="min-w-0 truncate">{TC.genresAction[g]}</b>
+          <button
+            type="button"
+            className={PLEIN}
+            disabled={l.some((c) => corrigees.has(c.id))}
+            onClick={() => {
+              setNote(null);
+              setDernierLot(g);
+              setLot(g);
+            }}
+          >
+            {TC.toutValider(l.length)}
+          </button>
+        </div>
+      ))}
+      {note && (
+        <p role="status" className="text-[14px] text-muted-ink">
+          {note}
+        </p>
+      )}
+      {liste.map((c) => (
+        <CarteAValider key={c.id} carte={c} relire={relire} signaler={setNote} corriger={corriger} />
+      ))}
+      <Confirmer
+        question={dernierLot ? TC.toutValiderConfirmer(choisi.length, TC.genresAction[dernierLot] ?? "") : ""}
+        action={TC.valider}
+        ouvert={lot !== null}
+        fermer={() => setLot(null)}
+        faire={async () => {
+          const [domaine, genre] = (dernierLot ?? ":").split(":");
+          const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids: choisi.map((c) => c.id) });
+          if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+          else if (Number(r.corps.valides) < choisi.length) setNote(TC.lotPartiel(Number(r.corps.valides) || 0, choisi.length));
+          await relire();
+        }}
+      />
+    </>
+  );
+}
+
+/** Une ligne de l'aperçu : son nom, puis sa valeur. */
+export function Ligne({ nom, children }: { nom: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 gap-3 text-[14.5px]">
+      <span className="w-16 flex-none text-muted-ink">{nom}</span>
+      <span className="min-w-0 flex-1 break-words" suppressHydrationWarning>
+        {children}
+      </span>
+    </div>
+  );
+}
+
+/** Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités. */
+export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
+  if (estMail(a))
+    return (
+      <>
+        <Ligne nom={TC.a}>{a.a.adresse}</Ligne>
+        <Ligne nom={TC.objet}>{a.sujet}</Ligne>
+      </>
+    );
+  if (estArchive(a)) return a.mail ? <Ligne nom={TC.objet}>{a.mail.sujet}</Ligne> : null;
+  if (estEvenement(a))
+    return (
+      <>
+        <Ligne nom={TC.quand}>{plage(a.debut, a.fin)}</Ligne>
+        {a.avec.length > 0 && <Ligne nom={TC.invites}>{a.avec.map((x) => x.adresse).join(", ")}</Ligne>}
+      </>
+    );
+  return null;
+}
+
+function CarteAValider({
+  carte: c,
+  relire,
+  signaler,
+  corriger,
+}: {
+  carte: Carte;
+  relire: () => Promise<unknown>;
+  signaler: (t: string | null) => void;
+  corriger: (id: number, oui: boolean) => void;
+}) {
+  const corps = estMail(c.apercu) ? c.apercu.corps : null;
+  const [texte, setTexte] = useState(corps ?? "");
+  const [geste, setGeste] = useState<"oui" | "non" | null>(null);
+  // Le dernier geste ouvert : la fenêtre garde son texte le temps de se fermer.
+  const [dernier, setDernier] = useState<"oui" | "non">("oui");
+  const [souci, setSouci] = useState<string | null>(null);
+  const modifie = corps !== null && texte !== corps;
+  const cause = causeEnMots(c.cause, c.apercu);
+  const ouvrir = (g: "oui" | "non") => {
+    signaler(null);
+    setDernier(g);
+    setGeste(g);
+  };
+  const question =
+    dernier === "non"
+      ? TC.refuserActionConfirmer
+      : modifie
+        ? TC.modifieConfirmer
+        : (TC.confirmer[estEvenement(c.apercu) && c.apercu.avec.length ? "invitation" : c.outil] ?? TC.confirmer.autre);
+  return (
+    <div className={cadre(false)} data-testid={`carte-${c.id}`}>
+      <div className="flex flex-col gap-0.5">
+        <b className="min-w-0">{phrase(c.apercu)}</b>
+        {cause && (
+          <span className="min-w-0 text-[14px] text-muted-ink" data-testid="cause">
+            {cause}
+          </span>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <ApercuFixe apercu={c.apercu} />
+      </div>
+      {corps !== null && (
+        <textarea
+          value={texte}
+          aria-label={phrase(c.apercu)}
+          maxLength={20000}
+          rows={Math.min(14, Math.max(5, texte.split("\n").length + 1))}
+          onChange={(e) => {
+            setTexte(e.target.value);
+            corriger(c.id, e.target.value !== corps);
+          }}
+          className="trait w-full resize-y rounded-xl bg-bg px-3 py-2.5 text-[15px] leading-relaxed outline-none"
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={PLEIN} disabled={corps !== null && !texte.trim()} onClick={() => ouvrir("oui")}>
+          {verbe(c.apercu)}
+        </button>
+        <button type="button" className="ml-auto text-[13.5px] font-semibold text-muted-ink" onClick={() => ouvrir("non")}>
+          {TC.refuser}
+        </button>
+        {souci && (
+          <span role="status" className="w-full text-[14px] text-muted-ink">
+            {souci}
+          </span>
+        )}
+      </div>
+      <Confirmer
+        question={question}
+        action={dernier === "non" ? TC.refuser : verbe(c.apercu)}
+        ouvert={geste !== null}
+        fermer={() => setGeste(null)}
+        faire={async () => {
+          setSouci(null);
+          const decision = dernier === "non" ? "non" : modifie ? "modifier" : "oui";
+          const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
+          if (!r.ok) {
+            const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
+            // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
+            if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
+              signaler(erreur);
+              corriger(c.id, false);
+              await relire();
+            } else setSouci(erreur);
+            return;
+          }
+          corriger(c.id, false);
+          await relire();
+        }}
+      />
+    </div>
+  );
+}

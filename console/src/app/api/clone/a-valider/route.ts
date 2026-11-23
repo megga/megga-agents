@@ -1,0 +1,52 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auClone, RefusPorte } from "@/lib/clone";
+import { type Carte, carte } from "@/lib/clone-validation";
+import { titulaireDe } from "@/lib/clone-session";
+import { TC } from "@/lib/textes-clone";
+
+// La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
+// d'action déjà sûr, pour les cartes que le titulaire a vues. Il confirme chaque geste à l'écran avant cet appel.
+
+const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
+const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
+
+export async function GET(requete: Request): Promise<Response> {
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  try {
+    return Response.json((await auClone<Carte[]>(t.lien.titulaire, "/a-valider")).map(carte), { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    console.error("file à valider du clone :", e instanceof RefusPorte ? e.statut : "panne");
+    return refus(503);
+  }
+}
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403);
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown } | null;
+  try {
+    if (c?.geste === "lot") {
+      const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
+      const nom = (v: unknown) => typeof v === "string" && /^[a-z_]{1,40}$/.test(v);
+      if (!nom(c.domaine) || !nom(c.genre) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
+      const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/lot", { domaine: String(c.domaine), genre: String(c.genre), ids });
+      const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+      return Response.json({ valides: n(r.valides), ecartes: n(r.ecartes) }, { headers: { "cache-control": "no-store" } });
+    }
+    const id = entier(c?.id);
+    if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
+    if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
+    const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
+    const r = await auClone<{ etat?: unknown }>(t.lien.titulaire, `/a-valider/${id}`, { decision: c.geste, ...corps });
+    return Response.json({ etat: String(r.etat ?? "") }, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    const statut = e instanceof RefusPorte ? e.statut : 503;
+    if (statut === 400 && e instanceof RefusPorte && /secret/.test(e.message)) return refus(400, TC.erreurSecret);
+    if (statut === 400 && e instanceof RefusPorte && /expirée/.test(e.message)) return refus(409, TC.expiree);
+    if (statut === 400 && e instanceof RefusPorte && /coupé par MEGGA/.test(e.message)) return refus(409, TC.cloneCoupe);
+    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
+    return refus(statut === 400 ? 409 : 503);
+  }
+}
