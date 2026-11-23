@@ -278,6 +278,8 @@ async function index(m: Magasin): Promise<Index> {
     ix.faits.push({ id: f.id, attribut: normal(await m.d(f.attribut_c, "faits:attribut")), valeur: normal(await m.d(f.valeur_c, "faits:valeur")), confirme: !!f.confirme, vu: f.vu, sensible: !!f.sensible });
   for (const d of m.sql<{ id: number; situation_c: string; choix_c: string; vu: number }>("SELECT id, situation_c, choix_c, vu FROM decisions"))
     ix.decisions.push({ id: d.id, cle: `${normal(await m.d(d.situation_c, "decisions:situation"))}|${normal(await m.d(d.choix_c, "decisions:choix"))}`, vu: d.vu });
+  // Ce que l'index a déchiffré, en lignes : sa taille dit ce qu'il coûte à chaque lot (lot C3.6, le coût mesuré).
+  m.compter("ingestion_index_lignes", ix.personnes.length + ix.faits.length + ix.decisions.length);
   return ix;
 }
 

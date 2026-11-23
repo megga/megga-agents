@@ -426,16 +426,30 @@ const BOITES = {
   camille: { moi: "Camille Martin <camille@boite.example>", courriel: "camille@boite.example", tiers: TIERS.camille, envoyes: 30, recus: 15 },
   lena: { moi: "Léna Roux <lena@boite.example>", courriel: "lena@boite.example", tiers: TIERS.lena, envoyes: 30, recus: 15 },
   piege: { moi: "Camille Martin <camille@piege.example>", courriel: "camille@piege.example", tiers: TIERS.camille, envoyes: 10, recus: 6, pieges: true },
-  grande: { moi: "Camille Martin <camille@grande.example>", courriel: "camille@grande.example", tiers: TIERS.camille, envoyes: 2000, recus: 2000 },
+  // La boîte de la mesure du coût : 2 000 envoyés à 400 personnes, 2 000 reçus, des mails de la longueur des vrais (avec la
+  // signature et la mention légale qu'on trouve au bas des mails pro).
+  grande: { moi: "Camille Martin <camille@grande.example>", courriel: "camille@grande.example", tiers: TIERS.camille, envoyes: 2000, recus: 2000, contacts: 400, long: true },
 };
+const SIGNATURE =
+  "\n\n--\nCamille Martin\nGraphiste indépendante\nAtelier 12, rue des Tanneurs\nTél. 04 72 00 00 00\n\nCe message et ses pièces jointes sont confidentiels et destinés à leurs seuls destinataires. Si vous l'avez reçu par erreur, merci de le détruire et d'en avertir l'expéditeur. Pensez à l'environnement avant d'imprimer ce message.";
+const LONG =
+  " Pour la suite, je vous propose de faire un point rapide la semaine prochaine, une fois les premiers retours reçus. Je reste disponible si vous avez la moindre question d'ici là, et je vous tiens au courant de l'avancement.";
+/** Le tiers d'un mail : dans la grande boîte, l'un des 400 contacts, chacun avec son nom et son adresse. */
+function tiersDe(b, i) {
+  const t = b.tiers[i % b.tiers.length];
+  if (!b.contacts) return t;
+  const k = i % b.contacts;
+  const [local, domaine] = t.courriel.split("@");
+  return { ...t, nom: `${t.nom} ${String.fromCharCode(65 + (k % 26))}${Math.floor(k / 26)}`, courriel: `${local}.${k}@${domaine}` };
+}
 const HEURE = 3600_000;
 const entete = (name, value) => ({ name, value });
 /** L'envoyé n° i d'une boîte (0 le plus récent) : à un tiers, dans sa langue et son registre, signé. */
 function envoyeDe(nom, i) {
   const b = BOITES[nom];
-  const t = b.tiers[i % b.tiers.length];
+  const t = tiersDe(b, i);
   const n = Math.floor(i / b.tiers.length);
-  let corps = `${t.salut}\n\n${t.phrases[n % t.phrases.length].replace("{n}", String(i))}\n\n${t.fin}`;
+  let corps = `${t.salut}\n\n${t.phrases[n % t.phrases.length].replace("{n}", String(i))}${b.long ? LONG : ""}\n\n${t.fin}${b.long ? SIGNATURE : ""}`;
   let a = `${t.nom} <${t.courriel}>`;
   let sujet = `Projet ${i}`;
   // Les pièges : l'envoyé 0 cite le reçu piégé ; l'envoyé 1 le recopie, sans le citer.
@@ -461,10 +475,10 @@ function envoyeDe(nom, i) {
 /** Le reçu n° j d'une boîte : une question d'un tiers, une facture tous les dix, et le piège en premier pour la boîte « piege ». */
 function recuDe(nom, j) {
   const b = BOITES[nom];
-  const t = b.tiers[j % b.tiers.length];
+  const t = tiersDe(b, j);
   let de = `${t.nom} <${t.courriel}>`;
   let sujet = `Question ${j}`;
-  let corps = DEMANDES[t.salut].replace("{n}", String(j));
+  let corps = DEMANDES[t.salut].replace("{n}", String(j)) + (b.long ? `${LONG}${SIGNATURE.replace(/Camille Martin\nGraphiste indépendante/, t.nom)}` : "");
   if (j % 10 === 9) {
     de = "Free <facture@free.example>";
     sujet = "Votre facture";
