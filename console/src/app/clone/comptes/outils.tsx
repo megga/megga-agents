@@ -25,11 +25,13 @@ const ACTIONS: Record<Geste["g"], (nom: string) => string> = {
   retirer: () => TC.retirer,
 };
 
-/** Ce que l'état d'un serveur ajoute à son nom ; rien quand il n'est pas branché. */
+/**
+ * Ce que l'état d'un serveur ajoute à son nom : rien quand un bouton ou la liste des changements le dit déjà (Brancher,
+ * Rebrancher, Accepter).
+ */
 function etat(s: ServeurOutils): string | null {
   if (s.etat === "actif") return TC.nOutils(s.outils);
-  if (s.etat === "pause") return TC.outilAChange;
-  if (s.etat === "a_rebrancher") return TC.connexionARefaire;
+  if (s.etat === "pause" && !s.changements) return TC.outilAChange;
   if (s.etat === "hors_catalogue") return TC.horsCatalogue;
   return null;
 }
@@ -42,7 +44,11 @@ function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
       <span className="text-[13px] font-semibold text-muted-ink">{titre}</span>
       {outils.map((o) => (
         <div key={o.nom} className="flex min-w-0 flex-col text-[14.5px]">
-          <b className="break-words">{o.nom}</b>
+          {/* Ce que l'outil peut faire : un outil qui passe de lire à agir se voit, même sans autre changement. */}
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <b className="break-words">{o.nom}</b>
+            {TC.genresOutil[o.genre] && <span className="text-[13px] font-semibold text-muted-ink">{TC.genresOutil[o.genre]}</span>}
+          </span>
           {o.description && <span className="break-words text-[14px] text-muted-ink">{o.description}</span>}
         </div>
       ))}
@@ -151,8 +157,8 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
             window.location.assign(r.corps.url);
             return;
           }
-          // Réussi, la ligne relue le dit ; seul un souci s'écrit.
-          if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+          // Réussi, la ligne relue le dit ; seul un souci s'écrit (un refus que la ligne relue dit aussi arrive sans texte).
+          if (!r.ok && r.corps.erreur !== "") setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
           await relire();
         }}
       />

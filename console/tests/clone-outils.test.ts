@@ -115,6 +115,8 @@ describe("les gestes", () => {
       ["serveur d'outils : il a changé encore, à revoir", TC.outilsAChange],
       ["serveur déjà branché", TC.outilDejaBranche],
       ["serveur d'outils : connexion refusée", TC.erreurBranchement],
+      ["serveur d'outils : à rebrancher", ""],
+      ["serveur inconnu", ""],
     ]) {
       porte.reponse = { erreur };
       expect(await (await geste(ecrit({ geste: "brancher", id: "notion" }))).json()).toEqual({ erreur: attendu });
@@ -163,6 +165,7 @@ describe("un appel tiers à valider", () => {
       [400, "outil tiers en pause : il attend votre accord", TC.outilEnAttente],
       [400, "serveur d'outils : accès interdit", TC.outilInterdit],
       [400, "niveau strict : aucun outil tiers", TC.outilsStrict],
+      [400, "incertain : le serveur d'outils n'a pas répondu", TC.outilSansReponse],
     ] as const) {
       porte.statut = statut;
       porte.reponse = { erreur };

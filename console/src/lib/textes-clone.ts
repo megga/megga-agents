@@ -302,7 +302,6 @@ export const TC = {
   outilsTitre: "Outils",
   nOutils: (n: number) => (n > 1 ? `${n} outils` : `${n} outil`),
   outilAChange: "Sa liste a changé",
-  connexionARefaire: "Connexion à refaire",
   horsCatalogue: "Plus proposé",
   accepterListeConfirmer: (s: string) => `Accepter la nouvelle liste de ${s} ?`,
   retirerServeurConfirmer: (s: string) => `Retirer ${s} ?`,
@@ -316,7 +315,8 @@ export const TC = {
   plafondOutils: "Limite d'outils atteinte ce mois-ci.",
   outilInterdit: "Le service a refusé.",
   outilEnAttente: "Outil en attente de votre accord.",
-  outilARebrancher: "Connexion à refaire dans Mes comptes.",
-  serveur: "Service",
-  outil: "Outil",
+  outilARebrancher: "Connexion à refaire.",
+  // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
+  genresOutil: { lire: "Lit", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
+  outilSansReponse: "Pas de réponse du service.",
 } as const;

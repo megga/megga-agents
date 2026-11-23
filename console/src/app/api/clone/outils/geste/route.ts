@@ -40,6 +40,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && /niveau strict/.test(m)) return refus(409, TC.outilsStrict);
     if (statut === 400 && /a changé encore/.test(m)) return refus(409, TC.outilsAChange);
     if (statut === 400 && /déjà branché|déjà actif/.test(m)) return refus(409, TC.outilDejaBranche);
+    // Une connexion à refaire, un serveur déjà retiré ailleurs : la ligne relue le dit, sans autre texte.
+    if (statut === 400 && /à rebrancher|serveur inconnu/.test(m)) return refus(409, "");
     if (statut === 400) return refus(400, TC.erreurBranchement);
     return refus(503);
   }
