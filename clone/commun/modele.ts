@@ -42,8 +42,11 @@ export type Gamme = "simple" | "standard" | "difficile";
  */
 export type Palier = "leger" | "standard" | "difficile";
 
-/** Pourquoi une tâche a quitté le palier léger : un échec, une écriture au nom du titulaire, un texte dans son style. */
-export type Montee = "echec" | "difficile" | "style";
+/**
+ * Pourquoi une tâche a quitté le palier léger : un échec, une écriture au nom du titulaire, un texte dans son style, une
+ * tâche difficile que l'offre n'ouvre pas.
+ */
+export type Montee = "echec" | "ecriture" | "style" | "difficile";
 
 /** Standard : un modèle extérieur ne reçoit que du pseudonymisé. Strict : rien ne sort, même pseudonymisé. */
 export type Niveau = "standard" | "strict";

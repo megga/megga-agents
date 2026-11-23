@@ -157,7 +157,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     // pseudonymisé : monter change de modèle, jamais de route.
     const depart: Montee | undefined = req.gamme === "difficile" ? undefined : req.reflechie ? "difficile" : req.style ? "style" : undefined;
     const demande: Palier = req.gamme === "difficile" ? "difficile" : depart ? "standard" : "leger";
-    let palier: Palier = plusHaut(fil.palier ?? "leger", demande);
+    // Une tâche difficile que l'offre n'ouvre plus ne reste pas au palier difficile.
+    let palier: Palier = req.reflechie ? "standard" : plusHaut(fil.palier ?? "leger", demande);
     // Une tâche qui part d'emblée au standard compte comme une montée, au premier tour qui l'y mène.
     let montee: Montee | undefined = depart && RANG_PALIER[fil.palier ?? "leger"] < RANG_PALIER.standard ? depart : undefined;
     const prixDe = (p: Palier, long: boolean) =>
@@ -210,14 +211,15 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         let s = await appeler(palier);
         // La montée d'un palier : le modèle léger a échoué (erreur, refus, réponse vide ou coupée), ou il veut écrire au nom
         // du titulaire. Sa réponse est écartée (jamais ajoutée au fil) et le même tour rejoué au palier standard ; son coût
-        // reste compté. Le standard au plafond : la réponse du léger reste, telle quelle.
+        // reste compté. Le standard au plafond : la réponse du léger est écartée quand même, et le tour finit en erreur
+        // (jamais une écriture du léger au nom du titulaire).
         if (palier === "leger") {
           const ecritures = new Set(req.ecritures ?? []);
           const raison: Montee | null =
             s.arret === "erreur" || s.arret === "refus" || !s.blocs.length
               ? "echec"
               : s.blocs.some((b) => b.type === "outil" && ecritures.has(b.nom))
-                ? "difficile"
+                ? "ecriture"
                 : null;
           if (raison) {
             await reglerSur(this.env, "anthropic", reserve, paye, gratuit);
@@ -229,7 +231,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
               palier = "standard";
               montee = raison;
               s = await appeler(palier);
-            }
+            } else s = { ...s, contenu: [], blocs: [], arret: "erreur" };
           }
         }
         fil.palier = palier;

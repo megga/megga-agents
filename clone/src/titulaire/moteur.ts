@@ -132,8 +132,6 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
 
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
   const ecritures = t.outils.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
-  // Le coût réel de la tâche, en millionièmes de dollar, pour le relevé chiffré.
-  let depense = 0;
   let aLu = false;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
@@ -169,7 +167,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       ...(reflechie ? { reflechie: true } : {}),
     });
     m.depenser(rep.cout);
-    depense += rep.cout;
+    // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
+    if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
     compterPaliers(m, rep);
     fil = rep.fil;
     route = rep.route;
@@ -206,8 +205,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
   const garderFil = fil && !((aLu || t.origine === "contenu") && (await googleConnu(m)));
   m.sql(
-    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?), cout = cout + ? WHERE id = ?",
-    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, depense, id,
+    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?) WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, id,
   );
   if (credits) await m.alerteCredits();
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };

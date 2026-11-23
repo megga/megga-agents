@@ -26,9 +26,10 @@ const poser = (titulaire: string, cle: string, valeur: string | number) =>
   dans(titulaire, async (m) => m.sql("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", cle, String(valeur)));
 
 /** Une tâche menée directement par le moteur, comme le font les brouillons, le jeu ou une mission. */
-const tache = (titulaire: string, t: { texte: string; gamme?: Gamme; cout?: number; style?: boolean; niveau?: Niveau; mission?: number }) =>
+const tache = (titulaire: string, t: { texte: string; gamme?: Gamme; cout?: number; style?: boolean; niveau?: Niveau; mission?: number; id?: string }) =>
   dans(titulaire, async (m) =>
     executerTache(m as unknown as Magasin, {
+      ...(t.id ? { id: t.id } : {}),
       origine: t.mission ? "mission" : "titulaire",
       gamme: t.gamme ?? "standard",
       cout: t.cout ?? 1,
@@ -100,7 +101,7 @@ describe("le routage", () => {
     expect(appels[1].messages).toEqual(appels[0].messages);
     // Rien du léger dans le fil du standard : son appel d'outil n'y est pas.
     expect(appels[2].messages.filter((x: Json) => x.role === "assistant")).toHaveLength(1);
-    expect(await leReleve(titulaire)).toMatchObject({ montees_difficile: 1, tours_standard: 2, appels_leger: 1, appels_standard: 2 });
+    expect(await leReleve(titulaire)).toMatchObject({ montees_ecriture: 1, tours_standard: 2, appels_leger: 1, appels_standard: 2 });
     // Une lecture (chercher, lire) ne fait pas monter : seule une écriture au nom du titulaire.
     await viderJournaux();
     await message(jeton, "Bonjour encore.");
@@ -258,6 +259,17 @@ describe("le relevé chiffré", () => {
     for (const [k, v] of Object.entries(rel)) if (k !== "offre" && k !== "cle_version") expect(typeof v, k).toBe("number");
   });
 
+  it("une tâche reprise additionne ses crédits et son coût", async () => {
+    const { titulaire } = await inscrire("c44-reprise@exemple.fr");
+    await tache(titulaire, { texte: "Bonjour.", id: "reprise" });
+    const [un] = await dans(titulaire, async (m) => m.sql("SELECT credits, cout FROM taches WHERE id = 'reprise'"));
+    await tache(titulaire, { texte: "Bonjour encore.", id: "reprise" });
+    const [deux] = await dans(titulaire, async (m) => m.sql("SELECT credits, cout FROM taches WHERE id = 'reprise'"));
+    expect(un.credits).toBe(1);
+    expect(deux.credits).toBe(2);
+    expect(deux.cout).toBeGreaterThan(un.cout);
+  });
+
   it("une instance née en version 9 reçoit le coût et la mission de ses tâches", async () => {
     const { titulaire } = await inscrire("c44-migration@exemple.fr");
     expect(VERSION_SCHEMA).toBe(10);
@@ -289,12 +301,22 @@ describe("le plafond au moment de monter", () => {
     await part.regler(null, 15_000_000 - depense - reserve - 60_000);
     const r = await message(jeton, "ÉCHOUE-LÉGER Bonjour.");
     expect(await modeles()).toEqual(["claude-haiku-5-5"]);
-    expect(r.reponse).toBe("Je ne peux pas faire cela.");
+    // La réponse du léger est écartée : le tour finit en erreur, rien n'est facturé.
+    expect(r.reponse).toBe("Je n'ai pas pu terminer pour le moment.");
     expect(r.credits).toBe(0);
     const rel = await leReleve(titulaire);
     expect(rel.montees_echec).toBeUndefined();
     expect(rel).toMatchObject({ tours_leger: 1, appels_leger: 1 });
     // Aucune réservation oubliée : tout est réglé.
     expect((await part.etat()).reserve).toBe(0);
+  });
+
+  it("le standard au plafond : une écriture du léger au nom du titulaire n'est jamais faite", async () => {
+    const { jeton } = await inscrire("c44-plafond-ecrire@exemple.fr");
+    await viderJournaux();
+    const r = await message(jeton, `OUTIL envoyer_mail ${JSON.stringify({ a: "marc@exemple.net", sujet: "Jeudi", corps: "Oui." })}`);
+    expect(await modeles()).toEqual(["claude-haiku-5-5"]);
+    expect(r.actions).toEqual([]);
+    expect(r.credits).toBe(0);
   });
 });
