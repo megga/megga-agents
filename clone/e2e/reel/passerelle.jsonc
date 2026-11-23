@@ -12,10 +12,13 @@
   "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],
   "vars": {
+    "MODELE_LEGER": "claude-haiku-5-5",
     "MODELE_STANDARD": "claude-sonnet-5-5",
     "MODELE_DIFFICILE": "claude-opus-5-5",
     "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
     "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
+    "PRIX_LEGER": "0.1,0.5,0.01",
+    "PRIX_LEGER_LONG": "0.5,2.5,0.05",
     "PRIX_STANDARD": "2,10,0.1",
     "PRIX_DIFFICILE": "4,20,0.2",
     "PRIX_MAISON_PETIT": "0.2,0.3,0",

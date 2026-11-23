@@ -2,6 +2,7 @@
 // d'autonomie avant chaque outil qui n'est pas une lecture.
 
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
+import { type Offre, OFFRES, POIDS } from "../../commun/offres";
 import { decider, type RegleDure } from "./autonomie";
 import { ecritureGoogle } from "./comptes";
 import { faire } from "./faire";
@@ -54,6 +55,8 @@ export interface Tache {
   niveau?: Niveau;
   /** Ce qui l'a provoquée ; pour une demande du titulaire, son texte par défaut. */
   cause?: Cause;
+  /** Un texte dans le style du titulaire (un brouillon) : la passerelle le confie d'emblée au palier standard (C4.4). */
+  style?: boolean;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -82,7 +85,11 @@ export function adresseSeule(v: unknown): string | null {
   return m ? (m[1] ?? m[2]).toLowerCase() : null;
 }
 
-export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache> {
+export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
+  // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
+  // standard, au poids d'une tâche (lot C4.4).
+  const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
+  const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
   // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
   if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
   const j = m.jauge();
@@ -97,10 +104,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
     const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
-      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c) VALUES (?, ?, ?, 'en_cours', ?, ?, ?)",
-      id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null,
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?)",
+      id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
     );
-  }
+  } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   m.compter("taches");
 
   const actions: ActionMenee[] = [];
@@ -123,6 +130,10 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
   const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
+  // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
+  const ecritures = t.outils.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
+  // Le coût réel de la tâche, en millionièmes de dollar, pour le relevé chiffré.
+  let depense = 0;
   let aLu = false;
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
@@ -153,8 +164,13 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
       fil,
       nouveaux,
       connus,
+      ...(ecritures.length ? { ecritures } : {}),
+      ...(t.style ? { style: true } : {}),
+      ...(reflechie ? { reflechie: true } : {}),
     });
     m.depenser(rep.cout);
+    depense += rep.cout;
+    compterPaliers(m, rep);
     fil = rep.fil;
     route = rep.route;
     m.compter(`route_${rep.route}`);
@@ -189,8 +205,25 @@ export async function executerTache(m: Magasin, t: Tache): Promise<ResultatTache
   // Gmail dans l'instance, choix de Julien du 22.11.2026).
   // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
   const garderFil = fil && !((aLu || t.origine === "contenu") && (await googleConnu(m)));
-  m.sql("UPDATE taches SET fil_c = ?, route = ?, etat = 'finie' WHERE id = ?", garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, id);
+  m.sql(
+    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?), cout = cout + ? WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, depense, id,
+  );
+  if (credits) await m.alerteCredits();
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
+}
+
+/**
+ * Les paliers au relevé chiffré (lot C4.4) : les tours répondus par chaque palier (la part du léger en sort), les appels et
+ * leur coût par palier (une montée en fait deux), les montées par raison.
+ */
+function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; appels?: { palier: string; cout: number }[] }): void {
+  if (rep.palier) m.compter(`tours_${rep.palier}`);
+  if (rep.montee) m.compter(`montees_${rep.montee}`);
+  for (const a of rep.appels ?? []) {
+    m.compter(`appels_${a.palier}`);
+    m.compter(`cout_${a.palier}`, a.cout);
+  }
 }
 
 async function executerOutil(

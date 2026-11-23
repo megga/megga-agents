@@ -56,12 +56,13 @@ describe("le coût", () => {
     const avantMaison = (await caisse("maison").etat()).depense;
     await appel("/messages", jeton, { texte: "Bonjour." });
     const apres = (await caisse("anthropic").etat()).depense;
-    expect(apres - avant).toBe(540);
+    // Le palier léger (lot C4.4) : 120 jetons lus à 0,10 $ et 30 écrits à 0,50 $ le million.
+    expect(apres - avant).toBe(27);
     // Le détecteur d'entités et les vecteurs du tour, sur les modèles maison, sont comptés aussi.
     const maison = (await caisse("maison").etat()).depense - avantMaison;
     expect(maison).toBeGreaterThan(0);
     const releves = (await (await SELF.fetch("https://clone.megga.ai/interne/releves", { headers: { authorization: "Bearer admin-essai" } })).json()) as Json[];
-    expect(releves.find((r) => r.releve.cout_micro)?.releve.cout_micro).toBe(540 + maison);
+    expect(releves.find((r) => r.releve.cout_micro)?.releve.cout_micro).toBe(27 + maison);
   });
 });
 

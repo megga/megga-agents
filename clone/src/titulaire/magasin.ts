@@ -5,7 +5,7 @@
 
 import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/config";
 import type { Connu } from "../../commun/modele";
-import { type Offre, OFFRES } from "../../commun/offres";
+import { type Offre, OFFRES, SEUIL_ALERTE } from "../../commun/offres";
 import type { Env } from "../env";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
@@ -144,6 +144,22 @@ export class Magasin {
     const recharges = Number(this.reglage("recharges") ?? 0);
     const utilises = Number(this.reglage("credits_utilises") ?? 0);
     return { inclus, recharges, utilises, reste: Math.max(0, inclus + recharges - utilises) };
+  }
+
+  /**
+   * Prévenir le titulaire quand il a utilisé 80 % de ses crédits du mois : une seule notification par mois, même après
+   * une recharge qui le ferait repasser sous le seuil.
+   */
+  async alerteCredits(): Promise<boolean> {
+    const j = this.jauge();
+    const total = j.inclus + j.recharges;
+    if (!total || j.utilises < total * SEUIL_ALERTE) return false;
+    const periode = this.reglage("periode") ?? "";
+    if (this.reglage("alerte_credits") === periode) return false;
+    this.poser("alerte_credits", periode);
+    this.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await this.c(`Vous avez utilisé ${Math.round(SEUIL_ALERTE * 100)} % de vos crédits du mois.`, "notifications:texte"), Date.now());
+    this.compter("alertes_credits");
+    return true;
   }
 
   /** La configuration du clone (commun/config.ts), la même que lit le noyau Python. */

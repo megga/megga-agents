@@ -36,6 +36,15 @@ export interface Connu {
  */
 export type Gamme = "simple" | "standard" | "difficile";
 
+/**
+ * Le modèle extérieur qui répond (lot C4.4) : `leger` d'abord, `standard` quand il le faut, `difficile` seulement si
+ * l'instance le demande (gamme difficile). Une tâche ne redescend jamais.
+ */
+export type Palier = "leger" | "standard" | "difficile";
+
+/** Pourquoi une tâche a quitté le palier léger : un échec, une écriture au nom du titulaire, un texte dans son style. */
+export type Montee = "echec" | "difficile" | "style";
+
 /** Standard : un modèle extérieur ne reçoit que du pseudonymisé. Strict : rien ne sort, même pseudonymisé. */
 export type Niveau = "standard" | "strict";
 
@@ -65,6 +74,18 @@ export interface RequeteModele {
   sensibles?: string[];
   /** Un titulaire de l'offre gratuite : sa dépense compte aussi dans la part des gratuits (passerelle/src/tresorerie.ts). */
   gratuit?: boolean;
+  /**
+   * Les outils qui écrivent au nom du titulaire (lot C4.4) : un appel du modèle léger à l'un d'eux est écarté, et le tour
+   * rejoué au palier standard.
+   */
+  ecritures?: string[];
+  /** Un texte dans le style du titulaire (un brouillon de réponse) : directement au palier standard. */
+  style?: boolean;
+  /**
+   * Une tâche difficile que l'offre du titulaire n'ouvre pas (la réflexion approfondie : Pro et Ultra) : faite en gamme
+   * standard, directement au palier standard.
+   */
+  reflechie?: boolean;
 }
 
 export type Route = "maison" | "exterieur";
@@ -86,6 +107,12 @@ export interface ReponseModele {
   motif?: string;
   /** Une réponse qui nommait la technique a été remplacée par la réponse neutre (passerelle/src/identite.ts). */
   identite?: boolean;
+  /** Le palier qui a donné la réponse, quand elle vient de l'extérieur. */
+  palier?: Palier;
+  /** La tâche vient de monter d'un palier, à ce tour, et pourquoi. */
+  montee?: Montee;
+  /** Chaque appel extérieur du tour (deux quand il est monté) : son palier et son coût, en millionièmes de dollar. */
+  appels?: { palier: Palier; cout: number }[];
 }
 
 /** Ce que la passerelle expose, par une liaison de service : rien d'autre. */

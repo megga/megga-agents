@@ -34,6 +34,7 @@ export async function rediger(m: Magasin, mail: { de: string; sujet: string; cor
   const r = await executerTache(m, {
     origine: "contenu",
     gamme: "standard",
+    style: true,
     cout,
     ...(niveau ? { niveau } : {}),
     systeme: `${d.stable}\n${BROUILLON}`,

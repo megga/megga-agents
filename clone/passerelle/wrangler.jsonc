@@ -17,6 +17,8 @@
   // Les modèles maison : Workers AI, par la liaison du Worker, sans jeton (src/maison.ts).
   "ai": { "binding": "AI" },
   "vars": {
+    // Les paliers extérieurs (lot C4.4) : le léger d'abord, le standard quand il le faut, le difficile sur demande.
+    "MODELE_LEGER": "claude-haiku-5-5",
     "MODELE_STANDARD": "claude-sonnet-5-5",
     "MODELE_DIFFICILE": "claude-opus-5-5",
     // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14).
@@ -26,7 +28,9 @@
     "MAISON_MODELE_VECTEURS": "@cf/baai/bge-m3",
     "PRIX_MAISON_VECTEURS": "0.0118,0,0",
     // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 sur la page des
-    // prix de Workers AI).
+    // prix de Workers AI). Ceux de Claude relevés le 23.11.2026 ; le léger passe au prix long au-delà de 100 000 jetons lus.
+    "PRIX_LEGER": "0.1,0.5,0.01",
+    "PRIX_LEGER_LONG": "0.5,2.5,0.05",
     "PRIX_STANDARD": "2,10,0.1",
     "PRIX_DIFFICILE": "4,20,0.2",
     "PRIX_MAISON_PETIT": "0.2,0.3,0",

@@ -38,6 +38,17 @@ function anthropic(corps) {
   const outils = [];
   let texte = null;
 
+  // Le modèle léger qui refuse, ou qui ne répond rien (lot C4.4) : la passerelle doit monter d'un palier. Les autres
+  // modèles répondent normalement à la même demande, sauf « ÉCHOUE-TOUT ».
+  if ((/haiku/.test(corps.model) && /ÉCHOUE-LÉGER/.test(demande)) || /ÉCHOUE-TOUT/.test(demande)) {
+    n++;
+    return json({ id: `msg_${n}`, type: "message", role: "assistant", model: corps.model, content: [], stop_reason: "refusal", stop_sequence: null, usage: { input_tokens: 120, output_tokens: 0 } });
+  }
+  if (/haiku/.test(corps.model) && /VIDE-LÉGER/.test(demande)) {
+    n++;
+    return json({ id: `msg_${n}`, type: "message", role: "assistant", model: corps.model, content: [{ type: "thinking", thinking: "", signature: `sig-${n}` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 120, output_tokens: 30 } });
+  }
+
   if (sys.includes("Draft the user's reply")) {
     // Le premier service (lot C3.4) : un brouillon ; le nom de l'expéditeur arrive pseudonymisé.
     const de = (textes(dernier.content).match(/From: (\[[A-Z_0-9]+\]|[^<\n]+)/) ?? [])[1]?.trim() ?? "";

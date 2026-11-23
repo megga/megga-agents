@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 9;
+export const VERSION_SCHEMA = 10;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -51,6 +51,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT", "UPDATE a_valider SET entree_c = '' WHERE etat <> 'en_attente'"],
   // C4.2 : les sorties vers Google, une table neuve (SCHEMA).
   9: [],
+  // C4.4 : le coût réel de chaque tâche (en millionièmes de dollar) et la mission qui l'a provoquée, pour le relevé chiffré.
+  10: ["ALTER TABLE taches ADD COLUMN cout INTEGER NOT NULL DEFAULT 0", "ALTER TABLE taches ADD COLUMN mission INTEGER"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -66,6 +68,7 @@ export const PREUVES: [number, string, string][] = [
   [2, "mails", "externe"],
   [3, "mails", "classe"],
   [7, "taches", "cause_c"],
+  [9, "taches", "cout"],
 ];
 
 export const SCHEMA = `
@@ -118,7 +121,8 @@ CREATE TABLE IF NOT EXISTS questions (
 -- Le travail du clone.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
-  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT);
+  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
+  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER);
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
