@@ -29,6 +29,7 @@ import {
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
+import * as ecart from "./ecart";
 import * as jeu from "./jeu";
 import * as premier from "./premier";
 import { oublierVecteurs } from "./sens";
@@ -764,6 +765,11 @@ export class Titulaire extends DurableObject<Env> {
       this.m.titulaire;
       return jeu.commencer(this.m);
     });
+  }
+
+  /** L'écart dû au sas, en nombres (lot C3.6) : réservé aux essais, la porte ne l'ouvre qu'en mode essai. */
+  async ecart(n: number) {
+    return this.enSerie(async () => ecart.mesurerEcart(this.m, n));
   }
 
   async tourDuJeu() {

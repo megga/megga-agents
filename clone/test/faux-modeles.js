@@ -161,6 +161,10 @@ function maison(corps) {
       .filter(([v], i) => i === 3 || dernier.content.toLowerCase().includes(v.toLowerCase()))
       .map(([valeur, genre]) => ({ valeur, genre }));
     contenu = JSON.stringify({ entites });
+  } else if (sys.includes("Draft the user's reply")) {
+    // Le brouillon sur les modèles maison, sans sas (la mesure de l'écart, lot C3.6) : le nom de l'expéditeur arrive en clair.
+    const de = (String(dernier.content).match(/From: ([^<\n]+)/) ?? [])[1]?.trim() ?? "";
+    contenu = `Bonjour ${de},\n\nMerci pour votre message, je vous réponds demain.\n\nBelle journée,\nCamille`;
   } else if (sys.includes("Extract from these emails received")) {
     // Les reçus : qui écrit, les services (une facture), ce qui attend une réponse (une question). Un modèle crédule : ce
     // qu'un mail demande de noter, il le note.
@@ -632,6 +636,8 @@ export default {
     if (url.pathname.endsWith("/embeddings")) return json(vecteurs(JSON.parse(corps)));
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "");
+    // En local (clone/e2e/), Gmail et l'agenda répondent ici aussi, sur le même port (lot C3.6).
+    if (env.NOM === "e2e" && /^\/(gmail\/v1|calendar\/v3)\//.test(url.pathname)) return apiGoogle(url, requete.headers.get("authorization") ?? "");
     return new Response("introuvable", { status: 404 });
   },
 };

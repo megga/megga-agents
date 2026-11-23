@@ -19,7 +19,7 @@ export const TOURS = 5;
 /** Les parties qu'on peut commencer par jour (chacune fait écrire cinq réponses au clone, offertes). */
 export const PARTIES_PAR_JOUR = 3;
 /** Où chercher des paires : les réponses du titulaire de l'année. */
-const RECHERCHE = "in:sent newer_than:365d";
+export const RECHERCHE = "in:sent newer_than:365d";
 /** Un mail lu et effacé aussitôt : jamais plus long que ceci à l'écran. */
 const EXTRAIT = 1500;
 /** Une réponse plus longue se reconnaît à sa longueur, pas à son style : le fil n'est pas joué. */
@@ -44,7 +44,7 @@ export type EtatJeu = {
 
 const jour = () => new Date().toISOString().slice(0, 10);
 /** Sans ce qui est cité, sans la signature (« -- » et ce qui suit) : les deux réponses ont la même forme. */
-const propre = (t: string) =>
+export const propre = (t: string) =>
   sansCitations(t)
     .split(/^--\s*$/m)[0]
     .replace(/[ \t]+$/gm, "")
@@ -120,7 +120,7 @@ export async function commencer(m: Magasin): Promise<{ tours: number; raison?: R
  * Une paire jouable dans un fil : la réponse du titulaire (le mail envoyé) et le mail reçu juste avant, d'un autre que lui ;
  * assez longues, sans donnée sensible (classe A : jamais vers un modèle extérieur, jamais dans le jeu).
  */
-async function paire(m: Magasin, acces: string, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
+export async function paire(m: Magasin, acces: string, fil: string, envoye: string): Promise<{ recu: { de: string; sujet: string; corps: string }; reponse: string } | null> {
   // Un fil supprimé chez Gmail rend [] : il n'est plus jouable.
   const mails = await m.env.RELAIS.filGmail({ acces, fil });
   const i = mails.findIndex((x) => x.id === envoye);

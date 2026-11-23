@@ -380,6 +380,12 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
       return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
     }
+    case "POST /essais/ecart": {
+      // Les essais seulement (docs/clone-agent/17-essais-c3.md) : en ligne, la route n'existe pas.
+      if (env.MODE !== "essai") return erreur("introuvable", 404);
+      const n = Number((await lireCorps(r)).n);
+      return reponse(await moi.ecart(Number.isInteger(n) && n > 0 && n <= 20 ? n : 10));
+    }
     case "GET /questions":
       return reponse(await moi.questions());
     case "POST /questions/repondre": {
