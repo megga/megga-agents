@@ -402,8 +402,14 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.debrancher("google"));
     case "GET /outils":
       return reponse(await moi.outilsTiers());
-    case "POST /outils":
-      return reponse(await moi.brancherOutils(texte((await lireCorps(r)).id, "id", 100)), 201);
+    case "POST /outils": {
+      const b = await moi.brancherOutils(texte((await lireCorps(r)).id, "id", 100));
+      return reponse(b, "url" in b ? 200 : 201);
+    }
+    case "POST /outils/retour": {
+      const c = await lireCorps(r);
+      return reponse(await moi.retourOutils(texte(c.code, "code", 4000), texte(c.etat, "etat", 200)), 201);
+    }
     case "POST /outils/accepter": {
       const c = await lireCorps(r);
       return reponse(await moi.accepterOutils(texte(c.id, "id", 100), texte(c.empreinte, "empreinte", 64)));
@@ -489,7 +495,7 @@ export default {
       // reste ne montre aucun détail.
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }

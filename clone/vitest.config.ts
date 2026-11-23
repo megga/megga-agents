@@ -67,6 +67,7 @@ export default defineConfig(async () => ({
               GOOGLE_CLIENT_ID: "client-essai.apps.googleusercontent.com",
               GOOGLE_CLIENT_SECRET: "secret-client-essai",
               GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
+              OUTILS_RETOUR: "https://app.megga.ai/api/clone/outils",
               GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
               GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
               GOOGLE_GMAIL_URL: "https://gmail.google.example",

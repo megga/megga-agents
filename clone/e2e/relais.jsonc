@@ -11,6 +11,7 @@
     "GOOGLE_CLIENT_ID": "client-essai.apps.googleusercontent.com",
     "GOOGLE_CLIENT_SECRET": "secret-client-essai",
     "GOOGLE_RETOUR": "http://app.localhost:3311/api/clone/google",
+    "OUTILS_RETOUR": "http://app.localhost:3311/api/clone/outils",
     "GOOGLE_COMPTES_URL": "http://127.0.0.1:8788/o/oauth2/v2/auth",
     "GOOGLE_JETONS_URL": "http://127.0.0.1:8788/token",
     "GOOGLE_GMAIL_URL": "http://127.0.0.1:8788",

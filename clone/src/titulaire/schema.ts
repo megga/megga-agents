@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 11;
+export const VERSION_SCHEMA = 12;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -55,6 +55,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   10: ["ALTER TABLE taches ADD COLUMN cout INTEGER NOT NULL DEFAULT 0", "ALTER TABLE taches ADD COLUMN mission INTEGER"],
   // C4.6a : les serveurs d'outils tiers branchés, une table neuve (SCHEMA).
   11: [],
+  // C4.6b : la connexion d'un serveur du catalogue (où se connecter, le client, les jetons), chiffrée.
+  12: ["ALTER TABLE serveurs ADD COLUMN connexion_c TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -172,10 +174,11 @@ CREATE TABLE IF NOT EXISTS sources (
 -- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
 -- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; outils : la
 -- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire ; attente : en pause, la
--- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue.
+-- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue. C4.6b : etat a_rebrancher (la
+-- connexion retirée chez l'éditeur) ; connexion_c : où se connecter, le client et les jetons, chiffrés.
 CREATE TABLE IF NOT EXISTS serveurs (
   id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
-  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT);
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);

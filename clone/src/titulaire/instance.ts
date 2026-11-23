@@ -880,11 +880,22 @@ export class Titulaire extends DurableObject<Env> {
     return tiers.serveurs(this.m);
   }
 
-  /** Brancher un serveur du catalogue (le titulaire a confirmé à l'écran). */
-  async brancherOutils(id: string): Promise<{ outils: number }> {
+  /**
+   * Brancher un serveur du catalogue (le titulaire a confirmé à l'écran) ; pour un serveur où il se connecte (lot C4.6b), le
+   * lien de l'écran de l'éditeur.
+   */
+  async brancherOutils(id: string): Promise<{ outils: number } | { url: string }> {
     return this.enSerie(async () => {
       this.m.titulaire;
       return tiers.brancher(this.m, id);
+    });
+  }
+
+  /** Le retour de l'écran de l'éditeur : le serveur branché. */
+  async retourOutils(code: string, etat: string): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.retourOutils(this.m, code, etat);
     });
   }
 

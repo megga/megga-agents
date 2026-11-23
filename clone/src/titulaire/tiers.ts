@@ -5,7 +5,8 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, type OutilTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { auHasard, defiDe, egales } from "./comptes";
 import type { Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
@@ -24,7 +25,7 @@ interface OutilGarde {
   genre: Genre;
 }
 
-type Ligne = { id: string; nom: string; url: string; etat: string; empreinte: string; outils: string; attente: string | null };
+type Ligne = { id: string; nom: string; url: string; etat: string; empreinte: string; outils: string; attente: string | null; connexion_c: string | null };
 /** La liste annoncée par un serveur en pause, en attente de l'accord du titulaire. */
 type Attente = { empreinte: string; outils: OutilGarde[] };
 
@@ -110,7 +111,8 @@ function garder(id: string, c: ServeurCatalogue, outils: OutilTiers[]): OutilGar
   const l: OutilGarde[] = [];
   for (const o of outils) {
     const base = `${PREFIXE}${id}__${o.nom.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);
-    if (vus.has(base)) continue;
+    // Seulement les outils que MEGGA a retenus pour ce serveur (Stripe en lecture) : les autres n'arrivent jamais au modèle.
+    if (vus.has(base) || (c.seulement && !c.seulement.includes(o.nom))) continue;
     const schema = o.schema?.type === "object" || !o.schema?.type ? schemaPropre(o.schema) : null;
     if (!schema || JSON.stringify(schema).length > 4000) continue;
     vus.add(base);
@@ -127,7 +129,7 @@ function garder(id: string, c: ServeurCatalogue, outils: OutilTiers[]): OutilGar
 }
 
 function ligne(m: Magasin, id: string): Ligne | undefined {
-  return m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente FROM serveurs WHERE id = ?", id)[0];
+  return m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente, connexion_c FROM serveurs WHERE id = ?", id)[0];
 }
 
 /** Un outil tel que le titulaire le voit avant d'accepter une liste : son nom, ce qu'il dit faire, son genre. */
@@ -160,27 +162,119 @@ export function serveurs(m: Magasin): { id: string; nom: string; etat: string; o
   return [...liste, ...sortis];
 }
 
-/** Brancher un serveur du catalogue : sa liste d'outils lue, figée (son empreinte), gardée. */
-export async function brancher(m: Magasin, id: string): Promise<{ outils: number }> {
+/** La connexion d'un serveur du catalogue (lot C4.6b) : où se connecter, le client enregistré, les jetons. */
+type Connexion = { config: ConfigOAuth; jetons: JetonsOutils };
+
+/** Les appels d'outils tiers par mois, selon l'offre (choix de Julien du 23.11.2026). */
+export const PLAFONDS: Record<string, number> = { free: 50, plus: 500, pro: 3000, ultra: 10000, local: 10000 };
+
+const ETIQUETTE = "serveurs:connexion";
+
+/** La connexion retirée chez l'éditeur : le serveur attend d'être rebranché, et le titulaire est prévenu. */
+async function perdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<never> {
+  m.sql("UPDATE serveurs SET etat = 'a_rebrancher', maj_le = ? WHERE id = ?", Date.now(), l.id);
+  m.compter("tiers_a_rebrancher");
+  await notifier(m, `${nettoyer(c.nom, 60)} : la connexion est à refaire.`);
+  throw new Error("serveur d'outils : à rebrancher");
+}
+
+/** Un jeton d'accès valable une minute au moins : le gardé, ou un neuf par le relais. Rien pour un serveur sans connexion. */
+async function jeton(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<string | undefined> {
+  if (!c.oauth) return undefined;
+  const x = l.connexion_c ? (JSON.parse(await m.d(l.connexion_c, ETIQUETTE)) as Connexion) : null;
+  if (!x) return perdue(m, l, c);
+  if (x.jetons.expire - Date.now() > 60_000) return x.jetons.acces;
+  const neuf = x.jetons.renouvellement ? await m.env.RELAIS.renouvelerOutils({ config: x.config, serveur: c.url, renouvellement: x.jetons.renouvellement }) : null;
+  if (!neuf) return perdue(m, l, c);
+  const jetons = { ...neuf, renouvellement: neuf.renouvellement ?? x.jetons.renouvellement };
+  // Gardé, et repris par la suite de cet appel : un seul renouvellement.
+  l.connexion_c = await m.c(JSON.stringify({ config: x.config, jetons }), ETIQUETTE);
+  m.sql("UPDATE serveurs SET connexion_c = ? WHERE id = ?", l.connexion_c, l.id);
+  return jetons.acces;
+}
+
+/** Un appel au serveur avec son jeton : un accès refusé veut dire une connexion retirée chez l'éditeur. */
+async function avecJeton<T>(m: Magasin, l: Ligne, c: ServeurCatalogue, f: (jeton?: string) => Promise<T>): Promise<T> {
+  const j = await jeton(m, l, c);
+  try {
+    return await f(j);
+  } catch (x) {
+    if (c.oauth && (x as Error).message === "serveur d'outils : accès refusé") return perdue(m, l, c);
+    throw x;
+  }
+}
+
+/**
+ * Le lien de l'écran de connexion de l'éditeur, pour brancher (ou rebrancher) un serveur du catalogue. L'état (à usage
+ * unique, 10 minutes), le vérificateur PKCE et la configuration restent ici, chiffrés.
+ */
+async function lien(m: Magasin, c: ServeurCatalogue): Promise<{ url: string }> {
+  const config = await m.env.RELAIS.preparerOutils({ url: c.url });
+  const etat = auHasard(32);
+  const verificateur = auHasard(48);
+  const url = await m.env.RELAIS.lienOutils({ config, serveur: c.url, etat, defi: await defiDe(verificateur) });
+  m.poser(
+    "outils_attente",
+    JSON.stringify({ etat, id: c.id, verificateur_c: await m.c(verificateur, "reglages:outils_attente"), config_c: await m.c(JSON.stringify(config), "reglages:outils_attente"), expire: Date.now() + 10 * 60_000 }),
+  );
+  return { url };
+}
+
+/** Le retour de l'éditeur : le code échangé par le relais, les jetons gardés chiffrés, la liste lue et figée. */
+export async function retourOutils(m: Magasin, code: string, etat: string): Promise<{ outils: number }> {
+  const a = JSON.parse(m.reglage("outils_attente") ?? "null") as { etat: string; id: string; verificateur_c: string; config_c: string; expire: number } | null;
+  if (!a || !egales(a.etat, etat)) throw new Error("lien de branchement invalide ou expiré");
+  // À usage unique, même quand la suite échoue.
+  m.sql("DELETE FROM reglages WHERE cle = 'outils_attente'");
+  if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  const c = catalogue(m).find((x) => x.id === id);
+  const c = catalogue(m).find((x) => x.id === a.id && x.oauth);
   if (!c) throw new Error("serveur inconnu");
-  if (ligne(m, id)) throw new Error("serveur déjà branché");
-  const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
-  const gardes = garder(id, c, outils);
-  const e = await empreinte(gardes);
+  const config = JSON.parse(await m.d(a.config_c, "reglages:outils_attente")) as ConfigOAuth;
+  const jetons = await m.env.RELAIS.echangerOutils({ config, serveur: c.url, code, verificateur: await m.d(a.verificateur_c, "reglages:outils_attente") });
+  const connexion = await m.c(JSON.stringify({ config, jetons } satisfies Connexion), ETIQUETTE);
+  const l = ligne(m, c.id);
+  if (l) {
+    // Rebrancher : la liste figée reste ; un changement se verra au prochain appel.
+    if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), c.id);
+    return { outils: (JSON.parse(l.outils) as OutilGarde[]).length };
+  }
+  const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url, jeton: jetons.acces });
+  return inscrire(m, c, outils, connexion);
+}
+
+/** Un serveur branché : sa liste gardée et figée (son empreinte). */
+async function inscrire(m: Magasin, c: ServeurCatalogue, outils: OutilTiers[], connexion: string | null): Promise<{ outils: number }> {
+  const gardes = garder(c.id, c, outils);
   m.sql(
-    "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le) VALUES (?, ?, ?, 'actif', ?, ?, ?, ?)",
-    id,
+    "INSERT INTO serveurs (id, nom, url, etat, empreinte, outils, cree_le, maj_le, connexion_c) VALUES (?, ?, ?, 'actif', ?, ?, ?, ?, ?)",
+    c.id,
     c.nom,
     c.url,
-    e,
+    await empreinte(gardes),
     JSON.stringify(gardes),
     Date.now(),
     Date.now(),
+    connexion,
   );
   m.compter("tiers_branchements");
   return { outils: gardes.length };
+}
+
+/**
+ * Brancher un serveur du catalogue : sa liste d'outils lue, figée (son empreinte), gardée. Un serveur où le titulaire se
+ * connecte (lot C4.6b) rend d'abord le lien de l'écran de l'éditeur ; il se branche au retour.
+ */
+export async function brancher(m: Magasin, id: string): Promise<{ outils: number } | { url: string }> {
+  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
+  const c = catalogue(m).find((x) => x.id === id);
+  if (!c) throw new Error("serveur inconnu");
+  const l = ligne(m, id);
+  if (l && !(c.oauth && l.etat === "a_rebrancher")) throw new Error("serveur déjà branché");
+  if (c.oauth) return lien(m, c);
+  const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
+  return inscrire(m, c, outils, null);
 }
 
 /** Un serveur en pause (sa liste a changé) : le titulaire accepte la nouvelle liste, qui est figée à son tour. */
@@ -195,7 +289,7 @@ export async function accepter(m: Magasin, id: string, vue: string): Promise<{ o
   if (vue !== a.empreinte) throw new Error("serveur d'outils : il a changé encore, à revoir");
   // La liste acceptée est celle que le titulaire a vue : si le serveur a encore changé depuis, elle est remplacée et il faut
   // un nouvel accord.
-  const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
+  const { outils } = await avecJeton(m, l, c, (jeton) => m.env.RELAIS.listerOutilsTiers({ url: c.url, jeton }));
   const gardes = garder(id, c, outils);
   const e = await empreinte(gardes);
   if (e !== a.empreinte) {
@@ -326,10 +420,18 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   const s = ligne(m, id);
   const c = catalogue(m).find((x) => x.id === id);
   if (!s || !c) throw new Error("outil tiers inconnu : serveur retiré");
+  if (s.etat === "a_rebrancher") throw new Error("serveur d'outils : à rebrancher");
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele);
   if (!o) throw new Error("outil tiers inconnu");
-  const { outils } = await m.env.RELAIS.listerOutilsTiers({ url: c.url });
+  // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
+  const mois = `tiers_mois:${new Date().toISOString().slice(0, 7)}`;
+  const faits = Number(m.reglage(mois) ?? 0);
+  if (faits >= (PLAFONDS[m.reglage("offre") ?? "free"] ?? PLAFONDS.free)) {
+    m.compter("tiers_plafond");
+    throw new Error("plafond d'outils tiers atteint ce mois-ci");
+  }
+  const { outils } = await avecJeton(m, s, c, (jeton) => m.env.RELAIS.listerOutilsTiers({ url: c.url, jeton }));
   const gardes = garder(id, c, outils);
   const e2 = await empreinte(gardes);
   if (e2 !== s.empreinte) {
@@ -338,7 +440,8 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
     await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
     throw new Error("outil tiers en pause : il a changé, il attend votre accord");
   }
-  const r = await m.env.RELAIS.appelerOutilTiers({ url: c.url, outil: o.nom, arguments: envoyes(o, e) });
+  m.poser(mois, faits + 1);
+  const r = await avecJeton(m, s, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: envoyes(o, e) }));
   m.compter("tiers_appels");
   // Le texte rendu, sans secret, sans caractère de contrôle ni invisible (les retours à la ligne gardés), ramené à ses formes
   // simples (un « ＞＞＞ » pleine chasse devient « >>> », que le bloc neutralise).
