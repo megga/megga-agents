@@ -500,7 +500,7 @@ export class Titulaire extends DurableObject<Env> {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: [...OUTILS_CLONE, ...tiers.outilsTiers(m)], nouveaux: [demande], contexte,
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, nouveaux: [demande], contexte,
         });
       } catch (e) {
         await garder(null, 0);

@@ -9,7 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, texteArguments, utilisable } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -58,6 +58,8 @@ export interface Tache {
   cause?: Cause;
   /** Un texte dans le style du titulaire (un brouillon) : la passerelle le confie d'emblée au palier standard (C4.4). */
   style?: boolean;
+  /** Les services branchés (lot C4.6) : offerts par un seul outil qui les ouvre, leurs outils chargés à la demande. */
+  tiers?: boolean;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -132,7 +134,12 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
 
   // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
-  const ecritures = t.outils.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
+  // Les outils offerts : ceux de la tâche, et l'outil qui ouvre un service branché ; ceux d'un service s'ajoutent quand le
+  // modèle l'ouvre (lot C4.6, le chargement à la demande).
+  const offerts = [...t.outils];
+  const ouvreur = t.tiers ? ouvrir(m) : null;
+  if (ouvreur) offerts.push(ouvreur);
+  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = false;
@@ -161,11 +168,11 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       gratuit: (m.reglage("offre") ?? "free") === "free",
       systeme: t.systeme,
       ...(t.variable ? { variable: t.variable } : {}),
-      outils: pourModele(t.outils),
+      outils: pourModele(offerts),
       fil,
       nouveaux,
       connus,
-      ...(ecritures.length ? { ecritures } : {}),
+      ...(ecrituresDe().length ? { ecritures: ecrituresDe() } : {}),
       ...(t.style ? { style: true } : {}),
       ...(reflechie ? { reflechie: true } : {}),
     });
@@ -195,7 +202,20 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     if (!appels.length) break;
     const resultats: Bloc[] = [];
     for (const a of appels) {
-      const r = await executerOutil(m, a, t.outils, t.origine, id, t.nouveaux, aLu, aLuTiers);
+      // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
+      if (ouvreur && a.nom === OUVRIR) {
+        const service = String((a.entree ?? {}).service ?? "");
+        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service) : [];
+        for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        resultats.push(
+          neufs.length
+            ? { type: "resultat", id: a.id, contenu: `Tools of ${service} are now available: ${neufs.map((o) => o.nom).join(", ")}.` }
+            : { type: "resultat", id: a.id, contenu: "Unknown or unavailable service.", erreur: true },
+        );
+        continue;
+      }
+      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle.
+      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.

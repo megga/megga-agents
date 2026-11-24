@@ -178,6 +178,7 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
   await s.ouvrir();
   const outils: OutilTiers[] = [];
   let curseur: string | undefined;
+  let vus = 0;
   // Cinq pages au plus : un serveur ne déroule pas une liste sans fin.
   for (let page = 0; page < 5 && outils.length < OUTILS_MAX; page++) {
     const r = (await s.demander("tools/list", curseur ? { cursor: curseur } : {})) as { tools?: unknown[]; nextCursor?: unknown };
@@ -194,6 +195,10 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
       });
       if (outils.length >= OUTILS_MAX) break;
     }
+    // Une page sans outil nouveau (un serveur qui redonne la même) : la lecture s'arrête.
+    const noms = new Set(outils.map((o) => o.nom));
+    if (page > 0 && noms.size === vus) break;
+    vus = noms.size;
     curseur = typeof r?.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
     if (!curseur) break;
   }

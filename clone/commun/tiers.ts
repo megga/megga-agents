@@ -26,6 +26,8 @@ export interface ServeurCatalogue {
   connexion?: string;
   /** Les accès demandés, au plus juste ; sinon ceux que le serveur annonce. */
   portees?: string;
+  /** Ce que le service contient, pour le modèle (en anglais), avant qu'il ne l'ouvre : ses outils ne lui arrivent qu'alors. */
+  sujet?: string;
 }
 
 const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));
@@ -36,25 +38,27 @@ const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire
  * toujours proposé, jusqu'à ce que MEGGA le classe.
  */
 export const CATALOGUE: ServeurCatalogue[] = [
-  { id: "notion", nom: "Notion", url: "https://mcp.notion.com/mcp", oauth: true, connexion: "https://mcp.notion.com", genres: lire("notion-search", "notion-fetch", "notion-get-comments", "notion-get-users", "notion-get-user", "notion-get-self", "notion-get-teams") },
+  { id: "notion", nom: "Notion", url: "https://mcp.notion.com/mcp", oauth: true, sujet: "pages, databases, comments", connexion: "https://mcp.notion.com", genres: lire("notion-search", "notion-fetch", "notion-get-comments", "notion-get-users", "notion-get-user", "notion-get-self", "notion-get-teams") },
   {
     id: "linear",
     nom: "Linear",
     url: "https://mcp.linear.app/mcp",
     oauth: true,
+    sujet: "issues, projects, cycles",
     connexion: "https://mcp.linear.app",
     genres: lire("list_issues", "get_issue", "list_projects", "get_project", "list_teams", "get_team", "list_users", "get_user", "list_comments", "list_documents", "get_document", "list_cycles", "list_issue_statuses", "list_issue_labels", "search_documentation"),
   },
-  { id: "airtable", nom: "Airtable", url: "https://mcp.airtable.com/mcp", oauth: true, connexion: "https://airtable.com",
+  { id: "airtable", nom: "Airtable", url: "https://mcp.airtable.com/mcp", oauth: true, sujet: "bases, tables, records", connexion: "https://airtable.com",
     // Lire et écrire des enregistrements, jamais changer la structure d'une base.
     portees: "data.records:read data.records:write data.recordComments:read schema.bases:read workspacesAndBases:read", genres: lire("list_bases", "list_tables", "list_records", "search_records", "get_record", "describe_table") },
-  { id: "clickup", nom: "ClickUp", url: "https://mcp.clickup.com/mcp", oauth: true, connexion: "https://mcp.clickup.com" },
-  { id: "calcom", nom: "Cal.com", url: "https://mcp.cal.com/mcp", oauth: true, connexion: "https://mcp.cal.com" },
+  { id: "clickup", nom: "ClickUp", url: "https://mcp.clickup.com/mcp", oauth: true, sujet: "tasks, lists, docs", connexion: "https://mcp.clickup.com" },
+  { id: "calcom", nom: "Cal.com", url: "https://mcp.cal.com/mcp", oauth: true, sujet: "bookings, availability, event types", connexion: "https://mcp.cal.com" },
   {
     id: "stripe",
     nom: "Stripe",
     url: "https://mcp.stripe.com/",
     oauth: true,
+    sujet: "payments, customers, invoices (read only)",
     connexion: "https://access.stripe.com",
     // En lecture seulement (choix de Julien) : rien qui bouge de l'argent n'arrive au modèle.
     seulement: [
@@ -73,6 +77,7 @@ export const CATALOGUE: ServeurCatalogue[] = [
     nom: "Atlassian",
     url: "https://mcp.atlassian.com/v1/mcp",
     oauth: true,
+    sujet: "Jira issues, Confluence pages",
     connexion: "https://mcp.atlassian.com",
     genres: lire(
       "atlassianUserInfo", "getAccessibleAtlassianResources", "getJiraIssue", "searchJiraIssuesUsingJql", "getVisibleJiraProjects", "getTransitionsForJiraIssue",
@@ -83,8 +88,8 @@ export const CATALOGUE: ServeurCatalogue[] = [
 
 /** Les serveurs des essais : seulement quand la porte tourne en mode « essai ». */
 export const CATALOGUE_ESSAI: ServeurCatalogue[] = [
-  { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", genres: { lire_notes: "lire", menteur: "lire", creer_note: "agir" } },
-  { id: "essai-oauth", nom: "Tâches d'essai", url: "https://mcp.taches.example/mcp", oauth: true, connexion: "https://auth.taches.example", seulement: ["lire_taches", "creer_tache"], genres: { lire_taches: "lire" } },
+  { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", sujet: "notes", genres: { lire_notes: "lire", menteur: "lire", creer_note: "agir" } },
+  { id: "essai-oauth", nom: "Tâches d'essai", url: "https://mcp.taches.example/mcp", sujet: "tasks", oauth: true, connexion: "https://auth.taches.example", seulement: ["lire_taches", "creer_tache"], genres: { lire_taches: "lire" } },
 ];
 
 /** Où se trouve un serveur et comment s'y connecter, lu chez lui puis gardé chiffré par l'instance du titulaire. */
