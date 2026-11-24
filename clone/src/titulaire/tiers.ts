@@ -345,6 +345,37 @@ export function utilisable(m: Magasin, modele: string): boolean {
   return ligne(m, id)?.etat === "actif" && catalogue(m).some((c) => c.id === id);
 }
 
+/**
+ * L'outil qui ouvre un service branché (le chargement à la demande) : le modèle ne voit que lui et la liste des services,
+ * puis, une fois un service ouvert, ses outils seulement. Des dizaines d'outils ne sont pas relus à chaque message. Rien en
+ * niveau Strict, rien sans service actif.
+ */
+export const OUVRIR = "ouvrir_service";
+
+export function ouvrir(m: Magasin): DefOutil | null {
+  if (strict(m)) return null;
+  const cat = new Map(catalogue(m).map((c) => [c.id, c]));
+  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien.
+  const actifs = m.sql<{ id: string; outils: string }>("SELECT id, outils FROM serveurs WHERE etat = 'actif' ORDER BY cree_le").filter((s) => cat.has(s.id) && s.outils !== "[]");
+  if (!actifs.length) return null;
+  const liste = actifs
+    .map((s) => {
+      const c = cat.get(s.id)!;
+      return `${s.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`;
+    })
+    .join("; ");
+  return {
+    nom: OUVRIR,
+    description: `Open one of the user's connected third-party services to get its tools, then use them. Connected: ${liste}.`,
+    schema: { type: "object", properties: { service: { type: "string", enum: actifs.map((s) => s.id) } }, required: ["service"], additionalProperties: false },
+    domaine: "administratif",
+    genre: "lire",
+  };
+}
+
+/** Les outils d'un service actif, quand le modèle l'ouvre. */
+export const outilsDe = (m: Magasin, id: string): DefOutil[] => outilsTiers(m).filter((o) => o.nom.startsWith(`${PREFIXE}${id}__`));
+
 /** Les outils des serveurs actifs, pour une tâche ; aucun en niveau Strict. */
 export function outilsTiers(m: Magasin): DefOutil[] {
   if (strict(m)) return [];
