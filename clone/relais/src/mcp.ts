@@ -178,10 +178,15 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
   await s.ouvrir();
   const outils: OutilTiers[] = [];
   let curseur: string | undefined;
-  let vus = 0;
+  const vus = new Set<string>();
   // Cinq pages au plus : un serveur ne déroule pas une liste sans fin.
   for (let page = 0; page < 5 && outils.length < OUTILS_MAX; page++) {
     const r = (await s.demander("tools/list", curseur ? { cursor: curseur } : {})) as { tools?: unknown[]; nextCursor?: unknown };
+    // Une page qui ne redonne que des noms déjà lus (un serveur qui tourne en rond) : la lecture s'arrête. Une page vide, ou
+    // dont les outils sont écartés, ne l'arrête pas.
+    const noms = (Array.isArray(r?.tools) ? r.tools : []).map((o) => (o as { name?: unknown })?.name).filter((n): n is string => typeof n === "string" && !!n);
+    if (noms.length && noms.every((n) => vus.has(n))) break;
+    for (const n of noms) vus.add(n);
     for (const o of Array.isArray(r?.tools) ? r.tools : []) {
       const x = o as { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: unknown };
       if (typeof x.name !== "string" || !x.name || profond(x.inputSchema, 12)) continue;
@@ -195,10 +200,6 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
       });
       if (outils.length >= OUTILS_MAX) break;
     }
-    // Une page sans outil nouveau (un serveur qui redonne la même) : la lecture s'arrête.
-    const noms = new Set(outils.map((o) => o.nom));
-    if (page > 0 && noms.size === vus) break;
-    vus = noms.size;
     curseur = typeof r?.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
     if (!curseur) break;
   }
