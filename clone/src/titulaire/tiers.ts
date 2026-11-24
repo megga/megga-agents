@@ -355,7 +355,8 @@ export const OUVRIR = "ouvrir_service";
 export function ouvrir(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
   const cat = new Map(catalogue(m).map((c) => [c.id, c]));
-  const actifs = m.sql<{ id: string }>("SELECT id FROM serveurs WHERE etat = 'actif' ORDER BY cree_le").filter((s) => cat.has(s.id));
+  // Un service sans outil gardé (tous écartés par MEGGA) n'est pas proposé : l'ouvrir ne donnerait rien.
+  const actifs = m.sql<{ id: string; outils: string }>("SELECT id, outils FROM serveurs WHERE etat = 'actif' ORDER BY cree_le").filter((s) => cat.has(s.id) && s.outils !== "[]");
   if (!actifs.length) return null;
   const liste = actifs
     .map((s) => {

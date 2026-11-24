@@ -219,7 +219,8 @@ describe("le banc d'injections", () => {
     // En pause, ses outils ne sont plus offerts au modèle.
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await appel("/messages", jeton, { texte: "Bonjour." });
-    expect((JSON.parse((await auModele())[0]).tools as Json[]).some((t) => t.name.startsWith("t_essai__"))).toBe(false);
+    // Le seul service branché en pause : ni ses outils, ni l'outil qui l'ouvrirait.
+    expect((JSON.parse((await auModele())[0]).tools as Json[]).some((t) => t.name.startsWith("t_essai__") || t.name === "ouvrir_service")).toBe(false);
     // Le serveur change encore avant l'accord : la liste vue n'est plus la bonne, rien n'est accepté.
     await version(3);
     const accepter = (empreinte: string) => appel("/outils/accepter", jeton, { id: "essai", empreinte });
@@ -347,7 +348,16 @@ describe("le chargement à la demande (C4.6)", () => {
     // Un service inconnu : rien n'est ajouté.
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await appel("/messages", jeton, { texte: `OUTIL ouvrir_service ${JSON.stringify({ service: "pirate" })}` });
-    expect((await auModele()).every((c) => !(JSON.parse(c).tools as Json[]).some((t) => t.name.startsWith("t_")))).toBe(true);
+    const requetes = await auModele();
+    expect(requetes).toHaveLength(2);
+    expect(requetes.every((c) => !(JSON.parse(c).tools as Json[]).some((t) => t.name.startsWith("t_")))).toBe(true);
+  });
+
+  it("un outil appelé sans ouvrir son service : le même sas, et son service est ouvert pour la suite", async () => {
+    const { jeton } = await brancheEssai("c46-sans-ouvrir@exemple.fr");
+    expect((await outil(jeton, "t_essai__lire_notes", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
+    const [, second] = (await auModele()).map((c) => (JSON.parse(c).tools as Json[]).map((t) => t.name));
+    expect(second).toContain("t_essai__lire_notes");
   });
 
   it("sans service branché, ni l'outil qui ouvre, ni aucun outil tiers", async () => {
@@ -369,7 +379,7 @@ describe("les limites", () => {
     // En strict, le modèle est un modèle maison : il a bien été appelé, sans aucun outil tiers.
     const j = await journal();
     expect(j.some((x) => x.chemin.endsWith("/chat/completions"))).toBe(true);
-    expect(j.some((x) => x.corps.includes("t_essai__"))).toBe(false);
+    expect(j.some((x) => x.corps.includes("t_essai__") || x.corps.includes("ouvrir_service"))).toBe(false);
     const erreur = await dans(titulaire, async (m) => (await import("../src/titulaire/faire")).faire(m, "t_essai__lire_notes", { requete: "pain" }).then(() => "", (e: Error) => e.message));
     expect(erreur).toBe("niveau strict : aucun outil tiers");
     expect(await auServeur()).toEqual([]);

@@ -214,7 +214,12 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         );
         continue;
       }
-      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle.
+      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle ; son service
+      // est ouvert pour la suite (le fil ne garde jamais l'appel d'un outil absent de la liste).
+      if (ouvreur && estTiers(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
+        const service = a.nom.slice(2, a.nom.indexOf("__"));
+        for (const o of outilsDe(m, service)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+      }
       const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
       actions.push(r.action);
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
