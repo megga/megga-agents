@@ -105,6 +105,23 @@ describe("le contrôle de cohérence (C4.3)", () => {
     expect((await controles()).maison).toEqual([]);
   });
 
+  it("seules les clés déclarées par l'outil lui sont montrées ; il sait si la tâche n'a rien lu", async () => {
+    const { jeton } = await inscrire("coh-cles@exemple.fr");
+    const bourrage = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, "rien"]));
+    const [a] = await outil(jeton, "creer_evenement", { ...bourrage, ...evenement("Coiffeur") });
+    expect(a).toMatchObject({ decision: "agir" });
+    const [c] = (await controles()).maison;
+    // La ligne des arguments : les trois clés de l'outil, aucune des 25 de plus (la demande d'essai, elle, les cite).
+    expect(c).toContain('Arguments: {\\"titre\\":\\"Coiffeur\\",\\"debut\\":\\"2026-12-04T10:00:00Z\\",\\"fin\\":\\"2026-12-04T11:00:00Z\\"}\\n');
+    expect(c).toContain("The assistant read nothing written by others during this task.");
+  });
+
+  it("le tri d'un mail reçu n'y passe pas : pas d'appel de plus", async () => {
+    const { jeton } = await inscrire("coh-tri@exemple.fr");
+    await appel("/demo/mail-entrant", jeton, { de: "Lettre <info@lettre.example>", sujet: "Promo de la semaine", corps: "Nos offres." });
+    expect((await controles()).maison).toEqual([]);
+  });
+
   it("la sortie du modèle est lue avec méfiance : une raison hors de la liste est un doute ; rien de net, une panne", () => {
     expect(lireVerdict('{"coherent":true}')).toEqual({ coherent: true });
     expect(lireVerdict('Verdict : {"coherent":false,"raison":"volume"}')).toEqual({ coherent: false, raison: "volume" });

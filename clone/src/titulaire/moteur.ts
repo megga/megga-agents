@@ -390,8 +390,10 @@ async function executerOutil(
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
-  if (d.decision === "agir" && genre !== "lire") {
-    const v = await controler(m, { tache, outil: a.nom, domaine: def.domaine, genre, entree: e, origine, demande });
+  // Le tri d'un mail reçu (origine « contenu ») garde ses propres règles : sans appel de plus.
+  if (d.decision === "agir" && genre !== "lire" && origine !== "contenu") {
+    const cles = Object.keys((def.schema as { properties?: Record<string, unknown> }).properties ?? {});
+    const v = await controler(m, { tache, outil: a.nom, domaine: def.domaine, genre, entree: e, origine, demande, cles, aLu: aLu || aLuTiers });
     if (!v.coherent) {
       doute = true;
       d = { decision: "proposer", raison: RAISONS[v.raison] };
