@@ -3,11 +3,12 @@
 // une zone et une offre.
 
 import { fuseauConnu } from "../commun/config";
-import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import { lire as lireFacturation } from "./porte/facturation";
+import * as tresorerie from "./porte/tresorerie";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -201,24 +202,35 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
   const t = Number(parties.t);
   if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
-  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
-  if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
-  const meta = evt.data.object.metadata ?? {};
-  const ligne = meta.titulaire
-    ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
-    : null;
-  if (!ligne) return reponse({ ignore: true });
+  let evt: unknown;
+  try {
+    evt = JSON.parse(brut);
+  } catch {
+    return erreur("JSON attendu", 400);
+  }
+  // Ce que l'événement fait à l'offre : src/porte/facturation.ts (docs/clone-agent/22).
+  const lu = lireFacturation((evt ?? {}) as Record<string, unknown>);
+  if (!lu) return erreur("événement sans identifiant", 400);
+  if (!lu.geste) return reponse({ recu: true });
+  // Le titulaire, par les métadonnées ; sinon par son client Stripe (un renouvellement dont la facture ne les porte pas).
+  const ligne = lu.titulaire
+    ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(lu.titulaire).first<{ id: string; zone: string }>()
+    : lu.client
+      ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE stripe_client = ? AND etat = 'actif'").bind(lu.client).first<{ id: string; zone: string }>()
+      : null;
+  if (!ligne) {
+    console.log(JSON.stringify({ porte: "stripe-sans-titulaire", genre: lu.geste.genre }));
+    return reponse({ ignore: true });
+  }
   const stub = await instance(env, ligne.id, ligne.zone);
   // L'instance applique l'événement une seule fois et rend son offre ; l'annuaire la recopie ensuite. Un événement relivré
   // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
-  const paiement = evt.type === "checkout.session.completed" || evt.type === "invoice.paid";
-  const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
-  if (f) {
-    const offre = await stub.appliquerFacturation(evt.id, f);
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
-      .bind(offre, paiement ? (evt.data.object.customer ?? null) : null, ligne.id)
-      .run();
-  }
+  const offre = await stub.appliquerFacturation(lu.id, lu.geste, lu.quand);
+  const paiement = lu.geste.genre === "payee" || lu.geste.genre === "recharge";
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
+    .bind(offre, paiement ? (lu.client ?? null) : null, ligne.id)
+    .run();
+  if (lu.geste.genre === "impaye" || lu.geste.genre === "fin") console.log(JSON.stringify({ porte: "stripe", genre: lu.geste.genre, offre }));
   return reponse({ recu: true });
 }
 
@@ -232,6 +244,8 @@ async function adminAutorise(env: Env, r: Request): Promise<boolean> {
 async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Response> {
   if (!(await adminAutorise(env, r))) return erreur("non autorisé", 401);
   if (r.method === "GET" && chemin === "/interne/admin/totaux") return reponse(await admin.totaux(env));
+  // La recette du jour des payants contre la dépense du jour en modèles (docs/clone-agent/22) : des nombres seulement.
+  if (r.method === "GET" && chemin === "/interne/admin/tresorerie") return reponse(await tresorerie.bilan(env));
   if (r.method === "GET" && chemin === "/interne/admin/titulaire") {
     const f = await admin.fiche(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return f ? reponse(f) : erreur("titulaire introuvable", 404);
@@ -513,5 +527,9 @@ export default {
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
+  },
+  // Chaque heure (triggers de wrangler.jsonc) : la recette du jour posée dans la passerelle, le bilan et l'alerte de trésorerie.
+  async scheduled(_c: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(tresorerie.veiller(env).then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

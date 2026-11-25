@@ -8,10 +8,10 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type { Bloc, Classe, Connu, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
+import type { Bloc, CaissesDuJour, Classe, Connu, Message, Montee, Palier, ReponseModele, RequeteModele, Route } from "../../commun/modele";
 import { classer, contientA } from "./classes";
 import { reponseNeutre, taire } from "./identite";
-import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reservation, reserverSur } from "./tresorerie";
+import { cout, coutMaximal, type EnvTresorerie, lirePrix, partRecette, plancher, reglerSur, type Reservation, reserverSur, tresorerie } from "./tresorerie";
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
@@ -303,6 +303,25 @@ export class Passerelle extends WorkerEntrypoint<Env> {
     } finally {
       await reglerSur(this.env, "maison", resa, reel, d.gratuit === true);
     }
+  }
+
+  /**
+   * La dépense du jour, caisse par caisse (docs/clone-agent/22) : des nombres seulement, en millionièmes de dollar. La
+   * porte la compare à la recette du jour des payants, chaque heure.
+   */
+  async caisses(): Promise<CaissesDuJour> {
+    const lire = async (f: "anthropic" | "maison") => {
+      const [tout, gratuit] = await Promise.all([tresorerie(this.env, f).etat(plancher(this.env, f), partRecette(this.env, f)), tresorerie(this.env, `${f}:gratuit`).etat()]);
+      return { depense: tout.depense, reserve: tout.reserve, plafond: tout.plafond, gratuits: gratuit.depense };
+    };
+    const [anthropic, maison] = await Promise.all([lire("anthropic"), lire("maison")]);
+    return { anthropic, maison };
+  }
+
+  /** La recette du jour des payants, posée par la porte chaque heure : le plafond de chaque fournisseur en suit une part. */
+  async poserRecette(micro: number): Promise<void> {
+    if (!Number.isFinite(micro) || micro < 0) throw new Error("recette invalide");
+    await Promise.all(["anthropic", "maison"].map((f) => tresorerie(this.env, f).poserRecette(micro)));
   }
 }
 

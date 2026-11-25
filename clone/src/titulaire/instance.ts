@@ -9,7 +9,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Niveau } from "../../commun/modele";
-import { type Offre, OFFRES, POIDS, RECHARGE } from "../../commun/offres";
+import { type Facturation, type Offre, OFFRES, POIDS, RANG_OFFRE, RECHARGE } from "../../commun/offres";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
 import {
@@ -177,6 +177,8 @@ export class Titulaire extends DurableObject<Env> {
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
+      // Un paiement refusé : le clone tourne dans les limites du gratuit jusqu'au paiement (docs/clone-agent/22).
+      impaye: m.reglage("impaye") === "1",
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now()),
@@ -196,17 +198,70 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
   }
 
-  /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
-  async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<Offre> {
+  /**
+   * Un événement de Stripe (commun/offres.ts, Facturation), appliqué une seule fois : relivré (même identifiant), il ne fait
+   * plus rien. Stripe ne garantit pas l'ordre : un événement plus ancien (`quand`, en millisecondes) que le dernier qui a
+   * changé l'offre ne la change plus. Un événement sans effet (une montée pas encore payée) ne compte pas : il ne doit pas
+   * faire écarter le paiement né juste avant lui. Rend l'offre en vigueur, que l'annuaire recopie (docs/clone-agent/22).
+   */
+  async appliquerFacturation(evenement: string, f: Facturation, quand = Date.now()): Promise<Offre> {
     const m = this.m;
     m.titulaire;
-    if (m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) return (m.reglage("offre") ?? "free") as Offre;
+    const offre = () => (m.reglage("offre") ?? "free") as Offre;
+    if (m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) return offre();
     m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
     m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
     m.periode();
-    if (f.offre) m.poser("offre", f.offre);
-    if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
-    return (m.reglage("offre") ?? "free") as Offre;
+    if (f.genre === "recharge") {
+      m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
+      return offre();
+    }
+    if (quand < Number(m.reglage("facturation_le") ?? 0)) return offre();
+    const applique = () => m.poser("facturation_le", quand);
+    const avant = offre();
+    const impaye = m.reglage("impaye") === "1";
+    // L'offre que le titulaire paie, même suspendue par un impayé.
+    const payee = impaye ? ((m.reglage("offre_payee") ?? "free") as Offre) : avant;
+    const noter = async (texte: string) => m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
+    const lever = () => {
+      m.poser("impaye", 0);
+      m.poser("offre_payee", "");
+    };
+    if (f.genre === "payee") {
+      // Un nouvel abonné (ni payant, ni en impayé) : sa période de crédits part de ce paiement, comme sa facture chez Stripe.
+      // Un renouvellement, une montée ou un impayé réglé gardent la date anniversaire.
+      if (avant === "free" && !impaye) {
+        m.poser("periode_debut", quand);
+        m.periode();
+      }
+      m.poser("offre", f.offre);
+      lever();
+      applique();
+      if (impaye) await noter("Votre paiement est passé : votre clone reprend son offre.");
+    } else if (f.genre === "changee") {
+      // Une montée attend son paiement (invoice.paid) ; une descente s'applique tout de suite, ou au retour du paiement.
+      if (RANG_OFFRE[f.offre] <= RANG_OFFRE[payee]) {
+        m.poser(impaye ? "offre_payee" : "offre", f.offre);
+        applique();
+      }
+    } else if (f.genre === "impaye") {
+      if (!impaye && avant !== "free") {
+        m.poser("offre_payee", avant);
+        m.poser("offre", "free");
+        m.poser("impaye", 1);
+        m.compter("impayes");
+        applique();
+        await noter("Votre dernier paiement n'est pas passé. Votre clone garde tout ce qu'il sait et continue dans les limites de l'offre gratuite jusqu'au paiement.");
+      }
+    } else {
+      m.poser("offre", "free");
+      lever();
+      // Le gratuit compte au mois calendaire.
+      m.poser("periode_debut", 0);
+      applique();
+      if (avant !== "free" || impaye) await noter("Votre abonnement est terminé. Votre clone garde tout ce qu'il sait et continue avec l'offre gratuite.");
+    }
+    return offre();
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */

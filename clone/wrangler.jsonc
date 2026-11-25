@@ -14,6 +14,9 @@
   "routes": [{ "pattern": "clone.megga.ai", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false,
+  // Chaque heure : la recette du jour des payants posée dans la passerelle, et l'alerte de trésorerie (src/porte/tresorerie.ts,
+  // docs/clone-agent/22). Un seul passage, quel que soit le nombre de titulaires : une requête groupée de l'annuaire.
+  "triggers": { "crons": ["7 * * * *"] },
   "durable_objects": {
     "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
   },

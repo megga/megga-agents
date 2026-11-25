@@ -5,7 +5,7 @@
 
 import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/config";
 import type { Connu } from "../../commun/modele";
-import { type Offre, OFFRES, SEUIL_ALERTE } from "../../commun/offres";
+import { type Offre, OFFRES, PLAFOND_PAR_RECHARGE, RECHARGE, SEUIL_ALERTE } from "../../commun/offres";
 import type { Env } from "../env";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
@@ -127,9 +127,19 @@ export class Magasin {
     if (prochaine && (!actuelle || prochaine < actuelle)) await this.ctx.storage.setAlarm(prochaine);
   }
 
-  /** Un nouveau mois remet les compteurs du mois à zéro. */
+  /**
+   * La période des crédits en cours : le mois calendaire (« 2026-11 ») ; pour un abonné, le mois qui court depuis la date
+   * anniversaire de son premier paiement (« 2026-11-28 »), comme sa facture chez Stripe. Sans elle, un abonné du 28 aurait
+   * deux mois de crédits en quatre jours pour un seul paiement (docs/clone-agent/22).
+   */
+  clePeriode(t = Date.now()): string {
+    const debut = Number(this.reglage("periode_debut") ?? 0);
+    return debut > 0 ? debutDePeriode(debut, t) : new Date(t).toISOString().slice(0, 7);
+  }
+
+  /** Une nouvelle période remet les compteurs du mois à zéro. */
   periode(): void {
-    const mois = new Date().toISOString().slice(0, 7);
+    const mois = this.clePeriode();
     if (this.reglage("periode") !== mois) {
       this.poser("periode", mois);
       this.poser("credits_utilises", 0);
@@ -190,12 +200,27 @@ export class Magasin {
     return valide;
   }
 
-  /** La dépense en modèles du jour, en millionièmes de dollar, et si elle a atteint le plafond de l'offre. */
-  depenseDuJour(): { depense: number; plafond: number; atteint: boolean } {
+  /**
+   * La dépense en modèles du jour et du mois, en millionièmes de dollar, et si l'un des deux plafonds de l'offre est atteint :
+   * celui du jour contre une boucle, celui du mois pour qu'un titulaire ne coûte jamais plus qu'il ne paie (docs/clone-agent/22).
+   * Chaque recharge achetée ce mois-ci relève le plafond du mois.
+   */
+  depenseDuJour(): { depense: number; plafond: number; mois: number; plafondMois: number; atteint: boolean } {
     const jour = new Date().toISOString().slice(0, 10);
     const depense = this.reglage("depense_jour") === jour ? Number(this.reglage("depense_micro") ?? 0) : 0;
-    const plafond = Math.round(OFFRES[(this.reglage("offre") ?? "free") as Offre].plafondJour * 1_000_000);
-    return { depense, plafond, atteint: depense >= plafond };
+    const o = OFFRES[(this.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
+    const plafond = Math.round(o.plafondJour * 1_000_000);
+    const mois = this.depenseDuMois();
+    // Les recharges du mois en cours seulement : un nouveau mois les remet à zéro.
+    this.periode();
+    const recharges = Number(this.reglage("recharges") ?? 0);
+    const plafondMois = Math.round((o.plafondMois + (recharges / RECHARGE) * PLAFOND_PAR_RECHARGE) * 1_000_000);
+    return { depense, plafond, mois, plafondMois, atteint: depense >= plafond || mois >= plafondMois };
+  }
+
+  /** La dépense en modèles de la période des crédits en cours, en millionièmes de dollar. */
+  private depenseDuMois(): number {
+    return this.reglage("depense_mois") === this.clePeriode() ? Number(this.reglage("depense_mois_micro") ?? 0) : 0;
   }
 
   depenser(micro: number): void {
@@ -204,6 +229,9 @@ export class Magasin {
     const avant = this.reglage("depense_jour") === jour ? Number(this.reglage("depense_micro") ?? 0) : 0;
     this.poser("depense_jour", jour);
     this.poser("depense_micro", avant + micro);
+    const mois = this.depenseDuMois();
+    this.poser("depense_mois", this.clePeriode());
+    this.poser("depense_mois_micro", mois + micro);
     this.compter("cout_micro", micro);
   }
 
@@ -232,4 +260,20 @@ export class Magasin {
     }
     return l;
   }
+}
+
+/**
+ * Le début de la période d'un abonné qui contient `t` : la dernière date anniversaire de `debut` (le 31 tombe au dernier jour
+ * d'un mois plus court), à la même heure, au format « AAAA-MM-JJ » (UTC). Avant `debut`, `debut`.
+ */
+export function debutDePeriode(debut: number, t: number): string {
+  if (t <= debut) return new Date(debut).toISOString().slice(0, 10);
+  const d = new Date(debut);
+  const heure = debut - Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const le = (annee: number, mois: number) => Date.UTC(annee, mois, Math.min(d.getUTCDate(), new Date(Date.UTC(annee, mois + 1, 0)).getUTCDate())) + heure;
+  const x = new Date(t);
+  let annee = x.getUTCFullYear();
+  let mois = x.getUTCMonth();
+  if (le(annee, mois) > t) [annee, mois] = mois === 0 ? [annee - 1, 11] : [annee, mois - 1];
+  return new Date(le(annee, mois)).toISOString().slice(0, 10);
 }

@@ -39,7 +39,11 @@
     "PLAFOND_JOUR_ANTHROPIC": "50",
     "PLAFOND_JOUR_MAISON": "20",
     // La part de chaque plafond que les titulaires gratuits peuvent prendre à eux tous : le reste attend les payants.
-    "PART_GRATUIT": "0.3"
+    "PART_GRATUIT": "0.3",
+    // Le plafond grandit avec les payants (docs/clone-agent/22) : le plus grand du plafond fixe et de cette part de la recette
+    // du jour des payants, que la porte pose chaque heure. Les deux ensemble : au plus 70 % de la recette en modèles.
+    "PART_RECETTE_ANTHROPIC": "0.5",
+    "PART_RECETTE_MAISON": "0.2"
   }
   // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
 }
