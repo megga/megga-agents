@@ -1,20 +1,24 @@
-// Le mode Learning (docs/clone-agent/20-learning.md) : le titulaire l'allume quand il veut, et son clone apprend de lui en
-// direct, par trois canaux qu'il choisit : les séances de questions, ses comptes lus au fil de l'eau, et les signaux de son
-// écran (sur ordinateur et téléphone, avec son accord exprès). Le learning score dit où en est la ressemblance.
+// Le learning score et ses deux voies (docs/clone-agent/20-learning.md) : le titulaire fait monter le score de son clone en
+// répondant à des questions, quand il veut, mode Learning allumé ou non ; ou en allumant le mode Learning, qui laisse le
+// clone l'observer : ses comptes relus au fil de l'eau, et les signaux de son écran (sur ordinateur et téléphone, avec son
+// accord exprès).
 //
-// Rien ici n'appelle de modèle : les réponses aux séances sont écrites telles que le titulaire les a dites, les signaux de
+// Rien ici n'appelle de modèle : les réponses sont écrites telles que le titulaire les a dites (banque.ts), les signaux de
 // l'écran sont des nombres et des noms d'applications, sans contenu. Tout tient dans les tables du modèle de soi et dans les
 // réglages : aucune migration.
 
 import { contientA } from "../../passerelle/src/classes";
 import { type Acquis, calculer, type Dimension, DIMENSIONS, type Score } from "../../commun/apprentissage";
+import * as banque from "./banque";
+import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
 
-export type Canal = "seances" | "comptes" | "ecran";
-export const CANAUX: readonly Canal[] = ["seances", "comptes", "ecran"];
+/** Ce que le mode Learning observe. */
+export type Canal = "comptes" | "ecran";
+export const CANAUX: readonly Canal[] = ["comptes", "ecran"];
 
 interface EtatGarde {
   actif: boolean;
@@ -27,20 +31,27 @@ interface EtatGarde {
   /** Les jours d'apprentissage : le nombre, et le dernier (AAAA-MM-JJ, dans le fuseau du titulaire). */
   jours: number;
   dernier_jour?: string;
-  /** Le dernier apprentissage en mode Learning (ms). */
+  /** Le dernier apprentissage (ms). */
   dernier?: number;
-  /** Les questions des séances déjà répondues, et celles passées (remises en fin de file). */
-  repondues: string[];
+  /** Les questions répondues (quand), celles passées (remises en fin de file), la ligne gardée par clé de remplacement. */
+  repondues: Record<string, number>;
   passees: string[];
+  lignes: Record<string, number>;
+  /** Les réponses du jour (AAAA-MM-JJ et nombre), pour le plafond. */
+  jour_reponses?: string;
+  reponses_du_jour?: number;
   /** Le dernier passage des comptes en direct (ms). */
   direct?: number;
 }
 
-const DEFAUT: EtatGarde = { actif: false, canaux: { seances: true, comptes: true, ecran: false }, jours: 0, repondues: [], passees: [] };
+const defaut = (): EtatGarde => ({ actif: false, canaux: { comptes: true, ecran: false }, jours: 0, repondues: {}, passees: [], lignes: {} });
 
 function lire(m: Magasin): EtatGarde {
   const brut = m.reglage("apprentissage");
-  return brut ? { ...DEFAUT, ...(JSON.parse(brut) as Partial<EtatGarde>) } : { ...DEFAUT, canaux: { ...DEFAUT.canaux }, repondues: [], passees: [] };
+  if (!brut) return defaut();
+  const e = { ...defaut(), ...(JSON.parse(brut) as Partial<EtatGarde>) };
+  e.canaux = { ...defaut().canaux, comptes: e.canaux.comptes ?? true, ecran: e.canaux.ecran ?? false };
+  return e;
 }
 
 function garder(m: Magasin, e: EtatGarde): void {
@@ -49,77 +60,9 @@ function garder(m: Magasin, e: EtatGarde): void {
 
 const JOUR_MS = 86_400_000;
 
-/** Le jour (AAAA-MM-JJ) dans le fuseau du titulaire. */
-function jourDe(m: Magasin, t: number): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: m.config().fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
-}
-
-// ---------- La banque des séances ----------
-
-/** Où va une réponse : un exemple d'écriture, une décision, un fait, une habitude. */
-type Stockage = { genre: "exemple"; contexte: string } | { genre: "decision"; domaine: string } | { genre: "fait"; attribut: string } | { genre: "habitude"; attribut: string };
-
-export interface Question {
-  id: string;
-  dimension: Exclude<Dimension, "fidelite">;
-  texte: string;
-  stockage: Stockage;
-}
-
-const ex = (contexte: string): Stockage => ({ genre: "exemple", contexte });
-const de = (domaine: string): Stockage => ({ genre: "decision", domaine });
-const fa = (attribut: string): Stockage => ({ genre: "fait", attribut });
-const ha = (attribut: string): Stockage => ({ genre: "habitude", attribut });
-
-/**
- * Quarante questions, dix par dimension : courtes, sans sujet sensible (santé, finances, opinions), et telles qu'une réponse
- * suffit à apprendre quelque chose de vrai. À enrichir après les premiers titulaires (docs/clone-agent/20, « Ce qui reste »).
- */
-export const BANQUE: Question[] = [
-  { id: "e1", dimension: "ecriture", stockage: ex("mail:pro"), texte: "Un client vous demande un devis pour la semaine prochaine. Écrivez votre réponse comme vous l'enverriez." },
-  { id: "e2", dimension: "ecriture", stockage: ex("mail:proche"), texte: "Un ami vous propose un dîner samedi, mais vous n'êtes pas libre. Répondez-lui comme d'habitude." },
-  { id: "e3", dimension: "ecriture", stockage: ex("mail:pro"), texte: "Quelqu'un ne vous a pas répondu depuis une semaine. Écrivez votre relance." },
-  { id: "e4", dimension: "ecriture", stockage: ex("mail:pro"), texte: "On vous demande un rendez-vous et vous proposez deux créneaux. Écrivez le message." },
-  { id: "e5", dimension: "ecriture", stockage: ex("mail:proche"), texte: "Un proche vous souhaite votre anniversaire. Remerciez-le." },
-  { id: "e6", dimension: "ecriture", stockage: ex("mail:pro"), texte: "Une entreprise vous démarche pour vous vendre un service. Écrivez votre refus." },
-  { id: "e7", dimension: "ecriture", stockage: ex("mail:pro"), texte: "Vous avez pris du retard sur une réponse promise. Écrivez le mot d'excuse." },
-  { id: "e8", dimension: "ecriture", stockage: ex("mail:proche"), texte: "Vous serez en retard de vingt minutes à un rendez-vous avec un proche. Écrivez le message." },
-  { id: "e9", dimension: "ecriture", stockage: ex("mail:pro"), texte: "Écrivez la fin d'un de vos mails professionnels : la formule et la signature." },
-  { id: "e10", dimension: "ecriture", stockage: fa("expressions"), texte: "Quelles expressions ou quels mots revenez-vous souvent à écrire ou à dire ?" },
-  { id: "d1", dimension: "decisions", stockage: de("mails"), texte: "Une lettre d'information que vous ne lisez jamais arrive. Qu'en faites-vous ?" },
-  { id: "d2", dimension: "decisions", stockage: de("agenda"), texte: "On vous propose une réunion sur un créneau déjà pris. Que faites-vous ?" },
-  { id: "d3", dimension: "decisions", stockage: de("mails"), texte: "Un inconnu vous écrit pour une prise de contact professionnelle. Que faites-vous ?" },
-  { id: "d4", dimension: "decisions", stockage: de("administratif"), texte: "Une facture arrive. Que faites-vous en premier ?" },
-  { id: "d5", dimension: "decisions", stockage: de("agenda"), texte: "On vous demande un rendez-vous le vendredi en fin de journée. Acceptez-vous, et pourquoi ?" },
-  { id: "d6", dimension: "decisions", stockage: de("mails"), texte: "Un mail urgent arrive pendant vos congés. Que doit-il se passer ?" },
-  { id: "d7", dimension: "decisions", stockage: de("mails"), texte: "Vous êtes en copie d'un long échange qui ne vous concerne pas. Que faites-vous ?" },
-  { id: "d8", dimension: "decisions", stockage: de("administratif"), texte: "Un abonnement arrive à échéance. Comment décidez-vous de le garder ou non ?" },
-  { id: "d9", dimension: "decisions", stockage: de("agenda"), texte: "Deux rendez-vous importants tombent en même temps. Lequel gardez-vous, en général ?" },
-  { id: "d10", dimension: "decisions", stockage: de("mails"), texte: "Un collègue vous demande de l'aide alors que vous êtes débordé. Que lui répondez-vous ?" },
-  { id: "c1", dimension: "connaissances", stockage: fa("métier"), texte: "Quel est votre métier, et pour qui travaillez-vous ?" },
-  { id: "c2", dimension: "connaissances", stockage: fa("langues"), texte: "Quelles langues parlez-vous, et dans laquelle écrivez-vous le plus ?" },
-  { id: "c3", dimension: "connaissances", stockage: fa("ville"), texte: "Dans quelle ville vivez-vous, et où travaillez-vous ?" },
-  { id: "c4", dimension: "connaissances", stockage: fa("proches"), texte: "Avec qui échangez-vous le plus ? Donnez les prénoms et le lien." },
-  { id: "c5", dimension: "connaissances", stockage: fa("projets"), texte: "Sur quels projets travaillez-vous en ce moment ?" },
-  { id: "c6", dimension: "connaissances", stockage: fa("outils"), texte: "Quels outils et quelles applications utilisez-vous chaque jour ?" },
-  { id: "c7", dimension: "connaissances", stockage: fa("compétences"), texte: "Dans quoi êtes-vous vraiment bon ? Que vous demande-t-on souvent ?" },
-  { id: "c8", dimension: "connaissances", stockage: fa("loisirs"), texte: "Qu'aimez-vous faire en dehors du travail ?" },
-  { id: "c9", dimension: "connaissances", stockage: fa("clients"), texte: "Qui sont vos clients ou vos interlocuteurs habituels ?" },
-  { id: "c10", dimension: "connaissances", stockage: fa("parcours"), texte: "En deux phrases, quel a été votre parcours jusqu'ici ?" },
-  { id: "h1", dimension: "habitudes", stockage: ha("horaires"), texte: "À quelle heure commencez-vous et finissez-vous votre journée ?" },
-  { id: "h2", dimension: "habitudes", stockage: ha("rendez-vous"), texte: "Quand préférez-vous vos rendez-vous : le matin ou l'après-midi ?" },
-  { id: "h3", dimension: "habitudes", stockage: ha("lecture des mails"), texte: "Lisez-vous vos mails au fil de l'eau, ou à des moments fixes ?" },
-  { id: "h4", dimension: "habitudes", stockage: ha("délai de réponse"), texte: "En combien de temps répondez-vous à un mail, d'habitude ?" },
-  { id: "h5", dimension: "habitudes", stockage: ha("jours off"), texte: "Quels jours ne travaillez-vous pas, ou peu ?" },
-  { id: "h6", dimension: "habitudes", stockage: ha("joignable"), texte: "Comment préférez-vous être joint : mail, message ou appel ?" },
-  { id: "h7", dimension: "habitudes", stockage: ha("rituels"), texte: "Que faites-vous chaque semaine sans faute ?" },
-  { id: "h8", dimension: "habitudes", stockage: ha("rangement"), texte: "Comment rangez-vous vos fichiers et vos factures ?" },
-  { id: "h9", dimension: "habitudes", stockage: ha("congés"), texte: "À quels moments de l'année prenez-vous vos congés, d'habitude ?" },
-  { id: "h10", dimension: "habitudes", stockage: ha("durée des rendez-vous"), texte: "Combien de temps durent vos rendez-vous, en général ?" },
-];
-
-/** Les questions d'une séance. */
+/** Les questions d'une séance, et les réponses au plus par jour : le score se mérite, il ne se remplit pas d'un coup. */
 export const SEANCE = 5;
+export const REPONSES_PAR_JOUR = 15;
 const REPONSE_MAX = 1000;
 
 // ---------- Ce que le clone a appris, en nombres ----------
@@ -175,14 +118,15 @@ function instantane(m: Magasin, s: number, maintenant = Date.now()): [string, nu
 }
 
 /**
- * Le clone vient d'apprendre quelque chose (une réponse de séance, un signal de l'écran, un mail envoyé lu en direct, une
- * correction, un tour du jeu). En mode Learning, la journée compte comme un jour d'apprentissage, et l'érosion repart de zéro.
- * Hors du mode, ce qui est appris compte dans le score, mais pas le temps.
+ * Le clone vient d'apprendre quelque chose. Une réponse à une question compte toujours comme un jour d'apprentissage ; ce qui
+ * vient de l'observation et des corrections (un mail envoyé lu en direct, un signal de l'écran, une retouche, un tour du jeu)
+ * ne compte que mode Learning allumé. Ce qui est appris compte dans le score de toute façon ; ici, c'est le temps qui compte,
+ * et l'érosion qui repart de zéro.
  */
 export function noter(m: Magasin, quoi: string, n = 1): void {
   if (!m.reglage("titulaire")) return;
   const e = lire(m);
-  if (!e.actif) return;
+  if (!e.actif && quoi !== "seance") return;
   const maintenant = Date.now();
   const jour = jourDe(m, maintenant);
   if (e.dernier_jour !== jour) {
@@ -197,7 +141,12 @@ export function noter(m: Magasin, quoi: string, n = 1): void {
 
 // ---------- L'état et le réglage ----------
 
-export function etat(m: Magasin) {
+/** Les réponses déjà données aujourd'hui. */
+function reponsesDuJour(m: Magasin, e: EtatGarde, maintenant = Date.now()): number {
+  return e.jour_reponses === jourDe(m, maintenant) ? (e.reponses_du_jour ?? 0) : 0;
+}
+
+export async function etat(m: Magasin) {
   const e = lire(m);
   const maintenant = Date.now();
   const s = scoreDe(m, e, maintenant);
@@ -205,7 +154,8 @@ export function etat(m: Magasin) {
   // La tendance : le score d'aujourd'hui contre celui d'il y a sept jours (ou le plus ancien gardé depuis).
   const ilYa7 = jourDe(m, maintenant - 7 * JOUR_MS);
   const avant = [...h].reverse().find(([j]) => j <= ilYa7) ?? h[0];
-  const restantes = BANQUE.filter((q) => !e.repondues.includes(q.id)).length;
+  const ouvertes = await banque.ouvertes(m, e, maintenant);
+  const aujourdhui = reponsesDuJour(m, e, maintenant);
   return {
     actif: e.actif,
     canaux: e.canaux,
@@ -220,23 +170,26 @@ export function etat(m: Magasin) {
     maturite: s.maturite,
     joursApprentissage: e.jours,
     joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null,
-    prochainPas: prochainPas(m, e, s),
-    seances: { repondues: e.repondues.length, total: BANQUE.length, restantes },
+    prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui),
+    questions: { repondues: Object.keys(e.repondues).length, ouvertes: ouvertes.length, aujourdhui, parJour: REPONSES_PAR_JOUR },
     direct: e.direct ? new Date(e.direct).toISOString() : null,
     historique: h.slice(-90).map(([jour, score]) => ({ jour, score })),
   };
 }
 
-/** Ce que le titulaire peut faire maintenant pour faire monter le score le plus : un geste concret, jamais un sermon. */
-function prochainPas(m: Magasin, e: EtatGarde, s: Score): { dimension: Dimension; geste: string } {
-  if (!e.actif) return { dimension: s.prochaine, geste: "activer" };
+/**
+ * Ce que le titulaire peut faire maintenant pour faire monter le score le plus : un geste concret. Les questions d'abord quand
+ * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte.
+ */
+function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number): { dimension: Dimension; geste: string } {
   const d = s.prochaine;
-  const reste = (dim: Dimension) => BANQUE.some((q) => q.dimension === dim && !e.repondues.includes(q.id));
-  const gmail = m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
-  if (d === "fidelite") return { dimension: d, geste: gmail ? "jeu" : "brancher" };
-  if (d === "habitudes" && !e.canaux.ecran) return { dimension: d, geste: reste(d) && e.canaux.seances ? "seance" : "ecran" };
-  if (e.canaux.seances && reste(d)) return { dimension: d, geste: "seance" };
-  return { dimension: d, geste: gmail ? "sources" : "brancher" };
+  const questions = aujourdhui < REPONSES_PAR_JOUR && ouvertes.some((q) => q.dimension === d);
+  const boite = m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
+  if (d === "fidelite") return { dimension: d, geste: boite ? "jeu" : "brancher" };
+  if (questions) return { dimension: d, geste: "questions" };
+  if (!e.actif) return { dimension: d, geste: "activer" };
+  if (d === "habitudes" && !e.canaux.ecran) return { dimension: d, geste: "ecran" };
+  return { dimension: d, geste: boite ? "sources" : "brancher" };
 }
 
 export interface Reglage {
@@ -246,7 +199,7 @@ export interface Reglage {
   accordEcran?: boolean;
 }
 
-/** Allumer ou éteindre le mode Learning, choisir ses canaux. */
+/** Allumer ou éteindre le mode Learning, choisir ce qu'il observe. */
 export async function regler(m: Magasin, r: Reglage): Promise<void> {
   const e = lire(m);
   const maintenant = Date.now();
@@ -273,76 +226,83 @@ export async function regler(m: Magasin, r: Reglage): Promise<void> {
   // Les comptes en direct : un passage toutes les heures, tant que le mode et le canal sont allumés (direct, plus bas).
   m.sql("DELETE FROM echeances WHERE genre = 'apprentissage'");
   if (e.actif && e.canaux.comptes) await m.planifier("apprentissage", maintenant + 60_000);
-  // La consolidation de nuit range et vectorise ce qui est appris, même sans aucune source.
-  if (e.actif && !m.sql("SELECT 1 FROM echeances WHERE genre = 'consolidation'").length)
+  if (e.actif) await consolidationPrevue(m, maintenant);
+}
+
+/** La consolidation de nuit range et vectorise ce qui est appris, même sans aucune source. */
+async function consolidationPrevue(m: Magasin, maintenant: number): Promise<void> {
+  if (!m.sql("SELECT 1 FROM echeances WHERE genre = 'consolidation'").length)
     await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, maintenant + 60_000));
 }
 
-// ---------- Les séances de questions ----------
+// ---------- Les questions ----------
 
-/** Les prochaines questions : d'abord celles des dimensions les moins connues, les questions passées en dernier. */
-export function seance(m: Magasin): { questions: { id: string; dimension: string; texte: string }[]; restantes: number } {
+/**
+ * Les prochaines questions, à tout moment, mode Learning allumé ou non : une dimension à la fois en tournant, la plus faible
+ * d'abord ; dans chaque dimension, le moment, puis les lacunes, la banque fixe, les rappels, les mises en situation ; les
+ * questions passées en dernier.
+ */
+export async function seance(m: Magasin) {
   const e = lire(m);
-  if (!e.actif || !e.canaux.seances) throw new Error("séances non disponibles : allumez le mode Learning et ses séances");
-  const s = scoreDe(m, e);
-  const ouvertes = BANQUE.filter((q) => !e.repondues.includes(q.id));
-  const rang = (q: Question) => (e.passees.includes(q.id) ? 1000 : 0) + s.dimensions[q.dimension];
-  // Une dimension à la fois, en tournant : la plus faible d'abord, jamais cinq questions du même genre de suite.
-  const parDimension = new Map<string, Question[]>();
-  for (const q of [...ouvertes].sort((a, b) => rang(a) - rang(b))) parDimension.set(q.dimension, [...(parDimension.get(q.dimension) ?? []), q]);
-  const choisies: Question[] = [];
-  while (choisies.length < SEANCE && [...parDimension.values()].some((l) => l.length))
-    for (const l of parDimension.values()) if (l.length && choisies.length < SEANCE) choisies.push(l.shift()!);
-  return { questions: choisies.map((q) => ({ id: q.id, dimension: q.dimension, texte: q.texte })), restantes: ouvertes.length };
+  const maintenant = Date.now();
+  const s = scoreDe(m, e, maintenant);
+  const ouvertes = await banque.ouvertes(m, e, maintenant);
+  const aujourdhui = reponsesDuJour(m, e, maintenant);
+  const rang = (q: banque.Question) => (e.passees.includes(q.id) ? 1000 : 0) + banque.ORIGINES.indexOf(q.origine);
+  const parDimension = new Map<string, banque.Question[]>();
+  const dims = [...new Set(ouvertes.map((q) => q.dimension))].sort((a, b) => s.dimensions[a] - s.dimensions[b]);
+  for (const d of dims)
+    parDimension.set(
+      d,
+      ouvertes.filter((q) => q.dimension === d).sort((a, b) => rang(a) - rang(b)),
+    );
+  const choisies: banque.Question[] = [];
+  const n = Math.min(SEANCE, REPONSES_PAR_JOUR - aujourdhui);
+  while (choisies.length < n && [...parDimension.values()].some((l) => l.length))
+    for (const l of parDimension.values()) if (l.length && choisies.length < n) choisies.push(l.shift()!);
+  return {
+    questions: choisies.map((q) => ({ id: q.id, dimension: q.dimension, origine: q.origine, texte: q.texte, minimum: q.minimum, ...(q.ancienne ? { ancienne: q.ancienne } : {}) })),
+    ouvertes: ouvertes.length,
+    aujourdhui,
+    parJour: REPONSES_PAR_JOUR,
+  };
 }
 
 /**
- * Répondre à une question de séance (ou la passer). La réponse est écrite telle que le titulaire l'a dite, comme ce qu'il
- * dit à l'accueil : confirmée, certitude 1. Un mot de passe, un code ou une clé n'est jamais gardé.
+ * Répondre à une question (reponse), la passer (null), ou, pour un rappel, garder l'ancienne réponse telle quelle (garder).
+ * La réponse est écrite telle que le titulaire l'a dite, comme ce qu'il dit à l'accueil : confirmée, certitude 1. Un mot de
+ * passe, un code ou une clé n'est jamais gardé. Quinze réponses par jour au plus.
  */
-export async function repondre(m: Magasin, id: string, reponse: string | null): Promise<{ avant: number; apres: number }> {
+export async function repondre(m: Magasin, id: string, reponse: string | null, garderAncienne = false): Promise<{ avant: number; apres: number }> {
   const e = lire(m);
-  if (!e.actif || !e.canaux.seances) throw new Error("séances non disponibles : allumez le mode Learning et ses séances");
-  const q = BANQUE.find((x) => x.id === id);
+  const maintenant = Date.now();
+  const q = await banque.retrouver(m, e, id, maintenant);
   if (!q) throw new Error("question inconnue");
-  if (e.repondues.includes(id)) throw new Error("question déjà répondue");
-  const avant = scoreDe(m, e).score;
-  if (reponse === null) {
-    e.passees = [...e.passees.filter((x) => x !== id), id];
+  const avant = scoreDe(m, e, maintenant).score;
+  if (reponse === null && !garderAncienne) {
+    e.passees = [...e.passees.filter((x) => x !== id), id].slice(-200);
     garder(m, e);
     return { avant, apres: avant };
   }
-  const t = reponse.normalize("NFC").trim();
-  if (t.length < 2 || t.length > REPONSE_MAX) throw new Error(`réponse invalide : de 2 à ${REPONSE_MAX} caractères`);
-  if (contientSecret(t)) throw new Error("réponse refusée : elle contient un mot de passe, un code ou une clé");
-  const maintenant = Date.now();
-  const sensible = contientA(t) ? 1 : 0;
-  const st = q.stockage;
-  if (st.genre === "exemple")
-    m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES (?, ?, 'seance', ?, 1)", st.contexte, await m.c(t, "exemples:texte"), maintenant);
-  else if (st.genre === "decision")
-    // vu 2 : une décision dite par le titulaire vaut une décision vue deux fois (elle entre dans la recherche par le sens).
-    m.sql(
-      "INSERT INTO decisions (domaine, situation_c, choix_c, source, vu, certitude, cree_le) VALUES (?, ?, ?, 'seance', 2, 1, ?)",
-      st.domaine,
-      await m.c(q.texte, "decisions:situation"),
-      await m.c(t, "decisions:choix"),
-      maintenant,
-    );
-  else
-    m.sql(
-      "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, ?, 1, 1, ?, ?)",
-      await m.c(st.attribut, "faits:attribut"),
-      await m.c(t, "faits:valeur"),
-      st.genre === "habitude" ? "seance_habitude" : "seance",
-      sensible,
-      maintenant,
-    );
-  oublierVecteurs(m);
-  e.repondues = [...e.repondues, id];
+  if (reponsesDuJour(m, e, maintenant) >= REPONSES_PAR_JOUR) throw new Error("plafond de questions du jour atteint : revenez demain");
+  if (garderAncienne) {
+    // Toujours vrai : la réponse d'avant est reconfirmée, sans rien réécrire.
+    if (q.origine !== "rappel" || q.ancienne === undefined) throw new Error("garder : seulement pour un rappel");
+  } else {
+    const t = (reponse ?? "").normalize("NFC").trim();
+    if (t.length < q.minimum || t.length > REPONSE_MAX) throw new Error(`réponse invalide : de ${q.minimum} à ${REPONSE_MAX} caractères`);
+    if (contientSecret(t)) throw new Error("réponse refusée : elle contient un mot de passe, un code ou une clé");
+    await banque.ecrire(m, e, q, t);
+    oublierVecteurs(m);
+  }
+  e.repondues[id] = maintenant;
   e.passees = e.passees.filter((x) => x !== id);
+  const jour = jourDe(m, maintenant);
+  e.reponses_du_jour = (e.jour_reponses === jour ? (e.reponses_du_jour ?? 0) : 0) + 1;
+  e.jour_reponses = jour;
   garder(m, e);
   noter(m, "seance");
+  if (!garderAncienne) await consolidationPrevue(m, maintenant);
   return { avant, apres: scoreDe(m, lire(m)).score };
 }
 
@@ -495,7 +455,7 @@ export async function exporter(m: Magasin) {
     canaux: e.canaux,
     accord_ecran: e.accord_ecran ? new Date(e.accord_ecran).toISOString() : null,
     jours_apprentissage: e.jours,
-    seances_repondues: e.repondues,
+    questions_repondues: Object.keys(e.repondues),
     historique: historique(m).map(([jour, score]) => ({ jour, score })),
     ecran: Object.entries(ag).map(([cle, a]) => {
       const [appareil, app, moment, jours] = cle.split("|");

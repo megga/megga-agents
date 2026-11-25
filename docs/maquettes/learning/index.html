@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Mode Learning du clone</title>
+<title>Learning score du clone</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
 <style>
 /* Les jetons de la maquette de connexion (Graphite, sombre). Téléphone : une colonne. Ordinateur : deux colonnes. */
@@ -15,6 +15,7 @@
   color-scheme:dark;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--fond);color:var(--second);font:400 15px/24px var(--police);-webkit-font-smoothing:antialiased}
 button,textarea{font-family:inherit}
@@ -122,12 +123,12 @@ textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
 <body>
 <div id="app">
   <header class="tete"><img class="logo" src="../connexion/images/logo-megga.svg" alt="MEGGA"><span class="rond" aria-hidden="true"></span></header>
-  <h1>Mode Learning</h1>
+  <h1>Learning score</h1>
   <main class="grille" id="grille">
     <div class="col gauche">
       <section class="carte" aria-labelledby="t-score">
         <div class="ligne">
-          <div><h2 id="t-score" style="margin:0">Votre clone apprend de vous</h2><div class="petit" id="etat-mode"></div></div>
+          <div><h2 id="t-score" style="margin:0">Mode Learning</h2><div class="petit" id="etat-mode"></div></div>
           <button class="inter" id="inter" role="switch" aria-checked="false" aria-label="Mode Learning"></button>
         </div>
         <div class="jauge">
@@ -146,6 +147,8 @@ textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
           <div style="flex:1"><h2 id="t-pas" style="margin:0 0 4px">Le prochain pas</h2><div id="pas-texte"></div></div>
         </div>
         <button class="btn plein" id="pas-btn" style="margin-top:14px"></button>
+        <button class="btn2 plein" id="pas-btn2" style="margin-top:8px"></button>
+        <div class="petit" id="pas-jour" style="text-align:center;margin-top:10px"></div>
       </section>
     </div>
     <div class="col">
@@ -158,8 +161,7 @@ textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
         <svg class="histo" id="histo" viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Évolution du score"></svg>
       </section>
       <section class="carte" aria-labelledby="t-canaux">
-        <h2 id="t-canaux">Comment il apprend</h2>
-        <div class="canal"><div><b>Séances de questions</b><span class="petit">Cinq questions courtes, quand vous voulez. Rien ne part ailleurs.</span></div><button class="inter" data-canal="seances" role="switch" aria-label="Séances de questions"></button></div>
+        <h2 id="t-canaux">Ce que le mode Learning observe</h2>
         <div class="canal"><div><b>Vos comptes en direct</b><span class="petit">Ce que vous envoyez et votre agenda, relus toutes les heures. Jamais ce que vous recevez.</span></div><button class="inter" data-canal="comptes" role="switch" aria-label="Vos comptes en direct"></button></div>
         <div class="canal"><div><b>Votre écran</b><span class="petit">Les applications que vous utilisez, et quand. Jamais ce qu'elles affichent.</span></div><button class="inter" data-canal="ecran" role="switch" aria-label="Votre écran"></button></div>
       </section>
@@ -177,7 +179,7 @@ textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
   <div class="fen">
     <h3 id="t-info">Pourquoi jamais 100 % ?</h3>
     <p>Votre clone apprend de vous chaque jour, mais il ne sera jamais vous. Vous changez, vous vivez des choses qu'il ne voit pas, et certaines décisions ne se devinent pas. Son score s'approche donc de 100 % sans jamais l'atteindre.</p>
-    <p>Il monte quand vous lui apprenez quelque chose en mode Learning : vos réponses, vos corrections, ce que vous écrivez. Il monte plus vite avec le temps passé ensemble. Il baisse doucement si vous arrêtez longtemps, parce que vous, vous continuez de changer.</p>
+    <p>Il monte quand vous répondez à ses questions, et quand vous le laissez vous observer en mode Learning. Il monte plus vite avec le temps passé ensemble. Il baisse doucement si vous arrêtez longtemps, parce que vous, vous continuez de changer.</p>
     <p class="petit">Le score se calcule dans votre clone, à partir de nombres seulement. MEGGA n'en voit que la valeur arrondie.</p>
     <div class="actions"><button class="btn" data-fermer>Compris</button></div>
   </div>
@@ -235,10 +237,10 @@ const BANQUE=[
   {dim:'ecriture',t:"Un ami vous propose un dîner samedi, mais vous n'êtes pas libre. Répondez-lui comme d'habitude."},
 ];
 const SCENARIOS={
-  naissance:{actif:false,canaux:{seances:true,comptes:true,ecran:false},a:{...RIEN},jours:0,sans:null,histo:[]},
-  regulier:{actif:true,canaux:{seances:true,comptes:true,ecran:false},jours:22,sans:0,
+  naissance:{actif:false,canaux:{comptes:true,ecran:false},a:{...RIEN},jours:0,sans:null,histo:[]},
+  regulier:{actif:true,canaux:{comptes:true,ecran:false},jours:22,sans:0,
     a:{...RIEN,styles:3,exemples:22,decisions:30,decisionsSures:14,faitsConfirmes:16,faitsDeduits:27,personnesConfirmees:5,personnesDeduites:44,regles:1,missions:2,habitudes:9,evenements:272,jeuTours:10,jeuTrompes:2.4,validations:44,sansRetouche:24}},
-  pause:{actif:false,canaux:{seances:true,comptes:true,ecran:false},jours:64,sans:75,
+  pause:{actif:false,canaux:{comptes:true,ecran:false},jours:64,sans:75,
     a:{...RIEN,styles:3,exemples:30,decisions:60,decisionsSures:30,faitsConfirmes:28,faitsDeduits:33,personnesConfirmees:10,personnesDeduites:50,regles:1,missions:2,habitudes:12,evenements:300,jeuTours:30,jeuTrompes:9,validations:120,sansRetouche:90}},
 };
 let S,courant='regulier',seance=null;
@@ -264,7 +266,7 @@ function rendre(gain){
   const r=calculer(S.a,{jours:S.jours,sans:S.sans});
   document.body.classList.toggle('eteint',!S.actif);
   $('inter').setAttribute('aria-checked',S.actif);
-  $('etat-mode').textContent=S.actif?`Allumé, ${S.jours} jour${S.jours>1?'s':''} d'apprentissage`:'Éteint';
+  $('etat-mode').textContent=S.actif?`Il vous observe. ${S.jours} jour${S.jours>1?'s':''} d'apprentissage`:'Éteint : les questions restent ouvertes';
   const c=2*Math.PI*96;$('arc').style.strokeDasharray=c;$('arc').style.strokeDashoffset=c*(1-r.score/100);
   $('score').innerHTML=`${fr(r.score).replace(',0','')}<small> %</small>`;
   const h=S.histo??historique();S.histo=h;
@@ -275,13 +277,16 @@ function rendre(gain){
   puces.push(`<span class="puce">plafond 99 %</span>`);
   $('puces').innerHTML=puces.join('');
   $('dims').innerHTML=Object.keys(POIDS).map(k=>`<div class="dim"><div class="ligne"><span class="texte">${NOMS[k]}</span><span>${Math.round(100*r.d[k])} %</span></div><div class="petit">${AIDE[k]}</div><div class="barre"><i style="width:${100*r.d[k]}%"></i></div></div>`).join('');
-  // le prochain pas
+  // le prochain pas : deux voies, répondre à des questions ou laisser le clone observer
   let txt,btn,act;
-  if(!S.actif){txt=r.erosion>0?'Votre clone a pris un peu de retard. Rallumez le mode Learning : il rattrape tout dès qu\'il réapprend.':'Allumez le mode Learning : votre clone commence à apprendre de vous.';btn='Allumer le mode Learning';act=()=>basculer(true);}
-  else if(r.prochaine==='fidelite'){txt='Jouez à « Qui a écrit ça ? » : votre clone prouve qu\'il écrit comme vous.';btn='Jouer une partie';act=()=>{S.a.jeuTours+=5;S.a.jeuTrompes+=2;apprendre();};}
-  else if(r.prochaine==='habitudes'&&!S.canaux.ecran){txt='Une séance sur vos habitudes, ou laissez-le observer votre écran.';btn='Commencer une séance';act=ouvrirSeance;}
-  else{txt=`Une séance de cinq questions, surtout sur : ${NOMS[r.prochaine].toLowerCase()}.`;btn='Commencer une séance';act=ouvrirSeance;}
+  const plein=S.jour>=15;
+  if(r.prochaine==='fidelite'){txt='Jouez à « Qui a écrit ça ? » : votre clone prouve qu\'il écrit comme vous.';btn='Jouer une partie';act=()=>{S.a.jeuTours+=5;S.a.jeuTrompes+=2;apprendre();};}
+  else if(!plein){txt=r.erosion>0?'Votre clone a pris un peu de retard. Répondez à quelques questions : il rattrape tout dès qu\'il réapprend.':`Répondez à cinq questions, surtout sur : ${NOMS[r.prochaine].toLowerCase()}.`;btn='Répondre à 5 questions';act=ouvrirSeance;}
+  else if(!S.actif){txt='Assez de questions pour aujourd\'hui. Laissez votre clone vous observer : il continue d\'apprendre sans vous déranger.';btn='Allumer le mode Learning';act=()=>basculer(true);}
+  else{txt='Assez de questions pour aujourd\'hui. Votre clone continue de vous observer.';btn='Revenir demain';act=()=>{};}
   $('pas-texte').textContent=txt;$('pas-btn').textContent=btn;$('pas-btn').onclick=act;
+  const b2=$('pas-btn2');b2.hidden=S.actif||btn==='Allumer le mode Learning';b2.textContent='Ou allumer le mode Learning';b2.onclick=()=>basculer(true);
+  $('pas-jour').textContent=`${S.jour} / 15 réponses aujourd'hui`;
   document.querySelectorAll('[data-canal]').forEach(b=>b.setAttribute('aria-checked',!!S.canaux[b.dataset.canal]));
   // l'historique
   const max=Math.max(10,...h)*1.1, x=i=>i*300/(h.length-1||1), y=v=>96-v/max*90;
@@ -298,7 +303,7 @@ function apprendre(){
   rendre(apres-avant);
 }
 function basculer(v){S.actif=v;if(v&&S.jours===0){S.histo=[1];}rendre();}
-function charger(nom){courant=nom;S=structuredClone(SCENARIOS[nom]);S.histo=nom==='naissance'?[]:null;document.querySelectorAll('[data-scenario]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scenario===nom));rendre();}
+function charger(nom){courant=nom;S=structuredClone(SCENARIOS[nom]);S.jour=0;S.histo=nom==='naissance'?[]:null;document.querySelectorAll('[data-scenario]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scenario===nom));rendre();}
 
 function ouvrir(id){$(id).classList.add('ouvert');}
 function fermer(el){el.closest('.voile').classList.remove('ouvert');}
@@ -316,7 +321,6 @@ $('accord-ecran').onclick=()=>{S.canaux.ecran=true;fermer($('accord-ecran'));ren
 document.querySelectorAll('[data-scenario]').forEach(b=>b.onclick=()=>charger(b.dataset.scenario));
 
 function ouvrirSeance(){
-  if(!S.actif)basculer(true);
   seance={i:0};montrerQuestion();ouvrir('v-seance');
 }
 function montrerQuestion(){
@@ -326,10 +330,11 @@ function montrerQuestion(){
   $('q-reponse').value='';$('q-envoyer').disabled=true;$('q-reponse').focus();
 }
 $('q-reponse').oninput=e=>{$('q-envoyer').disabled=e.target.value.trim().length<2;};
-function suivante(){seance.i++;if(seance.i>=BANQUE.length){fermer($('q-envoyer'));return;}montrerQuestion();}
+function suivante(){seance.i++;if(seance.i>=BANQUE.length||S.jour>=15){fermer($('q-envoyer'));rendre();return;}montrerQuestion();}
 $('q-passer').onclick=suivante;
 $('q-envoyer').onclick=()=>{
   const dim=BANQUE[seance.i].dim;
+  S.jour++;
   if(dim==='ecriture')S.a.exemples++;else if(dim==='decisions'){S.a.decisions++;S.a.decisionsSures++;}else if(dim==='connaissances')S.a.faitsConfirmes++;else S.a.habitudes++;
   apprendre();suivante();
 };
