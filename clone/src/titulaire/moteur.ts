@@ -7,6 +7,7 @@ import { decider, type RegleDure } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
+import { provisoires } from "./regles";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
@@ -469,7 +470,8 @@ export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
   const regles: RegleDure[] = [];
   for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
     regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
-  return regles;
+  // Les règles dites en langage naturel, traduites, pas encore confirmées (lot C4.3).
+  return [...regles, ...(await provisoires(m))];
 }
 
 /** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */

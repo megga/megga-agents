@@ -175,7 +175,15 @@ function maison(corps) {
   let contenu = null;
   const appels = [];
 
-  if (sys.includes("List every value in this text that could identify")) {
+  if (sys.includes("The user stated a rule for their assistant")) {
+    // La traduction d'une règle (lot C4.3) : les mots entre guillemets, ou rien (une consigne) ; « TRADUCTION-PANNE » : illisible.
+    const regle = String(dernier.content);
+    if (regle.includes("TRADUCTION-PANNE")) contenu = "Je ne sais pas.";
+    else {
+      const termes = [...regle.matchAll(/«\s*([^»]+?)\s*»/g)].map((x) => x[1]);
+      contenu = JSON.stringify(termes.length ? { interdit: true, termes, domaine: /mail/i.test(regle) ? "mails" : null } : { interdit: false });
+    }
+  } else if (sys.includes("List every value in this text that could identify")) {
     // Le détecteur d'entités maison (lot C3.3) : des valeurs que les règles du sas manquent.
     if (dernier.content.includes("DETECTEUR-EN-PANNE")) return json({ error: "indisponible" }, 503);
     const entites = [

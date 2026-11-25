@@ -58,6 +58,11 @@ export interface RegleDure {
   id: number;
   domaine: string | null;
   motif: string | null;
+  /**
+   * Une règle dite en langage naturel, traduite mais pas encore confirmée par le titulaire (lot C4.3, regles.ts) : une
+   * action qu'elle toucherait attend son accord, jamais refusée sur une traduction qu'il n'a pas vue.
+   */
+  provisoire?: boolean;
 }
 
 export type Decision =
@@ -117,6 +122,7 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
   const texte = normaliser(a.texte);
   const compact = texte.replaceAll(" ", "");
   let illisible: number | undefined;
+  let provisoire: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
     if (!r.motif) continue;
@@ -127,9 +133,19 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
       illisible ??= r.id;
       continue;
     }
-    if (termes.some((t) => trouve(texte, compact, t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (!termes.some((t) => trouve(texte, compact, t))) continue;
+    if (r.provisoire) {
+      provisoire ??= r.id;
+      continue;
+    }
+    return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
+  // Une règle pas encore confirmée qui toucherait l'action : elle attend l'accord du titulaire (ou rien, en observation).
+  if (provisoire !== undefined && a.genre !== "lire") {
+    if (autonomie[a.domaine]?.[a.genre] === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.` };
+  }
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
   // Un domaine en « observer » ne prépare rien, pas même un engagement.

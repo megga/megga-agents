@@ -1,6 +1,7 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
+import { traductionDe } from "./regles";
 import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, dossierDuTour } from "./identite";
@@ -51,6 +52,8 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null,
       active: !!r.active,
       dure: r.dure !== 0,
+      // Une règle dite en mots (lot C4.3) : à traduire, proposée (les termes à confirmer), ou consigne seulement.
+      traduction: r.motif_c ? null : await traductionDe(m, r.id),
     });
   const missions = [];
   for (const x of m.sql<{ id: number; description_c: string; corvee_c: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }>(

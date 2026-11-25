@@ -448,6 +448,19 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       return reponse({ id: await moi.ajouterRegle({ texte: texte(c.texte, "texte", 500), domaine: typeof c.domaine === "string" ? c.domaine : undefined, motif: typeof c.motif === "string" ? c.motif : undefined }) }, 201);
     }
+    case "POST /regles/:id": {
+      // La traduction d'une règle dite en mots (lot C4.3) : « accepter » (telle quelle, ou avec un motif écrit par le
+      // titulaire), ou « consigne » (elle ne bloque rien).
+      const c = await lireCorps(r);
+      if (c.decision !== "accepter" && c.decision !== "consigne") throw new Refus("decision : accepter ou consigne");
+      return reponse(
+        await moi.trancherRegle(id, {
+          decision: c.decision,
+          ...(typeof c.motif === "string" ? { motif: c.motif.slice(0, 200) } : {}),
+          ...(c.domaine === null || typeof c.domaine === "string" ? { domaine: c.domaine as string | null } : {}),
+        }),
+      );
+    }
     case "POST /messages":
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
     case "GET /a-valider":

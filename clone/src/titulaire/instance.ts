@@ -60,6 +60,7 @@ import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
+import * as regles from "./regles";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
@@ -277,7 +278,19 @@ export class Titulaire extends DurableObject<Env> {
       r.motif ? await m.c(r.motif, "regles:motif") : null,
       Date.now(),
     );
-    return m.dernier();
+    const id = m.dernier();
+    // Sans motif, en mots seulement : traduite, puis montrée avant d'être active (lot C4.3).
+    if (!r.motif) await regles.aTraduire(m, id);
+    return id;
+  }
+
+  /** Le titulaire tranche la traduction d'une règle dite en mots (lot C4.3) : l'accepter, donner ses termes, ou la garder en consigne. */
+  async trancherRegle(id: number, c: { decision: "accepter" | "consigne"; motif?: string; domaine?: string | null }): Promise<{ id: number }> {
+    const m = this.m;
+    m.titulaire;
+    if (c.motif && contientSecret(c.motif)) throw new Error("règle invalide : un secret n'est jamais retenu");
+    await this.enSerie(() => regles.trancher(m, id, c));
+    return { id };
   }
 
   // ---------- Le modèle de soi ----------
@@ -1248,7 +1261,12 @@ export class Titulaire extends DurableObject<Env> {
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
-      if (e.genre === "point_du_jour") await pointDuJour(m);
+      if (e.genre === "point_du_jour") {
+        await pointDuJour(m);
+        // Les règles notées avant C4.3, sans motif : traduites à leur tour.
+        await regles.rattraper(m);
+      }
+      else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
       // Une panne imprévue (la passerelle redéployée pendant l'appel, par exemple) ne perd pas la suite : l'échéance déjà
       // retirée est replanifiée dans une heure, au même point.
       else if (e.genre === "ingestion")

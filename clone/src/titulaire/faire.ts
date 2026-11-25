@@ -11,6 +11,7 @@ import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
+import { aTraduire, oublier as oublierTraduction } from "./regles";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
@@ -220,7 +221,9 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
     case "noter_regle":
       // Un domaine inconnu vaut « tous » : une règle du titulaire ne se perd jamais dans un domaine qui n'existe pas.
       m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), (DOMAINES as readonly string[]).includes(s("domaine")) ? s("domaine") : null, maintenant);
-      return "Noted.";
+      // Dite en mots, elle est traduite puis montrée au titulaire avant d'être une règle dure (lot C4.3).
+      await aTraduire(m, m.dernier());
+      return "Noted. It will be shown to the user, translated into words to watch for, before it blocks anything.";
     case "corriger_portrait": {
       // L'agent d'accueil ne corrige que ce que le titulaire a dit ou confirmé (ce que montrer_portrait lui montre) : jamais
       // une ligne tirée d'un contenu lu, qu'une correction rendrait confirmée.
@@ -246,6 +249,7 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    if (c.genre === "regle") oublierTraduction(m, c.id);
     if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
     oublierVecteurs(m);
     return;
@@ -259,7 +263,11 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierVecteur(m, "fait", c.id);
   }
   else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
-  else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
+  else if (c.genre === "regle") {
+    m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
+    // Une règle sans motif, dite autrement : sa traduction d'avant ne vaut plus (lot C4.3).
+    if (m.sql("SELECT 1 FROM regles WHERE id = ? AND dure = 1 AND motif_c IS NULL", c.id).length) await aTraduire(m, c.id);
+  }
   else {
     if (!ETATS_MISSION.includes(c.valeur as "acceptee")) throw new Error("état de mission inconnu");
     m.sql("UPDATE missions SET etat = ? WHERE id = ?", c.valeur, c.id);
