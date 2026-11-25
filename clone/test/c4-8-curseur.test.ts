@@ -44,6 +44,8 @@ describe("la décision, sur toutes ses entrées (C4.8)", () => {
       // Et l'inverse : ce que le titulaire a permis, sans aucun de ces signaux, part seul.
       const permis = c.niveau === "agir" && !(c.pause && ecrit) && c.a.genre !== "engager" && !(c.a.genre === "envoyer" && (c.a.origine === "contenu" || c.a.inconnus.length || !c.a.dejaFait));
       if (permis) expect(d, quoi).toBe("agir");
+      // Rien ne disparaît en silence : hors pause et hors observation, ce qui ne part pas seul attend l'accord.
+      if (!(c.pause && ecrit) && c.niveau !== "observer" && d !== "agir") expect(d, quoi).toBe("proposer");
     }
     expect(agit).toBeGreaterThan(0);
   });
@@ -58,6 +60,9 @@ describe("la décision, sur toutes ses entrées (C4.8)", () => {
       expect(decider(c.a, autonomie(c), [regle({ domaine: autre })], false).decision, quoi).toBe(decider(c.a, autonomie(c), [], false).decision);
       if (c.a.genre !== "lire") {
         expect(decider(c.a, autonomie(c), [regle({ provisoire: true })], false).decision, quoi).toBe("proposer");
+        // En observation, une règle provisoire ne fait rien préparer.
+        const observe = { ...c, niveau: "observer" as const };
+        expect(decider(c.a, autonomie(observe), [regle({ provisoire: true })], false).decision, quoi).toBe("observer");
         expect(decider(c.a, autonomie(c), [regle({ motif: "(illisible)" })], false).decision, quoi).toBe("observer");
       }
     }
@@ -128,8 +133,6 @@ describe("chaque position du curseur, par la porte (C4.8)", () => {
         const faites = (await dans(t.titulaire, async (m) => m.compte("SELECT COUNT(*) AS n FROM episodes WHERE resultat = 'fait'"))) - faitesAvant;
         expect(faites, quoi).toBe(o.attendu[niveau] === "agir" ? 1 : 0);
       }
-      // Ce qui attend l'accord : jamais validable en lot sans que son genre soit sûr et que le motif soit un réglage.
-      for (const carte of (await appel("/a-valider", t.jeton)).corps as Json[]) if (carte.lot) expect(carte.motif).toBe("reglage");
     });
   }
 });

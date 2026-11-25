@@ -75,6 +75,15 @@ describe("la pause est immédiate (C4.8)", () => {
     expect(await dans(titulaire, async (m) => m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye' OR archive = 1"))).toBe(0);
     expect(await appelsTiers()).toBe(0);
 
+    // Une proposition qui expire pendant la pause : écrite au journal comme expirée, rien ne part.
+    const expiree = await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES ('t', 'mails', 'envoyer', 'envoyer_mail', ?, 'r', ?, ?, 'reglage')", await m.c(JSON.stringify({ a: courriel, sujet: "Vieux", corps: "Texte" }), "a_valider:entree"), Date.now() - 1000, Date.now() - 1);
+      return m.dernier();
+    });
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).map((c) => c.id)).not.toContain(expiree);
+    expect(await dans(titulaire, async (m) => m.sql<{ etat: string }>("SELECT etat FROM a_valider WHERE id = ?", expiree)[0].etat)).toBe("expire");
+    expect(await dans(titulaire, async (m) => m.compte("SELECT COUNT(*) AS n FROM mails WHERE sens = 'envoye'"))).toBe(0);
+
     // La reprise : la proposition se valide, et ce qui était permis repart seul.
     await appel("/pause", jeton, { pause: false });
     expect((await appel(`/a-valider/${propose.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });

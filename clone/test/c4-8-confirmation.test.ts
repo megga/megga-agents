@@ -77,6 +77,11 @@ describe("une action non confirmée n'est jamais dite faite (C4.8)", () => {
 
     // Au modèle : jamais « agir » pour une action que le service n'a pas confirmée.
     for (const a of [archive, refus, incertain]) expect(a, JSON.stringify(a)).toMatchObject({ decision: "refuser" });
+    // Refusées par le service, pas avant lui : le mail disparu a bien été demandé à Gmail, et rien n'est archivé ici.
+    expect(archive.raison).toBe("échec");
+    expect(refus.raison).toBe("refusé par l'outil tiers");
+    expect(incertain.raison).toBe("échec");
+    expect(await dans(titulaire, async (m) => m.sql<{ archive: number }>("SELECT archive FROM mails WHERE id = ?", disparu)[0].archive)).toBe(0);
     // Au titulaire qui valide : une erreur, jamais « valide ».
     expect(valideEv.statut).toBe(400);
     // À l'écran du journal : rien n'y est dit parti ; le mail en panne est « echec », le reste échec ou incertain.
