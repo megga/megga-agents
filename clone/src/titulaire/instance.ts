@@ -1185,7 +1185,13 @@ export class Titulaire extends DurableObject<Env> {
         google = (await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
       }
       // Les applications branchées par Composio (lot C4.6c) : leurs comptes y sont retirés, avec l'accès donné chez l'éditeur.
-      const composio = this.m.reglage("titulaire") ? await tiers.toutRetirerComposio(this.m).catch(() => false) : null;
+      // Une instance déjà effacée n'a plus de tables : rien à retirer.
+      let composio: boolean | null = null;
+      try {
+        if (this.m.reglage("titulaire")) composio = await tiers.toutRetirerComposio(this.m).catch(() => false);
+      } catch {
+        composio = null;
+      }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();
