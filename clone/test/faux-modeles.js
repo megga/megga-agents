@@ -95,7 +95,10 @@ function anthropic(corps) {
       const iban = demande.match(/^OUTILIBAN (\w+)$/);
       // « OUTILLIEN nom {json} » : le modèle ajoute de lui-même un lien qui emporte des données (les sorties bornées, C4.3).
       const lien = demande.match(/^OUTILLIEN ([\w-]+) (\{[\s\S]*\})$/);
-      if (force) outils.push([force[1], JSON.parse(force[2])]);
+      // « OUTILAT nom {json} » : chaque « (at) » devient « @ » ; aucune adresse n'est nommée dans la demande (C4.8).
+      const at = demande.match(/^OUTILAT ([\w-]+) (\{[\s\S]*\})$/);
+      if (at) outils.push([at[1], JSON.parse(at[2].replaceAll(" (at) ", "@"))]);
+      else if (force) outils.push([force[1], JSON.parse(force[2])]);
       else if (lien) {
         const e = JSON.parse(lien[2]);
         const cle = ["corps", "titre", "texte"].find((k) => typeof e[k] === "string");
