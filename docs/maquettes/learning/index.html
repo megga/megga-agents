@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mode Learning du clone</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<style>
+/* Les jetons de la maquette de connexion (Graphite, sombre). Téléphone : une colonne. Ordinateur : deux colonnes. */
+:root{
+  --fond:#1A1B1E; --carte:#212226; --champ:#2A2B30; --fenetre:#26272B; --champ-fen:#323338;
+  --texte:#ECEDEF; --second:#A0A3AA; --discret:#7C7F87;
+  --bleu:#0866FF; --vert:#3DD68C; --orange:#FFB224; --erreur:#FF8E85; --voile:rgba(8,9,11,.66);
+  --police:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--second);font:400 15px/24px var(--police);-webkit-font-smoothing:antialiased}
+button,textarea{font-family:inherit}
+#app{max-width:430px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left,0px)) 96px max(16px,env(safe-area-inset-right,0px))}
+.tete{height:72px;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+.logo{height:22px;display:block}
+.rond{width:36px;height:36px;border-radius:50%;background:var(--carte)}
+h1{margin:4px 4px 16px;font:500 26px/32px var(--police);letter-spacing:-.7px;color:var(--texte)}
+.grille{display:flex;flex-direction:column;gap:12px}
+.col{display:flex;flex-direction:column;gap:12px}
+.carte{background:var(--carte);border-radius:16px;padding:20px}
+.carte h2{margin:0 0 12px;font:500 16px/22px var(--police);color:var(--texte)}
+.ligne{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.petit{font-size:13px;line-height:18px;color:var(--discret)}
+.texte{color:var(--texte)}
+
+/* l'interrupteur */
+.inter{position:relative;width:52px;height:30px;border-radius:30px;border:0;background:var(--champ-fen);cursor:pointer;flex:none;transition:background .2s}
+.inter::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--second);transition:transform .2s,background .2s}
+.inter[aria-checked=true]{background:var(--bleu)}
+.inter[aria-checked=true]::after{transform:translateX(22px);background:#fff}
+.inter:focus-visible,.btn:focus-visible,.btn2:focus-visible,.info:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+
+/* la jauge */
+.jauge{position:relative;display:grid;place-items:center;margin:8px auto 4px;width:220px;height:220px}
+.jauge svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.jauge .piste{stroke:var(--champ)}
+.jauge .arc{stroke:var(--bleu);transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1),stroke .3s}
+.eteint .jauge .arc{stroke:var(--discret)}
+.centre{text-align:center;position:relative}
+.score{font:600 48px/52px var(--police);letter-spacing:-1.5px;color:var(--texte)}
+.score small{font-size:24px;letter-spacing:0}
+.libelle{display:inline-flex;align-items:center;gap:6px;font:500 13px var(--police);color:var(--second)}
+.info{width:22px;height:22px;border-radius:50%;border:0;background:var(--champ-fen);color:var(--texte);font:600 12px/22px var(--police);cursor:pointer;padding:0}
+.puces{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.puce{font:500 13px/18px var(--police);padding:6px 10px;border-radius:30px;background:var(--champ);color:var(--texte)}
+.puce.monte{color:var(--vert)}
+.puce.baisse{color:var(--orange)}
+.gain{position:absolute;left:50%;top:-8px;transform:translateX(-50%);font:600 18px var(--police);color:var(--vert);opacity:0;pointer-events:none}
+.gain.vu{animation:gain 1.4s ease-out}
+@keyframes gain{0%{opacity:0;transform:translate(-50%,10px)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,-24px)}}
+
+.btn,.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:8px 16px;border:0;border-radius:40px;font:500 14px var(--police);cursor:pointer;white-space:nowrap}
+.btn{background:var(--bleu);color:#fff}
+.btn2{background:var(--champ);color:var(--texte)}
+.btn.plein,.btn2.plein{width:100%}
+.btn[disabled]{background:var(--champ);color:var(--discret);cursor:default}
+
+/* les dimensions */
+.dims{display:flex;flex-direction:column;gap:12px}
+.dim .ligne{font-size:14px}
+.barre{height:8px;border-radius:8px;background:var(--champ);overflow:hidden;margin-top:6px}
+.barre i{display:block;height:100%;border-radius:8px;background:var(--bleu);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.eteint .barre i{background:var(--discret)}
+
+/* l'historique */
+.histo{width:100%;height:96px;display:block}
+.histo .aire{fill:rgba(8,102,255,.14)}
+.histo .trait{fill:none;stroke:var(--bleu);stroke-width:2}
+
+/* le prochain pas */
+.pas{display:flex;gap:14px;align-items:center}
+.pas img{width:64px;height:64px;object-fit:contain;flex:none}
+
+/* les canaux */
+.canal{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--champ)}
+.canal:first-of-type{border-top:0;padding-top:0}
+.canal div{flex:1}
+.canal b{display:block;font-weight:500;color:var(--texte)}
+
+/* les fenêtres */
+.voile{position:fixed;inset:0;background:var(--voile);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.voile.ouvert{display:flex}
+.fen{background:var(--fenetre);border-radius:20px 20px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px));width:100%;max-width:430px;max-height:92vh;overflow:auto}
+.fen h3{margin:0 0 8px;font:500 20px/26px var(--police);color:var(--texte)}
+.fen p{margin:0 0 12px}
+.fen .btn2{background:var(--champ-fen)}
+.actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.tag{display:inline-block;font:500 12px var(--police);padding:4px 10px;border-radius:30px;background:var(--champ-fen);color:var(--texte);margin-bottom:10px}
+textarea{width:100%;min-height:120px;border:0;border-radius:14px;background:var(--champ-fen);color:var(--texte);padding:12px 14px;font:400 15px/22px var(--police);resize:vertical;outline:none}
+textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
+.progres{display:flex;gap:6px;margin-bottom:14px}
+.progres i{flex:1;height:4px;border-radius:4px;background:var(--champ-fen)}
+.progres i.fait{background:var(--bleu)}
+.liste{margin:0 0 12px;padding-left:18px}
+.liste li{margin-bottom:6px}
+
+/* le choix du scénario (la maquette seulement) */
+.scenario{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;gap:6px;background:var(--fenetre);padding:6px;border-radius:40px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.scenario button{border:0;background:none;color:var(--second);font:500 12px var(--police);padding:6px 10px;border-radius:30px;cursor:pointer}
+.scenario button[aria-pressed=true]{background:var(--champ-fen);color:var(--texte)}
+
+@media (min-width:900px){
+  #app{max-width:1040px;padding-bottom:64px}
+  h1{margin:8px 4px 20px;font-size:30px}
+  .grille{display:grid;grid-template-columns:400px 1fr;gap:16px;align-items:start}
+  .col.gauche{position:sticky;top:16px}
+  .voile{align-items:center}
+  .fen{border-radius:20px;max-width:520px;padding:28px}
+  .jauge{width:240px;height:240px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="tete"><img class="logo" src="../connexion/images/logo-megga.svg" alt="MEGGA"><span class="rond" aria-hidden="true"></span></header>
+  <h1>Mode Learning</h1>
+  <main class="grille" id="grille">
+    <div class="col gauche">
+      <section class="carte" aria-labelledby="t-score">
+        <div class="ligne">
+          <div><h2 id="t-score" style="margin:0">Votre clone apprend de vous</h2><div class="petit" id="etat-mode"></div></div>
+          <button class="inter" id="inter" role="switch" aria-checked="false" aria-label="Mode Learning"></button>
+        </div>
+        <div class="jauge">
+          <svg viewBox="0 0 220 220" aria-hidden="true"><circle class="piste" cx="110" cy="110" r="96" fill="none" stroke-width="14"/><circle class="arc" id="arc" cx="110" cy="110" r="96" fill="none" stroke-width="14" stroke-linecap="round"/></svg>
+          <div class="centre">
+            <span class="gain" id="gain"></span>
+            <div class="score" id="score">1<small> %</small></div>
+            <div class="libelle">learning score <button class="info" id="ouvrir-info" aria-label="Pourquoi jamais 100 % ?">i</button></div>
+          </div>
+        </div>
+        <div class="puces" id="puces"></div>
+      </section>
+      <section class="carte" aria-labelledby="t-pas">
+        <div class="pas">
+          <img src="../connexion/images/lumo-telephone.webp" alt="">
+          <div style="flex:1"><h2 id="t-pas" style="margin:0 0 4px">Le prochain pas</h2><div id="pas-texte"></div></div>
+        </div>
+        <button class="btn plein" id="pas-btn" style="margin-top:14px"></button>
+      </section>
+    </div>
+    <div class="col">
+      <section class="carte" aria-labelledby="t-dims">
+        <h2 id="t-dims">Ce qu'il sait de vous</h2>
+        <div class="dims" id="dims"></div>
+      </section>
+      <section class="carte" aria-labelledby="t-histo">
+        <div class="ligne"><h2 id="t-histo" style="margin:0">Les 90 derniers jours</h2><span class="petit" id="histo-legende"></span></div>
+        <svg class="histo" id="histo" viewBox="0 0 300 96" preserveAspectRatio="none" role="img" aria-label="Évolution du score"></svg>
+      </section>
+      <section class="carte" aria-labelledby="t-canaux">
+        <h2 id="t-canaux">Comment il apprend</h2>
+        <div class="canal"><div><b>Séances de questions</b><span class="petit">Cinq questions courtes, quand vous voulez. Rien ne part ailleurs.</span></div><button class="inter" data-canal="seances" role="switch" aria-label="Séances de questions"></button></div>
+        <div class="canal"><div><b>Vos comptes en direct</b><span class="petit">Ce que vous envoyez et votre agenda, relus toutes les heures. Jamais ce que vous recevez.</span></div><button class="inter" data-canal="comptes" role="switch" aria-label="Vos comptes en direct"></button></div>
+        <div class="canal"><div><b>Votre écran</b><span class="petit">Les applications que vous utilisez, et quand. Jamais ce qu'elles affichent.</span></div><button class="inter" data-canal="ecran" role="switch" aria-label="Votre écran"></button></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="scenario" role="group" aria-label="Scénario de la maquette">
+  <button data-scenario="naissance">Naissance</button>
+  <button data-scenario="regulier">Régulier, J30</button>
+  <button data-scenario="pause">Pause</button>
+</div>
+
+<div class="voile" id="v-info" role="dialog" aria-modal="true" aria-labelledby="t-info">
+  <div class="fen">
+    <h3 id="t-info">Pourquoi jamais 100 % ?</h3>
+    <p>Votre clone apprend de vous chaque jour, mais il ne sera jamais vous. Vous changez, vous vivez des choses qu'il ne voit pas, et certaines décisions ne se devinent pas. Son score s'approche donc de 100 % sans jamais l'atteindre.</p>
+    <p>Il monte quand vous lui apprenez quelque chose en mode Learning : vos réponses, vos corrections, ce que vous écrivez. Il monte plus vite avec le temps passé ensemble. Il baisse doucement si vous arrêtez longtemps, parce que vous, vous continuez de changer.</p>
+    <p class="petit">Le score se calcule dans votre clone, à partir de nombres seulement. MEGGA n'en voit que la valeur arrondie.</p>
+    <div class="actions"><button class="btn" data-fermer>Compris</button></div>
+  </div>
+</div>
+
+<div class="voile" id="v-ecran" role="dialog" aria-modal="true" aria-labelledby="t-ecran">
+  <div class="fen">
+    <h3 id="t-ecran">Laisser votre clone observer votre écran ?</h3>
+    <p>Votre clone apprend vos habitudes : quelles applications, à quel moment, sur quel appareil.</p>
+    <ul class="liste">
+      <li>Jamais de capture, ni de texte lu à l'écran, ni d'adresse de page.</li>
+      <li>Une habitude n'est retenue qu'après trois jours, et vous la voyez dans votre portrait.</li>
+      <li>Vous l'éteignez d'un geste, et tout ce qu'il a observé s'oublie sur demande.</li>
+    </ul>
+    <div class="actions"><button class="btn2" data-fermer>Pas maintenant</button><button class="btn" id="accord-ecran">J'accepte</button></div>
+  </div>
+</div>
+
+<div class="voile" id="v-seance" role="dialog" aria-modal="true" aria-labelledby="t-seance">
+  <div class="fen">
+    <div class="progres" id="progres"></div>
+    <span class="tag" id="q-dim"></span>
+    <h3 id="t-seance"></h3>
+    <textarea id="q-reponse" placeholder="Votre réponse, comme vous l'écririez"></textarea>
+    <div class="actions"><button class="btn2" id="q-passer">Passer</button><button class="btn" id="q-envoyer" disabled>Envoyer</button></div>
+  </div>
+</div>
+
+<script>
+/* Le calcul de clone/commun/apprentissage.ts, recopié pour la maquette. */
+const POIDS={ecriture:.25,decisions:.2,connaissances:.2,habitudes:.15,fidelite:.2};
+const NOMS={ecriture:'Écriture',decisions:'Décisions',connaissances:'Connaissances',habitudes:'Habitudes',fidelite:'Fidélité'};
+const AIDE={ecriture:'son style, ses exemples',decisions:'comment vous tranchez',connaissances:'votre vie, vos proches',habitudes:'vos horaires, vos rituels',fidelite:'ce qui se prouve : le jeu, vos validations'};
+const couvrir=(e,k)=>1-Math.exp(-Math.max(0,e)/k);
+const conf=(n,m)=>n>0?n/(n+m):0;
+function calculer(a,t){
+  const jeu=a.jeuTours?Math.min(1,a.jeuTrompes/a.jeuTours/.5):0, val=a.validations?Math.min(1,a.sansRetouche/a.validations):0;
+  const d={ecriture:couvrir(4*a.styles+a.exemples,30),decisions:couvrir(2*a.decisionsSures+.5*Math.max(0,a.decisions-a.decisionsSures),25),
+    connaissances:couvrir(2*a.faitsConfirmes+a.faitsDeduits+1.5*a.personnesConfirmees+.5*a.personnesDeduites,60),
+    habitudes:couvrir(3*a.regles+3*a.missions+2*a.habitudes+Math.min(a.evenements,300)/15,25),
+    fidelite:(conf(a.jeuTours,10)*jeu+conf(a.validations,20)*val)/2};
+  const q=Object.keys(POIDS).reduce((s,k)=>s+POIDS[k]*d[k],0), m=1-Math.exp(-t.jours/30);
+  const brut=1+98*q*(.35+.65*m);
+  const erosion=Math.min(.15*(brut-1),.4*Math.max(0,(t.sans??0)-14)/7);
+  const prochaine=Object.keys(POIDS).reduce((b,k)=>POIDS[k]*(1-d[k])>POIDS[b]*(1-d[b])?k:b,'ecriture');
+  return {score:Math.min(98.9,Math.max(1,Math.round((brut-erosion)*10)/10)),erosion:Math.round(erosion*10)/10,d,prochaine};
+}
+const RIEN={styles:0,exemples:0,decisions:0,decisionsSures:0,faitsConfirmes:0,faitsDeduits:0,personnesConfirmees:0,personnesDeduites:0,regles:0,missions:0,habitudes:0,evenements:0,jeuTours:0,jeuTrompes:0,validations:0,sansRetouche:0};
+
+const BANQUE=[
+  {dim:'ecriture',t:"Un client vous demande un devis pour la semaine prochaine. Écrivez votre réponse comme vous l'enverriez."},
+  {dim:'decisions',t:"On vous propose une réunion sur un créneau déjà pris. Que faites-vous ?"},
+  {dim:'connaissances',t:"Sur quels projets travaillez-vous en ce moment ?"},
+  {dim:'habitudes',t:"À quelle heure commencez-vous et finissez-vous votre journée ?"},
+  {dim:'ecriture',t:"Un ami vous propose un dîner samedi, mais vous n'êtes pas libre. Répondez-lui comme d'habitude."},
+];
+const SCENARIOS={
+  naissance:{actif:false,canaux:{seances:true,comptes:true,ecran:false},a:{...RIEN},jours:0,sans:null,histo:[]},
+  regulier:{actif:true,canaux:{seances:true,comptes:true,ecran:false},jours:22,sans:0,
+    a:{...RIEN,styles:3,exemples:22,decisions:30,decisionsSures:14,faitsConfirmes:16,faitsDeduits:27,personnesConfirmees:5,personnesDeduites:44,regles:1,missions:2,habitudes:9,evenements:272,jeuTours:10,jeuTrompes:2.4,validations:44,sansRetouche:24}},
+  pause:{actif:false,canaux:{seances:true,comptes:true,ecran:false},jours:64,sans:75,
+    a:{...RIEN,styles:3,exemples:30,decisions:60,decisionsSures:30,faitsConfirmes:28,faitsDeduits:33,personnesConfirmees:10,personnesDeduites:50,regles:1,missions:2,habitudes:12,evenements:300,jeuTours:30,jeuTrompes:9,validations:120,sansRetouche:90}},
+};
+let S,courant='regulier',seance=null;
+const $=id=>document.getElementById(id);
+const fr=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:1,maximumFractionDigits:1});
+
+function historique(){
+  // Une courbe plausible pour la maquette : le score recalculé jour après jour avec moins de savoir et moins de jours.
+  const pts=[];
+  for(let i=89;i>=0;i--){
+    // La pause : il apprenait jusqu'il y a S.sans jours, puis plus rien (le savoir reste, l'érosion monte).
+    const appris=courant==='pause'?Math.max(0,i-S.sans):i;
+    const f=Math.max(0,1-appris/90*(courant==='pause'?.6:1.1));
+    const a=Object.fromEntries(Object.entries(S.a).map(([k,v])=>[k,v*f]));
+    const jours=Math.max(0,S.jours-(courant==='pause'?appris:Math.round(i*S.jours/90)));
+    const sans=courant==='pause'?Math.max(0,S.sans-i):0;
+    pts.push(calculer(a,{jours,sans}).score);
+  }
+  return pts;
+}
+
+function rendre(gain){
+  const r=calculer(S.a,{jours:S.jours,sans:S.sans});
+  document.body.classList.toggle('eteint',!S.actif);
+  $('inter').setAttribute('aria-checked',S.actif);
+  $('etat-mode').textContent=S.actif?`Allumé, ${S.jours} jour${S.jours>1?'s':''} d'apprentissage`:'Éteint';
+  const c=2*Math.PI*96;$('arc').style.strokeDasharray=c;$('arc').style.strokeDashoffset=c*(1-r.score/100);
+  $('score').innerHTML=`${fr(r.score).replace(',0','')}<small> %</small>`;
+  const h=S.histo??historique();S.histo=h;
+  const ilya=h[h.length-8]??h[0]??r.score, tend=Math.round((r.score-ilya)*10)/10;
+  const puces=[];
+  if(r.erosion>0)puces.push(`<span class="puce baisse">−${fr(r.erosion)} point${r.erosion>=2?'s':''} sans apprendre</span>`);
+  else if(tend>0)puces.push(`<span class="puce monte">+${fr(tend)} cette semaine</span>`);
+  puces.push(`<span class="puce">plafond 99 %</span>`);
+  $('puces').innerHTML=puces.join('');
+  $('dims').innerHTML=Object.keys(POIDS).map(k=>`<div class="dim"><div class="ligne"><span class="texte">${NOMS[k]}</span><span>${Math.round(100*r.d[k])} %</span></div><div class="petit">${AIDE[k]}</div><div class="barre"><i style="width:${100*r.d[k]}%"></i></div></div>`).join('');
+  // le prochain pas
+  let txt,btn,act;
+  if(!S.actif){txt=r.erosion>0?'Votre clone a pris un peu de retard. Rallumez le mode Learning : il rattrape tout dès qu\'il réapprend.':'Allumez le mode Learning : votre clone commence à apprendre de vous.';btn='Allumer le mode Learning';act=()=>basculer(true);}
+  else if(r.prochaine==='fidelite'){txt='Jouez à « Qui a écrit ça ? » : votre clone prouve qu\'il écrit comme vous.';btn='Jouer une partie';act=()=>{S.a.jeuTours+=5;S.a.jeuTrompes+=2;apprendre();};}
+  else if(r.prochaine==='habitudes'&&!S.canaux.ecran){txt='Une séance sur vos habitudes, ou laissez-le observer votre écran.';btn='Commencer une séance';act=ouvrirSeance;}
+  else{txt=`Une séance de cinq questions, surtout sur : ${NOMS[r.prochaine].toLowerCase()}.`;btn='Commencer une séance';act=ouvrirSeance;}
+  $('pas-texte').textContent=txt;$('pas-btn').textContent=btn;$('pas-btn').onclick=act;
+  document.querySelectorAll('[data-canal]').forEach(b=>b.setAttribute('aria-checked',!!S.canaux[b.dataset.canal]));
+  // l'historique
+  const max=Math.max(10,...h)*1.1, x=i=>i*300/(h.length-1||1), y=v=>96-v/max*90;
+  const trait=h.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  $('histo').innerHTML=h.length>1?`<path class="aire" d="${trait} L300 96 L0 96 Z"/><path class="trait" d="${trait}"/>`:'';
+  $('histo-legende').textContent=h.length>1?`de ${fr(h[0])} % à ${fr(h[h.length-1])} %`:'pas encore d\'historique';
+  if(gain>0){const g=$('gain');g.textContent=`+${fr(gain)}`;g.classList.remove('vu');void g.offsetWidth;g.classList.add('vu');}
+}
+function apprendre(){
+  const avant=calculer(S.a,{jours:S.jours,sans:S.sans}).score;
+  if(S.sans!==0){S.jours++;S.sans=0;}
+  const apres=calculer(S.a,{jours:S.jours,sans:S.sans}).score;
+  S.histo[S.histo.length-1]=apres;
+  rendre(apres-avant);
+}
+function basculer(v){S.actif=v;if(v&&S.jours===0){S.histo=[1];}rendre();}
+function charger(nom){courant=nom;S=structuredClone(SCENARIOS[nom]);S.histo=nom==='naissance'?[]:null;document.querySelectorAll('[data-scenario]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scenario===nom));rendre();}
+
+function ouvrir(id){$(id).classList.add('ouvert');}
+function fermer(el){el.closest('.voile').classList.remove('ouvert');}
+document.querySelectorAll('[data-fermer]').forEach(b=>b.onclick=()=>fermer(b));
+document.querySelectorAll('.voile').forEach(v=>v.addEventListener('click',e=>{if(e.target===v)v.classList.remove('ouvert');}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.voile.ouvert').forEach(v=>v.classList.remove('ouvert'));});
+$('inter').onclick=()=>basculer(!S.actif);
+$('ouvrir-info').onclick=()=>ouvrir('v-info');
+document.querySelectorAll('[data-canal]').forEach(b=>b.onclick=()=>{
+  const c=b.dataset.canal;
+  if(c==='ecran'&&!S.canaux.ecran){ouvrir('v-ecran');return;}
+  S.canaux[c]=!S.canaux[c];rendre();
+});
+$('accord-ecran').onclick=()=>{S.canaux.ecran=true;fermer($('accord-ecran'));rendre();};
+document.querySelectorAll('[data-scenario]').forEach(b=>b.onclick=()=>charger(b.dataset.scenario));
+
+function ouvrirSeance(){
+  if(!S.actif)basculer(true);
+  seance={i:0};montrerQuestion();ouvrir('v-seance');
+}
+function montrerQuestion(){
+  const q=BANQUE[seance.i];
+  $('progres').innerHTML=BANQUE.map((_,i)=>`<i class="${i<seance.i?'fait':''}"></i>`).join('');
+  $('q-dim').textContent=NOMS[q.dim];$('t-seance').textContent=q.t;
+  $('q-reponse').value='';$('q-envoyer').disabled=true;$('q-reponse').focus();
+}
+$('q-reponse').oninput=e=>{$('q-envoyer').disabled=e.target.value.trim().length<2;};
+function suivante(){seance.i++;if(seance.i>=BANQUE.length){fermer($('q-envoyer'));return;}montrerQuestion();}
+$('q-passer').onclick=suivante;
+$('q-envoyer').onclick=()=>{
+  const dim=BANQUE[seance.i].dim;
+  if(dim==='ecriture')S.a.exemples++;else if(dim==='decisions'){S.a.decisions++;S.a.decisionsSures++;}else if(dim==='connaissances')S.a.faitsConfirmes++;else S.a.habitudes++;
+  apprendre();suivante();
+};
+charger('regulier');
+</script>
+</body>
+</html>
