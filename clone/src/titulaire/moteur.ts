@@ -9,7 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, texteArguments, utilisable } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
@@ -139,7 +139,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const offerts = [...t.outils];
   const ouvreur = t.tiers ? ouvrir(m) : null;
   if (ouvreur) offerts.push(ouvreur);
-  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
+  // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
+  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
   // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
   let aLuTiers = false;
@@ -159,23 +160,33 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       echec = true;
       break;
     }
-    const rep = await m.env.PASSERELLE.generer({
-      titulaire: m.titulaire,
-      tache: id,
-      gamme: t.gamme,
-      niveau,
-      langue: config.langue,
-      gratuit: (m.reglage("offre") ?? "free") === "free",
-      systeme: t.systeme,
-      ...(t.variable ? { variable: t.variable } : {}),
-      outils: pourModele(offerts),
-      fil,
-      nouveaux,
-      connus,
-      ...(ecrituresDe().length ? { ecritures: ecrituresDe() } : {}),
-      ...(t.style ? { style: true } : {}),
-      ...(reflechie ? { reflechie: true } : {}),
-    });
+    let rep: Awaited<ReturnType<typeof m.env.PASSERELLE.generer>>;
+    try {
+      rep = await m.env.PASSERELLE.generer({
+        titulaire: m.titulaire,
+        tache: id,
+        gamme: t.gamme,
+        niveau,
+        langue: config.langue,
+        gratuit: (m.reglage("offre") ?? "free") === "free",
+        systeme: t.systeme,
+        ...(t.variable ? { variable: t.variable } : {}),
+        outils: pourModele(offerts),
+        fil,
+        nouveaux,
+        connus,
+        ...(ecrituresDe().length ? { ecritures: ecrituresDe() } : {}),
+        ...(t.style ? { style: true } : {}),
+        ...(reflechie ? { reflechie: true } : {}),
+        });
+    } catch {
+      // La passerelle injoignable ou en panne : comme une erreur, rien n'est facturé d'une tâche qui n'a rien fait.
+      rembourser();
+      m.compter("passerelle_pannes");
+      reponse = "Je n'ai pas pu terminer pour le moment.";
+      echec = true;
+      break;
+    }
     m.depenser(rep.cout);
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
@@ -225,7 +236,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
       // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
       // se valident plus en lot.
       // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
-      const rendu = r.action.decision === "lu" || (estTiers(a.nom) && r.action.decision === "agir");
+      // Un refus du serveur tiers rend aussi son texte.
+      const rendu = r.action.decision === "lu" || (estTiers(a.nom) && (r.action.decision === "agir" || r.lu === true));
       if (rendu && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
       if (rendu && estTiers(a.nom)) aLuTiers = true;
       resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
@@ -266,7 +278,7 @@ async function executerOutil(
   demande: Message[],
   aLu = false,
   aLuTiers = false,
-): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
+): Promise<{ contenu: string; erreur?: boolean; lu?: boolean; action: ActionMenee }> {
   const def = outils.find((o) => o.nom === a.nom);
   if (!def) {
     // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
@@ -288,14 +300,24 @@ async function executerOutil(
     const d = Date.parse(String(e.debut ?? "")), f = Date.parse(String(e.fin ?? ""));
     if (Number.isNaN(d) || Number.isNaN(f) || f <= d) return { contenu: "Give both a start and a later end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
   }
-  const echec = (x: unknown) => ({
-    // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
-    contenu: (x as Error).message.startsWith("incertain")
-      ? "Not confirmed: the mailbox provider did not answer, it may have been done. Do not retry; tell the user to check."
-      : `Failed: ${(x as Error).message}. Nothing was done.`,
-    erreur: true,
-    action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
-  });
+  const echec = (x: unknown) =>
+    x instanceof RefusTiers
+      ? // Le serveur tiers a dit non : rien n'est dit fait ; son texte revient comme une donnée, et il a été lu.
+        { contenu: `Failed, nothing was confirmed as done. ${x.contenu}`, erreur: true, lu: true, action: { outil: a.nom, decision: "refuser" as const, raison: "refusé par l'outil tiers" } }
+      : {
+          // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
+          contenu: (x as Error).message.startsWith("incertain")
+            ? "Not confirmed: the provider did not answer, it may have been done. Do not retry; tell the user to check."
+            : `Failed: ${(x as Error).message}. Nothing was done.`,
+          erreur: true,
+          action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
+        };
+  // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence.
+  const incertaine = async (x: unknown, genre: string, resume: string) => {
+    if (!(x as Error).message?.startsWith("incertain")) return;
+    m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)", tache, def.domaine, genre, resume, Date.now());
+    m.compter("actions_incertaines");
+  };
 
   // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
   if (
@@ -370,6 +392,7 @@ async function executerOutil(
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
+      await incertaine(x, genre, resume);
       return echec(x);
     }
   }
@@ -383,6 +406,7 @@ async function executerOutil(
       m.compter(`actions_${genre}`);
       return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
     } catch (x) {
+      await incertaine(x, genre, resume);
       return echec(x);
     }
   }
@@ -424,7 +448,12 @@ async function executerOutil(
       action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },
     };
   }
-  m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, d.decision, Date.now());
+  // Une action qui n'est pas partie (observée, refusée) : au journal, à qui et quoi, jamais le texte (validation.sansTexte).
+  const { corps: _corps, ...sansCorps } = e;
+  m.sql(
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)",
+    tache, def.domaine, genre, await m.c(`${a.nom} ${JSON.stringify(sansCorps)}`, "episodes:resume"), d.decision, Date.now(),
+  );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
 }
 

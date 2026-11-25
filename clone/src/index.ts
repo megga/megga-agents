@@ -198,10 +198,13 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   } catch {
     return erreur("trop grand", 413);
   }
-  const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
-  const t = Number(parties.t);
-  if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
-  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  const parties = (r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]);
+  const t = Number(parties.find(([k]) => k === "t")?.[1]);
+  // Pendant le changement d'un secret, Stripe signe avec chacun (un « v1 » par secret actif) : une seule qui va suffit.
+  const v1 = parties.filter(([k, v]) => k === "v1" && v).map(([, v]) => v).slice(0, 5);
+  const attendue = await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`);
+  if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !v1.length || !v1.some((v) => egal(v, attendue))) return erreur("signature invalide", 401);
+  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string } } };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
@@ -211,7 +214,12 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const stub = await instance(env, ligne.id, ligne.zone);
   // L'instance applique l'événement une seule fois et rend son offre ; l'annuaire la recopie ensuite. Un événement relivré
   // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
-  const paiement = evt.type === "checkout.session.completed" || evt.type === "invoice.paid";
+  // Un paiement encaissé seulement : un prélèvement SEPA ou un virement rend la session « completed » mais « unpaid » ; il ne
+  // compte qu'à « async_payment_succeeded » (relecture de l'audit, 25.11.2026).
+  const paiement =
+    (evt.type === "checkout.session.completed" && (evt.data.object.payment_status ?? "paid") !== "unpaid") ||
+    evt.type === "checkout.session.async_payment_succeeded" ||
+    evt.type === "invoice.paid";
   const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
   if (f) {
     const offre = await stub.appliquerFacturation(evt.id, f);

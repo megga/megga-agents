@@ -266,6 +266,8 @@ export class Titulaire extends DurableObject<Env> {
   async ajouterRegle(r: { texte: string; domaine?: string; motif?: string }): Promise<number> {
     const m = this.m;
     m.titulaire;
+    // Un domaine qui n'existe pas (« mail », « Mails ») ferait une règle qui ne s'appliquerait jamais, en silence.
+    if (r.domaine !== undefined && !(DOMAINES as readonly string[]).includes(r.domaine)) throw new Error("domaine inconnu");
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
     m.sql(
@@ -1110,7 +1112,21 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
     mains.oublierNeuves(m);
-    await faire(m, v.outil, entree);
+    try {
+      await faire(m, v.outil, entree);
+    } catch (x) {
+      // Sans réponse du service, l'action a pu se faire : la proposition est close, écrite au journal « incertaine ». Un
+      // second « oui », ou le lot, ne la rejoue jamais.
+      if ((x as Error).message?.startsWith("incertain")) {
+        validation.clore(m, id, "incertain");
+        m.sql(
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)",
+          v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+        );
+        m.compter("validations_incertaines");
+      }
+      throw x;
+    }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
     m.sql(

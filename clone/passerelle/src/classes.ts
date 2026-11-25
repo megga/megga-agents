@@ -17,6 +17,18 @@ interface Detecteur {
 
 const sansEspaces = (s: string) => s.replace(/[\s.-]/g, "");
 
+/**
+ * Les suites de groupes d'un passage trouvé, de toutes les longueurs. Un motif glouton avale le mot qui suit (« … 7034
+ * merci » : « merc » passe pour un groupe d'IBAN) ou un code (« 4111 … 1111 123 », 19 chiffres faux) ; chaque suite est
+ * essayée, pour que le vrai numéro ne passe jamais pour du texte (relecture de l'audit, 25.11.2026).
+ */
+export function suites(brut: string): string[] {
+  const g = brut.split(/[\s.-]+/).filter(Boolean);
+  const l: string[] = [];
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j <= g.length; j++) l.push(g.slice(i, j).join(""));
+  return l;
+}
+
 /** IBAN : forme et clé de contrôle (mod 97). */
 function ibanValide(brut: string): boolean {
   const s = sansEspaces(brut).toUpperCase();
@@ -64,9 +76,9 @@ const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
     // En majuscules ou non, groupé par des espaces, des points ou des tirets.
-    trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => ibanValide(m[0])),
+    trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide)),
   },
-  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => luhn(m[0])) },
+  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suites(m[0]).some(luhn)) },
   { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },

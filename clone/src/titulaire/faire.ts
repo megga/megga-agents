@@ -1,7 +1,7 @@
 // Faire vraiment une action, dans le connecteur ou dans le modèle de soi. La décision d'autonomie est déjà prise
 // (moteur.ts) : ici, on exécute.
 
-import { DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
+import { DOMAINES, DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
 import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -218,7 +218,8 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       return `Noted as chore ${m.dernier()}.`;
     }
     case "noter_regle":
-      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), e.domaine ? s("domaine") : null, maintenant);
+      // Un domaine inconnu vaut « tous » : une règle du titulaire ne se perd jamais dans un domaine qui n'existe pas.
+      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), (DOMAINES as readonly string[]).includes(s("domaine")) ? s("domaine") : null, maintenant);
       return "Noted.";
     case "corriger_portrait": {
       // L'agent d'accueil ne corrige que ce que le titulaire a dit ou confirmé (ce que montrer_portrait lui montre) : jamais

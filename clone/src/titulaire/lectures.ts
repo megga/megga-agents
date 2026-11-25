@@ -303,6 +303,9 @@ export async function exporter(m: Magasin) {
     le: new Date(t.cree_le).toISOString(),
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
+  const brouillons = [];
+  for (const b of m.sql<{ id: number; texte_c: string; etat: string; cree_le: number }>("SELECT id, texte_c, etat, cree_le FROM brouillons ORDER BY id"))
+    brouillons.push({ id: b.id, texte: await m.d(b.texte_c, "brouillons:texte").catch(() => ""), etat: b.etat, le: new Date(b.cree_le).toISOString() });
   const questions = [];
   for (const q of m.sql<{ genre: string; texte_c: string; etat: string; cree_le: number }>("SELECT genre, texte_c, etat, cree_le FROM questions ORDER BY id"))
     questions.push({ genre: q.genre, texte: await m.d(q.texte_c, "questions:texte"), etat: q.etat, le: new Date(q.cree_le).toISOString() });
@@ -328,6 +331,25 @@ export async function exporter(m: Magasin) {
     jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
+    // Les brouillons du premier service (C3.4), avec le texte gardé ou corrigé par le titulaire.
+    brouillons,
+    // Ce que le clone lit chez Google (C3.1) : le genre, la période et l'état, jamais le contenu.
+    sources: m.sql<{ genre: string; mois: number; etat: string; lus: number; depuis: number; jusqua: number }>("SELECT genre, mois, etat, lus, depuis, jusqua FROM sources ORDER BY genre").map((x) => ({
+      genre: x.genre,
+      mois: x.mois,
+      etat: x.etat,
+      lus: x.lus,
+      depuis: new Date(x.depuis).toISOString(),
+      jusqua: new Date(x.jusqua).toISOString(),
+    })),
+    // Les outils tiers branchés (C4.6) : le nom, l'adresse, l'état et la date ; jamais la connexion (ses jetons).
+    outils_tiers: m.sql<{ id: string; nom: string; url: string; etat: string; cree_le: number }>("SELECT id, nom, url, etat, cree_le FROM serveurs ORDER BY id").map((x) => ({
+      id: x.id,
+      nom: x.nom,
+      url: x.url,
+      etat: x.etat,
+      le: new Date(x.cree_le).toISOString(),
+    })),
   };
 }
 
