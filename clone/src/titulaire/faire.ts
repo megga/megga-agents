@@ -11,7 +11,7 @@ import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
-import { aTraduire, oublier as oublierTraduction } from "./regles";
+import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
@@ -265,8 +265,8 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
   else if (c.genre === "regle") {
     m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
-    // Une règle sans motif, dite autrement : sa traduction d'avant ne vaut plus (lot C4.3).
-    if (m.sql("SELECT 1 FROM regles WHERE id = ? AND dure = 1 AND motif_c IS NULL", c.id).length) await aTraduire(m, c.id);
+    // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.
+    await texteChange(m, c.id);
   }
   else {
     if (!ETATS_MISSION.includes(c.valeur as "acceptee")) throw new Error("état de mission inconnu");

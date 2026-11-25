@@ -67,7 +67,7 @@ export interface RegleDure {
 
 export type Decision =
   | { decision: "agir"; raison: string }
-  | { decision: "proposer"; raison: string; renforcee?: boolean }
+  | { decision: "proposer"; raison: string; renforcee?: boolean; provisoire?: boolean }
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
@@ -144,7 +144,7 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
   // Une règle pas encore confirmée qui toucherait l'action : elle attend l'accord du titulaire (ou rien, en observation).
   if (provisoire !== undefined && a.genre !== "lire") {
     if (autonomie[a.domaine]?.[a.genre] === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
-    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.` };
+    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.`, provisoire: true };
   }
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.

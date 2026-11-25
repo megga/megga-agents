@@ -70,8 +70,13 @@ describe("la classe A ne se perd pas dans un motif glouton", () => {
     }
     // L'instance retire aussi la carte suivie de son code, avant tout modèle.
     expect(contientSecret("ma carte 4111 1111 1111 1111 123")).toBe(true);
-    // Un texte ordinaire reste ordinaire.
+    // Un texte ordinaire reste ordinaire : seules les suites qui ont la forme d'une carte sont essayées (pas les sous-suites
+    // d'un numéro de commande, de deux téléphones ou de dates).
     expect(classer(["Rendez-vous le 12 03 2026 à 14 h, salle 4"], true).classe).not.toBe("A");
+    for (const t of ["Appelez le 06 12 34 56 78 06 12 34 56 71", "Commande 403-1234567-1234561"]) {
+      expect(classer([t], true).classe, t).not.toBe("A");
+      expect(contientSecret(t), t).toBe(false);
+    }
   });
 });
 
@@ -88,7 +93,8 @@ describe("un outil tiers qui échoue, ou ne répond pas clairement", () => {
     const [a] = await outil(jeton, "t_essai__creer_note", { texte: "REFUS liste" });
     expect(a).toMatchObject({ decision: "refuser", raison: "refusé par l'outil tiers" });
     expect(await appelsOutils()).toHaveLength(1);
-    expect((await episodes(titulaire)).filter((e) => e.resultat === "fait")).toEqual([]);
+    // Au journal : l'appel est parti, il a échoué ; jamais « fait ».
+    expect((await episodes(titulaire)).map((e) => e.resultat)).toEqual(["echec"]);
   });
 
   it("validé, puis une panne 502 du serveur : la proposition close « incertaine », jamais rejouée", async () => {

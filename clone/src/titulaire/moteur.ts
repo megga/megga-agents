@@ -39,7 +39,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle";
 
 export interface Tache {
   id?: string;
@@ -313,11 +313,13 @@ async function executerOutil(
           erreur: true,
           action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
         };
-  // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence.
+  // Une écriture restée sans réponse a pu se faire : elle est au journal, « incertaine », jamais passée sous silence. Un
+  // appel tiers refusé par son serveur aussi (« echec ») : ses arguments sont partis au dehors.
   const incertaine = async (x: unknown, genre: string, resume: string) => {
-    if (!(x as Error).message?.startsWith("incertain")) return;
-    m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)", tache, def.domaine, genre, resume, Date.now());
-    m.compter("actions_incertaines");
+    const resultat = x instanceof RefusTiers ? "echec" : (x as Error).message?.startsWith("incertain") ? "incertain" : null;
+    if (!resultat) return;
+    m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, resultat, Date.now());
+    m.compter(resultat === "echec" ? "tiers_echecs" : "actions_incertaines");
   };
 
   // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
@@ -422,7 +424,10 @@ async function executerOutil(
           ? "inconnu"
           : d.renforcee
             ? "engagement"
-            : toujoursPropose || tiers
+            : // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3) : regardée seule, jamais en lot.
+              d.provisoire
+              ? "regle"
+              : toujoursPropose || tiers
               ? "tiers"
               : !dejaFait && genre === "envoyer"
                 ? "premiere"

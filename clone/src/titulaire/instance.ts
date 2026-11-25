@@ -1138,6 +1138,12 @@ export class Titulaire extends DurableObject<Env> {
         );
         m.compter("validations_incertaines");
       }
+      // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
+      if (x instanceof tiers.RefusTiers)
+        m.sql(
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'echec', ?)",
+          v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+        );
       throw x;
     }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";

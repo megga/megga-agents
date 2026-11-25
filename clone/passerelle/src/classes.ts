@@ -29,6 +29,23 @@ export function suites(brut: string): string[] {
   return l;
 }
 
+/** Une suite de groupes qui a la forme d'une carte : un bloc de 13 à 19 chiffres, des groupes de quatre (le dernier de un à quatre), ou 4-6-5. */
+const formeCarte = (s: string[]) =>
+  (s.length === 1 && /^\d{13,19}$/.test(s[0])) ||
+  (s.length >= 4 && s.slice(0, -1).every((x) => x.length === 4) && s[s.length - 1].length <= 4) ||
+  (s.length === 3 && s[0].length === 4 && s[1].length === 6 && s[2].length === 5);
+
+/**
+ * Pour les cartes : le passage entier, comme avant, et seulement les suites qui ont la forme d'une carte. Toutes les suites
+ * d'un numéro de commande, de deux téléphones ou de dates feraient passer une sur dix pour une carte (la clé de Luhn).
+ */
+export function suitesCarte(brut: string): string[] {
+  const g = brut.split(/[\s.-]+/).filter(Boolean);
+  const l = [g.join("")];
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j <= g.length; j++) if (formeCarte(g.slice(i, j))) l.push(g.slice(i, j).join(""));
+  return l;
+}
+
 /** IBAN : forme et clé de contrôle (mod 97). */
 function ibanValide(brut: string): boolean {
   const s = sansEspaces(brut).toUpperCase();
@@ -78,7 +95,7 @@ const DETECTEURS: Detecteur[] = [
     // En majuscules ou non, groupé par des espaces, des points ou des tirets.
     trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => suites(m[0]).some(ibanValide)),
   },
-  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suites(m[0]).some(luhn)) },
+  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => suitesCarte(m[0]).some(luhn)) },
   { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },

@@ -54,6 +54,8 @@ describe("une règle dite en mots (C4.3)", () => {
     // Pas encore confirmée : l'action attend l'accord, rien n'est créé ; une action qu'elle ne touche pas passe.
     const [p] = await outil(jeton, "creer_evenement", evenement("Dentiste"));
     expect(p).toMatchObject({ decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${id}) : confirmez-la dans votre portrait.` });
+    // Jamais validable en lot : elle se regarde seule.
+    expect(((await appel("/a-valider", jeton)).corps as Json[]).find((c) => c.id === p.aValider)).toMatchObject({ motif: "regle", lot: false });
     const [libre] = await outil(jeton, "creer_evenement", evenement("Coiffeur"));
     expect(libre).toMatchObject({ decision: "agir" });
 
@@ -67,6 +69,26 @@ describe("une règle dite en mots (C4.3)", () => {
     expect((await appel(`/a-valider/${p.aValider}`, jeton, { decision: "oui" })).corps.erreur).toBe("interdit par une règle du titulaire");
     // Déjà active : elle ne se retraduit pas.
     expect((await appel(`/regles/${id}`, jeton, { decision: "consigne" })).statut).toBe(400);
+    // Dite autrement dans le portrait : les termes d'avant ne valent plus, la nouvelle traduction est de nouveau à confirmer.
+    expect((await appel("/portrait/corriger", jeton, { genre: "regle", id, valeur: "Jamais de rendez-vous « kiné »" })).statut).toBe(200);
+    expect(await regle(jeton, id)).toMatchObject({ motif: null, traduction: { etat: "a_traduire" } });
+    await runDurableObjectAlarm(await stub(titulaire));
+    expect((await regle(jeton, id)).traduction).toMatchObject({ etat: "proposee", termes: ["kiné"] });
+    const [dentiste] = await outil(jeton, "creer_evenement", evenement("Dentiste"));
+    expect(dentiste).toMatchObject({ decision: "agir" });
+  });
+
+  it("un motif écrit à la main reste le sien quand le texte change ; le domaine choisi par le titulaire l'emporte", async () => {
+    const { jeton, titulaire } = await inscrire("c43-domaine@exemple.fr");
+    const main = (await appel("/regles", jeton, { texte: "Jamais de virement", motif: "virement" })).corps.id;
+    expect((await appel("/portrait/corriger", jeton, { genre: "regle", id: main, valeur: "Jamais aucun virement" })).statut).toBe(200);
+    expect(await regle(jeton, main)).toMatchObject({ motif: "virement", traduction: null });
+    // Le modèle ne devine aucun domaine ; le titulaire a dit « agenda » : la règle reste dans l'agenda, provisoire comme confirmée.
+    const { id } = (await appel("/regles", jeton, { texte: "Rien avec « loto »", domaine: "agenda" })).corps;
+    await runDurableObjectAlarm(await stub(titulaire));
+    expect(await dans(titulaire, async (m) => (await (await import("../src/titulaire/regles")).provisoires(m)).map((r) => r.domaine))).toEqual(["agenda"]);
+    expect((await appel(`/regles/${id}`, jeton, { decision: "accepter" })).statut).toBe(200);
+    expect(await regle(jeton, id)).toMatchObject({ motif: "loto", domaine: "agenda" });
   });
 
   it("le titulaire donne ses propres termes ; un motif illisible, un secret ou un domaine inconnu sont refusés", async () => {
@@ -102,9 +124,22 @@ describe("une règle dite en mots (C4.3)", () => {
       await traduire(m);
       await traduire(m);
     });
-    expect((await regle(jeton, id)).traduction).toEqual({ etat: "consigne" });
+    expect((await regle(jeton, id)).traduction).toEqual({ etat: "consigne", echec: true });
     // Accepter sans traduction ni motif : rien à accepter.
     expect((await appel(`/regles/${id}`, jeton, { decision: "accepter" })).statut).toBe(400);
+    // Une consigne faute de traduction est retentée au point du jour (une vraie consigne, jamais).
+    expect(await dans(titulaire, async (m) => (await import("../src/titulaire/regles")).rattraper(m))).toBe(true);
+    expect((await regle(jeton, id)).traduction).toEqual({ etat: "a_traduire" });
+  });
+
+  it("plusieurs règles en panne : une seule échéance de traduction, un essai par heure", async () => {
+    const { jeton, titulaire } = await inscrire("c43-echeance@exemple.fr");
+    const a = (await appel("/regles", jeton, { texte: "TRADUCTION-PANNE « a1 »" })).corps.id;
+    const b = (await appel("/regles", jeton, { texte: "TRADUCTION-PANNE « b2 »" })).corps.id;
+    await runDurableObjectAlarm(await stub(titulaire));
+    expect((await regle(jeton, a)).traduction).toEqual({ etat: "a_traduire", essais: 1 });
+    expect((await regle(jeton, b)).traduction).toEqual({ etat: "a_traduire", essais: 1 });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'traduire_regles'"))).toBe(1);
   });
 
   it("dite à l'agent d'accueil ou notée avant C4.3, elle est traduite aussi ; changée, elle se retraduit ; oubliée, sa traduction aussi", async () => {
