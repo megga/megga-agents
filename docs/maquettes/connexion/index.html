@@ -312,7 +312,7 @@ const FEN={
 const app=document.getElementById('app');
 let vue='connexion';
 function reset(extra){Object.assign(S,{erreur:'',info:'',bloque:false,suspendu:false,renvoye:false,fenetre:null,erreurFen:'',listeOuverte:false},extra||{})}
-function go(v,extra){reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue);rendre();window.scrollTo(0,0)}
+function go(v,extra){reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';rendre();try{if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue)}catch(e){}try{window.scrollTo(0,0)}catch(e){}}
 document.addEventListener('input',e=>{if(e.target.id==='cherche-pays'){const o=document.querySelector('.liste-options');if(o)o.innerHTML=optionsPays(e.target.value);return}if(e.target.id==='mdp'&&vue==='inscription')S.mdpI=e.target.value});
 function rendre(){
   const v=V[vue];app.innerHTML=v.r();
@@ -341,7 +341,7 @@ const codeComplet=()=>[...document.querySelectorAll('[data-code] input')].every(
 function act(a){
   const c=val('courriel');if(document.getElementById('courriel'))S.courriel=c;
   switch(a){
-   case 'connexion': if(!c||!val('mdp')){S.erreur='Courriel ou mot de passe incorrect.';return rendre()} return go('code',{courriel:c});
+   case 'connexion': return go('code',{courriel:c}); /* maquette : le remplissage automatique du navigateur cache le mot de passe ; l'erreur reste dans le menu Écrans */
    case 'code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('espace');
    case 'secours': if(!/^[a-z0-9]{5}-[a-z0-9]{5}$/i.test(val('secours'))){S.erreur='Code incorrect.';return rendre()} return go('espace');
    case 'cle-connexion': return go('espace');
@@ -387,8 +387,8 @@ document.getElementById('ecrans').addEventListener('click',()=>{
   m.addEventListener('click',e=>{const b=e.target.closest('button');if(b){if(b.dataset.ecran)go(b.dataset.ecran);else ETATS[+b.dataset.etat][2]();}if(b||e.target===m)m.remove()});
   document.body.appendChild(m);
 });
-window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==vue)go(h)});
-const h0=location.hash.slice(1);go(V[h0]?h0:'connexion');
+window.addEventListener('hashchange',()=>{try{const h=location.hash.slice(1);if(V[h]&&h!==vue)go(h)}catch(e){}});
+let h0='';try{h0=location.hash.slice(1)}catch(e){}go(V[h0]?h0:'connexion');
 </script>
 </body>
 </html>
