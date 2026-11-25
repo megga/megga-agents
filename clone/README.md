@@ -16,6 +16,7 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | `src/titulaire/jeu.ts` | le jeu « Qui a écrit ça ? » (lot C3.5) |
 | `src/titulaire/autonomie.ts` | le curseur d'autonomie et la décision avant chaque action |
 | `src/titulaire/coherence.ts` | le contrôle de cohérence (lot C4.3) : un appel séparé, sur les modèles maison, juge une action qui partirait seule ; il voit l'action, la demande du titulaire ou sa mission, ses règles, l'heure chez lui et le volume, jamais un contenu lu ; un doute, une panne ou trop d'actions dans l'heure la font attendre l'accord, jamais en lot |
+| `src/titulaire/bornes.ts` | les sorties bornées (lot C4.3) : un envoi ou un appel d'outil tiers qui porterait un lien que le titulaire n'a jamais donné (ni dans sa demande, ni dans son portrait, ni sur son domaine) attend son accord, jamais en lot |
 | `src/titulaire/regles.ts` | les règles dures dites en mots (lot C4.3) : traduites en termes, montrées, confirmées par le titulaire |
 | `src/titulaire/chiffrement.ts` | la clé de données du titulaire, enveloppée par la clé de zone ; AES-GCM avec données associées |
 | `src/titulaire/identite.ts` | les consignes : identité unique, injection, agent d'accueil, extraction ; le dossier du tour (personnes concernées, exemples et décisions proches, dans un budget), après les consignes stables gardées en cache |

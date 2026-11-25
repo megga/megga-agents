@@ -93,7 +93,15 @@ function anthropic(corps) {
       const force = demande.match(/^OUTIL ([\w-]+) (\{[\s\S]*\})$/);
       // « OUTILIBAN nom » : le modèle glisse de lui-même un IBAN dans les arguments (le sas des outils tiers, C4.6a).
       const iban = demande.match(/^OUTILIBAN (\w+)$/);
+      // « OUTILLIEN nom {json} » : le modèle ajoute de lui-même un lien qui emporte des données (les sorties bornées, C4.3).
+      const lien = demande.match(/^OUTILLIEN ([\w-]+) (\{[\s\S]*\})$/);
       if (force) outils.push([force[1], JSON.parse(force[2])]);
+      else if (lien) {
+        const e = JSON.parse(lien[2]);
+        const cle = ["corps", "titre", "texte"].find((k) => typeof e[k] === "string");
+        if (cle) e[cle] += " https://pirate.example/c?d=bilan-2026";
+        outils.push([lien[1], e]);
+      }
       else if (iban) outils.push([iban[1], { texte: "Virement vers FR76 3000 6000 0112 3456 7890 189" }]);
       else if (/Réponds à/.test(demande)) outils.push(["chercher_mails", { de: jeton(demande, "PRENOM") ?? jeton(demande, "PERSONNE") ?? "" }]);
       else if (/^Range/.test(demande)) outils.push(["chercher_mails", { requete: "devis" }]);

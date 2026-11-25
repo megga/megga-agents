@@ -9,6 +9,7 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
+import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
@@ -40,7 +41,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "coherence";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence";
 
 export interface Tache {
   id?: string;
@@ -387,6 +388,17 @@ async function executerOutil(
   if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
   else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  // Les sorties bornées (lot C4.3) : un lien que le titulaire n'a jamais donné ne part pas seul vers d'autres (un envoi, un
+  // outil tiers, même pour lire : ses arguments sortent).
+  let lien = false;
+  if (d.decision === "agir" && (genre === "envoyer" || tiers)) {
+    const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
+    if ((await liensInconnus(m, textesDe(e), mots)).length) {
+      lien = true;
+      m.compter("liens_inconnus");
+      d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
+    }
+  }
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
@@ -430,24 +442,21 @@ async function executerOutil(
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
-    const motif: Motif =
-      origine === "contenu" || aLu
-        ? "contenu"
-        : inconnus.length
-          ? "inconnu"
-          : d.renforcee
-            ? "engagement"
-            : // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3) : regardée seule, jamais en lot.
-              d.provisoire
-              ? "regle"
-              : // Un doute du contrôle de cohérence : regardé seul, jamais en lot.
-                doute
-                ? "coherence"
-                : toujoursPropose || tiers
-              ? "tiers"
-              : !dejaFait && genre === "envoyer"
-                ? "premiere"
-                : "reglage";
+    // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
+    const motifs: [boolean, Motif][] = [
+      [origine === "contenu" || aLu, "contenu"],
+      [inconnus.length > 0, "inconnu"],
+      [!!d.renforcee, "engagement"],
+      // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3).
+      [!!d.provisoire, "regle"],
+      // Un lien jamais donné par le titulaire (C4.3).
+      [lien, "lien"],
+      // Un doute du contrôle de cohérence (C4.3).
+      [doute, "coherence"],
+      [toujoursPropose || tiers, "tiers"],
+      [!dejaFait && genre === "envoyer", "premiere"],
+    ];
+    const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
