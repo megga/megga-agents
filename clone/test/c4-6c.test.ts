@@ -140,7 +140,66 @@ describe("dans le sas", () => {
   });
 });
 
+describe("aucun accès laissé chez Composio", () => {
+  const supprimes = async () => (await chezComposio()).filter((x) => x.methode === "DELETE").map((x) => ({ compte: x.chemin.split("/").at(-1), revoquer: x.q.includes("revoke_on_delete=true") }));
+
+  it("un lien remplacé, un retour refusé, un compte d'un autre : le compte ouvert est retiré chez Composio, accès compris", async () => {
+    const { jeton } = await inscrire("c46c-laisse@exemple.fr");
+    const premier = await brancherNotes(jeton);
+    const second = await brancherNotes(jeton);
+    expect(await supprimes()).toContainEqual({ compte: premier.compte, revoquer: true });
+    expect((await second.retour("failed")).statut).toBe(400);
+    expect(await supprimes()).toContainEqual({ compte: second.compte, revoquer: true });
+    const troisieme = await brancherNotes(jeton);
+    await regler({ autre: true });
+    expect((await troisieme.retour()).statut).toBe(400);
+    expect(await supprimes()).toContainEqual({ compte: troisieme.compte, revoquer: true });
+    expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
+  });
+
+  it("effacer le clone retire chez Composio chaque application branchée et chaque connexion commencée", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-effacer@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await b.retour();
+    const recu = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => (o as unknown as { effacer: () => Promise<Json> }).effacer());
+    expect(recu).toMatchObject({ efface: true, composio: "retire" });
+    expect(await supprimes()).toContainEqual({ compte: b.compte, revoquer: true });
+  });
+
+  it("un compte disparu chez Composio : à rebrancher, jamais « outil inconnu » sans fin", async () => {
+    const { jeton } = await inscrire("c46c-disparu@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    await regler({ disparu: true });
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "refuser" });
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
+  });
+
+  it("chaque appel parti compte dans le plafond du mois", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-plafond@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" });
+    expect(await dans(titulaire, async (m) => m.reglage(`tiers_mois:${new Date().toISOString().slice(0, 7)}`))).toBe("1");
+  });
+});
+
 describe("ouvert à qui", () => {
+  it("Composio refermé : une application déjà branchée n'est plus offerte, ni ouverte, ni appelée ; elle se retire", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-referme@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    const vu = await dans(titulaire, async (m) => {
+      const t = await import("../src/titulaire/tiers");
+      const avant = m.env.COMPOSIO;
+      (m.env as { COMPOSIO?: string }).COMPOSIO = "ferme";
+      try {
+        const appel = await t.appeler(m, "t_c-notes__NOTES_LIRE", { requete: "pain" }).then(() => "", (e: Error) => e.message);
+        return { ouvrir: t.ouvrir(m), outils: t.outilsTiers(m).length, etat: t.serveurs(m).find((x) => x.id === "c-notes")?.etat, appel };
+      } finally {
+        (m.env as { COMPOSIO?: string }).COMPOSIO = avant;
+      }
+    });
+    expect(vu).toEqual({ ouvrir: null, outils: 0, etat: "hors_catalogue", appel: "outil tiers inconnu : serveur retiré" });
+  });
+
   it("fermé par défaut ; en essai, seulement les titulaires nommés ; ouvert, à tous", () => {
     expect(composioPermis({}, "t_1")).toBe(false);
     expect(composioPermis({ COMPOSIO: "ferme" }, "t_1")).toBe(false);

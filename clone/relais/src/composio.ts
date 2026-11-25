@@ -20,7 +20,9 @@ const DELAI_APPEL = 60_000;
 const TEXTE_MAX = 20_000;
 const OUTILS_MAX = 100;
 
-const SLUG = /^[a-z0-9_]{1,60}$/;
+/** Une application : des mots en minuscules liés par un seul « _ », 40 caractères au plus (jamais « __ », qui sépare le
+ * service de l'outil dans le nom que voit le modèle). */
+const SLUG = /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const OUTIL = /^[A-Za-z0-9_]{1,100}$/;
 const COMPTE = /^ca_[A-Za-z0-9_-]{1,100}$/;
 const UTILISATEUR = /^u_[A-Za-z0-9_-]{8,64}$/;
@@ -28,7 +30,7 @@ const UTILISATEUR = /^u_[A-Za-z0-9_-]{8,64}$/;
 type Corps = Record<string, unknown>;
 
 /** Un appel à Composio : la clé du projet, jamais une redirection, une réponse lue bornée. */
-async function composio(env: EnvComposio, methode: string, chemin: string, corps?: Corps, delai = DELAI): Promise<{ statut: number; c: Corps }> {
+async function composio(env: EnvComposio, methode: string, chemin: string, corps?: Corps, delai = DELAI): Promise<{ statut: number; c: Corps; illisible?: true }> {
   if (!env.COMPOSIO_API_KEY || !env.COMPOSIO_URL) throw new Error("application : Composio fermé");
   const r = await fetch(`${env.COMPOSIO_URL}${chemin}`, {
     method: methode,
@@ -46,6 +48,8 @@ async function composio(env: EnvComposio, methode: string, chemin: string, corps
     c = t ? ((JSON.parse(t) as Corps) ?? {}) : {};
   } catch (x) {
     if ((x as Error).name === "TimeoutError") throw new Error("incertain : Composio n'a pas répondu");
+    // Une réponse trop grande ou illisible : l'appelant dit ce qu'elle vaut (pour un appel d'outil, il a pu se faire).
+    return { statut: r.status, c, illisible: true };
   }
   return { statut: r.status, c };
 }
@@ -120,7 +124,8 @@ export async function compteComposio(env: EnvComposio, d: { compte: string }): P
 /** Retirer un compte branché chez Composio : ses jetons n'y restent pas. Vrai s'il n'y est plus. */
 export async function supprimerCompteComposio(env: EnvComposio, d: { compte: string }): Promise<boolean> {
   if (!COMPTE.test(d.compte)) return false;
-  const { statut } = await composio(env, "DELETE", `/connected_accounts/${d.compte}`);
+  // L'accès donné chez l'éditeur est retiré aussi, pas seulement le compte chez Composio.
+  const { statut } = await composio(env, "DELETE", `/connected_accounts/${d.compte}?revoke_on_delete=true`);
   return statut === 200 || statut === 204 || statut === 404;
 }
 
@@ -130,11 +135,14 @@ export async function supprimerCompteComposio(env: EnvComposio, d: { compte: str
  */
 export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[] }> {
   if (!SLUG.test(d.toolkit)) throw new Error("demande invalide");
-  const q = new URLSearchParams({ toolkit_slug: d.toolkit, limit: String(OUTILS_MAX), include_deprecated: "false" });
+  // Toute la liste d'un coup, puis les 100 premiers dans l'ordre de leur nom : la même liste donne la même empreinte, quel
+  // que soit l'ordre où Composio la rend.
+  const q = new URLSearchParams({ toolkit_slug: d.toolkit, limit: "1000", include_deprecated: "false" });
   const { statut, c } = await composio(env, "GET", `/tools?${q}`);
   if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
   const outils: OutilTiers[] = [];
-  for (const x of Array.isArray(c.items) ? (c.items as Corps[]) : []) {
+  const items = (Array.isArray(c.items) ? (c.items as Corps[]) : []).filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
+  for (const x of items) {
     if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
     const schema = x.input_parameters && typeof x.input_parameters === "object" && !Array.isArray(x.input_parameters) ? (x.input_parameters as Corps) : { type: "object" };
@@ -142,7 +150,11 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
       nom: x.slug,
       description: texte(x.description, 2000),
       schema,
-      annotations: { ...(tags.includes("readOnlyHint") ? { readOnlyHint: true } : {}), ...(tags.includes("destructiveHint") ? { destructiveHint: true } : {}) },
+      // « Lecture seule » seulement sans indication qui la contredit (créer, modifier, détruire).
+      annotations: {
+        ...(tags.includes("readOnlyHint") && !tags.some((t) => ["createHint", "updateHint", "destructiveHint"].includes(t)) ? { readOnlyHint: true } : {}),
+        ...(tags.includes("destructiveHint") ? { destructiveHint: true } : {}),
+      },
     });
     if (outils.length >= OUTILS_MAX) break;
   }
@@ -153,12 +165,22 @@ export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): 
 export async function appelerComposio(env: EnvComposio, d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers> {
   if (!OUTIL.test(d.outil) || !UTILISATEUR.test(d.utilisateur) || !COMPTE.test(d.compte) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > 50_000) throw new Error("demande invalide");
-  const { statut, c } = await composio(env, "POST", `/tools/execute/${d.outil}`, { user_id: d.utilisateur, connected_account_id: d.compte, arguments: d.arguments }, DELAI_APPEL);
-  if (statut === 408) throw new Error("incertain : Composio n'a pas répondu");
+  let r: { statut: number; c: Corps; illisible?: true };
+  try {
+    r = await composio(env, "POST", `/tools/execute/${d.outil}`, { user_id: d.utilisateur, connected_account_id: d.compte, arguments: d.arguments }, DELAI_APPEL);
+  } catch (x) {
+    // Parti sans réponse : il a pu se faire. Le modèle ne le refait pas.
+    if ((x as Error).message === "application : Composio injoignable") throw new Error("incertain : Composio n'a pas répondu");
+    throw x;
+  }
+  const { statut, c } = r;
+  if (statut === 408 || (statut === 200 && r.illisible)) throw new Error("incertain : Composio n'a pas répondu");
   // Un compte qui n'est plus actif (retiré chez l'éditeur, expiré) : à rebrancher.
   if (statut === 422) throw new Error("application : connexion à refaire");
   if (statut === 404 || statut === 410) throw new Error("outil tiers inconnu");
-  if (statut === 401 || statut === 403) throw new Error("application : accès refusé");
+  // 401 : la clé de MEGGA, pas le titulaire ; 403 : un accès que son compte n'a pas.
+  if (statut === 401) throw new Error("application : clé de MEGGA refusée");
+  if (statut === 403) throw new Error("application : accès refusé");
   if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
   const erreur = c.successful !== true;
   const t = erreur ? texte(typeof c.error === "string" ? c.error : JSON.stringify(c.error ?? ""), TEXTE_MAX) : JSON.stringify(c.data ?? null).slice(0, TEXTE_MAX);

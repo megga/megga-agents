@@ -340,7 +340,7 @@ export async function retirer(m: Magasin, id: string): Promise<number[]> {
   if (!l) throw new Error("serveur inconnu");
   if (estComposio(id)) {
     const compte = await compteDe(m, l);
-    if (compte) await m.env.RELAIS.supprimerCompteComposio({ compte }).then((ok) => ok || m.compter("composio_suppressions_perdues"), () => m.compter("composio_suppressions_perdues"));
+    if (compte) await supprimerCompte(m, compte);
   }
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
   return enAttente(m, id);
@@ -589,9 +589,44 @@ async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde
   try {
     return await m.env.RELAIS.appelerComposio({ outil: o.nom, utilisateur: utilisateurComposio(m), compte, arguments: args });
   } catch (x) {
-    if ((x as Error).message === "application : connexion à refaire") return applicationPerdue(m, l, c);
+    const message = (x as Error).message;
+    if (message === "application : connexion à refaire") return applicationPerdue(m, l, c);
+    // Introuvable ou refusé : le compte a peut-être disparu chez Composio. Relu : parti ou plus actif, il est à rebrancher.
+    if (message === "outil tiers inconnu" || message === "application : accès refusé") {
+      const v = await m.env.RELAIS.compteComposio({ compte }).catch((y: Error) => (y.message === "application : connexion refusée" ? null : undefined));
+      if (v === null || (v && v.statut !== "ACTIVE")) return applicationPerdue(m, l, c);
+    }
     throw x;
   }
+}
+
+/** Retirer un compte chez Composio, au mieux : une panne est comptée, jamais bloquante. */
+async function supprimerCompte(m: Magasin, compte: string): Promise<boolean> {
+  const ok = await m.env.RELAIS.supprimerCompteComposio({ compte }).catch(() => false);
+  if (!ok) m.compter("composio_suppressions_perdues");
+  return ok;
+}
+
+/** Les essais de connexion en cours (un par application), avec leur clé de réglage. */
+type EssaiComposio = { etat: string; slug: string; compte: string; nom: string; expire: number };
+const essaisComposio = (m: Magasin) =>
+  m.sql<{ cle: string; valeur: string }>("SELECT cle, valeur FROM reglages WHERE cle LIKE 'composio\\_attente:%' ESCAPE '\\'").map((x) => ({ cle: x.cle, a: JSON.parse(x.valeur) as EssaiComposio }));
+
+/**
+ * Tout retirer chez Composio quand le titulaire efface son clone : chaque application branchée et chaque connexion commencée.
+ * Rien à retirer : null ; sinon, vrai si Composio a tout confirmé.
+ */
+export async function toutRetirerComposio(m: Magasin): Promise<boolean | null> {
+  const comptes = new Set<string>();
+  for (const l of m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente, connexion_c FROM serveurs WHERE id LIKE 'c-%'")) {
+    const c = await compteDe(m, l).catch(() => null);
+    if (c) comptes.add(c);
+  }
+  for (const { a } of essaisComposio(m)) comptes.add(a.compte);
+  if (!comptes.size) return null;
+  let tout = true;
+  for (const c of comptes) tout = (await supprimerCompte(m, c)) && tout;
+  return tout;
 }
 
 /** Le catalogue des applications de Composio, cherché, avec l'état de celles que le titulaire a branchées. */
@@ -607,9 +642,16 @@ export async function applications(m: Magasin, recherche?: string, curseur?: str
 export async function brancherApplication(m: Magasin, slug: string): Promise<{ url: string }> {
   if (!permis(m)) throw new Error("application : Composio fermé");
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  if (!/^[a-z0-9_]{1,60}$/.test(slug)) throw new Error("application inconnue");
+  if (!/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug)) throw new Error("application inconnue");
   const l = ligne(m, `${COMPOSIO}${slug}`);
   if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+  // Les connexions commencées et laissées (échues, ou remplacées par ce nouveau lien) : leur compte est retiré chez Composio,
+  // pour qu'aucun accès n'y reste sans que le titulaire le voie.
+  for (const { cle, a } of essaisComposio(m))
+    if (a.slug === slug || a.expire < Date.now()) {
+      m.sql("DELETE FROM reglages WHERE cle = ?", cle);
+      await supprimerCompte(m, a.compte);
+    }
   const etat = auHasard(32);
   const { url, compte, nom } = await m.env.RELAIS.lienComposio({ toolkit: slug, utilisateur: utilisateurComposio(m), etat });
   m.poser(`composio_attente:${slug}`, JSON.stringify({ etat, slug, compte, nom: nettoyer(nom, 80), expire: Date.now() + 10 * 60_000 }));
@@ -621,19 +663,22 @@ export async function brancherApplication(m: Magasin, slug: string): Promise<{ u
  * ce titulaire. Ce que dit l'adresse du retour ne prouve rien seul : le compte est relu chez Composio.
  */
 export async function retourApplication(m: Magasin, etat: string, compte: string, statut: string): Promise<{ outils: number }> {
-  type Essai = { etat: string; slug: string; compte: string; nom: string; expire: number };
-  const essais = m.sql<{ cle: string; valeur: string }>("SELECT cle, valeur FROM reglages WHERE cle LIKE 'composio\\_attente:%' ESCAPE '\\'");
-  const trouve = essais.map((x) => ({ cle: x.cle, a: JSON.parse(x.valeur) as Essai })).find((x) => egales(x.a.etat, etat));
+  const trouve = essaisComposio(m).find((x) => egales(x.a.etat, etat));
   if (!trouve) throw new Error("lien de branchement invalide ou expiré");
   const a = trouve.a;
   // À usage unique, même quand la suite échoue.
   m.sql("DELETE FROM reglages WHERE cle = ?", trouve.cle);
-  if (a.expire < Date.now()) throw new Error("lien de branchement invalide ou expiré");
-  if (!permis(m)) throw new Error("application : Composio fermé");
-  if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
-  if (statut !== "success" || !egales(compte, a.compte)) throw new Error("application : connexion refusée");
+  // Refusé ici, le compte ouvert chez Composio par ce lien y est retiré : aucun accès n'y reste.
+  const refuser = async (message: string): Promise<never> => {
+    await supprimerCompte(m, a.compte);
+    throw new Error(message);
+  };
+  if (a.expire < Date.now()) return refuser("lien de branchement invalide ou expiré");
+  if (!permis(m)) return refuser("application : Composio fermé");
+  if (strict(m)) return refuser("niveau strict : aucun outil tiers");
+  if (statut !== "success" || !egales(compte, a.compte)) return refuser("application : connexion refusée");
   const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
-  if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) throw new Error("application : connexion refusée");
+  if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) return refuser("application : connexion refusée");
   const id = `${COMPOSIO}${a.slug}`;
   const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);
   const l = ligne(m, id);
@@ -641,7 +686,7 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
     if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
     // L'ancien compte retiré chez Composio (au mieux) : ses jetons n'y restent pas.
     const ancien = await compteDe(m, l);
-    if (ancien && ancien !== a.compte) await m.env.RELAIS.supprimerCompteComposio({ compte: ancien }).catch(() => m.compter("composio_suppressions_perdues"));
+    if (ancien && ancien !== a.compte) await supprimerCompte(m, ancien);
     m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), id);
     return { outils: (JSON.parse(l.outils) as OutilGarde[]).length };
   }

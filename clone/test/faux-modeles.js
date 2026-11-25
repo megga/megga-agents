@@ -1170,8 +1170,8 @@ function serveurTaches(url, methode, corps, entetes) {
 
 // ---------- Un faux Composio (lot C4.6c) : composio.example/api/v3.1 ----------
 // Réglable depuis les essais (/__composio) : un compte qui n'est plus actif, une application sans connexion gérée.
-let composio = { configs: [], n: 0, inactif: false, comptes: {} };
-const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {} });
+let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false };
+const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false });
 const OUTILS_COMPOSIO = [
   { slug: "NOTES_LIRE", name: "Read notes", description: "Read the user's notes.", input_parameters: { type: "object", properties: { requete: { type: "string" } } }, tags: ["readOnlyHint"] },
   { slug: "NOTES_ECRIRE", name: "Write note", description: "Write a note.", input_parameters: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, tags: ["createHint"] },
@@ -1204,8 +1204,8 @@ function faussesApplis(url, methode, corps, entetes) {
   }
   const compte = p.match(/^\/connected_accounts\/(ca_\w+)$/);
   if (compte && methode === "GET") {
-    const c = composio.comptes[compte[1]];
-    return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, user_id: c.user_id }) : json({ error: {} }, 404);
+    const c = composio.disparu ? null : composio.comptes[compte[1]];
+    return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, user_id: composio.autre ? "u_quelquunautre1" : c.user_id }) : json({ error: {} }, 404);
   }
   if (compte && methode === "DELETE") {
     delete composio.comptes[compte[1]];
@@ -1216,6 +1216,7 @@ function faussesApplis(url, methode, corps, entetes) {
   if (execution && methode === "POST") {
     const d = JSON.parse(corps);
     const c = composio.comptes[d.connected_account_id];
+    if (composio.disparu) return json({ error: { message: "Tool or connected account not found" } }, 404);
     if (!c || c.user_id !== d.user_id) return json({ error: { message: "bad account" } }, 400);
     if (composio.inactif) return json({ error: { message: "connected account is not active" } }, 422);
     return json({ data: { ok: true, outil: execution[1], arguments: d.arguments }, successful: true, error: null, log_id: "log_1" });
