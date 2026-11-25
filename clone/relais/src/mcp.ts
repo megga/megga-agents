@@ -42,7 +42,7 @@ export function adresseServeur(brut: string): URL {
 }
 
 /** Le corps d'une réponse, lu par morceaux : au-delà de la limite, la lecture s'arrête et la réponse est refusée. */
-async function lireBorne(r: Response): Promise<string> {
+export async function lireBorne(r: Response): Promise<string> {
   const longueur = Number(r.headers.get("content-length"));
   if (Number.isFinite(longueur) && longueur > REPONSE_MAX) {
     await r.body?.cancel();

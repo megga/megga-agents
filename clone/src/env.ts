@@ -17,6 +17,9 @@ export interface Env {
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
+  /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
+  COMPOSIO?: string;
+  COMPOSIO_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
   CLE_ANNUAIRE: string;

@@ -891,6 +891,28 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Les applications de Composio (lot C4.6c), cherchées, avec celles que le titulaire a branchées. */
+  async applications(recherche?: string, curseur?: string) {
+    this.m.titulaire;
+    return tiers.applications(this.m, recherche, curseur);
+  }
+
+  /** Brancher une application de Composio : le lien de connexion. */
+  async brancherApplication(slug: string): Promise<{ url: string }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.brancherApplication(this.m, slug);
+    });
+  }
+
+  /** Le retour de Composio : l'application branchée. */
+  async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.retourApplication(this.m, etat, compte, statut);
+    });
+  }
+
   /** Le retour de l'écran de l'éditeur : le serveur branché. */
   async retourOutils(code: string, etat: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
@@ -913,7 +935,7 @@ export class Titulaire extends DurableObject<Env> {
   async retirerOutils(id: string): Promise<{ retire: true }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      for (const p of tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
+      for (const p of await tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
       return { retire: true as const };
     });
   }

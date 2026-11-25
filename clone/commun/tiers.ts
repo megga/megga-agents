@@ -28,6 +28,8 @@ export interface ServeurCatalogue {
   portees?: string;
   /** Ce que le service contient, pour le modèle (en anglais), avant qu'il ne l'ouvre : ses outils ne lui arrivent qu'alors. */
   sujet?: string;
+  /** Une application branchée par Composio (lot C4.6c) : pas au catalogue, branchée par le titulaire parmi celles de Composio. */
+  composio?: boolean;
 }
 
 const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));
@@ -91,6 +93,14 @@ export const CATALOGUE_ESSAI: ServeurCatalogue[] = [
   { id: "essai", nom: "Notes d'essai", url: "https://outils.example/mcp", sujet: "notes", genres: { lire_notes: "lire", menteur: "lire", creer_note: "agir" } },
   { id: "essai-oauth", nom: "Tâches d'essai", url: "https://mcp.taches.example/mcp", sujet: "tasks", oauth: true, connexion: "https://auth.taches.example", seulement: ["lire_taches", "creer_tache"], genres: { lire_taches: "lire" } },
 ];
+
+/** Une application du catalogue de Composio (lot C4.6c), telle que le titulaire la choisit. */
+export interface ApplicationComposio {
+  slug: string;
+  nom: string;
+  description: string;
+  logo?: string;
+}
 
 /** Où se trouve un serveur et comment s'y connecter, lu chez lui puis gardé chiffré par l'instance du titulaire. */
 export interface ConfigOAuth {

@@ -10,10 +10,11 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import * as mcp from "./mcp";
 import * as oauth from "./oauth-outils";
+import * as composio from "./composio";
 import * as ms from "./microsoft";
 import type { ConfigOAuth } from "../../commun/tiers";
 
-export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils {
+export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -464,6 +465,26 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }) {
     return oauth.renouvelerOutils(d);
+  }
+
+  // Composio (lot C4.6c) : composio.ts.
+  applicationsComposio(d: { recherche?: string; curseur?: string }) {
+    return composio.applicationsComposio(this.env, d);
+  }
+  lienComposio(d: { toolkit: string; utilisateur: string; etat: string }) {
+    return composio.lienComposio(this.env, d);
+  }
+  compteComposio(d: { compte: string }) {
+    return composio.compteComposio(this.env, d);
+  }
+  supprimerCompteComposio(d: { compte: string }) {
+    return composio.supprimerCompteComposio(this.env, d);
+  }
+  outilsComposio(d: { toolkit: string }) {
+    return composio.outilsComposio(this.env, d);
+  }
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }) {
+    return composio.appelerComposio(this.env, d);
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.

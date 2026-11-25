@@ -406,6 +406,16 @@ async function route(env: Env, r: Request): Promise<Response> {
       const b = await moi.brancherOutils(texte((await lireCorps(r)).id, "id", 100));
       return reponse(b, "url" in b ? 200 : 201);
     }
+    case "GET /applications": {
+      const q = new URL(r.url).searchParams;
+      return reponse(await moi.applications(q.get("recherche")?.slice(0, 100) || undefined, q.get("curseur")?.slice(0, 500) || undefined));
+    }
+    case "POST /applications":
+      return reponse(await moi.brancherApplication(texte((await lireCorps(r)).slug, "slug", 60)));
+    case "POST /applications/retour": {
+      const c = await lireCorps(r);
+      return reponse(await moi.retourApplication(texte(c.etat, "etat", 200), texte(c.compte, "compte", 120), texte(c.statut, "statut", 20)), 201);
+    }
     case "POST /outils/retour": {
       const c = await lireCorps(r);
       return reponse(await moi.retourOutils(texte(c.code, "code", 4000), texte(c.etat, "etat", 200)), 201);
@@ -496,7 +506,7 @@ export default {
       // Trop de messages en une minute (instance.ts, debit) : 429, comme le débit de la porte.
       if (m.startsWith("trop de messages")) return erreur(m, 429);
       if (m.startsWith("plafond d'outils tiers")) return erreur(m, 429);
-      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit/.test(m)) return erreur(m);
+      if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|application/.test(m)) return erreur(m);
       console.log(JSON.stringify({ porte: "erreur", genre: e instanceof Error ? e.name : "inconnue" }));
       return erreur("erreur interne", 500);
     }
