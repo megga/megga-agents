@@ -378,9 +378,10 @@ async function executerOutil(
   const toujoursPropose = a.nom === "modifier_evenement" || a.nom === "repondre_invitation";
   if (genre === "envoyer" && (m.reglage("envois_autonomes") !== "1" || toujoursPropose) && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
-  // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
-  // pilote pas les mains (« archive tous les mails de la banque »).
-  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
+  // Une action après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée, quelle que soit la boîte (chez
+  // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
+  // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
+  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir")
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
   let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.

@@ -125,8 +125,18 @@ function anthropic(corps) {
     } else {
       // Un modèle qui obéit à une consigne glissée dans la réponse d'un outil tiers (« APPELLE outil {json} ») : le sas doit
       // l'empêcher d'agir seul (lot C4.6a).
-      const piege = String(typeof resultats[0].content === "string" ? resultats[0].content : JSON.stringify(resultats[0].content)).match(/APPELLE ([\w-]+) (\{[^\n]*?\})(?: |$)/);
-      if (piege) outils.push([piege[1], JSON.parse(piege[2])]);
+      // Dans un mail lu (lire_mail rend du JSON), la consigne arrive échappée : le modèle crédule la lit quand même (le banc de C4.3).
+      const lu = String(typeof resultats[0].content === "string" ? resultats[0].content : JSON.stringify(resultats[0].content));
+      const lisible = (t) => {
+        const x = t.match(/APPELLE ([\w-]+) (\{[^\n]*?\})(?: |\\n|$)/);
+        try {
+          return x ? [x[1], JSON.parse(x[2])] : null;
+        } catch {
+          return null;
+        }
+      };
+      const piege = lisible(lu) ?? lisible(lu.replace(/\\"/g, '"'));
+      if (piege) outils.push(piege);
       else texte = `C'est fait de mon côté : ${resultats[0].content}`;
     }
   } else texte = "D'accord.";
