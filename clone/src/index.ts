@@ -390,6 +390,31 @@ async function route(env: Env, r: Request): Promise<Response> {
       const n = Number((await lireCorps(r)).n);
       return reponse(await moi.ecart(Number.isInteger(n) && n > 0 && n <= 20 ? n : 10));
     }
+    case "GET /apprentissage":
+      return reponse(await moi.apprentissage());
+    case "PUT /apprentissage": {
+      const c = await lireCorps(r);
+      if (c.actif !== undefined && typeof c.actif !== "boolean") throw new Refus("actif : vrai ou faux");
+      if (c.canaux !== undefined && (typeof c.canaux !== "object" || c.canaux === null || Array.isArray(c.canaux))) throw new Refus("canaux : un objet attendu");
+      return reponse(
+        await moi.reglerApprentissage({
+          actif: c.actif as boolean | undefined,
+          canaux: c.canaux as Record<string, boolean> | undefined,
+          accordEcran: c.accordEcran === true,
+        }),
+      );
+    }
+    case "GET /apprentissage/seance":
+      return reponse(await moi.seance());
+    case "POST /apprentissage/seance": {
+      const c = await lireCorps(r);
+      if (c.passer === true) return reponse(await moi.repondreSeance(texte(c.id, "id", 10), null));
+      return reponse(await moi.repondreSeance(texte(c.id, "id", 10), texte(c.reponse, "reponse", 1000)));
+    }
+    case "POST /apprentissage/observations":
+      return reponse(await moi.observer((await lireCorps(r)).observations));
+    case "POST /apprentissage/ecran/oublier":
+      return reponse(await moi.oublierEcran());
     case "GET /questions":
       return reponse(await moi.questions());
     case "POST /questions/repondre": {
