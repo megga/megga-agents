@@ -1,5 +1,6 @@
-// Le mode Learning et le learning score (docs/clone-agent/20-learning.md) : 1 % à la naissance, un plafond jamais atteint,
-// une érosion lente et plafonnée ; les séances, les comptes en direct et les signaux de l'écran (avec accord exprès).
+// Le learning score (docs/clone-agent/20-learning.md) : 1 % à la naissance, un plafond jamais atteint, une érosion lente et
+// plafonnée ; ses deux voies : les questions, à tout moment, d'une banque qui se renouvelle ; le mode Learning, qui observe
+// les comptes en direct et l'écran (avec accord exprès).
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -80,35 +81,38 @@ describe("le calcul du learning score", () => {
   });
 });
 
-describe("le mode Learning", () => {
-  it("éteint à la naissance, 1 %, et les séances fermées tant qu'il n'est pas allumé", async () => {
+describe("les deux voies du learning score", () => {
+  it("1 % à la naissance, mode éteint, et les questions déjà ouvertes", async () => {
     const { jeton } = await inscrire("learning1@exemple.fr");
     const e = (await appel("/apprentissage", jeton)).corps;
-    expect(e).toMatchObject({ actif: false, score: 1, depart: 1, plafond: 99, erosion: 0, joursApprentissage: 0, prochainPas: { geste: "activer" } });
+    expect(e).toMatchObject({ actif: false, canaux: { comptes: true, ecran: false }, score: 1, depart: 1, plafond: 99, erosion: 0, joursApprentissage: 0, prochainPas: { geste: "questions" } });
     expect(e.dimensions.map((d: any) => d.cle)).toEqual(["ecriture", "decisions", "connaissances", "habitudes", "fidelite"]);
-    expect((await appel("/apprentissage/seance", jeton)).statut).toBe(400);
+    expect(e.questions).toMatchObject({ repondues: 0, aujourdhui: 0, parJour: 15 });
+    expect(e.questions.ouvertes).toBeGreaterThan(100);
+    expect((await appel("/apprentissage/questions", jeton)).corps.questions).toHaveLength(5);
     expect((await appel("/apprentissage", jeton, { actif: "oui" }, "PUT")).statut).toBe(400);
-    expect((await appel("/apprentissage", jeton, { canaux: { tout: true } }, "PUT")).statut).toBe(400);
+    // Les séances ne sont plus un canal du mode : il n'observe que les comptes et l'écran.
+    expect((await appel("/apprentissage", jeton, { canaux: { seances: true } }, "PUT")).statut).toBe(400);
   });
 
-  it("une séance : des questions variées, chaque réponse apprise, chiffrée, et le score qui monte", async () => {
+  it("répondre, mode éteint : chaque réponse apprise, chiffrée, le score et le temps qui montent", async () => {
     const { jeton, titulaire } = await inscrire("learning2@exemple.fr");
-    const allume = (await appel("/apprentissage", jeton, { actif: true }, "PUT")).corps;
-    expect(allume).toMatchObject({ actif: true, canaux: { seances: true, comptes: true, ecran: false }, prochainPas: { geste: "seance" } });
-    expect(allume.depuis).toBeTruthy();
-    const { questions, restantes } = (await appel("/apprentissage/seance", jeton)).corps;
-    expect(restantes).toBe(40);
+    const { questions } = (await appel("/apprentissage/questions", jeton)).corps;
     expect(questions).toHaveLength(5);
-    // Jamais cinq questions du même genre : les quatre dimensions des séances y passent.
+    // Jamais cinq questions du même genre : les quatre dimensions des questions y passent ; celles du moment d'abord.
     expect(new Set(questions.map((q: any) => q.dimension)).size).toBe(4);
+    expect(questions.some((q: any) => q.origine === "moment")).toBe(true);
 
     const ecriture = questions.find((q: any) => q.dimension === "ecriture");
-    const r = (await appel("/apprentissage/seance", jeton, { id: ecriture.id, reponse: "Bonjour Marc, avec plaisir, je vous envoie le devis demain. Belle journée, Camille" })).corps;
+    // Une réponse écrite doit ressembler à un message.
+    expect(ecriture.minimum).toBe(15);
+    expect((await appel("/apprentissage/questions", jeton, { id: ecriture.id, reponse: "Ok" })).statut).toBe(400);
+    const r = (await appel("/apprentissage/questions", jeton, { id: ecriture.id, reponse: "Bonjour Marc, avec plaisir, je vous envoie le devis demain. Belle journée, Camille" })).corps;
     expect(r.apres).toBeGreaterThan(r.avant);
     const decision = questions.find((q: any) => q.dimension === "decisions");
-    await appel("/apprentissage/seance", jeton, { id: decision.id, reponse: "Je la supprime sans la lire." });
+    await appel("/apprentissage/questions", jeton, { id: decision.id, reponse: "Je la supprime sans la lire." });
     const habitude = questions.find((q: any) => q.dimension === "habitudes");
-    await appel("/apprentissage/seance", jeton, { id: habitude.id, reponse: "De 8 h 30 à 18 h." });
+    await appel("/apprentissage/questions", jeton, { id: habitude.id, reponse: "De 8 h 30 à 18 h." });
 
     await dans(titulaire, async (m) => {
       const ex = m.sql("SELECT contexte, texte_c, source FROM exemples")[0];
@@ -119,25 +123,153 @@ describe("le mode Learning", () => {
       expect(d).toMatchObject({ source: "seance", vu: 2, certitude: 1 });
       expect(await m.d(d.choix_c, "decisions:choix")).toBe("Je la supprime sans la lire.");
       expect(m.sql("SELECT source, confirme FROM faits")).toEqual([{ source: "seance_habitude", confirme: 1 }]);
+      // La consolidation de nuit rangera ce qui est appris.
+      expect(m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'consolidation'")[0].n).toBe(1);
     });
     const e = (await appel("/apprentissage", jeton)).corps;
-    expect(e).toMatchObject({ joursApprentissage: 1, joursSansApprendre: 0, seances: { repondues: 3, total: 40, restantes: 37 } });
+    // Répondre fait monter le score et compte un jour d'apprentissage, mode éteint.
+    expect(e).toMatchObject({ actif: false, joursApprentissage: 1, joursSansApprendre: 0, questions: { repondues: 3, aujourdhui: 3 } });
     expect(e.score).toBeGreaterThan(1);
     expect(e.historique.at(-1).score).toBe(e.score);
 
-    // Répondue deux fois, inconnue, vide, ou avec un secret : refusée, rien n'est gardé.
-    expect((await appel("/apprentissage/seance", jeton, { id: ecriture.id, reponse: "Encore" })).statut).toBe(400);
-    expect((await appel("/apprentissage/seance", jeton, { id: "z9", reponse: "Rien" })).statut).toBe(400);
+    // Répondue deux fois, inconnue, ou avec un secret : refusée, rien n'est gardé.
+    expect((await appel("/apprentissage/questions", jeton, { id: ecriture.id, reponse: "Encore une réponse assez longue." })).statut).toBe(400);
+    expect((await appel("/apprentissage/questions", jeton, { id: "z9", reponse: "Rien" })).statut).toBe(400);
     const autre = questions.find((q: any) => q.dimension === "connaissances");
-    expect((await appel("/apprentissage/seance", jeton, { id: autre.id, reponse: "Mon mot de passe : Lyon2024!" })).statut).toBe(400);
+    expect((await appel("/apprentissage/questions", jeton, { id: autre.id, reponse: "Mon mot de passe : Lyon2024!" })).statut).toBe(400);
     expect(await dans(titulaire, async (m) => m.sql("SELECT COUNT(*) AS n FROM faits")[0].n)).toBe(1);
 
     // Passée, elle revient en dernier.
-    expect((await appel("/apprentissage/seance", jeton, { id: autre.id, passer: true })).corps.apres).toBe(e.score);
-    const suite = (await appel("/apprentissage/seance", jeton)).corps.questions.map((q: any) => q.id);
+    expect((await appel("/apprentissage/questions", jeton, { id: autre.id, passer: true })).corps.apres).toBe(e.score);
+    const suite = (await appel("/apprentissage/questions", jeton)).corps.questions.map((q: any) => q.id);
     expect(suite).not.toContain(autre.id);
   });
+});
 
+describe("la banque qui se renouvelle", () => {
+  const repondre = async (jeton: string, id: string, reponse = "Une réponse sincère, et assez longue.") => appel("/apprentissage/questions", jeton, { id, reponse });
+
+  it("quinze réponses par jour au plus, puis encore des questions le lendemain, bien après la banque fixe", async () => {
+    const { jeton, titulaire } = await inscrire("banque1@exemple.fr");
+    // La banque fixe déjà toute répondue.
+    await dans(titulaire, async (m) => {
+      const ids = ["e", "d", "c", "h"].flatMap((p) => Array.from({ length: 10 }, (_, i) => `${p}${i + 1}`));
+      m.poser("apprentissage", JSON.stringify({ actif: false, canaux: { comptes: true, ecran: false }, jours: 0, repondues: Object.fromEntries(ids.map((id) => [id, Date.now()])), passees: [], lignes: {} }));
+    });
+    let reponses = 0;
+    for (let s = 0; s < 3; s++) {
+      const { questions } = (await appel("/apprentissage/questions", jeton)).corps;
+      expect(questions).toHaveLength(5);
+      expect(questions.every((q: any) => !/^[edch]\d+$/.test(q.id))).toBe(true);
+      for (const q of questions) {
+        expect((await repondre(jeton, q.id)).statut).toBe(200);
+        reponses++;
+      }
+    }
+    expect(reponses).toBe(15);
+    const bloque = (await appel("/apprentissage/questions", jeton)).corps;
+    expect(bloque).toMatchObject({ questions: [], aujourdhui: 15, parJour: 15 });
+    expect(bloque.ouvertes).toBeGreaterThan(50);
+    const situation = (await dans(titulaire, async (m) => JSON.parse(m.reglage("apprentissage")!)));
+    expect((await repondre(jeton, "x:e:0:0")).statut).toBe(400);
+    // Le lendemain.
+    await dans(titulaire, async (m) => m.poser("apprentissage", JSON.stringify({ ...situation, jour_reponses: "2000-01-01" })));
+    expect((await appel("/apprentissage/questions", jeton)).corps.questions).toHaveLength(5);
+  });
+
+  it("les questions du moment : neuves chaque semaine, et chaque réponse remplace celle d'avant", async () => {
+    const { jeton, titulaire } = await inscrire("banque2@exemple.fr");
+    const semaine = (await appel("/apprentissage/questions", jeton)).corps.questions.find((q: any) => q.id.startsWith("m:s1:"));
+    expect(semaine.texte).toBe("Qu'est-ce qui vous occupe le plus cette semaine ?");
+    await repondre(jeton, semaine.id, "Le lancement du site.");
+    expect((await appel("/apprentissage/questions", jeton)).corps.questions.map((q: any) => q.id)).not.toContain(semaine.id);
+    // Une semaine plus tard : la réponse d'avant est datée de l'autre semaine.
+    await dans(titulaire, async (m) => {
+      const e = JSON.parse(m.reglage("apprentissage")!);
+      e.repondues = { "m:s1:2000-01-03": e.repondues[semaine.id] };
+      m.poser("apprentissage", JSON.stringify(e));
+    });
+    expect((await repondre(jeton, semaine.id, "Les devis de fin d'année.")).statut).toBe(200);
+    await dans(titulaire, async (m) => {
+      const faits = m.sql("SELECT valeur_c FROM faits WHERE source = 'seance'");
+      expect(faits).toHaveLength(1);
+      expect(await m.d(faits[0].valeur_c, "faits:valeur")).toBe("Les devis de fin d'année.");
+    });
+  });
+
+  it("les rappels : une réponse vieille de six mois revient, avec ce qu'il avait dit ; corriger la remplace, garder la reconfirme", async () => {
+    const { jeton, titulaire } = await inscrire("banque3@exemple.fr");
+    expect((await repondre(jeton, "c1", "Graphiste indépendante, pour des agences.")).statut).toBe(200);
+    expect((await repondre(jeton, "h1", "De 9 h à 18 h.")).statut).toBe(200);
+    // Pas de rappel avant six mois.
+    expect((await appel("/apprentissage/questions", jeton, { id: "c1", garder: true })).statut).toBe(400);
+    await dans(titulaire, async (m) => {
+      const e = JSON.parse(m.reglage("apprentissage")!);
+      e.repondues.c1 = e.repondues.h1 = Date.now() - 200 * 86_400_000;
+      m.poser("apprentissage", JSON.stringify(e));
+    });
+    const ouvertes = (await dans(titulaire, async (m) => {
+      const { ouvertes } = await import("../src/titulaire/banque");
+      return ouvertes(m as any, JSON.parse(m.reglage("apprentissage")!));
+    })) as any[];
+    const rappel = ouvertes.find((q) => q.id === "c1");
+    expect(rappel).toMatchObject({ origine: "rappel", ancienne: "Graphiste indépendante, pour des agences." });
+    expect(rappel.texte).toContain("« Graphiste indépendante, pour des agences. »");
+    expect((await repondre(jeton, "c1", "Directrice artistique dans un studio.")).statut).toBe(200);
+    expect((await appel("/apprentissage/questions", jeton, { id: "h1", garder: true })).statut).toBe(200);
+    await dans(titulaire, async (m) => {
+      const valeurs = await Promise.all(m.sql("SELECT valeur_c FROM faits ORDER BY id").map((f) => m.d(f.valeur_c, "faits:valeur")));
+      expect(valeurs.sort()).toEqual(["De 9 h à 18 h.", "Directrice artistique dans un studio."]);
+    });
+  });
+
+  it("les lacunes : une personne lue souvent, un rendez-vous qui revient ; jamais un rendez-vous sensible", async () => {
+    const { jeton, titulaire } = await inscrire("banque4@exemple.fr");
+    const { personne } = await dans(titulaire, async (m: any) => {
+      m.sql("INSERT INTO personnes (nom_c, source, confirme, cree_le, vu, certitude) VALUES (?, 'gmail_envoyes', 0, ?, 4, 0.6)", await m.c("Julie Bernard", "personnes:nom"), Date.now());
+      const personne = m.dernier();
+      for (const titre of ["Point équipe", "Point équipe", "point équipe", "Rendez-vous psychiatre", "Rendez-vous psychiatre", "Rendez-vous psychiatre", "Déjeuner"])
+        m.sql("INSERT INTO evenements (titre_c, debut, fin, cree_le, source) VALUES (?, '2026-11-02T09:00:00Z', '2026-11-02T10:00:00Z', ?, 'agenda')", await m.c(titre, "evenements:titre"), Date.now());
+      return { personne };
+    });
+    const ouvertes = (await dans(titulaire, async (m) => {
+      const { ouvertes } = await import("../src/titulaire/banque");
+      return ouvertes(m as any, JSON.parse(m.reglage("apprentissage") ?? '{"repondues":{},"lignes":{}}'));
+    })) as any[];
+    const qui = ouvertes.find((q) => q.id === `p:${personne}`);
+    expect(qui.texte).toBe("Qui est Julie Bernard pour vous, et comment lui parlez-vous ?");
+    expect(ouvertes.filter((q) => q.id.startsWith(`w:${personne}:`))).toHaveLength(3);
+    const agenda = ouvertes.filter((q) => q.id.startsWith("a:"));
+    expect(agenda).toHaveLength(1);
+    expect(agenda[0].texte).toContain("« Point équipe »");
+    // Les identifiants ne portent aucune donnée du titulaire.
+    expect(ouvertes.every((q) => !/Julie|Point|psychiatre/.test(q.id))).toBe(true);
+
+    expect((await repondre(jeton, qui.id, "Ma cliente principale, je la vouvoie.")).statut).toBe(200);
+    expect((await repondre(jeton, agenda[0].id, "La réunion du lundi, jamais déplaçable.")).statut).toBe(200);
+    await dans(titulaire, async (m) => {
+      expect(m.sql("SELECT confirme, certitude FROM personnes WHERE id = ?", personne)[0]).toEqual({ confirme: 1, certitude: 1 });
+      const attributs = await Promise.all(m.sql("SELECT attribut_c FROM faits ORDER BY id").map((f) => m.d(f.attribut_c, "faits:attribut")));
+      expect(attributs).toEqual(["à propos de Julie Bernard", "rendez-vous récurrent : Point équipe"]);
+    });
+    // Répondue, la question sur Julie ne revient plus ; ses messages à écrire restent. La plus ancienne ligne du rendez-vous
+    // sort de la fenêtre lue : un nouveau la remplace.
+    await dans(titulaire, async (m: any) => {
+      m.sql("DELETE FROM evenements WHERE id = ?", Number(agenda[0].id.slice(2)));
+      m.sql("INSERT INTO evenements (titre_c, debut, fin, cree_le, source) VALUES (?, '2026-11-09T09:00:00Z', '2026-11-09T10:00:00Z', ?, 'agenda')", await m.c("Point équipe", "evenements:titre"), Date.now());
+    });
+    const apres = (await dans(titulaire, async (m) => {
+      const { ouvertes } = await import("../src/titulaire/banque");
+      return ouvertes(m as any, JSON.parse(m.reglage("apprentissage")!));
+    })) as any[];
+    expect(apres.map((q) => q.id)).not.toContain(`p:${personne}`);
+    // Le rendez-vous expliqué ne revient pas, même sous une autre ligne.
+    expect(apres.filter((q) => q.id.startsWith("a:"))).toHaveLength(0);
+    expect(apres.filter((q) => q.id.startsWith(`w:${personne}:`))).toHaveLength(3);
+  });
+});
+
+describe("le mode Learning : l'observation", () => {
   it("l'écran : jamais sans accord exprès ; des signaux sans contenu ; une habitude qui revient trois jours devient un fait ; tout s'oublie", async () => {
     const { jeton, titulaire } = await inscrire("learning3@exemple.fr");
     await appel("/apprentissage", jeton, { actif: true }, "PUT");
@@ -225,11 +357,11 @@ describe("le mode Learning", () => {
     await dans(titulaire, async (m) => expect(m.sql("SELECT COUNT(*) AS n FROM echeances WHERE genre = 'apprentissage'")[0].n).toBe(0));
   });
 
-  it("l'érosion se voit, hors du mode on n'accumule pas de jours, et le relevé n'a que des nombres", async () => {
+  it("l'érosion se voit, hors du mode une correction n'ajoute aucun jour, et le relevé n'a que des nombres", async () => {
     const { jeton, titulaire } = await inscrire("learning5@exemple.fr");
+    const { questions } = (await appel("/apprentissage/questions", jeton)).corps;
+    for (const q of questions) await appel("/apprentissage/questions", jeton, { id: q.id, reponse: "Une réponse sincère et assez longue." });
     await appel("/apprentissage", jeton, { actif: true }, "PUT");
-    const { questions } = (await appel("/apprentissage/seance", jeton)).corps;
-    for (const q of questions) await appel("/apprentissage/seance", jeton, { id: q.id, reponse: "Une réponse sincère et assez longue." });
     const frais = (await appel("/apprentissage", jeton)).corps;
     expect(frais.erosion).toBe(0);
     // Quarante jours sans apprendre.

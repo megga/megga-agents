@@ -404,12 +404,14 @@ async function route(env: Env, r: Request): Promise<Response> {
         }),
       );
     }
-    case "GET /apprentissage/seance":
+    case "GET /apprentissage/questions":
       return reponse(await moi.seance());
-    case "POST /apprentissage/seance": {
+    case "POST /apprentissage/questions": {
       const c = await lireCorps(r);
-      if (c.passer === true) return reponse(await moi.repondreSeance(texte(c.id, "id", 10), null));
-      return reponse(await moi.repondreSeance(texte(c.id, "id", 10), texte(c.reponse, "reponse", 1000)));
+      const id = texte(c.id, "id", 40);
+      if (c.passer === true) return reponse(await moi.repondreSeance(id, null));
+      if (c.garder === true) return reponse(await moi.repondreSeance(id, null, true));
+      return reponse(await moi.repondreSeance(id, texte(c.reponse, "reponse", 1000)));
     }
     case "POST /apprentissage/observations":
       return reponse(await moi.observer((await lireCorps(r)).observations));

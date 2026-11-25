@@ -881,7 +881,7 @@ export class Titulaire extends DurableObject<Env> {
    */
   // ---------- Le mode Learning (docs/clone-agent/20-learning.md) ----------
 
-  /** Le mode Learning et le learning score : où en est la ressemblance, et le prochain pas. */
+  /** Le learning score, le mode Learning, les questions : où en est la ressemblance, et le prochain pas. */
   async apprentissage() {
     this.m.titulaire;
     return apprentissage.etat(this.m);
@@ -900,11 +900,11 @@ export class Titulaire extends DurableObject<Env> {
     return apprentissage.seance(this.m);
   }
 
-  /** Répondre à une question de séance ; null : la passer. */
-  async repondreSeance(id: string, reponse: string | null) {
+  /** Répondre à une question ; null : la passer ; garder : un rappel encore vrai tel quel. */
+  async repondreSeance(id: string, reponse: string | null, garder = false) {
     return this.enSerie(async () => {
       this.m.titulaire;
-      return apprentissage.repondre(this.m, id, reponse);
+      return apprentissage.repondre(this.m, id, reponse, garder);
     });
   }
 

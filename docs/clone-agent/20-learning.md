@@ -1,33 +1,57 @@
-# 20. Le mode Learning et le learning score
+# 20. Le learning score et le mode Learning
 
-Écrit le 25.11.2026, à la demande de Thomas. Ce fichier pose les fondations du mode Learning : ce qu'il fait, comment le learning score se calcule, l'étude de sa progression, ce qui est construit dans le moteur du clone, et ce qui reste à trancher. Rien n'est fusionné ni déployé sans « Fusionne et déploie » de Julien.
+Écrit le 25.11.2026, à la demande de Thomas. Ce fichier pose les fondations du learning score et du mode Learning : ce qui le fait monter, comment il se calcule, l'étude de sa progression, la banque de questions qui se renouvelle, ce qui est construit dans le moteur du clone, et ce qui reste à trancher. Rien n'est fusionné ni déployé sans « Fusionne et déploie » de Julien.
 
 ## L'idée
 
-Après la création de son compte, le titulaire peut allumer le mode Learning quand il veut, sur son téléphone comme sur son ordinateur, et l'éteindre d'un geste. Tant qu'il est allumé, son clone apprend de lui en direct : ses compétences, ses habitudes, ses expressions, ses décisions. Le clone devient de plus en plus proche de la personne réelle.
+Après la création de son compte, le titulaire rend son clone de plus en plus proche de lui : ses compétences, ses habitudes, ses expressions, ses décisions. Le **learning score** dit où en est cette ressemblance. Il part de 1 % à la création du compte, monte quand le clone apprend, et ne touche jamais 100 % : il y aura toujours un écart entre le clone et la personne. Le score est là pour donner envie de revenir.
 
-Le **learning score** dit où en est cette ressemblance. Il part de 1 % à la création du compte, monte quand le clone apprend, et ne touche jamais 100 % : il y aura toujours un écart entre le clone et la personne. Le score est là pour donner envie d'allumer le mode Learning et d'y revenir.
+**Deux voies le font monter** (Thomas, 25.11.2026) :
+
+1. **Répondre à des questions**, quand le titulaire veut, sur son téléphone comme sur son ordinateur, mode Learning allumé ou non.
+2. **Allumer le mode Learning**, qui laisse le clone observer le titulaire : ses comptes relus au fil de l'eau, et, s'il l'accepte, son écran.
 
 ## Les décisions de Thomas (25.11.2026)
 
 | Sujet | Décision |
 |---|---|
-| Ce dont le clone apprend en direct | **Les trois canaux** : les séances de questions, les comptes lus au fil de l'eau, l'observation de l'écran |
+| Ce qui fait monter le score | **Répondre à des questions, ou allumer le mode Learning**, qui laisse le clone observer le titulaire |
+| Ce que le mode Learning observe | **Les comptes en direct et l'écran** (l'écran avec un accord exprès) |
+| Les questions | **Une banque qui se renouvelle** : elle ne s'épuise jamais |
 | L'érosion | **Oui, lentement** : le score baisse un peu quand le clone n'apprend plus pendant longtemps |
 | Le périmètre des fondations | **Le moteur et une maquette** : l'étude, le calcul, les routes et leurs essais dans `clone/`, et une maquette mobile et ordinateur ; pas encore d'écran dans `console/` |
 
-## Les trois canaux
+## Première voie : les questions
 
-Le titulaire choisit ses canaux. Par défaut, à la première activation : les séances et les comptes sont allumés, l'écran est éteint.
+Le clone pose de courtes questions et des mises en situation, cinq à la fois : « Un client vous demande un devis pour la semaine prochaine. Écrivez votre réponse comme vous l'enverriez. », « On vous propose une réunion sur un créneau déjà pris. Que faites-vous ? ».
 
-### Les séances de questions
-
-Le clone pose de courtes questions et des mises en situation, cinq par séance : « Un client vous demande un devis pour la semaine prochaine. Écrivez votre réponse comme vous l'enverriez. », « On vous propose une réunion sur un créneau déjà pris. Que faites-vous ? ». La banque compte quarante questions, dix par dimension (écriture, décisions, connaissances, habitudes), sans sujet sensible.
-
+- Elles sont ouvertes à tout moment, mode Learning allumé ou non. Chaque réponse compte comme un jour d'apprentissage.
 - Une séance commence par les dimensions les moins connues, et mêle les genres : jamais cinq questions du même genre.
 - Une réponse est écrite telle que le titulaire l'a dite, comme ce qu'il dit à l'accueil : confirmée, certitude 1. Écriture : un exemple de son style ; décision : une décision (situation, choix) ; connaissance : un fait ; habitude : un fait rangé à part.
+- Une réponse écrite (un message) fait au moins 15 caractères : le score ne se remplit pas de « ok ».
+- **15 réponses par jour au plus** : le score se mérite, et on revient le lendemain.
 - Une réponse qui contient un mot de passe, un code ou une clé est refusée, et rien n'est gardé. Une réponse qui touche à une donnée sensible est gardée et marquée sensible.
-- Une question passée revient en fin de file. Aucune séance n'appelle de modèle : aucun crédit, rien ne sort de l'instance.
+- Une question passée revient en fin de file. Aucune question n'appelle de modèle : aucun crédit, rien ne sort de l'instance.
+
+### La banque qui se renouvelle
+
+Cinq sources, servies dans cet ordre de priorité à l'intérieur de chaque dimension. Toutes sont composées dans l'instance, sans modèle.
+
+| Source | Ce qu'elle pose | Combien |
+|---|---|---|
+| **Le moment** | chaque semaine : ce qui occupe le titulaire, ses contraintes (absences, échéances) ; chaque mois : ses objectifs, son rythme, une décision récente. La réponse remplace celle de la période d'avant | 2 par semaine, 3 par mois |
+| **Les lacunes** | ce que le clone lit sans le comprendre : « Qui est Julie Bernard pour vous ? » pour une personne lue souvent sans lien connu ; « Écrivez un court message à Julie pour la relancer » pour les huit personnes qu'il connaît le mieux ; « « Point équipe » revient souvent dans votre agenda : de quoi s'agit-il ? » pour un rendez-vous vu trois fois | selon le modèle de soi ; jamais un rendez-vous sensible |
+| **La banque fixe** | quarante questions, dix par dimension, sans sujet sensible | 40 |
+| **Les rappels** | une réponse sur un fait ou une habitude, vieille de six mois : « Vous m'avez dit : « Graphiste indépendante ». Est-ce toujours vrai ? ». Le titulaire corrige (la réponse remplace l'ancienne) ou garde | chaque fait, tous les six mois |
+| **Les mises en situation** | une situation fois un interlocuteur (un client, une collègue, votre responsable, un fournisseur, un ami, votre sœur) : huit messages à écrire, neuf situations à trancher | 48 messages, 42 décisions |
+
+Une question se reconnaît à son identifiant, qui ne porte jamais de donnée du titulaire (un numéro de ligne, une période, des rangs) : son texte se recompose à chaque fois, et seule une question ouverte maintenant peut être répondue.
+
+Prochaine étape, hors de ces fondations : des mises en situation écrites par un modèle maison à partir de ce que le clone sait déjà, pseudonymisées comme le reste.
+
+## Seconde voie : le mode Learning, l'observation
+
+Le titulaire l'allume quand il veut, et l'éteint d'un geste. Il choisit ce que le clone observe ; par défaut, les comptes sont allumés, l'écran éteint.
 
 ### Les comptes en direct
 
@@ -36,11 +60,11 @@ Tant que le mode et ce canal sont allumés, le clone relit toutes les heures ce 
 - Seule une source déjà lue en entier repart. Une source arrêtée par le titulaire, au plafond ou à rebrancher reste où elle est.
 - Les mails reçus ne sont jamais relus en direct : le clone apprend de ce que le titulaire fait, pas de ce qu'on lui écrit.
 - Ce qui est arrivé depuis le passage d'avant (des mails envoyés, des événements) compte comme un apprentissage.
-- Les corrections faites ailleurs dans l'app comptent aussi quand le mode est allumé : une proposition validée ou retouchée, un brouillon gardé, un tour du jeu, une réponse aux questions du point du jour, une correction du portrait.
+- Les corrections faites ailleurs dans l'app comptent aussi comme des jours d'apprentissage quand le mode est allumé : une proposition validée ou retouchée, un brouillon gardé, un tour du jeu, une réponse aux questions du point du jour, une correction du portrait. Mode éteint, ce qu'elles apprennent compte dans le score, pas le temps.
 
 À terme, les notifications de Gmail (C4) remplaceront le passage horaire : le clone apprendra dans la minute.
 
-### L'observation de l'écran
+### L'écran
 
 Le canal le plus intrusif, et le plus encadré.
 
@@ -60,13 +84,13 @@ Cinq dimensions, chacune de 0 à 100 %, à rendements décroissants : les premi�
 
 | Dimension | Poids | Ce qui la nourrit |
 |---|---|---|
-| Écriture | 25 % | les styles par contexte, les exemples de sa main (mails envoyés, retouches, séances) |
+| Écriture | 25 % | les styles par contexte, les exemples de sa main (mails envoyés, retouches, réponses écrites) |
 | Décisions | 20 % | les décisions connues, deux fois plus quand elles sont sûres (dites, ou vues souvent) |
 | Connaissances | 20 % | les faits et les personnes, deux fois plus quand le titulaire les a confirmés |
-| Habitudes | 15 % | les règles, les missions acceptées, les habitudes (séances, écran), l'agenda |
+| Habitudes | 15 % | les règles, les missions acceptées, les habitudes (questions, écran), l'agenda |
 | Fidélité | 20 % | ce qui se mesure : le jeu « Qui a écrit ça ? » et les propositions validées sans retouche |
 
-La fidélité est la seule dimension qui ne se remplit pas en racontant : elle se prouve. Être pris pour le titulaire une fois sur deux au jeu, c'est être indiscernable ; une mesure vaut d'autant plus qu'elle repose sur beaucoup d'essais.
+La fidélité est la seule dimension qui ne se remplit pas en racontant : elle se prouve. Être pris pour le titulaire une fois sur deux au jeu, c'est être indiscernable ; une mesure vaut d'autant plus qu'elle repose sur beaucoup d'essais. Les questions seules ne dépassent donc pas 80 % environ.
 
 ### Le calcul
 
@@ -79,17 +103,17 @@ score = 1 + 98 x Q x (0,35 + 0,65 x M)             (en %, à une décimale)
 ```
 
 - **1 % à la naissance** : rien d'appris, `Q = 0`.
-- **Le temps compte** : seuls les jours où le clone a appris en mode Learning font mûrir le score. Une boîte mail lue d'un coup n'est pas un mois passé ensemble : sans aucun jour d'apprentissage, le score plafonne à environ 35 % de ce que le clone sait.
+- **Le temps compte** : seuls les jours d'apprentissage font mûrir le score (un jour où le titulaire a répondu à une question, ou où le clone a appris en mode Learning). Une boîte mail lue d'un coup n'est pas un mois passé ensemble : sans aucun jour d'apprentissage, le score plafonne à environ 35 % de ce que le clone sait.
 - **Jamais 100 %** : `Q` et `M` approchent 1 sans l'atteindre, donc le score approche 99 % sans l'atteindre. L'affichage s'arrête à 98,9 %.
 - Le code : `clone/commun/apprentissage.ts`, une fonction pure, la même pour l'instance, l'étude et les essais.
 
 ### L'érosion
 
-La personne change ; un clone qui n'apprend plus prend du retard. Après 14 jours sans apprentissage en mode Learning, le score perd 0,4 point par semaine, jamais plus de 15 % de ce qu'il a gagné, jamais sous 1 %. Dès que le clone réapprend, l'érosion s'efface : le titulaire « rattrape » son clone d'un coup, ce qui récompense le retour.
+La personne change ; un clone qui n'apprend plus prend du retard. Après 14 jours sans apprentissage, le score perd 0,4 point par semaine, jamais plus de 15 % de ce qu'il a gagné, jamais sous 1 %. Dès que le clone réapprend (une réponse suffit), l'érosion s'efface : le titulaire « rattrape » son clone d'un coup, ce qui récompense le retour.
 
 ### Le prochain pas
 
-Avec le score, le clone dit où apprendre rapporte le plus maintenant, en un geste concret : allumer le mode, faire une séance, jouer au jeu, brancher sa boîte, choisir ses sources, allumer l'écran. C'est la dimension dont le poids fois ce qui reste à apprendre est le plus grand.
+Avec le score, le clone dit où apprendre rapporte le plus maintenant, en un geste concret : répondre à des questions, allumer le mode Learning, jouer au jeu, brancher sa boîte, choisir ses sources, allumer l'écran. C'est la dimension dont le poids fois ce qui reste à apprendre est le plus grand ; les questions d'abord quand elles la servent et que le plafond du jour n'est pas atteint.
 
 ### Le texte du « i »
 
@@ -97,37 +121,40 @@ Proposé pour l'écran, à relire par Julien :
 
 > **Pourquoi jamais 100 % ?**
 > Votre clone apprend de vous chaque jour, mais il ne sera jamais vous. Vous changez, vous vivez des choses qu'il ne voit pas, et certaines décisions ne se devinent pas. Son score s'approche donc de 100 % sans jamais l'atteindre.
-> Il monte quand vous lui apprenez quelque chose en mode Learning : vos réponses, vos corrections, ce que vous écrivez. Il monte plus vite avec le temps passé ensemble. Il baisse doucement si vous arrêtez longtemps, parce que vous, vous continuez de changer.
+> Il monte quand vous répondez à ses questions, et quand vous le laissez vous observer en mode Learning. Il monte plus vite avec le temps passé ensemble. Il baisse doucement si vous arrêtez longtemps, parce que vous, vous continuez de changer.
 > Le score se calcule dans votre clone, à partir de nombres seulement. MEGGA n'en voit que la valeur arrondie.
 
 ## L'étude de la progression
 
-Cinq profils simulés jour après jour pendant un an, avec le calcul même de l'instance (`clone/outils/etude-apprentissage.mjs`). Les rythmes sont des hypothèses, à recaler sur les vrais titulaires.
+Six profils simulés jour après jour pendant un an, avec le calcul même de l'instance (`clone/outils/etude-apprentissage.mjs`). Les rythmes sont des hypothèses, à recaler sur les vrais titulaires.
 
-- **Découverte** : l'accueil (8 faits, 3 personnes, 1 règle, 2 missions), jamais le mode Learning.
-- **Occasionnel** : une séance par semaine, aucun compte branché.
-- **Régulier** : Gmail et l'agenda lus au premier jour (12 mois d'envoyés, 6 mois d'agenda), les comptes en direct, trois séances par semaine, dix propositions tranchées par semaine (de 40 % à 85 % sans retouche en trois mois), le jeu toutes les deux semaines.
+- **Découverte** : l'accueil (8 faits, 3 personnes, 1 règle, 2 missions), ni questions ni mode Learning.
+- **Questions seules** : une séance de cinq questions chaque jour ouvré, mode éteint, aucun compte branché.
+- **Occasionnel** : une séance par semaine, mode éteint, aucun compte branché.
+- **Régulier** : Gmail et l'agenda lus au premier jour (12 mois d'envoyés, 6 mois d'agenda), le mode Learning et les comptes en direct, trois séances par semaine, dix propositions tranchées par semaine (de 40 % à 85 % sans retouche en trois mois), le jeu toutes les deux semaines.
 - **Assidu** : le régulier, plus l'écran (une habitude tous les trois jours, une trentaine au plus), quinze propositions de plus par semaine, le jeu chaque semaine.
-- **Pause** : le régulier, qui éteint le mode Learning au 90e jour.
+- **Pause** : le régulier, qui arrête tout au 90e jour.
 
 | Profil | J0 | J1 | J7 | J14 | J30 | J60 | J90 | J120 | J180 | J365 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Découverte | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 | 4,5 |
-| Occasionnel | 4,5 | 6,4 | 6,4 | 8,5 | 14,1 | 20,4 | 22,7 | 25,1 | 28,2 | 34,3 |
-| Régulier | 4,5 | 18,6 | 25,5 | 33,5 | 46,5 | 61,3 | 70,1 | 75,6 | 82,1 | 89,6 |
-| Assidu | 4,5 | 18,8 | 27,7 | 37,2 | 51,9 | 67,4 | 75,9 | 80,8 | 86,5 | 93,0 |
-| Pause | 4,5 | 18,6 | 25,5 | 33,5 | 46,5 | 61,3 | 70,1 | 69,1 | 65,7 | 59,7 |
+| Questions seules | 4,5 | 6,4 | 14,1 | 23,6 | 42,2 | 62,1 | 71,2 | 75,5 | 78,6 | 79,4 |
+| Occasionnel | 4,5 | 6,4 | 6,4 | 8,5 | 14,1 | 21,7 | 28,8 | 36,7 | 47,0 | 66,8 |
+| Régulier | 4,5 | 18,6 | 25,5 | 33,5 | 49,7 | 69,3 | 79,8 | 85,3 | 90,5 | 94,2 |
+| Assidu | 4,5 | 18,8 | 27,7 | 37,2 | 54,9 | 74,6 | 84,2 | 88,9 | 93,1 | 95,7 |
+| Pause | 4,5 | 18,6 | 25,5 | 33,5 | 49,7 | 69,3 | 79,8 | 78,8 | 75,4 | 67,9 |
 
-Au bout d'un an, le régulier est à 94 % en écriture, 97 % en décisions et en connaissances, 86 % en habitudes, mais 75 % en fidélité : c'est la fidélité mesurée qui retient le score, et c'est voulu. Le pausé perd 10,4 points en neuf mois, sur les 70,1 qu'il avait.
+Au bout d'un an, le régulier a couvert l'écriture, les décisions, les connaissances et les habitudes, mais reste à 75 % en fidélité : c'est la fidélité mesurée qui retient le score, et c'est voulu. Le pausé perd 11,8 points en neuf mois, sur les 79,8 qu'il avait.
 
 ### Ce que l'étude montre
 
 1. **Un premier saut qui accroche** : brancher sa boîte fait passer de 4,5 % à près de 19 % le premier jour. C'est le moment où le titulaire voit que ça marche.
-2. **Une montée lisible ensuite** : environ +1 point par jour le premier mois pour un régulier, puis de moins en moins. Le titulaire voit son clone progresser chaque semaine (la tendance sur 7 jours est affichée).
-3. **Sans le mode, le score dort** : la découverte reste à 4,5 % ; c'est l'incitation voulue.
-4. **Les séances seules s'essoufflent** : l'occasionnel épuise les quarante questions en huit semaines, puis ne gagne plus qu'avec le temps. Il faut une banque qui se renouvelle (plus bas).
-5. **L'érosion se voit sans punir** : un mois de pause coûte environ 1 point ; neuf mois, 15 % du gain au plus. Un retour efface tout.
-6. **Le plafond tient** : même avec tout appris et des années de mode Learning, le score reste sous 99 %.
+2. **Les questions suffisent pour commencer** : sans rien brancher, une séance par jour ouvré mène à 42 % en un mois. C'est la porte d'entrée de ceux qui hésitent à laisser le clone les observer.
+3. **L'observation fait la différence ensuite** : les questions seules plafonnent vers 80 %, faute de fidélité prouvée ; le mode Learning et les validations mènent au-delà de 90 %.
+4. **La banque ne s'épuise plus** : l'occasionnel progresse toute l'année (67 % à un an), là où quarante questions fixes l'arrêtaient vers 34 %.
+5. **Sans rien faire, le score dort** : la découverte reste à 4,5 % ; c'est l'incitation voulue.
+6. **L'érosion se voit sans punir** : un mois d'arrêt coûte environ 1 point ; neuf mois, 15 % du gain au plus. Un retour efface tout.
+7. **Le plafond tient** : même avec tout appris et des années d'apprentissage, le score reste sous 99 %.
 
 Pour relancer l'étude après un changement des constantes :
 
@@ -142,33 +169,34 @@ cd clone && node outils/etude-apprentissage.mjs
 | Fichier | Rôle |
 |---|---|
 | `clone/commun/apprentissage.ts` | le calcul du score, pur : dimensions, maturité, érosion, prochaine dimension |
-| `clone/src/titulaire/apprentissage.ts` | le mode dans l'instance : état et réglage, banque et séances, comptes en direct, signaux de l'écran, export, relevé |
+| `clone/src/titulaire/banque.ts` | la banque qui se renouvelle : banque fixe, moment, lacunes, rappels, mises en situation ; où va chaque réponse |
+| `clone/src/titulaire/apprentissage.ts` | le score dans l'instance, les questions et leur plafond du jour, le mode Learning (état, comptes en direct, signaux de l'écran), l'export, le relevé |
 | `clone/outils/etude-apprentissage.mjs` | l'étude ci-dessus |
 | `clone/test/apprentissage.test.ts` | les essais |
 
-Aucune migration : l'état du mode, l'historique du score et l'agrégat de l'écran (chiffré) tiennent dans les réglages de l'instance ; ce qui est appris va dans les tables du modèle de soi, avec les sources `seance`, `seance_habitude` et `ecran`.
+Aucune migration : l'état du mode, les questions répondues, l'historique du score et l'agrégat de l'écran (chiffré) tiennent dans les réglages de l'instance ; ce qui est appris va dans les tables du modèle de soi, avec les sources `seance`, `seance_habitude` et `ecran`.
 
 ### Les routes
 
 | Route | Ce qu'elle fait |
 |---|---|
-| `GET /apprentissage` | l'état : allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, séances, dernier passage en direct, historique (90 jours) |
-| `PUT /apprentissage` | `{ actif, canaux: { seances, comptes, ecran }, accordEcran }` : allumer, éteindre, choisir ses canaux ; l'écran exige `accordEcran: true` |
-| `GET /apprentissage/seance` | les cinq prochaines questions |
-| `POST /apprentissage/seance` | `{ id, reponse }` ou `{ id, passer: true }` ; rend le score avant et après |
+| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), dernier passage en direct, historique (90 jours) |
+| `PUT /apprentissage` | `{ actif, canaux: { comptes, ecran }, accordEcran }` : allumer, éteindre, choisir ce que le mode observe ; l'écran exige `accordEcran: true` |
+| `GET /apprentissage/questions` | les cinq prochaines questions (identifiant, dimension, origine, texte, longueur minimale, et pour un rappel l'ancienne réponse), à tout moment |
+| `POST /apprentissage/questions` | `{ id, reponse }`, `{ id, passer: true }`, ou pour un rappel `{ id, garder: true }` ; rend le score avant et après |
 | `POST /apprentissage/observations` | `{ observations: [{ app, debut, minutes, appareil }] }`, 200 au plus, des sept derniers jours |
 | `POST /apprentissage/ecran/oublier` | effacer les signaux et les habitudes tirées de l'écran |
 
-L'export (`GET /export`) contient le mode, l'historique du score et l'agrégat de l'écran, lisibles. Le relevé de MEGGA ne reçoit que des nombres : allumé ou non, les jours d'apprentissage, le score arrondi, et les compteurs par canal.
+L'export (`GET /export`) contient le mode, les questions répondues, l'historique du score et l'agrégat de l'écran, lisibles. Le relevé de MEGGA ne reçoit que des nombres : mode allumé ou non, les jours d'apprentissage, le score arrondi, et les compteurs par voie.
 
 ### La maquette
 
-`docs/maquettes/learning/` : l'écran du mode Learning sur téléphone et sur ordinateur, cliquable (l'interrupteur, la jauge, le « i », les dimensions, l'historique, une séance, les canaux et l'accord de l'écran). Le score y est calculé par la même formule.
+`docs/maquettes/learning/` : l'écran du learning score sur téléphone et sur ordinateur, cliquable (la jauge, le « i », les dimensions, l'historique, les questions, l'interrupteur du mode Learning, ce qu'il observe et l'accord de l'écran). Le score y est calculé par la même formule.
 
 ## Ce qui reste
 
-1. **Les écrans dans `console/`** : la console n'a encore aucun écran du clone. Le mode Learning y viendra avec le portrait (C2), d'après la maquette relue.
-2. **Une banque qui se renouvelle** : quarante questions s'épuisent en deux mois. Prochaine étape proposée : des questions tirées de ce que le clone ne sait pas encore (une personne sans lien connu, un genre de mail sans décision), composées dans l'instance, puis des mises en situation écrites par un modèle maison.
+1. **Les écrans dans `console/`** : la console n'a encore aucun écran du clone. Le learning score y viendra avec le portrait (C2), d'après la maquette relue.
+2. **Des mises en situation écrites par un modèle maison**, à partir de ce que le clone sait déjà, pour des questions encore plus proches de la vie du titulaire.
 3. **Les notifications de Gmail** à la place du passage horaire (C4).
 4. **La capture de l'écran** : l'app ordinateur (C8), et l'étude des possibilités sur iOS et Android.
 5. **Recaler les constantes** sur les vrais titulaires : le relevé donne le score et les jours d'apprentissage de chacun ; viser qu'un régulier passe 50 % vers un mois.
@@ -178,5 +206,6 @@ L'export (`GET /export`) contient le mode, l'historique du score et l'agrégat d
 
 1. **L'observation de l'écran** : l'avis du juriste avant toute capture (RGPD, nLPD : une observation continue d'une personne, même consentie, demande une AIPD), et le choix de ne jamais l'ouvrir aux mineurs (déjà exclus).
 2. **L'érosion** : 0,4 point par semaine après 14 jours, 15 % au plus ; à garder, ou plus douce ?
-3. **Le score dans le relevé** : la valeur arrondie suffit-elle à MEGGA pour suivre l'engagement, ou faut-il seulement des tranches (moins de 25 %, 25 à 50 %...) ?
-4. **Le texte du « i »** ci-dessus.
+3. **Le plafond du jour** : 15 réponses par jour ; assez pour avancer vite, pas assez pour remplir le score d'un coup ?
+4. **Le score dans le relevé** : la valeur arrondie suffit-elle à MEGGA pour suivre l'engagement, ou faut-il seulement des tranches (moins de 25 %, 25 à 50 %...) ?
+5. **Le texte du « i »** ci-dessus.

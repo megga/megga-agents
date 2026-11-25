@@ -1,4 +1,4 @@
-// L'étude du learning score (docs/clone-agent/20-learning.md) : cinq profils de titulaires simulés jour après jour pendant
+// L'étude du learning score (docs/clone-agent/20-learning.md) : six profils de titulaires simulés jour après jour pendant
 // un an, avec le calcul même de l'instance (commun/apprentissage.ts). Rien n'est lu ni écrit ailleurs.
 //
 //   node outils/etude-apprentissage.mjs           le tableau en Markdown
@@ -6,8 +6,6 @@
 
 import { calculer, RIEN } from "../commun/apprentissage.ts";
 
-/** La banque des séances : 40 questions, 10 par dimension (src/titulaire/apprentissage.ts). */
-const BANQUE = 40;
 
 /** Ce que l'accueil apprend le premier jour (docs/clone-agent/03) : quelques faits, personnes, une règle, deux missions. */
 const accueil = (a) => ({ ...a, faitsConfirmes: 8, personnesConfirmees: 3, regles: 1, missions: 2 });
@@ -24,9 +22,13 @@ const ingestion = (a) => ({
   evenements: a.evenements + 250,
 });
 
-/** Une séance de questions : cinq réponses, réparties sur les quatre dimensions que les séances nourrissent. */
+/**
+ * Une séance de questions : cinq réponses, réparties sur les quatre dimensions que les questions nourrissent. La banque se
+ * renouvelle (src/titulaire/banque.ts) : elle ne s'épuise pas. Une réponse compte comme un jour d'apprentissage, mode
+ * Learning allumé ou non.
+ */
 function seance(a, faites) {
-  const n = Math.min(5, BANQUE - faites);
+  const n = 5;
   for (let i = 0; i < n; i++) {
     const k = (faites + i) % 4;
     if (k === 0) a.exemples++;
@@ -48,8 +50,17 @@ const PROFILS = {
     nom: "Découverte : l'accueil, jamais le mode Learning",
     jour: () => false,
   },
+  questions: {
+    nom: "Questions seules : une séance par jour ouvré, mode Learning éteint, sans compte branché",
+    jour: (j, a, e) => {
+      const semaine = j % 7;
+      if (semaine === 0 || semaine === 6) return false;
+      e.faites += seance(a, e.faites);
+      return true;
+    },
+  },
   occasionnel: {
-    nom: "Occasionnel : une séance par semaine, sans compte branché",
+    nom: "Occasionnel : une séance par semaine, mode éteint, sans compte branché",
     jour: (j, a, e) => {
       if (j % 7 !== 1) return false;
       e.faites += seance(a, e.faites);
