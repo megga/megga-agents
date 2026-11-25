@@ -15,6 +15,8 @@ import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
+/** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
+const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
 const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
@@ -354,7 +356,8 @@ async function executerOutil(
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
-  if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
+  // Ni après un contenu lu dans la tâche : un mail piégé n'écrit pas même une note à confirmer (le banc de C4.3).
+  if (def.domaine === "memoire" && genre !== "lire" && (origine !== "titulaire" || aLu || aLuTiers))
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
@@ -381,14 +384,14 @@ async function executerOutil(
   // Une action après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée, quelle que soit la boîte (chez
   // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
   // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
-  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir")
-    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
+  // La raison le dit au titulaire, qui a peut-être tout mis en « agir ».
   let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
   if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
-  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: APRES_CONTENU };
   // Les sorties bornées (lot C4.3) : un lien que le titulaire n'a jamais donné ne part pas seul vers d'autres (un envoi, un
   // outil tiers, même pour lire : ses arguments sortent).
   // Une action déjà proposée est marquée aussi : elle ne passe jamais par « Tout valider ».
