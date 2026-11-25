@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prototype connexion MEGGA</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<style>
+/* Mise en page : une colonne téléphone, la carte centrée verticalement, la mascotte posée sur son bord. */
+:root{
+  --fond:#1A1B1E; --carte:#212226; --champ:#2A2B30; --fenetre:#26272B; --champ-fen:#323338;
+  --texte:#ECEDEF; --second:#A0A3AA; --discret:#7C7F87;
+  --bleu:#0866FF; --erreur:#FF8E85; --rouge:#E5484D; --voile:rgba(8,9,11,.66);
+  --police:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--second);font:400 15px/26px var(--police);-webkit-font-smoothing:antialiased}
+button,input{font-family:inherit}
+a{color:inherit}
+#app{min-height:100%;max-width:430px;margin:0 auto;display:flex;flex-direction:column;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 32px}
+.tete{height:78px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;flex:none}
+.logo{height:22px;width:auto;display:block}
+.rond{width:36px;height:36px;border-radius:50%;background:var(--carte)}
+.zone{margin:auto 0;width:100%;padding-top:24px}
+.socle{position:relative}
+.socle.haut{margin-top:190px}
+.carte{position:relative;background:var(--carte);border-radius:16px;padding:40px 32px 32px;display:flex;flex-direction:column;gap:20px}
+.carte.serre{padding:28px;gap:14px}
+.centre-txt{text-align:center}
+.t{margin:0;font:500 28px/35px var(--police);letter-spacing:-.84px;color:var(--texte);text-wrap:balance}
+.lbl{display:flex;flex-direction:column;gap:8px;font:500 15px var(--police);color:var(--texte)}
+.champ{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none;width:100%}
+.champ::placeholder{color:var(--discret)}
+.champ:focus-visible,.code input:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
+.mdp{position:relative;display:block}
+.mdp .champ{padding-right:48px}
+.oeil{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;border-radius:40px;background:none;color:var(--second);display:grid;place-items:center;cursor:pointer}
+.oeil:hover{color:var(--texte)}
+.oeil:focus-visible{outline:2px solid var(--texte);outline-offset:0}
+.oeil svg{width:20px;height:20px}
+.code{display:flex;gap:8px}
+.code input{width:100%;min-width:0;height:52px;border:0;border-radius:12px;background:var(--champ);color:var(--texte);font:500 22px var(--police);text-align:center;outline:none}
+.pile{display:flex;flex-direction:column;align-items:center;gap:16px}
+.rang{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.btn,.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:8px 12px;border:0;border-radius:40px;font:500 14px/17.5px var(--police);white-space:nowrap;text-decoration:none;cursor:pointer}
+.btn{background:var(--bleu);color:#fff}
+.btn2{background:var(--champ);color:var(--texte)}
+.fen .btn2{background:var(--champ-fen)}
+.btn.off{background:var(--champ);color:var(--discret);cursor:default}
+.btn.rouge{background:var(--rouge)}
+.btn2 svg{width:18px;height:18px}
+.btn:focus-visible,.btn2:focus-visible,.lien:focus-visible,.choix:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.lien{font:500 14px var(--police);color:var(--texte);text-decoration:none;background:none;border:0;padding:0;cursor:pointer}
+.lien.off{color:var(--discret);cursor:default}
+.err{font:500 14px/20px var(--police);color:var(--erreur);margin:0}
+.info{font:500 14px/20px var(--police);color:var(--texte);margin:0;background:var(--champ);border-radius:12px;padding:12px 16px}
+.envoi{margin:0;font:400 15px/24px var(--police);color:var(--second)}
+.envoi b{color:var(--texte);font-weight:500;word-break:break-all}
+.bas{margin:20px 0 0;text-align:center;font-size:14px}
+.case{display:flex;gap:10px;align-items:flex-start;font:400 14px/20px var(--police);color:var(--texte);cursor:pointer;text-align:left;background:none;border:0;padding:0}
+.case u{text-underline-offset:3px}
+.boite{width:18px;height:18px;border-radius:6px;background:var(--champ);flex:none;margin-top:1px;display:grid;place-items:center}
+.case.on .boite{background:var(--bleu)}
+.boite svg{width:11px;height:11px;color:#fff;display:none}
+.case.on .boite svg{display:block}
+.liste{position:relative}
+.liste-btn{height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 14px 0 16px;color:var(--discret);font:400 15px var(--police);display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;cursor:pointer}
+.liste-btn.rempli{color:var(--texte)}
+.liste-btn svg{width:16px;height:16px;color:var(--second)}
+.liste-menu{position:absolute;z-index:6;left:0;right:0;top:52px;background:var(--fenetre);border-radius:16px;padding:6px;max-height:220px;overflow:auto}
+.liste-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:10px 12px;color:var(--texte);font:400 15px var(--police);cursor:pointer}
+.liste-menu button:hover{background:var(--champ-fen)}
+.liste-menu{padding:0;max-height:none;overflow:hidden}
+.liste-options{max-height:232px;overflow:auto;padding:6px}
+.liste-options button{display:flex;align-items:center;gap:10px}
+.liste-options button[aria-selected=true]{background:var(--champ-fen)}
+.liste-cherche{display:block;width:100%;height:44px;border:0;border-radius:16px 16px 0 0;background:var(--champ-fen);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none}
+.liste-cherche::placeholder{color:var(--discret)}
+.liste-menu.vers-haut{top:auto;bottom:52px;display:flex;flex-direction:column-reverse}
+.vers-haut .liste-cherche{border-radius:0 0 16px 16px}
+.choisi{display:flex;align-items:center;gap:10px;min-width:0}
+.drap{width:20px;height:20px;border-radius:50%;flex:none;background-color:var(--champ-fen);background-size:cover;background-position:center}
+.choix{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;border-radius:16px;background:var(--champ);padding:16px;color:var(--texte);font:500 15px/20px var(--police);text-align:left;cursor:pointer}
+.tag{flex:none;border-radius:40px;background:var(--bleu);padding:4px 10px;font:500 12px/16px var(--police);color:#fff}
+.qr{width:160px;height:160px;border-radius:12px;background:var(--texte);padding:12px;align-self:center}
+.qr svg{width:100%;height:100%;display:block}
+.cle{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--champ);border-radius:40px;padding:5px 5px 5px 16px;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.cle .btn2{height:32px;background:var(--carte)}
+.codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.codes span{background:var(--champ);border-radius:12px;padding:8px 0;text-align:center;font:500 14px var(--police);color:var(--texte);letter-spacing:.5px}
+.texte{margin:0;font:400 15px/26px var(--police);color:var(--second)}
+.ligne-compte{display:flex;flex-direction:column;gap:8px}
+.ligne-compte button{display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-radius:14px;background:var(--champ);padding:14px 16px;color:var(--texte);font:500 15px var(--police);cursor:pointer;text-align:left}
+.ligne-compte button.danger{color:var(--erreur)}
+.ligne-compte svg{width:16px;height:16px;color:var(--second)}
+/* mascottes posées sur le bord de la carte */
+.m{position:absolute;z-index:2;height:auto;display:block;pointer-events:none}
+.m-nilo{right:28px;top:-171px;width:170px}
+.m-mimo{left:50%;transform:translateX(-50%);top:-134px;width:220px}
+.m-kumo{right:14px;top:-160px;width:230px}
+.m-zephi{right:12px;top:-154px;width:280px}
+.m-lumo{right:28px;top:-185px;width:170px}
+.m-ouma{position:relative;margin:0 auto;width:170px}
+.m-tilo{position:relative;margin:0 auto -14px;width:200px}
+.m-creation{right:26px;top:-140px;width:112px}
+.socle.haut:has(.m-creation){margin-top:156px}
+.voile{position:fixed;inset:0;z-index:5;background:var(--voile);display:flex;align-items:center;justify-content:center;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.fen{width:100%;max-width:398px;background:var(--fenetre);border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:24px}
+.fen .t{font-size:22px;line-height:27.5px;letter-spacing:-.66px}
+.fen .champ{background:var(--champ-fen)}
+.ecrans{position:fixed;z-index:7;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));height:32px;padding:0 12px;border:0;border-radius:40px;background:var(--fenetre);color:var(--second);font:500 13px var(--police);cursor:pointer}
+.menu-ecrans{position:fixed;z-index:8;inset:0;background:var(--voile);display:flex;justify-content:flex-end}
+.menu-ecrans .feuille{width:min(320px,100%);height:100%;overflow:auto;background:var(--fenetre);padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.feuille h3{margin:18px 8px 6px;font:500 12px var(--police);letter-spacing:.06em;text-transform:uppercase;color:var(--discret)}
+.feuille button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;color:var(--texte);font:400 14px var(--police);cursor:pointer}
+.feuille button:hover,.feuille button.actif{background:var(--champ-fen)}
+@media (max-height:700px){.zone{padding-top:8px}}
+/* ordinateur : l'en-tête prend toute la largeur, la carte reste une colonne centrée, un peu plus large */
+@media (min-width:900px){
+  #app{max-width:none;padding-left:max(40px,env(safe-area-inset-left,0px));padding-right:max(40px,env(safe-area-inset-right,0px));padding-block:0 48px}
+  .tete{height:88px;padding:0}
+  .logo{height:26px}
+  .zone{width:440px;margin:auto}
+  .carte{padding:44px 40px 36px}
+  .carte.serre{padding:36px}
+  .fen{max-width:420px}
+  .socle:has(.m2)>.m:not(.m2){display:none}
+  .m-nilo2{width:260px;top:-215px;right:4px}
+  .m-mimo2{width:270px;top:-226px;right:6px}
+  .m-kumo2{width:300px;top:-197px;right:0}
+  .c-brio{--w:300px}
+  .m-zephi2{width:330px;top:-186px;right:-36px}
+  .c-ouma{--w:290px}
+  .m-lumo2{width:250px;top:-216px;right:8px}
+  .c-nilo{--w:245px}
+  .zone:has(.m-tilo2)>.m-tilo{display:none}
+  .socle:has(.m-tilo2){margin-top:250px}
+  .m-tilo2{width:260px;top:-230px;right:8px}
+  .c-kumo{--w:270px}
+  .zone:has(.m-ouma2)>.m-ouma{display:none}
+  .socle:has(.m-ouma2){margin-top:260px}
+  .m-ouma2{width:200px;top:-235px;right:28px}
+  .c-mimo{--w:300px}
+  .socle.haut:has(.m-creation2){margin-top:290px}
+  .m-creation2{width:220px;top:-276px;right:22px}
+  .compagnon.compagnon{width:var(--w,270px);left:max(24px,calc(50% - 236px - var(--w,270px)))}
+  .socle.haut:has(.m2){margin-top:250px}
+  .compagnon{display:block;position:fixed;z-index:1;left:48px;bottom:0;width:270px;height:auto;pointer-events:none}
+}
+@media (max-width:899px){.compagnon,.m2{display:none}#app{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}}
+@media (prefers-reduced-motion:no-preference){.zone{animation:entre .25s ease-out}@keyframes entre{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<button class="ecrans" id="ecrans" type="button">Écrans</button>
+
+<script>
+const IMG={
+  logo:'images/logo-megga.svg', nilo:'images/nilo-telephone.webp', mimo:'images/mimo-telephone.webp', kumo:'images/kumo-telephone.webp', zephi:'images/zephi-telephone.webp', lumo:'images/lumo-telephone.webp', ouma:'images/ouma-telephone.webp', tilo:'images/tilo-telephone.webp', creation:'images/creation-lumo.webp'
+};
+const CHEV='<svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="m216.49 104.49l-80 80a12 12 0 0 1-17 0l-80-80a12 12 0 0 1 17-17L128 159l71.51-71.52a12 12 0 0 1 17 17Z"/></svg>';
+const CHEVD='<svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="m184.49 136.49l-80 80a12 12 0 0 1-17-17L159 128L87.51 56.49a12 12 0 1 1 17-17l80 80a12 12 0 0 1-.02 17Z"/></svg>';
+const COCHE='<svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="m232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183L215.51 63.51a12 12 0 0 1 17 17Z"/></svg>';
+const CLE='<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z" opacity="0.2"/><path d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z"/></svg>';
+const QR='<svg viewBox="0 0 21 21" role="img" aria-label="Code QR"><g fill="#1A1B1E"><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z"/></g><g fill="#ECEDEF"><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z"/></g><g fill="#1A1B1E"><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM8 0h1v2H8zM10 1h2v1h-2zM9 3h2v2H9zM12 4h1v3h-1zM8 6h2v1H8zM0 8h2v1H0zM3 8h3v2H3zM7 8h1v3H7zM9 8h3v1H9zM13 8h2v2h-2zM16 8h1v1h-1zM18 8h3v2h-3zM1 10h1v2H1zM9 10h2v2H9zM12 11h3v1h-3zM16 10h2v3h-2zM19 11h2v1h-2zM0 12h1v1H0zM3 11h3v1H3zM8 12h1v2H8zM10 13h3v1h-3zM14 13h1v2h-1zM17 14h2v1h-2zM8 15h2v2H8zM11 15h2v1h-2zM15 16h3v1h-3zM19 15h2v3h-2zM9 18h3v1H9zM13 17h1v4h-1zM15 18h1v3h-1zM17 19h2v2h-2zM8 20h4v1H8z"/></g></svg>';
+const CODES=['a8k2d-9fq3x','m4p7z-2wd8r','t6c1n-8vb5k','h3j9s-4qx2m','w7r5e-1zk6p','b2n8f-6ty3c','q9d4v-7mx1h','k5s2g-3pw9j','z1x6b-8nc4t','r3m7q-5fk2d'];
+/* tous les pays, nommés en français et triés ; drapeau rond comme sur LCS (drapeaux plats flag-icons, licence MIT) */
+const PAYS=(()=>{const dn=new Intl.DisplayNames(['fr'],{type:'region'});return 'ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws xk ye yt za zm zw'.split(' ').map(c=>({c,n:dn.of(c.toUpperCase())})).filter(p=>p.n&&p.n.toLowerCase()!==p.c).sort((a,b)=>a.n.localeCompare(b.n,'fr'))})();
+const drapeau=n=>{const p=PAYS.find(x=>x.n===n);return p?`<span class="drap" aria-hidden="true" style="background-image:url(drapeaux/${p.c}.svg)"></span>`:''};
+const sansAccent=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const optionsPays=f=>{const q=sansAccent(f||'');return PAYS.filter(p=>sansAccent(p.n).includes(q)).map(p=>`<button type="button" role="option" data-pays="${p.n}"${p.n===S.pays?' aria-selected="true"':''}>${drapeau(p.n)}<span>${p.n}</span></button>`).join('')};
+
+const S={courriel:'',mdp:'',pays:'',accords:[false,false,false],copie:false,erreur:'',renvoye:false,essais:0,fenetre:null,listeOuverte:false};
+
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tete=(rond)=>`<div class="tete"><img class="logo" src="${IMG.logo}" alt="MEGGA">${rond?'<span class="rond"></span>':''}</div>`;
+const code=(vals)=>`<div class="code" data-code>${[0,1,2,3,4,5].map(i=>`<input inputmode="numeric" maxlength="1" aria-label="Chiffre ${i+1}" id="c${i}" value="${vals?vals[i]:''}">`).join('')}</div>`;
+const mascotte=(n)=>n&&IMG[n]?`<img class="m m-${n}" src="${IMG[n]}" alt="">`:'';
+/* ordinateur : la mascotte de la carte regarde son compagnon, en bas à gauche */
+const DUO={
+  nilo:{carte:'images/a-nilo-carte.webp',compagnon:'images/a-brio-compagnon.webp'},
+  mimo:{carte:'images/b-mimo-carte.webp',compagnon:'images/b-lumo-compagnon.webp',nom:'lumo'},
+  kumo:{carte:'images/c-kumo-carte.webp',compagnon:'images/c-brio-compagnon.webp',nom:'brio'},
+  zephi:{carte:'images/d-zephi-carte.webp',compagnon:'images/d-ouma-compagnon.webp',nom:'ouma'},
+  lumo:{carte:'images/e-lumo-carte.webp',compagnon:'images/e-nilo-compagnon.webp',nom:'nilo'},
+  tilo:{carte:'images/fin-tilo-carte.webp',compagnon:'images/fin-kumo-compagnon.webp',nom:'kumo'},
+  ouma:{carte:'images/succes-ouma-carte.webp',compagnon:'images/succes-mimo-compagnon.webp',nom:'mimo'},
+  creation:{carte:'images/creation-lumo.webp'},
+};
+const duo=m=>DUO[m]?`<img class="m m2 m-${m}2" src="${DUO[m].carte}" alt="">`:'';
+const compagnon=m=>DUO[m]&&DUO[m].compagnon?`<img class="compagnon${DUO[m].nom?' c-'+DUO[m].nom:''}" src="${DUO[m].compagnon}" alt="">`:'';
+const page=(m,carte,bas,serre,haut=true)=>`${tete()}<div class="zone"><div class="socle${m&&IMG[m]&&haut?' haut':''}">${mascotte(m)}${duo(m)}<form class="carte${serre?' serre':''}" onsubmit="return false" novalidate>${carte}</form></div>${bas||''}</div>${compagnon(m)}`;
+const err=()=>S.erreur?`<p class="err" role="alert">${esc(S.erreur)}</p>`:'';
+const retour='<p class="bas"><button class="lien" type="button" data-go="connexion">Retour à la connexion</button></p>';
+
+const V={
+ /* A. Connexion */
+ connexion:{g:'A. Connexion',n:'Connexion',r:()=>page('nilo',`
+   ${S.info?`<p class="info">${S.info}</p>`:''}
+   <label class="lbl">Courriel<input class="champ" type="email" id="courriel" autocomplete="username" value="${esc(S.courriel)}"></label>
+   <label class="lbl">Mot de passe<input class="champ" type="password" id="mdp" autocomplete="current-password" placeholder="••••••••"></label>
+   ${err()}
+   <div class="pile">
+     ${S.bloque?'<button class="btn off" type="button" disabled>Se connecter</button>':'<button class="btn" type="submit" data-act="connexion">Se connecter</button>'}
+     ${S.suspendu?'':'<button class="lien" type="button" data-go="oubli">Mot de passe oublié</button>'}
+   </div>
+   ${S.bloque||S.suspendu?'':`<div class="rang"><button class="btn2" type="button" data-act="cle-connexion">${CLE}Se connecter avec une clé d'accès</button></div>`}`,
+   S.suspendu?'':'<p class="bas">Pas encore de clone ? <button class="lien" type="button" data-go="inscription">Créer mon clone</button></p>')},
+ /* B. Code de connexion */
+ code:{g:'B. Code de connexion',n:"Code d'authentification",r:()=>page('mimo',`
+   <h2 class="t">Code d'authentification</h2>${code()}${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="code">Vérifier</button></div>
+   <div class="pile"><button class="lien" type="button" data-go="secours">Utiliser un code de secours</button><button class="lien" type="button" data-go="perdu">Appareil perdu ?</button></div>`,retour)},
+ secours:{g:'B. Code de connexion',n:'Code de secours',r:()=>page('mimo',`
+   <h2 class="t">Code de secours</h2><input class="champ" id="secours" aria-label="Code de secours" placeholder="xxxxx-xxxxx">${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="secours">Vérifier</button></div>
+   <div class="pile"><button class="lien" type="button" data-go="code">Retour au code d'authentification</button></div>`,retour)},
+ perdu:{g:'B. Code de connexion',n:'Appareil perdu ?',r:()=>page('mimo',`
+   <h2 class="t">Appareil perdu ?</h2>
+   <div class="pile"><button class="btn" type="button" data-go="secours">Utiliser un code de secours</button><button class="btn2" type="button" data-act="support">Contacter le support</button></div>`,retour)},
+ /* C. Mot de passe oublié */
+ oubli:{g:'C. Mot de passe oublié',n:'Demande',r:()=>page('kumo',`
+   <h2 class="t">Mot de passe oublié</h2>
+   <label class="lbl">Courriel<input class="champ" type="email" id="courriel" value="${esc(S.courriel)}"></label>${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="oubli">Recevoir un code</button></div>`,retour)},
+ 'oubli-code':{g:'C. Mot de passe oublié',n:'Code reçu par courriel',r:()=>page('kumo',`
+   <h2 class="t">Mot de passe oublié</h2>
+   <p class="envoi">${S.renvoye?'Nouveau code envoyé à':'Code envoyé à'} <b>${esc(S.courriel||'camille@exemple.ch')}</b></p>${code()}${err()}
+   <div class="pile"><button class="btn" type="submit" data-act="oubli-code">Continuer</button>${S.renvoye?'<span class="lien off" aria-disabled="true">Renvoyer le code</span>':'<button class="lien" type="button" data-act="renvoyer">Renvoyer le code</button>'}</div>`,retour)},
+ 'nouveau-mdp':{g:'C. Mot de passe oublié',n:'Nouveau mot de passe',r:()=>page('kumo',`
+   <h2 class="t">Nouveau mot de passe</h2>
+   <input class="champ" type="password" id="nmdp" aria-label="Nouveau mot de passe" autocomplete="new-password" placeholder="8 caractères au moins">${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="nouveau-mdp">Enregistrer</button></div>`)},
+ 'mdp-change':{g:'C. Mot de passe oublié',n:'Mot de passe changé',r:()=>`${tete()}<div class="zone"><img class="m m-ouma" src="${IMG.ouma}" alt=""><div class="socle">${duo('ouma')}<div class="carte centre-txt"><h2 class="t">Mot de passe changé</h2><div class="rang"><button class="btn" type="button" data-go="connexion">Se connecter</button></div></div></div></div>${compagnon('ouma')}`},
+ /* D. Inscription */
+ inscription:{g:'D. Inscription',n:'Formulaire',r:()=>page('creation',`
+   <h2 class="t">Créer mon clone</h2>
+   <label class="lbl">Courriel<input class="champ" type="email" id="courriel" autocomplete="email" value="${esc(S.courriel)}"></label>
+   <label class="lbl">Mot de passe<input class="champ" type="password" id="mdp" autocomplete="new-password" placeholder="8 caractères au moins" value="${esc(S.mdpI||'')}"></label>
+   <div class="lbl"><span id="pays-l">Pays</span><div class="liste"><button class="liste-btn${S.pays?' rempli':''}" type="button" data-act="liste" aria-haspopup="listbox" aria-labelledby="pays-l" aria-expanded="${S.listeOuverte}"><span class="choisi">${S.pays?drapeau(S.pays):''}<span>${S.pays||'Choisir'}</span></span>${CHEV}</button>${S.listeOuverte?`<div class="liste-menu"><input class="liste-cherche" id="cherche-pays" aria-label="Rechercher un pays" placeholder="Rechercher" autocomplete="off"><div class="liste-options" role="listbox" aria-labelledby="pays-l">${optionsPays('')}</div></div>`:''}</div></div>
+   ${["J'accepte les <u>conditions d'utilisation</u>","J'accepte le <u>traitement de mes données</u> pour créer mon clone","J'accepte que mon clone lise les comptes que je brancherai"].map((t,i)=>`<button class="case${S.accords[i]?' on':''}" type="button" data-accord="${i}" role="checkbox" aria-checked="${S.accords[i]}"><span class="boite">${COCHE}</span><span>${t}</span></button>`).join('')}
+   ${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="inscription">Continuer</button></div>`,
+   '<p class="bas">Déjà un clone ? <button class="lien" type="button" data-go="connexion">Se connecter</button></p>',true)},
+ 'inscription-code':{g:'D. Inscription',n:'Code reçu par courriel',r:()=>page('zephi',`
+   <h2 class="t">Vérification</h2>
+   <p class="envoi">${S.renvoye?'Nouveau code envoyé à':'Code envoyé à'} <b>${esc(S.courriel||'camille@exemple.ch')}</b></p>${code()}${err()}
+   <div class="pile"><button class="btn" type="submit" data-act="inscription-code">Créer mon clone</button>${S.renvoye?'<span class="lien off" aria-disabled="true">Renvoyer le code</span>':'<button class="lien" type="button" data-act="renvoyer">Renvoyer le code</button>'}</div>`)},
+ /* E. Double authentification */
+ securite:{g:'E. Double authentification',n:'Choix',r:()=>page('lumo',`
+   <h2 class="t">Sécurisez votre compte</h2>
+   <button class="choix" type="button" data-go="cle-ajoutee">Clé d'accès<span class="tag">Recommandé</span></button>
+   <button class="choix" type="button" data-go="securite-mdp">Application d'authentification</button>
+   <div class="rang"><button class="btn2" type="button" data-go="espace">Passer</button></div>`)},
+ 'securite-mdp':{g:'E. Double authentification',n:'Mot de passe',r:()=>page('lumo',`
+   <h2 class="t">Application d'authentification</h2>
+   <label class="lbl">Votre mot de passe<input class="champ" type="password" id="mdp" autocomplete="current-password" placeholder="••••••••"></label>${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="securite-mdp">Continuer</button><button class="btn2" type="button" data-go="espace">Passer</button></div>`)},
+ qr:{g:'E. Double authentification',n:'Code QR',r:()=>page(null,`
+   <h2 class="t">Application d'authentification</h2><div class="qr">${QR}</div>${code()}${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="qr">Vérifier</button><button class="btn2" type="button" data-go="espace">Passer</button></div>
+   <div class="pile"><button class="lien" type="button" data-go="cle-main">Je ne peux pas scanner le code</button></div>`,'',true)},
+ 'cle-main':{g:'E. Double authentification',n:'Clé à la main',r:()=>page(null,`
+   <h2 class="t">Application d'authentification</h2>
+   <div class="cle"><span>JBSW Y3DP EHPK 3PXP</span><button class="btn2" type="button" data-copie="JBSWY3DPEHPK3PXP">Copier</button></div>${code()}${err()}
+   <div class="rang"><button class="btn" type="submit" data-act="qr">Vérifier</button><button class="btn2" type="button" data-go="espace">Passer</button></div>
+   <div class="pile"><button class="lien" type="button" data-go="qr">Scanner le code QR</button></div>`,'',true)},
+ 'codes-secours':{g:'E. Double authentification',n:'Codes de secours',r:()=>page(null,`
+   <h2 class="t">Codes de secours</h2><div class="codes">${CODES.map(c=>`<span>${c}</span>`).join('')}</div>
+   <div class="rang"><button class="btn2" type="button" data-act="copier-codes">${S.copie==='c'?'Copié':'Copier'}</button><button class="btn2" type="button" data-act="telecharger">${S.copie==='t'?'Téléchargé':'Télécharger'}</button></div>
+   <div class="rang">${S.copie?'<button class="btn" type="button" data-go="activee">Continuer</button>':'<button class="btn off" type="button" disabled>Continuer</button>'}</div>`,'',true)},
+ activee:{g:'E. Double authentification',n:'Activée',r:()=>`${tete()}<div class="zone"><img class="m m-ouma" src="${IMG.ouma}" alt=""><div class="socle">${duo('ouma')}<div class="carte centre-txt"><h2 class="t">Double authentification activée</h2><div class="rang"><button class="btn" type="button" data-go="espace">Continuer</button></div></div></div></div>${compagnon('ouma')}`},
+ 'cle-ajoutee':{g:'E. Double authentification',n:"Clé d'accès ajoutée",r:()=>`${tete()}<div class="zone"><img class="m m-ouma" src="${IMG.ouma}" alt=""><div class="socle">${duo('ouma')}<div class="carte centre-txt"><h2 class="t">Clé d'accès ajoutée</h2><div class="rang"><button class="btn" type="button" data-go="espace">Continuer</button></div></div></div></div>${compagnon('ouma')}`},
+ /* F. Compte et sortie */
+ espace:{g:'F. Compte et sortie',n:'Compte',r:()=>`${tete(true)}<div class="zone"><div class="carte serre"><h2 class="t">Compte</h2><div class="ligne-compte">
+   <button type="button" data-fen="mdp">Changer le mot de passe${CHEVD}</button>
+   <button type="button" data-go="securite">Double authentification${CHEVD}</button>
+   <button type="button" data-fen="donnees">Télécharger mes données${CHEVD}</button>
+   <button type="button" data-fen="deconnexion">Se déconnecter${CHEVD}</button>
+   <button type="button" class="danger" data-fen="effacer">Effacer mon clone${CHEVD}</button></div></div></div>`},
+ 'a-bientot':{g:'F. Compte et sortie',n:'Déconnecté',r:()=>`${tete()}<div class="zone"><img class="m m-tilo" src="${IMG.tilo}" alt=""><div class="socle">${duo('tilo')}<div class="carte centre-txt"><h2 class="t">À bientôt</h2><div class="rang"><button class="btn" type="button" data-go="connexion">Se reconnecter</button></div></div></div></div>${compagnon('tilo')}`},
+ 'clone-efface':{g:'F. Compte et sortie',n:'Clone effacé',r:()=>`${tete()}<div class="zone"><div class="carte"><h2 class="t">Clone effacé</h2><p class="texte">Les copies de récupération de l'hébergeur expirent sous 30 jours.</p><div class="rang"><button class="btn2" type="button" data-go="connexion">Retour au site</button></div></div></div>`},
+};
+/* états d'erreur accessibles depuis le menu Écrans */
+const ETATS=[
+ ['A. Connexion','Courriel ou mot de passe faux',()=>{go('connexion',{erreur:'Courriel ou mot de passe incorrect.',courriel:'camille@exemple.ch'})}],
+ ['A. Connexion',"Trop d'essais",()=>{go('connexion',{erreur:"Trop d'essais. Réessayez plus tard.",bloque:true,courriel:'camille@exemple.ch'})}],
+ ['A. Connexion','Compte suspendu',()=>{go('connexion',{erreur:'Compte suspendu. Contactez le support.',suspendu:true,courriel:'camille@exemple.ch'})}],
+ ['A. Connexion','Session expirée',()=>{go('connexion',{info:'Votre session a expiré.',courriel:'camille@exemple.ch'})}],
+ ['B. Code de connexion','Code incorrect',()=>{go('code',{erreur:'Code incorrect.'})}],
+ ['C. Mot de passe oublié','Code renvoyé',()=>{go('oubli-code',{renvoye:true})}],
+ ['D. Inscription','Erreur',()=>{go('inscription',{erreur:'Les accords sont nécessaires.',courriel:'camille@exemple.ch',pays:'France',accords:[true,true,false]})}],
+ ['D. Inscription','Code renvoyé',()=>{go('inscription-code',{renvoye:true})}],
+ ['E. Double authentification','Mot de passe incorrect',()=>{go('securite-mdp',{erreur:'Mot de passe incorrect.'})}],
+ ['E. Double authentification','Code incorrect',()=>{go('qr',{erreur:'Code incorrect.'})}],
+];
+const FEN={
+ mdp:()=>`<h2 class="t">Changer le mot de passe</h2><label class="lbl">Actuel<input class="champ" type="password" id="f-actuel" placeholder="••••••••"></label><label class="lbl">Nouveau<input class="champ" type="password" id="f-nouveau" placeholder="8 caractères au moins"></label>${S.erreurFen?`<p class="err">${S.erreurFen}</p>`:''}<div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-act="fen-mdp">Enregistrer</button></div>`,
+ support:()=>`<h2 class="t">Contacter le support ?</h2><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-go="connexion" data-info="Demande envoyée au support.">Oui</button></div>`,
+ deconnexion:()=>`<h2 class="t">Se déconnecter ?</h2><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-go="a-bientot">Oui</button></div>`,
+ donnees:()=>`<h2 class="t">Télécharger toutes vos données ?</h2><label class="lbl">Votre mot de passe<input class="champ" type="password" placeholder="••••••••"></label><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-ferme>Oui</button></div>`,
+ effacer:()=>`<h2 class="t">Effacer votre clone et toutes ses données ?</h2><label class="lbl">Votre mot de passe<input class="champ" type="password" placeholder="••••••••"></label><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn rouge" type="button" data-go="clone-efface">Oui</button></div>`,
+ 'nouveau-mdp':()=>`<h2 class="t">Changer votre mot de passe ?</h2><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-go="mdp-change">Oui</button></div>`,
+ inscription:()=>`<h2 class="t">Envoyer un code à ${esc(S.courriel)} ?</h2><div class="rang"><button class="btn2" type="button" data-ferme>Annuler</button><button class="btn" type="button" data-go="inscription-code">Oui</button></div>`,
+};
+const app=document.getElementById('app');
+let vue='connexion';
+function reset(extra){Object.assign(S,{erreur:'',info:'',bloque:false,suspendu:false,renvoye:false,fenetre:null,erreurFen:'',listeOuverte:false},extra||{})}
+function go(v,extra){reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue);rendre();window.scrollTo(0,0)}
+document.addEventListener('input',e=>{if(e.target.id==='cherche-pays'){const o=document.querySelector('.liste-options');if(o)o.innerHTML=optionsPays(e.target.value);return}if(e.target.id==='mdp'&&vue==='inscription')S.mdpI=e.target.value});
+function rendre(){
+  const v=V[vue];app.innerHTML=v.r();
+  document.title='Prototype connexion MEGGA';
+  const old=document.querySelector('.voile');if(old)old.remove();
+  if(S.fenetre){const d=document.createElement('div');d.className='voile';d.innerHTML=`<div class="fen" role="dialog" aria-modal="true">${FEN[S.fenetre]()}</div>`;document.body.appendChild(d);const b=d.querySelector('.btn,.champ');b&&b.focus()}
+  brancherCode();oeils(document);const cp=document.getElementById('cherche-pays');if(cp){const m=cp.closest('.liste-menu'),b=m.previousElementSibling.getBoundingClientRect(),h=m.offsetHeight+12;if(innerHeight-b.bottom<h&&b.top>innerHeight-b.bottom)m.classList.add('vers-haut');cp.focus({preventScroll:true})}
+}
+const OEIL='<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,56C48,56,16,128,16,128s32,72,112,72,112-72,112-72S208,56,128,56Zm0,112a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" opacity="0.2"/><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></svg>';
+const BARRE='<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,56C48,56,16,128,16,128s32,72,112,72,112-72,112-72S208,56,128,56Zm0,112a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" opacity="0.2"/><path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L61.32,66.55C25,88.84,9.38,123.2,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208a127.11,127.11,0,0,0,52.07-10.83l22,24.21a8,8,0,1,0,11.84-10.76Zm47.33,75.84,41.67,45.85a32,32,0,0,1-41.67-45.85ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.16,133.16,0,0,1,25,128c4.69-8.79,19.66-33.39,47.35-49.38l18,19.75a48,48,0,0,0,63.66,70l14.73,16.2A112,112,0,0,1,128,192Zm6-95.43a8,8,0,0,1,3-15.72,48.16,48.16,0,0,1,38.77,42.64,8,8,0,0,1-7.22,8.71,6.39,6.39,0,0,1-.75,0,8,8,0,0,1-8-7.26A32.09,32.09,0,0,0,134,96.57Zm113.28,34.69c-.42.94-10.55,23.37-33.36,43.8a8,8,0,1,1-10.67-11.92A132.77,132.77,0,0,0,231.05,128a133.15,133.15,0,0,0-23.12-30.77C185.67,75.19,158.78,64,128,64a118.37,118.37,0,0,0-19.36,1.57A8,8,0,1,1,106,49.79,134,134,0,0,1,128,48c34.88,0,66.57,13.26,91.66,38.35,18.83,18.83,27.3,37.62,27.65,38.41A8,8,0,0,1,247.31,131.26Z"/></svg>';
+function oeils(racine){racine.querySelectorAll('input[type=password]').forEach(inp=>{
+  if(inp.parentElement.classList.contains('mdp'))return;
+  const w=document.createElement('span');w.className='mdp';inp.replaceWith(w);w.appendChild(inp);
+  const b=document.createElement('button');b.type='button';b.className='oeil';b.setAttribute('aria-label','Afficher le mot de passe');b.innerHTML=OEIL;
+  b.addEventListener('click',e=>{e.stopPropagation();const vis=inp.type==='password';inp.type=vis?'text':'password';b.innerHTML=vis?BARRE:OEIL;b.setAttribute('aria-label',vis?'Masquer le mot de passe':'Afficher le mot de passe');inp.focus()});
+  w.appendChild(b);})}
+function brancherCode(){
+  document.querySelectorAll('[data-code] input').forEach((inp,i,all)=>{
+    inp.addEventListener('input',()=>{inp.value=inp.value.replace(/\D/g,'').slice(-1);if(inp.value&&all[i+1])all[i+1].focus()});
+    inp.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!inp.value&&all[i-1])all[i-1].focus()});
+    inp.addEventListener('paste',e=>{const t=(e.clipboardData.getData('text')||'').replace(/\D/g,'').slice(0,6);if(t.length>1){e.preventDefault();t.split('').forEach((c,k)=>{if(all[k])all[k].value=c});all[Math.min(t.length,5)].focus()}});
+  });
+}
+const val=id=>{const e=document.getElementById(id);return e?e.value.trim():''};
+const codeComplet=()=>[...document.querySelectorAll('[data-code] input')].every(i=>i.value);
+function act(a){
+  const c=val('courriel');if(document.getElementById('courriel'))S.courriel=c;
+  switch(a){
+   case 'connexion': if(!c||!val('mdp')){S.erreur='Courriel ou mot de passe incorrect.';return rendre()} return go('code',{courriel:c});
+   case 'code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('espace');
+   case 'secours': if(!/^[a-z0-9]{5}-[a-z0-9]{5}$/i.test(val('secours'))){S.erreur='Code incorrect.';return rendre()} return go('espace');
+   case 'cle-connexion': return go('espace');
+   case 'support': S.fenetre='support';return rendre();
+   case 'oubli': if(!/.+@.+\..+/.test(c)){S.erreur='Courriel incorrect.';return rendre()} return go('oubli-code',{courriel:c});
+   case 'oubli-code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('nouveau-mdp',{courriel:S.courriel});
+   case 'renvoyer': S.renvoye=true;S.erreur='';return rendre();
+   case 'nouveau-mdp': if(val('nmdp').length<8){S.erreur='Le mot de passe fait 8 caractères au moins.';return rendre()} S.erreur='';S.fenetre='nouveau-mdp';return rendre();
+   case 'liste': S.listeOuverte=!S.listeOuverte;return rendre();
+   case 'inscription':{
+     if(!/.+@.+\..+/.test(c)){S.erreur='Courriel incorrect.';return rendre()}
+     if(val('mdp').length<8){S.erreur='Le mot de passe fait 8 caractères au moins.';return rendre()}
+     if(!S.pays){S.erreur='Choisissez votre pays.';return rendre()}
+     if(S.accords.includes(false)){S.erreur='Les accords sont nécessaires.';return rendre()}
+     S.erreur='';S.fenetre='inscription';return rendre()}
+   case 'inscription-code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('securite');
+   case 'securite-mdp': if(!val('mdp')){S.erreur='Mot de passe incorrect.';return rendre()} return go('qr');
+   case 'qr': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('codes-secours');
+   case 'copier-codes': copier(CODES.join('\n'));S.copie='c';return rendre();
+   case 'telecharger': S.copie='t';return rendre();
+   case 'fen-mdp': if(val('f-nouveau').length<8||!val('f-actuel')){S.erreurFen='Le mot de passe fait 8 caractères au moins.';return rendre()} S.fenetre=null;S.erreurFen='';return rendre();
+  }
+}
+function copier(t){try{navigator.clipboard.writeText(t).catch(()=>{})}catch(e){}}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-go],[data-act],[data-fen],[data-ferme],[data-accord],[data-pays],[data-copie]');
+  if(!t){if(S.listeOuverte&&!e.target.closest('.liste')){S.listeOuverte=false;rendre()}return}
+  if(t.dataset.go){if(document.getElementById('courriel'))S.courriel=val('courriel');return go(t.dataset.go,{courriel:S.courriel,pays:S.pays,accords:S.accords,info:t.dataset.info||''})}
+  if(t.dataset.fen){S.fenetre=t.dataset.fen;S.erreurFen='';return rendre()}
+  if(t.hasAttribute('data-ferme')){S.fenetre=null;return rendre()}
+  if(t.dataset.accord){if(document.getElementById('courriel'))S.courriel=val('courriel');S.accords[+t.dataset.accord]=!S.accords[+t.dataset.accord];return rendre()}
+  if(t.dataset.pays){if(document.getElementById('courriel'))S.courriel=val('courriel');S.pays=t.dataset.pays;S.listeOuverte=false;return rendre()}
+  if(t.dataset.copie){copier(t.dataset.copie);t.textContent='Copié';return}
+  if(t.dataset.act)act(t.dataset.act);
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(S.fenetre||S.listeOuverte)){S.fenetre=null;S.listeOuverte=false;rendre()}});
+/* menu Écrans */
+document.getElementById('ecrans').addEventListener('click',()=>{
+  const groupes={};Object.entries(V).forEach(([k,v])=>{(groupes[v.g]=groupes[v.g]||[]).push(`<button type="button" data-ecran="${k}" class="${k===vue?'actif':''}">${v.n}</button>`)});
+  ETATS.forEach(([g,n],i)=>groupes[g].push(`<button type="button" data-etat="${i}">${n}</button>`));
+  const m=document.createElement('div');m.className='menu-ecrans';
+  m.innerHTML=`<nav class="feuille" aria-label="Écrans">${Object.entries(groupes).map(([g,l])=>`<h3>${g}</h3>${l.join('')}`).join('')}</nav>`;
+  m.addEventListener('click',e=>{const b=e.target.closest('button');if(b){if(b.dataset.ecran)go(b.dataset.ecran);else ETATS[+b.dataset.etat][2]();}if(b||e.target===m)m.remove()});
+  document.body.appendChild(m);
+});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(V[h]&&h!==vue)go(h)});
+const h0=location.hash.slice(1);go(V[h0]?h0:'connexion');
+</script>
+</body>
+</html>
