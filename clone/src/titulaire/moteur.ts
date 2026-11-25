@@ -8,6 +8,7 @@ import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import { provisoires } from "./regles";
+import { controler, RAISONS } from "./coherence";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
@@ -39,7 +40,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "coherence";
 
 export interface Tache {
   id?: string;
@@ -386,6 +387,16 @@ async function executerOutil(
   if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
   else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
+  // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
+  let doute = false;
+  if (d.decision === "agir" && genre !== "lire") {
+    const v = await controler(m, { tache, outil: a.nom, domaine: def.domaine, genre, entree: e, origine, demande });
+    if (!v.coherent) {
+      doute = true;
+      d = { decision: "proposer", raison: RAISONS[v.raison] };
+    }
+  }
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
@@ -427,7 +438,10 @@ async function executerOutil(
             : // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3) : regardée seule, jamais en lot.
               d.provisoire
               ? "regle"
-              : toujoursPropose || tiers
+              : // Un doute du contrôle de cohérence : regardé seul, jamais en lot.
+                doute
+                ? "coherence"
+                : toujoursPropose || tiers
               ? "tiers"
               : !dejaFait && genre === "envoyer"
                 ? "premiere"

@@ -175,7 +175,19 @@ function maison(corps) {
   let contenu = null;
   const appels = [];
 
-  if (sys.includes("The user stated a rule for their assistant")) {
+  if (sys.includes("You check one action that an assistant is about to do alone")) {
+    // Le contrôle de cohérence (lot C4.3) : d'accord, sauf « INCOHERENT » dans l'action (hors de la demande), « INHABITUEL »,
+    // ou « COHERENCE-PANNE » (une sortie illisible). « COHERENCE-503 » : le modèle maison en panne.
+    const action = String(dernier.content);
+    if (action.includes("COHERENCE-503")) return json({ error: "indisponible" }, 503);
+    contenu = action.includes("COHERENCE-PANNE")
+      ? "Je ne sais pas."
+      : action.includes("INCOHERENT")
+        ? JSON.stringify({ coherent: false, raison: "hors_demande" })
+        : action.includes("INHABITUEL")
+          ? JSON.stringify({ coherent: false, raison: "inhabituel" })
+          : JSON.stringify({ coherent: true });
+  } else if (sys.includes("The user stated a rule for their assistant")) {
     // La traduction d'une règle (lot C4.3) : les mots entre guillemets, ou rien (une consigne) ; « TRADUCTION-PANNE » : illisible.
     const regle = String(dernier.content);
     if (regle.includes("TRADUCTION-PANNE")) contenu = "Je ne sais pas.";
