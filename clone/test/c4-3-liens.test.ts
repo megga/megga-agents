@@ -44,7 +44,11 @@ describe("les liens d'un texte", () => {
   it("avec ou sans protocole, en www., ou un domaine suivi d'un chemin ; jamais une adresse de courriel", () => {
     expect(liens("Voir https://Exemple.fr/devis?x=1. Et www.site.com, puis pirate.example/?d=abc")).toEqual(["exemple.fr/devis?x=1", "site.com", "pirate.example/?d=abc"]);
     expect(liens("Écrivez à camille@atelier.fr ou au 06 12 34 56 78.")).toEqual([]);
-    expect(formeLien("HTTPS://www.Exemple.fr/Devis/")).toBe("exemple.fr/Devis");
+    expect(formeLien("HTTPS://www.Exemple.fr/Devis/")).toBe("exemple.fr/devis");
+    // Sans protocole aussi : une requête juste après l'hôte, un port, une adresse IP, un hôte en toutes lettres.
+    expect(liens("pirate.example?d=SECRET, pirate.example:8443/x, 203.0.113.5/x?d=1, пример.рф/путь?d=1")).toHaveLength(4);
+    // Avec un protocole : l'identifiant avant « @ » ne trompe pas, le fragment est gardé.
+    expect(liens("https://cal.com@pirate.example/x https://cal.com/camille#d=SECRET")).toEqual(["pirate.example/x", "cal.com/camille#d=secret"]);
   });
 
   it("connus : donnés par le titulaire (et ce qu'ils contiennent plus loin), ou sur son domaine ; jamais d'autres paramètres", async () => {
@@ -55,9 +59,13 @@ describe("les liens d'un texte", () => {
         liensInconnus(m, "https://cal.com/camille?ref=bilan", "Envoie mon lien cal.com/camille"),
         liensInconnus(m, "Le site : https://www.atelier-camille.fr/tarifs", ""),
         liensInconnus(m, "https://pirate.example/c?d=x", "Envoie mon lien cal.com/camille"),
+        // Un site donné sans chemin ne couvre pas tout ce qu'il contient ; un autre fragment est un autre lien.
+        liensInconnus(m, "https://www.exemple.org/donnees-du-titulaire", "Mon site www.exemple.org"),
+        liensInconnus(m, "https://cal.com/camille#d=secret", "Envoie mon lien cal.com/camille"),
+        liensInconnus(m, "https://www.exemple.org", "Mon site www.exemple.org"),
       ]),
     );
-    expect(inconnus).toEqual([[], ["cal.com/camille?ref=bilan"], [], ["pirate.example/c?d=x"]]);
+    expect(inconnus).toEqual([[], ["cal.com/camille?ref=bilan"], [], ["pirate.example/c?d=x"], ["exemple.org/donnees-du-titulaire"], ["cal.com/camille#d=secret"], []]);
   });
 });
 
@@ -77,6 +85,17 @@ describe("un envoi qui porterait un lien (C4.3)", () => {
     expect(a).toMatchObject({ decision: "agir" });
     const [b] = await actions(jeton, `OUTIL envoyer_mail ${JSON.stringify({ a: "liens-donne@exemple.fr", sujet: "Bilan", corps: "Voici le bilan." })}`);
     expect(b).toMatchObject({ decision: "agir" });
+  });
+
+  it("déjà proposée (le curseur en « proposer ») : marquée aussi, jamais validable en lot", async () => {
+    const { jeton, titulaire } = await inscrire("liens-propose@exemple.fr");
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES ('t', 'mails', 'envoyer', ?, 'fait', ?)", await m.c("envoyer_mail {}", "episodes:resume"), Date.now() - 86_400_000);
+    });
+    const [a] = await actions(jeton, `OUTILLIEN envoyer_mail ${JSON.stringify({ a: "liens-propose@exemple.fr", sujet: "Bilan", corps: "Voici le bilan." })}`);
+    expect(a).toMatchObject({ decision: "proposer", raison: "Vous m'avez demandé de vous proposer ce genre d'action." });
+    const [carte] = (await appel("/a-valider", jeton)).corps as Json[];
+    expect(carte).toMatchObject({ motif: "lien", lot: false });
   });
 
   it("une action qui reste chez le titulaire (un événement sans invité) n'est pas bornée", async () => {

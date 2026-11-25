@@ -14,12 +14,17 @@
 
 import type { Magasin } from "./magasin";
 
-/** Les liens d'un texte : avec un protocole, en « www. », ou un domaine suivi d'un chemin ; jamais une adresse de courriel. */
-const LIEN = /\b(?:https?:\/\/[^\s<>"'`]+|www\.[^\s<>"'`]+|(?<![@\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/[^\s<>"'`]*)/giu;
+/**
+ * Les liens d'un texte : avec un protocole, en « www. », ou un hôte (un nom, une adresse IP, en toutes lettres) suivi d'un
+ * port, d'un chemin ou d'une requête ; jamais une adresse de courriel. Un hôte seul (« exemple.fr ») n'en est pas un : trop de
+ * noms de fichiers lui ressemblent.
+ */
+const LIEN =
+  /(?:\bhttps?:\/\/[^\s<>"'`]+|\bwww\.[^\s<>"'`]+|(?<![@\p{L}\p{N}._-])(?:[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d{2,5})?[/?][^\s<>"'`]*)/giu;
 
 /**
- * La forme comparée d'un lien : sans protocole, l'hôte en minuscules sans « www. », le chemin et la requête tels quels,
- * sans ponctuation finale ni barre finale. null si ce n'est pas un lien lisible.
+ * La forme comparée d'un lien : sans protocole, sans « www. », en minuscules, le port, le chemin, la requête et le fragment
+ * gardés, sans ponctuation finale ni barre finale. null si ce n'est pas un lien lisible.
  */
 export function formeLien(brut: string): string | null {
   const t = brut.replace(/[.,;:!?)\]}»>]+$/u, "");
@@ -30,9 +35,9 @@ export function formeLien(brut: string): string | null {
     return null;
   }
   if (!u.hostname.includes(".")) return null;
-  const hote = u.hostname.toLowerCase().replace(/^www\./, "");
-  const chemin = `${u.pathname}${u.search}`.replace(/\/+$/, "");
-  return `${hote}${chemin}`;
+  const hote = u.host.toLowerCase().replace(/^www\./, "");
+  const chemin = `${u.pathname}${u.search}${u.hash}`.replace(/\/+$/, "");
+  return `${hote}${chemin}`.toLowerCase();
 }
 
 /** Les liens d'un texte, sous leur forme comparée, sans doublon. */
@@ -41,10 +46,14 @@ export function liens(texte: string): string[] {
 }
 
 /** L'hôte d'une forme comparée. */
-const hoteDe = (forme: string) => forme.split(/[/?#]/)[0];
+const hoteDe = (forme: string) => forme.split(/[/?#:]/)[0];
 
 /** Les domaines des adresses du titulaire, sauf les grandes messageries (gmail.com n'est pas son site). */
-const MESSAGERIES = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.fr", "live.com", "live.fr", "icloud.com", "me.com", "yahoo.com", "yahoo.fr", "orange.fr", "free.fr", "sfr.fr", "laposte.net", "wanadoo.fr", "proton.me", "protonmail.com", "gmx.fr", "gmx.de", "web.de"]);
+const MESSAGERIES = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "outlook.fr", "hotmail.com", "hotmail.fr", "hotmail.co.uk", "live.com", "live.fr", "msn.com",
+  "icloud.com", "me.com", "mac.com", "yahoo.com", "yahoo.fr", "yahoo.co.uk", "aol.com", "orange.fr", "free.fr", "sfr.fr", "neuf.fr", "bbox.fr",
+  "laposte.net", "wanadoo.fr", "proton.me", "protonmail.com", "pm.me", "gmx.fr", "gmx.de", "gmx.com", "gmx.net", "web.de", "bluewin.ch", "hispeed.ch",
+]);
 
 /** Le contexte du titulaire : les liens qu'il a donnés et les domaines qui sont les siens. */
 async function contexte(m: Magasin, demande: string): Promise<{ liens: Set<string>; domaines: Set<string> }> {
@@ -72,8 +81,11 @@ export async function liensInconnus(m: Magasin, texte: string, demande: string):
   const connu = (x: string) => {
     const h = hoteDe(x);
     if ([...c.domaines].some((d) => h === d || h.endsWith(`.${d}`))) return true;
-    if (x.includes("?")) return c.liens.has(x);
-    return [...c.liens].some((y) => !y.includes("?") && (x === y || x.startsWith(`${y}/`)));
+    if (c.liens.has(x)) return true;
+    // Ce que contient plus loin un lien donné avec un chemin (« cal.com/camille » couvre « cal.com/camille/30min ») ; jamais
+    // tout un site donné sans chemin, jamais d'autres paramètres ni un autre fragment.
+    if (/[?#]/.test(x)) return false;
+    return [...c.liens].some((y) => y.includes("/") && !/[?#]/.test(y) && x.startsWith(`${y}/`));
   };
   return l.filter((x) => !connu(x));
 }

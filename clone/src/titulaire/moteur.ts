@@ -390,13 +390,14 @@ async function executerOutil(
   else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
   // Les sorties bornées (lot C4.3) : un lien que le titulaire n'a jamais donné ne part pas seul vers d'autres (un envoi, un
   // outil tiers, même pour lire : ses arguments sortent).
+  // Une action déjà proposée est marquée aussi : elle ne passe jamais par « Tout valider ».
   let lien = false;
-  if (d.decision === "agir" && (genre === "envoyer" || tiers)) {
+  if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
     const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
     if ((await liensInconnus(m, textesDe(e), mots)).length) {
       lien = true;
       m.compter("liens_inconnus");
-      d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
+      if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
     }
   }
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
