@@ -62,6 +62,7 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
   if (d.recherche) q.set("search", d.recherche.slice(0, 100));
   if (d.curseur && /^[A-Za-z0-9+/=_-]{1,500}$/.test(d.curseur)) q.set("cursor", d.curseur);
   const { statut, c } = await composio(env, "GET", `/toolkits?${q}`);
+  if (statut === 401) throw new Error("application : clé de MEGGA refusée");
   if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
   const items = Array.isArray(c.items) ? (c.items as Corps[]) : [];
   return {
@@ -88,6 +89,7 @@ export async function applicationsComposio(env: EnvComposio, d: { recherche?: st
 export async function lienComposio(env: EnvComposio, d: { toolkit: string; utilisateur: string; etat: string }): Promise<{ url: string; compte: string; nom: string }> {
   if (!SLUG.test(d.toolkit) || !UTILISATEUR.test(d.utilisateur) || !/^[A-Za-z0-9_-]{32,128}$/.test(d.etat)) throw new Error("demande invalide");
   const t = await composio(env, "GET", `/toolkits/${d.toolkit}`);
+  if (t.statut === 401) throw new Error("application : clé de MEGGA refusée");
   if (t.statut === 404) throw new Error("application inconnue");
   if (t.statut !== 200) throw new Error(`application : Composio indisponible (${t.statut})`);
   const gerees = Array.isArray(t.c.composio_managed_auth_schemes) ? t.c.composio_managed_auth_schemes : [];
@@ -135,13 +137,22 @@ export async function supprimerCompteComposio(env: EnvComposio, d: { compte: str
  */
 export async function outilsComposio(env: EnvComposio, d: { toolkit: string }): Promise<{ outils: OutilTiers[] }> {
   if (!SLUG.test(d.toolkit)) throw new Error("demande invalide");
-  // Toute la liste d'un coup, puis les 100 premiers dans l'ordre de leur nom : la même liste donne la même empreinte, quel
-  // que soit l'ordre où Composio la rend.
-  const q = new URLSearchParams({ toolkit_slug: d.toolkit, limit: "1000", include_deprecated: "false" });
-  const { statut, c } = await composio(env, "GET", `/tools?${q}`);
-  if (statut !== 200) throw new Error(`application : Composio indisponible (${statut})`);
+  // Toute la liste, page par page (cinq au plus), puis les 100 premiers dans l'ordre de leur nom : la même liste donne la même
+  // empreinte, quel que soit l'ordre où Composio la rend. Une page illisible ou trop grande : rien n'est rendu, jamais une
+  // liste vide prise pour vraie.
+  const lus: Corps[] = [];
+  let curseur: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const q = new URLSearchParams({ toolkit_slug: d.toolkit, limit: "200", include_deprecated: "false", ...(curseur ? { cursor: curseur } : {}) });
+    const { statut, c, illisible } = await composio(env, "GET", `/tools?${q}`);
+    if (statut === 401) throw new Error("application : clé de MEGGA refusée");
+    if (statut !== 200 || illisible) throw new Error(`application : Composio indisponible (${statut})`);
+    lus.push(...(Array.isArray(c.items) ? (c.items as Corps[]) : []));
+    curseur = typeof c.next_cursor === "string" && /^[A-Za-z0-9+/=_-]{1,500}$/.test(c.next_cursor) ? c.next_cursor : undefined;
+    if (!curseur) break;
+  }
   const outils: OutilTiers[] = [];
-  const items = (Array.isArray(c.items) ? (c.items as Corps[]) : []).filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
+  const items = lus.filter((x) => typeof x.slug === "string").sort((a, b) => ((a.slug as string) < (b.slug as string) ? -1 : 1));
   for (const x of items) {
     if (typeof x.slug !== "string" || !OUTIL.test(x.slug) || x.is_deprecated === true) continue;
     const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
@@ -174,7 +185,8 @@ export async function appelerComposio(env: EnvComposio, d: { outil: string; util
     throw x;
   }
   const { statut, c } = r;
-  if (statut === 408 || (statut === 200 && r.illisible)) throw new Error("incertain : Composio n'a pas répondu");
+  // Sans réponse, illisible, ou une panne chez l'éditeur pendant l'appel (500, 502) : il a pu se faire.
+  if (statut === 408 || statut === 500 || statut === 502 || (statut === 200 && r.illisible)) throw new Error("incertain : Composio n'a pas répondu");
   // Un compte qui n'est plus actif (retiré chez l'éditeur, expiré) : à rebrancher.
   if (statut === 422) throw new Error("application : connexion à refaire");
   if (statut === 404 || statut === 410) throw new Error("outil tiers inconnu");
