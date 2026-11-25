@@ -15,6 +15,7 @@ export default defineConfig(async () => ({
       miniflare: {
         bindings: {
           MODE: "essai",
+          COMPOSIO: "ouvert",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           CLE_ANNUAIRE: "cle-annuaire-essai",
@@ -68,6 +69,8 @@ export default defineConfig(async () => ({
               GOOGLE_CLIENT_SECRET: "secret-client-essai",
               GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
               OUTILS_RETOUR: "https://app.megga.ai/api/clone/outils",
+              COMPOSIO_API_KEY: "cle-composio-essai",
+              COMPOSIO_URL: "https://composio.example/api/v3.1",
               GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
               GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
               GOOGLE_GMAIL_URL: "https://gmail.google.example",

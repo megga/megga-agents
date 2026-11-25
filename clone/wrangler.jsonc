@@ -42,7 +42,11 @@
     // La valve du gratuit : places gratuites ouvertes ce mois-ci (calculées chaque mois sur la marge).
     "PLACES_GRATUITES": "1000",
     // « essai » ouvre la route de démonstration /demo/mail-entrant ; jamais en production.
-    "MODE": "production"
+    "MODE": "production",
+    // Composio (lot C4.6c) : « ferme », « essai » (les seuls titulaires de COMPOSIO_TITULAIRES, séparés par des virgules) ou
+    // « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
+    "COMPOSIO": "ferme",
+    "COMPOSIO_TITULAIRES": ""
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée) et STRIPE_SIGNATURE (offres payantes).

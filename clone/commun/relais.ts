@@ -3,7 +3,7 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
-import type { ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
+import type { ApplicationComposio, ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
 
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
 export const SERVICES_GOOGLE = ["gmail", "google_agenda"] as const;
@@ -143,6 +143,18 @@ export interface RelaisRpc {
   echangerOutils(d: { config: ConfigOAuth; serveur: string; code: string; verificateur: string }): Promise<JetonsOutils>;
   /** Un jeton d'accès neuf ; null si l'autorisation n'existe plus chez l'éditeur. */
   renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }): Promise<JetonsOutils | null>;
+  /** Le catalogue des applications de Composio, cherché (lot C4.6c). */
+  applicationsComposio(d: { recherche?: string; curseur?: string }): Promise<{ applications: ApplicationComposio[]; suivant?: string }>;
+  /** Le lien de connexion de Composio pour une application, au nom d'un titulaire opaque. */
+  lienComposio(d: { toolkit: string; utilisateur: string; etat: string }): Promise<{ url: string; compte: string; nom: string }>;
+  /** Un compte branché chez Composio : son statut et son application. */
+  compteComposio(d: { compte: string }): Promise<{ statut: string; toolkit: string; utilisateur?: string }>;
+  /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
+  supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
+  /** Les outils d'une application de Composio. */
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[] }>;
+  /** Appeler un outil de Composio par le compte branché du titulaire. */
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

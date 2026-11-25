@@ -891,6 +891,28 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Les applications de Composio (lot C4.6c), cherchées, avec celles que le titulaire a branchées. */
+  async applications(recherche?: string, curseur?: string) {
+    this.m.titulaire;
+    return tiers.applications(this.m, recherche, curseur);
+  }
+
+  /** Brancher une application de Composio : le lien de connexion. */
+  async brancherApplication(slug: string): Promise<{ url: string }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.brancherApplication(this.m, slug);
+    });
+  }
+
+  /** Le retour de Composio : l'application branchée. */
+  async retourApplication(etat: string, compte: string, statut: string): Promise<{ outils: number }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return tiers.retourApplication(this.m, etat, compte, statut);
+    });
+  }
+
   /** Le retour de l'écran de l'éditeur : le serveur branché. */
   async retourOutils(code: string, etat: string): Promise<{ outils: number }> {
     return this.enSerie(async () => {
@@ -913,7 +935,7 @@ export class Titulaire extends DurableObject<Env> {
   async retirerOutils(id: string): Promise<{ retire: true }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      for (const p of tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
+      for (const p of await tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
       return { retire: true as const };
     });
   }
@@ -1142,7 +1164,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
-  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie" }> {
+  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -1162,10 +1184,24 @@ export class Titulaire extends DurableObject<Env> {
         const avant = await reessayerRevocations(this.m).catch(() => false);
         google = (await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
       }
+      // Les applications branchées par Composio (lot C4.6c) : leurs comptes y sont retirés, avec l'accès donné chez l'éditeur.
+      // Une instance déjà effacée n'a plus de tables : rien à retirer.
+      let composio: boolean | null = null;
+      try {
+        if (this.m.reglage("titulaire")) composio = await tiers.toutRetirerComposio(this.m).catch(() => false);
+      } catch {
+        composio = null;
+      }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
       this.m.oublierCle();
-      return { efface: true as const, le: new Date().toISOString(), ...(google ? { google } : {}), ...(microsoft ? { microsoft: "oublie" as const } : {}) };
+      return {
+        efface: true as const,
+        le: new Date().toISOString(),
+        ...(google ? { google } : {}),
+        ...(microsoft ? { microsoft: "oublie" as const } : {}),
+        ...(composio !== null ? { composio: composio ? ("retire" as const) : ("non_confirme" as const) } : {}),
+      };
     });
   }
 

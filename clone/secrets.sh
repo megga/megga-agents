@@ -6,7 +6,7 @@
 #  - La console (megga-console) reçoit, par le même tube et au même moment, les deux clés qu'elle partage avec la porte :
 #    CLONE_JETON (= CLE_CONSOLE) et CLONE_ADMIN_JETON (= CLE_ADMIN). wrangler ne rend jamais une valeur : la paire ne se
 #    pose qu'ensemble. --nouvelles-cles-console la remplace des deux côtés (après une fuite, par exemple).
-#  - Le relais (megga-clone-relais) : MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (lot C4.5)
+#  - Le relais (megga-clone-relais) : MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (lot C4.5), COMPOSIO_API_KEY (lot C4.6c)
 #  - La passerelle (megga-clone-passerelle) : ANTHROPIC_API_KEY, reprise de l'environnement (confirmée o/N sur un terminal)
 #    ou demandée en saisie masquée ; vide, elle passe son tour. Workers AI passe par la liaison AI, sans jeton.
 #  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
@@ -123,4 +123,15 @@ for nom in MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET; do
   if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
   else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
 done
+
+# La clé du projet Composio de MEGGA (lot C4.6c), pour le relais : saisie, jamais tirée au hasard ; vide, elle passe son tour
+# (sans elle, Composio reste fermé).
+nom=COMPOSIO_API_KEY
+if pose "$relais" "$nom"; then invite="$nom (déjà posée : vide pour la garder) : "
+else invite="$nom (la clé du projet Composio de MEGGA, vide pour passer) : "; fi
+valeur=""
+read -rsp "$invite" valeur || true
+[ -t 0 ] && echo >&2
+if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
+else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
 unset valeur porte passerelle console relais

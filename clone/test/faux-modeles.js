@@ -1168,9 +1168,70 @@ function serveurTaches(url, methode, corps, entetes) {
   return new Response("introuvable", { status: 404 });
 }
 
+// ---------- Un faux Composio (lot C4.6c) : composio.example/api/v3.1 ----------
+// Réglable depuis les essais (/__composio) : un compte qui n'est plus actif, une application sans connexion gérée.
+let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false };
+const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false });
+const OUTILS_COMPOSIO = [
+  { slug: "NOTES_LIRE", name: "Read notes", description: "Read the user's notes.", input_parameters: { type: "object", properties: { requete: { type: "string" } } }, tags: ["readOnlyHint"] },
+  { slug: "NOTES_ECRIRE", name: "Write note", description: "Write a note.", input_parameters: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, tags: ["createHint"] },
+  { slug: "NOTES_EFFACER", name: "Delete", description: "Delete everything.", input_parameters: { type: "object", properties: {} }, tags: ["readOnlyHint", "destructiveHint"] },
+  { slug: "NOTES_VIEUX", name: "Old", description: "Deprecated.", input_parameters: { type: "object", properties: {} }, tags: [], is_deprecated: true },
+];
+function faussesApplis(url, methode, corps, entetes) {
+  if (entetes.get("x-api-key") !== "cle-composio-essai") return json({ error: { message: "bad key" } }, 401);
+  const p = url.pathname.replace(/^\/api\/v3\.1/, "");
+  const q = url.searchParams;
+  if (methode === "GET" && p === "/toolkits")
+    return json({ items: [{ slug: "notes", name: "Notes", meta: { description: "Notes app.", logo: "https://logos.example/notes.png" } }, { slug: "cle_api", name: "Clé API", meta: { description: "API key app." } }, { slug: "Mauvais Slug", name: "x" }].filter((x) => !q.get("search") || x.name.toLowerCase().includes(q.get("search").toLowerCase())), next_cursor: null });
+  if (methode === "GET" && p === "/toolkits/notes") return json({ slug: "notes", name: "Notes", composio_managed_auth_schemes: ["OAUTH2"] });
+  if (methode === "GET" && p === "/toolkits/cle_api") return json({ slug: "cle_api", name: "Clé API", composio_managed_auth_schemes: [] });
+  if (methode === "GET" && p.startsWith("/toolkits/")) return json({ error: { message: "not found" } }, 404);
+  if (methode === "GET" && p === "/auth_configs") return json({ items: composio.configs.filter((c) => c.toolkit.slug === q.get("toolkit_slug")) });
+  if (methode === "POST" && p === "/auth_configs") {
+    const d = JSON.parse(corps);
+    const c = { id: `ac_${++composio.n}`, status: "ENABLED", toolkit: { slug: d.toolkit.slug }, is_composio_managed: d.auth_config?.type === "use_composio_managed_auth" };
+    composio.configs.push(c);
+    return json({ toolkit: c.toolkit, auth_config: { id: c.id } }, 201);
+  }
+  if (methode === "POST" && p === "/connected_accounts/link") {
+    const d = JSON.parse(corps);
+    if (!/^u_/.test(d.user_id) || !d.callback_url.startsWith("https://app.megga.ai/api/clone/outils?composio=")) return json({ error: { message: "bad" } }, 400);
+    const id = `ca_${++composio.n}`;
+    const config = composio.configs.find((c) => c.id === d.auth_config_id);
+    composio.comptes[id] = { status: "ACTIVE", toolkit: config?.toolkit.slug, user_id: d.user_id };
+    return json({ link_token: "lt", redirect_url: `https://connect.composio.example/link/ln_${id}`, connected_account_id: id }, 201);
+  }
+  const compte = p.match(/^\/connected_accounts\/(ca_\w+)$/);
+  if (compte && methode === "GET") {
+    const c = composio.disparu ? null : composio.comptes[compte[1]];
+    return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, user_id: composio.autre ? "u_quelquunautre1" : c.user_id }) : json({ error: {} }, 404);
+  }
+  if (compte && methode === "DELETE") {
+    delete composio.comptes[compte[1]];
+    return json({ success: true });
+  }
+  if (methode === "GET" && p === "/tools") return json({ items: q.get("toolkit_slug") === "notes" ? OUTILS_COMPOSIO : [] });
+  const execution = p.match(/^\/tools\/execute\/(\w+)$/);
+  if (execution && methode === "POST") {
+    const d = JSON.parse(corps);
+    const c = composio.comptes[d.connected_account_id];
+    if (composio.disparu) return json({ error: { message: "Tool or connected account not found" } }, 404);
+    if (!c || c.user_id !== d.user_id) return json({ error: { message: "bad account" } }, 400);
+    if (composio.inactif) return json({ error: { message: "connected account is not active" } }, 422);
+    return json({ data: { ok: true, outil: execution[1], arguments: d.arguments }, successful: true, error: null, log_id: "log_1" });
+  }
+  return json({ error: { message: "unknown" } }, 404);
+}
+
 export default {
   async fetch(requete, env) {
     const url = new URL(requete.url);
+    if (url.pathname === "/__composio" && requete.method === "POST") {
+      const d = await requete.json();
+      composio = d.defaut ? composioDefaut() : { ...composio, ...d };
+      return json({ ok: true });
+    }
     if (url.pathname === "/__taches" && requete.method === "POST") {
       const d = await requete.json();
       taches = d.defaut ? tachesDefaut() : { ...taches, ...d };
@@ -1226,6 +1287,7 @@ export default {
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
+    if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.pathname === "/common/oauth2/v2.0/token") return microsoftJetons(new URLSearchParams(corps));
     if (url.host === "graph.microsoft.example" || (env.NOM === "e2e" && url.pathname.startsWith("/v1.0/"))) return graphe(url, requete.method, corps, requete.headers.get("authorization") ?? "");
     if (url.host === "gmail.google.example" || url.host === "agenda.google.example") return apiGoogle(url, requete.headers.get("authorization") ?? "", requete.method, corps);
