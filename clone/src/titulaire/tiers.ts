@@ -335,15 +335,45 @@ export async function accepter(m: Magasin, id: string, vue: string): Promise<{ o
  * Retirer un serveur : il ne sert plus, et ses propositions en attente expirent. Une application Composio : son compte est
  * aussi retiré chez Composio (au mieux), pour que ses jetons n'y restent pas.
  */
-export async function retirer(m: Magasin, id: string): Promise<number[]> {
+export async function retirer(m: Magasin, id: string): Promise<{ attente: number[]; acces: boolean | null }> {
   const l = ligne(m, id);
   if (!l) throw new Error("serveur inconnu");
+  let acces: boolean | null = null;
   if (estComposio(id)) {
     const compte = await compteDe(m, l);
     if (compte) await supprimerCompte(m, compte);
-  } else await revoquerConnexion(m, l);
+  } else {
+    await reessayerRetraits(m);
+    acces = await revoquerConnexion(m, l);
+  }
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
-  return enAttente(m, id);
+  return { attente: enAttente(m, id), acces };
+}
+
+/** Un retrait chez l'éditeur qui a échoué : réessayé au prochain débranchement et à l'effacement (une liste bornée, chiffrée). */
+type ARetirer = { config: ConfigOAuth; serveur: string; jeton: string };
+const CLE_A_RETIRER = "outils_a_retirer_c";
+async function aRetirerOutils(m: Magasin): Promise<ARetirer[]> {
+  const c = m.reglage(CLE_A_RETIRER);
+  if (!c) return [];
+  try {
+    return JSON.parse(await m.d(c, "reglages:outils_a_retirer")) as ARetirer[];
+  } catch {
+    return [];
+  }
+}
+async function garderARetirer(m: Magasin, l: ARetirer[]): Promise<void> {
+  if (l.length) m.poser(CLE_A_RETIRER, await m.c(JSON.stringify(l.slice(-50)), "reglages:outils_a_retirer"));
+  else m.sql("DELETE FROM reglages WHERE cle = ?", CLE_A_RETIRER);
+}
+/** Les retraits en attente, réessayés ; vrai s'il n'en reste aucun. */
+async function reessayerRetraits(m: Magasin): Promise<boolean> {
+  const l = await aRetirerOutils(m);
+  if (!l.length) return true;
+  const restent: ARetirer[] = [];
+  for (const x of l) if (!(await m.env.RELAIS.revoquerOutils(x).catch(() => false))) restent.push(x);
+  await garderARetirer(m, restent);
+  return !restent.length;
 }
 
 /**
@@ -361,13 +391,18 @@ async function revoquerConnexion(m: Magasin, l: Ligne): Promise<boolean | null> 
   const jeton = x?.jetons?.renouvellement ?? x?.jetons?.acces;
   if (!x?.config || !jeton) return null;
   const ok = await m.env.RELAIS.revoquerOutils({ config: x.config, serveur: l.url, jeton }).catch(() => false);
-  if (!ok) m.compter("tiers_retraits_non_confirmes");
+  if (!ok) {
+    m.compter("tiers_retraits_non_confirmes");
+    // Une panne passagère chez un éditeur qui sait retirer : réessayé plus tard. Sans adresse de retrait, rien à réessayer.
+    if (x.config.revocation) await garderARetirer(m, [...(await aRetirerOutils(m)), { config: x.config, serveur: l.url, jeton }]);
+  }
   return ok;
 }
 
 /** À l'effacement : chaque serveur MCP branché avec connexion. null s'il n'y en a aucun, vrai si tous ont confirmé. */
 export async function toutRevoquerOutils(m: Magasin): Promise<boolean | null> {
-  let tout: boolean | null = null;
+  // Les retraits d'avant, en attente : un échec compte dans le reçu.
+  let tout: boolean | null = (await aRetirerOutils(m)).length ? await reessayerRetraits(m) : null;
   for (const l of m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente, connexion_c FROM serveurs WHERE connexion_c IS NOT NULL")) {
     if (estComposio(l.id)) continue;
     const r = await revoquerConnexion(m, l);

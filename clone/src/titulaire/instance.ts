@@ -948,11 +948,13 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Retirer un serveur ; ses propositions en attente expirent. */
-  async retirerOutils(id: string): Promise<{ retire: true }> {
+  /** Débrancher un serveur d'outils ; « acces » dit si l'éditeur a confirmé le retrait de l'accès donné à MEGGA (RFC 7009). */
+  async retirerOutils(id: string): Promise<{ retire: true; acces?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      for (const p of await tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
-      return { retire: true as const };
+      const r = await tiers.retirer(this.m, id);
+      for (const p of r.attente) await validation.expirer(this.m, p);
+      return { retire: true as const, ...(r.acces === null ? {} : { acces: r.acces ? ("retire" as const) : ("non_confirme" as const) }) };
     });
   }
 

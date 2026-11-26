@@ -46,9 +46,21 @@ describe("l'accès donné à un serveur MCP, retiré chez l'éditeur", () => {
   it("débranché : le jeton de renouvellement est retiré chez l'éditeur (RFC 7009)", async () => {
     const { jeton } = await inscrire("suite-retrait@exemple.fr");
     await brancheTaches(jeton);
-    expect((await appel("/outils/retirer", jeton, { id: "essai-oauth" })).statut).toBe(200);
+    expect((await appel("/outils/retirer", jeton, { id: "essai-oauth" })).corps).toEqual({ retire: true, acces: "retire" });
     const [r] = await retraits();
     expect(Object.fromEntries(new URLSearchParams(r.corps))).toMatchObject({ token: "renouv-taches", token_type_hint: "refresh_token", client_id: "client-taches-1" });
+  });
+
+  it("débranché pendant une panne de l'éditeur : dit « non confirmé », puis réessayé au débranchement suivant", async () => {
+    const { jeton } = await inscrire("suite-retrait-panne@exemple.fr");
+    await brancheTaches(jeton);
+    await regler({ retraitEnPanne: true });
+    expect((await appel("/outils/retirer", jeton, { id: "essai-oauth" })).corps).toEqual({ retire: true, acces: "non_confirme" });
+    await regler({ retraitEnPanne: false });
+    await brancheTaches(jeton);
+    expect((await appel("/outils/retirer", jeton, { id: "essai-oauth" })).corps).toEqual({ retire: true, acces: "retire" });
+    // L'ancien jeton, puis celui-ci : deux retraits confirmés.
+    expect((await retraits()).length).toBe(2);
   });
 
   it("effacé : retiré aussi, et le reçu le dit ; un retrait en panne est dit « non confirmé »", async () => {
