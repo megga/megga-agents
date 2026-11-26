@@ -1,6 +1,6 @@
 # 24. La connexion et la sécurité du compte du clone
 
-Écrit le 26.11.2026 à la demande de Julien, pour que l'écran Compte et sécurité de la maquette (les Réglages du logiciel du clone) fonctionne vraiment. Il part de la console de la branche `megga/console-vitesse` et de la [PR 210](https://github.com/megga/megga-agents/pull/210) de Thomas (clés d'accès, preuve d'identité, plancher). Rien n'est construit. Julien a pris ses décisions le même jour ; les trois questions encore ouvertes sont pour Thomas, dans la dernière section.
+Écrit le 26.11.2026 à la demande de Julien, pour que l'écran Compte et sécurité de la maquette (les Réglages du logiciel du clone) fonctionne vraiment. Il part de la console de la branche `megga/console-vitesse` et de la [PR 210](https://github.com/megga/megga-agents/pull/210) de Thomas (clés d'accès, preuve d'identité, plancher). Julien a pris ses décisions le même jour, et Thomas a tranché les trois questions qui restaient. Les quatre étapes sont construites, chacune dans ses PR, sur la PR 210 ; rien n'est encore fusionné ni déployé (section « Où en sont les étapes »).
 
 ## Ce qui existe déjà
 
@@ -29,7 +29,7 @@ Dans la PR 210, ouverte le 26.11.2026 et pas encore fusionnée :
 | L'e-mail de secours quitte la maquette pour C1 | la récupération passe par les codes de secours |
 | L'interrupteur « Connexion sans mot de passe » disparaît | avec une clé d'accès, la connexion se fait déjà sans mot de passe ; couper le mot de passe d'un compte n'est prévu nulle part |
 | Les alertes de sécurité restent toujours actives, sans interrupteur | une alerte qu'un voleur de session peut couper ne protège plus |
-| Le code e-mail ne sert de preuve qu'aux comptes sans clé ni application | dès qu'un compte a une clé ou l'application, c'est elle qui prouve. La PR 210 demande à la place une connexion de moins de 10 minutes : elle est à adapter |
+| Le code e-mail ne sert de preuve qu'aux comptes sans clé ni application | dès qu'un compte a une clé ou l'application, c'est elle qui prouve. La PR 210 demandait à la place une connexion de moins de 10 minutes ; c'est adapté à l'étape 1 |
 | La ville de chaque appareil connecté s'affiche | elle aide à repérer une intrusion ; seule la ville est gardée, jamais l'adresse IP, et elle s'efface avec la session |
 | Changer de mot de passe demande aussi le mot de passe actuel, en plus de la preuve | Better Auth l'exige (`changePassword`), comme Apple et GitHub |
 | La preuve d'identité reste valable 10 minutes pour plusieurs modifications | comme la PR 210 et le mode « sudo » de GitHub : on enchaîne les modifications sans redonner sa clé ou son code |
@@ -47,40 +47,74 @@ Dans la PR 210, ouverte le 26.11.2026 et pas encore fusionnée :
 2. Un code part à l'adresse actuelle ; la personne le saisit. Pour un compte sans clé ni application, ce code est sa preuve.
 3. Elle saisit la nouvelle adresse ; un code y part, elle le saisit.
 4. « Remplacer camille@exemple.ch par camille.martin@exemple.ch ? »
-5. L'adresse change ensemble à trois endroits : le compte (Better Auth), l'annuaire du clone (`empreinte_courriel`, qui doit rester unique) et l'instance, qui s'en sert pour reconnaître son titulaire dans les mails. Si l'annuaire refuse, rien ne change. La porte n'a pas encore de route pour cela.
+5. L'adresse change ensemble à trois endroits : le compte (Better Auth), l'annuaire du clone (`empreinte_courriel`, qui doit rester unique) et l'instance, qui s'en sert pour reconnaître son titulaire dans les mails. Si l'annuaire refuse, rien ne change. La porte a sa route pour cela depuis l'étape 2 (`POST /interne/courriel`).
 6. Un courriel prévient l'ancienne adresse.
 
-## À construire, dans l'ordre
+## Où en sont les étapes (26.11.2026)
 
-### Étape 1. La page, sur ce qui existe
+Chaque étape a sa PR côté porte (`clone/`) quand il en faut une, et sa PR côté console. Les PR s'empilent dans cet ordre, chacune sur la précédente, et toutes partent de la PR 210, adaptée elle aussi. Rien n'est fusionné ni déployé.
 
-- **Clés d'accès** : la liste et le renommage (`updatePasskey`), en plus de la PR 210.
-- **Codes de secours** : les voir et les renouveler.
-- **Mot de passe** : l'actuel, puis le nouveau, avec « Déconnecter les autres appareils » (`changePassword`, `revokeOtherSessions`).
-- **Appareils connectés** : déconnecter un appareil ou tous les autres (`listSessions`, `revokeSession`, `revokeOtherSessions`) ; `/revoke-session` rejoint `CHEMINS_REVOCATION`. La ville vient de Cloudflare, par le Worker qui porte la console. Better Auth note par défaut l'adresse IP de chaque session : à ne plus garder, sans casser la limite de débit qui s'en sert.
-- **Nom** : dans le compte et dans le prénom que connaît le clone, par une route de la porte à ajouter.
+| Étape | Porte | Console |
+|---|---|---|
+| La PR 210 adaptée : deux marques de session, le code de secours hors du plancher | | [PR 210](https://github.com/megga/megga-agents/pull/210) |
+| 2. Changer d'e-mail | [PR 212](https://github.com/megga/megga-agents/pull/212) | [PR 213](https://github.com/megga/megga-agents/pull/213) |
+| 3. L'activité et les alertes | [PR 214](https://github.com/megga/megga-agents/pull/214) | [PR 215](https://github.com/megga/megga-agents/pull/215) |
+| 4. Mot de passe oublié | rien à changer | [PR 216](https://github.com/megga/megga-agents/pull/216) |
+| 1. La page | [PR 217](https://github.com/megga/megga-agents/pull/217) | [PR 218](https://github.com/megga/megga-agents/pull/218) |
+
+L'étape 1 vient en dernier : elle s'appuie sur l'activité et les alertes de l'étape 3.
+
+### La PR 210 adaptée
+
+- La session garde deux marques : `forteLe` (la clé d'accès ou le code de l'application) ouvre le plancher ; `preuveLe` (la clé, le code de l'application ou un code de secours) ouvre les modifications du compte pendant 10 minutes.
+- Un code de secours prouve l'identité, mais ne vaut jamais au plancher. La fenêtre « Confirmez votre identité » du plancher ne le propose pas, et dit à quoi il sert.
+
+### Étape 1. La page
+
+- **La preuve avant toute modification.** Pour un clone, Better Auth la demande aussi pour le mot de passe et le nom d'une clé, en plus des clés et de la double authentification. Un compte sans clé ni application la donne par un code reçu à son courriel : c'est ce qui remplace la « connexion de moins de 10 minutes » de la PR 210. La session de l'inscription naît prouvée, puisque le code du courriel vient d'y être vérifié. Les comptes des entreprises gardent leurs règles.
+- **Le prénom** change à la porte (`POST /interne/prenom`, seule l'instance le garde), puis dans le compte. `/update-user` est refusé à un clone.
+- **Le mot de passe** : l'actuel, le nouveau deux fois, et « Déconnecter les autres appareils », coché d'abord.
+- **Les clés d'accès** se renomment. **Les codes de secours** se voient (ceux encore valables) ou se renouvellent, le mot de passe à l'appui.
+- **Les appareils connectés**, dans Activité et appareils : déconnecter un appareil, ou tous les autres. `/revoke-session` rejoint `CHEMINS_REVOCATION`.
+- **Chaque modification** se confirme, s'écrit dans l'activité et part en courriel d'alerte à l'adresse du compte.
+- La carte de la première fois, juste après l'inscription, est maintenant à part (`/clone/securite/premiere`) ; `/clone/securite` montre toujours la page entière.
 
 ### Étape 2. Changer d'e-mail
 
-Le parcours de la section précédente.
+Le parcours de la section « Changer d'e-mail », dans une route de la console sur `clone-code.ts`. La porte a sa route : `POST /interne/courriel` change l'annuaire, puis l'instance, et reprend l'ancienne empreinte si l'instance échoue. Chaque code est lié à son motif, au compte et à l'adresse. Le parcours tient dans la même session, en 15 minutes.
 
 ### Étape 3. L'activité et les alertes
 
-- **Activité récente** : les connexions que l'instance note déjà (`GET /connexions`) et les modifications du compte.
-- **Nouvel appareil** : un courriel d'alerte, prévu pour C1 dans [07-securite-conformite.md](07-securite-conformite.md).
-- **« Ce n'était pas moi »** : l'appareil est déconnecté, puis le changement de mot de passe s'ouvre.
+- L'instance garde l'activité (`POST /interne/activite`, `GET /activite`, l'export), à côté des connexions. Si la porte ne répond pas, l'événement attend dans la console et repart avec son heure.
+- La ville vient du Worker d'hébergement (`x-megga-ville`) ; la session la garde, et l'adresse IP n'est plus gardée.
+- Le nouvel appareil se reconnaît à un témoin d'appareil, dont seule l'empreinte est gardée. Une connexion depuis un appareil inconnu envoie un courriel à l'adresse du compte.
+- « Ce n'était pas moi » déconnecte l'appareil tout de suite, puis ouvre le changement de mot de passe.
 
 ### Étape 4. Mot de passe oublié
 
-Un code par courriel, puis le nouveau mot de passe. Toutes les sessions se ferment (`/reset-password` rejoint `CHEMINS_REVOCATION`), et la connexion suivante demande toujours la clé ou le code.
+Un code par courriel, puis le nouveau mot de passe ; la réponse ne dit jamais si une adresse est inscrite. La console appelle `/reset-password` de Better Auth avec un jeton d'une minute : toutes les sessions se ferment (`revokeSessionsOnPasswordReset`), et la connexion suivante demande toujours la clé ou le code. Sans `sendResetPassword`, aucun lien de réinitialisation ne part.
 
-Chaque étape a ses essais de bout en bout, comme `e2e/clone-securite.spec.ts` dans la PR 210.
+### Les écarts avec ce plan
 
-## À trancher par Thomas
+- `/reset-password` ne rejoint pas `CHEMINS_REVOCATION` : cette route n'a pas de session à lire. La porte révoque ses sessions dans `onPasswordReset`, qui connaît le compte.
+- Déconnecter un appareil, ou tous les autres, ne demande pas de preuve : c'est le geste d'urgence de la personne, et il ne donne rien à un voleur qu'il n'ait déjà.
+- La connexion, le changement d'e-mail et le mot de passe oublié ont chacun leur courriel d'alerte ; les autres modifications partagent le même.
 
-1. **L'activité de sécurité** : gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export.
-2. **Le changement d'e-mail** : une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth (`verifyCurrentEmail`), qui ouvre plus de routes.
-3. **Le code de secours au plancher** : vaut-il preuve ? La PR 210 laisse la question ouverte.
+### Ce qui reste ouvert
+
+- Les courriels d'alerte n'ont pas encore d'adresse de contact.
+- Le déploiement : la porte et le Worker d'hébergement avant la console, ou en même temps.
+- Les essais de bout en bout des clones ne tournent qu'en local (`CLONE_DIR`), pas dans la CI.
+- En local, la limite de 5 demandes de code par heure et par adresse se partage entre les parcours : les plus récents envoient leur propre adresse (`x-forwarded-for`).
+
+## Les décisions de Thomas (26.11.2026)
+
+| Question | Décision |
+|---|---|
+| L'activité de sécurité | Gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export. |
+| Le changement d'e-mail | Une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth, qui ouvre plus de routes. |
+| Le code de secours au plancher | Il ne vaut pas preuve au plancher. Il prouve l'identité pour les modifications du compte, par exemple poser une nouvelle clé après un téléphone perdu. |
+| L'ancienne adresse perdue | Sans elle, le changement d'e-mail passe par MEGGA. |
 
 ## Sources
 
