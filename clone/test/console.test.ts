@@ -145,3 +145,48 @@ describe("la nouvelle adresse d'un titulaire (docs/clone-agent/24)", () => {
     expect(await adresseDe(titulaire)).toBe("invalide@exemple.fr");
   });
 });
+
+describe("l'activité de sécurité du compte (docs/clone-agent/24, étape 3)", () => {
+  const naitre = async (courriel: string) => (await (await interne("/interne/titulaires", corps(courriel))).json()) as { titulaire: string };
+  const session = async (titulaire: string) => ((await (await interne("/interne/session", { titulaire })).json()) as { jeton: string }).jeton;
+  const lire = async (jeton: string, chemin: string) => (await SELF.fetch(`https://clone.megga.ai${chemin}`, { headers: { authorization: `Bearer ${jeton}` } })).json();
+
+  it("la console seule l'écrit ; le titulaire seul la lit, la plus récente d'abord, et elle part dans l'export", async () => {
+    const { titulaire } = await naitre("activite@exemple.fr");
+    expect((await interne("/interne/activite", { titulaire, genre: "connexion" }, null)).status).toBe(401);
+    const le = Date.now() - 60_000;
+    expect((await interne("/interne/activite", { titulaire, genre: "connexion", le, appareil: "Chrome sur macOS", ville: "Zürich" })).status).toBe(200);
+    expect((await interne("/interne/activite", { titulaire, genre: "mot_de_passe" })).status).toBe(200);
+    const jeton = await session(titulaire);
+    const a = (await lire(jeton, "/activite")) as { genre: string; appareil: string | null; ville: string | null; le: string }[];
+    expect(a.map((x) => x.genre)).toEqual(["mot_de_passe", "connexion"]);
+    expect(a[1]).toEqual({ le: new Date(le).toISOString(), genre: "connexion", appareil: "Chrome sur macOS", ville: "Zürich" });
+    expect(a[0]).toMatchObject({ appareil: null, ville: null });
+    expect(((await lire(jeton, "/export")) as { activite: unknown[] }).activite).toHaveLength(2);
+    // L'appareil et la ville sont chiffrés dans l'instance.
+    const brut = await runInDurableObject(await instanceDe(env, titulaire, "europe"), (_o, e) => e.storage.sql.exec("SELECT appareil_c, ville_c FROM activite").toArray());
+    expect(JSON.stringify(brut)).not.toContain("Zürich");
+  });
+
+  it("un événement rejoué ne compte qu'une fois", async () => {
+    const { titulaire } = await naitre("rejoue-activite@exemple.fr");
+    const le = Date.now() - 3600_000;
+    for (let i = 0; i < 3; i++) expect((await interne("/interne/activite", { titulaire, genre: "courriel", le })).status).toBe(200);
+    expect(await lire(await session(titulaire), "/activite")).toHaveLength(1);
+  });
+
+  it("un genre, une heure ou un texte invalides sont refusés ; un titulaire inconnu aussi", async () => {
+    const { titulaire } = await naitre("refus-activite@exemple.fr");
+    for (const c of [
+      { genre: "Connexion" },
+      { genre: "<script>" },
+      { genre: "connexion", le: Date.now() + 3600_000 },
+      { genre: "connexion", le: Date.now() - 8 * 24 * 3600_000 },
+      { genre: "connexion", le: "hier" },
+      { genre: "connexion", appareil: "x".repeat(81) },
+    ])
+      expect((await interne("/interne/activite", { titulaire, ...c })).status, JSON.stringify(c)).toBe(400);
+    expect((await interne("/interne/activite", { titulaire: "t_inconnu", genre: "connexion" })).status).toBe(404);
+    expect(await lire(await session(titulaire), "/activite")).toEqual([]);
+  });
+});

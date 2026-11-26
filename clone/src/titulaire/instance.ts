@@ -209,6 +209,31 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
   }
 
+  /**
+   * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés. Un événement rejoué (même heure, même genre) ne compte
+   * qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
+   */
+  async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    if (m.sql("SELECT 1 FROM activite WHERE le = ? AND genre = ?", e.le, e.genre).length) return;
+    m.sql(
+      "INSERT INTO activite (le, genre, appareil_c, ville_c) VALUES (?, ?, ?, ?)",
+      e.le,
+      e.genre,
+      e.appareil ? await m.c(e.appareil, "activite:appareil") : null,
+      e.ville ? await m.c(e.ville, "activite:ville") : null,
+    );
+    m.sql("DELETE FROM activite WHERE id <= (SELECT MAX(id) FROM activite) - 1000");
+  }
+
+  /** L'activité de sécurité, la plus récente d'abord. */
+  async activite(): Promise<lectures.Activite[]> {
+    this.m.titulaire;
+    return lectures.activiteDe(this.m, "DESC");
+  }
+
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
   async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<Offre> {
     const m = this.m;

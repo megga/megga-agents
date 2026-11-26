@@ -307,6 +307,7 @@ export async function exporter(m: Magasin) {
     le: new Date(t.cree_le).toISOString(),
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
+  const activite = await activiteDe(m, "ASC");
   const brouillons = [];
   for (const b of m.sql<{ id: number; texte_c: string; etat: string; cree_le: number }>("SELECT id, texte_c, etat, cree_le FROM brouillons ORDER BY id"))
     brouillons.push({ id: b.id, texte: await m.d(b.texte_c, "brouillons:texte").catch(() => ""), etat: b.etat, le: new Date(b.cree_le).toISOString() });
@@ -331,6 +332,8 @@ export async function exporter(m: Magasin) {
     agenda,
     taches,
     connexions,
+    // L'activité de sécurité du compte (docs/clone-agent/24) : les connexions de la personne et les modifications du compte.
+    activite,
     questions,
     jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
@@ -436,6 +439,22 @@ async function lecons(m: Magasin) {
       ...(x.avant_c ? { propose: await m.d(x.avant_c, "lecons:avant") } : {}),
       ...(x.apres_c ? { envoye: await m.d(x.apres_c, "lecons:apres") } : {}),
       le: new Date(x.le).toISOString(),
+    });
+  return l;
+}
+
+/** Un événement de sécurité du compte (docs/clone-agent/24) : l'appareil et la ville, quand la console les connaît. */
+export type Activite = { le: string; genre: string; appareil: string | null; ville: string | null };
+
+/** L'activité de sécurité, dans l'ordre demandé ; un champ illisible devient vide, sans cacher l'événement. */
+export async function activiteDe(m: Magasin, ordre: "ASC" | "DESC"): Promise<Activite[]> {
+  const l: Activite[] = [];
+  for (const a of m.sql<{ le: number; genre: string; appareil_c: string | null; ville_c: string | null }>(`SELECT le, genre, appareil_c, ville_c FROM activite ORDER BY le ${ordre}, id ${ordre}`))
+    l.push({
+      le: new Date(a.le).toISOString(),
+      genre: a.genre,
+      appareil: a.appareil_c ? await m.d(a.appareil_c, "activite:appareil").catch(() => null) : null,
+      ville: a.ville_c ? await m.d(a.ville_c, "activite:ville").catch(() => null) : null,
     });
   return l;
 }

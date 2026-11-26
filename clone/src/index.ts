@@ -193,6 +193,33 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
   return reponse({ change: true });
 }
 
+/** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */
+const GENRE_ACTIVITE = /^[a-z][a-z_]{1,39}$/;
+/** Un événement rejoué par la console arrive au plus 7 jours après : au-delà, il est refusé. */
+const ACTIVITE_RETARD_MS = 7 * 24 * 3600_000;
+
+/**
+ * Un événement de sécurité du compte (docs/clone-agent/24, étape 3), dit par la console : une connexion de la personne, une
+ * modification du compte. L'appareil et la ville sont des textes courts, jamais une adresse IP. L'heure est celle de
+ * l'événement (la console rejoue ce que l'instance n'a pas reçu), jamais dans le futur ni plus vieille que 7 jours.
+ */
+async function noterActivite(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const genre = texte(corps.genre, "genre", 40);
+  if (!GENRE_ACTIVITE.test(genre)) throw new Refus("genre invalide");
+  const facultatif = (v: unknown, nom: string) => (v === undefined || v === null || v === "" ? undefined : texte(v, nom, 80));
+  const appareil = facultatif(corps.appareil, "appareil");
+  const ville = facultatif(corps.ville, "ville");
+  const maintenant = Date.now();
+  const le = corps.le === undefined ? maintenant : Number(corps.le);
+  if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
+  return reponse({ note: true });
+}
+
 /**
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
@@ -340,9 +367,10 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/activite"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin === "/interne/courriel") return changerCourriel(env, r);
+    if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
@@ -535,6 +563,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "GET /connexions":
       return reponse(await moi.connexions());
+    case "GET /activite":
+      return reponse(await moi.activite());
     case "GET /journal":
       return reponse(await moi.journal());
     case "POST /journal/:id/annuler":
