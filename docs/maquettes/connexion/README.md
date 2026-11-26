@@ -7,10 +7,10 @@ https://claude.ai/artifact/6qWSP7WRnBPnZaF4vqQqXZ. Elle n'est pas servie en lign
 ## Ouvrir
 
 ```bash
-cd docs/maquettes/connexion && python3 -m http.server 8000
+cd docs/maquettes && python3 -m http.server 8000
 ```
 
-Puis ouvrir http://localhost:8000. Le bouton « Écrans », en bas à droite, mène à chaque écran et à chaque état d'erreur.
+Puis ouvrir http://localhost:8000/connexion/. Servir le dossier `docs/maquettes` entier : après la création du compte, la maquette passe à celle de l'onboarding (`../onboarding/`). Le bouton « Écrans », en bas à droite, mène à chaque écran et à chaque état d'erreur.
 
 ## Ce qu'elle contient
 
@@ -28,6 +28,7 @@ Puis ouvrir http://localhost:8000. Le bouton « Écrans », en bas à droite, m�
 | Déconnexion | Tilo | Kumo |
 | Création du clone | Lumo seul | |
 
+- Après la création du compte (code d'inscription, puis double authentification activée ou passée), on arrive sur l'onboarding du clone. Une connexion habituelle mène toujours à « Compte ».
 - Sur téléphone, chaque partie garde une seule mascotte, et aucun compagnon n'apparaît.
 - La liste des pays reprend tous les pays, nommés en français, avec une recherche et un drapeau rond. Elle s'ouvre vers le haut quand la place manque en bas.
 
