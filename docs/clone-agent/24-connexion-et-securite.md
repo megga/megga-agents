@@ -31,6 +31,7 @@ Dans la PR 210, ouverte le 26.11.2026 et pas encore fusionnée :
 | Les alertes de sécurité restent toujours actives, sans interrupteur | une alerte qu'un voleur de session peut couper ne protège plus |
 | Le code e-mail ne sert de preuve qu'aux comptes sans clé ni application | dès qu'un compte a une clé ou l'application, c'est elle qui prouve. La PR 210 demande à la place une connexion de moins de 10 minutes : elle est à adapter |
 | La ville de chaque appareil connecté s'affiche | elle aide à repérer une intrusion ; seule la ville est gardée, jamais l'adresse IP, et elle s'efface avec la session |
+| Changer de mot de passe demande aussi le mot de passe actuel, en plus de la preuve | Better Auth l'exige (`changePassword`), comme Apple et GitHub |
 
 ## Les règles de chaque modification
 
@@ -54,7 +55,7 @@ Dans la PR 210, ouverte le 26.11.2026 et pas encore fusionnée :
 
 - **Clés d'accès** : la liste et le renommage (`updatePasskey`), en plus de la PR 210.
 - **Codes de secours** : les voir et les renouveler.
-- **Mot de passe** : le changer, avec « Déconnecter les autres appareils » (`revokeOtherSessions`). Le mot de passe actuel dépend de la question 1 plus bas.
+- **Mot de passe** : l'actuel, puis le nouveau, avec « Déconnecter les autres appareils » (`changePassword`, `revokeOtherSessions`).
 - **Appareils connectés** : déconnecter un appareil ou tous les autres (`listSessions`, `revokeSession`, `revokeOtherSessions`) ; `/revoke-session` rejoint `CHEMINS_REVOCATION`. La ville vient de Cloudflare, par le Worker qui porte la console. Better Auth note par défaut l'adresse IP de chaque session : à ne plus garder, sans casser la limite de débit qui s'en sert.
 - **Nom** : dans le compte et dans le prénom que connaît le clone, par une route de la porte à ajouter.
 
@@ -78,14 +79,13 @@ Chaque étape a ses essais de bout en bout, comme `e2e/clone-securite.spec.ts` d
 
 Pour Julien :
 
-1. **Changer de mot de passe** : avec le mot de passe actuel en plus de la preuve, ou la preuve seule, comme Google. Julien a donné les deux réponses le 26.11.2026. Sans le mot de passe actuel, il faut une route serveur : `changePassword` de Better Auth l'exige.
-2. **La durée de la preuve** : valable 10 minutes pour plusieurs modifications, comme la PR 210 et le mode « sudo » de GitHub, ou redemandée à chaque modification, comme dans la maquette aujourd'hui.
+1. **La durée de la preuve** : valable 10 minutes pour plusieurs modifications, comme la PR 210 et le mode « sudo » de GitHub, ou redemandée à chaque modification, comme dans la maquette aujourd'hui.
 
 Pour Thomas :
 
-3. **L'activité de sécurité** : gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export.
-4. **Le changement d'e-mail** : une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth (`verifyCurrentEmail`), qui ouvre plus de routes.
-5. **Le code de secours au plancher** : vaut-il preuve ? La PR 210 laisse la question ouverte.
+2. **L'activité de sécurité** : gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export.
+3. **Le changement d'e-mail** : une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth (`verifyCurrentEmail`), qui ouvre plus de routes.
+4. **Le code de secours au plancher** : vaut-il preuve ? La PR 210 laisse la question ouverte.
 
 ## Sources
 
