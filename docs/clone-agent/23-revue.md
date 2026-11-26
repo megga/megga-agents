@@ -1,8 +1,8 @@
-# 15. La revue de l'architecture, et les modèles par offre
+# 23. La revue de l'architecture, et les modèles par offre
 
 Demande de Thomas (22.11.2026) : sur quel modèle tourne le clone, peut-on donner un modèle plus ou moins puissant selon l'offre, et l'architecture prévue tient-elle (solidité, fiabilité, robustesse, rentabilité, attractivité) ?
 
-Ce fichier est une revue, pas une décision. Il s'appuie sur [13-architecture-mondiale.md](13-architecture-mondiale.md), [10-tarifs.md](10-tarifs.md), [12-confidentialite.md](12-confidentialite.md) et sur le prototype [clone/](../../clone/README.md). Les limites et les prix des fournisseurs, et les décisions de Julien du 22.11.2026 (Workers AI pour les modèles maison, l'API directe de Claude), sont dans [14-verifications-c1.md](14-verifications-c1.md), écrit le même jour : là où les deux diffèrent, 14 fait foi. Les prix des modèles sont ceux d'Anthropic relevés le 03.11.2026 ; les remarques sur le marché datent de mi-2026 et sont à revérifier.
+Écrit le 22.11.2026, mis à jour le 26.11.2026 sur l'état de main : la passerelle a depuis reçu ses paliers (lot C4.4) et la réflexion approfondie. Thomas a tranché les questions de la revue le 26.11.2026 (dernière section). Il s'appuie sur [13-architecture-mondiale.md](13-architecture-mondiale.md), [10-tarifs.md](10-tarifs.md), [12-confidentialite.md](12-confidentialite.md) et sur le prototype [clone/](../../clone/README.md). Les limites et les prix des fournisseurs, et les décisions de Julien du 22.11.2026 (Workers AI pour les modèles maison, l'API directe de Claude), sont dans [14-verifications-c1.md](14-verifications-c1.md), écrit le même jour : là où les deux diffèrent, 14 fait foi. Les prix des modèles sont ceux de [passerelle/wrangler.jsonc](../../clone/passerelle/wrangler.jsonc), relevés le 23.11.2026 ; les remarques sur le marché datent de mi-2026 et sont à revérifier.
 
 ## L'architecture prévue, en un schéma
 
@@ -26,8 +26,8 @@ flowchart TB
   T --> B
   T --> F
   T --> G
-  G -->|données en clair| OM[Modèles ouverts maison, dans la zone<br/>gpt-oss 20B et 120B]
-  G -->|texte pseudonymisé seulement| EX[Claude<br/>Sonnet 5.5, Opus 5.5]
+  G -->|données en clair| OM[Modèles maison, Workers AI<br/>gpt-oss 20B et 120B]
+  G -->|texte pseudonymisé seulement| EX[Claude<br/>Haiku 5.5, Sonnet 5.5, Opus 5.5]
   T --> S[Services du titulaire<br/>Gmail, Agenda, Outlook en direct ; Composio]
 ```
 
@@ -37,20 +37,20 @@ Il n'y a pas un modèle, mais un routage fait par la passerelle à chaque tour (
 
 | Travail | Modèle | Condition |
 |---|---|---|
-| Trier, ingérer, extraire, transcrire | gpt-oss-20b, chez un hébergeur dans la zone | toujours (gamme « simple ») |
-| Rédiger, agir avec des outils | Claude Sonnet 5.5, effort `medium` | texte pseudonymisé seulement |
-| Même chose, données sensibles | gpt-oss-120b, dans la zone | classe A, niveau strict, ou fuite repérée par le sas |
-| Réflexion approfondie | Claude Opus 5.5, 5 crédits | prévue pour Pro et Ultra |
+| Trier, ingérer, extraire, transcrire | gpt-oss-20b, sur Workers AI | toujours (gamme « simple ») |
+| Agir avec des outils, sur du pseudonymisé | Claude Haiku 5.5 (palier léger) | le premier palier de toute tâche qui sort |
+| Écrire dans le style du titulaire, ou une tâche que le léger n'a pas su faire | Claude Sonnet 5.5, effort `medium` (palier standard) | la tâche ne redescend jamais |
+| Réflexion approfondie | Claude Opus 5.5 (palier difficile), 5 crédits | Pro et Ultra, sur demande ; ailleurs la tâche se fait au standard, au poids d'une tâche |
+| Même chose, données sensibles | gpt-oss-120b, sur Workers AI | classe A, niveau strict, ou fuite repérée par le sas |
 | Offre Local | modèle ouvert sur la machine, renfort cloud | |
 
 Le titulaire ne voit jamais le nom d'un modèle ([11-offre-locale.md](11-offre-locale.md)).
 
-**Deux constats dans le prototype** :
-
-1. **Toutes les offres ont les mêmes modèles.** L'instance ne lit pas l'offre au moment de choisir la gamme.
-2. **Opus n'est jamais appelé.** La gamme `difficile` existe dans [commun/modele.ts](../../clone/commun/modele.ts), mais [instance.ts](../../clone/src/titulaire/instance.ts) n'envoie que `simple` ou `standard`. La « réflexion approfondie » de Pro et Ultra reste à construire.
+**Ce qui a changé depuis le 22.11.2026** : les deux constats de la première version sont réglés. L'offre compte (le difficile n'est ouvert qu'en Pro et Ultra, [moteur.ts](../../clone/src/titulaire/moteur.ts)), et Opus est appelé. Le léger (Haiku 5.5) passe avant le standard, ce que la revue ne proposait pas : il n'écrit jamais au nom du titulaire, il monte au standard dès qu'il le voudrait.
 
 ## Un modèle plus ou moins puissant selon l'offre
+
+La proposition ci-dessous date du 22.11.2026. Le plancher commun est construit : tout texte dans le style du titulaire est écrit au standard, quelle que soit l'offre. Le reste est tranché dans la dernière section.
 
 L'idée de Thomas est bonne, à une condition : **le plancher de rédaction est le même pour toutes les offres.** La promesse, c'est « il écrit comme vous ». Un clone Free ou Plus qui écrit mal ne convertit pas, et la rentabilité repose sur 3 à 10 % de gratuits qui passent payants (10). Ce qui change d'une offre à l'autre, c'est la profondeur, pas le plancher.
 
@@ -140,12 +140,18 @@ L'architecture est solide sur l'isolation et la confidentialité. Ses points fai
 2. des coûts par tâche jamais mesurés ;
 3. un périmètre de C1 à C9 large pour une petite équipe.
 
-Le modèle selon l'offre s'intègre bien, à condition de garder le même plancher de rédaction pour tous et de faire passer la différence par l'effort, Opus et le poids en crédits.
+Le modèle selon l'offre s'intègre bien, à condition de garder le même plancher de rédaction pour tous et de faire passer la différence par l'effort, Opus et le poids en crédits. Depuis, le plancher et Opus en Pro et Ultra sont construits ; le coût d'une tâche est calculé sur le code dans la nouvelle grille ([10-tarifs.md](10-tarifs.md), en cours de relecture), il reste à le relever sur de vrais titulaires.
 
-## Questions pour Julien
+## Les décisions de Thomas (26.11.2026)
 
-1. Le modèle selon l'offre : même plancher (Sonnet 5.5) pour tous, effort réglé par offre, Opus par routeur dans Pro et par défaut dans Ultra à 1,5 crédit la tâche ?
-2. Exclure Fable 5.2 de toutes les offres tant qu'il exige une conservation de 30 jours ?
-3. Remplacer les engagements de disponibilité de 10 par un objectif publié au lancement ?
-4. Mesurer en C1 le coût réel d'une tâche (appels, cache, jetons de réflexion) avant d'ouvrir Plus ?
-5. Une revue de sécurité dédiée à la passerelle avant la version publique ?
+Thomas tranche les orientations techniques du clone (Thomas et Julien sont à parts égales). Pour chaque question, l'option recommandée par la revue est retenue.
+
+| Question | Décision | Ce qui reste à faire |
+|---|---|---|
+| 1. Le modèle selon l'offre | **Le même plancher pour tous** : le style du titulaire s'écrit au standard (Sonnet 5.5), quelle que soit l'offre. **Opus sur demande en Pro et Ultra**, comme construit. **Pas d'Opus par défaut en Ultra ni d'effort réglé par offre** tant que « Qui a écrit ça ? » n'a pas montré un gain : l'effort reste `medium` partout. | la mesure : Opus 5.5 en effort `low` contre Sonnet 5.5 en effort `medium`, sur les mêmes tâches, avec les premiers titulaires. Si Opus gagne, Ultra rédige sur Opus à 1,5 crédit la tâche (calcul plus haut). |
+| 2. Fable 5.2 | **Exclu de toutes les offres** tant qu'il exige une conservation de 30 jours. Les fils gardés côté serveur (`thread`) aussi. | rien : la passerelle ne le nomme pas. |
+| 3. La disponibilité | **Un objectif publié, sans dédommagement, au lancement.** La mesure ne porte que sur ce que MEGGA tient : la porte et l'instance répondent. | aligner [10-tarifs.md](10-tarifs.md) : la nouvelle grille (relecture en cours) propose encore 99,5 et 99,9 % avec des crédits rendus. |
+| 4. Le coût réel d'une tâche | **Relevé avant d'ouvrir un abonnement payant**, sur le relevé chiffré de la passerelle (appels, cache, jetons de réflexion). | comparer le relevé des premiers titulaires aux hypothèses de 10. |
+| 5. La revue de sécurité de la passerelle | **Oui, en phase 1, avec le test d'intrusion** : la passerelle voit en clair le texte de tous les titulaires. Déploiement à part, droits d'accès séparés, bris de glace à deux personnes pour la clé de zone. | inscrite au test d'intrusion de la phase 1 ([08-lots.md](08-lots.md)). |
+
+**Le secours en cas de panne d'Anthropic** (Fiabilité, point 4) : le SDK rejoue deux fois une erreur passagère ; au-delà, la tâche échoue fermée. Un second fournisseur pour Claude n'est pas retenu au lancement (Bedrock n'a pas les secours côté serveur, [14](14-verifications-c1.md)) : à revoir si les pannes se voient dans le relevé.
