@@ -240,7 +240,7 @@ export class Titulaire extends DurableObject<Env> {
   async couperParMegga(coupe: boolean): Promise<void> {
     const m = this.m;
     m.titulaire;
-    if ((m.reglage("coupe_megga") === "1") === coupe) return;
+    if ((m.brut("coupe_megga") === "1") === coupe) return;
     m.poser("coupe_megga", coupe ? 1 : 0);
     // La pause du titulaire d'avant la coupure lui est rendue à la relance ; ses échéances reprennent tout de suite.
     if (coupe) {
@@ -1289,12 +1289,15 @@ export class Titulaire extends DurableObject<Env> {
     if (!m.reglage("titulaire")) return;
     // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
-    if (m.reglage("coupe_megga") === "1")
+    if (m.brut("coupe_megga") === "1")
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
+    // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
+    else if (m.reglage("coupe_megga") === "1")
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')", Date.now() + 3600_000, Date.now());
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);

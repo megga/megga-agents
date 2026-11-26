@@ -268,6 +268,20 @@ async function releves(env: Env, r: Request): Promise<Response> {
   return reponse(l);
 }
 
+/** Le fichier security.txt (RFC 9116), valable six mois à partir de chaque lecture ; absent sans contact posé. */
+function securiteTxt(env: Env): Response {
+  const contact = env.SECURITE_CONTACT ?? "";
+  if (!/^(mailto:[^\s@]+@[^\s@]+\.[a-z]{2,}|https:\/\/\S+)$/i.test(contact)) return new Response("introuvable", { status: 404 });
+  const expire = new Date(Date.now() + 180 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const lignes = [
+    `Contact: ${contact}`,
+    `Expires: ${expire}`,
+    "Preferred-Languages: fr, en",
+    ...(env.SECURITE_POLITIQUE && /^https:\/\/\S+$/.test(env.SECURITE_POLITIQUE) ? [`Policy: ${env.SECURITE_POLITIQUE}`] : []),
+  ];
+  return new Response(`${lignes.join("\n")}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=86400" } });
+}
+
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
@@ -277,6 +291,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     console.log(JSON.stringify({ porte: "secrets-absents" }));
     return erreur("indisponible", 503);
   }
+  // Le programme de signalement des failles (docs/clone-agent/22, RFC 9116) : où écrire, tant que MEGGA a posé un contact.
+  if (r.method === "GET" && (chemin === "/.well-known/security.txt" || chemin === "/security.txt")) return securiteTxt(env);
   const tropVite = () => {
     const rep = erreur("trop de requêtes", 429);
     rep.headers.set("retry-after", "60");
