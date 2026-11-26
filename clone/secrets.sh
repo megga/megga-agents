@@ -15,17 +15,21 @@
 #    masqué ; vide, il passe son tour (sans lui, /stripe n'existe pas).
 # --beta : les mêmes secrets pour la beta (docs/clone-agent/22) : megga-clone-beta, sa passerelle, son relais (--env beta)
 # et la console beta (megga-console-beta). Des clés à elle, jamais celles de la production ; Stripe en mode test.
+# --sans-console : tout sauf la paire de la console (CLE_CONSOLE et CLE_ADMIN), quand la console n'est pas encore déployée. La
+# paire se pose plus tard, des deux côtés ensemble, en relançant le script sans cette option.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
 
 nouvelles=0
 beta=0
+sans_console=0
 for a in "$@"; do
   case "$a" in
     --nouvelles-cles-console) nouvelles=1 ;;
     --beta) beta=1 ;;
-    *) echo "usage : secrets.sh [--beta] [--nouvelles-cles-console]" >&2; exit 2 ;;
+    --sans-console) sans_console=1 ;;
+    *) echo "usage : secrets.sh [--beta] [--sans-console] [--nouvelles-cles-console]" >&2; exit 2 ;;
   esac
 done
 
@@ -48,7 +52,12 @@ lister() {
 RELAIS=(-c relais/wrangler.jsonc "${CIBLE[@]}")
 porte=$(lister "${PORTE[@]}")
 passerelle=$(lister "${PASSERELLE[@]}")
-console=$(lister "${CONSOLE[@]}")
+if [ "$sans_console" = 1 ]; then
+  [ "$nouvelles" = 1 ] && { echo "--sans-console et --nouvelles-cles-console ne vont pas ensemble." >&2; exit 2; }
+  console=""
+else
+  console=$(lister "${CONSOLE[@]}")
+fi
 relais=$(lister "${RELAIS[@]}")
 pose() { grep -Eq "\"name\": *\"$2\"" <<<"$1"; }
 
@@ -83,8 +92,12 @@ paire() {
   unset valeur
   echo "→ $porte_nom (porte) et $console_nom (console) tirés ensemble et posés"
 }
-paire CLE_CONSOLE CLONE_JETON
-paire CLE_ADMIN CLONE_ADMIN_JETON
+if [ "$sans_console" = 1 ]; then
+  echo "→ CLE_CONSOLE et CLE_ADMIN : pas posées (--sans-console). Une fois la console déployée, relancez sans cette option."
+else
+  paire CLE_CONSOLE CLONE_JETON
+  paire CLE_ADMIN CLONE_ADMIN_JETON
+fi
 
 # La clé de Claude : de l'environnement ou saisie masquée ; vide, elle passe son tour.
 valeur=${ANTHROPIC_API_KEY-}

@@ -153,7 +153,7 @@ Trois étages :
    - l'annuaire de la beta : fait le 26.11.2026 (`megga-clone-annuaire-beta`, juridiction `eu` vérifiée, son identifiant dans `clone/wrangler.jsonc`) ;
    - vérifier que les débits 2001 à 2003 sont libres dans le compte ;
    - le premier déploiement, cible `beta` : fait le 26.11.2026 (les trois Workers beta en ligne, l'annuaire beta a ses tables ; la porte répond 503 tant que ses secrets manquent) ;
-   - puis `clone/secrets.sh --beta`, depuis le Mac (saisies masquées) ;
+   - puis `clone/secrets.sh --beta --sans-console`, depuis le Mac (saisies masquées) : tout sauf la paire de la console, qui n'existe pas encore ; une fois la console beta déployée, `clone/secrets.sh --beta` pose la paire des deux côtés ensemble ;
    - ajouter les adresses de retour de `beta.megga.ai` au client OAuth de Google et à l'application Microsoft ;
    - la console beta (`megga-console-beta`, sur `beta.megga.ai`) : un `env` beta dans `console/hebergement/wrangler.jsonc`, sur la branche de la console, avec `CLONE_URL` vers `https://clone-beta.megga.ai` ;
    - la porte des agents d'entreprise (`api.megga.ai`) n'a pas encore de beta : à faire de la même façon si elle doit en avoir une.

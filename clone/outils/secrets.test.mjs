@@ -144,3 +144,18 @@ test("--beta : chaque commande vise la beta, la console beta reçoit la paire ; 
   assert.ok(!p.journal.includes("beta"));
   assert.ok(p.journal.trim().split("\n").filter((l) => l.includes("-c ")).every((l) => l.includes("--env")));
 });
+
+test("--sans-console : la console n'existe pas encore ; tout est posé sauf la paire, qui viendra ensemble plus tard", () => {
+  const r = lancer({ args: ["--beta", "--sans-console"], env: { ANTHROPIC_API_KEY: CLAUDE, LISTE_EN_PANNE_console: "1" } });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.ok(!r.journal.includes("megga-console"));
+  for (const nom of ["CLE_SESSION", "CLE_ANNUAIRE", "CLE_ZONE_EUROPE"]) assert.ok(r.poses[`porte-${nom}`], nom);
+  assert.equal(r.poses["porte-CLE_CONSOLE"], undefined);
+  assert.equal(r.poses["porte-CLE_ADMIN"], undefined);
+  assert.equal(r.poses["passerelle-ANTHROPIC_API_KEY"], CLAUDE);
+  assert.match(r.sortie, /relancez sans cette option/);
+  rienAffiche(r);
+  // Sans l'option, la console absente arrête tout, comme avant.
+  assert.equal(lancer({ args: ["--beta"], env: { LISTE_EN_PANNE_console: "1" } }).statut, 1);
+  assert.equal(lancer({ args: ["--sans-console", "--nouvelles-cles-console"] }).statut, 2);
+});
