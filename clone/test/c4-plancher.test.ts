@@ -50,10 +50,15 @@ describe("la première fois est toujours proposée", () => {
 
 describe("le plancher élargi des outils tiers", () => {
   it("par le nom ou la description : payer, signer, supprimer, un mot de passe, une carte, un document d'identité", () => {
-    for (const nom of ["GMAIL_DELETE_MESSAGE", "payInvoice", "stripe_create_refund", "update_password", "sign_document", "share-passport", "add_card", "virement_sepa"])
+    for (const nom of [
+      "GMAIL_DELETE_MESSAGE", "payInvoice", "stripe_create_refund", "update_password", "sign_document", "share-passport", "add_payment_method", "virement_sepa",
+      "DOCUSIGN_SEND_ENVELOPE", "removeUser", "update_billing", "STRIPE_CANCEL_SUBSCRIPTION", "GOOGLEDRIVE_TRASH_FILE", "sendMoney", "HTTPDelete", "IBANUpdate", "CHANGE_PWD", "esignature", "purchase", "checkout",
+    ])
       expect(auPlancher({ nom }), nom).toBe(true);
     expect(auPlancher({ nom: "envoyer_fichier", description: "Shares an identity document with a third party." })).toBe(true);
-    for (const nom of ["assign_task", "creer_tache", "lire_notes", "designer_page", "list_cartoons"]) expect(auPlancher({ nom }), nom).toBe(false);
+    for (const nom of ["assign_task", "creer_tache", "lire_notes", "designer_page", "list_cartoons", "TRELLO_CREATE_CARD", "dropbox_upload", "signup_user"]) expect(auPlancher({ nom }), nom).toBe(false);
+    // Se connecter, être en charge : pas un engagement.
+    expect(auPlancher({ nom: "ouvrir", description: "Sign in to the account of the person in charge of the project." })).toBe(false);
   });
 
   it("le catalogue qui dirait « agir » pour payer ne l'emporte pas ; une lecture reste une lecture", () => {
@@ -92,6 +97,27 @@ describe("le « oui » d'un engagement demande une authentification forte récen
     const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() - 60_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect(s.statut).toBe(200);
     expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+  });
+
+  it("un engagement qui suit un contenu lu (motif « contenu ») demande la preuve aussi", async () => {
+    const { titulaire, id } = await engagement("plancher-contenu@exemple.fr");
+    await dans(titulaire, async (m) => m.sql("UPDATE a_valider SET motif = 'contenu' WHERE id = ?", id));
+    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    expect((await appel(`/a-valider/${id}`, sans, { decision: "oui" })).statut).toBe(400);
+  });
+
+  it("un outil tiers qui engage sans être au plancher (créer une page) attend l'accord, sans preuve de plus", async () => {
+    const { jeton, titulaire } = await inscrire("plancher-ordinaire@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
+    const id = await dans(titulaire, async (m) => {
+      m.sql(
+        "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES ('t', 'administratif', 'engager', 't_essai__creer_note', ?, 'r', ?, ?, 'tiers')",
+        await m.c(JSON.stringify({ texte: "Une note" }), "a_valider:entree"), Date.now(), Date.now() + 3600_000,
+      );
+      return m.dernier();
+    });
+    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    expect((await appel(`/a-valider/${id}`, sans, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });
 
   it("la console ne peut pas dater une authentification dans le futur", async () => {

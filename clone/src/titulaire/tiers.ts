@@ -63,19 +63,52 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   return connu ?? "engager";
 }
 
-/** Les mots d'un outil qui le mettent au plancher, cherchés dans son nom (« GMAIL_DELETE_MESSAGE », « payInvoice ») et sa description. */
-const PLANCHER =
-  /\b(pay|pays|paying|payment|payments|payout|paiement|paiements|payer|virement|virements|transfer|transfers|wire|refund|refunds|rembourser|remboursement|charge|charges|sign|signs|signature|signer|esign|delete|deletes|deleting|supprimer|suppression|purge|erase|password|passwords|passwd|credential|credentials|mot de passe|card|cards|carte bancaire|iban|bank account|passport|passeport|identity document|piece d'identite|id card)\b/;
+/**
+ * Les mots d'un outil qui le mettent au plancher, cherchés dans son nom (« GMAIL_DELETE_MESSAGE », « payInvoice »,
+ * « HTTPDelete ») et sa description : payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité.
+ */
+const PLANCHER = new RegExp(
+  "\\b(" +
+    [
+      // Payer, l'argent.
+      "pay|pays|paying|payment|payments|payout|paiement|paiements|payer|virement|virements|transfer|transfers|wire|refund|refunds|rembourser|remboursement|charge|charges|purchase|purchases|checkout|buy|money|funds|billing|subscription|subscriptions|invoice|invoices",
+      // Signer.
+      "sign|signs|signature|signatures|esignature|signer|docusign|envelope|envelopes",
+      // Supprimer, détruire.
+      "delete|deletes|deleting|supprimer|suppression|purge|erase|destroy|drop|trash|remove user|remove member|remove account",
+      // Mots de passe, accès.
+      "password|passwords|passwd|pwd|passcode|credential|credentials|mot de passe|revoke",
+      // Moyens de paiement, comptes.
+      "credit card|debit card|payment card|payment method|carte bancaire|card number|iban|bank account|bank",
+      // Documents d'identité.
+      "passport|passeport|identity document|piece d'identite|id card",
+    ].join("|") +
+    ")\\b",
+);
+
+/** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
+const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
 
 export function auPlancher(o: { nom: string; description?: string }): boolean {
   const mots = (t: string) =>
     t
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
+      .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
-      .replace(/[_\-./]+/g, " ");
+      .replace(/[_\-./]+/g, " ")
+      .replace(FAUX_AMIS, " ");
   return PLANCHER.test(mots(o.nom)) || PLANCHER.test(mots(o.description ?? ""));
+}
+
+/** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
+export function auPlancherModele(m: Magasin, modele: string): boolean {
+  if (!estTiers(modele)) return true;
+  const s = ligne(m, modele.slice(PREFIXE.length, modele.indexOf("__")));
+  const o = s ? (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele) : undefined;
+  return !o || auPlancher(o);
 }
 
 /** Un JSON écrit toujours de la même façon (clés triées) : la même liste donne la même empreinte. */

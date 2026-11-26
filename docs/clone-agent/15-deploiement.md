@@ -76,7 +76,7 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 
 ## Le plancher et l'authentification forte (C4, décision de Thomas du 26.11.2026)
 
-Un engagement (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité) attend toujours le « oui » du titulaire. Avec `PLANCHER_PREUVE` à `1` (variable de la porte), ce « oui » demande en plus une authentification forte de moins de 10 minutes. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes de la clé d'accès ou de la double authentification) ; la porte la garde dans la session. **Laisser `PLANCHER_PREUVE` vide tant que la console ne l'envoie pas** : sinon aucun engagement ne se valide.
+Un engagement attend toujours le « oui » du titulaire (tout outil tiers qui écrit en est un, sauf si MEGGA le classe autrement). Au plancher (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité : `auPlancher`, dans `clone/src/titulaire/tiers.ts`), avec `PLANCHER_PREUVE` à `1` (variable de la porte), ce « oui » demande en plus une authentification forte de moins de 10 minutes, quel que soit le motif de la proposition. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes de la clé d'accès ou de la double authentification) ; la porte la garde dans la session. **Laisser `PLANCHER_PREUVE` vide tant que la console ne l'envoie pas** : sinon aucun engagement ne se valide.
 
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 

@@ -1101,7 +1101,9 @@ export class Titulaire extends DurableObject<Env> {
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
     // valide qu'avec une authentification forte récente, quand MEGGA l'exige (PLANCHER_PREUVE, dès que la console la donne).
-    if (decision !== "non" && v.motif === "engagement" && this.env.PLANCHER_PREUVE === "1" && !preuve)
+    // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
+    // « inconnu ») est le plus risqué, et demande la preuve aussi.
+    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil))
       throw new Error("preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
