@@ -70,8 +70,10 @@ describe("l'inscription d'un clone", () => {
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
     const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
-    expect(await r.json()).toEqual({ suite: "/clone/securite" });
+    expect(await r.json()).toEqual({ suite: "/clone/securite/premiere" });
     expect(r.headers.getSetCookie().some((c) => c.includes("session_token"))).toBe(true);
+    // Le code du courriel vient d'être vérifié : la session naît prouvée (docs/clone-agent/24, étape 1).
+    expect((await etat.db.un<{ v: unknown }>('SELECT "preuveLe" AS v FROM session'))?.v).toBeTruthy();
     expect(await comptes()).toEqual(["ondine@exemple.fr"]);
     const lien = await etat.db.un<{ titulaire: string; zone: string }>("SELECT titulaire, zone FROM clone_compte");
     expect(lien).toEqual({ titulaire: "t_essai", zone: "europe" });

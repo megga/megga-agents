@@ -21,7 +21,7 @@ import { FenetrePreuve } from "@/components/compte/preuve";
 
 const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
 
-export function DoubleAuthentification({ active, facteurs = { cle: false, code: active } }: { active: boolean; facteurs?: Facteurs }) {
+export function DoubleAuthentification({ active, facteurs = { cle: false, code: active }, parCourriel = false }: { active: boolean; facteurs?: Facteurs; parCourriel?: boolean }) {
   const router = useRouter();
   const { avant, demander, fenetre } = useDemande();
   const [motDePasse, setMotDePasse] = useState("");
@@ -150,6 +150,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
       {corps}
       <FenetrePreuve
         facteurs={facteurs}
+        parCourriel={parCourriel}
         ouvert={apresPreuve !== null}
         fermer={() => setApresPreuve(null)}
         fait={async () => {

@@ -6,6 +6,8 @@ import { connexion } from "./connexion";
 // mot de passe ne sert plus, le nouveau ouvre le clone, et l'activité le montre.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+// Sa propre adresse : les demandes de code (5 par heure et par adresse) ne se partagent pas avec les autres parcours.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } });
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const FAUX = "http://127.0.0.1:8788";
@@ -53,7 +55,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
 
   // Un autre navigateur : le mot de passe oublié, depuis la connexion.
-  const oubli = await (await browser.newContext({ locale: "fr-FR" })).newPage();
+  const oubli = await (await browser.newContext({ locale: "fr-FR", extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } })).newPage();
   oubli.on("pageerror", (e) => erreurs.push(e.message));
   await oubli.goto(`${APP}/connexion`);
   await oubli.getByRole("link", { name: "Mot de passe oublié ?" }).click();

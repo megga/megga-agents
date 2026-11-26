@@ -3,7 +3,8 @@ import { connexion } from "./connexion";
 
 // L'activité et les alertes d'un clone (docs/clone-agent/24, étape 3), avec la vraie porte (CLONE_DIR) : la connexion se lit
 // dans Activité et appareils ; un second navigateur (un nouvel appareil) déclenche le courriel d'alerte ; depuis le premier,
-// « Ce n'était pas moi » le déconnecte, puis le mot de passe se change ; le second navigateur n'est plus connecté.
+// « Ce n'était pas moi » le déconnecte, puis le mot de passe se change, après la preuve d'identité par un code reçu au
+// courriel ; le second navigateur n'est plus connecté.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -92,6 +93,13 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await page.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await page.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
   await page.getByRole("button", { name: "Changer le mot de passe" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Changer le mot de passe", exact: true }).click();
+  // Un compte sans clé ni application : la preuve d'identité par un code reçu au courriel.
+  const preuve = page.getByRole("dialog");
+  await expect(preuve).toContainText("Confirmez votre identité");
+  await preuve.getByRole("button", { name: "Recevoir un code par courriel" }).click();
+  await preuve.getByLabel("Code reçu par courriel").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  await preuve.getByRole("button", { name: "Confirmer" }).click();
   await expect(page.getByText("Mot de passe changé. Vos autres appareils sont déconnectés.")).toBeVisible();
   await expect(page.getByTestId("activite-recente").getByText("Mot de passe changé")).toBeVisible();
   await capture(page, "activite-apres");

@@ -9,7 +9,7 @@ import { TC } from "@/lib/textes-clone";
 // à la personne), la naissance à la porte (rejouable : un même courriel retrouve le même titulaire), puis le compte (Better
 // Auth, mot de passe) et le lien. Si le compte ou le lien échouent, ce qui vient d'être créé est défait : le titulaire est
 // effacé à la porte s'il vient de naître ici, le compte est supprimé s'il n'a pas pu être lié. La double authentification est
-// proposée ensuite (/clone/securite), sans être obligatoire.
+// proposée ensuite (/clone/securite/premiere), sans être obligatoire.
 
 const refus = (statut: number, erreur: string) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
@@ -58,7 +58,7 @@ export async function POST(requete: Request): Promise<Response> {
     if (v) entetes.set(k, v);
   }
   const r = await auth().api.signUpEmail({ body: { name: prenom, email: courriel, password: motDePasse }, headers: entetes, asResponse: true });
-  const compte = (await r.clone().json().catch(() => null)) as { user?: { id?: string } } | null;
+  const compte = (await r.clone().json().catch(() => null)) as { token?: string | null; user?: { id?: string } } | null;
   if (!r.ok || !compte?.user?.id) {
     await defaire();
     return refus(r.status === 422 ? 409 : 400, r.status === 422 ? TC.erreurDejaInscrit : TC.erreurGenerale);
@@ -70,8 +70,11 @@ export async function POST(requete: Request): Promise<Response> {
     await defaire();
     return refus(500, TC.erreurGenerale);
   }
-  // La session de Better Auth (ses cookies) suit la réponse ; la page enchaîne sur la double authentification.
-  const sortie = Response.json({ suite: "/clone/securite" }, { status: 201, headers: { "cache-control": "no-store" } });
+  // Le code du courriel vient d'être vérifié : la session naît prouvée (lib/preuve.ts), et la première clé d'accès ou la double
+  // authentification se posent sans rien redonner, dans les 10 minutes.
+  if (compte.token) await (await auth().$context).internalAdapter.updateSession(compte.token, { preuveLe: new Date() }).catch(() => undefined);
+  // La session de Better Auth (ses cookies) suit la réponse ; la page enchaîne sur la première protection du compte.
+  const sortie = Response.json({ suite: "/clone/securite/premiere" }, { status: 201, headers: { "cache-control": "no-store" } });
   for (const cookie of r.headers.getSetCookie()) sortie.headers.append("set-cookie", cookie);
   return sortie;
 }

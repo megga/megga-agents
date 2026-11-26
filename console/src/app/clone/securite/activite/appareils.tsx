@@ -2,32 +2,37 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Erreur } from "@/components/clone/carte";
 import { Confirmation } from "@/components/admin/confirmation";
+import { Fait } from "@/components/admin/erreurs";
 import { cadre, titreBloc } from "@/components/admin/formulaire";
 import { Pastille } from "@/components/admin/pastille";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
+import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { ChangerMotDePasse } from "../mot-de-passe";
 
-// Les appareils connectés d'un clone et « Ce n'était pas moi » (docs/clone-agent/24, étape 3) : l'appareil est déconnecté
-// tout de suite (api/clone/activite), puis le changement de mot de passe s'ouvre ici même ; il ferme les autres sessions.
+// Les appareils connectés d'un clone (docs/clone-agent/24, étapes 1 et 3), par api/clone/activite : déconnecter un autre
+// appareil, ou tous les autres ; « Ce n'était pas moi » le déconnecte tout de suite, puis le changement de mot de passe
+// s'ouvre ici même. Chaque geste se confirme.
 
 export type AppareilClone = { id: string; nom: string; ville: string | null; depuis: string; courant: boolean };
-
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
-const champ = "h-11 rounded-xl bg-bg px-3.5 text-[15px] text-ink";
-const etiquette = "text-[13px] font-semibold text-muted-ink";
 
 async function poster(corps: Record<string, unknown>): Promise<void> {
   const r = await fetch("/api/clone/activite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) });
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? TC.erreurGenerale);
 }
 
-export function AppareilsClone({ appareils }: { appareils: AppareilClone[] }) {
+export function AppareilsClone({ appareils, facteurs }: { appareils: AppareilClone[]; facteurs: Facteurs }) {
   const router = useRouter();
   const [motDePasse, setMotDePasse] = useState(false);
+  const [fait, setFait] = useState<string | null>(null);
+  const geste = async (corps: Record<string, unknown>, texte: string | null) => {
+    setFait(null);
+    await poster(corps);
+    setFait(texte);
+    router.refresh();
+  };
+  const autres = appareils.filter((a) => !a.courant).length;
   return (
     <>
       <section className={cadre} data-testid="appareils">
@@ -43,85 +48,46 @@ export function AppareilsClone({ appareils }: { appareils: AppareilClone[] }) {
                 <span className="text-[13px] text-muted-ink">{[a.ville ? TC.presDe(a.ville) : null, a.depuis].filter(Boolean).join(", ")}</span>
               </span>
               {!a.courant && (
-                <Confirmation
-                  titre={TC.pasMoiConfirmer(a.nom)}
-                  effet={TC.pasMoiEffet}
-                  bouton={TC.pasMoi}
-                  onConfirmer={async () => {
-                    await poster({ geste: "pas-moi", session: a.id });
-                    setMotDePasse(true);
-                    router.refresh();
-                  }}
-                >
-                  {TC.pasMoi}
-                </Confirmation>
+                <span className="flex flex-wrap gap-1.5">
+                  <Confirmation
+                    titre={TC.deconnecterConfirmer(a.nom)}
+                    effet={TC.deconnecterEffet}
+                    bouton={TC.deconnecter}
+                    onConfirmer={() => geste({ geste: "deconnecter", session: a.id }, TC.appareilDeconnecte)}
+                  >
+                    {TC.deconnecter}
+                  </Confirmation>
+                  <Confirmation
+                    titre={TC.pasMoiConfirmer(a.nom)}
+                    effet={TC.pasMoiEffet}
+                    bouton={TC.pasMoi}
+                    onConfirmer={async () => {
+                      await geste({ geste: "pas-moi", session: a.id }, null);
+                      setMotDePasse(true);
+                    }}
+                  >
+                    {TC.pasMoi}
+                  </Confirmation>
+                </span>
               )}
             </li>
           ))}
         </ul>
+        <Fait texte={fait} />
+        {autres > 1 && (
+          <div>
+            <Confirmation
+              titre={TC.deconnecterAutresConfirmer}
+              effet={TC.deconnecterAutresEffet}
+              bouton={TC.deconnecterAutres}
+              onConfirmer={() => geste({ geste: "deconnecter-autres" }, TC.autresDeconnectes)}
+            >
+              {TC.deconnecterAutres}
+            </Confirmation>
+          </div>
+        )}
       </section>
-      {motDePasse && <NouveauMotDePasse fermer={() => setMotDePasse(false)} />}
+      {motDePasse && <ChangerMotDePasse facteurs={facteurs} intro={TC.pasMoiFait} id="nouveau-mot-de-passe" />}
     </>
-  );
-}
-
-function NouveauMotDePasse({ fermer }: { fermer: () => void }) {
-  const router = useRouter();
-  const [actuel, setActuel] = useState("");
-  const [nouveau, setNouveau] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [fait, setFait] = useState(false);
-  const [envoi, setEnvoi] = useState(false);
-
-  async function changer(e: React.FormEvent) {
-    e.preventDefault();
-    setErreur(null);
-    if (nouveau !== confirmation) return setErreur(TA.confirmationDifferente);
-    setEnvoi(true);
-    try {
-      await poster({ geste: "mot-de-passe", actuel, nouveau });
-      setFait(true);
-      router.refresh();
-    } catch (x) {
-      setErreur(x instanceof Error ? x.message : TC.erreurGenerale);
-    } finally {
-      setEnvoi(false);
-    }
-  }
-
-  if (fait)
-    return (
-      <section className={cadre}>
-        <p role="status" className="m-0 text-[14.5px] font-semibold text-ink">{TC.motDePasseChangeAutres}</p>
-        <div>
-          <button type="button" className="text-[13.5px] font-bold text-ink hover:underline" onClick={fermer}>{TA.fermer}</button>
-        </div>
-      </section>
-    );
-
-  const champMotDePasse = (id: string, titre: string, valeur: string, changer: (v: string) => void, auto: string) => (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id} className={etiquette}>{titre}</Label>
-      <Input id={id} type="password" required value={valeur} autoComplete={auto} onChange={(e) => changer(e.target.value)} className={champ} />
-    </div>
-  );
-
-  return (
-    <form onSubmit={changer} className={cadre} data-testid="nouveau-mot-de-passe">
-      <h2 className={titreBloc}>{TA.motDePasse}</h2>
-      <p role="status" className="m-0 text-[14px] text-muted-ink">{TC.pasMoiFait}</p>
-      <div className="grid gap-3 min-[700px]:grid-cols-3">
-        {champMotDePasse("pas-moi-actuel", TA.motDePasseActuel, actuel, setActuel, "current-password")}
-        {champMotDePasse("pas-moi-nouveau", TA.nouveauMotDePasse, nouveau, setNouveau, "new-password")}
-        {champMotDePasse("pas-moi-confirmation", TA.confirmerMotDePasse, confirmation, setConfirmation, "new-password")}
-      </div>
-      <Erreur texte={erreur} />
-      <div>
-        <button type="submit" disabled={envoi || !actuel || !nouveau || !confirmation} className={bouton}>
-          {TA.changerMotDePasse}
-        </button>
-      </div>
-    </form>
   );
 }

@@ -241,6 +241,11 @@ export async function changerCourrielALaPorte(titulaire: string, courriel: strin
   await porte("/interne/courriel", { titulaire, courriel }, env);
 }
 
+/** Le nouveau prénom du titulaire, à la porte (docs/clone-agent/24, étape 1) : celui que son clone emploie. Rejouable. */
+export async function changerPrenomALaPorte(titulaire: string, prenom: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/prenom", { titulaire, prenom }, env);
+}
+
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
   oublierSession(titulaire);
   await porte("/interne/effacer", { titulaire }, env);

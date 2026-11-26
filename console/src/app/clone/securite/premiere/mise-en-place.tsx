@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { renderSVG } from "uqr";
+import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { BOUTON, CHAMP, ETIQUETTE, Erreur } from "@/components/clone/carte";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
+import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
 /**
@@ -18,6 +20,7 @@ import { TC } from "@/lib/textes-clone";
  * peut passer : la double authentification est facultative.
  */
 export function MiseEnPlace() {
+  const { demanderPreuve, fenetre } = useAvecPreuve({ cle: false, code: false });
   const [motDePasse, setMotDePasse] = useState("");
   const [uri, setUri] = useState<string | null>(null);
   const [secours, setSecours] = useState<string[]>([]);
@@ -34,12 +37,13 @@ export function MiseEnPlace() {
     </Button>
   );
 
-  async function commencer(e: React.FormEvent) {
-    e.preventDefault();
+  async function commencer(): Promise<void> {
     setErreur(null);
     setEnvoi(true);
     const { data, error } = await authClient.twoFactor.enable({ password: motDePasse });
     setEnvoi(false);
+    // Plus de 10 minutes après l'inscription : la preuve d'identité d'abord, par un code reçu au courriel.
+    if (error?.code === PREUVE_ATTENDUE) return demanderPreuve(commencer);
     if (error || !data || !("totpURI" in data)) return setErreur(TC.erreurMotDePasse);
     setUri(data.totpURI);
     setSecours(data.backupCodes);
@@ -57,15 +61,19 @@ export function MiseEnPlace() {
 
   if (!uri)
     return (
-      <form onSubmit={commencer} className="flex flex-col gap-3.5">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
-          <Input id="mot-de-passe" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
-        </div>
-        <Erreur texte={erreur} />
-        <Button type="submit" disabled={envoi} className={BOUTON}>{TC.continuer}</Button>
-        {passer}
-      </form>
+      // La fenêtre de la preuve hors du formulaire : un submit dans un portail remonterait jusqu'à lui.
+      <>
+        {fenetre}
+        <form onSubmit={(e) => (e.preventDefault(), void commencer())} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
+            <Input id="mot-de-passe" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
+          </div>
+          <Erreur texte={erreur} />
+          <Button type="submit" disabled={envoi} className={BOUTON}>{TC.continuer}</Button>
+          {passer}
+        </form>
+      </>
     );
 
   if (!verifie)

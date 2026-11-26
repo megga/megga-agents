@@ -25,11 +25,22 @@ export type GenreActivite =
   | "double_authentification_retiree"
   | "cle_ajoutee"
   | "cle_retiree"
+  | "cle_renommee"
   | "codes_secours"
+  | "codes_secours_vus"
+  | "nom"
   | "courriel"
   | "sessions_fermees"
+  | "appareil_deconnecte"
   | "codes_faux"
   | "pas_moi";
+
+/**
+ * Les modifications qui partent aussi en courriel d'alerte à l'adresse du compte (docs/clone-agent/24 : chaque modification
+ * s'écrit dans l'activité et part en alerte). Pas la connexion (l'alerte de nouvel appareil s'en charge), ni le courriel et le
+ * mot de passe oublié, qui ont la leur.
+ */
+const SANS_ALERTE: GenreActivite[] = ["connexion", "courriel", "mot_de_passe_oublie"];
 
 /** Ce que la console sait de l'appareil d'une requête : son navigateur et la ville que Cloudflare a vue. */
 export type Contexte = { appareil?: string; ville?: string };
@@ -79,6 +90,8 @@ export async function noterActivite(b: Base, utilisateur: string, genre: GenreAc
     const lien = await cloneDe(b, utilisateur);
     if (!lien) return;
     const corps = { titulaire: lien.titulaire, genre, le: maintenant.getTime(), ...contexte };
+    // « Ce n'était pas moi » note l'appareil déconnecté, pas celui du geste : l'alerte ne le nomme pas.
+    if (!SANS_ALERTE.includes(genre)) void alerter(b, utilisateur, genre, genre === "pas_moi" ? {} : contexte, env);
     if (!(await rejouer(b, utilisateur, env, maintenant))) return mettreEnAttente(b, utilisateur, corps, maintenant);
     await porte("/interne/activite", corps, env).catch(async (e) => {
       if (perdu(e)) return console.error("activité refusée par la porte :", e instanceof RefusPorte ? e.statut : "panne");
@@ -88,6 +101,20 @@ export async function noterActivite(b: Base, utilisateur: string, genre: GenreAc
     console.error("activité du clone :", e instanceof Error ? e.message : "panne");
   }
 }
+
+/** Le courriel d'alerte d'une modification, à l'adresse du compte ; une panne se dit au journal, sans l'adresse. */
+async function alerter(b: Base, utilisateur: string, genre: GenreActivite, contexte: Contexte, env: Env): Promise<void> {
+  try {
+    const u = await b.un<{ email: string }>('SELECT email FROM "user" WHERE id = ?', utilisateur);
+    if (!u) return;
+    const texte = TC.alerteModificationTexte(TC.activiteGenres[genre] ?? TC.activiteAutre, contexte.appareil ?? null, contexte.ville ?? null, lienActivite(env));
+    await envoyer({ a: u.email, sujet: TC.alerteModificationSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env);
+  } catch (e) {
+    console.error("alerte de modification :", e instanceof Error ? e.message : "panne");
+  }
+}
+
+const lienActivite = (env: Env) => (env.APP_URL ? `${env.APP_URL.replace(/\/+$/, "")}/clone/securite/activite` : null);
 
 /** Un refus qu'aucun rejeu ne changera (événement invalide, titulaire effacé) : l'événement est abandonné. */
 const perdu = (e: unknown) => e instanceof RefusPorte && (e.statut === 400 || e.statut === 404);
@@ -147,8 +174,7 @@ export async function appareilALaConnexion(
     const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
     await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
     if (!connus) return { temoin: jeton, nouveau: false };
-    const lien = env.APP_URL ? `${env.APP_URL.replace(/\/+$/, "")}/clone/securite/activite` : null;
-    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lien);
+    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lienActivite(env));
     // L'envoi ne retarde pas la connexion ; une panne se dit au journal, sans l'adresse.
     void envoyer({ a: u.email, sujet: TC.alerteAppareilSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env).catch((e) =>
       console.error("alerte de nouvel appareil :", e instanceof Error ? e.message : "panne"),
