@@ -12,6 +12,7 @@ import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
+import { oublierPersonne, oublierRegle } from "./apprendre";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
@@ -248,8 +249,15 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!table) throw new Error("genre inconnu");
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
+    // Une personne oubliée emporte les décisions et leçons qui la visaient (lot C5) : son adresse, lue avant de l'effacer.
+    const courriel = c.genre === "personne" ? m.sql<{ courriel_c: string | null }>("SELECT courriel_c FROM personnes WHERE id = ?", c.id)[0]?.courriel_c : null;
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
-    if (c.genre === "regle") oublierTraduction(m, c.id);
+    if (c.genre === "regle") {
+      oublierTraduction(m, c.id);
+      // Une préférence apprise des retouches ne revient pas des mêmes retouches.
+      oublierRegle(m, c.id, false);
+    }
+    if (courriel) await oublierPersonne(m, await m.d(courriel, "personnes:courriel"));
     if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
     oublierVecteurs(m);
     return;

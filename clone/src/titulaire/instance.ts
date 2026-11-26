@@ -62,6 +62,7 @@ import * as mains from "./mains";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
+import * as apprendre from "./apprendre";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
@@ -1116,6 +1117,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     if (decision === "non") {
       validation.clore(m, id, "refuse");
+      // Une leçon (lot C5) : ce que le titulaire refuse.
+      await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'refuse', ?)",
         v.tache,
@@ -1127,6 +1130,7 @@ export class Titulaire extends DurableObject<Env> {
       return { etat: "refuse" };
     }
     let dist = 0;
+    const avant = typeof entree.corps === "string" ? entree.corps : undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
@@ -1158,6 +1162,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
+    // Une leçon (lot C5) : un « oui » seul, ou une retouche avec le texte d'avant ; un « oui » en lot n'apprend rien de neuf.
+    if (resultat !== "valide_lot") await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant });
     m.sql(
       "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
       v.tache,
@@ -1318,6 +1324,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "consolidation")
         await this.enSerie(async () => {
           await consolider(m);
+          // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
+          await apprendre.apprendre(m);
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));

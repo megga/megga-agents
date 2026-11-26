@@ -2,6 +2,7 @@
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
 import { traductionDe } from "./regles";
+import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, dossierDuTour } from "./identite";
@@ -334,6 +335,8 @@ export async function exporter(m: Magasin) {
     jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
+    // Les leçons (lot C5) : ce que le titulaire a fait de chaque proposition, et le texte d'une retouche tant qu'il est gardé.
+    lecons: await lecons(m),
     // Le journal de confidentialité : où chaque tâche a été traitée.
     confidentialite: await journalConfidentialite(m, -1),
     // Les brouillons du premier service (C3.4), avec le texte gardé ou corrigé par le titulaire.
@@ -371,6 +374,8 @@ export function releve(m: Magasin): Record<string, number | string> {
     ...m.jauge(),
   };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
+  // La ressemblance (lot C5) : la part de « oui » sans retouche et la distance des retouches, cette semaine et la précédente.
+  Object.assign(r, ressemblance(m));
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");
   r.faits = m.compte("SELECT COUNT(*) AS n FROM faits");
@@ -419,4 +424,18 @@ export async function journalConfidentialite(m: Magasin, limite = 100) {
     l.push({ tache: t.id, le: new Date(t.cree_le).toISOString(), cause, chez: t.exterieur ? ("partenaire" as const) : ("megga" as const), masques: t.masques });
   }
   return { niveau: m.config().clone.niveau, taches: l };
+}
+
+/** Les leçons du titulaire (lot C5), lisibles : la situation, son geste, et le texte d'une retouche tant qu'il est gardé. */
+async function lecons(m: Magasin) {
+  const l = [];
+  for (const x of m.sql<{ resultat: string; situation_c: string; avant_c: string | null; apres_c: string | null; le: number }>("SELECT resultat, situation_c, avant_c, apres_c, le FROM lecons ORDER BY id"))
+    l.push({
+      situation: await m.d(x.situation_c, "lecons:situation"),
+      resultat: x.resultat,
+      ...(x.avant_c ? { propose: await m.d(x.avant_c, "lecons:avant") } : {}),
+      ...(x.apres_c ? { envoye: await m.d(x.apres_c, "lecons:apres") } : {}),
+      le: new Date(x.le).toISOString(),
+    });
+  return l;
 }
