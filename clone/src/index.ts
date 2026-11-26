@@ -88,7 +88,7 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
   if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
   const prenom = texte(c.prenom, "prénom", 40);
-  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom)) throw new Refus("prénom invalide");
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
   const pays = texte(c.pays, "pays", 2);
   const consentements = (c.consentements ?? {}) as Record<string, unknown>;
   if (consentements.traitement !== true || consentements.comptes !== true)
@@ -190,6 +190,24 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(ligne.empreinte_courriel, ligne.id).run();
     throw e;
   }
+  return reponse({ change: true });
+}
+
+/** Un prénom : des lettres, l'apostrophe, l'espace et le trait d'union, 40 au plus. */
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+
+/**
+ * Le nouveau prénom d'un titulaire (docs/clone-agent/24, étape 1), dit par la console après la preuve d'identité : celui de
+ * l'instance, que le clone emploie. L'annuaire ne le garde pas.
+ */
+async function changerPrenom(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const prenom = texte(corps.prenom, "prénom", 40).trim();
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).changerPrenom(prenom);
   return reponse({ change: true });
 }
 
@@ -367,9 +385,10 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/activite"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
     if (chemin === "/interne/courriel") return changerCourriel(env, r);
+    if (chemin === "/interne/prenom") return changerPrenom(env, r);
     if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.

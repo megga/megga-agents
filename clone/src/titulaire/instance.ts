@@ -196,6 +196,16 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("courriel_c", await m.c(courriel, "reglages:courriel"));
   }
 
+  /**
+   * Le nouveau prénom du titulaire, changé depuis la console (docs/clone-agent/24, étape 1) : celui que le clone emploie pour
+   * lui parler et pour le reconnaître dans ses mails. Le changement se rejoue sans dommage.
+   */
+  async changerPrenom(prenom: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.poser("prenom_c", await m.c(prenom, "reglages:prenom"));
+  }
+
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
