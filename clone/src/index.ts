@@ -184,8 +184,24 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+  await effacerDeLAnnuaire(env, ligne.id);
   return reponse(recu);
+}
+
+/** Un titulaire effacé : sa ligne de l'annuaire et sa tranche en attente, s'il en a une. */
+const effacerDeLAnnuaire = (env: Env, id: string) =>
+  env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM tranches WHERE titulaire = ?").bind(id), env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(id)]);
+
+/**
+ * Les tranches de dépassement à prélever (docs/clone-agent/22), pour la console seule : le titulaire, son client Stripe, le
+ * montant, la date de la demande. La console prélève chacune d'avance, avec la clé d'idempotence `tranche:<titulaire>:<date>`
+ * (deux lectures de la même demande ne prélèvent qu'une fois) et les métadonnées { titulaire, tranche: "1" } sur la facture.
+ */
+async function tranchesAPrelever(env: Env): Promise<Response> {
+  const l = await env.ANNUAIRE.prepare(
+    "SELECT t.titulaire, a.stripe_client AS client, t.montant, t.demandee_le FROM tranches t JOIN titulaires a ON a.id = t.titulaire WHERE a.etat = 'actif' ORDER BY t.demandee_le LIMIT 100",
+  ).all<{ titulaire: string; client: string | null; montant: number; demandee_le: number }>();
+  return reponse(l.results);
 }
 
 /** Les événements de Stripe, signés (`stripe-signature: t=…,v1=…`, HMAC de `t.corps`), refusés au-delà de 5 minutes. */
@@ -230,6 +246,8 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
     .bind(offre, paiement ? (lu.client ?? null) : null, ligne.id)
     .run();
+  // La tranche payée ou refusée n'est plus à prélever.
+  if (lu.geste.genre === "tranche" || lu.geste.genre === "tranche_refusee") await env.ANNUAIRE.prepare("DELETE FROM tranches WHERE titulaire = ?").bind(ligne.id).run();
   if (lu.geste.genre === "impaye" || lu.geste.genre === "fin") console.log(JSON.stringify({ porte: "stripe", genre: lu.geste.genre, offre }));
   return reponse({ recu: true });
 }
@@ -306,6 +324,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     return naissance(env, await lireCorps(r), false);
   }
+  if (r.method === "GET" && chemin === "/interne/tranches") return (await consoleAutorisee(env, r)) ? tranchesAPrelever(env) : erreur("non autorisé", 401);
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("introuvable", 404);
   if (r.method === "POST" && chemin === "/stripe") return stripe(env, r);
@@ -348,6 +367,14 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
+    case "GET /depassement":
+      return reponse(await moi.depassement());
+    case "PUT /depassement": {
+      const c = await lireCorps(r);
+      if (typeof c.actif !== "boolean") throw new Refus("actif : oui ou non");
+      if (c.plafond !== undefined && c.plafond !== null && typeof c.plafond !== "number") throw new Refus("plafond : un nombre, ou null pour aucun");
+      return reponse(await moi.reglerDepassement({ actif: c.actif, ...(c.plafond !== undefined ? { plafond: c.plafond as number | null } : {}) }));
+    }
     case "GET /portrait":
       return reponse(await moi.portrait());
     case "POST /portrait/corriger": {
@@ -496,7 +523,7 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.exporter());
     case "DELETE /compte": {
       const recu = await moi.effacer();
-      await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+      await effacerDeLAnnuaire(env, ligne.id);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {

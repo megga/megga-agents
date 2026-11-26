@@ -3,7 +3,7 @@
 
 import { createExecutionContext, createScheduledController, env, runInDurableObject, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { OFFRES, type Offre, PLAFOND_PAR_RECHARGE, RECHARGE } from "../commun/offres";
+import { OFFRES, type Offre, PART_PLAFOND_PAYE, PLAFOND_PAR_RECHARGE, PRIX_CREDIT_USAGE, RECHARGE, TRANCHE } from "../commun/offres";
 import porte from "../src/index";
 import { lire, metadonnees } from "../src/porte/facturation";
 import { instanceDe } from "../src/porte/instances";
@@ -270,5 +270,105 @@ describe("la trésorerie", () => {
     expect(plafonds.anthropic).toBe(500);
     // Chaque fournisseur a sa part : celle des modèles maison reste sous son plancher de 20 $.
     expect(plafonds.maison).toBe(20);
+  });
+});
+
+describe("le dépassement, payé d'avance par tranches", () => {
+  const CONSOLE = { authorization: "Bearer jeton-de-la-console-des-essais-32-caracteres-au-moins" };
+  const regler = (jeton: string, corps: Json) =>
+    SELF.fetch("https://clone.megga.ai/depassement", { method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${jeton}` }, body: JSON.stringify(corps) }).then(async (r) => ({ statut: r.status, corps: (await r.json()) as Json }));
+  const aPrelever = async () => (await appel("/interne/tranches", { entetes: CONSOLE })).corps as unknown as Json[];
+  const tranche = (titulaire: string, client: string, centimes = TRANCHE * 100) => stripe("invoice.paid", { customer: client, amount_paid: centimes, metadata: { titulaire, tranche: "1" } });
+
+  it("chaque crédit au-delà coûte plus que le compris, moins que l'offre du dessous et que l'usage seul ; une tranche tient dans ce qu'elle ajoute au plafond", () => {
+    const ordre: Offre[] = ["plus", "pro", "ultra"];
+    let dessous = PRIX_CREDIT_USAGE;
+    for (const nom of ordre) {
+      const o = OFFRES[nom];
+      expect(o.prixCreditDepassement, nom).not.toBeNull();
+      expect(o.prixMois / o.credits, nom).toBeLessThanOrEqual(o.prixCreditDepassement as number);
+      expect(o.prixCreditDepassement as number, nom).toBeLessThan(dessous);
+      dessous = o.prixCreditDepassement as number;
+      // Les crédits d'une tranche, à 2,3 centimes, tiennent dans les 60 % qu'elle ajoute au plafond du mois.
+      expect(Math.floor(TRANCHE / (o.prixCreditDepassement as number)) * 0.023, nom).toBeLessThanOrEqual(TRANCHE * PART_PLAFOND_PAYE);
+    }
+    expect(Math.floor(TRANCHE / PRIX_CREDIT_USAGE) * 0.023).toBeLessThanOrEqual(TRANCHE * PART_PLAFOND_PAYE);
+  });
+
+  it("la tranche se demande avant la fin des crédits, se prélève par la console, et n'arrive qu'une fois payée", async () => {
+    const { jeton, titulaire } = await inscrire("depassement@exemple.fr");
+    expect((await regler(jeton, { actif: true })).statut).toBe(400);
+    await stripe("checkout.session.completed", { customer: "cus_dep", metadata: { titulaire, offre: "plus" } });
+    const parTranche = Math.floor(TRANCHE / (OFFRES.plus.prixCreditDepassement as number));
+    // Activé avec assez de crédits : rien à prélever ; le plafond est le prix de l'abonnement.
+    let d = (await regler(jeton, { actif: true })).corps;
+    expect(d).toMatchObject({ actif: true, plafond: OFFRES.plus.prixMois, credits_par_tranche: parTranche, demandee: false });
+    expect((await aPrelever()).some((x) => x.titulaire === titulaire)).toBe(false);
+    // Plus qu'un cinquième d'une tranche : la tranche suivante est demandée, une seule fois.
+    await magasin(titulaire, (m) => m.poser("credits_utilises", OFFRES.plus.credits - Math.ceil(parTranche / 5)));
+    d = (await regler(jeton, { actif: true })).corps;
+    expect(d.demandee).toBe(true);
+    await regler(jeton, { actif: true });
+    expect((await aPrelever()).filter((x) => x.titulaire === titulaire)).toEqual([expect.objectContaining({ titulaire, client: "cus_dep", montant: TRANCHE })]);
+    expect((await appel("/interne/tranches")).statut).toBe(401);
+    // Rien n'arrive avant le paiement.
+    expect((await appel("/moi", { jeton })).corps.credits.recharges).toBe(0);
+    const avant = await magasin(titulaire, (m) => m.depenseDuJour().plafondMois);
+    await tranche(titulaire, "cus_dep");
+    const moi = (await appel("/moi", { jeton })).corps;
+    expect(moi.credits.recharges).toBe(parTranche);
+    expect(moi.depassement).toMatchObject({ paye_mois: TRANCHE, demandee: false });
+    expect(await magasin(titulaire, (m) => m.depenseDuJour().plafondMois)).toBe(avant + TRANCHE * PART_PLAFOND_PAYE * 1_000_000);
+    expect((await aPrelever()).some((x) => x.titulaire === titulaire)).toBe(false);
+  });
+
+  it("le plafond choisi arrête les tranches et prévient à 80 % ; sans plafond, elles continuent", async () => {
+    const { jeton, titulaire } = await inscrire("plafond-dep@exemple.fr");
+    await stripe("checkout.session.completed", { customer: "cus_plaf", metadata: { titulaire, offre: "pro" } });
+    expect((await regler(jeton, { actif: true, plafond: 5 })).statut).toBe(400);
+    await regler(jeton, { actif: true, plafond: TRANCHE });
+    await tranche(titulaire, "cus_plaf");
+    await magasin(titulaire, (m) => m.poser("credits_utilises", m.jauge().inclus + m.jauge().recharges));
+    expect((await regler(jeton, { actif: true })).corps).toMatchObject({ plafond: TRANCHE, demandee: false });
+    expect(await magasin(titulaire, (m) => m.demanderTranche())).toBe(false);
+    const notes = ((await appel("/notifications", { jeton })).corps as unknown as { texte: string }[]).map((x) => x.texte);
+    expect(notes.filter((t) => /plafond que vous avez choisi/.test(t))).toHaveLength(1);
+    // Sans limite (le choix du titulaire) : la tranche suivante est demandée.
+    expect((await regler(jeton, { actif: true, plafond: null })).corps).toMatchObject({ plafond: null, demandee: true });
+  });
+
+  it("un prélèvement refusé arrête les tranches de la période ; le titulaire relance en réglant de nouveau", async () => {
+    const { jeton, titulaire } = await inscrire("refus-dep@exemple.fr");
+    await stripe("checkout.session.completed", { customer: "cus_refus", metadata: { titulaire, offre: "ultra" } });
+    await magasin(titulaire, (m) => m.poser("credits_utilises", OFFRES.ultra.credits));
+    expect((await regler(jeton, { actif: true, plafond: null })).corps.demandee).toBe(true);
+    await stripe("invoice.payment_failed", { customer: "cus_refus", metadata: { titulaire, tranche: "1" } });
+    expect((await appel("/moi", { jeton })).corps).toMatchObject({ offre: "ultra", impaye: false, depassement: { refuse: true, demandee: false } });
+    expect((await aPrelever()).some((x) => x.titulaire === titulaire)).toBe(false);
+    expect(await magasin(titulaire, (m) => m.demanderTranche())).toBe(false);
+    expect((await regler(jeton, { actif: true, plafond: null })).corps).toMatchObject({ refuse: false, demandee: true });
+  });
+
+  it("les crédits de tranches pas utilisés passent à la période suivante, avec leur part du plafond", async () => {
+    const { titulaire } = await inscrire("report-dep@exemple.fr");
+    await stripe("checkout.session.completed", { customer: "cus_report", metadata: { titulaire, offre: "plus" } });
+    await tranche(titulaire, "cus_report");
+    const parTranche = Math.floor(TRANCHE / (OFFRES.plus.prixCreditDepassement as number));
+    const r = await magasin(titulaire, (m) => {
+      // Les compris et la moitié de la tranche utilisés ; puis la période change.
+      m.poser("credits_utilises", OFFRES.plus.credits + parTranche / 2);
+      m.poser("periode", "periode-passee");
+      return { jauge: m.jauge(), paye: Number(m.reglage("tranches_paye")), mois: Number(m.reglage("tranches_mois")) };
+    });
+    expect(r.jauge).toMatchObject({ utilises: 0, recharges: parTranche / 2 });
+    expect(r.paye).toBeCloseTo(TRANCHE / 2, 2);
+    // Le plafond choisi par le titulaire repart de zéro : la tranche a été payée la période d'avant.
+    expect(r.mois).toBe(0);
+  });
+
+  it("une tranche payée quand l'offre n'a plus de dépassement donne quand même ses crédits, au prix de l'usage seul", async () => {
+    const { jeton, titulaire } = await inscrire("tranche-free@exemple.fr");
+    await tranche(titulaire, "cus_free");
+    expect((await appel("/moi", { jeton })).corps.credits.recharges).toBe(Math.floor(TRANCHE / PRIX_CREDIT_USAGE));
   });
 });

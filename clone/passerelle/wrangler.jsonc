@@ -44,6 +44,36 @@
     // du jour des payants, que la porte pose chaque heure. Les deux ensemble : au plus 70 % de la recette en modèles.
     "PART_RECETTE_ANTHROPIC": "0.5",
     "PART_RECETTE_MAISON": "0.2"
+  },
+  // La beta (docs/clone-agent/22) : megga-clone-passerelle-beta, sa propre trésorerie, des plafonds plus bas.
+  "env": {
+    "beta": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
+      "ai": { "binding": "AI" },
+      "vars": {
+        "MODELE_LEGER": "claude-haiku-5-5",
+        "MODELE_STANDARD": "claude-sonnet-5-5",
+        "MODELE_DIFFICILE": "claude-opus-5-5",
+        "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
+        "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
+        "MAISON_MODELE_VECTEURS": "@cf/baai/bge-m3",
+        "PRIX_MAISON_VECTEURS": "0.0118,0,0",
+        "PRIX_LEGER": "0.1,0.5,0.01",
+        "PRIX_LEGER_LONG": "0.5,2.5,0.05",
+        "PRIX_STANDARD": "2,10,0.1",
+        "PRIX_DIFFICILE": "4,20,0.2",
+        "PRIX_MAISON_PETIT": "0.2,0.3,0",
+        "PRIX_MAISON_GRAND": "0.35,0.75,0",
+        // La beta n'a pas de recette réelle (Stripe en mode test) : des planchers bas, et aucune part de la recette.
+        "PLAFOND_JOUR_ANTHROPIC": "10",
+        "PLAFOND_JOUR_MAISON": "5",
+        "PART_GRATUIT": "0.3",
+        "PART_RECETTE_ANTHROPIC": "0",
+        "PART_RECETTE_MAISON": "0"
+      }
+    }
   }
-  // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
+  // Secret (clone/secrets.sh ; --beta pour la beta) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
 }

@@ -5,7 +5,7 @@
 
 import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/config";
 import type { Connu } from "../../commun/modele";
-import { type Offre, OFFRES, PLAFOND_PAR_RECHARGE, RECHARGE, SEUIL_ALERTE } from "../../commun/offres";
+import { type Offre, OFFRES, PART_PLAFOND_PAYE, SEUIL_ALERTE, TRANCHE } from "../../commun/offres";
 import type { Env } from "../env";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
@@ -137,23 +137,88 @@ export class Magasin {
     return debut > 0 ? debutDePeriode(debut, t) : new Date(t).toISOString().slice(0, 7);
   }
 
-  /** Une nouvelle période remet les compteurs du mois à zéro. */
+  /**
+   * Une nouvelle période remet les compteurs du mois à zéro. Les crédits des tranches de dépassement payées et pas encore
+   * utilisés passent à la suivante, avec la part du plafond qu'ils ont payée : rien de payé ne se perd (docs/clone-agent/22).
+   */
   periode(): void {
     const mois = this.clePeriode();
     if (this.reglage("periode") !== mois) {
+      const tranches = Number(this.reglage("tranches_credits") ?? 0);
+      let reportes = 0;
+      let payeReporte = 0;
+      if (tranches > 0) {
+        // Les crédits se prennent dans l'ordre : compris, recharges, puis tranches. Ce qui reste est donc d'abord aux tranches.
+        const inclus = (OFFRES[(this.reglage("offre") ?? "free") as Offre] ?? OFFRES.free).credits;
+        const reste = inclus + Number(this.reglage("recharges") ?? 0) + tranches - Number(this.reglage("credits_utilises") ?? 0);
+        reportes = Math.max(0, Math.min(tranches, reste));
+        payeReporte = Math.round((Number(this.reglage("tranches_paye") ?? 0) * reportes * 100) / tranches) / 100;
+      }
       this.poser("periode", mois);
       this.poser("credits_utilises", 0);
       this.poser("recharges", 0);
       this.poser("mails_tries", 0);
+      this.poser("paye_mois", 0);
+      this.poser("tranches_credits", reportes);
+      this.poser("tranches_paye", payeReporte);
+      this.poser("tranches_mois", 0);
     }
   }
 
+  /** La jauge : `recharges` compte tous les crédits achetés de la période (recharges et tranches de dépassement). */
   jauge(): { inclus: number; recharges: number; utilises: number; reste: number } {
     this.periode();
-    const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
-    const recharges = Number(this.reglage("recharges") ?? 0);
+    const inclus = (OFFRES[(this.reglage("offre") ?? "free") as Offre] ?? OFFRES.free).credits;
+    const recharges = Number(this.reglage("recharges") ?? 0) + Number(this.reglage("tranches_credits") ?? 0);
     const utilises = Number(this.reglage("credits_utilises") ?? 0);
     return { inclus, recharges, utilises, reste: Math.max(0, inclus + recharges - utilises) };
+  }
+
+  /**
+   * Le dépassement du titulaire (commun/offres.ts, TRANCHE) : choisi ou non, son plafond du mois (null : sans limite), ce qu'il
+   * a payé en tranches cette période, et si la tranche suivante est à prélever.
+   */
+  depassement(): { actif: boolean; plafond: number | null; payeMois: number; prixCredit: number | null; creditsTranche: number; demandee: boolean; refuse: boolean; aPrelever: boolean } {
+    const j = this.jauge();
+    const o = OFFRES[(this.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
+    const prixCredit = o.prixCreditDepassement;
+    const actif = this.reglage("depassement") === "1" && prixCredit !== null;
+    const brut = this.reglage("depassement_plafond");
+    const plafond = brut === null || brut === "" ? null : Number(brut);
+    const payeMois = Number(this.reglage("tranches_mois") ?? 0);
+    const creditsTranche = prixCredit ? Math.floor(TRANCHE / prixCredit) : 0;
+    // Une demande vaut 24 heures : sans paiement ni refus d'ici là, le clone la redemande.
+    const demandee = Date.now() - Number(this.reglage("tranche_demandee_le") ?? 0) < 86_400_000;
+    const refuse = this.reglage("tranche_refusee") === this.reglage("periode");
+    const aPrelever = actif && !demandee && !refuse && j.reste <= Math.ceil(creditsTranche / 5) && (plafond === null || payeMois + TRANCHE <= plafond);
+    return { actif, plafond, payeMois, prixCredit, creditsTranche, demandee, refuse, aPrelever };
+  }
+
+  /**
+   * Après chaque tâche payée : demander la tranche suivante quand il le faut (une ligne de l'annuaire, que la console lit et
+   * prélève chez Stripe), et prévenir à 80 % du plafond du dépassement, une fois par période.
+   */
+  async demanderTranche(): Promise<boolean> {
+    const d = this.depassement();
+    const periode = this.reglage("periode") ?? "";
+    if (d.actif && d.plafond !== null && d.payeMois >= d.plafond * SEUIL_ALERTE && this.reglage("alerte_depassement") !== periode) {
+      this.poser("alerte_depassement", periode);
+      this.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await this.c(`Vous avez utilisé ${Math.round(SEUIL_ALERTE * 100)}\u00a0% du plafond que vous avez choisi pour continuer à l'usage ce mois-ci.`, "notifications:texte"), Date.now());
+    }
+    if (!d.aPrelever) return false;
+    this.poser("tranche_demandee_le", Date.now());
+    try {
+      await this.env.ANNUAIRE.prepare("INSERT INTO tranches (titulaire, montant, demandee_le) VALUES (?, ?, ?) ON CONFLICT(titulaire) DO UPDATE SET montant = excluded.montant, demandee_le = excluded.demandee_le")
+        .bind(this.titulaire, TRANCHE, Date.now())
+        .run();
+    } catch {
+      // L'annuaire injoignable : la demande sera refaite après la tâche suivante.
+      this.poser("tranche_demandee_le", 0);
+      console.log(JSON.stringify({ instance: "tranche-non-demandee" }));
+      return false;
+    }
+    this.compter("tranches_demandees");
+    return true;
   }
 
   /**
@@ -161,6 +226,7 @@ export class Magasin {
    * une recharge qui le ferait repasser sous le seuil.
    */
   async alerteCredits(): Promise<boolean> {
+    await this.demanderTranche();
     const j = this.jauge();
     const total = j.inclus + j.recharges;
     if (!total || j.utilises < total * SEUIL_ALERTE) return false;
@@ -211,10 +277,10 @@ export class Magasin {
     const o = OFFRES[(this.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
     const plafond = Math.round(o.plafondJour * 1_000_000);
     const mois = this.depenseDuMois();
-    // Les recharges du mois en cours seulement : un nouveau mois les remet à zéro.
+    // Ce qui est payé en plus de l'abonnement pour cette période (recharges, tranches) relève le plafond du mois.
     this.periode();
-    const recharges = Number(this.reglage("recharges") ?? 0);
-    const plafondMois = Math.round((o.plafondMois + (recharges / RECHARGE) * PLAFOND_PAR_RECHARGE) * 1_000_000);
+    const paye = Number(this.reglage("paye_mois") ?? 0) + Number(this.reglage("tranches_paye") ?? 0);
+    const plafondMois = Math.round((o.plafondMois + paye * PART_PLAFOND_PAYE) * 1_000_000);
     return { depense, plafond, mois, plafondMois, atteint: depense >= plafond || mois >= plafondMois };
   }
 

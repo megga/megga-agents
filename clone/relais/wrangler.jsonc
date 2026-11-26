@@ -28,6 +28,27 @@
     "MICROSOFT_COMPTES_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
     "MICROSOFT_JETONS_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
     "MICROSOFT_GRAPH_URL": "https://graph.microsoft.com"
+  },
+  // La beta (docs/clone-agent/22) : megga-clone-relais-beta. Les retours passent par la console beta (beta.megga.ai) ; ses
+  // adresses s'ajoutent au client OAuth de Google et à l'application Microsoft, à côté de celles de la production.
+  "env": {
+    "beta": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "vars": {
+        "GOOGLE_RETOUR": "https://beta.megga.ai/api/clone/google",
+        "OUTILS_RETOUR": "https://beta.megga.ai/api/clone/outils",
+        "COMPOSIO_URL": "https://backend.composio.dev/api/v3.1",
+        "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+        "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token",
+        "GOOGLE_GMAIL_URL": "https://gmail.googleapis.com",
+        "GOOGLE_AGENDA_URL": "https://www.googleapis.com",
+        "MICROSOFT_RETOUR": "https://beta.megga.ai/api/clone/microsoft",
+        "MICROSOFT_COMPTES_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+        "MICROSOFT_JETONS_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+        "MICROSOFT_GRAPH_URL": "https://graph.microsoft.com"
+      }
+    }
   }
   // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien) ;
   // MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (l'application Microsoft Entra de MEGGA, créée par Julien).

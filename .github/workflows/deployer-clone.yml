@@ -1,26 +1,37 @@
 name: déployer le clone
 
-# Le clone (clone/, docs/clone-agent/15-deploiement.md) : sa passerelle des modèles, puis sa porte et l'annuaire.
-# Seulement à la main, depuis main, et seulement si l'on écrit « Fusionne et déploie ».
+# Le clone (clone/, docs/clone-agent/15-deploiement.md) : sa passerelle des modèles, son relais, puis sa porte et l'annuaire.
+# Seulement à la main. Deux cibles (docs/clone-agent/22, décision de Thomas du 26.11.2026) :
+#  - « production » (clone.megga.ai) : depuis main, et seulement si l'on écrit « Fusionne et déploie » ;
+#  - « beta » (clone-beta.megga.ai, pour beta.megga.ai) : depuis n'importe quelle branche, pour essayer en ligne avant de
+#    fusionner, si l'on écrit « Déploie en beta ». Ses Workers, son annuaire et ses secrets sont à part.
 on:
   workflow_dispatch:
     inputs:
+      cible:
+        description: "production ou beta"
+        required: true
+        type: choice
+        options: [beta, production]
+        default: beta
       confirmation:
-        description: "Écrire : Fusionne et déploie"
+        description: "Écrire : Fusionne et déploie (production), ou Déploie en beta (beta)"
         required: true
 
 permissions:
   contents: read
 
-# Un seul déploiement à la fois : deux lancements ne se croisent jamais, migrations comprises.
+# Un seul déploiement à la fois par cible : deux lancements ne se croisent jamais, migrations comprises.
 concurrency:
-  group: deployer-clone
+  group: deployer-clone-${{ github.event.inputs.cible }}
   cancel-in-progress: false
 
 jobs:
   # Les essais, sur une machine qui ne voit aucun secret.
   essais:
-    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
+    if: >-
+      ${{ (github.event.inputs.cible == 'production' && github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main')
+      || (github.event.inputs.cible == 'beta' && github.event.inputs.confirmation == 'Déploie en beta') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,6 +52,11 @@ jobs:
     defaults:
       run:
         working-directory: clone
+    env:
+      # La production est l'environnement du haut des fichiers de wrangler (--env ""), la beta leur environnement « beta ».
+      # (Dans une expression de GitHub, '' vaut faux : « production && '' || 'beta' » donnerait toujours beta.)
+      CIBLE: ${{ github.event.inputs.cible == 'beta' && 'beta' || '' }}
+      ANNUAIRE: ${{ github.event.inputs.cible == 'production' && 'megga-clone-annuaire' || 'megga-clone-annuaire-beta' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -51,22 +67,22 @@ jobs:
       # L'ordre : l'annuaire d'abord (le code nouveau lit ses colonnes nouvelles), puis la passerelle et le relais (la porte
       # s'y relie par des liaisons de service), puis la porte.
       - name: L'annuaire est à jour
-        run: npx wrangler d1 migrations apply megga-clone-annuaire --remote
+        run: npx wrangler d1 migrations apply "$ANNUAIRE" --remote --env="$CIBLE"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: La passerelle des modèles
-        run: npx wrangler deploy -c passerelle/wrangler.jsonc --tag "${GITHUB_SHA::12}"
+        run: npx wrangler deploy -c passerelle/wrangler.jsonc --env="$CIBLE" --tag "${GITHUB_SHA::12}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Le relais des connecteurs
-        run: npx wrangler deploy -c relais/wrangler.jsonc --tag "${GITHUB_SHA::12}"
+        run: npx wrangler deploy -c relais/wrangler.jsonc --env="$CIBLE" --tag "${GITHUB_SHA::12}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: La porte et les instances des titulaires
-        run: npx wrangler deploy --tag "${GITHUB_SHA::12}"
+        run: npx wrangler deploy --env="$CIBLE" --tag "${GITHUB_SHA::12}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

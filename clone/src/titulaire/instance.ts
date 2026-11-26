@@ -9,7 +9,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Niveau } from "../../commun/modele";
-import { type Facturation, type Offre, OFFRES, POIDS, RANG_OFFRE, RECHARGE } from "../../commun/offres";
+import { type Facturation, type Offre, OFFRES, POIDS, PRIX_CREDIT_USAGE, PRIX_RECHARGE, RANG_OFFRE, RECHARGE, TRANCHE } from "../../commun/offres";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
 import {
@@ -179,6 +179,7 @@ export class Titulaire extends DurableObject<Env> {
       coupe: m.reglage("coupe_megga") === "1",
       // Un paiement refusé : le clone tourne dans les limites du gratuit jusqu'au paiement (docs/clone-agent/22).
       impaye: m.reglage("impaye") === "1",
+      depassement: this.lireDepassement(),
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now()),
@@ -214,6 +215,25 @@ export class Titulaire extends DurableObject<Env> {
     m.periode();
     if (f.genre === "recharge") {
       m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
+      m.poser("paye_mois", Number(m.reglage("paye_mois") ?? 0) + PRIX_RECHARGE);
+      return offre();
+    }
+    // Une tranche de dépassement payée : ses crédits, au prix de l'offre (celui de l'usage seul si l'offre n'a plus de
+    // dépassement : rien de payé ne se perd), et sa part du plafond du mois. Comptée quel que soit l'ordre d'arrivée.
+    if (f.genre === "tranche") {
+      const prix = OFFRES[offre()]?.prixCreditDepassement ?? PRIX_CREDIT_USAGE;
+      m.poser("tranches_credits", Number(m.reglage("tranches_credits") ?? 0) + Math.floor(f.montant / prix));
+      m.poser("tranches_paye", Number(m.reglage("tranches_paye") ?? 0) + f.montant);
+      m.poser("tranches_mois", Number(m.reglage("tranches_mois") ?? 0) + f.montant);
+      m.poser("tranche_demandee_le", 0);
+      m.compter("tranches_payees");
+      return offre();
+    }
+    if (f.genre === "tranche_refusee") {
+      m.poser("tranche_demandee_le", 0);
+      // Plus aucune tranche demandée cette période : le titulaire voit pourquoi, et choisit (une autre carte, une autre offre).
+      m.poser("tranche_refusee", m.reglage("periode") ?? "");
+      m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c("Le prélèvement pour continuer à l'usage n'est pas passé. Votre clone s'arrête à la fin de ses crédits ; vérifiez votre moyen de paiement.", "notifications:texte"), Date.now());
       return offre();
     }
     if (quand < Number(m.reglage("facturation_le") ?? 0)) return offre();
@@ -262,6 +282,36 @@ export class Titulaire extends DurableObject<Env> {
       if (avant !== "free" || impaye) await noter("Votre abonnement est terminé. Votre clone garde tout ce qu'il sait et continue avec l'offre gratuite.");
     }
     return offre();
+  }
+
+  private lireDepassement() {
+    const d = this.m.depassement();
+    return { actif: d.actif, possible: d.prixCredit !== null, plafond: d.plafond, paye_mois: d.payeMois, prix_credit: d.prixCredit, credits_par_tranche: d.creditsTranche, tranche: TRANCHE, demandee: d.demandee, refuse: d.refuse };
+  }
+
+  async depassement() {
+    this.m.titulaire;
+    return this.lireDepassement();
+  }
+
+  /**
+   * Continuer à l'usage quand les crédits sont épuisés (docs/clone-agent/10 et 22) : le titulaire l'active ou non, et choisit son
+   * plafond du mois, ou aucun (null). Activé sans plafond donné, le plafond est le prix de son abonnement. Changer de plafond
+   * lève un refus de prélèvement de la période : le titulaire a vu la notification et choisit de reprendre.
+   */
+  async reglerDepassement(r: { actif: boolean; plafond?: number | null }) {
+    const m = this.m;
+    m.titulaire;
+    const o = OFFRES[(m.reglage("offre") ?? "free") as Offre] ?? OFFRES.free;
+    if (r.actif && o.prixCreditDepassement === null) throw new Error("continuer à l'usage : non disponible dans votre offre");
+    if (r.plafond !== undefined && r.plafond !== null && (!Number.isFinite(r.plafond) || r.plafond < TRANCHE || r.plafond > 100_000))
+      throw new Error(`plafond invalide : au moins ${TRANCHE}, ou aucun`);
+    m.poser("depassement", r.actif ? 1 : 0);
+    if (r.plafond !== undefined) m.poser("depassement_plafond", r.plafond === null ? "" : Math.floor(r.plafond));
+    else if (r.actif && m.reglage("depassement_plafond") === null) m.poser("depassement_plafond", o.prixMois);
+    m.poser("tranche_refusee", "");
+    if (r.actif) await m.demanderTranche();
+    return this.lireDepassement();
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
@@ -1306,6 +1356,9 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));
+    // Une tranche de dépassement demandée il y a plus de 24 heures, sans paiement ni refus : redemandée, même si le clone, à
+    // court de crédits, ne fait plus de tâche payée (docs/clone-agent/22).
+    if (m.reglage("depassement") === "1") await m.demanderTranche().catch(() => undefined);
     // Les propositions échues dont l'échéance s'est perdue.
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
       await this.enSerie(() => validation.expirerEchues(m));

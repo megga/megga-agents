@@ -2,7 +2,17 @@
 
 Demande de Thomas (25.11.2026) : l'infrastructure de Megga Agents est-elle prête pour la production, et prête à grandir avec le nombre de clients ? Chaque nouveau client doit avoir son instance, et son paiement doit couvrir ses frais de serveurs. Si le client arrête de payer, on réduit ce qu'il coûte. Le modèle de rentabilité doit tenir à tout instant.
 
-Ce fichier dit ce qui est prêt, ce qui manque et dans quel ordre le faire. Il décrit aussi ce que la PR qui l'accompagne ajoute au clone. Rien n'est déployé, aucun compte (Cloudflare, Stripe, Anthropic) n'a été touché : tout réglage en ligne est une marche à suivre pour Julien.
+Ce fichier dit ce qui est prêt, ce qui manque et dans quel ordre le faire. Il décrit aussi ce que la PR qui l'accompagne ajoute au clone. Rien n'est déployé, aucun compte (Cloudflare, Stripe, Anthropic) n'a été touché : tout réglage en ligne est une marche à suivre écrite.
+
+## Les décisions de Thomas du 26.11.2026
+
+Thomas et Julien décident à parts égales ; Thomas tranche les questions techniques.
+
+1. **La grille de #191 est adoptée** : essai, usage seul, dépassement. Le code suit, par étapes (le dépassement est dans cette PR, plus bas).
+2. **Stripe** : oui, à brancher.
+3. **Un client peut consommer sans limite s'il le souhaite** : le plafond du dépassement est son choix, « aucun » compris. La marge tient quand même : chaque tranche se paie avant d'être utilisée.
+4. **L'alerte de trésorerie** : oui, la console prévient.
+5. **Une beta d'abord, la production en parallèle** : deux copies de la plateforme, `beta.megga.ai` et `megga.ai`. Pour le clone, c'est l'environnement `beta` de cette PR.
 
 ## La réponse courte
 
@@ -25,6 +35,7 @@ Ce fichier dit ce qui est prêt, ce qui manque et dans quel ordre le faire. Il d
 | Plafond de dépense par offre | **Par jour seulement** (contre une boucle) : 3 $ en Plus, soit jusqu'à 90 $ par mois pour 13 $ de recette. | Un plafond du mois, au plus 85 % de la plus petite recette de l'offre. |
 | Plafond global par fournisseur | **Fixe** (50 $ chez Claude, 20 $ en maison par jour) : trop bas pour grandir, sans lien avec la recette. | Le plus grand du plafond fixe et d'une part de la recette du jour des payants (50 % pour Claude, 20 % en maison). |
 | Alerte de trésorerie | **Non.** | Chaque heure : la dépense des payants contre leur recette du jour, une ligne de journal en cas de dépassement, et un bilan lisible par la console. |
+| Consommer au-delà de ses crédits | **Non** : des recharges de 100 crédits, à la main. | Le dépassement, payé d'avance par tranches de 10, avec un plafond choisi par le titulaire, ou aucun. |
 | Effacement | **À la demande** (titulaire ou console) : instance, base, clé, puis l'annuaire. | inchangé. L'effacement planifié (essai fini, résilié inactif) reste à faire, plus bas. |
 
 ## Ce que j'ai regardé
@@ -82,9 +93,27 @@ Un premier paiement ouvre une période pleine, qui court d'une date anniversaire
 
 Ordre de grandeur : 1 000 abonnés Plus font environ 445 $ de recette par jour. Le plafond de Claude passe alors à environ 220 $ par jour, et celui des modèles maison à environ 90 $. L'usage typique (5,20 $ par mois et par abonné, d'après #191) coûte environ 175 $ par jour, tous modèles compris.
 
+### 5. Le dépassement : continuer à l'usage, payé d'avance
+
+La grille de #191 : quand ses crédits s'épuisent, le clone continue à l'usage si le titulaire l'a choisi, au prix du crédit au-delà de son offre (6 centimes en Plus, 5,5 en Pro, 5 en Ultra).
+
+- **Le titulaire choisit** (`PUT /depassement`, `{ actif, plafond }`) : activé, son plafond du mois est le prix de son abonnement ; il peut le changer, ou n'en mettre aucun (`plafond: null`, décision de Thomas). `GET /depassement` et `GET /moi` montrent où il en est.
+- **Par tranches de 10, payées d'avance** : quand il ne reste qu'un cinquième d'une tranche de crédits, l'instance demande la suivante (une ligne de la nouvelle table `tranches` de l'annuaire, migration `0004`). La console lit `GET /interne/tranches` (avec son jeton), prélève chacune chez Stripe, avec les métadonnées `{ titulaire, tranche: "1" }` sur la facture et la clé d'idempotence `tranche:<titulaire>:<date>`. Les crédits n'arrivent qu'à `invoice.paid` ; leur nombre se calcule sur le montant payé. Rien n'est jamais avancé.
+- **Le plafond de dépense du mois** monte de 60 % de chaque tranche payée (et de chaque recharge) : les crédits d'une tranche, à 2,3 centimes, tiennent dedans. Un essai le vérifie pour chaque offre.
+- **Un prélèvement refusé** arrête les tranches de la période ; le titulaire est prévenu, et relance en réglant de nouveau son dépassement.
+- **Rien de payé ne se perd** : les crédits de tranches pas utilisés passent à la période suivante, avec leur part du plafond. Une tranche payée alors que l'offre n'a plus de dépassement donne ses crédits au prix de l'usage seul (8 centimes).
+- **Le prix du crédit au-delà** suit la règle de #191, vérifiée par un essai : il coûte plus que le crédit compris, moins que celui de l'offre du dessous et que l'usage seul.
+
+### 6. La beta
+
+Un environnement `beta` dans les trois `wrangler.jsonc` du clone : `megga-clone-beta` (adresse `clone-beta.megga.ai`, pour la console `beta.megga.ai`), `megga-clone-passerelle-beta` (planchers de 10 $ et 5 $ par jour, sans part de la recette), `megga-clone-relais-beta` (retours de Google et de Microsoft par `beta.megga.ai`), son annuaire `megga-clone-annuaire-beta`, ses débits (2001 à 2003). La beta se comporte comme la production (aucune route des essais), avec Stripe en mode test. Les trois passent un déploiement à blanc (`wrangler deploy --dry-run --env beta`).
+
+- **Le workflow** « déployer le clone » a une cible : `beta` (depuis n'importe quelle branche, en écrivant « Déploie en beta »), ou `production` (depuis `main`, « Fusionne et déploie », comme avant). La production vise maintenant l'environnement du haut des fichiers de façon explicite (`--env=""`).
+- **Les secrets** : `clone/secrets.sh --beta` pose ceux de la beta (des clés à elle, jamais celles de la production) et la paire de la console beta (`megga-console-beta`). `secrets.sh` demande aussi `STRIPE_SIGNATURE` en saisie masquée, pour l'une ou l'autre.
+
 ### Les essais
 
-`cd clone && npm test` : 335 essais verts, dont 14 nouveaux dans `test/facturation.test.ts` (les règles des offres, la lecture des événements, l'impayé et son retour, la montée et la descente, la fin et l'ordre, une montée pas encore payée qui n'écarte pas le paiement né avant elle, la période anniversaire, le plafond du mois, le bilan, l'alerte et le plafond qui suit la recette). `npx tsc --noEmit` passe.
+`cd clone && npm test` : 341 essais verts (et les 9 des scripts), dont 20 dans `test/facturation.test.ts` (les règles des offres, la lecture des événements, l'impayé et son retour, la montée et la descente, la fin et l'ordre, une montée pas encore payée qui n'écarte pas le paiement né avant elle, la période anniversaire, le plafond du mois, le bilan, l'alerte et le plafond qui suit la recette). Le dépassement : ses règles de prix, la demande, le prélèvement et l'arrivée des crédits, le plafond choisi et « sans limite », le refus, le report. `outils/secrets.test.mjs` vérifie `--beta` et le secret de Stripe. `npx tsc --noEmit` passe.
 
 ## Pourquoi « à tout instant » tient maintenant
 
@@ -105,17 +134,28 @@ Trois étages :
 
 ### Avant d'ouvrir les payants (bloquant)
 
-1. **Trancher la grille** (Julien, [PR #191](https://github.com/megga/megga-agents/pull/191)) : essai, usage seul, dépassement. Ensuite le code de la grille (essai de 14 jours, porte-monnaie, tranches de 10 d'avance), puis recaler `plafondMois` et `recetteMois` avec les deux règles plus haut.
-2. **Le paiement dans la console** (Claude, PR à part) : créer la session Stripe Checkout côté serveur avec `metadata` **et** `subscription_data.metadata` portant `titulaire` et `offre` (sans le second, les événements de l'abonnement n'ont rien) ; le portail client de Stripe pour changer d'offre ou résilier ; l'écran de la jauge et de l'impayé.
-3. **Stripe en ligne** (Julien, marche à suivre) :
+1. **Le reste de la grille** (Claude ; la grille est adoptée, le dépassement est fait) : l'essai de 14 jours à 50 crédits, l'usage seul avec son porte-monnaie, le poids de 2 crédits pour une réponse dans le style du titulaire, la fin du gratuit et de Local ; puis recaler `plafondMois` et `recetteMois` avec les règles plus haut.
+2. **Le paiement dans la console** (Claude, PR à part : la console vit sur sa branche `megga/console-vitesse`). Ce n'est pas une question, c'est du travail à faire :
+   - créer la session Stripe Checkout côté serveur, avec `metadata` **et** `subscription_data.metadata` portant `titulaire` et `offre` (sans le second, les événements de l'abonnement n'ont rien) ;
+   - le portail client de Stripe, pour changer d'offre ou résilier ;
+   - prélever les tranches : lire `GET /interne/tranches`, facturer chacune hors session, avec ses métadonnées et sa clé d'idempotence ;
+   - les écrans : la jauge, « continuer à l'usage » et son plafond (ou aucun), l'impayé, le refus d'une tranche ;
+   - l'alerte de trésorerie (point 5).
+3. **Stripe en ligne** (décidé ; marche à suivre, d'abord en mode test pour la beta) :
    - les produits et prix (mensuel et annuel), Stripe Tax ;
-   - un point d'arrivée des événements sur `https://clone.megga.ai/stripe`, avec exactement : `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted` ;
-   - son secret de signature posé sur la porte : `npx wrangler secret put STRIPE_SIGNATURE` depuis `clone/` (saisie masquée ; `secrets.sh` ne le pose pas encore) ;
+   - un point d'arrivée des événements sur `https://clone.megga.ai/stripe` (et, en mode test, `https://clone-beta.megga.ai/stripe`), avec exactement : `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted` ;
+   - son secret de signature posé sur la porte par `clone/secrets.sh` (ou `secrets.sh --beta`), en saisie masquée ;
    - les relances automatiques (Smart Retries), puis **résilier l'abonnement** quand toutes ont échoué (les deux choix de Stripe marchent, la résiliation est plus claire pour le titulaire) ;
    - le portail client : descente et résiliation à la fin de la période payée.
-4. **Les plafonds chez les fournisseurs** (Julien) : une limite de dépense mensuelle dans la console d'Anthropic, au-dessus du plafond de la passerelle (le dernier fusible si notre code se trompait) ; la conservation zéro (déjà dans [15](15-deploiement.md)).
-5. **Être prévenu** (Julien et Claude) : brancher la ligne `alerte-tresorerie` sur une notification. Le plus simple et le plus sûr : la console lit `/interne/admin/tresorerie` chaque heure et prévient par les destinations d'alerte de l'atelier (code de la console, à faire). Dans Cloudflare, activer aussi les notifications de facturation à l'usage du compte (à vérifier dans le tableau de bord, Notifications).
-6. **Un environnement d'essai en ligne** (Claude propose, Julien décide) : aujourd'hui, le premier déploiement d'une version est la production. Un `env` d'essai dans les trois `wrangler.jsonc` (Workers, annuaire et caisses à part, Stripe en mode test) laisse vérifier un paiement de bout en bout avant les vrais clients.
+4. **La limite chez Anthropic** : un client peut consommer sans limite (décision de Thomas), et c'est la passerelle qui borne la dépense, en suivant la recette. La limite mensuelle du compte d'Anthropic reste le dernier fusible si notre code se trompait : la poser haut (au-dessus du plafond de la passerelle sur un mois), et la relever avec la recette. La conservation zéro reste à vérifier ([15](15-deploiement.md)).
+5. **Être prévenu** (décidé : la console) : la console lit `/interne/admin/tresorerie` chaque heure et prévient par les destinations d'alerte de l'atelier. Dans Cloudflare, activer aussi les notifications de facturation à l'usage du compte (à vérifier dans le tableau de bord, Notifications).
+6. **La beta en ligne** (décidé ; la configuration est dans cette PR) :
+   - créer l'annuaire de la beta : `npx wrangler d1 create megga-clone-annuaire-beta --jurisdiction eu`, puis son identifiant dans `clone/wrangler.jsonc` (`env.beta`, à la place des zéros) ;
+   - vérifier que les débits 2001 à 2003 sont libres dans le compte ;
+   - lancer « déployer le clone », cible `beta`, puis `clone/secrets.sh --beta` ;
+   - ajouter les adresses de retour de `beta.megga.ai` au client OAuth de Google et à l'application Microsoft ;
+   - la console beta (`megga-console-beta`, sur `beta.megga.ai`) : un `env` beta dans `console/hebergement/wrangler.jsonc`, sur la branche de la console, avec `CLONE_URL` vers `https://clone-beta.megga.ai` ;
+   - la porte des agents d'entreprise (`api.megga.ai`) n'a pas encore de beta : à faire de la même façon si elle doit en avoir une.
 7. **La page d'état et les sondes** : [10](10-tarifs.md) promet 99,5 % en Plus et 99,9 % en Pro et Ultra ; rien ne le mesure encore.
 
 ### Pour grandir
@@ -131,6 +171,7 @@ Trois étages :
 
 - Le moteur dit encore « J'ai atteint ma limite du jour » quand c'est le plafond du mois qui est atteint : `moteur.ts` est touché par plusieurs PR ouvertes (#196, #197, #198, #200), le message changera après elles.
 - Le gratuit garde son mois calendaire ; le titulaire qui a résilié repart sur un mois de gratuit neuf (25 crédits, 1 $ de plafond).
+- La migration `0004_tranches.sql` de l'annuaire est la première de ce travail : si une autre PR prend aussi `0004`, renuméroter la seconde fusionnée.
 
 ## La plateforme d'agents d'entreprise
 
@@ -140,10 +181,10 @@ Elle n'est pas faite pour grandir de la même façon, et c'est voulu : un client
 2. **Un client qui ne paie plus coûte encore** : l'atelier passe son statut à « retard » ou « parti » (`atelier/routes_stripe.py`), mais rien n'arrête son conteneur ni sa veille de 4 minutes. À faire : arrêter la veille d'un client « parti », puis son conteneur après un délai choisi par Julien.
 3. **Le forfait vise trois fois notre coût** (`atelier/forfaits.py`), mais aucun plafond de dépense en modèles par client n'existe côté entreprise : à ajouter sur le modèle du clone si un client peut faire tourner son agent sans limite.
 
-## Questions pour Julien
+## Les questions qui restent
+
+Thomas a tranché le 26.11.2026 l'environnement d'essai (la beta), l'alerte (la console), Stripe et la consommation sans limite. Restent :
 
 1. Les plafonds du mois (au plus 85 % de la plus petite recette) : d'accord ? Plus bas protège mieux, mais coupe plus tôt un titulaire qui consomme tout.
 2. Le plafond de la passerelle qui suit la recette (50 % pour Claude, 20 % en maison) : d'accord, et quel plancher garder au lancement ?
 3. L'impayé au gratuit dès le premier refus, ou un délai de grâce de quelques jours (le temps des relances de Stripe) ? Le premier protège la marge, le second le titulaire dont la carte a expiré.
-4. Qui prévient de l'alerte de trésorerie : la console (recommandé), ou une notification de Cloudflare ?
-5. Un environnement d'essai en ligne avant d'ouvrir les payants ?

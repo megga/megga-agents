@@ -54,7 +54,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
 | [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison (Workers AI), voie de Claude, workerd ; les décisions de Julien du 22.11.2026 |
-| [22-production-et-rentabilite.md](22-production-et-rentabilite.md) | prêt pour la production et pour grandir ? Le paiement relié aux ressources (impayé, résiliation, descente, période de facture), le plafond du mois par offre, la trésorerie de chaque heure, ce qui manque et dans quel ordre |
+| [22-production-et-rentabilite.md](22-production-et-rentabilite.md) | prêt pour la production et pour grandir ? Le paiement relié aux ressources (impayé, résiliation, descente, période de facture), le plafond du mois par offre, le dépassement payé d'avance, la trésorerie de chaque heure, la beta, ce qui manque et dans quel ordre |
 
 ## Les principes qui ne bougent pas
 

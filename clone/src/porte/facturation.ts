@@ -46,6 +46,8 @@ export function lire(evt: Objet): Lu | null {
   const o = objet(objet(evt.data).object);
   const meta = metadonnees(o);
   const recharge = meta.recharge === "1";
+  // Une tranche de dépassement (commun/offres.ts, TRANCHE), prélevée d'avance par la console.
+  const tranche = meta.tranche === "1";
   const offre = estOffre(meta.offre) ? meta.offre : null;
   const cree = Number(evt.created);
   let geste: Facturation | null = null;
@@ -57,12 +59,16 @@ export function lire(evt: Objet): Lu | null {
       break;
     case "invoice.paid":
       // Une facture à zéro n'achète rien (un brouillon resté vide).
-      if (recharge) geste = o.amount_paid === 0 ? null : { genre: "recharge" };
+      if (tranche) {
+        const montant = Number(o.amount_paid) / 100;
+        geste = Number.isFinite(montant) && montant > 0 ? { genre: "tranche", montant } : null;
+      } else if (recharge) geste = o.amount_paid === 0 ? null : { genre: "recharge" };
       else if (offre) geste = { genre: "payee", offre };
       break;
     case "invoice.payment_failed":
       // Une recharge refusée n'a rien donné : rien à reprendre. Un mois d'abonnement refusé suspend l'offre.
-      if (!recharge && dAbonnement(o, meta)) geste = { genre: "impaye" };
+      if (tranche) geste = { genre: "tranche_refusee" };
+      else if (!recharge && dAbonnement(o, meta)) geste = { genre: "impaye" };
       break;
     case "customer.subscription.updated":
       if (o.status === "past_due" || o.status === "unpaid") geste = { genre: "impaye" };
