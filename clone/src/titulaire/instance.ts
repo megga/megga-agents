@@ -253,7 +253,8 @@ export class Titulaire extends DurableObject<Env> {
       const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
       if (prochaine) await this.ctx.storage.setAlarm(prochaine);
     }
-    const texte = coupe ? "MEGGA a mis votre clone en pause." : "MEGGA a relancé votre clone.";
+    // Relancé pendant la coupure générale : il reprendra à la fin de celle-ci, et le titulaire le lit ainsi.
+    const texte = coupe ? "MEGGA a mis votre clone en pause." : this.env.COUPURE_GENERALE === "1" ? "MEGGA a relancé votre clone : il reprendra à la fin de la pause générale." : "MEGGA a relancé votre clone.";
     m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
 

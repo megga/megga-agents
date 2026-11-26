@@ -362,7 +362,14 @@ export async function exporter(m: Magasin) {
 export function releve(m: Magasin): Record<string, number | string> {
   if (!m.reglage("titulaire")) return { initialise: 0 };
   // La version de la clé de zone : pendant une rotation, MEGGA sait combien d'instances restent à réenvelopper.
-  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, cle_version: m.reglage("cle_version") ?? "v1", ...m.jauge() };
+  // coupe : la coupure de ce titulaire seul ; la coupure générale à part, pour que la fiche les distingue.
+  const r: Record<string, number | string> = {
+    offre: m.reglage("offre") ?? "",
+    coupe: m.brut("coupe_megga") === "1" ? 1 : 0,
+    coupure_generale: m.env.COUPURE_GENERALE === "1" ? 1 : 0,
+    cle_version: m.reglage("cle_version") ?? "v1",
+    ...m.jauge(),
+  };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");
