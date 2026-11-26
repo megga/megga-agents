@@ -2,6 +2,7 @@ import "server-only";
 import { creerTableRelances } from "./admin/clones";
 import { creerTablesAdmin } from "./admin/tables";
 import { creerTableClone } from "./clone";
+import { creerTableAdresse } from "./clone-adresse";
 import { creerTablesCode } from "./clone-code";
 import { migrer } from "./auth";
 import { ouvrirBase, type Base } from "./donnees/base";
@@ -30,6 +31,7 @@ export async function preparer(b: Base): Promise<void> {
   await creerTableClone(b);
   await creerTableRelances(b);
   await creerTablesCode(b);
+  await creerTableAdresse(b);
 }
 
 /** La base de la console, ouverte une fois ; ses tables sont prêtes après pret(). */

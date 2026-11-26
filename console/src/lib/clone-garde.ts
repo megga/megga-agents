@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { session } from "./auth";
 import { pret } from "./base";
 import { cloneDe, type Lien } from "./clone";
+import type { Base } from "./donnees/base";
 
 /**
  * Où en est le compte de la requête, pour les pages du clone : sans session, la connexion ; sans clone, l'inscription. La double
@@ -20,6 +21,11 @@ export async function etapeClone(): Promise<
   if (!lien) return { etape: "sans-clone", utilisateur: s.user.id };
   const deuxFacteurs = (s.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true;
   return { etape: "pret", utilisateur: s.user.id, prenom: s.user.name, lien, deuxFacteurs };
+}
+
+/** Le courriel du compte, tel que Better Auth le garde : celui de la connexion (Sécurité, Changer de courriel). */
+export async function courrielDe(b: Base, utilisateur: string): Promise<string> {
+  return (await b.un<{ email: string }>('SELECT email FROM "user" WHERE id = ?', utilisateur))?.email ?? "";
 }
 
 /** L'espace du clone : un compte connecté, avec son clone. */

@@ -233,6 +233,14 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
 }
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
+/**
+ * La nouvelle adresse du titulaire, à la porte (docs/clone-agent/24) : l'annuaire, puis l'instance qui le reconnaît dans ses
+ * mails. RefusPorte 409 : l'adresse est déjà prise, et rien n'a changé. Rejouée avec la même adresse, rien ne change.
+ */
+export async function changerCourrielALaPorte(titulaire: string, courriel: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/courriel", { titulaire, courriel }, env);
+}
+
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
   oublierSession(titulaire);
   await porte("/interne/effacer", { titulaire }, env);

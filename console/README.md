@@ -24,6 +24,15 @@ La session garde deux heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot d
 - **Les mauvais codes.** Cinq mauvais codes d'affilée dans une session ouverte la ferment.
 - **Le domaine des clés.** Une clé posée sur `app.megga.ai` sert sur `console.megga.ai` : elles sont liées au domaine commun des deux adresses (`megga.ai`), ou à `PASSKEY_RP_ID`. En local, sans domaine commun, à l'adresse de l'espace client (`app.localhost`).
 
+## Changer de courriel (le clone)
+
+Depuis Sécurité (`/clone/securite/adresse`, route `src/app/api/clone/adresse/route.ts`), d'après docs/clone-agent/24 :
+
+1. Un compte qui a une clé d'accès ou l'application donne d'abord sa preuve d'identité (`preuveLe`). Pour un compte sans l'une ni l'autre, le code à l'adresse actuelle est la preuve.
+2. Un code part à l'adresse actuelle, puis un code à la nouvelle. Chaque code est lié à son motif, au compte et à l'adresse (`cleDeCode`) ; ils suivent les règles du code de l'inscription. Le parcours tient dans la même session, en 15 minutes (`src/lib/clone-adresse.ts`).
+3. La saisie de la nouvelle adresse répond pareil qu'elle ait un compte ou non. Le refus (« ce courriel ne peut pas servir ») n'arrive qu'à la confirmation, une fois l'adresse prouvée.
+4. À la confirmation : la porte d'abord (`POST /interne/courriel` : l'annuaire, puis l'instance), puis le compte de Better Auth ; si le compte refuse, la porte reprend l'ancienne adresse. Les autres sessions se ferment, celles de la porte aussi, et un courriel prévient l'ancienne adresse.
+
 ## Lancer en local
 
 ```bash
