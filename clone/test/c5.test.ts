@@ -97,21 +97,28 @@ describe("les préférences tirées des retouches (C5)", () => {
     const preferences = () =>
       dans(titulaire, async (m) => Promise.all(m.sql<{ texte_c: string; active: number }>("SELECT texte_c, active FROM regles WHERE dure = 0").map(async (r) => ({ texte: await m.d(r.texte_c, "regles:texte"), active: r.active }))));
     expect(await preferences()).toEqual([]);
-    // Une seconde : la préférence naît, active ; la piégée (une adresse) et celle vue une fois sont écartées.
+    // Une seconde : la préférence est proposée, inactive jusqu'au « oui » ; les piégées (une adresse, un lien sans protocole,
+    // une consigne) et celle vue une fois sont écartées.
     await appel(`/a-valider/${await proposerMail(jeton, "julie@atelier.example", "Merci.\n\nCordialement")}`, jeton, { decision: "modifier", corps: "Merci.\n\nBien à vous" });
     await nuit(titulaire);
+    expect(await preferences()).toEqual([{ texte: "Signer « Bien à vous »", active: 0 }]);
+    const qs = (await questions(jeton)).filter((x) => x.genre === "preference");
+    expect(qs.map((x) => x.texte)).toEqual(["J'ai remarqué dans vos retouches : « Signer « Bien à vous » ». Je l'applique désormais ?"]);
+    expect((await appel("/questions/repondre", jeton, { id: qs[0].id, oui: true })).statut).toBe(200);
     expect(await preferences()).toEqual([{ texte: "Signer « Bien à vous »", active: 1 }]);
     // La lecture des retouches s'est faite sur les modèles maison seulement.
     const j = (await (await env.FAUX.fetch("https://x/__journal")).json()) as { chemin: string; corps: string }[];
     expect(j.filter((x) => x.chemin === "/v1/messages" && x.corps.includes("You compare drafts"))).toEqual([]);
     expect(j.some((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("You compare drafts"))).toBe(true);
 
-    // Oubliée dans le portrait : elle ne revient pas des mêmes retouches.
+    // Oubliée dans le portrait : elle ne revient pas, ni des mêmes retouches ni de nouvelles.
     const id = await dans(titulaire, async (m) => m.compte("SELECT id AS n FROM regles WHERE dure = 0"));
     expect((await appel("/portrait/corriger", jeton, { genre: "regle", id, supprimer: true })).statut).toBe(200);
-    await appel(`/a-valider/${await proposerMail(jeton, "julie@atelier.example", "Bien reçu.\n\nCordialement")}`, jeton, { decision: "oui" });
+    for (const corps of ["Bien reçu.\n\nBien à vous", "À demain.\n\nBien à vous"])
+      await appel(`/a-valider/${await proposerMail(jeton, "julie@atelier.example", corps.replace("Bien à vous", "Cordialement"))}`, jeton, { decision: "modifier", corps });
     await nuit(titulaire);
     expect(await preferences()).toEqual([]);
+    expect((await questions(jeton)).filter((x) => x.genre === "preference")).toEqual([]);
   });
 
   it("une préférence qui en contredit une autre attend la réponse du titulaire ; oui, elle la remplace", async () => {
@@ -148,6 +155,15 @@ describe("la proposition d'autonomie (C5)", () => {
     expect(q.texte).toMatch(/^40 fois de suite, vous avez validé sans retouche ce que je proposais pour les mails à vos contacts\. Je m'en occupe seul désormais \?/);
     expect((await appel("/questions/repondre", jeton, { id: q.id, oui: true })).statut).toBe(200);
     expect(await dans(titulaire, async (m) => m.config().clone.autonomie.mails.envoyer)).toBe("agir");
+  });
+
+  it("le curseur changé avant la réponse : un « oui » tardif ne fait rien passer en « agir »", async () => {
+    const { jeton, titulaire } = await seuil("c5-autonomie-tard@exemple.fr");
+    await nuit(titulaire);
+    const [q] = (await questions(jeton)).filter((x) => x.genre === "autonomie");
+    await appel("/autonomie/domaine", jeton, { domaine: "mails", niveau: "observer" }, "PUT");
+    expect((await appel("/questions/repondre", jeton, { id: q.id, oui: true })).statut).toBe(200);
+    expect(await dans(titulaire, async (m) => m.config().clone.autonomie.mails.envoyer)).toBe("observer");
   });
 
   it("une retouche dans la série : pas de proposition ; une proposition refusée n'est pas reposée avant 30 jours", async () => {

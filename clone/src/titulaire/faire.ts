@@ -12,7 +12,7 @@ import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
-import { oublierPersonne, oublierRegle } from "./apprendre";
+import { oublierPersonne, oublierPreference } from "./apprendre";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
@@ -251,11 +251,13 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (c.supprimer) {
     // Une personne oubliée emporte les décisions et leçons qui la visaient (lot C5) : son adresse, lue avant de l'effacer.
     const courriel = c.genre === "personne" ? m.sql<{ courriel_c: string | null }>("SELECT courriel_c FROM personnes WHERE id = ?", c.id)[0]?.courriel_c : null;
+    // Une préférence apprise, retirée : son texte, gardé pour qu'elle ne revienne pas.
+    const preference = c.genre === "regle" ? m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ? AND dure = 0", c.id)[0]?.texte_c : null;
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
     if (c.genre === "regle") {
       oublierTraduction(m, c.id);
-      // Une préférence apprise des retouches ne revient pas des mêmes retouches.
-      oublierRegle(m, c.id, false);
+      // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
+      if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
     }
     if (courriel) await oublierPersonne(m, await m.d(courriel, "personnes:courriel"));
     if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
