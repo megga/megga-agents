@@ -1,6 +1,6 @@
 # 24. La connexion et la sécurité du compte du clone
 
-Écrit le 26.11.2026 à la demande de Julien, pour que l'écran Compte et sécurité de la maquette (les Réglages du logiciel du clone) fonctionne vraiment. Il part de la console de la branche `megga/console-vitesse` et de la [PR 210](https://github.com/megga/megga-agents/pull/210) de Thomas (clés d'accès, preuve d'identité, plancher). Rien n'est construit. Julien a tranché ses décisions le même jour ; les questions encore ouvertes sont dans la dernière section.
+Écrit le 26.11.2026 à la demande de Julien, pour que l'écran Compte et sécurité de la maquette (les Réglages du logiciel du clone) fonctionne vraiment. Il part de la console de la branche `megga/console-vitesse` et de la [PR 210](https://github.com/megga/megga-agents/pull/210) de Thomas (clés d'accès, preuve d'identité, plancher). Rien n'est construit. Julien a pris ses décisions le même jour ; les trois questions encore ouvertes sont pour Thomas, dans la dernière section.
 
 ## Ce qui existe déjà
 
@@ -32,6 +32,7 @@ Dans la PR 210, ouverte le 26.11.2026 et pas encore fusionnée :
 | Le code e-mail ne sert de preuve qu'aux comptes sans clé ni application | dès qu'un compte a une clé ou l'application, c'est elle qui prouve. La PR 210 demande à la place une connexion de moins de 10 minutes : elle est à adapter |
 | La ville de chaque appareil connecté s'affiche | elle aide à repérer une intrusion ; seule la ville est gardée, jamais l'adresse IP, et elle s'efface avec la session |
 | Changer de mot de passe demande aussi le mot de passe actuel, en plus de la preuve | Better Auth l'exige (`changePassword`), comme Apple et GitHub |
+| La preuve d'identité reste valable 10 minutes pour plusieurs modifications | comme la PR 210 et le mode « sudo » de GitHub : on enchaîne les modifications sans redonner sa clé ou son code |
 
 ## Les règles de chaque modification
 
@@ -75,17 +76,11 @@ Un code par courriel, puis le nouveau mot de passe. Toutes les sessions se ferme
 
 Chaque étape a ses essais de bout en bout, comme `e2e/clone-securite.spec.ts` dans la PR 210.
 
-## À trancher
+## À trancher par Thomas
 
-Pour Julien :
-
-1. **La durée de la preuve** : valable 10 minutes pour plusieurs modifications, comme la PR 210 et le mode « sudo » de GitHub, ou redemandée à chaque modification, comme dans la maquette aujourd'hui.
-
-Pour Thomas :
-
-2. **L'activité de sécurité** : gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export.
-3. **Le changement d'e-mail** : une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth (`verifyCurrentEmail`), qui ouvre plus de routes.
-4. **Le code de secours au plancher** : vaut-il preuve ? La PR 210 laisse la question ouverte.
+1. **L'activité de sécurité** : gardée dans l'instance, à côté des connexions, plutôt que dans la base de la console. Elle reste ainsi dans la zone du titulaire et dans son export.
+2. **Le changement d'e-mail** : une route de la console sur `clone-code.ts`, plutôt que l'extension e-mail OTP de Better Auth (`verifyCurrentEmail`), qui ouvre plus de routes.
+3. **Le code de secours au plancher** : vaut-il preuve ? La PR 210 laisse la question ouverte.
 
 ## Sources
 
