@@ -87,6 +87,11 @@ export function versConsole(requete) {
   const ip = requete.headers.get("cf-connecting-ip");
   if (ip) transmise.headers.set("x-forwarded-for", ip);
   else transmise.headers.delete("x-forwarded-for"); // jamais celle du client
+  // La ville que Cloudflare a déduite de l'adresse (docs/clone-agent/24) : la console la montre avec l'appareil connecté et la
+  // garde avec la session, jamais l'adresse elle-même. Encodée (une ville a des accents), écrite par Cloudflare seulement.
+  const ville = requete.cf?.city;
+  if (typeof ville === "string" && ville) transmise.headers.set("x-megga-ville", encodeURIComponent(ville.slice(0, 80)));
+  else transmise.headers.delete("x-megga-ville");
   transmise.headers.set("x-forwarded-host", origine.host);
   transmise.headers.set("x-forwarded-proto", origine.protocol.replace(/:$/, ""));
   return transmise;

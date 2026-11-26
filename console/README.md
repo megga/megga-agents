@@ -33,6 +33,15 @@ Depuis Sécurité (`/clone/securite/adresse`, route `src/app/api/clone/adresse/r
 3. La saisie de la nouvelle adresse répond pareil qu'elle ait un compte ou non. Le refus (« ce courriel ne peut pas servir ») n'arrive qu'à la confirmation, une fois l'adresse prouvée.
 4. À la confirmation : la porte d'abord (`POST /interne/courriel` : l'annuaire, puis l'instance), puis le compte de Better Auth ; si le compte refuse, la porte reprend l'ancienne adresse. Les autres sessions se ferment, celles de la porte aussi, et un courriel prévient l'ancienne adresse.
 
+## L'activité et les alertes (le clone)
+
+D'après docs/clone-agent/24, étape 3 (`src/lib/clone-activite.ts`, crochets dans `src/lib/auth.ts`) :
+
+- **L'activité.** Chaque connexion de la personne (son navigateur, sa ville) et chaque modification du compte (mot de passe, double authentification, clés d'accès, codes de secours, courriel, autres appareils déconnectés, cinq codes faux, « Ce n'était pas moi ») partent à l'instance du titulaire (`POST /interne/activite`), qui les garde dans sa zone et son export. Si la porte ne répond pas, l'événement attend dans `clone_activite_attente` et repart, avec son heure, au suivant du même compte (7 jours, 200 au plus).
+- **La ville, jamais l'adresse IP.** Le Worker d'hébergement écrit la ville que Cloudflare a vue (`x-megga-ville`) ; la session la garde (champ `ville`) et l'efface avec elle. L'adresse IP n'est plus gardée dans la session (`ipAddress` vidé à la création) ; la limite de débit la lit toujours dans la requête.
+- **Le nouvel appareil.** Chaque navigateur reçoit un témoin d'appareil (`megga_appareil`, 400 jours) ; seule son empreinte est gardée (`clone_appareil`). Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un envoie un courriel à l'adresse du compte, sans retarder la connexion.
+- **« Ce n'était pas moi ».** Depuis Sécurité, Activité et appareils (`/clone/securite/activite`, route `src/app/api/clone/activite/route.ts`) : l'autre appareil est déconnecté tout de suite, la porte aussi, sans preuve d'identité ; puis le mot de passe se change, l'actuel à l'appui, et les autres sessions se ferment.
+
 ## Lancer en local
 
 ```bash

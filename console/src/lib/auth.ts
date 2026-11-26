@@ -14,6 +14,7 @@ import { invitationPour } from "./admin/invitations";
 import { noter } from "./admin/journal";
 import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
+import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
 import type { Base } from "./donnees/base";
 import { estAdressePhoto } from "./photo-adresse";
 import { enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
@@ -223,6 +224,48 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
 export const sessionDeClonePermise = (chemin: string) =>
   ["/sign-in/email", "/sign-up/email", "/change-password", CONNEXION_CLE].includes(chemin) || chemin.startsWith("/two-factor/");
 
+/** Les routes de Better Auth qui ouvrent une session de connexion : le mot de passe (sans code), la clé, le code. */
+const CHEMINS_CONNEXION = ["/sign-in/email", CONNEXION_CLE, ...CHEMINS_CODE];
+/** Les gestes de Better Auth qui s'écrivent à l'activité du clone, une fois réussis. */
+const GESTES_ACTIVITE: Record<string, GenreActivite> = {
+  "/change-password": "mot_de_passe",
+  "/passkey/verify-registration": "cle_ajoutee",
+  "/passkey/delete-passkey": "cle_retiree",
+  "/two-factor/generate-backup-codes": "codes_secours",
+  "/revoke-sessions": "sessions_fermees",
+  "/revoke-other-sessions": "sessions_fermees",
+};
+
+type CtxApres = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
+/**
+ * L'activité d'un compte de clone après un geste de Better Auth (docs/clone-agent/24, étape 3) : chaque connexion, avec son
+ * appareil et sa ville, et l'appareil inconnu signalé par courriel (lib/clone-activite.ts) ; chaque modification réussie du
+ * compte. Une connexion par mot de passe d'un compte à double authentification se note au code, pas avant ; un code donné
+ * dans une session déjà ouverte (la preuve d'identité) n'est pas une connexion. Ne bloque jamais le geste.
+ */
+async function activiteApres(b: Base, ctx: CtxApres, env: Env = process.env): Promise<void> {
+  if (ctx.context.returned instanceof Error) return;
+  const entetes = ctx.headers ?? ctx.request?.headers;
+  const nouvelle = ctx.context.newSession as { user: { id: string; email: string; twoFactorEnabled?: unknown } } | null | undefined;
+  if (nouvelle && CHEMINS_CONNEXION.includes(ctx.path)) {
+    const parCode = CHEMINS_CODE.includes(ctx.path);
+    // Au code : seulement à la fin d'une connexion (le témoin de l'étape du code de Better Auth est là).
+    if (parCode && !/(^|;\s*)(__Secure-)?[\w.-]*two_factor=/.test(entetes?.get("cookie") ?? "")) return;
+    if (ctx.path === "/sign-in/email" && nouvelle.user.twoFactorEnabled) return;
+    const contexte = contexteDe(entetes);
+    await noterActivite(b, nouvelle.user.id, "connexion", contexte, env);
+    const temoin = temoinDe(entetes);
+    const r = await appareilALaConnexion(b, nouvelle.user, temoin, contexte, env);
+    if (r.temoin !== temoin)
+      ctx.setCookie(TEMOIN_APPAREIL, r.temoin, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TEMOIN_APPAREIL_S, secure: (env.BETTER_AUTH_URL ?? "").startsWith("https:") });
+    return;
+  }
+  const genre = GESTES_ACTIVITE[ctx.path];
+  const id = ctx.context.session?.user.id ?? (nouvelle?.user.id as string | undefined);
+  if (genre && id) await noterActivite(b, id, genre, contexteDe(entetes), env);
+}
+
 /**
  * Les options de Better Auth sur une base donnée (celle de la console par défaut, une base en mémoire dans les essais).
  * L'extension admin refuse toute nouvelle session à un compte suspendu (BANNED_USER, T.compteSuspendu) ; nextCookies reste
@@ -243,6 +286,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       additionalFields: {
         forteLe: { type: "date", required: false, input: false },
         preuveLe: { type: "date", required: false, input: false },
+        // La ville de l'appareil (docs/clone-agent/24) : vue par Cloudflare à l'ouverture, gardée avec la session et effacée
+        // avec elle. L'adresse IP, elle, n'est jamais gardée (ipAddress vidé à la création).
+        ville: { type: "string", required: false, input: false },
         echecsPreuve: { type: "number", required: false, input: false },
       },
     },
@@ -262,7 +308,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         },
         update: {
           before: async (u, ctx) => verifierImageEcrite(u, ctx as Parameters<typeof verifierImageEcrite>[1]),
-          after: async (u, ctx) => noterDoubleAuthentification(b, u, ctx?.path),
+          after: async (u, ctx) => {
+            await noterDoubleAuthentification(b, u, ctx?.path);
+            // À l'activité du clone (docs/clone-agent/24) : la double authentification activée (premier code vérifié) ou retirée.
+            const genre = ctx?.path === "/two-factor/verify-totp" && u.twoFactorEnabled ? "double_authentification" : ctx?.path === "/two-factor/disable" ? "double_authentification_retiree" : null;
+            if (genre) await noterActivite(b, u.id, genre, contexteDe(ctx?.headers ?? ctx?.request?.headers));
+          },
         },
       },
       session: {
@@ -274,8 +325,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
             if (!ctx?.path) return;
             if (!sessionDeClonePermise(ctx.path) && ((await cloneDe(b, s.userId)) || (await avecDoubleAuthentification(b, s.userId))))
               throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
-            const marques = marquesDeSession(ctx.path);
-            return Object.keys(marques).length ? { data: { ...s, ...marques } } : undefined;
+            // Les marques de la preuve, la ville de l'appareil ; jamais l'adresse IP (la limite de débit la lit dans la requête).
+            const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
+            return { data: { ...s, ...marquesDeSession(ctx.path), ipAddress: null, ...(ville ? { ville } : {}) } };
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -300,6 +352,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         if (s) await revoquerClone(b, s.user.id);
       }),
       after: createAuthMiddleware(async (ctx) => {
+        await activiteApres(b, ctx);
         if (CHEMINS_CODE.includes(ctx.path)) {
           // Sans session ouverte (une connexion en cours), Better Auth compte lui-même les mauvais codes.
           const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
@@ -316,6 +369,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle.
           await ctx.context.internalAdapter.deleteSession(s.session.token);
           await revoquerClone(b, s.user.id);
+          await noterActivite(b, s.user.id, "codes_faux", contexteDe(ctx.headers));
           return;
         }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;

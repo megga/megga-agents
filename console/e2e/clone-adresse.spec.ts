@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { connexion } from "./connexion";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un compte sans clé ni application, depuis Sécurité. Un code à
 // l'adresse actuelle, la nouvelle adresse, son code, la confirmation ; la vraie porte change l'annuaire et l'instance. Puis la
@@ -92,12 +93,9 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
   await expect(page).toHaveURL(/\/connexion$/);
-  await page.getByLabel("Courriel").fill(AVANT);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
-  await page.getByLabel("Courriel").fill(APRES);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  expect(await connexion(page, AVANT, MOT_DE_PASSE)).toBe(401);
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  expect(await connexion(page, APRES, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(`${APP}/clone`);
   // Le clone répond toujours : la porte a gardé le titulaire.
   await expect(page.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible({ timeout: 30_000 });

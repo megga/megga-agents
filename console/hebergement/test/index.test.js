@@ -76,6 +76,15 @@ test("sans cf-connecting-ip, l'x-forwarded-for du client ne passe pas", async ()
   assert.equal(journal.requetes[0].entetes["x-forwarded-for"], undefined);
 });
 
+test("transmet la ville que Cloudflare a vue, jamais celle du client", async () => {
+  const { o, journal } = objet({ ...VARS, ...SECRETS });
+  const avecVille = Object.assign(new Request("https://console.megga.ai/", { headers: { "x-megga-ville": "Pirate" } }), { cf: { city: "Zürich" } });
+  await o.fetch(avecVille);
+  assert.equal(journal.requetes[0].entetes["x-megga-ville"], "Z%C3%BCrich");
+  await o.fetch(new Request("https://console.megga.ai/", { headers: { "x-megga-ville": "Pirate" } }));
+  assert.equal(journal.requetes[1].entetes["x-megga-ville"], undefined);
+});
+
 test("démarre le conteneur avec ses variables", async () => {
   const { o, journal } = objet({ ...VARS, ...SECRETS, VERSION: { tag: "abc1234" } });
   await o.fetch(new Request("https://console.megga.ai/connexion"));

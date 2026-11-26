@@ -128,17 +128,18 @@ describe("la double authentification d'une entreprise", () => {
 
   it("posée, plus de session par Google ou Microsoft ; le mot de passe, le code et la clé d'accès restent", async () => {
     await etat.db.ecrire("DELETE FROM clone_compte");
-    await expect(avant("/callback/google", id)).resolves.toBeUndefined();
+    // Sans double authentification, Google ouvre la session ; l'adresse IP n'est jamais gardée.
+    await expect(avant("/callback/google", id)).resolves.toEqual({ data: { userId: id, ipAddress: null } });
     await deuxFacteurs();
     await expect(avant("/callback/google", id)).rejects.toThrow(T.connexionParMotDePasse);
     await expect(avant("/sign-in/social", id)).rejects.toThrow();
-    await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
+    await expect(avant("/sign-in/email", id)).resolves.toEqual({ data: { userId: id, ipAddress: null } });
     // Le code de l'application et la clé d'accès : une session forte et prouvée, marquée à cette heure-là.
-    const forte = { data: { userId: id, forteLe: expect.any(Date), preuveLe: expect.any(Date) } };
+    const forte = { data: { userId: id, forteLe: expect.any(Date), preuveLe: expect.any(Date), ipAddress: null } };
     await expect(avant("/two-factor/verify-totp", id)).resolves.toEqual(forte);
     await expect(avant("/passkey/verify-authentication", id)).resolves.toEqual(forte);
     // Un code de secours : prouvée seulement, jamais forte.
-    await expect(avant("/two-factor/verify-backup-code", id)).resolves.toEqual({ data: { userId: id, preuveLe: expect.any(Date) } });
+    await expect(avant("/two-factor/verify-backup-code", id)).resolves.toEqual({ data: { userId: id, preuveLe: expect.any(Date), ipAddress: null } });
     expect(messageErreur("MOT_DE_PASSE_ET_CODE")).toBe(T.connexionParMotDePasse);
   });
 
