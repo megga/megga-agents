@@ -65,7 +65,7 @@ async function connecter(page: Page, compte: { courriel: string; motDePasse: str
   await page.goto("/connexion");
   await page.getByLabel(T.courriel).fill(compte.courriel);
   await page.getByLabel(T.motDePasse).fill(compte.motDePasse);
-  await page.getByRole("button", { name: T.seConnecter }).click();
+  await page.getByRole("button", { name: T.seConnecter, exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 }
 
@@ -322,7 +322,7 @@ test("un compte suspendu ne se connecte plus", async ({ browser, baseURL }) => {
   await ordinaire.goto("/connexion");
   await ordinaire.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
   await ordinaire.getByLabel(T.motDePasse).fill(ORDINAIRE_ESSAI.motDePasse);
-  await ordinaire.getByRole("button", { name: T.seConnecter }).click();
+  await ordinaire.getByRole("button", { name: T.seConnecter, exact: true }).click();
   await expect(ordinaire.getByText(T.compteSuspendu)).toBeVisible();
 
   // Réactivé, il se reconnecte.
@@ -330,7 +330,7 @@ test("un compte suspendu ne se connecte plus", async ({ browser, baseURL }) => {
   await expect(confirmation).toContainText(TA.effetReactiver);
   await confirmation.getByRole("button", { name: TA.reactiver, exact: true }).click();
   await expect(page.getByText(TA.compteReactive)).toBeVisible();
-  await ordinaire.getByRole("button", { name: T.seConnecter }).click();
+  await ordinaire.getByRole("button", { name: T.seConnecter, exact: true }).click();
   await expect(ordinaire).toHaveURL(/\/$/);
   await contexte.close();
   await chef.close();

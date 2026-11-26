@@ -91,10 +91,10 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   await expect(page).toHaveURL(/\/connexion$/);
   await page.getByLabel("Courriel").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe").fill("pas-le-bon-mot");
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Courriel" })).toHaveText("Courriel ou mot de passe incorrect.");
   await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Vos agents" }).getByText("Léa", { exact: true })).toBeVisible();
   expect(ailleurs).toEqual([]);
 });
@@ -103,7 +103,7 @@ test("sur téléphone, un agent épinglé reste dans la liste", async ({ page })
   await page.goto("/connexion");
   await page.getByLabel("Courriel").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   const rail = page.getByRole("navigation", { name: "Vos agents" });
   await expect(rail.getByRole("button", { name: /Léa/ })).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 844 });
