@@ -146,6 +146,31 @@ describe("la nouvelle adresse d'un titulaire (docs/clone-agent/24)", () => {
   });
 });
 
+describe("le nouveau prénom d'un titulaire (docs/clone-agent/24, étape 1)", () => {
+  const naitre = async (courriel: string) => (await (await interne("/interne/titulaires", corps(courriel))).json()) as { titulaire: string };
+  const prenomDe = async (titulaire: string) =>
+    runInDurableObject(await instanceDe(env, titulaire, "europe"), (o) => (o as unknown as { m: { prenom(): Promise<string> } }).m.prenom());
+
+  it("la console seule le change, et le clone l'emploie", async () => {
+    const { titulaire } = await naitre("prenom@exemple.fr");
+    const avant = await prenomDe(titulaire);
+    for (const jeton of [null, "mauvais"]) expect((await interne("/interne/prenom", { titulaire, prenom: "Pirate" }, jeton)).status).toBe(401);
+    expect(await prenomDe(titulaire)).toBe(avant);
+    const r = await interne("/interne/prenom", { titulaire, prenom: " Marie-Ève " });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ change: true });
+    expect(await prenomDe(titulaire)).toBe("Marie-Ève");
+  });
+
+  it("un prénom invalide ou un titulaire inconnu : refusés, et rien ne change", async () => {
+    const { titulaire } = await naitre("prenom-invalide@exemple.fr");
+    const avant = await prenomDe(titulaire);
+    for (const prenom of ["", "<b>", "1234", "x".repeat(41), 42]) expect((await interne("/interne/prenom", { titulaire, prenom })).status).toBe(400);
+    expect(await prenomDe(titulaire)).toBe(avant);
+    expect((await interne("/interne/prenom", { titulaire: "t_inconnu", prenom: "Marie" })).status).toBe(404);
+  });
+});
+
 describe("l'activité de sécurité du compte (docs/clone-agent/24, étape 3)", () => {
   const naitre = async (courriel: string) => (await (await interne("/interne/titulaires", corps(courriel))).json()) as { titulaire: string };
   const session = async (titulaire: string) => ((await (await interne("/interne/session", { titulaire })).json()) as { jeton: string }).jeton;
