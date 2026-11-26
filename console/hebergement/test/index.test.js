@@ -109,6 +109,11 @@ test("remet ATELIER_JETON quand il est posé", () => {
   assert.equal(environnement({ ...VARS, ...SECRETS, ATELIER_JETON: "jeton" }).ATELIER_JETON, "jeton");
 });
 
+test("remet CONTACT_SECURITE quand elle est posée, rien sinon", () => {
+  assert.equal(environnement({ ...VARS, ...SECRETS, CONTACT_SECURITE: "securite@megga.ai" }).CONTACT_SECURITE, "securite@megga.ai");
+  assert.ok(!("CONTACT_SECURITE" in environnement({ ...VARS, ...SECRETS })));
+});
+
 test("ne démarre pas sans ses secrets requis, et ne nomme que ce qui manque", async () => {
   assert.throws(() => environnement({ ...VARS, BETTER_AUTH_SECRET: "x" }), /^Error: secrets manquants : CONSOLE_BASE_URL$/);
   const erreurs = [];

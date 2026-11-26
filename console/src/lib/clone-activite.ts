@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { cloneDe, porte, RefusPorte } from "./clone";
-import { envoyer } from "./courriel";
+import { contactSecurite, envoyer } from "./courriel";
 import type { Base } from "./donnees/base";
 import { navigateurDe } from "./navigateur";
 import { TC } from "./textes-clone";
@@ -107,7 +107,7 @@ async function alerter(b: Base, utilisateur: string, genre: GenreActivite, conte
   try {
     const u = await b.un<{ email: string }>('SELECT email FROM "user" WHERE id = ?', utilisateur);
     if (!u) return;
-    const texte = TC.alerteModificationTexte(TC.activiteGenres[genre] ?? TC.activiteAutre, contexte.appareil ?? null, contexte.ville ?? null, lienActivite(env));
+    const texte = TC.alerteModificationTexte(TC.activiteGenres[genre] ?? TC.activiteAutre, contexte.appareil ?? null, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
     await envoyer({ a: u.email, sujet: TC.alerteModificationSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env);
   } catch (e) {
     console.error("alerte de modification :", e instanceof Error ? e.message : "panne");
@@ -174,7 +174,7 @@ export async function appareilALaConnexion(
     const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
     await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
     if (!connus) return { temoin: jeton, nouveau: false };
-    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lienActivite(env));
+    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
     // L'envoi ne retarde pas la connexion ; une panne se dit au journal, sans l'adresse.
     void envoyer({ a: u.email, sujet: TC.alerteAppareilSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env).catch((e) =>
       console.error("alerte de nouvel appareil :", e instanceof Error ? e.message : "panne"),
