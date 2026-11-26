@@ -52,3 +52,21 @@ describe("le journal de confidentialité (C4)", () => {
     expect(j).toMatchObject({ niveau: "strict", taches: [{ chez: "megga", masques: 0 }] });
   });
 });
+
+describe("la migration 13", () => {
+  it("une instance née en version 12 : les colonnes ajoutées, et une tâche partie avant est dite partie", async () => {
+    const { runInDurableObject } = await import("cloudflare:test");
+    const { instanceDe } = await import("../src/porte/instances");
+    const { VERSION_SCHEMA } = await import("../src/titulaire/schema");
+    const { jeton, titulaire } = await inscrire("confidentialite-migration@exemple.fr");
+    await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, e) => {
+      e.storage.sql.exec("ALTER TABLE taches DROP COLUMN exterieur");
+      e.storage.sql.exec("ALTER TABLE taches DROP COLUMN masques");
+      e.storage.sql.exec("INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, route) VALUES ('avant', 'titulaire', 'standard', 'finie', 1, ?, 'exterieur')", Date.now());
+      e.storage.sql.exec("UPDATE reglages SET valeur = '12' WHERE cle = 'schema'");
+      (o as unknown as { migrer(): void }).migrer();
+      expect(e.storage.sql.exec("SELECT valeur FROM reglages WHERE cle = 'schema'").one().valeur).toBe(String(VERSION_SCHEMA));
+    });
+    expect(((await appel("/confidentialite", jeton)).corps as Json).taches).toEqual([expect.objectContaining({ tache: "avant", chez: "partenaire", masques: 0 })]);
+  });
+});

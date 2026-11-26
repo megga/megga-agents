@@ -59,7 +59,12 @@ export const MIGRATIONS: Record<number, string[]> = {
   12: ["ALTER TABLE serveurs ADD COLUMN connexion_c TEXT"],
   // C4, le journal de confidentialité (docs/clone-agent/12) : pour chaque tâche, si un partenaire IA externe en a vu une version
   // pseudonymisée, et combien d'éléments ont été masqués.
-  13: ["ALTER TABLE taches ADD COLUMN exterieur INTEGER NOT NULL DEFAULT 0", "ALTER TABLE taches ADD COLUMN masques INTEGER NOT NULL DEFAULT 0"],
+  // Les tâches d'avant : leur dernier tour dit au moins si elles sont parties ; les éléments masqués n'étaient pas comptés.
+  13: [
+    "ALTER TABLE taches ADD COLUMN exterieur INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE taches ADD COLUMN masques INTEGER NOT NULL DEFAULT 0",
+    "UPDATE taches SET exterieur = 1 WHERE route = 'exterieur'",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -67,6 +72,8 @@ export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
+-- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
+CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -77,6 +84,7 @@ export const PREUVES: [number, string, string][] = [
   [7, "taches", "cause_c"],
   [9, "taches", "cout"],
   [11, "serveurs", "connexion_c"],
+  [12, "taches", "masques"],
 ];
 
 export const SCHEMA = `
