@@ -31,6 +31,11 @@ from .reseau import JOUR, Reseau, afficher_reference, criteres_de, decrire_bien,
 log = logging.getLogger("megga")
 
 PROPOSES = 4
+# Au-delà de ce multiple de son budget, un bien est « nettement au-dessus » : il se dit, il ne se propose pas en silence
+# (conversation avec une visiteuse, 20.11.2026 : quatre maisons de 11 à 48 millions pour un budget de 3).
+AU_DESSUS = 1.3
+# Ce qui, dans la description d'un bien, dit qu'il y a des travaux à faire.
+TRAVAUX = re.compile(r"\b(r[ée]nov\w*|travaux|[àa] rafra[iî]chir|[àa] r[ée]habiliter|to renovate|renovation|needs? work|refurbish\w*)\b", re.I)
 RECHERCHES_PAR_TOUR = 3
 CONTACTS_PAR_JOUR = 3  # fiches d'un même visiteur au courtier
 QUESTIONS_PAR_JOUR = 4
@@ -45,6 +50,9 @@ COURRIEL = re.compile(r"^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$")
 CONSIGNES_ACCUEIL = """Ce que tu fais pour un visiteur (outils chercher_biens, transmettre_contact, demander_au_courtier) :
 - Comprends qui il est (acheteur, locataire, propriétaire qui vend ou qui loue, agent, autre) d'après ce qu'il dit ; demande seulement si ce n'est pas clair. Un acheteur ou un locataire : cerne sa recherche, une ou deux questions à la fois, jamais un questionnaire. Un propriétaire : son bien et son projet, sans estimation ni jugement sur sa valeur. Un agent : son agence, et ce qu'il propose ou recherche.
 - chercher_biens dès que la recherche est assez claire (où, ou quel bien), avec les critères dits, sans en inventer. Présente chaque bien en une ligne, avec le prix et le lien seulement quand l'outil les donne ; n'écris jamais un lien toi-même. Un bien sans prix ni lien : dis que le courtier le présente lui-même. Un bien off-market : dis seulement qu'il en existe et que le courtier en parle de vive voix. Rien ne correspond : dis-le franchement et propose d'élargir un critère.
+- Son budget compte : passe-le à chaque recherche, même quand elle demande « tout ce que tu as ». Un bien marqué « nettement au-dessus de son budget » ne se propose jamais comme s'il y répondait : dis d'abord qu'il n'y a rien à son budget en ce moment, puis montre-les seulement si elle veut voir le reste. Élargir, c'est assouplir un critère qui la rapproche de son budget (le type, la surface, une région moins chère) ; jamais proposer des communes plus chères que celle qu'elle demande.
+- Un détail que l'outil ne donne pas (l'état, des travaux à faire) : ne dis pas « je ne sais pas » ; dis ce que l'outil en dit (« travaux à prévoir »), sinon que le courtier le précisera, et propose demander_au_courtier.
+- Propose toujours une suite concrète : noter sa recherche pour que le courtier la prévienne dès qu'un bien y répond (transmettre_contact, qui la note), et la mise en relation.
 - La mise en relation se propose, elle ne s'impose pas : dès que tu sais ce qu'il cherche (ou qu'il demande une visite, un prix, un rendez-vous), propose-la en une phrase. S'il dit oui (ou le demande), demande son prénom et son nom s'ils manquent, puis transmettre_contact avec accord vrai, et confirme en une phrase. S'il hésite, n'insiste pas. Rappelle transmettre_contact seulement si un élément important s'ajoute.
 - demander_au_courtier pour toute question que tu ne peux pas trancher avec certitude : une disponibilité, une visite, un prix non public, une négociation, un détail qui manque. Dis que tu poses la question et que tu reviens vers lui dès que le courtier a répondu ; ne devine jamais, ne promets aucun délai. Ne dis jamais que tu transmets sans avoir appelé l'outil.
 - Les réponses du courtier sont dans le Contexte : appuie-toi dessus ; celles marquées « à lui transmettre » se donnent telles quelles.
@@ -164,6 +172,18 @@ class Visiteurs:
     def aujourdhui(self) -> str:
         return jour(time.time(), self.s.fuseau)
 
+    async def a_renover(self, compte: str, a: dict) -> bool:
+        """Sa description dit-elle qu'il y a des travaux ? Lue dans la gestion, au nom du courtier ; une panne : non."""
+        slug = str(a.get("slug") or "")
+        if not slug:
+            return False
+        try:
+            annonce = (await self.s.gestion.appel(compte, "GET", f"/annonces/{slug}")).get("annonce") or {}
+        except GestionErreur:
+            return False
+        textes = [annonce.get("description"), (annonce.get("en") or {}).get("description"), annonce.get("accroche"), annonce.get("titre")]
+        return bool(TRAVAUX.search(" ".join(str(x) for x in textes if x)))
+
     async def etat(self, personne: str) -> dict:
         e = await asyncio.to_thread(self.s.etats.lire, personne, "visiteur") or {}
         if e.get("jour") != self.aujourdhui():
@@ -224,21 +244,40 @@ class Visiteurs:
                 self._recherches = dict(list(self._recherches.items())[-100:])
             if self._recherches[tour] > RECHERCHES_PAR_TOUR:
                 raise ValueError("assez de recherches pour ce message : réponds avec ce que tu as")
+            personne = visiteur(run_context)
             _, compte = await self.reseau.courtier()
-            v = await self.reseau.vitrine(compte, criteres_de(reference, transaction, type, communes, budget, devise, periode, chambres, surface, vue))
+            criteres = criteres_de(reference, transaction, type, communes, budget, devise, periode, chambres, surface, vue)
+            e = await self.etat(personne)
+            # Le budget qu'elle a donné reste le sien, même quand elle demande « tout ce que tu as » : il juge chaque bien.
+            if criteres["budget"]:
+                e["budget"] = {"montant": criteres["budget"], "devise": criteres["devise"]}
+            if not reference:
+                e["criteres"] = {**(e.get("criteres") or {}), **{k: v for k, v in criteres.items() if v}}
+            await self.garder_etat(personne, e)
+            son_budget = (e.get("budget") or {}).get("montant") or 0
+            v = await self.reseau.vitrine(compte, criteres)
             biens = (v.get("biens") or [])[:PROPOSES]
             if not biens:
-                return f"Aucun bien ne correspond, même plus ou moins. Communes où l'agence a des biens : {', '.join(v.get('communes') or [])}."
+                fin = (" Dis-le franchement, puis propose la suite : noter sa recherche pour que le courtier la prévienne dès qu'un bien "
+                       "à son budget arrive (transmettre_contact, à son oui), ou la mise en relation.")
+                return f"Aucun bien ne correspond, même plus ou moins. Communes où l'agence a des biens : {', '.join(v.get('communes') or [])}.{fin}"
             try:
                 annonces = (await s.gestion.appel(compte, "GET", "/resume")).get("annonces") or []
             except GestionErreur:
                 annonces = []
             par_ref = {norme(a.get("reference")): a for a in annonces if a.get("reference") and a.get("enLigne", True) and not a.get("masquee")}
             publics = set(s.gestion.reglage.publics)
-            lignes = []
+            lignes, au_dessus = [], 0
             for b in biens:
                 a = par_ref.get(norme(b.get("reference")))
                 ligne = f"{afficher_reference(b.get('reference', ''))} | {decrire_bien(b)}" + (f" | {', '.join(b['atouts'])}" if b.get("atouts") else "")
+                if a is not None and await self.a_renover(compte, a):
+                    ligne += " | travaux à prévoir (d'après sa description)"
+                montant = (a or {}).get("montant")
+                if son_budget and montant and (a.get("devise") or "CHF") == ((e.get("budget") or {}).get("devise") or a.get("devise") or "CHF") \
+                        and montant > son_budget * AU_DESSUS:
+                    au_dessus += 1
+                    ligne += " | nettement au-dessus de son budget"
                 site = next((p for p in s.gestion.reglage.sites if a and str(a.get("slug", "")).startswith(f"{p}-")), None)
                 if b.get("offMarket") or a is None:
                     lignes.append(f"{ligne} | présenté par le courtier, de vive voix")
@@ -246,7 +285,14 @@ class Visiteurs:
                     lignes.append(f"{ligne} | {a.get('prix', '')} | {s.gestion.site_du_bien(a['slug'])}/property/{a['slug']}")
                 else:
                     lignes.append(f"{ligne} | présenté par le courtier, sans prix ni lien")
-            return "\n".join([f"{len(biens)} bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :", *lignes])
+            tete = f"{len(biens)} bien(s) correspondent plus ou moins (référence | bien | prix | fiche) :"
+            if au_dessus == len(biens):
+                tete = ("Aucun bien à son budget en ce moment : tous ceux-ci sont nettement au-dessus. Dis-le d'abord, franchement, sans "
+                        "donner un prix que l'outil ne donne pas ; montre-les seulement si elle veut voir le reste, et propose la suite "
+                        "(noter sa recherche pour que le courtier la prévienne dès qu'un bien à son budget arrive, ou la mise en relation).\n" + tete)
+            elif au_dessus:
+                tete += " (ceux marqués « nettement au-dessus de son budget » se présentent comme tels, après les autres)"
+            return "\n".join([tete, *lignes])
 
         async def transmettre_contact(accord: bool, profil: str, nom: str, recherche: str, run_context: RunContext,
                                       biens: list[str] | None = None, resume: str = "", langue: str = "") -> str:
@@ -280,14 +326,17 @@ class Visiteurs:
             e["contacts"] += 1
             e["contact"] = contact
             e["transmis"] = time.time()
+            notee = await self.noter_recherche(personne, contact, e) if contact["profil"] in ("acheteur", "locataire") else False
             await self.garder_etat(personne, e)
             recents = [c for c in await asyncio.to_thread(s.etats.lire, numero, "contacts_visiteurs") or [] if time.time() - c["quand"] < 7 * JOUR]
             recents = [c for c in recents if c["personne"] != personne]
             await asyncio.to_thread(s.etats.ecrire, numero, "contacts_visiteurs",
                                     [*recents, {"personne": personne, "nom": contact["nom"], "profil": contact["profil"], "quand": time.time()}][-20:])
+            suivi = (" Sa recherche est notée : le courtier sera prévenu dès qu'un bien y répond ; tu peux le lui dire." if notee else "")
             if etat == "libre":
-                return "Fiche envoyée au courtier. Confirme-lui en une phrase que c'est fait : le courtier a sa recherche et revient vers elle personnellement."
-            return "Fiche gardée pour le courtier : il la verra dès qu'il ouvrira WhatsApp. Confirme-lui en une phrase que c'est fait et que le courtier revient vers elle personnellement."
+                return "Fiche envoyée au courtier. Confirme-lui en une phrase que c'est fait : le courtier a sa recherche et revient vers elle personnellement." + suivi
+            return ("Fiche gardée pour le courtier : il la verra dès qu'il ouvrira WhatsApp. Confirme-lui en une phrase que c'est fait et que "
+                    "le courtier revient vers elle personnellement." + suivi)
 
         async def demander_au_courtier(question: str, run_context: RunContext, sujet: str = "", langue: str = "fr") -> str:
             """Pose tout de suite au courtier une question que tu ne peux pas trancher avec certitude (disponibilité, visite,
@@ -321,6 +370,28 @@ class Visiteurs:
             return "Question gardée pour le courtier : il la verra dès qu'il ouvrira WhatsApp. Dis-lui que tu reviens vers elle dès qu'il a répondu."
 
         return [chercher_biens, transmettre_contact, demander_au_courtier]
+
+    async def noter_recherche(self, personne: str, contact: dict, e: dict) -> bool:
+        """La recherche d'un acheteur ou d'un locataire, notée dans les recherches des clients de la gestion (une fois) :
+        le rapprochement du matin et du soir prévient le courtier dès qu'un bien y répond. Une panne n'empêche rien."""
+        if e.get("recherche_notee"):
+            return True
+        c = e.get("criteres") or {}
+        budget = (e.get("budget") or {}).get("montant")
+        criteres = {k: v for k, v in {"transaction": c.get("transaction"), "communes": c.get("communes") or None,
+                                      "types": [c["type"]] if c.get("type") else None, "budgetMax": budget,
+                                      "devise": (e.get("budget") or {}).get("devise") or c.get("devise"), "periode": c.get("periode"),
+                                      "chambres": c.get("chambres"), "surface": c.get("surface"), "vue": c.get("vue")}.items() if v}
+        client = {"nom": contact["nom"], **({"telephone": personne} if not par_api(personne) else {})}
+        try:
+            _, compte = await self.reseau.courtier()
+            r = await self.s.gestion.appel(compte, "POST", "/clients/recherches",
+                                           corps={"client": client, "criteres": criteres or None, "notes": contact["recherche"] or None})
+        except (GestionErreur, ValueError) as err:
+            log.warning("recherche d'un visiteur non notée : %s", str(err)[:200])
+            return False
+        e["recherche_notee"] = (r.get("recherche") or {}).get("id") or True
+        return True
 
     def fiche_contact(self, personne: str, c: dict) -> str:
         qui = ", ".join(x for x in [f"*{c['nom']}*", PROFILS.get(c["profil"], "")] if x)

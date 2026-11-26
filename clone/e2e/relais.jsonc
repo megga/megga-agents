@@ -1,0 +1,26 @@
+{
+  // Le relais du parcours de bout en bout : Google est le faux fournisseur (faux.jsonc), qui revient tout de suite avec un code.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-relais-e2e",
+  "main": "../relais/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "client-essai.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_SECRET": "secret-client-essai",
+    "GOOGLE_RETOUR": "http://app.localhost:3311/api/clone/google",
+    "OUTILS_RETOUR": "http://app.localhost:3311/api/clone/outils",
+    "GOOGLE_COMPTES_URL": "http://127.0.0.1:8788/o/oauth2/v2/auth",
+    "GOOGLE_JETONS_URL": "http://127.0.0.1:8788/token",
+    "GOOGLE_GMAIL_URL": "http://127.0.0.1:8788",
+    "GOOGLE_AGENDA_URL": "http://127.0.0.1:8788",
+    "MICROSOFT_CLIENT_ID": "client-essai-microsoft",
+    "MICROSOFT_CLIENT_SECRET": "secret-client-microsoft",
+    "MICROSOFT_RETOUR": "http://app.localhost:3311/api/clone/microsoft",
+    "MICROSOFT_COMPTES_URL": "http://127.0.0.1:8788/common/oauth2/v2.0/authorize",
+    "MICROSOFT_JETONS_URL": "http://127.0.0.1:8788/common/oauth2/v2.0/token",
+    "MICROSOFT_GRAPH_URL": "http://127.0.0.1:8788"
+  }
+}

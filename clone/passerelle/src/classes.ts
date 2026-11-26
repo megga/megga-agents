@@ -48,9 +48,12 @@ function luhn(brut: string): boolean {
 
 const MOTS_A = [
   // Santé
-  /\b(diagnosti\w*|ordonnance|maladie|m[ée]dica\w*|th[ée]rapie|chimioth[ée]rapie|cancer|d[ée]pression|grossesse|hospitalis\w*|s[ée]ropositi\w*|psychiatr\w*|handicap)\b/i,
+  /\b(diagnosti\w*|ordonnance|maladie|m[ée]dica\w*|th[ée]rapie|chimioth[ée]rapie|cancer|d[ée]pression|grossesse|enceinte|hospitalis\w*|s[ée]ropositi\w*|vih|psychiatr\w*|handicap)\b/i,
+  /\b(diagnosed|prescription|medication|therapy|chemotherapy|depression|pregnan\w*|hospitali[sz]\w*|hiv|psychiatr\w*|disabilit\w*|illness|disease)\b/i,
+  /\b(krankheit|schwanger\w*|therapie|enfermedad|embarazada|terapia|malattia|incinta)\b/i,
   // Juridique
   /\b(avocat|proc[èe]s|plainte|tribunal|litige|mise en demeure|garde à vue|condamn\w*)\b/i,
+  /\b(lawyer|attorney|lawsuit|sued|court case|indicted|convicted|anwalt|klage|vor gericht|abogado|demanda judicial|avvocato|processo penale|denuncia)\b/i,
   // Opinions, religion, orientation
   /\b(religion|religieu\w*|syndiqu\w*|orientation sexuelle|homosexu\w*|parti politique)\b/i,
   // Secrets
@@ -60,9 +63,10 @@ const MOTS_A = [
 const DETECTEURS: Detecteur[] = [
   {
     raison: "iban",
-    trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g)].some((m) => ibanValide(m[0])),
+    // En majuscules ou non, groupé par des espaces, des points ou des tirets.
+    trouve: (t) => [...t.matchAll(/\b[A-Z]{2}\d{2}(?:[ .-]?[A-Z0-9]{4}){2,7}(?:[ .-]?[A-Z0-9]{1,4})?\b/gi)].some((m) => ibanValide(m[0])),
   },
-  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ -]?){13,19}\b/g)].some((m) => luhn(m[0])) },
+  { raison: "carte", trouve: (t) => [...t.matchAll(/\b(?:\d[ .-]?){13,19}\b/g)].some((m) => luhn(m[0])) },
   { raison: "avs", trouve: (t) => /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/.test(t) },
   { raison: "secu-fr", trouve: (t) => /\b[12][\s]?\d{2}[\s]?\d{2}[\s]?(?:\d{2}|2A|2B)[\s]?\d{3}[\s]?\d{3}[\s]?\d{2}\b/.test(t) },
   { raison: "ssn-us", trouve: (t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t) },

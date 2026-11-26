@@ -1,12 +1,13 @@
 // Le sas de pseudonymisation (docs/clone-agent/12-confidentialite.md, « Le sas »).
 //
 // Avant un modèle extérieur, chaque donnée qui identifie devient un jeton typé, stable pour la tâche seulement :
-// [TITULAIRE], [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1].
+// [TITULAIRE], [PERSONNE_1] (et [PRENOM_1] pour son prénom seul), [COURRIEL_1], [TELEPHONE_1], [ADRESSE_1],
+// [ORGANISATION_1], [NUMERO_1] (un numéro de client, de dossier, de contrat), [LIEN_1] (une adresse web).
 // La table des jetons voyage dans le fil de la tâche, que l'instance garde chiffré ; elle ne sort jamais vers un
 // fournisseur. Au retour, chaque jeton reprend sa vraie valeur.
 //
-// Prototype : les valeurs connues de l'instance, des formats (courriels, téléphones, adresses) et des règles sur les
-// noms propres. En production, un détecteur d'entités ouvert, servi par les modèles maison, s'y ajoute.
+// Les valeurs connues de l'instance, celles du détecteur d'entités maison (detecteur.ts, lot C3.3), des formats (courriels,
+// téléphones, adresses, codes postaux, liens, numéros) et des règles sur les noms propres et les entreprises.
 
 import type { Connu } from "../../commun/modele";
 
@@ -17,7 +18,7 @@ export interface Table {
 
 export const nouvelleTable = (): Table => ({ jetons: {}, compteurs: {} });
 
-const JETON = /\[(TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+)\]/g;
+const JETON = /\[(TITULAIRE|PERSONNE_\d+|PRENOM_\d+|ORGANISATION_\d+|COURRIEL_\d+|TELEPHONE_\d+|ADRESSE_\d+|NUMERO_\d+|LIEN_\d+)\]/g;
 const LETTRE = "\\p{L}\\p{N}";
 
 const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,6 +53,7 @@ const GENRE_CONNU: Record<Connu["genre"], string> = {
   courriel: "COURRIEL",
   telephone: "TELEPHONE",
   adresse: "ADRESSE",
+  identifiant: "NUMERO",
 };
 
 // Des mots qui prennent une majuscule sans être des noms de personnes.
@@ -60,11 +62,20 @@ const PAS_DES_NOMS = new Set(
     "Bonjour Bonsoir Salut Merci Cordialement Bien Belle Bonne Cher Chère Chers Je Tu Il Elle On Nous Vous Ils Elles Le La Les " +
     "Un Une Des Ce Cette Mon Ma Mes Ton Ta Ses Notre Votre Re Objet Oui Non Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche " +
     "Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre MEGGA Hello Hi Dear Thanks Regards " +
-    "Envoie Réponds Rappelle Retiens Préviens Dis Écris Trie Range Peux Pourrais Voici Voilà Mais Et Ou Donc Car Si Quand"
+    "Envoie Réponds Rappelle Retiens Préviens Dis Écris Trie Range Peux Pourrais Voici Voilà Mais Et Ou Donc Car Si Quand " +
+    "Ensuite Puis Alors Après Avant Aussi Enfin Sinon Pour Dans Sur Avec Sans Then Also"
   ).split(" "),
 );
 
-const MOT_PROPRE = "[A-ZÀ-Þ][a-zà-ÿ'’-]+";
+// Un mot à majuscule, dans tout alphabet (« Γιώργος »), composé compris (« Anne-Sophie »).
+const MOT_PROPRE = "\\p{Lu}[\\p{Ll}'’]+(?:-\\p{Lu}?[\\p{Ll}'’]+)*";
+// Un titre qui annonce un nom : suivi d'un mot à majuscule (« Dr Martin », « Me Dupont ») ; abrégé avec un point, il
+// annonce un nom même écrit sans majuscule (« dr. martin dupont »). Sans point, « M » ou « Me » sont trop courants.
+// « M. » ne précède qu'un mot à majuscule : en fin de phrase (« Taille M. Ensuite… »), il n'annonce rien d'autre.
+const TITRE = "(?:[Dd]r|[Dd]octeur|[Pp]rof|[Mm]onsieur|[Mm]adame|[Mm]ademoiselle|M\\.|Mme|Mlle|Me|Mr|Mrs|Ms|Herr|Frau)";
+const TITRE_POINT = "(?:[Dd]r|[Pp]rof|Mme|Mlle|Me|Mr|Mrs|Ms|Sr|Sra)\\.";
+// Une date (jj-mm-aaaa, jj.mm.aaaa) n'est jamais le début d'un téléphone.
+const DATE = /^\d{1,2}[-./]\d{1,2}[-./]\d{4}(?!\d)/;
 
 export interface Resultat {
   texte: string;
@@ -87,8 +98,29 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
     const motif = new RegExp(`(?<![${LETTRE}._%+-])${echapper(c.valeur)}(?![${LETTRE}])`, "giu");
     t = remplacerHorsJetons(t, motif, () => compter(jetonDe(table, c.valeur, GENRE_CONNU[c.genre])));
   }
+  // Les liens : leur chemin dit souvent qui (un profil, un dossier partagé).
+  t = remplacerHorsJetons(t, /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/giu, (m) => compter(jetonDe(table, m.replace(/[.,;:!?]+$/, ""), "LIEN")) + (m.match(/[.,;:!?]+$/)?.[0] ?? ""));
   t = remplacerHorsJetons(t, /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, (m) => compter(jetonDe(table, m, "COURRIEL")));
-  t = remplacerHorsJetons(t, /(?<![\w+])(?:\+\d{2,3}|0)[\s.]?\d(?:[\s.]?\d){7,11}(?![\w])/g, (m) => compter(jetonDe(table, m, "TELEPHONE")));
+  // Les téléphones, séparés par des espaces, des points ou des tirets ; « (415) 555-0134 » aussi.
+  // Un morceau qui commence par une date garde la date, et la suite est cherchée à nouveau (« le 05-11-2026 06 12 34 56 78 »).
+  const telephones = (x: string): string => {
+    const tel = /(?<![\w+])(?:(?:\+\d{1,3}|0)[\s.-]?\d(?:[\s.-]?\d){7,11}|\(\d{2,4}\)[\s.-]?\d(?:[\s.-]?\d){6,9})(?![\w])/g;
+    let sortie = "";
+    let i = 0;
+    for (let m = tel.exec(x); m; m = tel.exec(x)) {
+      const d = m[0].match(DATE);
+      if (d) {
+        // La date reste ; la recherche reprend juste après elle.
+        sortie += x.slice(i, m.index + d[0].length);
+        i = tel.lastIndex = m.index + d[0].length;
+        continue;
+      }
+      sortie += x.slice(i, m.index) + compter(jetonDe(table, m[0], "TELEPHONE"));
+      i = m.index + m[0].length;
+    }
+    return sortie + x.slice(i);
+  };
+  t = remplacerHorsJetons(t, /[\s\S]+/g, telephones);
 
   // 2. Les autres valeurs connues de l'instance, les plus longues d'abord ; et le prénom seul d'une personne connue.
   const valeurs: { valeur: string; genre: string; prenomDe?: string }[] = [];
@@ -122,8 +154,47 @@ export function pseudonymiser(texte: string, table: Table, connus: Connu[]): Res
     (m) => compter(jetonDe(table, m, "ADRESSE")),
   );
 
+  // Un code postal et sa ville (« à 69003 Lyon », « CH-1003 Lausanne », en début de ligne ou après une virgule), sur une
+  // même ligne ; jamais une année (« 2026 Paris »), ni un nombre au milieu d'une phrase (« 1500 Kunden », « 12500 Euros »).
+  t = remplacerHorsJetons(
+    t,
+    new RegExp(
+      `(?:(?<=(?:^|\\n|,)[ \\t]*)|(?<=(?:^|[^${LETTRE}])(?:à|a|au|en|in|nach|zu|de|from|to)[ \\t]+)|(?<![${LETTRE}])(?=(?:CH|F|D|B|L)-))(?:(?:CH|F|D|B|L)-)?(?!(?:19|20)\\d\\d\\b)\\d{4,5}[ \\t]+${MOT_PROPRE}(?:[ \\t-]+${MOT_PROPRE})*`,
+      "gu",
+    ),
+    (m) => compter(jetonDe(table, m, "ADRESSE")),
+  );
+  // Les numéros annoncés (« n° client 4829173 », « dossier FR-2026-00123 », « réf. AB12345 ») : cinq chiffres au moins, ni
+  // un montant (« facture 1250.00 € »), ni une quantité (« commande 150 pièces »). Puis toute suite d'au moins sept chiffres
+  // qui n'est ni un téléphone (déjà masqué), ni une date, ni un horodatage.
+  const UNITE = "(?:€|eur(?:os?)?|chf|francs?|franken|\\$|usd|%|pi[èe]ces?|unit[ée]s?|st[üu]ck|kg|g|m|km|h|min|jours?|mois)";
+  t = remplacerHorsJetons(
+    t,
+    new RegExp(
+      `(?<=(?:\\bn[°º]|\\bno\\.?|\\bnum[ée]ro|\\br[ée]f(?:[ée]rence)?\\.?|\\bdossier|\\bcontrat|\\bclient|\\bfacture|\\bcommande|\\bticket|\\bcompte|\\bpolice|#)\\s*(?:client|dossier|contrat|de\\s+\\w+)?\\s*:?\\s*)(?=(?:[A-Z./-]*\\d){5})(?![\\d\\s]+[.,]\\d{1,2}(?!\\d))[A-Z0-9][A-Z0-9./-]*\\d(?![\\d.,]*\\s*${UNITE}(?![${LETTRE}]))`,
+      "giu",
+    ),
+    (m) => compter(jetonDe(table, m, "NUMERO")),
+  );
+  t = remplacerHorsJetons(t, /(?<![\p{L}\p{N}./-])\d{7,}(?![\p{L}\p{N}])/gu, (m) => (/^1[5-9]\d{8}(?:\d{3})?$/.test(m) ? m : compter(jetonDe(table, m, "NUMERO"))));
+  // Les entreprises à forme juridique (« Atelier Martin SARL », « ACME AG »).
+  t = remplacerHorsJetons(
+    t,
+    new RegExp(`(?:${MOT_PROPRE}|\\p{Lu}{2,})(?:[\\s&-]+(?:${MOT_PROPRE}|\\p{Lu}{2,}))*\\s+(?:SA|SARL|SAS|SASU|EURL|SNC|S[àa]rl|GmbH|AG|Ltd|Inc|LLC|SpA|Srl|BV|NV)\\b`, "gu"),
+    (m) => compter(jetonDe(table, m, "ORGANISATION")),
+  );
+
   // 3. Les noms propres : deux mots à majuscule ou plus (« Julie Martin »), puis un prénom seul après un mot qui
   //    l'annonce (« à Julie », « Bonjour Paul »). Masquer trop vaut mieux que masquer trop peu.
+  t = remplacerHorsJetons(
+    t,
+    new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE_POINT}\\s*)[\\p{L}'’-]{2,}(?:\\s+(?!(?:et|and|und|y|e|ou|or|de|du|des|le|la|les|est|a)\\b)[\\p{L}'’-]{2,})?`, "gu"),
+    (m) => compter(jetonDe(table, m, "PERSONNE")),
+  );
+  // Un mot courant en tête de phrase (« Taille M. Ensuite… ») n'est pas un nom.
+  t = remplacerHorsJetons(t, new RegExp(`(?<=(?:^|[^${LETTRE}])${TITRE}\\s+)${MOT_PROPRE}(?:\\s+${MOT_PROPRE})?`, "gu"), (m) =>
+    PAS_DES_NOMS.has(m.split(/\s+/)[0]) ? m : compter(jetonDe(table, m, "PERSONNE")),
+  );
   t = remplacerHorsJetons(t, new RegExp(`(?<![${LETTRE}])${MOT_PROPRE}(?:\\s+${MOT_PROPRE})+`, "gu"), (m) => {
     const mots = m.split(/\s+/);
     while (mots.length && PAS_DES_NOMS.has(mots[0])) mots.shift();

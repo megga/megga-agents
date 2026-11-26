@@ -2,47 +2,192 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 1;
+export const VERSION_SCHEMA = 12;
+
+/**
+ * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
+ * avec le SCHEMA complet et la dernière version ; elle ne passe par aucune.
+ */
+export const MIGRATIONS: Record<number, string[]> = {
+  // C2.1 : les missions tirées des corvées (la corvée dite, sa fréquence, l'autonomie suggérée) ; les cartes
+  // que l'agent d'accueil fait apparaître dans la conversation.
+  2: [
+    "ALTER TABLE missions ADD COLUMN corvee_c TEXT",
+    "ALTER TABLE missions ADD COLUMN frequence TEXT",
+    "ALTER TABLE missions ADD COLUMN autonomie TEXT",
+    "ALTER TABLE echanges ADD COLUMN cartes TEXT",
+  ],
+  // C3.1 : les mails et les événements lus chez Google (leur identifiant là-bas, leur fil, leur source), et les sources
+  // choisies par le titulaire.
+  3: [
+    "ALTER TABLE mails ADD COLUMN externe TEXT",
+    "ALTER TABLE mails ADD COLUMN fil TEXT",
+    "ALTER TABLE mails ADD COLUMN source TEXT",
+    "ALTER TABLE evenements ADD COLUMN externe TEXT",
+    "ALTER TABLE evenements ADD COLUMN source TEXT",
+    "ALTER TABLE styles ADD COLUMN source TEXT",
+  ],
+  // C3.2 : la classe de chaque mail lu, les reçus qui attendent une réponse ; ce qui est tiré des mails, avec le mail
+  // d'où il vient (ref) et le nombre de mails qui le disent (vu) ; les exemples rangés par contexte. Les décisions et les
+  // questions sont des tables neuves (SCHEMA).
+  4: [
+    "ALTER TABLE mails ADD COLUMN classe TEXT",
+    "ALTER TABLE mails ADD COLUMN attend INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE faits ADD COLUMN ref INTEGER",
+    "ALTER TABLE faits ADD COLUMN vu INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE personnes ADD COLUMN vu INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE personnes ADD COLUMN certitude REAL NOT NULL DEFAULT 0.3",
+    "ALTER TABLE exemples ADD COLUMN ref INTEGER",
+    "ALTER TABLE exemples ADD COLUMN qualite REAL NOT NULL DEFAULT 0",
+  ],
+  // C3.3 : les vecteurs, une table neuve (SCHEMA) ; rien à changer dans les tables d'avant.
+  5: [],
+  // C3.4 : les brouillons du premier service, une table neuve (SCHEMA).
+  6: [],
+  // C3.5 : le jeu « Qui a écrit ça ? », des tables neuves (SCHEMA).
+  7: [],
+  // C4.1 : ce qui a provoqué une tâche (la demande du titulaire, le mail reçu), et pourquoi une action attend son accord.
+  // Les propositions déjà closes perdent leur entrée, comme celles qui se closent désormais.
+  8: ["ALTER TABLE taches ADD COLUMN cause_c TEXT", "ALTER TABLE a_valider ADD COLUMN motif TEXT", "UPDATE a_valider SET entree_c = '' WHERE etat <> 'en_attente'"],
+  // C4.2 : les sorties vers Google, une table neuve (SCHEMA).
+  9: [],
+  // C4.4 : le coût réel de chaque tâche (en millionièmes de dollar) et la mission qui l'a provoquée, pour le relevé chiffré.
+  10: ["ALTER TABLE taches ADD COLUMN cout INTEGER NOT NULL DEFAULT 0", "ALTER TABLE taches ADD COLUMN mission INTEGER"],
+  // C4.6a : les serveurs d'outils tiers branchés, une table neuve (SCHEMA).
+  11: [],
+  // C4.6b : la connexion d'un serveur du catalogue (où se connecter, le client, les jetons), chiffrée.
+  12: ["ALTER TABLE serveurs ADD COLUMN connexion_c TEXT"],
+};
+
+/** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
+export const INDEX = `
+CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
+CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
+CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
+`;
+
+/** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
+export const PREUVES: [number, string, string][] = [
+  [1, "missions", "corvee_c"],
+  [2, "mails", "externe"],
+  [3, "mails", "classe"],
+  [7, "taches", "cause_c"],
+  [9, "taches", "cout"],
+  [11, "serveurs", "connexion_c"],
+];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 
 -- Le modèle de soi.
+-- ref : le mail d'où vient un élément tiré d'un mail (C3.2) ; vu : le nombre de mails qui le disent.
 CREATE TABLE IF NOT EXISTS faits (
-  id INTEGER PRIMARY KEY, attribut TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
-  certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY, attribut_c TEXT NOT NULL, valeur_c TEXT NOT NULL, source TEXT NOT NULL,
+  certitude REAL NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, sensible INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+  ref INTEGER, vu INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS personnes (
-  id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
-  source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY, nom_c TEXT NOT NULL, courriel_c TEXT, lien_c TEXT, tutoiement INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL, confirme INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL,
+  vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL DEFAULT 0.3);
 CREATE TABLE IF NOT EXISTS regles (
-  id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif TEXT, dure INTEGER NOT NULL DEFAULT 1,
+  id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, domaine TEXT, motif_c TEXT, dure INTEGER NOT NULL DEFAULT 1,
   active INTEGER NOT NULL DEFAULT 1, cree_le INTEGER NOT NULL);
+-- Une mission naît d'une corvée (etat « corvee »), devient « proposee » quand l'agent d'accueil la propose, puis
+-- « acceptee » ou « refusee » par le titulaire.
 CREATE TABLE IF NOT EXISTS missions (
-  id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
+  corvee_c TEXT, frequence TEXT, autonomie TEXT);
+CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
+CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL,
+  ref INTEGER, qualite REAL NOT NULL DEFAULT 0);
+-- Les décisions types tirées des mails envoyés (C3.2) : la situation, le choix, la raison.
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, situation_c TEXT NOT NULL, choix_c TEXT NOT NULL, raison_c TEXT,
+  source TEXT NOT NULL, ref INTEGER, vu INTEGER NOT NULL DEFAULT 1, certitude REAL NOT NULL, cree_le INTEGER NOT NULL);
+-- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
+-- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
+CREATE TABLE IF NOT EXISTS brouillons (
+  id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+-- Le jeu « Qui a écrit ça ? » (C3.5). Une partie : cinq tours au plus ; trompes, les tours où le titulaire a pris la
+-- réponse du clone pour la sienne. Un tour : un fil de Gmail (fil, et le mail envoyé par le titulaire) ; ses textes (le mail
+-- reçu, les deux réponses) n'existent que le temps du tour, puis s'effacent : il ne reste que le résultat.
+CREATE TABLE IF NOT EXISTS jeu_parties (id INTEGER PRIMARY KEY, cree_le INTEGER NOT NULL, finie INTEGER NOT NULL DEFAULT 0, tours INTEGER NOT NULL DEFAULT 0, trompes INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS jeu_tours (
+  id INTEGER PRIMARY KEY, partie INTEGER NOT NULL, rang INTEGER NOT NULL, fil TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'a_jouer',
+  de_c TEXT, sujet_c TEXT, recu_c TEXT, a_c TEXT, b_c TEXT, vrai TEXT, choix TEXT, cree_le INTEGER NOT NULL, essais INTEGER NOT NULL DEFAULT 0, pret_le INTEGER);
+-- Les vecteurs (C3.3) : un par exemple, décision ou fait confirmé, chiffré (v_c : un octet signé par dimension, en base64).
+CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
+-- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui
+-- contredit ce qu'il a dit. genre : personne, conflit ; ref : la ligne en question ; etat : nouvelle, posee, repondue.
+CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
+  etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
 
 -- Le travail du clone.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
-  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
+  route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
+  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER);
+-- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
+-- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
-  entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL);
+  entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
+  motif TEXT);
+-- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
+-- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
+-- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
+-- lien : vers l'objet chez Google, chiffré (il porte l'adresse du titulaire) ; signature : celle partie avec un mail.
+CREATE TABLE IF NOT EXISTS sorties (
+  id INTEGER PRIMARY KEY, episode INTEGER, genre TEXT NOT NULL, entree_c TEXT, part_le INTEGER NOT NULL, etat TEXT NOT NULL,
+  externe TEXT, fil TEXT, lien TEXT, essais INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, signature TEXT);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY, tache TEXT, domaine TEXT NOT NULL, genre TEXT NOT NULL, resume_c TEXT NOT NULL,
   resultat TEXT NOT NULL, distance REAL, le INTEGER NOT NULL);
+-- La conversation du titulaire avec son clone (app, puis WhatsApp au lot C1.5c) : chaque message, chiffré. fil : 1 si
+-- l'échange peut être redonné au clone (sa tâche est partie vers l'extérieur, donc sans donnée de classe A). canal : app,
+-- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
+-- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu.
+CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
+  cartes TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 
 -- Les comptes branchés. Le connecteur « demo » range la boîte mail et l'agenda ici même ; un vrai connecteur
 -- (Gmail, Outlook) n'y garderait que ses jetons d'accès, chiffrés.
 CREATE TABLE IF NOT EXISTS comptes (fournisseur TEXT PRIMARY KEY, etat TEXT NOT NULL, jetons_c TEXT, ingestion TEXT NOT NULL DEFAULT '{}', cree_le INTEGER NOT NULL);
+-- Les mails : ceux de la boîte d'exemple (demo), et ceux lus chez Gmail (C3.1), dont le corps est effacé dès l'extraction
+-- (choix de Julien du 22.11.2026) : externe, l'identifiant chez Gmail, garde le lien vers l'original.
 CREATE TABLE IF NOT EXISTS mails (
   id INTEGER PRIMARY KEY, sens TEXT NOT NULL, de_c TEXT NOT NULL, a_c TEXT NOT NULL, sujet_c TEXT NOT NULL, corps_c TEXT NOT NULL,
-  le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL);
+  le INTEGER NOT NULL, lu INTEGER NOT NULL DEFAULT 0, archive INTEGER NOT NULL DEFAULT 0, lu_par_ingestion INTEGER NOT NULL DEFAULT 0,
+  externe TEXT, fil TEXT, source TEXT, classe TEXT, attend INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS evenements (id INTEGER PRIMARY KEY, titre_c TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, avec_c TEXT, cree_le INTEGER NOT NULL,
+  externe TEXT, source TEXT);
+
+-- Les sources que le titulaire a choisies (C3.1) : où l'ingestion en est, en nombres. etat : en_cours, finie, arretee,
+-- plafond (la dépense d'ingestion atteinte), a_rebrancher (l'autorisation retirée chez Google). La période (depuis, jusqua,
+-- en ms) est figée au choix : la même recherche d'une page à l'autre.
+CREATE TABLE IF NOT EXISTS sources (
+  genre TEXT PRIMARY KEY, mois INTEGER NOT NULL, etat TEXT NOT NULL, page TEXT, lus INTEGER NOT NULL DEFAULT 0,
+  estimation INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, depuis INTEGER NOT NULL, jusqua INTEGER NOT NULL);
+
+-- Les serveurs d'outils tiers (C4.6a) : un serveur du catalogue, branché par le titulaire. etat : actif, pause (sa liste
+-- d'outils a changé depuis son branchement : il attend un nouvel accord) ; empreinte : celle de la liste figée ; outils : la
+-- liste gardée (noms, descriptions bornées, schémas, genres), publique, sans donnée du titulaire ; attente : en pause, la
+-- nouvelle liste annoncée et son empreinte, que le titulaire accepte telle qu'il l'a vue. C4.6b : etat a_rebrancher (la
+-- connexion retirée chez l'éditeur) ; connexion_c : où se connecter, le client et les jetons, chiffrés.
+CREATE TABLE IF NOT EXISTS serveurs (
+  id TEXT PRIMARY KEY, nom TEXT NOT NULL, url TEXT NOT NULL, etat TEXT NOT NULL, empreinte TEXT NOT NULL, outils TEXT NOT NULL,
+  attente TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, connexion_c TEXT);
 
 -- Les compteurs du relevé chiffré : des nombres seulement.
 CREATE TABLE IF NOT EXISTS compteurs (nom TEXT PRIMARY KEY, valeur INTEGER NOT NULL DEFAULT 0);
+
+-- Chaque connexion du titulaire (une session ouverte par la console, hors renouvellement), que lui seul peut lire :
+-- une session ouverte par quelqu'un d'autre que lui laisse une trace qu'il voit.
+CREATE TABLE IF NOT EXISTS connexions (id INTEGER PRIMARY KEY, le INTEGER NOT NULL);
+
+-- Les événements de Stripe déjà appliqués : Stripe relivre un événement, qui ne doit jamais compter deux fois.
+CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL);
 `;

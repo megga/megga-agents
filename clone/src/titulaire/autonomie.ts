@@ -20,6 +20,27 @@ export function autonomieDeDepart(): Autonomie {
   return Object.fromEntries(DOMAINES.map((d) => [d, parDomaine()])) as Autonomie;
 }
 
+/** Les domaines qui ont un curseur à l'écran (la mémoire n'en a pas : elle ne s'écrit que sur la demande du titulaire). */
+export const DOMAINES_CURSEUR = ["mails", "agenda", "administratif"] as const satisfies readonly Domaine[];
+
+/**
+ * Le curseur d'un domaine, à trois positions (docs/clone-agent/03, « Régler l'autonomie ») : observer (lit et résume, ne
+ * prépare rien), proposer (prépare tout, attend le oui), agir et rendre compte. Engager reste toujours à valider.
+ */
+export function niveauxDuCurseur(n: NiveauAutonomie): Record<Genre, NiveauAutonomie> {
+  if (n === "observer") return { lire: "agir", preparer: "observer", agir: "observer", envoyer: "observer", engager: "observer" };
+  if (n === "agir") return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "agir", engager: "proposer" };
+  return { lire: "agir", preparer: "agir", agir: "agir", envoyer: "proposer", engager: "proposer" };
+}
+
+/**
+ * La position du curseur d'un domaine, lue dans son réglage genre par genre (le départ prudent est « proposer ») ; null
+ * pour un réglage fait genre par genre qui ne correspond à aucune des trois positions.
+ */
+export function positionDuCurseur(g: Record<Genre, NiveauAutonomie>): NiveauAutonomie | null {
+  return NIVEAUX.find((n) => GENRES.every((x) => niveauxDuCurseur(n)[x] === g[x])) ?? null;
+}
+
 export interface Action {
   domaine: Domaine;
   genre: Genre;
@@ -45,16 +66,77 @@ export type Decision =
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
+/** Les lettres cyrilliques et grecques qui ressemblent à des lettres latines (« virеment » avec un е cyrillique). */
+const SOSIES: Record<string, string> = {
+  а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ї: "i", ј: "j", ѕ: "s", ԁ: "d", ԛ: "q", ԝ: "w", ү: "y", һ: "h", ӏ: "l",
+  ı: "i", ȷ: "j", α: "a", β: "b", ε: "e", η: "n", ι: "i", κ: "k", μ: "u", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x", ω: "w", ϲ: "c",
+};
+
+/**
+ * Ce qu'une règle compare : des mots de lettres et de chiffres, séparés par une espace. Formes de compatibilité ramenées
+ * (NFKC : pleine chasse, ligatures), sans accents ni majuscules, sans invisibles ni remplissages, les sosies ramenés à
+ * leur lettre latine ; tout autre signe (blancs, ponctuation, U+2800) sépare deux mots.
+ */
+export const normaliser = (t: string) =>
+  t
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .toLowerCase()
+    .replace(/[^\x00-\x7f]/g, (c) => SOSIES[c] ?? c)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Au-delà de cette longueur, un terme est aussi cherché sans séparateurs (« v.ire-ment ») : plus court, il se trouverait à cheval sur deux mots (« tva » dans « est vachement »). */
+const COMPACT_MIN = 6;
+
+/** Un terme trouvé dans un texte normalisé : en mots entiers, ou, s'il est assez long, sans aucun séparateur. */
+function trouve(texte: string, compact: string, terme: string): boolean {
+  if (` ${texte} `.includes(` ${terme} `)) return true;
+  const t = terme.replaceAll(" ", "");
+  return t.length >= COMPACT_MIN && compact.includes(t);
+}
+
+/**
+ * Les termes d'un motif de règle : des mots ou des expressions séparés par « | » (« virement|iban »), cherchés tels quels
+ * dans tout le texte, sans tenir compte des majuscules ni des accents. Jamais une expression régulière : une recherche de
+ * mots ne peut pas faire exploser le temps (relecture de C1.7a). 200 signes au plus ; null si le motif ne vaut rien.
+ */
+export function termesDuMotif(motif: string): string[] | null {
+  if (motif.length > 200) return null;
+  const bruts = motif.split("|");
+  // L'ancienne syntaxe (parenthèses, \b, ^, $, *, +, ?, crochets) ne chercherait rien d'utile : refusée.
+  if (bruts.some((x) => /[()\\[\]^$*+?]/.test(x))) return null;
+  const termes = bruts.map(normaliser);
+  return termes.every((x) => x.replaceAll(" ", "").length >= 2) ? termes : null;
+}
+
 export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pause: boolean): Decision {
   if (pause && a.genre !== "lire") return { decision: "observer", raison: "Votre clone est en pause." };
 
+  const texte = normaliser(a.texte);
+  const compact = texte.replaceAll(" ", "");
+  let illisible: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
-    if (r.motif && new RegExp(r.motif, "iu").test(a.texte)) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (!r.motif) continue;
+    const termes = termesDuMotif(r.motif);
+    // Un motif qui ne vaut rien (écrit avant cette règle) est noté ; les autres règles sont lues jusqu'au bout (un refus
+    // l'emporte), puis l'action attend l'accord du titulaire : elle ne passe jamais seule.
+    if (!termes) {
+      illisible ??= r.id;
+      continue;
+    }
+    if (termes.some((t) => trouve(texte, compact, t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
+  if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
-  if (a.genre === "engager") return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  // Un domaine en « observer » ne prépare rien, pas même un engagement.
+  if (a.genre === "engager") {
+    if (autonomie[a.domaine]?.engager === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+    return { decision: "proposer", raison: "Un engagement attend toujours votre accord.", renforcee: true };
+  }
 
   const niveau = autonomie[a.domaine]?.[a.genre] ?? "proposer";
   if (niveau === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };

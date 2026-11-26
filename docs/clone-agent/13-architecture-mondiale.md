@@ -111,6 +111,16 @@ Le noyau actuel est en Python (Agno) et tourne dans des conteneurs. Une instance
 2. **Au seuil** : quand la facture mensuelle de ces modèles dans une zone dépasse le coût de deux cartes dédiées (environ 3 600 $ par mois), on passe à nos propres cartes dans cette zone. C'est alors moins cher, et c'est payé par les clients déjà là.
 3. **Plus tard** : l'informatique confidentielle (enclaves sur les cartes graphiques, attestées), pour la zone Suisse et l'offre Ultra.
 
+### Les paliers du modèle extérieur (C4.4)
+
+Ce qui part chez Claude (déjà pseudonymisé, et seulement ce que le sas et le niveau du titulaire laissent sortir) passe par trois paliers, dans la passerelle :
+
+- **Léger (Haiku 5.5)** : tout commence là. Pas de secours côté serveur sur ce modèle : la passerelle s'en charge.
+- **Standard (Sonnet 5.5)** : la tâche y monte, et y reste, quand le léger échoue (erreur, refus, réponse vide ou coupée) ou quand il veut appeler un outil qui écrit au nom du titulaire ; sa réponse est alors écartée et le même tour rejoué au standard, sur le même texte. Un brouillon dans le style du titulaire y part d'emblée, jusqu'à ce que le jeu « Qui a écrit ça ? » montre que le léger le tient.
+- **Difficile (Opus 5.5)** : seulement quand l'instance le demande, en Pro et en Ultra, à 5 crédits. Ailleurs, la tâche se fait au standard, à 1 crédit.
+
+Monter change de modèle, jamais de route : une tâche stricte, de classe A ou déjà passée par les modèles maison n'atteint aucun palier. La montée ne change pas le prix pour le titulaire. Le relevé chiffré compte les tours et le coût de chaque palier, les montées par raison, la part du léger, et le coût réel des tâches par origine, par mission et par crédit (visé : 0,02 $).
+
 ## Le monde
 
 Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment les données** et **le droit**.

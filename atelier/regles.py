@@ -34,7 +34,7 @@ class Refus(Exception):
 def catalogue() -> dict:
     """Ce qu'une interface peut proposer, par rôle. Rien n'y est figé côté écrans."""
     return {
-        "metiers": {m: list(o) for m, o in METIERS.items()},
+        "metiers": {m: list(o) for m, o in METIERS.items() if m != "clone"},
         "champs_client": list(CHAMPS_CLIENT),
         "zones": list(ZONES),
         "zones_porte": list(ZONES_PORTE),
@@ -95,6 +95,9 @@ def appliquer(role: str, base: dict, changements: dict, zone_en_service: str | N
 
 def valider(donnees: Any) -> Config:
     """Une configuration validée par le noyau, ou un refus lisible (champ et message)."""
+    if isinstance(donnees, dict) and donnees.get("metier") == "clone":
+        # Le clone naît dans son propre moteur (clone/) : l'atelier des entreprises ne le connaît pas.
+        raise Refus(422, "configuration invalide", [{"champ": "metier", "message": "Choisissez un métier : general ou immobilier."}])
     try:
         return Config.model_validate(donnees)
     except ValidationError as e:

@@ -36,6 +36,15 @@ _SALUT = re.compile(r"^[\W_]*(hi|hello|hey|hola|bonjour|bonsoir|salut|coucou|goo
 _SALUT_EN_TETE = re.compile(r"^(good (morning|afternoon|evening)|hello|hi|hey|bonjour|bonsoir|salut)\b[^,.!?\n]{0,30}[,.!]\s*", re.I)
 
 
+def presentation(accueil: str) -> str:
+    """L'accueil réduit à sa première phrase (« Bonjour Marc, je suis Léa, l’assistante de l’agence. »), pour un premier message
+    qui contient déjà une demande : l'accueil entier lui reposait la question qu'elle venait de trancher (conversation d'une
+    visiteuse, 20.11.2026). Une simple salutation, elle, reçoit l'accueil entier."""
+    premier = re.split(r"\n\s*\n", str(accueil or "").strip(), maxsplit=1)[0]
+    m = re.match(r"(.+?[.!?])(\s|$)", premier, re.S)
+    return (m.group(1) if m else premier).strip()
+
+
 def prenom_du_profil(nom: str | None) -> str | None:
     """Le prénom tiré du nom d'un profil WhatsApp, ou None : des lettres seulement, quatre mots au plus, ni une
     entreprise, ni un titre, ni un surnom courant, ni une initiale. « marc dupont » donne Marc."""

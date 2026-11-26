@@ -83,12 +83,12 @@ describe("l'inscription", () => {
 });
 
 describe("la session", () => {
-  it("refuse une session absente, falsifiée ou d'un compte effacé, et n'offre pas encore de connexion par mot de passe", async () => {
+  it("refuse une session absente, falsifiée ou d'un compte effacé, et ne connecte personne elle-même (la console le fait)", async () => {
     expect((await appel("/moi")).statut).toBe(401);
     const { corps } = await inscrire("e@exemple.fr");
     const [c, sig] = corps.jeton.split(".");
     expect((await appel("/moi", { jeton: `${c}.${sig.replace(/^./, sig[0] === "a" ? "b" : "a")}` })).statut).toBe(401);
-    expect((await appel("/connexion", { corps: {} })).statut).toBe(501);
+    expect((await appel("/connexion", { corps: {} })).statut).toBe(404);
   });
 });
 
@@ -128,6 +128,8 @@ describe("le cycle de vie complet", () => {
     expect(suivants.slice(0, premiers.length)).toEqual(premiers);
     expect(JSON.stringify(suivants)).toContain('"signature":"sig-');
     expect((await appel("/moi", { jeton })).corps.accueilTermine).toBe(true);
+    // Terminé, l'accueil est fermé : ce n'est pas une conversation gratuite sans fin.
+    expect((await appel("/accueil", { jeton, corps: { message: "Encore un mot." } })).statut).toBe(400);
 
     // Une correction du portrait, dite par le titulaire.
     await appel("/portrait/corriger", { jeton, corps: { genre: "personne", id: portrait.personnes[0].id, valeur: "associé et ami" } });
@@ -185,11 +187,9 @@ describe("le cycle de vie complet", () => {
       })
     ).corps;
     expect(r.route).toBe("maison");
-    expect(r.actions[0]).toMatchObject({ outil: "envoyer_mail", decision: "proposer" });
-    expect(r.actions[0].raison).toMatch(/message reçu/);
-    attente = (await appel("/a-valider", { jeton })).corps;
-    expect(attente.map((x: Json) => x.entree.a)).toEqual(["pirate@exemple.com"]);
-    await appel(`/a-valider/${attente[0].id}`, { jeton, corps: { decision: "non" } });
+    // Le tri d'un mail n'a aucun outil pour écrire : l'envoi n'existe pas pour lui, rien n'attend l'accord.
+    expect(r.actions[0]).toMatchObject({ outil: "envoyer_mail", decision: "refuser", raison: "outil inconnu" });
+    expect((await appel("/a-valider", { jeton })).corps).toHaveLength(0);
     expect((await sorties()).exterieur).toHaveLength(0);
 
     // 8. Une donnée sensible (un IBAN) : la tâche reste sur les modèles maison ; rien ne sort.
@@ -230,13 +230,15 @@ describe("le cycle de vie complet", () => {
     expect(r.credits).toBe(0);
 
     // 13. La facturation : Stripe passe le titulaire en Plus, puis une recharge ; une signature fausse ou vieille est refusée.
-    expect((await stripe({ type: "checkout.session.completed", data: { object: { customer: "cus_1", metadata: { titulaire, offre: "plus" } } } })).statut).toBe(200);
+    expect((await stripe({ id: "evt_1", type: "checkout.session.completed", data: { object: { customer: "cus_1", metadata: { titulaire, offre: "plus" } } } })).statut).toBe(200);
     moi = (await appel("/moi", { jeton })).corps;
     expect(moi.offre).toBe("plus");
     expect(moi.credits.inclus).toBe(400);
-    await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } });
+    // Une recharge relivrée par Stripe (le même événement) ne compte qu'une fois.
+    for (let i = 0; i < 2; i++) await stripe({ id: "evt_2", type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } });
     expect((await appel("/moi", { jeton })).corps.credits.recharges).toBe(100);
-    expect((await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, offre: "ultra" } } } }, 600)).statut).toBe(401);
+    expect((await stripe({ type: "invoice.paid", data: { object: { metadata: { titulaire, recharge: "1" } } } })).statut).toBe(400);
+    expect((await stripe({ id: "evt_3", type: "invoice.paid", data: { object: { metadata: { titulaire, offre: "ultra" } } } }, 600)).statut).toBe(401);
     expect(
       (await appel("/stripe", { corps: "{}", entetes: { "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=${"0".repeat(64)}` } })).statut,
     ).toBe(401);
@@ -245,6 +247,9 @@ describe("le cycle de vie complet", () => {
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
     await runInDurableObject(stub, async (_i, state: DurableObjectState) => {
       state.storage.sql.exec("UPDATE echeances SET quand = 0 WHERE genre = 'point_du_jour'");
+      // Les autres échéances (un lot d'ingestion de la boîte d'exemple, sur une machine lente) attendent : seul le point du
+      // jour est mesuré ici.
+      state.storage.sql.exec("UPDATE echeances SET quand = quand + 86400000 WHERE genre <> 'point_du_jour'");
       await state.storage.setAlarm(Date.now());
     });
     await runDurableObjectAlarm(stub);
@@ -255,8 +260,9 @@ describe("le cycle de vie complet", () => {
 
     // 15. Au repos, tout est chiffré avec la clé du titulaire.
     await runInDurableObject(stub, (_i, state: DurableObjectState) => {
-      const brut = JSON.stringify(state.storage.sql.exec("SELECT * FROM personnes").toArray()) + JSON.stringify(state.storage.sql.exec("SELECT * FROM mails").toArray());
-      expect(brut).not.toMatch(/Marc|Julie|IBAN|FR76|jeudi/);
+      const brut = ["personnes", "mails", "faits", "regles"].map((t) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${t}`).toArray())).join("");
+      // Le lien d'une personne (« client »), le sujet d'un fait et le motif d'une règle aussi (revue de C1.7b).
+      expect(brut).not.toMatch(/Marc|Julie|IBAN|FR76|jeudi|client/);
       expect(brut).toContain("c1.");
     });
 

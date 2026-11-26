@@ -6,25 +6,48 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  // Les journaux d'invocation sont coupés : ils gardent 7 jours l'adresse et les en-têtes des requêtes, donc les clés de
+  // la console et de l'administration. Restent les lignes que le code écrit, sans aucune valeur.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Sa seule adresse : clone.megga.ai, appelée par la console côté serveur (décision de Julien du 22.11.2026). Ni
+  // l'adresse workers.dev ni celles des aperçus ne restent ouvertes.
+  "routes": [{ "pattern": "clone.megga.ai", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   "durable_objects": {
     "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Titulaire"] }],
-  // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair.
+  // L'annuaire : identifiant opaque, pays, zone, offre ; jamais de nom ni de courriel en clair. Il se crée dans la
+  // juridiction de l'UE (docs/clone-agent/14) : wrangler d1 create megga-clone-annuaire --jurisdiction eu
   "d1_databases": [
-    { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire", "database_id": "5f77c656-136f-461d-9982-34292643424e", "migrations_dir": "migrations" }
+  ],
+  // Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts) : par adresse pour ce qui
+  // vient sans session (inscription, connexion, relevés de MEGGA ; Stripe a sa signature), par titulaire ensuite.
+  "ratelimits": [
+    { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 5, "period": 60 } }
   ],
   // La passerelle des modèles : la seule sortie vers un modèle.
-  "services": [{ "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" }],
+  "services": [
+    { "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" },
+    // Le relais des connecteurs (lot C2.2) : la seule sortie vers les services des titulaires (Google).
+    { "binding": "RELAIS", "service": "megga-clone-relais", "entrypoint": "Relais" }
+  ],
   "vars": {
     // Les zones ouvertes (feuille de route organique : l'Europe d'abord).
     "ZONES_OUVERTES": "europe",
     // La valve du gratuit : places gratuites ouvertes ce mois-ci (calculées chaque mois sur la marge).
     "PLACES_GRATUITES": "1000",
     // « essai » ouvre la route de démonstration /demo/mail-entrant ; jamais en production.
-    "MODE": "production"
+    "MODE": "production",
+    // Composio (lot C4.6c) : « ferme », « essai » (les seuls titulaires de COMPOSIO_TITULAIRES, séparés par des virgules) ou
+    // « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
+    "COMPOSIO": "ferme",
+    "COMPOSIO_TITULAIRES": ""
   }
-  // Secrets (wrangler secret put) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ZONE_ETATS_UNIS,
-  // STRIPE_SIGNATURE, CLE_ADMIN.
+  // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
+  // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée) et STRIPE_SIGNATURE (offres payantes).
 }

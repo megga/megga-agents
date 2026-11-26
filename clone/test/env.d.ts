@@ -7,6 +7,7 @@ declare global {
       TEST_MIGRATIONS: D1Migration[];
       FAUX: Fetcher;
       GARDE: Fetcher;
+      TRESORERIE_ESSAI: DurableObjectNamespace<import("../passerelle/src/tresorerie").Tresorerie>;
     }
   }
 }

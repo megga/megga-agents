@@ -8,14 +8,38 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": true },
+  // Les journaux d'invocation sont coupés : ils gardent 7 jours l'adresse et les en-têtes des requêtes, donc les clés de
+  // la console et de l'administration. Restent les lignes que le code écrit, sans aucune valeur.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // La trésorerie : la dépense du jour, une instance par fournisseur (src/tresorerie.ts).
+  "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],
+  // Les modèles maison : Workers AI, par la liaison du Worker, sans jeton (src/maison.ts).
+  "ai": { "binding": "AI" },
   "vars": {
+    // Les paliers extérieurs (lot C4.4) : le léger d'abord, le standard quand il le faut, le difficile sur demande.
+    "MODELE_LEGER": "claude-haiku-5-5",
     "MODELE_STANDARD": "claude-sonnet-5-5",
     "MODELE_DIFFICILE": "claude-opus-5-5",
-    // Les modèles ouverts servis à la demande dans la zone : l'hébergeur se choisit en C1 (docs/clone-agent/13).
-    "MAISON_URL": "https://inference.exemple.invalid/v1",
-    "MAISON_MODELE_PETIT": "gpt-oss-20b",
-    "MAISON_MODELE_GRAND": "gpt-oss-120b"
+    // Les modèles maison : Workers AI (décision de Julien du 22.11.2026, docs/clone-agent/14).
+    "MAISON_MODELE_PETIT": "@cf/openai/gpt-oss-20b",
+    "MAISON_MODELE_GRAND": "@cf/openai/gpt-oss-120b",
+    // Le modèle d'embedding (lot C3.3, choix de Julien du 22.11.2026) et son prix (0,0118 $ par million de jetons lus).
+    "MAISON_MODELE_VECTEURS": "@cf/baai/bge-m3",
+    "PRIX_MAISON_VECTEURS": "0.0118,0,0",
+    // Les prix, en dollars par million de jetons : entrée, sortie, lecture du cache (relevés le 22.11.2026 sur la page des
+    // prix de Workers AI). Ceux de Claude relevés le 23.11.2026 ; le léger passe au prix long au-delà de 100 000 jetons lus.
+    "PRIX_LEGER": "0.1,0.5,0.01",
+    "PRIX_LEGER_LONG": "0.5,2.5,0.05",
+    "PRIX_STANDARD": "2,10,0.1",
+    "PRIX_DIFFICILE": "4,20,0.2",
+    "PRIX_MAISON_PETIT": "0.2,0.3,0",
+    "PRIX_MAISON_GRAND": "0.35,0.75,0",
+    // Les plafonds de dépense du jour, en dollars, par fournisseur : à relever avec les titulaires payants.
+    "PLAFOND_JOUR_ANTHROPIC": "50",
+    "PLAFOND_JOUR_MAISON": "20",
+    // La part de chaque plafond que les titulaires gratuits peuvent prendre à eux tous : le reste attend les payants.
+    "PART_GRATUIT": "0.3"
   }
-  // Secrets (wrangler secret put) : ANTHROPIC_API_KEY, MAISON_CLE.
+  // Secret (clone/secrets.sh) : ANTHROPIC_API_KEY. Workers AI passe par la liaison AI, sans jeton.
 }
