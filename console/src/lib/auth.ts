@@ -292,7 +292,17 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         echecsPreuve: { type: "number", required: false, input: false },
       },
     },
-    emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
+    // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) passe par /reset-password, appelé par la console seule
+    // après le code reçu par courriel (api/clone/mot-de-passe-oublie) : toutes les sessions se ferment, celles de la porte
+    // aussi. /reset-password n'a pas de session à lire (CHEMINS_REVOCATION) : la porte se révoque ici, compte à l'appui.
+    // Sans sendResetPassword, /request-password-reset reste fermé : aucun lien de réinitialisation ne part.
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      autoSignIn: true,
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => revoquerClone(b, user.id),
+    },
     socialProviders: fournisseurs(env),
     ...(ouverte ? {} : { account: { accountLinking: { enabled: false } } }),
     telemetry: { enabled: false },

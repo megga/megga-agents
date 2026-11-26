@@ -20,6 +20,7 @@ type Env = Record<string, string | undefined>;
 export type GenreActivite =
   | "connexion"
   | "mot_de_passe"
+  | "mot_de_passe_oublie"
   | "double_authentification"
   | "double_authentification_retiree"
   | "cle_ajoutee"

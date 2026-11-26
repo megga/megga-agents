@@ -1,0 +1,182 @@
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
+import { betterAuth } from "better-auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as route } from "@/app/api/clone/mot-de-passe-oublie/route";
+import { TA } from "@/lib/admin/textes";
+import { optionsAuth } from "@/lib/auth";
+import { oublierSessions } from "@/lib/clone";
+import { nouveauCode } from "@/lib/clone-code";
+import type { Base } from "@/lib/donnees/base";
+import { TC } from "@/lib/textes-clone";
+import { baseEssai } from "./admin/aides";
+
+// Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
+// Toutes les sessions se ferment, celles de la porte aussi ; l'activité le note, un courriel prévient ; la connexion suivante
+// demande toujours le code de l'application. Rien ne dit si une adresse est inscrite. La porte et les courriels sont simulés.
+
+const SECRET = "secret-des-essais-de-la-console-assez-long";
+const COURRIEL = "ondine@exemple.fr";
+const MOT_DE_PASSE = "un-bon-mot-de-passe";
+const NOUVEAU = "le-nouveau-mot-de-passe";
+type A = ReturnType<typeof betterAuth>;
+type Courriel = { a: string; sujet: string; texte: string; html: string };
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, auth: undefined as unknown, courriels: [] as Courriel[] }));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
+vi.mock("@/lib/auth", async (original) => {
+  const o = await original<typeof import("@/lib/auth")>();
+  return { ...o, auth: () => etat.auth };
+});
+vi.mock("@/lib/courriel", () => ({ envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
+
+const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+
+beforeEach(async () => {
+  oublierSessions();
+  porte.appels.length = 0;
+  etat.courriels.length = 0;
+  vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
+  vi.stubEnv("CLONE_URL", "http://porte.test");
+  vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      porte.appels.push({ chemin: new URL(url).pathname, corps: init.body ? JSON.parse(String(init.body)) : {} });
+      return Response.json({ ok: true });
+    }),
+  );
+  etat.db = await baseEssai();
+  etat.auth = betterAuth({ ...optionsAuth(etat.db, { CONSOLE_INSCRIPTION: "ouverte", BETTER_AUTH_SECRET: SECRET }), secret: SECRET });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+type Route = (o: { body?: unknown; headers?: Headers; asResponse?: boolean }) => Promise<Record<string, unknown> & Response>;
+const api = () => (etat.auth as A).api as unknown as Record<string, Route> & Pick<A["api"], "getSession">;
+const cookieDe = (r: Response) =>
+  r.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .filter((c) => !c.endsWith("="))
+    .join("; ");
+const codeDe = (uri: string) => createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!))).totp();
+
+/** Un compte (ondine@exemple.fr), lié à son titulaire (t1 pour Ondine) si clone. */
+async function inscrire(courriel = COURRIEL, clone = true): Promise<{ cookie: string; id: string }> {
+  const titulaire = courriel === COURRIEL ? "t1" : `t-${courriel}`;
+  const r = await api().signUpEmail({ body: { name: "Ondine", email: courriel, password: MOT_DE_PASSE }, asResponse: true });
+  const id = ((await r.json()) as { user: { id: string } }).user.id;
+  if (clone) await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, 'europe', 'x')", id, titulaire);
+  return { cookie: cookieDe(r), id };
+}
+const seConnecter = (motDePasse: string) => api().signInEmail({ body: { email: COURRIEL, password: motDePasse }, asResponse: true });
+let ip = 0;
+const geste = (corps: Record<string, unknown>, origine = "http://localhost") =>
+  route(
+    new Request("http://localhost/api/clone/mot-de-passe-oublie", {
+      method: "POST",
+      // Une adresse IP par geste : la limite par courriel seule compte ici.
+      headers: { origin: origine, "content-type": "application/json", "x-forwarded-for": `203.0.113.${++ip % 250}`, "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0" },
+      body: JSON.stringify(corps),
+    }),
+  );
+const demander = (courriel = COURRIEL) => geste({ geste: "demander", courriel });
+const changer = (code: string, nouveau = NOUVEAU, courriel = COURRIEL) => geste({ geste: "changer", courriel, code, nouveau });
+/** Le code du dernier courriel reçu à cette adresse. */
+async function codeRecu(courriel = COURRIEL): Promise<string> {
+  await vi.waitFor(() => expect(etat.courriels.filter((c) => c.a === courriel).length).toBeGreaterThan(0));
+  return etat.courriels.filter((c) => c.a === courriel).at(-1)!.texte.match(/\d{6}/)![0];
+}
+const vivante = async (cookie: string) => !!(await api().getSession({ headers: new Headers({ cookie }) }));
+
+describe("demander un code", () => {
+  it("un code part au courriel d'un compte de clone ; sans compte ou sans clone, la même réponse et rien ne part", async () => {
+    await inscrire();
+    await inscrire("sans-clone@exemple.fr", false);
+    expect((await demander()).status).toBe(204);
+    expect(etat.courriels).toEqual([{ a: COURRIEL, sujet: TC.codeCourrielSujet, texte: expect.stringContaining("changer le mot de passe"), html: expect.any(String) }]);
+    expect((await demander("personne@exemple.fr")).status).toBe(204);
+    expect((await demander("sans-clone@exemple.fr")).status).toBe(204);
+    await new Promise((f) => setTimeout(f, 20));
+    expect(etat.courriels).toHaveLength(1);
+  });
+
+  it("5 demandes par heure et par courriel, inscrit ou non ; un courriel mal formé, une autre origine : refusé", async () => {
+    for (let i = 0; i < 5; i++) expect((await demander("personne@exemple.fr")).status).toBe(204);
+    expect(await (await demander("personne@exemple.fr")).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
+    expect((await demander("pas-un-courriel")).status).toBe(400);
+    expect((await geste({ geste: "demander", courriel: COURRIEL }, "https://pirate.test")).status).toBe(403);
+    expect((await geste({ geste: "inconnu", courriel: COURRIEL })).status).toBe(400);
+  });
+});
+
+describe("changer le mot de passe", () => {
+  it("le bon code : le nouveau mot de passe, toutes les sessions fermées, la porte aussi, l'activité et l'alerte", async () => {
+    const { cookie } = await inscrire();
+    const autre = cookieDe(await seConnecter(MOT_DE_PASSE));
+    await demander();
+    const code = await codeRecu();
+    porte.appels.length = 0;
+    expect((await changer(code)).status).toBe(204);
+    expect(await vivante(cookie)).toBe(false);
+    expect(await vivante(autre)).toBe(false);
+    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+    expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toEqual({ titulaire: "t1", genre: "mot_de_passe_oublie", le: expect.any(Number), appareil: "Firefox sur Windows" });
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte }));
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(401);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+    // Le code est consommé : il ne resert pas.
+    expect((await changer(code, "encore-un-autre-mot-de-passe")).status).toBe(400);
+  });
+
+  it("un mot de passe trop court ou trop long ne consomme pas le code ; un mauvais code, 5 essais au plus", async () => {
+    await inscrire();
+    await demander();
+    const code = await codeRecu();
+    expect(await (await changer(code, "court")).json()).toEqual({ erreur: TA.motDePasseCourt });
+    expect(await (await changer(code, "x".repeat(129))).json()).toEqual({ erreur: TA.motDePasseLong });
+    const faux = code === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 4; i++) expect(await (await changer(faux)).json()).toEqual({ erreur: TC.erreurCode });
+    // Le cinquième essai est le bon : il passe encore.
+    expect((await changer(code)).status).toBe(204);
+    // Après cinq mauvais, même le bon ne vaut plus.
+    await demander();
+    const autre = await codeRecu();
+    for (let i = 0; i < 5; i++) await changer(autre === "000000" ? "000001" : "000000", "encore-un-autre-mot-de-passe");
+    expect((await changer(autre, "encore-un-autre-mot-de-passe")).status).toBe(400);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+  });
+
+  it("ni le code d'un autre compte, ni celui de l'inscription, ni un code sans compte", async () => {
+    const { id } = await inscrire();
+    await inscrire("autre@exemple.fr");
+    await demander("autre@exemple.fr");
+    const sienAutre = await codeRecu("autre@exemple.fr");
+    expect((await changer(sienAutre)).status).toBe(400);
+    // Le code d'inscription (sa clé est le courriel seul) et celui d'un changement d'adresse ne valent pas ici.
+    expect((await changer(await nouveauCode(etat.db, COURRIEL))).status).toBe(400);
+    expect((await changer(await nouveauCode(etat.db, `actuelle:${id}:${COURRIEL}`))).status).toBe(400);
+    expect(await (await changer("123456", NOUVEAU, "personne@exemple.fr")).json()).toEqual({ erreur: TC.erreurCode });
+    expect((await seConnecter(MOT_DE_PASSE)).status).toBe(200);
+  });
+
+  it("la double authentification reste : la connexion suivante demande toujours le code", async () => {
+    const { cookie } = await inscrire();
+    const r = (await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: new Headers({ cookie }) })) as unknown as { totpURI: string };
+    await api().verifyTOTP({ body: { code: await codeDe(r.totpURI) }, headers: new Headers({ cookie }) });
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    const connexion = await seConnecter(NOUVEAU);
+    expect(await connexion.json()).toEqual({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+    expect(await vivante(cookieDe(connexion))).toBe(false);
+  });
+
+  it("aucun lien de réinitialisation ne part par Better Auth, et /reset-password refuse un jeton inconnu", async () => {
+    await inscrire();
+    await expect(api().requestPasswordReset({ body: { email: COURRIEL } })).rejects.toMatchObject({ body: { code: "RESET_PASSWORD_DISABLED" } });
+    await expect(api().resetPassword({ body: { newPassword: NOUVEAU, token: "inconnu" } })).rejects.toMatchObject({ body: { code: "INVALID_TOKEN" } });
+    expect(etat.courriels).toEqual([]);
+  });
+});

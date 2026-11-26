@@ -52,11 +52,12 @@ async function permis(b: Base, cles: string[], maintenant: Date): Promise<boolea
 }
 
 /**
- * La clé d'un code de changement d'adresse (docs/clone-agent/24) : son motif (l'adresse actuelle, la nouvelle), le compte qui
- * l'a demandé et l'adresse où il part. Un code d'inscription (dont la clé est le courriel seul) n'en vaut donc jamais un, un
- * code demandé par un compte ne sert pas à un autre, et une demande n'efface pas le code d'un autre motif.
+ * La clé d'un code lié à un compte (docs/clone-agent/24) : son motif (l'adresse actuelle ou la nouvelle d'un changement
+ * d'adresse, le mot de passe oublié), le compte et l'adresse où il part. Un code d'inscription (dont la clé est le courriel
+ * seul) n'en vaut donc jamais un, un code demandé par un compte ne sert pas à un autre, et une demande n'efface pas le code
+ * d'un autre motif.
  */
-export const cleDeCode = (motif: "actuelle" | "nouvelle", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
+export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
 
 /** Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. */
 export async function nouveauCode(b: Base, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<string> {

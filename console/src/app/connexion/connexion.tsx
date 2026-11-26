@@ -142,6 +142,11 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
               className={champ}
             />
           </div>
+          {clone && !inscription && (
+            <a href="/connexion/oublie" className="-mt-1.5 self-end text-[13px] font-semibold text-muted-ink hover:text-ink hover:underline">
+              {TC.oubliLien}
+            </a>
+          )}
           {erreur && (
             <p role="alert" className="m-0 text-[13.5px] font-semibold text-marque">
               {erreur}
