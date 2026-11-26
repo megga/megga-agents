@@ -210,6 +210,40 @@ La façon de faire :
 5. Geler `megga/console-vitesse` : plus aucun commit, puis suppression après deux semaines sans retour.
 6. Règle pour la suite : aucune branche ne vit plus de quelques jours loin de `main`.
 
+## Ce que la maquette du logiciel change
+
+La maquette « Logiciel du clone » (Claude Design, lue le 27.11.2026, pas encore finie) fixe la mécanique de l'espace. Le plan s'y range, sans écran de plus.
+
+Ce que la maquette pose :
+
+- **la barre** : les agents, les épinglés, les conversations à plusieurs, la création d'un agent ;
+- **Conversations** : on parle à un agent ; sa fiche règle son nom, son image, sa couleur, sa voix, sa langue, dès le clic ;
+- **À valider** : chaque chose qui attend un accord, avec Refuser, Modifier, Valider ; les engagements passent par « Confirmez votre identité » ;
+- **Journal** : « Fait » et « Prévu » ; chaque ligne s'ouvre sur ses étapes avec l'heure, et peut s'annuler quand c'est possible ; un bandeau dit un souci ;
+- **Réglages, Autonomie** : « Sans vous demander » et « Toujours avec votre accord », plus les règles dites en conversation (« refuse les démarchages sans me demander ») ;
+- **l'avis de MEGGA** en tête de la conversation (arrêté, incident, prélèvement refusé), un seul à la fois ;
+- rien sur le moteur qui tourne ni sur ses mises à jour.
+
+Ce que le plan en tire :
+
+| Dans le plan | Dans la maquette |
+|---|---|
+| La demande | une conversation avec l'agent, pas un écran « Demandes » |
+| L'étape d'une demande en cours | une ligne de « Prévu », au Journal |
+| L'aperçu, le oui, la retouche | une carte dans « À valider » : Valider, Modifier, Refuser |
+| La mise à jour faite | une ligne de « Fait », ouverte sur ses étapes, étiquetée Nouveauté, Amélioration ou Fix |
+| Revenir à la version d'avant (configuration) | « Annuler » sur la ligne du Journal |
+| Les règles apprises (décision 2) | déjà la mécanique de la maquette : dites en conversation, visibles dans Autonomie |
+| « Passe seul » ou « validation » | le même vocabulaire que l'Autonomie, côté client |
+| Un retour arrière, un gel des mises à jour | l'avis de MEGGA en tête de la conversation |
+| Le moteur qui tourne (version, date) | aucune place aujourd'hui : à choisir (décision 13) |
+
+Trois conséquences sur les lots :
+
+1. M6 et M9 n'ont presque plus d'écran à inventer côté client : ils remplissent le Journal et « À valider ». Leur poids passe dans l'atelier et dans l'admin.
+2. L'espace client actuel de la console (`console/src/app/accueil/[client]` : versions, alertes, réglages) sera remplacé par le logiciel. M1 le réunit tel quel, sans y investir ; M2 n'affiche le moteur que dans l'admin en attendant.
+3. Le Journal et « À valider » existent déjà pour le clone (lot C4.1, PR 175). Ce plan n'a pas lu ce code : M6 commence par vérifier s'il se reprend pour les agents d'entreprise comme Alix.
+
 ## Les lots
 
 Courts, dans l'ordre. Chacun : une branche, une PR, et le « Fusionne et déploie » de Julien tant que la règle n'a pas changé.
@@ -305,6 +339,8 @@ Courts, dans l'ordre. Chacun : une branche, une PR, et le « Fusionne et déploi
 10. **Ce que voit le client du journal.** Montre-t-on à Greg les mises à jour du moteur nées de la demande d'un autre client ? Proposé : oui, en une phrase, sans dire de qui.
 11. **Les étiquettes.** Trois, écrites ainsi : Nouveauté, Amélioration, Fix ?
 12. **La branche de la console.** D'accord pour geler `megga/console-vitesse` dès la réunion et prévenir les sessions qui y travaillent encore ?
+13. **Le moteur dans le logiciel.** Où Greg lit-il la version qui tourne et sa date : dans la fiche de l'agent, ou dans les Réglages ? Proposé : la fiche de l'agent, une ligne.
+14. **Valider une mise à jour.** Le oui de Greg sur un aperçu de code passe-t-il par « Confirmez votre identité », comme un engagement ? Proposé : oui.
 
 ## Ce que ce plan ne couvre pas
 
