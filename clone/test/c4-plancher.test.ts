@@ -1,0 +1,102 @@
+// Les décisions de Thomas du 26.11.2026 sur le plan de C4 (question 1 et « la première fois », docs/clone-agent/05) :
+// - la première fois de ce qui change quelque chose est toujours proposée, pas seulement un envoi ;
+// - le plancher élargi : payer, signer, supprimer, changer un mot de passe ou un moyen de paiement, partager un document
+//   d'identité restent à valider, quoi que dise le catalogue ;
+// - et ce « oui »-là demande une authentification forte récente (la session le dit), quand MEGGA l'exige.
+
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
+import { signer } from "../src/porte/session";
+import type { Magasin } from "../src/titulaire/magasin";
+import { auPlancher, genreTiers } from "../src/titulaire/tiers";
+
+type Json = Record<string, any>;
+
+async function appel(chemin: string, jeton?: string, corps?: unknown, methode?: string, entetes: Record<string, string> = {}) {
+  const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
+    method: methode ?? (corps === undefined ? "GET" : "POST"),
+    headers: { "content-type": "application/json", ...(jeton ? { authorization: `Bearer ${jeton}` } : {}), ...entetes },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  });
+  return { statut: r.status, corps: (await r.json()) as any };
+}
+
+const inscrire = async (courriel: string) =>
+  (await appel("/inscription", undefined, { courriel, prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true } })).corps as { jeton: string; titulaire: string };
+
+const outil = async (jeton: string, nom: string, entree: unknown) =>
+  (((await appel("/messages", jeton, { texte: `OUTIL ${nom} ${JSON.stringify(entree)}` })).corps as Json).actions as Json[]).find((a) => a.outil === nom)!;
+
+const dans = async <T>(titulaire: string, f: (m: Magasin) => Promise<T>) =>
+  runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f((o as unknown as { m: Magasin }).m));
+
+beforeEach(async () => {
+  await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+});
+
+describe("la première fois est toujours proposée", () => {
+  it("archiver pour la première fois attend l'accord ; validé une fois, la suite se fait seule", async () => {
+    const { jeton, titulaire } = await inscrire("plancher-premiere@exemple.fr");
+    for (const sujet of ["Lettre 1", "Lettre 2"]) await appel("/demo/mail-entrant", jeton, { de: "Lettre <info@lettre.example>", sujet, corps: "Nouveautés." });
+    const [premier, second] = await dans(titulaire, async (m) => m.sql<{ id: number }>("SELECT id FROM mails ORDER BY id").map((x) => x.id));
+    const a = await outil(jeton, "archiver_mail", { id: premier });
+    expect(a).toMatchObject({ decision: "proposer", raison: "C'est la première fois que je le fais pour vous." });
+    expect(((await appel("/a-valider", jeton)).corps as Json[])[0]).toMatchObject({ motif: "premiere", lot: false });
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+    expect(await outil(jeton, "archiver_mail", { id: second })).toMatchObject({ decision: "agir" });
+  });
+});
+
+describe("le plancher élargi des outils tiers", () => {
+  it("par le nom ou la description : payer, signer, supprimer, un mot de passe, une carte, un document d'identité", () => {
+    for (const nom of ["GMAIL_DELETE_MESSAGE", "payInvoice", "stripe_create_refund", "update_password", "sign_document", "share-passport", "add_card", "virement_sepa"])
+      expect(auPlancher({ nom }), nom).toBe(true);
+    expect(auPlancher({ nom: "envoyer_fichier", description: "Shares an identity document with a third party." })).toBe(true);
+    for (const nom of ["assign_task", "creer_tache", "lire_notes", "designer_page", "list_cartoons"]) expect(auPlancher({ nom }), nom).toBe(false);
+  });
+
+  it("le catalogue qui dirait « agir » pour payer ne l'emporte pas ; une lecture reste une lecture", () => {
+    const o = (nom: string, annotations = {}) => ({ nom, description: "", schema: {}, annotations });
+    const cat = { id: "x", nom: "X", url: "https://x.example/mcp", genres: { pay_invoice: "agir" as const, lire_paiements: "lire" as const } };
+    expect(genreTiers(o("pay_invoice"), cat)).toBe("engager");
+    expect(genreTiers(o("lire_paiements"), cat)).toBe("lire");
+    expect(genreTiers(o("LIST_PAYMENTS", { readOnlyHint: true }), { ...cat, composio: true })).toBe("lire");
+    expect(genreTiers(o("creer_tache"), { ...cat, genres: { creer_tache: "agir" as const } })).toBe("agir");
+  });
+});
+
+describe("le « oui » d'un engagement demande une authentification forte récente", () => {
+  async function engagement(courriel: string) {
+    const t = await inscrire(courriel);
+    expect((await appel("/outils", t.jeton, { id: "essai" })).statut).toBe(201);
+    const a = await outil(t.jeton, "t_essai__supprimer_tout", {});
+    expect(a).toMatchObject({ decision: "proposer" });
+    expect(((await appel("/a-valider", t.jeton)).corps as Json[])[0]).toMatchObject({ motif: "engagement", lot: false });
+    return { ...t, id: a.aValider as number };
+  }
+
+  it("une session sans authentification forte, ou trop ancienne : refusé ; « non » passe toujours", async () => {
+    const { titulaire, id } = await engagement("plancher-sans@exemple.fr");
+    const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    const vieille = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 11 * 60_000 });
+    for (const jeton of [sans, vieille]) {
+      const r = await appel(`/a-valider/${id}`, jeton, { decision: "oui" });
+      expect([r.statut, r.corps.erreur]).toEqual([400, "preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau"]);
+    }
+    expect((await appel(`/a-valider/${id}`, sans, { decision: "non" })).corps).toMatchObject({ etat: "refuse" });
+  });
+
+  it("une authentification forte de moins de 10 minutes, dite par la console : validé", async () => {
+    const { titulaire, id } = await engagement("plancher-avec@exemple.fr");
+    const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() - 60_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
+    expect(s.statut).toBe(200);
+    expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
+  });
+
+  it("la console ne peut pas dater une authentification dans le futur", async () => {
+    const { titulaire, id } = await engagement("plancher-futur@exemple.fr");
+    const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 3600_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
+    expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).statut).toBe(400);
+  });
+});

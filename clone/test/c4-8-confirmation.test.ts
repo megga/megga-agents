@@ -7,6 +7,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -51,6 +52,7 @@ beforeEach(async () => {
 describe("une action non confirmée n'est jamais dite faite (C4.8)", () => {
   it("chez Gmail, dans l'agenda Google, chez un outil tiers : chaque panne est dite échec ou incertaine, jamais partie", async () => {
     const { jeton, titulaire } = (await appel("/inscription", undefined, { courriel: "confirmation@exemple.fr", prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true } })).corps;
+    await dejaFait(titulaire);
     // Les deux services lus, puis l'autorisation d'agir pour chacun.
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "google_agenda", "code-agenda");
@@ -85,7 +87,8 @@ describe("une action non confirmée n'est jamais dite faite (C4.8)", () => {
     // Au titulaire qui valide : une erreur, jamais « valide ».
     expect(valideEv.statut).toBe(400);
     // À l'écran du journal : rien n'y est dit parti ; le mail en panne est « echec », le reste échec ou incertain.
-    const journal = (await appel("/journal", jeton)).corps as Json[];
+    // Sans les actions « déjà faites » semées par dejaFait.
+    const journal = ((await appel("/journal", jeton)).corps as Json[]).filter((l) => l.apercu?.outil !== "deja");
     expect(journal.filter(ditParti)).toEqual([]);
     expect(journal.find((l) => l.sortie)?.sortie).toMatchObject({ etat: "echec" });
     expect(journal.map((l) => l.resultat).sort()).toEqual(["echec", "incertain", "valide"].sort());

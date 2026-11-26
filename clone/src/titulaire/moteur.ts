@@ -459,7 +459,7 @@ async function executerOutil(
       // Un doute du contrôle de cohérence (C4.3).
       [doute, "coherence"],
       [toujoursPropose || tiers, "tiers"],
-      [!dejaFait && genre === "envoyer", "premiere"],
+      [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
     ];
     const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
     m.sql(

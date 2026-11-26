@@ -56,7 +56,26 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   if (o.annotations?.destructiveHint === true) return "engager";
   // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026).
   if (c?.composio && o.annotations?.readOnlyHint === true) return "lire";
+  if (connu === "lire") return "lire";
+  // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
+  // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
+  if (auPlancher(o)) return "engager";
   return connu ?? "engager";
+}
+
+/** Les mots d'un outil qui le mettent au plancher, cherchés dans son nom (« GMAIL_DELETE_MESSAGE », « payInvoice ») et sa description. */
+const PLANCHER =
+  /\b(pay|pays|paying|payment|payments|payout|paiement|paiements|payer|virement|virements|transfer|transfers|wire|refund|refunds|rembourser|remboursement|charge|charges|sign|signs|signature|signer|esign|delete|deletes|deleting|supprimer|suppression|purge|erase|password|passwords|passwd|credential|credentials|mot de passe|card|cards|carte bancaire|iban|bank account|passport|passeport|identity document|piece d'identite|id card)\b/;
+
+export function auPlancher(o: { nom: string; description?: string }): boolean {
+  const mots = (t: string) =>
+    t
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[_\-./]+/g, " ");
+  return PLANCHER.test(mots(o.nom)) || PLANCHER.test(mots(o.description ?? ""));
 }
 
 /** Un JSON écrit toujours de la même façon (clés triées) : la même liste donne la même empreinte. */

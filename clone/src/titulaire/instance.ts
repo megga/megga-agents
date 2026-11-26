@@ -1036,9 +1036,9 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
-    return this.enSerie(() => this.trancherUn(id, decision, corps));
+    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve));
   }
 
   /**
@@ -1087,9 +1087,9 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
-    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée : plus rien ne part, seul « non » reste.
@@ -1099,6 +1099,10 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
+    // valide qu'avec une authentification forte récente, quand MEGGA l'exige (PLANCHER_PREUVE, dès que la console la donne).
+    if (decision !== "non" && v.motif === "engagement" && this.env.PLANCHER_PREUVE === "1" && !preuve)
+      throw new Error("preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;

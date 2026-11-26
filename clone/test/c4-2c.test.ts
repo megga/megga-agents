@@ -5,6 +5,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -61,6 +62,7 @@ const voirAgenda = async (jeton: string) =>
 describe("étiqueter, modifier un événement, répondre à une invitation (C4.2c)", () => {
   it("étiqueter : l'étiquette existante, une neuve créée, jamais une étiquette du système", async () => {
     const { jeton, titulaire } = await inscrire("c42c-etiquette@exemple.fr");
+    await dejaFait(titulaire);
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "gmail", "code-ecriture", true);
     await appel("/messages", jeton, { texte: `OUTIL chercher_mails ${JSON.stringify({ requete: "devis" })}` });

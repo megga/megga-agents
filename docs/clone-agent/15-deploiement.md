@@ -74,6 +74,10 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 - **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis : sans lui, `/stripe` n'existe pas. Entre le premier déploiement et les secrets (étapes 4 et 5), la porte répond 503 à tout.
 - **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
 
+## Le plancher et l'authentification forte (C4, décision de Thomas du 26.11.2026)
+
+Un engagement (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité) attend toujours le « oui » du titulaire. Avec `PLANCHER_PREUVE` à `1` (variable de la porte), ce « oui » demande en plus une authentification forte de moins de 10 minutes. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes de la clé d'accès ou de la double authentification) ; la porte la garde dans la session. **Laisser `PLANCHER_PREUVE` vide tant que la console ne l'envoie pas** : sinon aucun engagement ne se valide.
+
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 
 - **Le bris de glace** à deux personnes, notifié au titulaire (docs/clone-agent/13) : rien ne l'ouvre encore, et aucune route ne donne à MEGGA le contenu d'un titulaire.

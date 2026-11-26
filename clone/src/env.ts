@@ -22,6 +22,8 @@ export interface Env {
   COMPOSIO_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
+  /** « 1 » : un engagement ne se valide qu'après une authentification forte récente (la session le dit, docs/clone-agent/05). */
+  PLANCHER_PREUVE?: string;
   CLE_ANNUAIRE: string;
   CLE_ZONE_EUROPE: string;
   CLE_ZONE_ETATS_UNIS?: string;

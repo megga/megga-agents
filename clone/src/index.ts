@@ -5,7 +5,7 @@
 import { fuseauConnu } from "../commun/config";
 import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
-import { signer, verifier } from "./porte/session";
+import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import { instanceDe } from "./porte/instances";
@@ -136,7 +136,8 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
   }
-  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) } : {}) }, 201);
+  // L'inscription d'essai vaut une authentification forte : le titulaire vient de prouver qui il est.
+  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom, Date.now(), { f: Date.now() }) } : {}) }, 201);
 }
 
 /**
@@ -176,7 +177,11 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
     if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
-    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+    // L'authentification forte que la console vient de faire (clé d'accès, double authentification), en millisecondes ; sinon,
+    // celle de la session renouvelée. Jamais dans le futur, jamais plus vieille que la session elle-même.
+    const dite = Number(corps.forte_le);
+    const f = Number.isFinite(dite) && dite <= Date.now() && Date.now() - dite < 12 * 3600_000 ? dite : actuelle && actuelle.t === ligne.id ? actuelle.f : undefined;
+    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS, ...(f ? { f } : {}) }) });
   }
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
@@ -475,7 +480,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
-      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
+      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session)));
     }
     case "GET /conversation": {
       const avant = Number(url.searchParams.get("avant"));
