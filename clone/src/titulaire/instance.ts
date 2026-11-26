@@ -186,6 +186,16 @@ export class Titulaire extends DurableObject<Env> {
     };
   }
 
+  /**
+   * La nouvelle adresse du titulaire, changée depuis la console (docs/clone-agent/24) : celle qui le reconnaît dans ses mails,
+   * et que le sas masque. Le changement se rejoue sans dommage.
+   */
+  async changerCourriel(courriel: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.poser("courriel_c", await m.c(courriel, "reglages:courriel"));
+  }
+
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;

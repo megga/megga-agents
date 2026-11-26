@@ -164,6 +164,36 @@ const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
 /**
+ * La nouvelle adresse d'un titulaire (docs/clone-agent/24, « Changer d'e-mail ») : la console l'a vérifiée (un code à l'adresse
+ * actuelle, un code à la nouvelle). L'annuaire d'abord : son empreinte reste unique, et une adresse déjà prise est refusée
+ * (409) sans que rien change. Puis l'instance, qui reconnaît son titulaire dans les mails ; si elle échoue, l'annuaire reprend
+ * l'ancienne empreinte. Rejoué avec la même adresse, rien ne change. La console révoque ensuite les sessions.
+ */
+async function changerCourriel(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const courriel = texte(corps.courriel, "courriel", 254).toLowerCase();
+  if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'")
+    .bind(titulaire)
+    .first<{ id: string; zone: string; empreinte_courriel: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+  try {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(empreinte, ligne.id).run();
+  } catch {
+    throw new Refus("adresse indisponible", 409);
+  }
+  try {
+    await (await instance(env, ligne.id, ligne.zone)).changerCourriel(courriel);
+  } catch (e) {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(ligne.empreinte_courriel, ligne.id).run();
+    throw e;
+  }
+  return reponse({ change: true });
+}
+
+/**
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
@@ -310,8 +340,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    if (chemin === "/interne/courriel") return changerCourriel(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.

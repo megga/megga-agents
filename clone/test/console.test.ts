@@ -1,9 +1,10 @@
 // La console et la porte (C1.4b) : les comptes des titulaires vivent dans la console (mot de passe, double
 // authentification) ; la porte fait naître le titulaire et lui ouvre une session sur la demande de la console seule.
 
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import porte from "../src/index";
+import { instanceDe } from "../src/porte/instances";
 
 const JETON = "jeton-de-la-console-des-essais-32-caracteres-au-moins";
 const corps = (courriel: string) => ({ courriel, prenom: "Ana", pays: "FR", consentements: { traitement: true, comptes: true } });
@@ -100,4 +101,47 @@ it("en ligne, une console qui fait naître trop vite reçoit 429, sans rien cré
   );
   expect(r.status).toBe(429);
   expect(Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires").first("n"))).toBe(avant);
+});
+
+describe("la nouvelle adresse d'un titulaire (docs/clone-agent/24)", () => {
+  const naitre = async (courriel: string) => (await (await interne("/interne/titulaires", corps(courriel))).json()) as { titulaire: string; deja?: boolean };
+  const adresseDe = async (titulaire: string) =>
+    runInDurableObject(await instanceDe(env, titulaire, "europe"), (o) => (o as unknown as { m: { courriel(): Promise<string> } }).m.courriel());
+
+  it("la console seule la change", async () => {
+    const { titulaire } = await naitre("seule@exemple.fr");
+    for (const jeton of [null, "mauvais"]) expect((await interne("/interne/courriel", { titulaire, courriel: "pirate@exemple.fr" }, jeton)).status).toBe(401);
+    expect(await adresseDe(titulaire)).toBe("seule@exemple.fr");
+  });
+
+  it("l'annuaire et l'instance changent ensemble ; l'ancienne adresse est libre", async () => {
+    const { titulaire } = await naitre("avant@exemple.fr");
+    const r = await interne("/interne/courriel", { titulaire, courriel: "Apres@Exemple.fr" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ change: true });
+    expect(await adresseDe(titulaire)).toBe("apres@exemple.fr");
+    // L'annuaire retrouve le titulaire par sa nouvelle adresse ; l'ancienne fait naître un autre titulaire.
+    expect(await naitre("apres@exemple.fr")).toMatchObject({ titulaire, deja: true });
+    expect((await naitre("avant@exemple.fr")).titulaire).not.toBe(titulaire);
+    // Rejoué avec la même adresse : rien ne change.
+    expect((await interne("/interne/courriel", { titulaire, courriel: "apres@exemple.fr" })).status).toBe(200);
+    expect(await adresseDe(titulaire)).toBe("apres@exemple.fr");
+  });
+
+  it("une adresse déjà prise est refusée, et rien ne change", async () => {
+    const a = await naitre("prise-a@exemple.fr");
+    const b = await naitre("prise-b@exemple.fr");
+    const r = await interne("/interne/courriel", { titulaire: a.titulaire, courriel: "prise-b@exemple.fr" });
+    expect(r.status).toBe(409);
+    expect(await adresseDe(a.titulaire)).toBe("prise-a@exemple.fr");
+    expect(await naitre("prise-a@exemple.fr")).toMatchObject({ titulaire: a.titulaire, deja: true });
+    expect(await naitre("prise-b@exemple.fr")).toMatchObject({ titulaire: b.titulaire, deja: true });
+  });
+
+  it("un titulaire inconnu ou une adresse invalide : refusés", async () => {
+    expect((await interne("/interne/courriel", { titulaire: "t_inconnu", courriel: "x@exemple.fr" })).status).toBe(404);
+    const { titulaire } = await naitre("invalide@exemple.fr");
+    for (const courriel of ["pas-une-adresse", "", 42]) expect((await interne("/interne/courriel", { titulaire, courriel })).status).toBe(400);
+    expect(await adresseDe(titulaire)).toBe("invalide@exemple.fr");
+  });
 });

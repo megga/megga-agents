@@ -45,6 +45,7 @@ En cas de fuite, ou par prudence :
 ## Pour la console
 
 - Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note (les 1 000 dernières), et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache. Une console qui oublierait `session` noterait chaque renouvellement.
+- Pour changer le courriel d'un titulaire (docs/clone-agent/24), la console appelle `POST /interne/courriel` avec `titulaire` et `courriel`, après avoir vérifié l'adresse actuelle et la nouvelle par un code. L'annuaire change d'abord : une adresse déjà prise y est refusée (409) et rien ne change. Puis l'instance ; si elle échoue, l'annuaire reprend l'ancienne empreinte. La console révoque ensuite les sessions.
 - La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
 
 ## Le client Google (lot C2.2)
