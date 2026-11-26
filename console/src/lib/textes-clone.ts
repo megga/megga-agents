@@ -24,8 +24,10 @@ export const TC = {
   renvoyer: "Renvoyer le code",
   dejaUnCompte: "Déjà un clone ?",
   seConnecter: "Se connecter",
-  // La double authentification
+  // La sécurité : les clés d'accès et la double authentification
+  securite: "Sécurité",
   securiteTitre: "Double authentification",
+  avecAppli: "Utiliser une application de codes",
   confirmerMotDePasse: "Votre mot de passe",
   continuer: "Continuer",
   cle: "Clé",
@@ -225,6 +227,9 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
+  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente.
+  preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
+  identiteConfirmee: "Identité confirmée. Validez de nouveau.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
   actionsNonAutorisees: "Actions non autorisées dans Mes comptes.",
   aRebrancher: "Compte à rebrancher.",

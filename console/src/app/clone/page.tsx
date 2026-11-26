@@ -20,7 +20,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
       <header className="flex flex-none items-center gap-3 px-5 py-3 max-[760px]:px-3">
         <Tete couleur={0} yeux={0} className="w-9 flex-none" />
         <h1 className="m-0 min-w-0 flex-1 truncate text-[17px] font-extrabold tracking-[-0.01em]">{e.prenom}</h1>
-        <MenuClone deuxFacteurs={e.deuxFacteurs} />
+        <MenuClone />
       </header>
       {!accueil ? (
         <p role="alert" className="m-auto text-[14px] text-muted-ink">{TC.erreurGenerale}</p>

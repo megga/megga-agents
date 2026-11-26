@@ -24,6 +24,9 @@ export const T = {
   erreurMotDePasse: "Le mot de passe fait 8 caractères au moins.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   connexionParMotDePasse: "Connectez-vous avec votre mot de passe.",
+  avecCle: "Se connecter avec une clé d'accès", // nouveau
+  erreurCle: "Clé d'accès refusée.", // nouveau
+  preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau
   inscriptionSurInvitation: "Un compte se crée depuis un lien d'invitation.", // nouveau
   imageRefusee: "La photo d'un compte se change depuis Mon compte, dans l'admin.", // nouveau
   compteSuspendu: "Ce compte est suspendu : il ne peut plus se connecter. Contactez MEGGA pour en savoir plus.", // nouveau

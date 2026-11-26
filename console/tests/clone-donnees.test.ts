@@ -126,14 +126,16 @@ describe("la double authentification d'une entreprise", () => {
   const avant = (path: string, userId: string) =>
     optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!({ userId } as never, { path } as never);
 
-  it("posée, plus de session par Google ou Microsoft ; le mot de passe et le code restent", async () => {
+  it("posée, plus de session par Google ou Microsoft ; le mot de passe, le code et la clé d'accès restent", async () => {
     await etat.db.ecrire("DELETE FROM clone_compte");
     await expect(avant("/callback/google", id)).resolves.toBeUndefined();
     await deuxFacteurs();
     await expect(avant("/callback/google", id)).rejects.toThrow(T.connexionParMotDePasse);
     await expect(avant("/sign-in/social", id)).rejects.toThrow();
     await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
-    await expect(avant("/two-factor/verify-totp", id)).resolves.toBeUndefined();
+    // Le code et la clé d'accès : une session forte, marquée à cette heure-là.
+    await expect(avant("/two-factor/verify-totp", id)).resolves.toEqual({ data: { userId: id, forteLe: expect.any(Date) } });
+    await expect(avant("/passkey/verify-authentication", id)).resolves.toEqual({ data: { userId: id, forteLe: expect.any(Date) } });
     expect(messageErreur("MOT_DE_PASSE_ET_CODE")).toBe(T.connexionParMotDePasse);
   });
 

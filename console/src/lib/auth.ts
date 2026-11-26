@@ -1,4 +1,5 @@
 import "server-only";
+import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { timingSafeEqual } from "node:crypto";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
@@ -15,6 +16,7 @@ import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import type { Base } from "./donnees/base";
 import { estAdressePhoto } from "./photo-adresse";
+import { enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 
 type Fournisseurs = NonNullable<BetterAuthOptions["socialProviders"]>;
@@ -97,7 +99,97 @@ function verifierImageEcrite(u: Record<string, unknown>, ctx: { context?: { sess
 export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).map((e) => e.path);
 
 /** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
-const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/revoke-sessions", "/revoke-other-sessions"];
+const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-sessions", "/revoke-other-sessions"];
+
+/** La connexion par une clé d'accès (l'extension passkey). */
+const CONNEXION_CLE = "/passkey/verify-authentication";
+/** Le code de la double authentification : il finit une connexion, ou confirme l'identité dans une session déjà ouverte. */
+const CHEMINS_CODE = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
+/**
+ * Les mauvais codes d'affilée dans une session déjà ouverte, avant qu'elle se ferme : Better Auth ne les compte qu'à la
+ * connexion, et un bon code y vaut maintenant une preuve d'identité.
+ */
+export const ECHECS_PREUVE_MAX = 5;
+/** Poser une clé d'accès. */
+const CHEMINS_NOUVELLE_CLE = ["/passkey/generate-register-options", "/passkey/verify-registration"];
+
+/**
+ * Les gestes qui ajoutent, montrent ou retirent un facteur fort (clé d'accès, double authentification). Un compte qui a déjà un
+ * facteur fort ne les fait qu'après une preuve de moins de 10 minutes (sa clé ou son code) : sinon, qui volerait une session,
+ * même avec le mot de passe, poserait sa propre clé ou retirerait celles du titulaire pour en poser une. Un compte sans facteur
+ * fort pose sa première clé dans les 10 minutes qui suivent sa connexion (son mot de passe, Google ou Microsoft) ; la double
+ * authentification, elle, redemande le mot de passe.
+ */
+export const CHEMINS_FACTEURS = [
+  ...CHEMINS_NOUVELLE_CLE,
+  "/passkey/delete-passkey",
+  "/two-factor/enable",
+  "/two-factor/disable",
+  "/two-factor/generate-backup-codes",
+  "/two-factor/get-totp-uri",
+];
+
+/** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
+export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
+  const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', utilisateur));
+  return { cle, code: await avecDoubleAuthentification(b, utilisateur) };
+}
+
+/** Les clés d'accès d'un compte, de la plus ancienne à la plus récente : leur nom (le navigateur qui l'a posée) et leur date. */
+export async function clesDe(b: Base, utilisateur: string): Promise<{ id: string; nom: string | null; creeLe: string }[]> {
+  const l = await b.tous<{ id: string; name: string | null; createdAt: unknown }>('SELECT id, name, "createdAt" FROM passkey WHERE "userId" = ? ORDER BY "createdAt"', utilisateur);
+  return l.map((c) => ({ id: c.id, nom: c.name, creeLe: new Date(enMs(c.createdAt) ?? 0).toISOString() }));
+}
+
+/** Ce que la session dit de ses preuves : forteLe (clé d'accès ou code), createdAt (la connexion qui l'a ouverte). */
+type Preuves = { forteLe?: unknown; createdAt?: unknown };
+
+/** La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. */
+export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now()): Promise<void> {
+  if (recente(s.session.forteLe, maintenant)) return;
+  const f = await facteursDe(b, s.user.id);
+  if (!f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  throw new APIError("FORBIDDEN", { code: PREUVE_ATTENDUE, message: T.preuveAttendue });
+}
+
+/** La marque d'une session neuve, d'après le chemin qui l'ouvre : forte par la clé d'accès ou le code, sinon aucune. */
+export function marquesDeSession(chemin: string | undefined, maintenant = new Date()): { forteLe?: Date } {
+  return chemin === CONNEXION_CLE || CHEMINS_CODE.includes(chemin ?? "") ? { forteLe: maintenant } : {};
+}
+
+/**
+ * L'identifiant de la partie qui reçoit les clés d'accès (rpID). La console a deux adresses (lib/hotes.ts) : une clé posée sur
+ * l'une doit servir sur l'autre, donc le domaine qu'elles partagent (console.megga.ai et app.megga.ai : megga.ai). Sans domaine
+ * commun d'au moins deux labels (en local, localhost et app.localhost : le navigateur refuse « localhost » sur app.localhost),
+ * l'adresse de l'espace client (APP_URL), où se connectent les clones et les entreprises. PASSKEY_RP_ID le fixe.
+ */
+export function rpIdDe(env: Env = process.env): string | undefined {
+  if (env.PASSKEY_RP_ID) return env.PASSKEY_RP_ID;
+  const hotes = [env.APP_URL, env.BETTER_AUTH_URL].flatMap((u) => {
+    try {
+      return u ? [new URL(u).hostname] : [];
+    } catch {
+      return [];
+    }
+  });
+  if (!hotes.length) return undefined;
+  const parts = hotes.map((h) => h.split(".").reverse());
+  const commun: string[] = [];
+  for (let i = 0; parts.every((p) => i < p.length && p[i] === parts[0][i]); i++) commun.push(parts[0][i]);
+  const rp = commun.reverse().join(".");
+  return commun.length >= 2 ? rp : hotes[0];
+}
+
+/** Les origines d'où une clé d'accès se pose ou sert : les deux adresses de la console. */
+export function originesCle(env: Env = process.env): string[] {
+  return [env.BETTER_AUTH_URL, env.APP_URL].flatMap((u) => {
+    try {
+      return u ? [new URL(u).origin] : [];
+    } catch {
+      return [];
+    }
+  });
+}
 
 const avecDoubleAuthentification = async (b: Base, utilisateur: string) =>
   !!(await b.un<{ v: unknown }>('SELECT "twoFactorEnabled" AS v FROM "user" WHERE id = ?', utilisateur))?.v;
@@ -113,9 +205,12 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
   }
 }
 
-/** Les seuls chemins par lesquels un compte de clone (ou à double authentification) ouvre une session : son mot de passe, puis son code. */
+/**
+ * Les seuls chemins par lesquels un compte de clone (ou à double authentification) ouvre une session : son mot de passe puis
+ * son code, ou sa clé d'accès (plus forte que les deux).
+ */
 export const sessionDeClonePermise = (chemin: string) =>
-  ["/sign-in/email", "/sign-up/email", "/change-password"].includes(chemin) || chemin.startsWith("/two-factor/");
+  ["/sign-in/email", "/sign-up/email", "/change-password", CONNEXION_CLE].includes(chemin) || chemin.startsWith("/two-factor/");
 
 /**
  * Les options de Better Auth sur une base donnée (celle de la console par défaut, une base en mémoire dans les essais).
@@ -130,6 +225,14 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // Les deux adresses de la même console : l'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts).
     trustedOrigins: [env.BETTER_AUTH_URL, env.APP_URL].filter((u): u is string => !!u),
     database: b.pourAuth() as BetterAuthOptions["database"],
+    // L'heure de la dernière authentification forte de la session (lib/preuve.ts), et les mauvais codes donnés d'affilée
+    // dans la session (ECHECS_PREUVE_MAX) : posés par la console seule, jamais par le corps d'une requête.
+    session: {
+      additionalFields: {
+        forteLe: { type: "date", required: false, input: false },
+        echecsPreuve: { type: "number", required: false, input: false },
+      },
+    },
     emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
     socialProviders: fournisseurs(env),
     ...(ouverte ? {} : { account: { accountLinking: { enabled: false } } }),
@@ -152,11 +255,14 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       session: {
         create: {
           // Un compte de clone, ou tout compte qui a posé sa double authentification, n'ouvre de session que par son mot de
-          // passe puis son code : jamais par Google ou Microsoft, ni par aucun autre chemin qui contournerait le code.
+          // passe puis son code, ou par sa clé d'accès : jamais par Google ou Microsoft, ni par aucun autre chemin qui
+          // contournerait le code. La session garde comment elle s'est ouverte (marquesDeSession).
           before: async (s, ctx) => {
-            if (!ctx?.path || sessionDeClonePermise(ctx.path)) return;
-            if ((await cloneDe(b, s.userId)) || (await avecDoubleAuthentification(b, s.userId)))
+            if (!ctx?.path) return;
+            if (!sessionDeClonePermise(ctx.path) && ((await cloneDe(b, s.userId)) || (await avecDoubleAuthentification(b, s.userId))))
               throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
+            const marques = marquesDeSession(ctx.path);
+            return Object.keys(marques).length ? { data: { ...s, ...marques } } : undefined;
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -165,13 +271,39 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // Après un changement qui touche la sécurité du compte (mot de passe, double authentification retirée, sessions révoquées),
     // toutes les sessions de la porte de son clone sont révoquées aussi (lib/clone.ts). Sans clone, rien.
     // À la déconnexion, la session est lue avant (après, elle n'existe plus).
+    // Un geste sur les facteurs forts attend sa preuve (exigerPreuve). Un code donné dans une session déjà ouverte (pour un
+    // engagement au plancher, ou pour changer une clé) la marque forte à cette heure-là, seulement s'il est bon.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (CHEMINS_FACTEURS.includes(ctx.path)) {
+          const s = await getSessionFromCtx(ctx).catch(() => null);
+          // Sans session, l'extension refuse d'elle-même.
+          if (s) await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path);
+          return;
+        }
         if (ctx.path !== "/sign-out") return;
         const s = await getSessionFromCtx(ctx).catch(() => null);
         if (s) await revoquerClone(b, s.user.id);
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (CHEMINS_CODE.includes(ctx.path)) {
+          // Sans session ouverte (une connexion en cours), Better Auth compte lui-même les mauvais codes.
+          const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
+          if (!s) return;
+          if (!(ctx.context.returned instanceof Error)) {
+            await ctx.context.internalAdapter.updateSession(s.session.token, { forteLe: new Date(), echecsPreuve: 0 });
+            return;
+          }
+          const echecs = (Number(s.session.echecsPreuve) || 0) + 1;
+          if (echecs < ECHECS_PREUVE_MAX) {
+            await ctx.context.internalAdapter.updateSession(s.session.token, { echecsPreuve: echecs });
+            return;
+          }
+          // Trop de mauvais codes : la session se ferme, et celles de la porte du clone avec elle.
+          await ctx.context.internalAdapter.deleteSession(s.session.token);
+          await revoquerClone(b, s.user.id);
+          return;
+        }
         if (!CHEMINS_REVOCATION.includes(ctx.path)) return;
         const id = ctx.context.session?.user.id ?? ctx.context.newSession?.user.id;
         if (id) await revoquerClone(b, id);
@@ -179,9 +311,15 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     },
     disabledPaths: CHEMINS_ADMIN_FERMES,
     // La double authentification (code à 6 chiffres d'une application) : proposée à un clone après l'inscription, facultative
-    // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Pour les entreprises, Mon compte la proposera
-    // (lot C1.4c) ; d'ici là, rien ne change pour leurs comptes.
-    plugins: [admin({ bannedUserMessage: T.compteSuspendu }), twoFactor({ issuer: "MEGGA" }), nextCookies()],
+    // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Les entreprises la posent depuis Mon compte.
+    // Les clés d'accès (WebAuthn) : la connexion préférée, sans mot de passe ni code ; elles se posent depuis Sécurité (clone)
+    // ou Mon compte (entreprises), sur le domaine que partagent les deux adresses de la console (rpIdDe).
+    plugins: [
+      admin({ bannedUserMessage: T.compteSuspendu }),
+      twoFactor({ issuer: "MEGGA" }),
+      passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
+      nextCookies(),
+    ],
   };
 }
 

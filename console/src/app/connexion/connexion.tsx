@@ -41,6 +41,21 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const inscription = inscriptionPossible && mode === "inscription";
   const router = useRouter();
 
+  /** La clé d'accès : la connexion préférée, sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
+  async function avecCle() {
+    setErreur(null);
+    setEtape("envoi");
+    const { error } = await authClient.signIn.passkey();
+    if (error) {
+      const code = "code" in error ? error.code : undefined;
+      if (code !== "AUTH_CANCELLED" && code !== "ERROR_CEREMONY_ABORTED") setErreur(code === "BANNED_USER" || code === "MOT_DE_PASSE_ET_CODE" ? messageErreur(code) : T.erreurCle);
+      setEtape("repos");
+      return;
+    }
+    setEtape("connecte");
+    router.replace(retour);
+  }
+
   async function valider(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
@@ -68,6 +83,19 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
       <div className="trait w-full max-w-[400px] rounded-[28px] bg-bg px-7 pt-6 pb-7 shadow-doux">
         <Tete couleur={0} yeux={0} className="flotte mx-auto w-[120px]" />
         <h1 className="mt-3 mb-5 text-center text-[24px] font-extrabold tracking-[-0.02em]">{inscription ? T.inscriptionTitre : T.connexionTitre}</h1>
+
+        {!inscription && (
+          <>
+            <Button type="button" variant="outline" disabled={etape !== "repos"} className="h-11 w-full rounded-full text-[14.5px] font-semibold" onClick={avecCle}>
+              {T.avecCle}
+            </Button>
+            <div className="my-4 flex items-center gap-3 text-[12.5px] text-faint">
+              <span className="h-(--fin) flex-1 bg-trait" />
+              {T.ou}
+              <span className="h-(--fin) flex-1 bg-trait" />
+            </div>
+          </>
+        )}
 
         {fournisseurs.length > 0 && (
           <>

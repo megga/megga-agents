@@ -11,14 +11,17 @@ import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import { cleDe } from "@/lib/cle-totp";
+import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { FenetrePreuve } from "@/components/compte/preuve";
 
 // La double authentification dans Mon compte (lot C1.4c) : proposée, jamais imposée. Activer : le mot de passe, le code QR
 // et le premier code, puis les codes de secours ; les autres appareils sont alors déconnectés (une session déjà ouverte ailleurs
-// n'a pas donné de code). Retirer : le mot de passe. Chaque geste se confirme.
+// n'a pas donné de code). Retirer : le mot de passe. Chaque geste se confirme. Un compte qui a déjà un facteur fort (une clé
+// d'accès, ce code) donne d'abord sa preuve, si la dernière a plus de 10 minutes (lib/auth.ts, exigerPreuve).
 
 const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
 
-export function DoubleAuthentification({ active }: { active: boolean }) {
+export function DoubleAuthentification({ active, facteurs = { cle: false, code: active } }: { active: boolean; facteurs?: Facteurs }) {
   const router = useRouter();
   const { avant, demander, fenetre } = useDemande();
   const [motDePasse, setMotDePasse] = useState("");
@@ -28,6 +31,8 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [fait, setFait] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // Le geste à refaire après la preuve d'identité.
+  const [apresPreuve, setApresPreuve] = useState<(() => Promise<void>) | null>(null);
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
 
   const geste = async (f: () => Promise<string | null>) => {
@@ -38,9 +43,10 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
     setEnvoi(false);
   };
 
-  const commencer = () =>
+  const commencer = (): Promise<void> =>
     geste(async () => {
       const { data, error } = await authClient.twoFactor.enable({ password: motDePasse });
+      if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => commencer), null);
       if (error || !data || !("totpURI" in data)) return TS.erreurMotDePasse;
       setMotDePasse("");
       setUri(data.totpURI);
@@ -58,9 +64,10 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
       return null;
     });
 
-  const retirer = () =>
+  const retirer = (): Promise<void> =>
     geste(async () => {
       const { error } = await authClient.twoFactor.disable({ password: motDePasse });
+      if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => retirer), null);
       if (error) return TS.erreurMotDePasse;
       setMotDePasse("");
       setFait(TS.retiree);
@@ -141,6 +148,16 @@ export function DoubleAuthentification({ active }: { active: boolean }) {
       {fenetre}
       <h2 className={titreBloc}>{TS.titre}</h2>
       {corps}
+      <FenetrePreuve
+        facteurs={facteurs}
+        ouvert={apresPreuve !== null}
+        fermer={() => setApresPreuve(null)}
+        fait={async () => {
+          const f = apresPreuve;
+          setApresPreuve(null);
+          await f?.();
+        }}
+      />
     </section>
   );
 }

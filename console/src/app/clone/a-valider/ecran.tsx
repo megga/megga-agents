@@ -1,16 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { FenetrePreuve } from "@/components/compte/preuve";
+import { TS } from "@/lib/admin/textes-securite";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
+import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
 // de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
 // Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Chaque geste passe par une
-// confirmation.
+// confirmation. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve d'identité récente : la
+// carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la porte renouvelée.
 
-export function EcranAValider({ initial }: { initial: Carte[] }) {
+export function EcranAValider({ initial, facteurs = { cle: false, code: false } }: { initial: Carte[]; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
   const [lot, setLot] = useState<string | null>(null);
   // Le dernier lot ouvert : la fenêtre garde son texte le temps de se fermer.
@@ -87,6 +92,7 @@ export function EcranAValider({ initial }: { initial: Carte[] }) {
         <CarteAValider
           key={c.id}
           carte={c}
+          facteurs={facteurs}
           relire={relire}
           signaler={(t, e) => {
             setNote(t);
@@ -187,11 +193,13 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
 
 function CarteAValider({
   carte: c,
+  facteurs,
   relire,
   signaler,
   corriger,
 }: {
   carte: Carte;
+  facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
   corriger: (id: number, oui: boolean) => void;
@@ -202,6 +210,8 @@ function CarteAValider({
   // Le dernier geste ouvert : la fenêtre garde son texte le temps de se fermer.
   const [dernier, setDernier] = useState<"oui" | "non">("oui");
   const [souci, setSouci] = useState<string | null>(null);
+  // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte.
+  const [preuve, setPreuve] = useState(false);
   const modifie = corps !== null && texte !== corps;
   const cause = causeEnMots(c.cause, c.apercu);
   const ouvrir = (g: "oui" | "non") => {
@@ -268,6 +278,11 @@ function CarteAValider({
           const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
           if (!r.ok) {
             const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
+            if (r.corps.preuve === true) {
+              setSouci(erreur);
+              setPreuve(true);
+              return;
+            }
             // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
             if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
               signaler(erreur);
@@ -288,6 +303,20 @@ function CarteAValider({
           }
           await relire();
         }}
+      />
+      <FenetrePreuve
+        facteurs={facteurs}
+        ouvert={preuve}
+        fermer={() => setPreuve(false)}
+        fait={() => setSouci(TC.identiteConfirmee)}
+        sansFacteur={
+          <>
+            {TS.sansFacteur}{" "}
+            <Link href="/clone/securite" className="font-bold text-ink hover:underline">
+              {TC.securite}
+            </Link>
+          </>
+        }
       />
     </div>
   );

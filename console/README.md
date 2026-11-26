@@ -5,11 +5,20 @@ L'espace client : connexion, création d'un agent (prénom et métier), conversa
 | Brique | Rôle |
 |---|---|
 | Next.js 16, Tailwind 4, [shadcn/ui](https://ui.shadcn.com) | l'application et ses pièces (`src/components/ui`), aux jetons de la maquette (`src/app/globals.css`) |
-| [Better Auth](https://better-auth.com) | la connexion : courriel et mot de passe ; Google et Microsoft dès que leurs clés sont posées |
+| [Better Auth](https://better-auth.com) | la connexion : clé d'accès (WebAuthn), ou courriel et mot de passe avec la double authentification ; Google et Microsoft dès que leurs clés sont posées |
 | [CopilotKit](https://copilotkit.ai) et AG-UI | la conversation : `/api/copilotkit` branche chaque agent du compte au serveur d'agents |
 | `agents/serveur.py` | le serveur d'agents de l'essai local : un agent Agno par agent de la console, consignes tirées des gabarits et du noyau |
 
 Tous les textes visibles sont dans `src/lib/textes.ts`.
+
+## La preuve d'identité (le plancher du clone)
+
+Une clé d'accès, ou le code de la double authentification (celui de l'application ou un code de secours), est une authentification forte. Son heure est gardée dans la session (champ `forteLe` de la table `session`, `src/lib/auth.ts`) ; le mot de passe seul ne la pose jamais.
+
+- **Le clone.** Quand le titulaire valide une proposition, la console demande à la porte une session qui porte `forte_le` (cette heure en millisecondes, si elle a moins de 12 heures). La porte exige une preuve de moins de 10 minutes pour valider un engagement au plancher (payer, signer, supprimer...), quand `PLANCHER_PREUVE` vaut `1`. Sinon, l'écran demande la clé ou le code, puis le titulaire valide de nouveau.
+- **Les facteurs.** Ajouter, montrer ou retirer une clé d'accès ou la double authentification demande une preuve de moins de 10 minutes à un compte qui a déjà l'une ou l'autre. Sans elles, la première clé se pose dans les 10 minutes qui suivent la connexion.
+- **Les mauvais codes.** Cinq mauvais codes d'affilée dans une session ouverte la ferment.
+- **Le domaine des clés.** Une clé posée sur `app.megga.ai` sert sur `console.megga.ai` : elles sont liées au domaine commun des deux adresses (`megga.ai`), ou à `PASSKEY_RP_ID`. En local, sans domaine commun, à l'adresse de l'espace client (`app.localhost`).
 
 ## Lancer en local
 

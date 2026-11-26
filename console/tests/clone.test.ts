@@ -183,7 +183,8 @@ describe("l'inscription d'un clone", () => {
     expect(await PageSecuriteClone()).toBeTruthy(); // proposée, pas imposée
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
     expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
-    await expect(PageSecuriteClone()).rejects.toThrow("redirect:/clone");
+    // Posée ou non, Sécurité reste ouverte : les clés d'accès et la double authentification s'y gèrent.
+    expect(await PageSecuriteClone()).toBeTruthy();
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {

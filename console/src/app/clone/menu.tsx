@@ -10,10 +10,10 @@ import { FenetresDonnees, type GesteDonnees } from "./donnees";
 
 /**
  * Le menu de l'espace (l'engrenage) : la file « À valider » et le journal (lot C4.1), le portrait, les comptes (lot C2.4), les sources, les brouillons, les questions
- * (lot C3.4) et l'autonomie ; la double authentification tant
- * qu'elle n'est pas posée, Mes données, puis se déconnecter ; chaque geste ouvre sa fenêtre de confirmation.
+ * (lot C3.4) et l'autonomie ; la sécurité (clés d'accès, double authentification), Mes données, puis se déconnecter ;
+ * chaque geste ouvre sa fenêtre de confirmation.
  */
-export function MenuClone({ deuxFacteurs }: { deuxFacteurs: boolean }) {
+export function MenuClone() {
   const [donnees, setDonnees] = useState<GesteDonnees | null>(null);
   const [sortie, setSortie] = useState(false);
   const router = useRouter();
@@ -35,7 +35,7 @@ export function MenuClone({ deuxFacteurs }: { deuxFacteurs: boolean }) {
           <DropdownMenuItem onClick={() => router.push("/clone/jeu")}>{TC.jeu}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/autonomie")}>{TC.autonomie}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          {!deuxFacteurs && <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securiteTitre}</DropdownMenuItem>}
+          <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securite}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("telecharger")}>{TC.telecharger}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("effacer")}>{TC.effacer}</DropdownMenuItem>
           <DropdownMenuSeparator />
