@@ -7,7 +7,7 @@ import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, demandePermise, nouveauCode, rendreCode, verifierCode } from "@/lib/clone-code";
-import { envoyer } from "@/lib/courriel";
+import { contactSecurite, envoyer } from "@/lib/courriel";
 import { TC } from "@/lib/textes-clone";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), sans session :
@@ -77,7 +77,8 @@ export async function POST(requete: Request): Promise<Response> {
       return refus(503, TC.erreurGenerale);
     }
     await noterActivite(b, compte.id, "mot_de_passe_oublie", contexteDe(requete.headers));
-    void envoyer({ a: courriel, sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte, html: html(echapper(TC.oubliAlerteTexte)) }).catch((e) =>
+    const alerte = TC.oubliAlerteTexte(contactSecurite());
+    void envoyer({ a: courriel, sujet: TC.oubliAlerteSujet, texte: alerte, html: html(echapper(alerte)) }).catch((e) =>
       console.error("alerte du mot de passe oublié :", e instanceof Error ? e.message : "panne"),
     );
     return repondre(204);

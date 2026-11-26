@@ -2,6 +2,9 @@
 // textes à la fin des lots (décision de Julien du 22.11.2026). Règles : français, courts, ni point médian, ni tiret long
 // ou demi-cadratin, aucune phrase d'aide ou de réassurance.
 
+/** La fin d'une alerte de sécurité : l'adresse où écrire à MEGGA, si elle est connue (lib/courriel.ts, contactSecurite). */
+const enCasDeDoute = (contact: string | null) => (contact ? ` En cas de doute, écrivez à ${contact}.` : "");
+
 export const TC = {
   // L'inscription
   titre: "Créer mon clone",
@@ -58,11 +61,11 @@ export const TC = {
   pasMoiFait: "Appareil déconnecté. Changez maintenant votre mot de passe : vos autres appareils seront déconnectés aussi.",
   motDePasseChangeAutres: "Mot de passe changé. Vos autres appareils sont déconnectés.",
   alerteAppareilSujet: "Nouvelle connexion à votre compte MEGGA",
-  alerteAppareilTexte: (appareil: string, ville: string | null, lien: string | null) =>
-    `Votre compte MEGGA vient de s'ouvrir sur un nouvel appareil : ${appareil}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.`,
+  alerteAppareilTexte: (appareil: string, ville: string | null, lien: string | null, contact: string | null = null) =>
+    `Votre compte MEGGA vient de s'ouvrir sur un nouvel appareil : ${appareil}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.${enCasDeDoute(contact)}`,
   alerteModificationSujet: "Votre compte MEGGA a changé",
-  alerteModificationTexte: (geste: string, appareil: string | null, ville: string | null, lien: string | null) =>
-    `Sur votre compte MEGGA : ${geste}${appareil ? `, depuis ${appareil}` : ""}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.`,
+  alerteModificationTexte: (geste: string, appareil: string | null, ville: string | null, lien: string | null, contact: string | null = null) =>
+    `Sur votre compte MEGGA : ${geste}${appareil ? `, depuis ${appareil}` : ""}${ville ? `, près de ${ville}` : ""}. Si c'est vous, rien à faire. Sinon, choisissez « Ce n'était pas moi » dans Sécurité, Activité et appareils${lien ? ` : ${lien}` : ""}.${enCasDeDoute(contact)}`,
   // Changer de courriel (docs/clone-agent/24) : un code à l'adresse actuelle, un code à la nouvelle, la confirmation.
   adresseTitre: "Changer de courriel",
   adresseActuelle: "Courriel du compte",
@@ -80,7 +83,8 @@ export const TC = {
   adresseCodeActuelleTexte: (code: string) => `Votre code pour changer le courriel de votre compte MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   adresseCodeNouvelleTexte: (code: string) => `Votre code pour utiliser ce courriel avec votre compte MEGGA : ${code}. Si vous n'avez rien demandé, ignorez ce message.`,
   adresseAlerteSujet: "Le courriel de votre compte MEGGA a changé",
-  adresseAlerteTexte: (nouvelle: string) => `Votre compte MEGGA utilise maintenant ${nouvelle}. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre.`,
+  adresseAlerteTexte: (nouvelle: string, contact: string | null = null) =>
+    `Votre compte MEGGA utilise maintenant ${nouvelle}. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre${contact ? ` : ${contact}` : ""}.`,
   // La page Sécurité (docs/clone-agent/24, étape 1).
   nomTitre: "Prénom",
   nomChamp: "Votre prénom",
@@ -120,7 +124,8 @@ export const TC = {
   oubliFait: "Mot de passe changé. Tous vos appareils sont déconnectés.",
   oubliCourrielTexte: (code: string) => `Votre code pour changer le mot de passe de votre compte MEGGA : ${code}. Si vous n'avez rien demandé, ignorez ce message : votre mot de passe ne change pas.`,
   oubliAlerteSujet: "Le mot de passe de votre compte MEGGA a changé",
-  oubliAlerteTexte: "Le mot de passe de votre compte MEGGA vient d'être changé avec un code envoyé à ce courriel. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre.",
+  oubliAlerteTexte: (contact: string | null = null) =>
+    `Le mot de passe de votre compte MEGGA vient d'être changé avec un code envoyé à ce courriel. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre${contact ? ` : ${contact}` : ""}.`,
   securiteTitre: "Double authentification",
   avecAppli: "Utiliser une application de codes",
   confirmerMotDePasse: "Votre mot de passe",

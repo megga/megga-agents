@@ -10,6 +10,7 @@ import { POST as routePreuve } from "@/app/api/clone/preuve/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
+import { contactSecurite } from "@/lib/courriel";
 import type { Base } from "@/lib/donnees/base";
 import { PREUVE_ATTENDUE, PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -34,7 +35,10 @@ vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
-vi.mock("@/lib/courriel", () => ({ envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
+vi.mock("@/lib/courriel", async (original) => ({
+  ...(await original<typeof import("@/lib/courriel")>()),
+  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+}));
 
 const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], prenom: 200 };
 
@@ -243,6 +247,22 @@ describe("les appareils connectés", () => {
 });
 
 describe("les alertes", () => {
+  it("l'adresse de contact de MEGGA, si elle est posée et bien formée ; sinon, rien de plus", async () => {
+    expect(contactSecurite({ CONTACT_SECURITE: " securite@megga.ai " })).toBe("securite@megga.ai");
+    for (const v of [undefined, "", "pas une adresse", "securite@megga.ai\nPolicy: https://pirate.test", "<b>@megga.ai"]) expect(contactSecurite({ CONTACT_SECURITE: v })).toBeNull();
+    vi.stubEnv("CONTACT_SECURITE", "securite@megga.ai");
+    const { cookie } = await inscrire();
+    await prouverParCourriel(cookie);
+    await poster(routeNom, "/api/clone/nom", cookie, { prenom: "Marie" });
+    await vi.waitFor(() => expect(etat.courriels.at(-1)?.sujet).toBe(TC.alerteModificationSujet));
+    expect(etat.courriels.at(-1)!.texte).toMatch(/En cas de doute, écrivez à securite@megga\.ai\.$/);
+    expect(etat.courriels.at(-1)!.html).toContain("securite@megga.ai");
+    vi.stubEnv("CONTACT_SECURITE", "pas une adresse");
+    await poster(routeNom, "/api/clone/nom", cookie, { prenom: "Marine" });
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+    expect(etat.courriels.at(-1)!.texte).not.toContain("En cas de doute");
+  });
+
   it("chaque modification part en courriel ; pas la connexion, qui a la sienne", async () => {
     const { cookie } = await inscrire();
     await seConnecter();

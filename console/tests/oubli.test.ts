@@ -27,7 +27,10 @@ vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
   return { ...o, auth: () => etat.auth };
 });
-vi.mock("@/lib/courriel", () => ({ envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
+vi.mock("@/lib/courriel", async (original) => ({
+  ...(await original<typeof import("@/lib/courriel")>()),
+  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+}));
 
 const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
 
@@ -126,11 +129,20 @@ describe("changer le mot de passe", () => {
     expect(await vivante(autre)).toBe(false);
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(porte.appels.find((a) => a.chemin === "/interne/activite")?.corps).toEqual({ titulaire: "t1", genre: "mot_de_passe_oublie", le: expect.any(Number), appareil: "Firefox sur Windows" });
-    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte }));
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ a: COURRIEL, sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte() }));
     expect((await seConnecter(MOT_DE_PASSE)).status).toBe(401);
     expect((await seConnecter(NOUVEAU)).status).toBe(200);
     // Le code est consommé : il ne resert pas.
     expect((await changer(code, "encore-un-autre-mot-de-passe")).status).toBe(400);
+  });
+
+  it("l'alerte donne l'adresse de contact de MEGGA, si elle est posée", async () => {
+    vi.stubEnv("CONTACT_SECURITE", "securite@megga.ai");
+    await inscrire();
+    await demander();
+    expect((await changer(await codeRecu())).status).toBe(204);
+    await vi.waitFor(() => expect(etat.courriels.at(-1)).toMatchObject({ sujet: TC.oubliAlerteSujet, texte: TC.oubliAlerteTexte("securite@megga.ai") }));
+    expect(etat.courriels.at(-1)!.texte).toContain("sans attendre\u00a0: securite@megga.ai.");
   });
 
   it("un mot de passe trop court ou trop long ne consomme pas le code ; un mauvais code, 5 essais au plus", async () => {

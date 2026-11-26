@@ -18,7 +18,8 @@ const NOM = "console"; // un seul objet, donc un seul conteneur
 // CONSOLE_BASE_URL, elle écrirait dans un fichier SQLite du conteneur, perdu à la veille.
 const SECRETS_REQUIS = ["BETTER_AUTH_SECRET", "CONSOLE_BASE_URL"];
 const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON"];
-const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL"];
+// CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les courriels d'alerte de sécurité des clones (facultative).
+const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE"];
 
 /** L'adresse que le conteneur appelle pour envoyer un courriel : elle n'existe que pour lui (interceptOutboundHttp). */
 export const HOTE_COURRIEL = "courriel.interne";

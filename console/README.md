@@ -35,6 +35,7 @@ D'après docs/clone-agent/24, étape 1 (`/clone/securite`). Juste après l'inscr
 - **Les codes de secours** se voient (`/api/clone/codes-secours`, `viewBackupCodes`) ou se renouvellent (le mot de passe à l'appui).
 - **Les appareils connectés** (Activité et appareils) : déconnecter un appareil, ou tous les autres, sans preuve.
 - **Chaque modification** se confirme, s'écrit dans l'activité et part en courriel d'alerte à l'adresse du compte (`lib/clone-activite.ts`). La connexion, le courriel et le mot de passe oublié ont chacun leur propre alerte.
+- **L'adresse de contact** : avec `CONTACT_SECURITE` (une adresse de courriel, posée au déploiement), chaque alerte dit où écrire à MEGGA. Sans elle, ou mal formée, l'alerte dit seulement de contacter MEGGA.
 
 ## Changer de courriel (le clone)
 
