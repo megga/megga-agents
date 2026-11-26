@@ -497,6 +497,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
+    case "GET /confidentialite":
+      return reponse(await moi.confidentialite());
     case "POST /confidentialite": {
       const niveau = (await lireCorps(r)).niveau;
       if (niveau !== "standard" && niveau !== "strict") throw new Refus("niveau : standard ou strict");

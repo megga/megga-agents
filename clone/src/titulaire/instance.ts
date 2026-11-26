@@ -1266,6 +1266,12 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Le journal de confidentialité (docs/clone-agent/12) : chaque tâche, chez MEGGA ou vue pseudonymisée par un partenaire. */
+  async confidentialite() {
+    this.m.titulaire;
+    return lectures.journalConfidentialite(this.m);
+  }
+
   async releve(): Promise<Record<string, number | string>> {
     return lectures.releve(this.m);
   }

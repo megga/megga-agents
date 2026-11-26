@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 12;
+export const VERSION_SCHEMA = 13;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -57,6 +57,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   11: [],
   // C4.6b : la connexion d'un serveur du catalogue (où se connecter, le client, les jetons), chiffrée.
   12: ["ALTER TABLE serveurs ADD COLUMN connexion_c TEXT"],
+  // C4, le journal de confidentialité (docs/clone-agent/12) : pour chaque tâche, si un partenaire IA externe en a vu une version
+  // pseudonymisée, et combien d'éléments ont été masqués.
+  13: ["ALTER TABLE taches ADD COLUMN exterieur INTEGER NOT NULL DEFAULT 0", "ALTER TABLE taches ADD COLUMN masques INTEGER NOT NULL DEFAULT 0"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -127,7 +130,7 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
-  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER);
+  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0);
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (

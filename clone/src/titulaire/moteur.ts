@@ -195,6 +195,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.depenser(rep.cout);
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
+    // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
+    m.sql("UPDATE taches SET exterieur = MAX(exterieur, ?), masques = masques + ? WHERE id = ?", rep.route === "exterieur" ? 1 : 0, rep.masques ?? 0, id);
     compterPaliers(m, rep);
     fil = rep.fil;
     route = rep.route;
