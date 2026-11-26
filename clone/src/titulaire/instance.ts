@@ -46,6 +46,7 @@ import {
   egales,
   jetonsBoite,
   type JetonsGardes,
+  enAttenteDeRetrait,
   reessayerRevocations,
   revoquer,
   serviceDe,
@@ -1199,7 +1200,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
-  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme" }> {
+  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme"; outils?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -1214,10 +1215,19 @@ export class Titulaire extends DurableObject<Env> {
         j = null;
       }
       // Le reçu dit si Google a confirmé : sans confirmation, le titulaire sait qu'il peut retirer l'accès lui-même.
+      // Les retraits chez Google qui attendaient (un débranchement dont le retrait a échoué) sont réessayés, même sans compte
+      // Google branché aujourd'hui (un Outlook branché depuis, ou plus rien) : leur liste s'efface avec le reste.
+      let enAttente = false;
+      try {
+        enAttente = !!this.m.reglage("titulaire") && (await enAttenteDeRetrait(this.m));
+      } catch {
+        enAttente = false;
+      }
       let google: "retire" | "non_confirme" | undefined;
-      if (j) {
+      if (j || enAttente) {
         const avant = await reessayerRevocations(this.m).catch(() => false);
-        google = (await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
+        const actuel = j ? await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false) : true;
+        google = actuel && avant ? "retire" : "non_confirme";
       }
       // Les applications branchées par Composio (lot C4.6c) : leurs comptes y sont retirés, avec l'accès donné chez l'éditeur.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -1226,6 +1236,13 @@ export class Titulaire extends DurableObject<Env> {
         if (this.m.reglage("titulaire")) composio = await tiers.toutRetirerComposio(this.m).catch(() => false);
       } catch {
         composio = null;
+      }
+      // Les serveurs MCP branchés avec connexion : l'accès donné à MEGGA est retiré chez l'éditeur.
+      let outils: boolean | null = null;
+      try {
+        if (this.m.reglage("titulaire")) outils = await tiers.toutRevoquerOutils(this.m).catch(() => false);
+      } catch {
+        outils = null;
       }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -1236,6 +1253,7 @@ export class Titulaire extends DurableObject<Env> {
         ...(google ? { google } : {}),
         ...(microsoft ? { microsoft: "oublie" as const } : {}),
         ...(composio !== null ? { composio: composio ? ("retire" as const) : ("non_confirme" as const) } : {}),
+        ...(outils !== null ? { outils: outils ? ("retire" as const) : ("non_confirme" as const) } : {}),
       };
     });
   }

@@ -341,9 +341,39 @@ export async function retirer(m: Magasin, id: string): Promise<number[]> {
   if (estComposio(id)) {
     const compte = await compteDe(m, l);
     if (compte) await supprimerCompte(m, compte);
-  }
+  } else await revoquerConnexion(m, l);
   m.sql("DELETE FROM serveurs WHERE id = ?", id);
   return enAttente(m, id);
+}
+
+/**
+ * Retirer chez l'éditeur l'accès donné à MEGGA par un serveur MCP branché avec connexion (RFC 7009). null : rien à retirer
+ * (aucun jeton) ; faux : l'éditeur ne l'a pas confirmé, ou n'annonce aucune adresse pour cela (le titulaire le retire alors
+ * lui-même, chez l'éditeur). Jamais bloquant.
+ */
+async function revoquerConnexion(m: Magasin, l: Ligne): Promise<boolean | null> {
+  let x: Connexion | null;
+  try {
+    x = await connexionDe(m, l);
+  } catch {
+    return false;
+  }
+  const jeton = x?.jetons?.renouvellement ?? x?.jetons?.acces;
+  if (!x?.config || !jeton) return null;
+  const ok = await m.env.RELAIS.revoquerOutils({ config: x.config, serveur: l.url, jeton }).catch(() => false);
+  if (!ok) m.compter("tiers_retraits_non_confirmes");
+  return ok;
+}
+
+/** À l'effacement : chaque serveur MCP branché avec connexion. null s'il n'y en a aucun, vrai si tous ont confirmé. */
+export async function toutRevoquerOutils(m: Magasin): Promise<boolean | null> {
+  let tout: boolean | null = null;
+  for (const l of m.sql<Ligne>("SELECT id, nom, url, etat, empreinte, outils, attente, connexion_c FROM serveurs WHERE connexion_c IS NOT NULL")) {
+    if (estComposio(l.id)) continue;
+    const r = await revoquerConnexion(m, l);
+    if (r !== null) tout = (tout ?? true) && r;
+  }
+  return tout;
 }
 
 /** Les propositions en attente pour les outils d'un serveur. */

@@ -111,6 +111,8 @@ export interface ConfigOAuth {
   /** L'adresse du serveur, envoyée comme « resource » (RFC 8707). */
   ressource: string;
   portees?: string;
+  /** Où retirer l'accès chez l'éditeur (RFC 7009), s'il l'annonce. */
+  revocation?: string;
 }
 
 /** Des jetons d'un serveur d'outils. */

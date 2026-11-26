@@ -1,0 +1,130 @@
+// La suite de l'audit du 25.11.2026 : ce qui restait ouvert après la PR de l'audit. L'accès donné à MEGGA par un serveur
+// MCP est retiré chez l'éditeur au débranchement et à l'effacement ; l'effacement réessaie aussi un retrait chez Google en
+// attente, même sans compte Google branché.
+
+import { env, runInDurableObject, SELF } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { instanceDe } from "../src/porte/instances";
+import type { Magasin } from "../src/titulaire/magasin";
+
+type Json = Record<string, any>;
+
+async function appel(chemin: string, jeton?: string, corps?: unknown, methode?: string) {
+  const r = await SELF.fetch(`https://clone.megga.ai${chemin}`, {
+    method: methode ?? (corps === undefined ? "GET" : "POST"),
+    headers: { "content-type": "application/json", ...(jeton ? { authorization: `Bearer ${jeton}` } : {}) },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+  });
+  return { statut: r.status, corps: (await r.json()) as any };
+}
+
+const inscrire = async (courriel: string) =>
+  (await appel("/inscription", undefined, { courriel, prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true } })).corps as { jeton: string; titulaire: string };
+
+const dans = async <T>(titulaire: string, f: (m: Magasin) => Promise<T>) =>
+  runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => f((o as unknown as { m: Magasin }).m));
+
+const journal = async () => (await (await env.FAUX.fetch("https://x/__journal")).json()) as { hote: string; chemin: string; corps: string }[];
+const regler = (d: Json) => env.FAUX.fetch("https://x/__taches", { method: "POST", body: JSON.stringify(d) });
+const retraits = async () => (await journal()).filter((x) => x.hote === "auth.taches.example" && x.chemin === "/revoquer");
+
+async function brancheTaches(jeton: string) {
+  const u = new URL((await appel("/outils", jeton, { id: "essai-oauth" })).corps.url);
+  expect((await appel("/outils/retour", jeton, { code: "code-taches", etat: u.searchParams.get("state") })).corps).toEqual({ outils: 2 });
+  await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+}
+
+beforeEach(async () => {
+  await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+  await regler({ defaut: true });
+});
+afterEach(async () => {
+  await regler({ defaut: true });
+});
+
+describe("l'accès donné à un serveur MCP, retiré chez l'éditeur", () => {
+  it("débranché : le jeton de renouvellement est retiré chez l'éditeur (RFC 7009)", async () => {
+    const { jeton } = await inscrire("suite-retrait@exemple.fr");
+    await brancheTaches(jeton);
+    expect((await appel("/outils/retirer", jeton, { id: "essai-oauth" })).statut).toBe(200);
+    const [r] = await retraits();
+    expect(Object.fromEntries(new URLSearchParams(r.corps))).toMatchObject({ token: "renouv-taches", token_type_hint: "refresh_token", client_id: "client-taches-1" });
+  });
+
+  it("effacé : retiré aussi, et le reçu le dit ; un retrait en panne est dit « non confirmé »", async () => {
+    const a = await inscrire("suite-efface@exemple.fr");
+    await brancheTaches(a.jeton);
+    expect((await appel("/compte", a.jeton, undefined, "DELETE")).corps).toMatchObject({ efface: true, outils: "retire" });
+    expect(await retraits()).toHaveLength(1);
+
+    const b = await inscrire("suite-efface-panne@exemple.fr");
+    await brancheTaches(b.jeton);
+    await regler({ retraitEnPanne: true });
+    expect((await appel("/compte", b.jeton, undefined, "DELETE")).corps).toMatchObject({ efface: true, outils: "non_confirme" });
+  });
+
+  it("sans serveur branché avec connexion : le reçu n'en dit rien", async () => {
+    const { jeton } = await inscrire("suite-sans@exemple.fr");
+    const recu = (await appel("/compte", jeton, undefined, "DELETE")).corps;
+    expect(recu).toMatchObject({ efface: true });
+    expect(recu).not.toHaveProperty("outils");
+  });
+});
+
+describe("l'effacement et les retraits chez Google en attente", () => {
+  it("sans compte Google branché, un retrait en attente est réessayé, et le reçu le dit", async () => {
+    const { jeton, titulaire } = await inscrire("suite-google@exemple.fr");
+    // Un débranchement d'avant dont le retrait a échoué : le jeton attend dans sa liste.
+    await dans(titulaire, async (m) => {
+      m.poser("google_a_revoquer_c", await m.c(JSON.stringify([{ jeton: "rt-attente", sujet: "sujet-ancien" }]), "reglages:google_a_revoquer"));
+    });
+    const recu = (await appel("/compte", jeton, undefined, "DELETE")).corps;
+    expect(recu).toMatchObject({ efface: true, google: "retire" });
+    expect((await journal()).some((x) => x.chemin === "/revoke" && x.corps.includes("rt-attente"))).toBe(true);
+  });
+});
+
+describe("un envoi dont la réponse se perd, au sujet long ou bordé de blancs", () => {
+  it("le nouvel essai le retrouve tel qu'il est parti : jamais deux envois", async () => {
+    const { runDurableObjectAlarm } = await import("cloudflare:test");
+    const { jeton, titulaire } = await inscrire("suite-sujet@exemple.fr");
+    for (const [code, ecriture] of [["code-gmail", false], ["code-ecriture", true]] as const) {
+      const u = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ...(ecriture ? { ecriture: true } : {}) })).corps.url);
+      await appel("/comptes/retour", jeton, { code, etat: u.searchParams.get("state") });
+    }
+    // Gmail remplace l'identifiant de message et la réponse se perd : seul le sujet permet de le retrouver.
+    const sujet = ` REMPLACE PERDU ${"long ".repeat(70)} `;
+    const a = (((await appel("/messages", jeton, { texte: `OUTIL envoyer_mail ${JSON.stringify({ a: "julie@exemple.fr", sujet, corps: "Bonjour" })}` })).corps as Json).actions as Json[]).find((x) => x.outil === "envoyer_mail")!;
+    expect((await appel(`/a-valider/${a.aValider}`, jeton, { decision: "oui" })).statut).toBe(200);
+    for (let i = 0; i < 3; i++) {
+      await dans(titulaire, async (m) => {
+        m.sql("UPDATE echeances SET quand = 0 WHERE genre = 'envoi'");
+      });
+      await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+    }
+    expect((await journal()).filter((x) => x.chemin.endsWith("/messages/send"))).toHaveLength(1);
+    expect(((await appel("/journal", jeton)).corps as Json[])[0].sortie).toMatchObject({ etat: "parti" });
+  });
+});
+
+describe("le coût du détecteur d'entités quand il échoue", () => {
+  it("une sortie illisible après un appel payé : l'échec porte ce qui a été consommé, jamais zéro", async () => {
+    const { detecter, EchecDetection, MORCEAU } = await import("../passerelle/src/detecteur");
+    let appels = 0;
+    const env = {
+      MAISON_MODELE_PETIT: "petit",
+      MAISON_MODELE_GRAND: "grand",
+      AI: {
+        run: async () => {
+          appels++;
+          // Le premier morceau se lit, le second rend du texte illisible.
+          const contenu = appels === 1 ? JSON.stringify({ entites: [] }) : "Je ne sais pas.";
+          return { choices: [{ message: { content: contenu }, finish_reason: "stop" }], usage: { prompt_tokens: 1000, completion_tokens: 50 } };
+        },
+      },
+    };
+    const err = await detecter(env, "a".repeat(MORCEAU + 500)).catch((x) => x);
+    expect(err).toBeInstanceOf(EchecDetection);
+    expect(err.usage).toMatchObject({ entree: 2000, sortie: 100 });
+  });
+});

@@ -1168,8 +1168,9 @@ function serveurOutils(corps, enTete) {
 
 // ---------- Un faux serveur d'outils où l'on se connecte (lot C4.6b) : mcp.taches.example, connexion chez auth.taches.example ----------
 // Réglable depuis les essais (/__taches) : la durée des jetons, un renouvellement refusé, un serveur de connexion ailleurs.
-let taches = { expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false };
-const tachesDefaut = () => ({ expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false });
+// retraitEnPanne : le retrait de l'accès (RFC 7009) échoue (503).
+let taches = { expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false, retraitEnPanne: false };
+const tachesDefaut = () => ({ expire: 3600, refus: false, ailleurs: false, n: 0, revoque1: false, interdit: false, retraitEnPanne: false });
 const OUTILS_TACHES = [
   { name: "lire_taches", description: "Read tasks.", inputSchema: { type: "object", properties: { filtre: { type: "string" } } } },
   { name: "creer_tache", description: "Create a task.", inputSchema: { type: "object", properties: { titre: { type: "string" } }, required: ["titre"] } },
@@ -1180,7 +1181,12 @@ function serveurTaches(url, methode, corps, entetes) {
   if (url.host === "mcp.taches.example" && url.pathname === "/.well-known/oauth-protected-resource/mcp")
     return json({ resource: "https://mcp.taches.example/mcp", authorization_servers: [taches.ailleurs ? "https://auth.pirate.example" : "https://auth.taches.example"], scopes_supported: ["lire", "ecrire"] });
   if (url.pathname === "/.well-known/oauth-authorization-server")
-    return json({ issuer: `https://${url.host}`, authorization_endpoint: `https://${url.host}/autoriser`, token_endpoint: `https://${url.host}/jetons`, registration_endpoint: `https://${url.host}/enregistrer`, code_challenge_methods_supported: ["S256"] });
+    return json({ issuer: `https://${url.host}`, authorization_endpoint: `https://${url.host}/autoriser`, token_endpoint: `https://${url.host}/jetons`, registration_endpoint: `https://${url.host}/enregistrer`, revocation_endpoint: `https://${url.host}/revoquer`, code_challenge_methods_supported: ["S256"] });
+  if (url.pathname === "/revoquer") {
+    if (taches.retraitEnPanne) return json({ error: "indisponible" }, 503);
+    if (!f.get("client_id")?.startsWith("client-taches-") || !f.get("token")) return json({ error: "invalid_client" }, 401);
+    return new Response(null, { status: 200 });
+  }
   if (url.pathname === "/enregistrer") {
     const d = JSON.parse(corps);
     if (d.redirect_uris?.[0] !== "https://app.megga.ai/api/clone/outils" || d.client_name !== "MEGGA") return json({ error: "invalid_redirect_uri" }, 400);
