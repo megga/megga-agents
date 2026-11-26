@@ -7,7 +7,7 @@ import { forteLe } from "./preuve";
 /**
  * Le titulaire d'une requête de l'espace du clone : une session et un clone (la double authentification est facultative).
  * Sinon null (la route répond 401, sans rien dire de plus). `forte` : l'heure de la dernière authentification forte de cette
- * session (clé d'accès, code), si elle a moins de 12 heures ; la porte en a besoin au plancher (auCloneFort).
+ * session (clé d'accès, code de l'application, jamais un code de secours), si elle a moins de 12 heures ; la porte en a besoin au plancher (auCloneFort).
  */
 export async function titulaireDe(requete: Request): Promise<{ utilisateur: string; lien: Lien; forte?: number } | null> {
   const s = await sessionDe(requete);

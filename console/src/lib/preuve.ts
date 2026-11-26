@@ -1,13 +1,16 @@
-// L'authentification forte (décision de Thomas du 26.11.2026, docs/clone-agent/05, le plancher) : une clé d'accès, ou le code
-// de la double authentification (celui de l'application ou un code de secours). Son heure est gardée dans la session de la
-// console (champ forteLe, lib/auth.ts). La console la dit à la porte du clone (forte_le) quand elle demande une session pour
-// valider une proposition : la porte exige qu'elle ait moins de 10 minutes pour un engagement au plancher.
+// Deux marques de session (décisions de Thomas du 26.11.2026, docs/clone-agent/05 et 24), gardées dans la session de la console
+// (lib/auth.ts) :
+// - forteLe, l'authentification forte : une clé d'accès, ou le code de l'application. La console la dit à la porte du clone
+//   (forte_le) quand elle demande une session pour valider une proposition : la porte exige qu'elle ait moins de 10 minutes
+//   pour un engagement au plancher. Un code de secours ne la pose jamais : il sert à qui a perdu son téléphone, pas à payer.
+// - preuveLe, la preuve d'identité : la clé, le code de l'application ou un code de secours. Elle ouvre les gestes sur les
+//   facteurs (poser une clé, retirer la double authentification...) pendant 10 minutes, jamais le plancher.
 // Sans dépendance au serveur : les essais et les écrans s'en servent aussi.
 
 /** Au-delà, la console ne dit plus l'heure à la porte (la porte l'ignorerait aussi). */
 export const FORTE_MAX_MS = 12 * 3600_000;
 
-/** La fenêtre d'une preuve : au plancher (la porte), et pour changer une clé d'accès ou la double authentification (ici). */
+/** La fenêtre d'une preuve : forte au plancher (la porte), ou d'identité pour changer une clé ou la double authentification (ici). */
 export const PREUVE_MS = 10 * 60_000;
 
 /** Une date lue de la session (Date, texte ISO, ou millisecondes), en millisecondes ; sinon undefined. */

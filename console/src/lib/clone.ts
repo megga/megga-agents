@@ -159,7 +159,7 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
 
 /**
  * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de sa
- * dernière authentification forte (clé d'accès, code), déjà bornée à 12 heures (forteLe). La porte la garde dans la session
+ * dernière authentification forte (clé d'accès, code de l'application), déjà bornée à 12 heures (forteLe). La porte la garde dans la session
  * qu'elle rend (forte_le), et l'exige au plancher : valider un engagement (payer, signer, supprimer...). Sans elle, l'appel
  * part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
  */

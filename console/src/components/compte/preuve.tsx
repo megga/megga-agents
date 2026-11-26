@@ -10,17 +10,21 @@ import { authClient } from "@/lib/auth-client";
 import type { Facteurs } from "@/lib/preuve";
 
 // La preuve d'identité (décision de Thomas du 26.11.2026, docs/clone-agent/05) : la clé d'accès, ou le code de la double
-// authentification, dans une session déjà ouverte. Better Auth marque alors la session forte (lib/auth.ts) : un engagement
-// au plancher du clone se valide, une clé d'accès s'ajoute ou se retire. Une clé d'accès ouvre une session neuve, forte ; un
-// code marque la session en cours. `fait` suit une preuve réussie (refaire le geste, relire la page).
+// authentification, dans une session déjà ouverte. Better Auth marque alors la session (lib/auth.ts) : une clé d'accès s'ajoute
+// ou se retire. La clé ou le code de l'application la marquent forte aussi : un engagement au plancher du clone se valide. Un
+// code de secours, jamais : au plancher (`secours` à false), la fenêtre ne le propose pas et dit à quoi il sert. Une clé
+// d'accès ouvre une session neuve ; un code marque la session en cours. `fait` suit une preuve réussie (refaire le geste,
+// relire la page).
 
-export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur }: {
+export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours: secoursPermis = true }: {
   facteurs: Facteurs;
   ouvert: boolean;
   fermer: () => void;
   fait: () => void | Promise<void>;
   /** Ce qui se dit à un compte sans clé ni code. */
   sansFacteur?: React.ReactNode;
+  /** Un code de secours vaut-il ici ? Pas au plancher : il ne pose jamais l'authentification forte. */
+  secours?: boolean;
 }) {
   const [secours, setSecours] = useState(false);
   const [code, setCode] = useState("");
@@ -82,7 +86,8 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
               <Button type="submit" variant={facteurs.cle ? "outline" : "default"} className="h-11 rounded-full text-[15px] font-bold" disabled={envoi || !code.trim()}>
                 {TS.confirmer}
               </Button>
-              {!secours && (
+              {!secoursPermis && <p className="m-0 text-center text-[13px] text-muted-ink">{TS.secoursHorsPlancher}</p>}
+              {secoursPermis && !secours && (
                 <button type="button" className="text-center text-[13.5px] font-bold text-ink hover:underline" onClick={() => (setSecours(true), setCode(""), setErreur(null))}>
                   {TS.codeSecours}
                 </button>

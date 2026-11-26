@@ -309,6 +309,7 @@ function CarteAValider({
         ouvert={preuve}
         fermer={() => setPreuve(false)}
         fait={() => setSouci(TC.identiteConfirmee)}
+        secours={false}
         sansFacteur={
           <>
             {TS.sansFacteur}{" "}

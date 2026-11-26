@@ -43,6 +43,7 @@ export const TS = {
   codeAppli: "Le code de votre application",
   codeSecours: "Utiliser un code de secours",
   codeSecoursChamp: "Code de secours",
+  secoursHorsPlancher: "Un code de secours ne valide pas un engagement. Il sert à poser une nouvelle clé ou application, dans Sécurité.",
   confirmer: "Confirmer",
   sansFacteur: "Ajoutez d'abord une clé d'accès.",
 } as const;

@@ -13,10 +13,14 @@ Tous les textes visibles sont dans `src/lib/textes.ts`.
 
 ## La preuve d'identité (le plancher du clone)
 
-Une clé d'accès, ou le code de la double authentification (celui de l'application ou un code de secours), est une authentification forte. Son heure est gardée dans la session (champ `forteLe` de la table `session`, `src/lib/auth.ts`) ; le mot de passe seul ne la pose jamais.
+La session garde deux heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot de passe seul ne pose ni l'une ni l'autre.
 
-- **Le clone.** Quand le titulaire valide une proposition, la console demande à la porte une session qui porte `forte_le` (cette heure en millisecondes, si elle a moins de 12 heures). La porte exige une preuve de moins de 10 minutes pour valider un engagement au plancher (payer, signer, supprimer...), quand `PLANCHER_PREUVE` vaut `1`. Sinon, l'écran demande la clé ou le code, puis le titulaire valide de nouveau.
-- **Les facteurs.** Ajouter, montrer ou retirer une clé d'accès ou la double authentification demande une preuve de moins de 10 minutes à un compte qui a déjà l'une ou l'autre. Sans elles, la première clé se pose dans les 10 minutes qui suivent la connexion.
+- **`forteLe`, l'authentification forte** : une clé d'accès, ou le code de l'application. Seule elle part à la porte et ouvre le plancher.
+- **`preuveLe`, la preuve d'identité** : la clé, le code de l'application, ou un code de secours. Elle ouvre les gestes sur les facteurs. Un code de secours ne vaut donc jamais au plancher : il sert à qui a perdu son téléphone, pour poser une nouvelle clé ou application.
+
+
+- **Le clone.** Quand le titulaire valide une proposition, la console demande à la porte une session qui porte `forte_le` (l'heure de `forteLe` en millisecondes, si elle a moins de 12 heures). La porte exige une preuve forte de moins de 10 minutes pour valider un engagement au plancher (payer, signer, supprimer...), quand `PLANCHER_PREUVE` vaut `1`. Sinon, l'écran demande la clé ou le code de l'application (pas de code de secours), puis le titulaire valide de nouveau.
+- **Les facteurs.** Ajouter, montrer ou retirer une clé d'accès ou la double authentification demande une preuve d'identité de moins de 10 minutes (`preuveLe`) à un compte qui a déjà l'une ou l'autre. Sans elles, la première clé se pose dans les 10 minutes qui suivent la connexion.
 - **Les mauvais codes.** Cinq mauvais codes d'affilée dans une session ouverte la ferment.
 - **Le domaine des clés.** Une clé posée sur `app.megga.ai` sert sur `console.megga.ai` : elles sont liées au domaine commun des deux adresses (`megga.ai`), ou à `PASSKEY_RP_ID`. En local, sans domaine commun, à l'adresse de l'espace client (`app.localhost`).
 

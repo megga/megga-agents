@@ -133,9 +133,12 @@ describe("la double authentification d'une entreprise", () => {
     await expect(avant("/callback/google", id)).rejects.toThrow(T.connexionParMotDePasse);
     await expect(avant("/sign-in/social", id)).rejects.toThrow();
     await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
-    // Le code et la clé d'accès : une session forte, marquée à cette heure-là.
-    await expect(avant("/two-factor/verify-totp", id)).resolves.toEqual({ data: { userId: id, forteLe: expect.any(Date) } });
-    await expect(avant("/passkey/verify-authentication", id)).resolves.toEqual({ data: { userId: id, forteLe: expect.any(Date) } });
+    // Le code de l'application et la clé d'accès : une session forte et prouvée, marquée à cette heure-là.
+    const forte = { data: { userId: id, forteLe: expect.any(Date), preuveLe: expect.any(Date) } };
+    await expect(avant("/two-factor/verify-totp", id)).resolves.toEqual(forte);
+    await expect(avant("/passkey/verify-authentication", id)).resolves.toEqual(forte);
+    // Un code de secours : prouvée seulement, jamais forte.
+    await expect(avant("/two-factor/verify-backup-code", id)).resolves.toEqual({ data: { userId: id, preuveLe: expect.any(Date) } });
     expect(messageErreur("MOT_DE_PASSE_ET_CODE")).toBe(T.connexionParMotDePasse);
   });
 

@@ -103,8 +103,12 @@ const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey
 
 /** La connexion par une clé d'accès (l'extension passkey). */
 const CONNEXION_CLE = "/passkey/verify-authentication";
+/** Le code de l'application : forte, comme la clé d'accès. */
+const CODE_APPLI = "/two-factor/verify-totp";
+/** Un code de secours : une preuve d'identité, jamais forte (il ne vaut pas au plancher). */
+const CODE_SECOURS = "/two-factor/verify-backup-code";
 /** Le code de la double authentification : il finit une connexion, ou confirme l'identité dans une session déjà ouverte. */
-const CHEMINS_CODE = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
+const CHEMINS_CODE = [CODE_APPLI, CODE_SECOURS];
 /**
  * Les mauvais codes d'affilée dans une session déjà ouverte, avant qu'elle se ferme : Better Auth ne les compte qu'à la
  * connexion, et un bon code y vaut maintenant une preuve d'identité.
@@ -141,20 +145,27 @@ export async function clesDe(b: Base, utilisateur: string): Promise<{ id: string
   return l.map((c) => ({ id: c.id, nom: c.name, creeLe: new Date(enMs(c.createdAt) ?? 0).toISOString() }));
 }
 
-/** Ce que la session dit de ses preuves : forteLe (clé d'accès ou code), createdAt (la connexion qui l'a ouverte). */
-type Preuves = { forteLe?: unknown; createdAt?: unknown };
+/**
+ * Ce que la session dit de ses preuves (lib/preuve.ts) : preuveLe (clé d'accès, code de l'application ou de secours), forteLe
+ * (clé d'accès ou code de l'application), createdAt (la connexion qui l'a ouverte).
+ */
+type Preuves = { preuveLe?: unknown; forteLe?: unknown; createdAt?: unknown };
 
 /** La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. */
 export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now()): Promise<void> {
-  if (recente(s.session.forteLe, maintenant)) return;
+  if (recente(s.session.preuveLe, maintenant) || recente(s.session.forteLe, maintenant)) return;
   const f = await facteursDe(b, s.user.id);
   if (!f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
   throw new APIError("FORBIDDEN", { code: PREUVE_ATTENDUE, message: T.preuveAttendue });
 }
 
-/** La marque d'une session neuve, d'après le chemin qui l'ouvre : forte par la clé d'accès ou le code, sinon aucune. */
-export function marquesDeSession(chemin: string | undefined, maintenant = new Date()): { forteLe?: Date } {
-  return chemin === CONNEXION_CLE || CHEMINS_CODE.includes(chemin ?? "") ? { forteLe: maintenant } : {};
+/**
+ * Les marques d'une session, d'après le chemin qui l'ouvre ou la confirme : forte et prouvée par la clé d'accès ou le code de
+ * l'application ; prouvée seulement par un code de secours ; aucune par le mot de passe seul.
+ */
+export function marquesDeSession(chemin: string | undefined, maintenant = new Date()): { forteLe?: Date; preuveLe?: Date } {
+  if (chemin === CONNEXION_CLE || chemin === CODE_APPLI) return { forteLe: maintenant, preuveLe: maintenant };
+  return chemin === CODE_SECOURS ? { preuveLe: maintenant } : {};
 }
 
 /**
@@ -225,11 +236,13 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // Les deux adresses de la même console : l'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts).
     trustedOrigins: [env.BETTER_AUTH_URL, env.APP_URL].filter((u): u is string => !!u),
     database: b.pourAuth() as BetterAuthOptions["database"],
-    // L'heure de la dernière authentification forte de la session (lib/preuve.ts), et les mauvais codes donnés d'affilée
-    // dans la session (ECHECS_PREUVE_MAX) : posés par la console seule, jamais par le corps d'une requête.
+    // L'heure de la dernière authentification forte de la session et celle de sa dernière preuve d'identité (lib/preuve.ts),
+    // et les mauvais codes donnés d'affilée dans la session (ECHECS_PREUVE_MAX) : posés par la console seule, jamais par le
+    // corps d'une requête.
     session: {
       additionalFields: {
         forteLe: { type: "date", required: false, input: false },
+        preuveLe: { type: "date", required: false, input: false },
         echecsPreuve: { type: "number", required: false, input: false },
       },
     },
@@ -272,7 +285,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // toutes les sessions de la porte de son clone sont révoquées aussi (lib/clone.ts). Sans clone, rien.
     // À la déconnexion, la session est lue avant (après, elle n'existe plus).
     // Un geste sur les facteurs forts attend sa preuve (exigerPreuve). Un code donné dans une session déjà ouverte (pour un
-    // engagement au plancher, ou pour changer une clé) la marque forte à cette heure-là, seulement s'il est bon.
+    // engagement au plancher, ou pour changer une clé) la marque à cette heure-là, seulement s'il est bon : forte et prouvée
+    // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (CHEMINS_FACTEURS.includes(ctx.path)) {
@@ -291,7 +305,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
           const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
           if (!s) return;
           if (!(ctx.context.returned instanceof Error)) {
-            await ctx.context.internalAdapter.updateSession(s.session.token, { forteLe: new Date(), echecsPreuve: 0 });
+            await ctx.context.internalAdapter.updateSession(s.session.token, { ...marquesDeSession(ctx.path), echecsPreuve: 0 });
             return;
           }
           const echecs = (Number(s.session.echecsPreuve) || 0) + 1;

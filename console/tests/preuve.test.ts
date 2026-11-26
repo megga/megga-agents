@@ -72,7 +72,10 @@ async function inscrire(): Promise<{ cookie: string; id: string }> {
   return { cookie: cookieDe(r), id: ((await r.json()) as { user: { id: string } }).user.id };
 }
 
-const forteDe = async (cookie: string) => ((await api().getSession({ headers: entetes(cookie) })) as { session: { forteLe?: Date | null } } | null)?.session.forteLe ?? null;
+type Marques = { forteLe?: Date | null; preuveLe?: Date | null };
+const marquesDe = async (cookie: string) => ((await api().getSession({ headers: entetes(cookie) })) as { session: Marques } | null)?.session;
+const forteDe = async (cookie: string) => (await marquesDe(cookie))?.forteLe ?? null;
+const preuveDe = async (cookie: string) => (await marquesDe(cookie))?.preuveLe ?? null;
 
 /** Le code du moment pour une adresse otpauth:// (ce que montrerait l'application). */
 const codeDe = (uri: string) => createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!))).totp();
@@ -88,7 +91,7 @@ async function poserDouble(cookie: string): Promise<{ cookie: string; uri: strin
 }
 
 /** Recule une date de la session (sa création, sa preuve) de `ms`, dans le format où la base la garde. */
-async function reculer(colonne: "createdAt" | "forteLe", ms: number): Promise<void> {
+async function reculer(colonne: "createdAt" | "forteLe" | "preuveLe", ms: number): Promise<void> {
   const v = (await etat.db.un<{ v: unknown }>(`SELECT "${colonne}" AS v FROM session`))?.v;
   const t = new Date(typeof v === "number" ? v : String(v)).getTime() - ms;
   await etat.db.ecrire(`UPDATE session SET "${colonne}" = ?`, typeof v === "number" ? t : new Date(t).toISOString());
@@ -133,16 +136,32 @@ describe("la session forte, dans Better Auth", () => {
   it("le mot de passe seul ne la marque pas ; un bon code la marque, un mauvais non", async () => {
     const inscrit = await inscrire();
     expect(await forteDe(inscrit.cookie)).toBeNull();
-    // Poser la double authentification : le premier code vérifié ouvre une session neuve, forte.
+    expect(await preuveDe(inscrit.cookie)).toBeNull();
+    // Poser la double authentification : le premier code vérifié ouvre une session neuve, forte et prouvée.
     const { cookie, uri } = await poserDouble(inscrit.cookie);
     expect(await forteDe(cookie)).toBeInstanceOf(Date);
+    expect(await preuveDe(cookie)).toBeInstanceOf(Date);
     // Dans la session ouverte : un mauvais code ne la marque pas, un bon la marque à cette heure-là.
-    await etat.db.ecrire('UPDATE session SET "forteLe" = NULL');
+    await etat.db.ecrire('UPDATE session SET "forteLe" = NULL, "preuveLe" = NULL');
     await expect(api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) })).rejects.toThrow();
     expect(await forteDe(cookie)).toBeNull();
+    expect(await preuveDe(cookie)).toBeNull();
     const avant = Date.now();
     await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(cookie) });
     expect((await forteDe(cookie))!.getTime()).toBeGreaterThanOrEqual(avant - 1000);
+    expect((await preuveDe(cookie))!.getTime()).toBeGreaterThanOrEqual(avant - 1000);
+  });
+
+  it("un code de secours dans une session ouverte prouve l'identité, jamais la session forte", async () => {
+    const { cookie, secours } = await poserDouble((await inscrire()).cookie);
+    await etat.db.ecrire('UPDATE session SET "forteLe" = NULL, "preuveLe" = NULL');
+    const h = entetes(cookie);
+    await expect(api().generatePasskeyRegistrationOptions({ headers: h })).rejects.toMatchObject(refusSansPreuve);
+    await api().verifyBackupCode({ body: { code: secours[0] }, headers: h });
+    expect(await preuveDe(cookie)).toBeInstanceOf(Date);
+    expect(await forteDe(cookie)).toBeNull();
+    // Il ouvre les gestes sur les facteurs : poser une nouvelle clé, après un téléphone perdu.
+    await expect(api().generatePasskeyRegistrationOptions({ headers: h })).resolves.toHaveProperty("challenge");
   });
 
   it("cinq mauvais codes d'affilée dans une session ouverte la ferment, avec les sessions de la porte", async () => {
@@ -161,7 +180,7 @@ describe("la session forte, dans Better Auth", () => {
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
   });
 
-  it("une connexion par mot de passe puis code (ou code de secours) ouvre une session forte", async () => {
+  it("une connexion par mot de passe puis code ouvre une session forte ; par code de secours, prouvée seulement", async () => {
     const { uri, secours } = await poserDouble((await inscrire()).cookie);
     for (const code of [() => codeDe(uri), async () => secours[0]]) {
       const r = await api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, asResponse: true });
@@ -174,7 +193,9 @@ describe("la session forte, dans Better Auth", () => {
           ? await api().verifyTOTP({ body: { code: valeur }, headers: entetes(etape), asResponse: true })
           : await api().verifyBackupCode({ body: { code: valeur }, headers: entetes(etape), asResponse: true });
       expect(fin.status).toBe(200);
-      expect(await forteDe(cookieDe(fin))).toBeInstanceOf(Date);
+      expect(await preuveDe(cookieDe(fin))).toBeInstanceOf(Date);
+      if (valeur === secours[0]) expect(await forteDe(cookieDe(fin))).toBeNull();
+      else expect(await forteDe(cookieDe(fin))).toBeInstanceOf(Date);
     }
   });
 
@@ -193,6 +214,8 @@ describe("la session forte, dans Better Auth", () => {
     const { cookie, uri } = await poserDouble(inscrit.cookie);
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(cookie) })).resolves.toHaveProperty("challenge");
     await reculer("forteLe", PREUVE_MS + 60_000);
+    // La preuve d'identité, plus vieille aussi : la forte seule ne suffisait pas à refuser.
+    await reculer("preuveLe", PREUVE_MS + 60_000);
     const h = entetes(cookie);
     await expect(api().generatePasskeyRegistrationOptions({ headers: h })).rejects.toMatchObject(refusSansPreuve);
     await expect(api().disableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: h })).rejects.toMatchObject(refusSansPreuve);
@@ -249,6 +272,18 @@ describe("forte_le, dit à la porte du clone", () => {
     await reculer("forteLe", FORTE_MAX_MS + 60_000);
     porte.sessions.length = 0;
     await ecrit(forte, { geste: "oui", id: 7 });
+    expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
+  });
+
+  it("une session prouvée par un code de secours ne dit jamais forte_le à la porte", async () => {
+    const inscrit = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    const { cookie, secours } = await poserDouble(inscrit.cookie);
+    await etat.db.ecrire('UPDATE session SET "forteLe" = NULL, "preuveLe" = NULL');
+    await api().verifyBackupCode({ body: { code: secours[0] }, headers: entetes(cookie) });
+    oublierSessions();
+    porte.sessions.length = 0;
+    expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
     expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
   });
 
