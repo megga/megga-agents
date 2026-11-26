@@ -24,6 +24,7 @@ from agno.run import RunContext
 from . import fiche as fiches
 from . import garde
 from .gestion import Gestion, GestionErreur
+from .redaction import CANDIDATES, type_image
 
 CATEGORIES = ("Villa", "Maison", "Maison individuelle", "Maison de ville", "Château", "Propriété de campagne", "Appartement",
               "Appartement terrasse", "Duplex", "Studio", "Attique", "Duplex en attique", "Immeuble", "Terrain", "Bureau")
@@ -35,7 +36,9 @@ PERIODES = ("mois", "semaine", "jour", "an")
 MOTS = ("Leman", "Cedre", "Rive", "Jura", "Saleve", "Bise", "Voile", "Phare", "Iris", "Ambre", "Opale", "Saphir", "Topaze",
         "Azur", "Nacre", "Perle", "Chene", "Erable", "Tilleul", "Olivier", "Lavande", "Glycine", "Riviera", "Lavaux",
         "Coteau", "Verger", "Jardin", "Terrasse", "Horizon", "Aurore", "Zenith", "Boreal")
-PHOTO_MAX = 15_000_000
+# Une photo : 15 Mio au plus, comme la gestion du site les accepte (POIDS_PHOTO) ; une photo du site entre 15 Mo et 15 Mio
+# n'est plus refusée (relecture du 27.11.2026).
+PHOTO_MAX = 15 * 1024 * 1024
 # Une vidéo reçue se range telle quelle : 100 Mo au plus (un document WhatsApp, et une requête au site), qui montent en
 # quelques minutes au plus (videos.js d'Alix FSP).
 VIDEO_MAX = 100 * 1024 * 1024
@@ -43,6 +46,15 @@ DELAI_VIDEO = 300
 TYPES_VIDEO = {"video/mp4": "video/mp4", "video/quicktime": "video/quicktime", "video/x-m4v": "video/x-m4v",
                "video/webm": "video/webm", "video/3gpp": "video/mp4"}
 PDF_MAX = 30_000_000
+# Une fiche PDF porte toutes les photos du bien (vocal de Greg du 26.11.2026 : elle n'en prenait que 11 par défaut, et
+# il en manquait) : jusqu'à 80, le plus que le site en garde pour une annonce (MAX_PHOTOS de sa gestion), et au plus
+# POIDS_FICHE ensemble (les plus gros biens de Marbella pèsent de 9 à 25 Mo). C'est la mémoire du conteneur « basic »
+# (1 Gio) qui borne : les photos y passent plusieurs fois, en base64 vers le service de fiche, puis dans le PDF. Mesuré
+# le 27.11.2026 pour 30 Mo de photos : environ 150 Mo de plus côté agent, 370 Mo pour le service, un PDF de 29 Mo. Les
+# photos se lisent une à une, et la lecture s'arrête au poids atteint ; une composition à la fois (fiche.composer).
+PHOTOS_FICHE = 80
+POIDS_FICHE = 30_000_000
+PAUSE_RELECTURE = 0.5  # avant de relire une photo que la gestion n'a pas rendue (panne, délai, trop de demandes)
 PHOTOS_REDACTION = 6
 LISTE_MAX = 25
 RECHERCHE_MAX = 15
@@ -69,7 +81,7 @@ CONSIGNES = """Les annonces du site (outils d'annonces) :
 - Une photo reçue peut dire ce qu'on y voit : sers-t'en pour rédiger (les pièces, la vue, l'état), sans rien y ajouter. Un fait qui compte pour le prix ou l'accroche (la vue sur le lac, une piscine, un état neuf) se confirme d'un mot avec le courtier avant de l'écrire.
 - Un PDF reçu (une plaquette) : lis-le d'abord avec lire_pdf, et sers-toi de tout ce qu'il dit, la description entière et les chiffres, pour une annonce ou une fiche ; ne redemande jamais au courtier ce que le PDF dit déjà. Ses photos : photos_du_pdf, les plus belles reviennent comme des photos reçues, la couverture d'abord ; ne lui demande jamais les photos d'un PDF qui en contient, ni de les renvoyer à part. Si aucune photo n'en sort, dis-le simplement et demande-les. Le joindre à une annonce : ajouter_document, avec des titres courts en français et en anglais (« Plaquette » / « Brochure », « Plans » / « Floor plans ») ; il s'affiche sur la fiche du bien, en lien à télécharger. Retirer un PDF d'une fiche : retirer_document (voir_annonce numérote les documents). Remplacer une plaquette : ajouter_document avec la nouvelle, puis retirer_document pour l'ancienne.
 - Une vidéo reçue (« [Vidéo reçue : média 4] ») pour un bien : ajouter_video avec son numéro (media), et un titre court dans les deux langues (« Visite » / « Tour », « Vue du ciel » / « Aerial view ») ; un lien YouTube, Vimeo ou de visite virtuelle s'ajoute de même (lien). Si le bien n'est pas clair, demande lequel. Une vidéo « compressée par WhatsApp » perd en qualité : après l'avoir rangée, dis en une phrase que pour la qualité d'origine, il suffit de la renvoyer comme document (trombone, puis Document), jusqu'à 100 Mo. « Envoie-moi la vidéo de… » : envoyer_video ; après message_client pour un bien qui a une vidéo, propose-la. « Enlève la vidéo » : retirer_video (voir_annonce les numérote).
-- Faire une fiche PDF (« tu peux me faire une annonce en PDF ? ») : dis oui, et propose les deux chemins : une annonce du site (laquelle ?), ou ses photos et sa description envoyées ici. Par défaut, la fiche est anonyme (ni logo, ni nom d'agence, ni coordonnées, ni référence) : ne pose pas la question. À ses couleurs (version marque) seulement s'il le demande (« à mes couleurs », « avec le logo »). En français, sauf s'il la veut en anglais. Pour un bien hors du site, attends les photos (la première fait la couverture) et ne remplis que ce qu'il a donné. Les photos sont choisies d'office, les plus belles, la meilleure en couverture : garder_ordre seulement s'il a choisi lui-même ses photos ou leur ordre.
+- Faire une fiche PDF (« tu peux me faire une annonce en PDF ? ») : dis oui, et propose les deux chemins : une annonce du site (laquelle ?), ou ses photos et sa description envoyées ici. Par défaut, la fiche est anonyme (ni logo, ni nom d'agence, ni coordonnées, ni référence) : ne pose pas la question. À ses couleurs (version marque) seulement s'il le demande (« à mes couleurs », « avec le logo »). En français, sauf s'il la veut en anglais. Pour un bien hors du site, attends les photos (la première fait la couverture) et ne remplis que ce qu'il a donné. La fiche porte toutes les photos du bien, la meilleure en couverture : photos_max seulement s'il en veut moins, garder_ordre seulement s'il a choisi lui-même leur ordre. Si l'outil dit qu'il en manque, dis-le, sans dire qu'elles y sont toutes.
 - Une référence (« envoie-moi la fiche de G8LR-2DW8 », souvent reçue d'un partenaire) : fiche_pdf avec cette référence, sans chercher le slug. « La fiche partenaire » : anonyme et sans prix (sans_prix), sans rien demander de plus.
 - Envoyer un bien à un client (« envoie la villa de Cologny à un client ») : message_client, un message à transférer tel quel. Ne demande pas qui est le client ; la langue seulement si elle n'est pas claire (français par défaut). Pour l'envoyer toi-même à une personne, c'est envoyer_a_un_contact.
 - Les demandes d'information du site arrivent seules, avec une réponse prête. S'il veut une autre réponse, rédige-la, sans rien affirmer du bien que l'annonce ne dise.
@@ -184,9 +196,96 @@ def prenom_du_courtier(s: Services) -> str:
     return getattr(getattr(s.gestion, "reglage", None), "courtier", None) or ""
 
 
-async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int = 11,
+async def lire_photos(lire, sources: list, voulues: int | None = None) -> tuple[list[bytes], int, int]:
+    """Les photos d'une fiche, lues une à une dans leur ordre : (photos, illisibles, trop lourdes). Une photo qui ne se lit
+    pas, ou qui n'est ni JPEG ni PNG, compte comme illisible. La lecture s'arrête dès que POIDS_FICHE serait dépassé (cette
+    photo et les suivantes comptent comme trop lourdes, sans être lues), ou dès qu'il y en a `voulues` : jamais plus d'une
+    photo en mémoire au-delà de celles gardées (relecture du 27.11.2026)."""
+    photos, illisibles, poids = [], 0, 0
+    for i, source in enumerate(sources):
+        if voulues and len(photos) >= voulues:
+            break
+        p = await lire(source)
+        if not p or not type_image(p):
+            illisibles += 1
+            continue
+        if poids + len(p) > POIDS_FICHE:
+            return photos, illisibles, len(sources) - i
+        photos.append(p)
+        poids += len(p)
+    return photos, illisibles, 0
+
+
+async def photo_du_site(s: Services, compte: str, chemin: str) -> bytes | None:
+    """Une photo d'une annonce, lue sous la gestion, ou None. Une panne passagère (pas de réponse, erreur du site, délai
+    dépassé, trop de demandes) a une seconde chance après une courte pause : elle ne fait plus sauter une photo sans bruit."""
+    for essai in (1, 2):
+        try:
+            return await s.gestion.octets(compte, chemin, PHOTO_MAX)
+        except GestionErreur as e:
+            passagere = e.statut == 0 or e.statut in (408, 429) or e.statut >= 500
+            if essai == 2 or not passagere:  # absente ou trop lourde : la relire n'y change rien
+                return None
+        except Exception:
+            return None
+        await asyncio.sleep(PAUSE_RELECTURE)
+    return None
+
+
+def a_lire(maximum: int | None, choisir: bool) -> int | None:
+    """Combien de photos lire : toutes ; ou, si moins sont demandées, de quoi choisir les plus belles parmi celles que
+    Claude regarde (les vingt premières), ou les premières dans leur ordre."""
+    if not maximum:
+        return None
+    return max(maximum, CANDIDATES) if choisir else maximum
+
+
+async def mettre_en_ordre(s: Services, photos: list[bytes], maximum: int | None, choisir: bool) -> list[bytes]:
+    """Toutes les photos, ou les `maximum` plus belles si moins sont demandées : la couverture et l'ordre de Claude, puis
+    les autres sans en écarter aucune (Choisisseuse.ordonner) ; sans choix, les premières dans leur ordre."""
+    if choisir and len(photos) > 1:
+        photos = await s.choisisseuse.ordonner(photos, maximum)
+    return photos[:maximum] if maximum else photos
+
+
+def bilan_photos(pdf: bytes, envoyees: list[bytes], total: int, maximum: int | None, illisibles: int, lourdes: int) -> dict:
+    """Le bilan des photos d'une fiche composée : celles vraiment posées dans le PDF (fiche.Fiche.photos ; une image que
+    pdf-lib ne lit pas est sautée et compte comme illisible), sur combien, et pourquoi il en manque."""
+    posees = getattr(pdf, "photos", None)
+    posees = len(envoyees) if posees is None else min(posees, len(envoyees))
+    return {"posees": posees, "total": total, "maximum": maximum, "illisibles": illisibles + len(envoyees) - posees,
+            "lourdes": lourdes, "au_dela": 0 if maximum else max(0, total - PHOTOS_FICHE)}
+
+
+def photos_envoyees(posees: int, total: int, maximum: int | None, illisibles: int, lourdes: int, au_dela: int, de: str,
+                    courtier: str = "") -> tuple[str, str]:
+    """Ce que l'outil dit des photos d'une fiche : toutes, ou autant que demandé ; sinon, en plus, une phrase à part qui
+    dit combien manquent et pourquoi, pour qu'Alix ne dise jamais qu'elles y sont toutes (vocal de Greg du 26.11.2026)."""
+    attendues = min(maximum, total) if maximum else total
+    if posees >= attendues:
+        if posees >= total:
+            return f"{posees} photo(s), toutes celles {de}", ""
+        return f"{posees} photo(s) sur les {total} {de}, comme demandé", ""
+    # Les raisons comptent les photos qui manquent, pas plus : avec photos_max, une photo illisible est remplacée par une
+    # autre quand il en reste, et seules comptent celles qui n'ont pas pu l'être.
+    raisons, reste = [], attendues - posees
+    for nombre, pourquoi in ((illisibles, "illisible(s)"),
+                             (lourdes, f"au-delà des {POIDS_FICHE // 1_000_000} Mo de photos qu'une fiche peut porter"),
+                             (au_dela, f"au-delà des {PHOTOS_FICHE} photos qu'une fiche peut porter")):
+        if min(nombre, reste) > 0:
+            raisons.append(f"{min(nombre, reste)} {pourquoi}")
+            reste -= min(nombre, reste)
+    sur = f"sur les {attendues} demandées" if attendues < total else f"sur les {total} {de}"
+    a_qui = f"à {courtier}" if courtier else "au courtier"
+    return (f"{posees} photo(s) {sur}",
+            f"Il en manque {attendues - posees} ({', '.join(raisons) or 'raison inconnue'}) : dis-le {a_qui}.")
+
+
+async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langue: str, sans_prix: bool, maximum: int | None = None,
                         choisir: bool = True) -> tuple[bytes, str, dict]:
-    """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche). Claude choisit les photos, sauf `choisir` faux."""
+    """La fiche PDF d'une annonce du site : (octets, nom du fichier, fiche, avec le bilan de ses photos dans
+    « photos_fiche »). Toutes ses photos, sauf si `maximum` en demande moins ; Claude choisit la couverture et l'ordre,
+    sauf `choisir` faux (l'ordre de l'annonce)."""
     if not s.modele_fiche:
         raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
     choisir = choisir and s.choisisseuse is not None
@@ -196,19 +295,15 @@ async def fiche_du_site(s: Services, compte: str, slug: str, version: str, langu
         raise ValueError(f"la gestion du site refuse : {e.message}") from e
     if fiche.get("contact"):
         fiche["contact"]["site"] = s.gestion.site_du_bien(slug).removeprefix("https://")
-    photos = []
-    for chemin in (fiche.get("photos") or [])[:max(maximum, 20) if choisir else maximum]:
-        try:
-            photos.append(await s.gestion.octets(compte, chemin, PHOTO_MAX))
-        except Exception:
-            continue
-    if choisir:
-        photos = await s.choisisseuse.choisir(photos, maximum)
-    photos = photos[:maximum]
+    toutes = fiche.get("photos") or []
+    photos, illisibles, lourdes = await lire_photos(lambda chemin: photo_du_site(s, compte, chemin), toutes[:PHOTOS_FICHE],
+                                                    a_lire(maximum, choisir))
+    photos = await mettre_en_ordre(s, photos, maximum, choisir)
     if version == "anonyme":
         fiche = fiches.anonymiser(fiche, s.marque)
     pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
-    return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": len(photos)}
+    bilan = bilan_photos(pdf, photos, len(toutes), maximum, illisibles, lourdes)
+    return pdf, fiches.nom_de_fichier(fiche.get("titre"), langue), {**fiche, "nb_photos": bilan["posees"], "photos_fiche": bilan}
 
 
 def type_video(t) -> str | None:
@@ -1544,7 +1639,7 @@ def outils(s: Services) -> list:
     # La fiche PDF et les photos d'une plaquette (lot 7.3)
 
     async def fiche_pdf(version: str, langue: str, run_context: RunContext, slug: str = "", reference: str = "",
-                        sans_prix: bool = False, photos_max: int = 11, garder_ordre: bool = False, titre: str = "",
+                        sans_prix: bool = False, photos_max: int = 0, garder_ordre: bool = False, titre: str = "",
                         adresse: str = "", prix: str = "", accroche: str = "", description: str = "",
                         chiffres: dict | None = None, details: list[str] | None = None, equipements: list[str] | None = None,
                         medias: list[int] | None = None, notes: str = "") -> str:
@@ -1557,8 +1652,8 @@ def outils(s: Services) -> list:
             slug: l'identifiant d'une annonce du site.
             reference: la référence d'un bien en ligne, à la place du slug.
             sans_prix: vrai pour une fiche sans aucun prix ni montant (la fiche partenaire).
-            photos_max: le nombre de photos (1 à 30, 11 par défaut).
-            garder_ordre: vrai pour garder les photos dans leur ordre, sans les faire choisir.
+            photos_max: seulement s'il veut moins de photos, leur nombre (1 à 80) ; par défaut, toutes celles du bien.
+            garder_ordre: vrai pour garder les photos dans leur ordre, sans faire choisir la couverture.
             titre: pour un bien hors du site.
             adresse: pour un bien hors du site.
             prix: pour un bien hors du site, tel qu'il s'affiche.
@@ -1575,7 +1670,8 @@ def outils(s: Services) -> list:
             raise ValueError("aucun modèle de fiche n'est réglé pour cette agence (réglage de MEGGA)")
         if version not in ("anonyme", "marque") or langue not in ("fr", "en"):
             raise ValueError("version : anonyme ou marque ; langue : fr ou en")
-        maximum = min(max(int(photos_max or 11), 1), 30)
+        # Toutes les photos du bien dès le premier envoi (vocal de Greg du 26.11.2026) ; moins, seulement sur demande.
+        maximum = min(max(int(photos_max), 1), PHOTOS_FICHE) if photos_max else None
         choisir = s.choisisseuse is not None and not garder_ordre
         if reference and not slug:
             voulue = re.sub(r"[^0-9A-Z]", "", reference.upper())
@@ -1588,12 +1684,22 @@ def outils(s: Services) -> list:
         if slug:
             await lire(compte, slug)
             pdf, nom, fiche = await fiche_du_site(s, compte, slug, version, langue, sans_prix, maximum, choisir)
-            n_photos = fiche["nb_photos"]
+            n_photos, manque = photos_envoyees(**fiche["photos_fiche"], de="de l'annonce", courtier=prenom_du_courtier(s))
         else:
             choisies = await photos_des_medias(personne, medias or [])
             if not choisies:
                 raise ValueError("il faut au moins une photo reçue, ou le slug d'une annonce du site")
-            photos = [await octets_media(m) for _, m in choisies[:30]]
+
+            async def media_ou_rien(m: dict) -> bytes | None:
+                try:
+                    return await octets_media(m)
+                except Exception:
+                    return None
+
+            photos, illisibles, lourdes = await lire_photos(media_ou_rien, [m for _, m in choisies[:PHOTOS_FICHE]],
+                                                            a_lire(maximum, choisir))
+            if not photos:
+                raise ValueError("aucune des photos reçues ne se lit : demande-les de nouveau au courtier")
             textes = garde.nettoyer({"titre": titre, "accroche": accroche, "description": description})
             if not textes["titre"] or len(textes["description"]) < 20:
                 if s.redactrice is None:
@@ -1613,21 +1719,21 @@ def outils(s: Services) -> list:
                                         "accroche": textes["accroche"], "chiffres": chiffres or {}, "details": details or [],
                                         "equipements": equipements or []}, garde.blocs(textes["description"]), contact,
                                        s.gestion.reglage.url.removeprefix("https://"))
-            if choisir:
-                photos = await s.choisisseuse.choisir(photos, maximum)
-            photos = photos[:maximum]
-            n_photos = len(photos)
+            photos = await mettre_en_ordre(s, photos, maximum, choisir)
             if version == "anonyme":
                 fiche = fiches.anonymiser(fiche, s.marque)
             pdf = await fiches.composer(fiche, photos, s.modele_fiche, version, sans_prix, s.marque)
             nom = fiches.nom_de_fichier(fiche.get("titre"), langue)
-        media = await s.exp.televerser(pdf, "application/pdf", nom)
+            n_photos, manque = photos_envoyees(**bilan_photos(pdf, photos, len(choisies), maximum, illisibles, lourdes), de="reçues",
+                                               courtier=prenom_du_courtier(s))
+        media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", nom)
         await s.exp.document(personne, nom, media_id=media, legende=court(fiche.get("titre"), 1024))
         if s.conversations is not None:
             s.conversations.noter_envoi(personne, "document", nom)
         quoi = "anonyme" if version == "anonyme" else "avec logo et coordonnées"
         return (f"Fiche PDF envoyée dans la conversation ({nom}, {quoi}{', sans prix' if sans_prix else ''}, "
-                f"{'anglais' if langue == 'en' else 'français'}, {n_photos} photo(s)). Dis-le en une phrase, sans répéter son contenu.")
+                f"{'anglais' if langue == 'en' else 'français'}, {n_photos}). Dis-le en une phrase, sans répéter son contenu."
+                + (f" {manque}" if manque else ""))
 
     lus: dict[str, str] = {}  # les derniers PDF lus : un second appel ne paie pas une seconde lecture
 
