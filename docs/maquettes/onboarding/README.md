@@ -7,10 +7,10 @@ C'est la référence visuelle validée par Julien le 26.11.2026 sur la toile « 
 ## Ouvrir
 
 ```bash
-cd docs/maquettes/onboarding && python3 -m http.server 8000
+cd docs/maquettes && python3 -m http.server 8000
 ```
 
-Puis ouvrir http://localhost:8000. Le bouton « Écrans », en haut à droite, mène à chaque écran et change de mascotte (ou passe à « Sa propre photo »).
+Puis ouvrir http://localhost:8000/onboarding/, ou partir de l'inscription sur http://localhost:8000/connexion/#inscription : après la création du compte et la double authentification, on arrive ici. Le bouton « Écrans », en haut à droite, mène à chaque écran et change de mascotte (ou passe à « Sa propre photo »).
 
 ## Ce qu'elle contient
 

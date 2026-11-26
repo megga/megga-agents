@@ -312,7 +312,7 @@ const FEN={
 const app=document.getElementById('app');
 let vue='connexion';
 function reset(extra){Object.assign(S,{erreur:'',info:'',bloque:false,suspendu:false,renvoye:false,fenetre:null,erreurFen:'',listeOuverte:false},extra||{})}
-function go(v,extra){reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue);rendre();window.scrollTo(0,0)}
+function go(v,extra){/* Un compte qui vient d'être créé passe à l'onboarding du clone, après la double authentification (faite ou passée). */if(v==='espace'&&S.nouveau){S.nouveau=false;location.href='../onboarding/#1';return}if(v==='connexion')S.nouveau=false;reset(extra);if(v==='codes-secours')S.copie=false;vue=V[v]?v:'connexion';if(location.hash!=='#'+vue)history.replaceState(null,'','#'+vue);rendre();window.scrollTo(0,0)}
 document.addEventListener('input',e=>{if(e.target.id==='cherche-pays'){const o=document.querySelector('.liste-options');if(o)o.innerHTML=optionsPays(e.target.value);return}if(e.target.id==='mdp'&&vue==='inscription')S.mdpI=e.target.value});
 function rendre(){
   const v=V[vue];app.innerHTML=v.r();
@@ -357,7 +357,7 @@ function act(a){
      if(!S.pays){S.erreur='Choisissez votre pays.';return rendre()}
      if(S.accords.includes(false)){S.erreur='Les accords sont nécessaires.';return rendre()}
      S.erreur='';S.fenetre='inscription';return rendre()}
-   case 'inscription-code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('securite');
+   case 'inscription-code': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} S.nouveau=true; return go('securite');
    case 'securite-mdp': if(!val('mdp')){S.erreur='Mot de passe incorrect.';return rendre()} return go('qr');
    case 'qr': if(!codeComplet()){S.erreur='Code incorrect.';return rendre()} return go('codes-secours');
    case 'copier-codes': copier(CODES.join('\n'));S.copie='c';return rendre();
