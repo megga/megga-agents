@@ -102,7 +102,7 @@ Un code par courriel, puis le nouveau mot de passe ; la réponse ne dit jamais s
 
 ### Ce qui reste ouvert
 
-- Les courriels d'alerte n'ont pas encore d'adresse de contact.
+- L'adresse de contact des courriels d'alerte : la console la lit dans `CONTACT_SECURITE` ([PR 221](https://github.com/megga/megga-agents/pull/221)), mais l'adresse reste à choisir et à poser au déploiement.
 - Le déploiement : la porte et le Worker d'hébergement avant la console, ou en même temps.
 - Les essais de bout en bout des clones ne tournent qu'en local (`CLONE_DIR`), pas dans la CI.
 - En local, la limite de 5 demandes de code par heure et par adresse se partage entre les parcours : les plus récents envoient leur propre adresse (`x-forwarded-for`).
