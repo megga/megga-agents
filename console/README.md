@@ -24,6 +24,18 @@ La session garde deux heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot d
 - **Les mauvais codes.** Cinq mauvais codes d'affilée dans une session ouverte la ferment.
 - **Le domaine des clés.** Une clé posée sur `app.megga.ai` sert sur `console.megga.ai` : elles sont liées au domaine commun des deux adresses (`megga.ai`), ou à `PASSKEY_RP_ID`. En local, sans domaine commun, à l'adresse de l'espace client (`app.localhost`).
 
+## La page Sécurité (le clone)
+
+D'après docs/clone-agent/24, étape 1 (`/clone/securite`). Juste après l'inscription, la carte de la première fois est à part (`/clone/securite/premiere`).
+
+- **La preuve d'identité avant toute modification.** Pour un clone, Better Auth la demande aussi pour le mot de passe et le nom d'une clé (`CHEMINS_PREUVE_CLONE`), en plus des clés et de la double authentification. Un compte sans clé ni application la donne par un code reçu à son courriel (`/api/clone/preuve`), qui marque `preuveLe` ; la session de l'inscription naît prouvée. Un compte d'entreprise garde ses règles.
+- **Le prénom** (`/api/clone/nom`) : la porte d'abord (`POST /interne/prenom`), puis le compte. `/update-user` est refusé à un clone.
+- **Le mot de passe** (`/api/clone/mot-de-passe`) : l'actuel, le nouveau, et « Déconnecter les autres appareils », coché d'abord.
+- **Les clés d'accès** se renomment (`/passkey/update-passkey`).
+- **Les codes de secours** se voient (`/api/clone/codes-secours`, `viewBackupCodes`) ou se renouvellent (le mot de passe à l'appui).
+- **Les appareils connectés** (Activité et appareils) : déconnecter un appareil, ou tous les autres, sans preuve.
+- **Chaque modification** se confirme, s'écrit dans l'activité et part en courriel d'alerte à l'adresse du compte (`lib/clone-activite.ts`). La connexion, le courriel et le mot de passe oublié ont chacun leur propre alerte.
+
 ## Changer de courriel (le clone)
 
 Depuis Sécurité (`/clone/securite/adresse`, route `src/app/api/clone/adresse/route.ts`), d'après docs/clone-agent/24 :

@@ -61,7 +61,8 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
 
-  // Changer de courriel, depuis la carte.
+  // Changer de courriel, depuis Sécurité.
+  await page.goto(`${APP}/clone/securite`);
   await page.getByRole("link", { name: "Changer de courriel" }).click();
   await expect(page.getByRole("heading", { name: "Changer de courriel" })).toBeVisible();
   await expect(page.getByText(`Un code part d'abord à ${AVANT}.`)).toBeVisible();

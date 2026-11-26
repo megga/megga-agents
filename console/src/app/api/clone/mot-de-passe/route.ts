@@ -1,0 +1,48 @@
+import { lireMotsDePasse, refusMotDePasse } from "@/lib/admin/compte";
+import { origineAdmise } from "@/lib/admin/garde";
+import { Refus } from "@/lib/agents";
+import { auth, sessionDe } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { cloneDe } from "@/lib/clone";
+import { essaiPermis } from "@/lib/clone-code";
+import { PREUVE_ATTENDUE } from "@/lib/preuve";
+import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
+
+// Changer le mot de passe d'un clone (docs/clone-agent/24, étape 1, et « Ce n'était pas moi ») : la preuve d'identité de
+// moins de 10 minutes (Better Auth la demande, lib/auth.ts : 403 avec preuve: true), puis le mot de passe actuel et le
+// nouveau. « Déconnecter les autres appareils » (autres) ferme toutes les autres sessions ; celles de la porte se révoquent
+// toujours. L'activité du clone le note, et un courriel prévient (lib/auth.ts).
+
+const repondre = (statut: number, corps?: unknown) =>
+  corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
+const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
+
+const codeDe = (e: unknown) => ((e as { body?: { code?: unknown } } | null)?.body?.code as string | undefined) ?? undefined;
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  const s = await sessionDe(requete);
+  const b = await pret();
+  if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
+  const c = (await requete.json().catch(() => null)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown } | null;
+  // 5 essais de mot de passe par heure, comme l'effacement.
+  if (!(await essaiPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
+  let entetes: Headers;
+  try {
+    const { actuel, nouveau } = lireMotsDePasse(c);
+    ({ headers: entetes } = await auth()
+      .api.changePassword({ body: { currentPassword: actuel, newPassword: nouveau, revokeOtherSessions: c?.autres !== false }, headers: requete.headers, returnHeaders: true })
+      .catch(refusMotDePasse));
+  } catch (e) {
+    if (e instanceof Refus) return refus(e.statut, e.message);
+    if (codeDe(e) === PREUVE_ATTENDUE) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
+    console.error("mot de passe du clone :", e instanceof Error ? e.message : "panne");
+    return refus(503, TC.erreurGenerale);
+  }
+  // Avec les autres appareils déconnectés, Better Auth remplace aussi la session de ce navigateur : son nouveau cookie repart
+  // avec la réponse.
+  const r = repondre(204);
+  for (const cookie of entetes.getSetCookie()) r.headers.append("set-cookie", cookie);
+  return r;
+}

@@ -19,6 +19,7 @@ import type { Base } from "./donnees/base";
 import { estAdressePhoto } from "./photo-adresse";
 import { enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
+import { TC } from "./textes-clone";
 
 type Fournisseurs = NonNullable<BetterAuthOptions["socialProviders"]>;
 type Env = Record<string, string | undefined>;
@@ -100,7 +101,7 @@ function verifierImageEcrite(u: Record<string, unknown>, ctx: { context?: { sess
 export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).map((e) => e.path);
 
 /** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
-const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-sessions", "/revoke-other-sessions"];
+const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions"];
 
 /** La connexion par une clé d'accès (l'extension passkey). */
 const CONNEXION_CLE = "/passkey/verify-authentication";
@@ -134,6 +135,13 @@ export const CHEMINS_FACTEURS = [
   "/two-factor/get-totp-uri",
 ];
 
+/**
+ * Pour un compte de clone, toute modification du compte attend aussi sa preuve (docs/clone-agent/24, étape 1) : le mot de
+ * passe (l'actuel à l'appui, en plus) et le nom d'une clé d'accès. Le prénom passe par la console (api/clone/nom), jamais par
+ * /update-user. Déconnecter un appareil n'en demande pas : c'est le geste d'urgence de la personne.
+ */
+export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/passkey/update-passkey"];
+
 /** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
 export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
   const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', utilisateur));
@@ -152,11 +160,16 @@ export async function clesDe(b: Base, utilisateur: string): Promise<{ id: string
  */
 type Preuves = { preuveLe?: unknown; forteLe?: unknown; createdAt?: unknown };
 
-/** La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. */
-export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now()): Promise<void> {
+/**
+ * La preuve qu'attend un geste sur les facteurs forts (CHEMINS_FACTEURS), ou le refus PREUVE_ATTENDUE. Un compte de clone sans
+ * clé ni application la donne par un code reçu à son courriel (api/clone/preuve, décision de Julien du 26.11.2026), ou par le
+ * code de son inscription, juste vérifié ; un compte d'entreprise sans facteur fort n'en a pas besoin, sauf pour poser une clé
+ * plus de 10 minutes après sa connexion.
+ */
+export async function exigerPreuve(b: Base, s: { user: { id: string }; session: Preuves }, chemin: string, maintenant = Date.now(), clone = false): Promise<void> {
   if (recente(s.session.preuveLe, maintenant) || recente(s.session.forteLe, maintenant)) return;
   const f = await facteursDe(b, s.user.id);
-  if (!f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
+  if (!clone && !f.cle && !f.code && (!CHEMINS_NOUVELLE_CLE.includes(chemin) || recente(s.session.createdAt, maintenant))) return;
   throw new APIError("FORBIDDEN", { code: PREUVE_ATTENDUE, message: T.preuveAttendue });
 }
 
@@ -232,6 +245,8 @@ const GESTES_ACTIVITE: Record<string, GenreActivite> = {
   "/passkey/verify-registration": "cle_ajoutee",
   "/passkey/delete-passkey": "cle_retiree",
   "/two-factor/generate-backup-codes": "codes_secours",
+  "/passkey/update-passkey": "cle_renommee",
+  "/revoke-session": "appareil_deconnecte",
   "/revoke-sessions": "sessions_fermees",
   "/revoke-other-sessions": "sessions_fermees",
 };
@@ -351,10 +366,17 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (CHEMINS_FACTEURS.includes(ctx.path)) {
+        if (CHEMINS_PREUVE_CLONE.includes(ctx.path) || ctx.path === "/update-user") {
           const s = await getSessionFromCtx(ctx).catch(() => null);
           // Sans session, l'extension refuse d'elle-même.
-          if (s) await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path);
+          if (!s) return;
+          const clone = !!(await cloneDe(b, s.user.id));
+          // Le prénom d'un clone change aussi dans son instance : seulement par la console (api/clone/nom).
+          if (ctx.path === "/update-user") {
+            if (clone) throw new APIError("FORBIDDEN", { code: "PAR_LA_CONSOLE", message: TC.nomParSecurite });
+            return;
+          }
+          if (clone || CHEMINS_FACTEURS.includes(ctx.path)) await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), clone);
           return;
         }
         if (ctx.path !== "/sign-out") return;

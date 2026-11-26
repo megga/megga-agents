@@ -69,6 +69,8 @@ async function inscrire(courriel = COURRIEL, clone = true): Promise<{ cookie: st
   const r = await api().signUpEmail({ body: { name: "Ondine", email: courriel, password: MOT_DE_PASSE }, asResponse: true });
   const id = ((await r.json()) as { user: { id: string } }).user.id;
   if (clone) await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, 'europe', 'x')", id, titulaire);
+  // Comme la route d'inscription : la session naît prouvée.
+  if (clone) await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
   return { cookie: cookieDe(r), id };
 }
 const seConnecter = (motDePasse: string) => api().signInEmail({ body: { email: COURRIEL, password: motDePasse }, asResponse: true });
