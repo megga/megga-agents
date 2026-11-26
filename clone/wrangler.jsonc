@@ -63,10 +63,10 @@
       "durable_objects": {
         "bindings": [{ "name": "TITULAIRES", "class_name": "Titulaire" }]
       },
-      // L'annuaire de la beta, en Europe aussi : wrangler d1 create megga-clone-annuaire-beta --jurisdiction eu, puis son
-      // identifiant ici (ce n'est pas un secret). Tant qu'il vaut des zéros, le déploiement de la beta échoue : rien ne part.
+      // L'annuaire de la beta, en Europe aussi : créé le 26.11.2026 (wrangler d1 create megga-clone-annuaire-beta --jurisdiction
+      // eu, juridiction eu vérifiée). Son identifiant n'est pas un secret.
       "d1_databases": [
-        { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire-beta", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+        { "binding": "ANNUAIRE", "database_name": "megga-clone-annuaire-beta", "database_id": "cd2eadcd-9e95-48f7-b9f9-303f4df8bb14", "migrations_dir": "migrations" }
       ],
       // Ses propres débits : 2001 à 2003, libres dans le compte comme 1001 à 1003.
       "ratelimits": [

@@ -150,7 +150,7 @@ Trois étages :
 4. **La limite chez Anthropic** : un client peut consommer sans limite (décision de Thomas), et c'est la passerelle qui borne la dépense, en suivant la recette. La limite mensuelle du compte d'Anthropic reste le dernier fusible si notre code se trompait : la poser haut (au-dessus du plafond de la passerelle sur un mois), et la relever avec la recette. La conservation zéro reste à vérifier ([15](15-deploiement.md)).
 5. **Être prévenu** (décidé : la console) : la console lit `/interne/admin/tresorerie` chaque heure et prévient par les destinations d'alerte de l'atelier. Dans Cloudflare, activer aussi les notifications de facturation à l'usage du compte (à vérifier dans le tableau de bord, Notifications).
 6. **La beta en ligne** (décidé ; la configuration est dans cette PR) :
-   - créer l'annuaire de la beta : `npx wrangler d1 create megga-clone-annuaire-beta --jurisdiction eu`, puis son identifiant dans `clone/wrangler.jsonc` (`env.beta`, à la place des zéros) ;
+   - l'annuaire de la beta : fait le 26.11.2026 (`megga-clone-annuaire-beta`, juridiction `eu` vérifiée, son identifiant dans `clone/wrangler.jsonc`) ;
    - vérifier que les débits 2001 à 2003 sont libres dans le compte ;
    - lancer « déployer le clone », cible `beta`, puis `clone/secrets.sh --beta` ;
    - ajouter les adresses de retour de `beta.megga.ai` au client OAuth de Google et à l'application Microsoft ;
