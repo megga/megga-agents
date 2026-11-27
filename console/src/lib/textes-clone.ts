@@ -428,6 +428,17 @@ export const TC = {
   connectee: "Connectée",
   gerer: "Gérer",
   seConnecterA: (s: string) => `Se connecter à ${s}`,
+  connexionEnCours: "Connexion…",
+  connexionAnnulee: "Connexion annulée",
+  neRepondPas: (s: string) => `${s} ne répond pas`,
+  accesExpire: "Accès expiré",
+  // Ce que l'accès permet, dans la fenêtre : la lecture libre, tout le reste soumis à votre accord (C4.6).
+  droitsConnexion: (s: string, chezApplication: boolean) => [
+    { k: "Lecture", v: "Toujours autorisé" },
+    { k: "Écriture", v: "Approbation nécessaire" },
+    { k: "Suppression", v: "Approbation nécessaire" },
+    ...(chezApplication ? [{ k: "Mot de passe", v: `Saisi chez ${s}` }] : []),
+  ],
   // Ce qu'un outil peut faire, selon MEGGA : montré avant d'accepter une liste qui a changé.
   genresOutil: { lire: "Lit", preparer: "Prépare", agir: "Agit", envoyer: "Envoie", engager: "Engage" } as Record<string, string>,
   outilSansReponse: "Pas de réponse du service.",

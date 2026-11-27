@@ -130,7 +130,8 @@ describe("les gestes", () => {
   it("parti de la conversation, le témoin de retour y ramènera ; sinon, il s'efface", async () => {
     porte.reponse = { url: "https://mcp.notion.com/authorize?state=s" };
     const depuis = await geste(ecrit({ geste: "brancher", id: "notion", depuis: "conversation" }));
-    expect(depuis.headers.get("set-cookie")).toBe("clone-retour-outils=conversation; Path=/api/clone/outils; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
+    // Il garde la carte d'où l'on est parti : le retour s'affichera sur elle.
+    expect(depuis.headers.get("set-cookie")).toBe("clone-retour-outils=conversation.notion; Path=/api/clone/outils; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
     const ailleurs = await geste(ecrit({ geste: "brancher", id: "notion" }));
     expect(ailleurs.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
     // Un refus ne pose rien.
@@ -203,12 +204,14 @@ describe("le retour de l'éditeur", () => {
     expect(porte.appels.every((a) => a.chemin === "/applications/retour")).toBe(true);
   });
 
-  it("parti d'une carte de la conversation : retour dans la conversation, et le témoin s'efface", async () => {
-    const avec = (q: string) => retour(new Request(`https://app.megga.ai/api/clone/outils${q}`, { headers: { cookie: "autre=1; clone-retour-outils=conversation" } }));
+  it("parti d'une carte de la conversation : retour sur cette carte, et le témoin s'efface", async () => {
+    const avec = (q: string, carte = "c-notes") => retour(new Request(`https://app.megga.ai/api/clone/outils${q}`, { headers: { cookie: `autre=1; clone-retour-outils=conversation.${carte}` } }));
     const r = await avec(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`);
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone?outils=branche");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone?outils=branche&service=c-notes");
     expect(r.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
-    expect((await avec("?error=access_denied&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone?outils=refuse");
+    expect((await avec("?error=access_denied&state=e", "notion")).headers.get("location")).toBe("https://app.megga.ai/clone?outils=refuse&service=notion");
+    // Une carte qui n'en est pas une : Mes comptes, comme sans témoin.
+    for (const carte of ["", "../x", "Notion", "a".repeat(101)]) expect((await avec("?error=access_denied&state=e", carte)).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=refuse");
     // Sans le témoin : Mes comptes, et le témoin s'efface aussi.
     const sans = await revenir("?code=abc&state=etat-1");
     expect(sans.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=branche");
@@ -238,7 +241,7 @@ describe("les cartes de la conversation", () => {
   it("seulement une application à connecter, bien formée ; un logo seulement de Composio", () => {
     expect(
       cartesConnexion([
-        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion" },
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
         { genre: "connexion", service: "c-notes", nom: " Notes ", logo: "https://pirate.example/notes.png" },
         { genre: "connexion", service: "notion", nom: "Notion encore" },
         { genre: "compte", service: "google" },
@@ -247,7 +250,7 @@ describe("les cartes de la conversation", () => {
         null,
       ]),
     ).toEqual([
-      { service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion" },
+      { service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
       { service: "c-notes", nom: "Notes" },
     ]);
     expect(cartesConnexion("x")).toEqual([]);

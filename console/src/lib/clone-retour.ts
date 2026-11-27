@@ -1,6 +1,6 @@
 import { auClone, RefusPorte } from "@/lib/clone";
 import { RETOUR_TEMOIN, type Fournisseur } from "@/lib/clone-accueil";
-import { RETOUR_OUTILS, temoinOutils } from "@/lib/clone-outils";
+import { carteDuRetour, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { origines } from "@/lib/hotes";
 
@@ -59,11 +59,13 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
  * Composio. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré chez Composio.
  */
 export async function retourOutils(requete: Request): Promise<Response> {
-  const effacer = temoinOutils(false);
+  const effacer = temoinOutils(null);
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
-    const conversation = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_OUTILS}=conversation`);
-    const u = new URL(conversation ? "/clone" : "/clone/comptes", espace(requete));
+    // Parti de la carte d'une application : le retour s'affiche sur elle, dans la conversation.
+    const carte = carteDuRetour(requete.headers.get("cookie"));
+    const u = new URL(carte ? "/clone" : "/clone/comptes", espace(requete));
     u.searchParams.set("outils", resultat);
+    if (carte) u.searchParams.set("service", carte);
     return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });
   };
   const t = await titulaireDe(requete);

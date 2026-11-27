@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import { Tete } from "@/components/console/tete";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -9,9 +9,10 @@ import type { CarteConnexion } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
 import { poster } from "./gestes";
 
-// Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse) : son logo
-// officiel, son nom, son état lu dans la liste des outils (/api/clone/outils/liste) au moment de l'afficher. « Connecter »
-// ouvre la fenêtre « Se connecter à … », puis l'écran de l'éditeur ou de Composio ; le retour ramène ici.
+// Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse), comme sur la
+// maquette du logiciel (cx-carte, cx-fen) : son logo officiel, son nom, son état relu dans la liste des outils
+// (/api/clone/outils/liste). « Connecter » ouvre la fenêtre « Se connecter à … », qui grandit depuis le bouton et y repart ;
+// puis l'écran de l'éditeur ou de Composio, et le retour sur cette carte.
 
 /** La tuile d'une application : son logo officiel, ou son initiale quand il n'y en a pas (jamais une icône à la place). */
 function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: boolean }) {
@@ -33,34 +34,60 @@ function Tuile({ carte, grande = false }: { carte: CarteConnexion; grande?: bool
   );
 }
 
-export function CarteApp({ carte, etat, relire }: { carte: CarteConnexion; etat: string | undefined; relire: () => Promise<void> }) {
+/** D'où la fenêtre grandit : le centre du bouton, par rapport au centre de l'écran. */
+function depuis(el: HTMLElement | null): string {
+  if (!el) return "";
+  const r = el.getBoundingClientRect();
+  return `translate(${Math.round(r.left + r.width / 2 - window.innerWidth / 2)}px, ${Math.round(r.top + r.height / 2 - window.innerHeight / 2)}px)`;
+}
+
+export function CarteApp({
+  carte,
+  etat,
+  relire,
+  retour = null,
+}: {
+  carte: CarteConnexion;
+  etat: string | undefined;
+  relire: () => Promise<void>;
+  /** Le retour de l'écran de connexion de cette application : annulée, ou l'application n'a pas répondu. */
+  retour?: "refuse" | "erreur" | null;
+}) {
   const [ouvert, setOuvert] = useState(false);
-  const [occupe, setOccupe] = useState(false);
+  const [attente, setAttente] = useState(false);
+  const [depart, setDepart] = useState("");
   const [souci, setSouci] = useState<string | null>(null);
+  // Le retour ne vaut que jusqu'au prochain essai.
+  const [retourVu, setRetourVu] = useState(retour);
   const connectee = etat === "actif";
   const aRevoir = etat === "pause";
   const plusPropose = etat === "hors_catalogue";
   const aRefaire = etat === "a_rebrancher";
+  // Ce que dit la carte, et son bouton : un souci en rouge, avec « Réessayer » (maquette : cx-sous .err).
+  const rate = !connectee && !aRevoir && !plusPropose ? (souci ?? (retourVu === "refuse" ? TC.connexionAnnulee : retourVu === "erreur" ? TC.neRepondPas(carte.nom) : null)) : null;
   const sous = connectee ? (
     <b className="font-semibold text-ok">{TC.connectee}</b>
-  ) : aRefaire ? (
-    TC.outilARebrancher
   ) : aRevoir ? (
     TC.outilAChange
   ) : plusPropose ? (
     TC.horsCatalogue
+  ) : rate ? (
+    <span className="text-marque">{rate}</span>
+  ) : aRefaire ? (
+    <span className="text-marque">{TC.accesExpire}</span>
   ) : (
     TC.laissezUtiliser(carte.nom)
   );
+  const bouton = rate ? TC.reessayer : aRefaire ? TC.reconnecter : TC.connecter;
 
   async function continuer() {
-    setOccupe(true);
+    setAttente(true);
     const r = await poster("/api/clone/outils/geste", { geste: "brancher", id: carte.service, depuis: "conversation" });
-    // L'écran de l'éditeur (ou de Composio) : la fenêtre reste occupée jusqu'au départ.
+    // L'écran de l'éditeur (ou de Composio) : la fenêtre reste en attente jusqu'au départ.
     if (r.ok && typeof r.corps.url === "string") return window.location.assign(r.corps.url);
-    setOccupe(false);
+    setAttente(false);
     setOuvert(false);
-    // Réussi sans écran (un serveur sans connexion), la carte relue le dit ; seul un souci s'écrit.
+    // Réussi sans écran (un serveur sans connexion), la carte relue le dit ; seul un souci s'écrit, sur la carte.
     if (!r.ok && r.corps.erreur !== "") setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
     await relire();
   }
@@ -82,34 +109,41 @@ export function CarteApp({ carte, etat, relire }: { carte: CarteConnexion; etat:
           <button
             type="button"
             className="h-[34px] rounded-full bg-marque px-4 text-[14px] font-bold whitespace-nowrap text-on-marque"
-            onClick={() => {
+            onClick={(e) => {
+              setDepart(depuis(e.currentTarget));
               setSouci(null);
+              setRetourVu(null);
               setOuvert(true);
             }}
           >
-            {aRefaire ? TC.reconnecter : TC.connecter}
+            {bouton}
           </button>
         )}
-        {souci && (
-          <p role="status" className="m-0 basis-full text-[13px] text-muted-ink">
-            {souci}
-          </p>
-        )}
       </div>
-      <Dialog open={ouvert} onOpenChange={(o) => !o && !occupe && setOuvert(false)}>
-        <DialogContent className="max-w-[360px] rounded-[24px]">
-          <div className="mx-auto mt-2 flex items-center gap-3" aria-hidden="true">
-            <Tete couleur={0} yeux={0} className="w-14 flex-none" />
-            <span className="h-px w-8 bg-line" />
+      <Dialog open={ouvert} onOpenChange={(o) => !o && !attente && setOuvert(false)}>
+        <DialogContent className="cx-fen max-w-[400px] gap-5 rounded-[24px]" style={depart ? ({ "--depart": depart } as CSSProperties) : undefined}>
+          <div className="mx-auto mt-1.5 flex items-center gap-3" aria-hidden="true">
+            <span className="grid size-16 flex-none place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--bg))]">
+              <Tete couleur={0} yeux={0} className="w-11" />
+            </span>
+            <span className={`cx-trait${attente ? " attend" : ""}`} />
             <Tuile carte={carte} grande />
           </div>
-          <DialogTitle className="mt-1 text-center text-[17px] font-bold">{TC.seConnecterA(carte.nom)}</DialogTitle>
-          <div className="mt-2 flex gap-2">
-            <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={() => setOuvert(false)}>
+          <DialogTitle className="text-center text-[17px] font-bold">{TC.seConnecterA(carte.nom)}</DialogTitle>
+          <div className="flex flex-col gap-0.5 rounded-[18px] bg-hover p-1.5">
+            {TC.droitsConnexion(carte.nom, !!carte.chezApplication).map((d) => (
+              <div key={d.k} className="flex justify-between gap-3 px-3 py-[9px] text-[14.5px] leading-[21px] whitespace-nowrap">
+                <span>{d.k}</span>
+                <span className="text-right text-muted-ink">{d.v}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={attente} onClick={() => setOuvert(false)}>
               {TC.annuler}
             </Button>
-            <Button type="button" className="h-10 flex-1 rounded-full font-bold" disabled={occupe} onClick={() => void continuer()}>
-              {TC.continuer}
+            <Button type="button" className="h-10 flex-1 rounded-full font-bold disabled:opacity-60" disabled={attente} onClick={() => void continuer()}>
+              {attente ? TC.connexionEnCours : TC.continuer}
             </Button>
           </div>
         </DialogContent>

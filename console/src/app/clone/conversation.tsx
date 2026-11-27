@@ -37,8 +37,11 @@ async function lireEtats(): Promise<Map<string, string> | null> {
   return l ? new Map(l.map((s) => [s.id, s.etat])) : null;
 }
 
-/** retour : le retour de l'écran de connexion d'une application, partie d'une carte de la conversation. */
-export function Conversation({ retour = null }: { retour?: "branche" | "refuse" | "erreur" | null }) {
+/**
+ * retour : le retour de l'écran de connexion d'une application, partie de sa carte dans la conversation ; service : cette
+ * carte, où le retour s'affiche (sinon, sous la conversation).
+ */
+export function Conversation({ retour = null, service = null }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null }) {
   const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
@@ -47,8 +50,10 @@ export function Conversation({ retour = null }: { retour?: "branche" | "refuse" 
   const [texte, setTexte] = useState("");
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
-  // Branchée, la carte le dit ; seul un souci s'écrit.
-  const [erreur, setErreur] = useState<string | null>(retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Connectée, la carte le dit ; un souci s'écrit sur sa carte, ou ici quand on ne sait pas laquelle.
+  const [erreur, setErreur] = useState<string | null>(service ? null : retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
+  // Le retour sur sa carte, le temps de la session de l'écran (l'adresse redevient celle de la conversation).
+  const [retourCarte] = useState(service && (retour === "refuse" || retour === "erreur") ? { service, retour } : null);
   const [annonce, setAnnonce] = useState("");
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
@@ -130,6 +135,8 @@ export function Conversation({ retour = null }: { retour?: "branche" | "refuse" 
         enAttente.current.delete(id);
       }
     const nouveaux = l.filter((x) => typeof x.id === "number" && x.id > connu);
+    // Des cartes arrivées par la relecture : leur état, relu (une connexion perdue pendant le tour, par exemple).
+    if (nouveaux.some((x) => x.cartes?.length)) void relireEtats();
     const demande = nouveaux.findLastIndex((x) => x.auteur === "titulaire" && x.texte === t);
     if (demande < 0 && !retrouves.size) return { trouve: false, repondu: false };
     // Chaque message de la porte une seule fois, dans l'ordre ; puis les bulles locales encore en attente.
@@ -234,7 +241,9 @@ export function Conversation({ retour = null }: { retour?: "branche" | "refuse" 
                 <Tete couleur={0} yeux={0} className="w-11 flex-none pt-1" />
                 <div className="min-w-0 flex-1 pt-2">
                   {m.texte.trim() && <div className="whitespace-pre-wrap">{m.texte}</div>}
-                  {m.cartes?.map((c) => <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} />)}
+                  {m.cartes?.map((c) => (
+                    <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
+                  ))}
                 </div>
               </div>
             ),
