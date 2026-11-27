@@ -10,7 +10,8 @@ import niloOuma from "@/components/admin/mascottes/nilo-ouma-accueil.webp";
 // (l'ancienne DA) n'y est plus.
 // Les mascottes (toile Console MEGGA, page Entrée, 27.11.2026) : sur grand écran, Brio à ses jumelles à gauche de la fenêtre,
 // Nilo et Ouma à droite, posés sur la même ligne ; plus étroit, Nilo seul, agrippé au haut de la fenêtre, qui descend pour lui
-// laisser la place sous le logo. Des images, pas du texte : rien pour les lecteurs d'écran.
+// laisser la place sous le logo. Des images, pas du texte : rien pour les lecteurs d'écran. Leur taille affichée est écrite
+// d'après les fichiers (474×893, 574×893, 780×669), pour que la page ne bouge pas à leur arrivée.
 
 export function CadreEquipe({ children }: { children: React.ReactNode }) {
   return (
@@ -28,7 +29,7 @@ export function CadreEquipe({ children }: { children: React.ReactNode }) {
             alt=""
             aria-hidden
             width={296}
-            height={Math.round((296 * brio.height) / brio.width)}
+            height={558}
             className="pointer-events-none absolute right-[calc(100%+16px)] bottom-[-78px] hidden h-auto w-[296px] select-none min-[1180px]:block"
           />
           {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, déjà à sa taille */}
@@ -37,7 +38,7 @@ export function CadreEquipe({ children }: { children: React.ReactNode }) {
             alt=""
             aria-hidden
             width={359}
-            height={Math.round((359 * niloOuma.height) / niloOuma.width)}
+            height={559}
             className="pointer-events-none absolute bottom-[-78px] left-[calc(100%+16px)] hidden h-auto w-[359px] select-none min-[1180px]:block"
           />
           {/* eslint-disable-next-line @next/next/no-img-element -- une image fixe, déjà à sa taille */}
@@ -46,7 +47,7 @@ export function CadreEquipe({ children }: { children: React.ReactNode }) {
             alt=""
             aria-hidden
             width={260}
-            height={Math.round((260 * niloAgrippe.height) / niloAgrippe.width)}
+            height={223}
             className="pointer-events-none absolute top-[-192px] left-1/2 z-[2] h-auto w-[260px] -translate-x-1/2 select-none min-[1180px]:hidden"
           />
           <div className="relative z-[1] flex w-full flex-col gap-[22px] rounded-2xl bg-eleve p-7 shadow-doux max-[480px]:px-5">{children}</div>

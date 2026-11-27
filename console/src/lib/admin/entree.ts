@@ -15,3 +15,19 @@ type Env = Record<string, string | undefined>;
 export function adresseDeLEquipe(h: Headers, env: Env = process.env): boolean {
   return !!origines(env).app && !surApp(h, env) && !serveurAgents(env);
 }
+
+/**
+ * Le refus qui a fermé l'étape du code (/admin/connexion/code), en une phrase, ou null pour un autre code : l'étape a expiré
+ * (INVALID_TWO_FACTOR_COOKIE), ou trop de codes faux (TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE). La connexion est à refaire.
+ */
+export function erreurDuCode(code: unknown): string | null {
+  if (code === "INVALID_TWO_FACTOR_COOKIE") return TEXTES_ENTREE.etapeExpiree;
+  if (code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") return TEXTES_ENTREE.tropDEssais;
+  return null;
+}
+
+/** Les phrases propres à l'entrée de l'équipe. */
+export const TEXTES_ENTREE = {
+  etapeExpiree: "Connexion expirée. Reconnectez-vous.",
+  tropDEssais: "Trop d'essais. Reconnectez-vous.",
+};

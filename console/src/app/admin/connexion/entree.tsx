@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { BasEquipe, BOUTON2_EQUIPE, BOUTON_EQUIPE, CHAMP_EQUIPE, ErreurEquipe, ETIQUETTE_EQUIPE, Ou, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,8 @@ export function EntreeEquipe({ fournisseurs, retour, erreur: erreurInitiale = nu
   // repos, puis envoi (« Connexion en cours »), puis connecte (« Connecté ») le temps que la page suivante arrive.
   const [etape, setEtape] = useState<"repos" | "envoi" | "connecte">("repos");
   const router = useRouter();
+  // Next garde la page quittée, cachée, avec son état : revenue à l'écran, ses boutons ne restent pas pris.
+  useEffect(() => () => setEtape("repos"), []);
 
   /** La clé d'accès : sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
   async function avecCle() {

@@ -12,7 +12,7 @@ import PageReprise from "@/app/admin/invitation/page";
 import { Connexion } from "@/app/connexion/connexion";
 import PageConnexion from "@/app/connexion/page";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
-import { adresseDeLEquipe } from "@/lib/admin/entree";
+import { adresseDeLEquipe, TEXTES_ENTREE } from "@/lib/admin/entree";
 import { T } from "@/lib/textes";
 
 // L'entrée de l'équipe de MEGGA (Julien, 27.11.2026) : console.megga.ai/admin/connexion, dans la DA de la console, tout droit
@@ -107,6 +107,13 @@ describe("l'entrée de l'équipe (/admin/connexion)", () => {
     expect((await entree({ error: "<b>pirate</b>" })).erreur).toBe(T.erreurGenerale);
   });
 
+  it("dit pourquoi l'étape du code s'est fermée, dans une entrée neuve", async () => {
+    expect((await entree({ error: "INVALID_TWO_FACTOR_COOKIE" })).erreur).toBe(TEXTES_ENTREE.etapeExpiree);
+    expect((await entree({ error: "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" })).erreur).toBe(TEXTES_ENTREE.tropDEssais);
+    const el = (await PageEntree(avec({ error: "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE" }))) as Element;
+    expect(el.props.children?.key).toBe("TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE");
+  });
+
   it("avec une session, va tout droit à son retour", async () => {
     etat.session = { user: { id: "u" } };
     await expect(PageEntree(avec())).rejects.toThrow(/^redirect:\/admin$/);
@@ -162,6 +169,12 @@ describe("le code de l'entrée", () => {
       expect(lire(f), f).toContain("authEquipe.");
       expect(lire(f), f).not.toContain("authClient");
     }
+  });
+
+  it("le code renvoie à l'entrée avec la raison du refus", () => {
+    const code = lire("app/admin/connexion/code/code.tsx");
+    expect(code).toContain('const ETAPE_FERMEE = ["INVALID_TWO_FACTOR_COOKIE", "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"];');
+    expect(code).toContain("router.replace(`/admin/connexion?${invitation}error=${error.code}`);");
   });
 
   it("Google et Microsoft renvoient leurs erreurs à l'entrée de l'équipe", () => {

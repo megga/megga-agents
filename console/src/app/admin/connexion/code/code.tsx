@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BasEquipe, BOUTON_EQUIPE, CODE_EQUIPE, ErreurEquipe, LIEN_EQUIPE, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
 import { Label } from "@/components/ui/label";
 import { authEquipe } from "@/lib/admin/auth-equipe";
 import { TC } from "@/lib/textes-clone";
 
-/** Les refus qui ferment l'étape du code : la connexion est à refaire depuis l'entrée (le cookie de l'étape a expiré, ou trop d'essais). */
+/**
+ * Les refus qui ferment l'étape du code : la connexion est à refaire depuis l'entrée (le cookie de l'étape a expiré, ou trop
+ * d'essais). Leur code suit dans ?error=, pour que l'entrée dise pourquoi (lib/admin/entree.ts).
+ */
 const ETAPE_FERMEE = ["INVALID_TWO_FACTOR_COOKIE", "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE"];
 
 /** retour : déjà passé par retourSur (page.tsx), /admin ou la page d'une invitation. */
@@ -17,6 +20,16 @@ export function CodeEquipe({ retour }: { retour: string }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const router = useRouter();
+  // Next garde la page quittée, cachée, avec son état : revenue à l'écran, elle repart de zéro, sans « Vérifier » pris.
+  useEffect(
+    () => () => {
+      setEnvoi(false);
+      setCode("");
+      setSecours(false);
+      setErreur(null);
+    },
+    [],
+  );
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
@@ -27,7 +40,8 @@ export function CodeEquipe({ retour }: { retour: string }) {
       : await authEquipe.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
     if (error) {
       if (error.code && ETAPE_FERMEE.includes(error.code)) {
-        router.replace(retour === "/admin/invitation" ? "/admin/connexion?retour=/admin/invitation" : "/admin/connexion");
+        const invitation = retour === "/admin/invitation" ? "retour=/admin/invitation&" : "";
+        router.replace(`/admin/connexion?${invitation}error=${error.code}`);
         return;
       }
       setEnvoi(false);
