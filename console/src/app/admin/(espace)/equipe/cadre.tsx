@@ -4,6 +4,7 @@ import { useSelectedLayoutSegments } from "next/navigation";
 import { CaseIcone, GROUPE, LigneDossier, ListeDossiers, PlaceDossier, Visage } from "@/components/admin/dossiers";
 import { TA } from "@/lib/admin/textes";
 import { FenetreRole, Inviter } from "./gestes";
+import { MarquePagePleine } from "@/components/admin/rail-dossiers";
 
 // La liste de l'Équipe (toile Console MEGGA, C-Equipe) : Membres, Invitations en attente, Rôles, chacun s'ouvrant en dossier.
 // « Inviter » en tête ; le « + » des Rôles en crée un. Sur un grand cadre, son propre dossier s'ouvre d'office à côté.
@@ -25,7 +26,7 @@ export function CadreEquipe({ membres, invitations, roles, soi, inviter, peutCre
   const ouvert = choisi !== null;
   const lien = (g: string, x: string) => `/admin/equipe/${g}/${encodeURIComponent(x)}`;
   return (
-    <div className="kd-plein flex h-full min-h-0 w-full">
+    <div className="flex h-full min-h-0 w-full">
       <ListeDossiers titre={TA.equipe} niveau={ouvert ? "h2" : "h1"} ouvert={ouvert} actions={inviter && inviter.roles.length > 0 ? <Inviter {...inviter} /> : undefined}>
         <span className={GROUPE}>{TA.membres}</span>
         {membres.map((m) => (
@@ -44,6 +45,7 @@ export function CadreEquipe({ membres, invitations, roles, soi, inviter, peutCre
         ))}
       </ListeDossiers>
       <PlaceDossier ouvert={ouvert}>{children}</PlaceDossier>
+      <MarquePagePleine />
     </div>
   );
 }

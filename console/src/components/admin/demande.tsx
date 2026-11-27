@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { FENETRE, GRIS, PLEIN, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
 
 type Demande = { question: string; bouton: string; faire: () => void };
@@ -39,7 +39,6 @@ export function useDemande() {
     <Dialog open={d !== null} onOpenChange={(o) => !o && setD(null)}>
       <DialogContent showCloseButton={false} className={s.fenetre}>
         <DialogTitle className={s.titre}>{d?.question}</DialogTitle>
-        <DialogDescription className="sr-only">{d?.question}</DialogDescription>
         <div className={s.bas}>
           <button type="button" onClick={() => setD(null)} className={s.annuler}>
             {TA.annuler}

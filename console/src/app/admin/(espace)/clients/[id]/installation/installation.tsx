@@ -67,7 +67,7 @@ export function GesteCle({ id, revocable }: { id: string; revocable: boolean }) 
       <Refus texte={erreur} />
       <Fenetre ouvert={ouvert} onFermer={() => setOuvert(false)} titre={TA.clePublique}>
         <form onSubmit={avant(TA.enregistrerCleTitre, TA.enregistrerCle, () => void enregistrer())} className="flex flex-col gap-[22px]">
-          <textarea aria-label={TA.clePublique} value={cle} spellCheck={false} onChange={(e) => setCle(e.target.value)} className="min-h-28 w-full rounded-2xl bg-champ px-[18px] py-3 font-mono text-[13px] text-ink outline-none" />
+          <textarea aria-label={TA.clePublique} value={cle} spellCheck={false} onChange={(e) => setCle(e.target.value)} className="min-h-28 w-full rounded-2xl bg-champ-5 px-[18px] py-3 font-mono text-[13px] text-ink outline-none" />
           <ErreursChamps erreur={refusFenetre} />
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} pret={!!cle.trim()} envoi={envoi} />
         </form>

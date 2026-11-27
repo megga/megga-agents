@@ -24,10 +24,7 @@ function LectureTarifs({ tarifs: t, sansTarif }: { tarifs: Tarifs; sansTarif: st
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
         <Tuile titre={TA.devise} valeur={t.devise} />
       </div>
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[17px] font-extrabold">{TA.parModele}</h2>
-        <p className="m-0 text-[13.5px] text-muted-ink">{TA.parMillion(t.devise)}</p>
-      </div>
+      <h2 className="m-0 text-[17px] font-extrabold">{TA.parModele}</h2>
       {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.join(", "))}</Bandeau>}
       <Tableau
         colonnes={[TA.modele, TA.entree, TA.sortie, TA.cacheLecture, TA.cacheEcriture]}

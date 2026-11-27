@@ -17,7 +17,7 @@ export default async function ListeArgent({ children }: LayoutProps<"/admin/arge
   let forfaits = "";
   if (!(lu instanceof RefusChamps)) {
     const v = bornerPayants(a, lu);
-    const m = moisCourant(v, jourZurich(new Date()));
+    const m = moisCourant(jourZurich(new Date()));
     mois.push({ segment: "mois", icone: "calendrier", nom: m.court, sous: TA.enCoursJours(m.jour, m.jours), droite: `${TA.nombre(Math.round(v.totaux.revenu))} ${v.devise}` });
     forfaits = TA.nForfaits(v.catalogue.forfaits.length);
   }

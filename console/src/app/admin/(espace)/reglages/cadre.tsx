@@ -8,6 +8,7 @@ import { TA } from "@/lib/admin/textes";
 import { authClient } from "@/lib/auth-client";
 import { T } from "@/lib/textes";
 import { nomTheme, useTheme } from "./theme";
+import { MarquePagePleine } from "@/components/admin/rail-dossiers";
 
 // La liste des Réglages (toile Console MEGGA, C-Reglages, lot D5) : Mon compte, Apparence, Alertes, Destinations, chacun
 // s'ouvrant en dossier ; Se déconnecter tout en bas. Sur un grand cadre, Mon compte s'ouvre d'office à côté (page.tsx).
@@ -26,7 +27,7 @@ export function CadreReglages({ compte, alertes, destinations, children }: {
   const theme = useTheme();
   const lien = (s: string) => `/admin/reglages/${s}`;
   return (
-    <div className="kd-plein flex h-full min-h-0 w-full">
+    <div className="flex h-full min-h-0 w-full">
       <ListeDossiers titre={TA.reglages} niveau={ouvert ? "h2" : "h1"} ouvert={ouvert} bas={<SeDeconnecter />}>
         <LigneDossier href={lien("compte")} actif={segment === "compte"} parDefaut={!ouvert} gauche={<Visage nom={compte.nom} image={compte.image} />} nom={T.monCompte} sous={compte.sous} />
         <LigneDossier href={lien("apparence")} actif={segment === "apparence"} gauche={<CaseIcone nom="palette" />} nom={TA.apparence} sous={nomTheme(theme)} />
@@ -34,6 +35,7 @@ export function CadreReglages({ compte, alertes, destinations, children }: {
         {destinations && <LigneDossier href={lien("destinations")} actif={segment === "destinations"} gauche={<CaseIcone nom="envoyer" />} nom={TA.destinations} sous={destinations.sous} />}
       </ListeDossiers>
       <PlaceDossier ouvert={ouvert}>{children}</PlaceDossier>
+      <MarquePagePleine />
     </div>
   );
 }

@@ -17,7 +17,8 @@ import { TA } from "@/lib/admin/textes";
 // L'abonnement d'un client (tarifs.regler) et ses recharges achetées hors Stripe. Choisir un client déjà abonné reprend son
 // abonnement ; chaque envoi se confirme, l'atelier valide. Les choix se font dans nos listes dessinées (lot D6).
 
-type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null };
+/** Un client à choisir ; relié à Stripe, ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
+type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean };
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const vide = (forfait: string): Abonnement => ({ forfait, rythme: "mensuel", statut: "essai", debut: aujourdhui(), seuil_recharge: null });
@@ -32,8 +33,11 @@ function Champ({ id, titre, children }: { id: string; titre: string; children: R
   );
 }
 
-/** Le lien de paiement Stripe et le portail du client abonné : chaque lien se confirme, puis se montre pour être envoyé. */
-function Paiement({ id }: { id: string }) {
+/**
+ * Le lien de paiement Stripe (un abonné pas encore relié) ou son portail (relié) : le lien se confirme, puis se montre pour
+ * être envoyé. L'atelier refuserait l'autre.
+ */
+function Paiement({ id, relie }: { id: string; relie: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [copie, setCopie] = useState(false);
   const geste = (quoi: "lien" | "portail") => async () => {
@@ -45,12 +49,15 @@ function Paiement({ id }: { id: string }) {
     <div className="flex flex-col gap-2">
       <span className={etiquette}>{TA.paiement}</span>
       <div className="flex flex-wrap gap-2">
-        <Confirmation titre={TA.lienPaiementTitre} bouton={TA.lienPaiement} onConfirmer={geste("lien")}>
-          {TA.lienPaiement}
-        </Confirmation>
-        <Confirmation titre={TA.portailPaiementTitre} bouton={TA.portailPaiement} onConfirmer={geste("portail")}>
-          {TA.portailPaiement}
-        </Confirmation>
+        {relie ? (
+          <Confirmation titre={TA.portailPaiementTitre} bouton={TA.portailPaiement} onConfirmer={geste("portail")}>
+            {TA.portailPaiement}
+          </Confirmation>
+        ) : (
+          <Confirmation titre={TA.lienPaiementTitre} bouton={TA.lienPaiement} onConfirmer={geste("lien")}>
+            {TA.lienPaiement}
+          </Confirmation>
+        )}
       </div>
       {url && (
         <div className="flex min-w-0 flex-col gap-2">
@@ -150,7 +157,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
           )}
         </div>
       </form>
-      {choisi?.abonnement && <Paiement key={client} id={client} />}
+      {choisi?.abonnement && <Paiement key={client} id={client} relie={choisi.stripeRelie} />}
       {fenetre}
     </section>
   );
@@ -186,7 +193,7 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
         <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
           <Champ id="recharge-client" titre={TA.client}>
             <Liste id="recharge-client" bouton={"trait " + champ} placeholder={TA.choisirClient} valeur={client || null}
-              choix={clients.filter((c) => c.abonnement).map((c) => ({ valeur: c.id, nom: c.nom }))} onChoix={(v) => v && setClient(v)} />
+              choix={clients.filter((c) => c.abonnement && !c.stripeRelie).map((c) => ({ valeur: c.id, nom: c.nom }))} onChoix={(v) => v && setClient(v)} />
           </Champ>
           <Champ id="recharge-conversations" titre={TA.conversations}>
             <Input id="recharge-conversations" type="number" inputMode="numeric" min={1} required value={conversations}

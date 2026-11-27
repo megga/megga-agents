@@ -108,8 +108,8 @@ async function titulaireClone() {
 describe("les adresses d'avant des Comptes", () => {
   it("la liste mène aux Clients ; un compte, au dossier qui le tient", async () => {
     await titulaireClone();
-    expect(() => PageComptes()).toThrow("redirect:/admin/clients");
     etat.qui = "chef";
+    await expect(PageComptes()).rejects.toThrow("redirect:/admin/clients");
     await expect(fiche("invite")).rejects.toThrow("redirect:/admin/clients/garage-essai/acces"); // un externe : l'onglet Accès de son client
     await expect(fiche("exploitant")).rejects.toThrow("redirect:/admin/equipe/membres/exploitant"); // l'équipe : son dossier
     await expect(fiche("clone")).rejects.toThrow("redirect:/admin/clones?id=t_abc123"); // un clone : sa fiche
@@ -118,6 +118,11 @@ describe("les adresses d'avant des Comptes", () => {
 
   it("sans comptes.voir : 404 ; sans le droit du dossier qui le tient, les Clients", async () => {
     await titulaireClone();
+    // L'adresse de la liste suit la même règle que celle d'un compte : sans comptes.voir, refusée ; sans clients.voir, la vue d'ensemble.
+    etat.qui = "suiveur";
+    await expect(PageComptes()).rejects.toThrow("404");
+    etat.qui = "compteur";
+    await expect(PageComptes()).rejects.toThrow(/^redirect:\/admin$/);
     for (const qui of ["invite", "suiveur"]) {
       etat.qui = qui;
       await expect(fiche("c"), qui).rejects.toThrow("404");

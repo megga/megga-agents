@@ -232,7 +232,7 @@ describe("le dossier du mois (Argent)", () => {
     expect(h).toContain(`<ul aria-label="${TA.coutParJourCourt}"`);
     expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
     expect(h).not.toContain(`>${TA.recharger}<`);
-    expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 30"]);
+    expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 31"]); // le mois civil entier, du 1er à aujourd'hui
   });
 
   it("un abonné en retard : le lien de paiement sans Stripe, le portail relié à Stripe, avec tarifs.regler seulement", async () => {

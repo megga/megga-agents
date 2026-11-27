@@ -13,7 +13,7 @@ import { creerRole, lireRole, listerRoles, modifierRole, retirerRole } from "@/l
 import { creerTablesAdmin } from "@/lib/admin/tables";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
-import { baseEssai, compte, membre, refusAsync, T0 } from "./aides";
+import { acces, baseEssai, compte, membre, refusAsync, T0 } from "./aides";
 
 let db: Base;
 beforeEach(async () => {
@@ -130,14 +130,16 @@ describe("les membres", () => {
     expect(images).toEqual({ c1: "/api/compte/photo/c1?v=0123456789ab", c2: null });
   });
 
-  it("gardent toujours un superadmin", async () => {
+  it("gardent toujours un superadmin ; personne ne touche à sa propre ligne, pas même un superadmin", async () => {
     const s = await membre(db, { utilisateur: "s", role: "superadmin" });
-    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
-    expect(await refusAsync(() => modifierMembre(db, s, "s", { role: "lecture" }, T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
-    await membre(db, { utilisateur: "t", role: "superadmin" });
-    await retirerMembre(db, s, "s", T0);
+    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    expect(await refusAsync(() => modifierMembre(db, s, "s", { role: "lecture" }, T0))).toMatchObject({ statut: 403, message: TA.escalade });
+    const t = await membre(db, { utilisateur: "t", role: "superadmin" });
+    await retirerMembre(db, t, "s", T0);
     expect(await membreEnCours(db, "s", T0)).toBeUndefined();
-    expect(await refusAsync(() => retirerMembre(db, s, "s", T0))).toMatchObject({ statut: 404, message: TA.membreInconnu });
+    expect(await refusAsync(() => retirerMembre(db, t, "s", T0))).toMatchObject({ statut: 404, message: TA.membreInconnu });
+    // Le dernier superadmin ne part pas, même retiré par un autre compte qui en aurait le rôle sans être membre.
+    expect(await refusAsync(() => retirerMembre(db, acces({ utilisateur: "autre", superadmin: true }), "t", T0))).toMatchObject({ statut: 409, message: TA.dernierSuperadmin });
   });
 
   it("un membre qui gère l'équipe ne touche ni à sa ligne, ni à un superadmin, ni au-delà de ses droits ou de son périmètre", async () => {

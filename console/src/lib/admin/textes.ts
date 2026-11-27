@@ -179,7 +179,9 @@ export const TA = {
   changerPerimetre: "Changer le périmètre",
   changerFinAcces: "Changer la fin d'accès",
   doubleAuthentification: "Double authentification",
-  facteurs: { deux: "Clé d'accès et application", cle: "Clé d'accès", code: "Application", aucun: "Aucune" },
+  // Une clé d'accès seule n'est pas une double authentification : le mot de passe seul ouvre encore le compte (comme l'onglet
+  // Accès, lot D5).
+  facteurs: { deux: "Application, avec une clé d'accès", cle: "Aucune, avec une clé d'accès", code: "Application", aucun: "Aucune" },
   retirerDeLEquipe: "Retirer de l'équipe",
   retirerQuestion: (nom: string) => `Retirer ${nom} de l'équipe ?`,
   donnerRoleQuestion: (role: string, nom: string) => `Donner le rôle ${role} à ${nom} ?`,
@@ -297,7 +299,7 @@ export const TA = {
   pays: "Pays",
   carteMonde: "Les clients par pays",
   survolPays: (nom: string, clients: number, tours: number) => `${nom} : ${clients === 1 ? "1 client" : `${clients} clients`}, ${NOMBRE.format(tours)} tours`,
-  videMonde: "Aucun pays réglé. Il se choisit sur la fiche de chaque client.",
+  videMonde: "Aucun pays réglé.",
   sansPays: (n: number) => (n === 1 ? "1 client sans pays." : `${n} clients sans pays.`),
   // La Vue d'ensemble en bento (lib/admin/vue.ts, lot D2) : l'activité et la santé, jamais l'argent
   parJour: "Par jour",
@@ -408,7 +410,7 @@ export const TA = {
   rechargeAjoutee: "Recharge ajoutée.",
   rechargeInvalide: "Cette recharge ne se lit pas.",
   choisirClient: "Choisir un client",
-  aucunForfait: "Aucun forfait. Ajoutez-en un d'abord.",
+  aucunForfait: "Aucun forfait.",
   // Stripe (21.11.2026)
   paiement: "Paiement",
   lienPaiement: "Créer le lien de paiement",
@@ -934,6 +936,8 @@ export const TA = {
   parApplication: "Par application",
   active: "Active",
   plusDeGestes: "Plus de gestes",
+  /** Deux clés d'accès au même nom (posées depuis le même navigateur) : chacune avec le jour où elle a été ajoutée. */
+  cleDu: (nom: string, jour: string) => `${nom} du ${jour}`,
   renommerCleNommee: (nom: string) => `Renommer « ${nom} »`,
   supprimerCleNommee: (nom: string) => `Supprimer « ${nom} »`,
   supprimerCleQuestion: (nom: string) => `Supprimer la clé d'accès « ${nom} » ?`,
@@ -964,7 +968,7 @@ export const TA = {
 
   // Le dossier d'un client, onglets Accès et Installation (lot D5) : ses comptes, ses jetons, ses clés, son pays, son installation
   gestesPour: (nom: string) => `Gestes pour ${nom}`,
-  aucunCompte: "Aucun compte",
+  aucunCompte: "Aucun compte.",
   jamaisConnecte: "Jamais connecté",
   compteEtat: (courriel: string, etat: string) => `${courriel}, ${etat}`,
   doubleParApplication: "double authentification par application",

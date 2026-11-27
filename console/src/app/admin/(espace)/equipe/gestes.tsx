@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
+import { Liste } from "@/components/admin/liste";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { perimetreDe, tousPossible } from "@/components/admin/formulaire";
 import { Bas, BoutonChanger, CHAMP, Coche, FENETRE, Pilules, TETE, TITRE, useGeste } from "@/components/admin/gestes-dossier";
 import { Icone } from "@/components/admin/icones";
 import { SecretUnique } from "@/components/admin/secret";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DROITS_EXTERNE, GROUPES_DE_DROITS, SUPERADMIN, type Droit } from "@/lib/admin/droits";
 import { TA } from "@/lib/admin/textes";
 
@@ -31,7 +32,8 @@ function ChoixPerimetre({ tous, mode, liste, onMode, onListe }: { tous: boolean;
 function ChoixFin({ fin, onFin }: { fin: string | null; onFin: (v: string | null) => void }) {
   return (
     <div className="flex flex-col gap-2.5">
-      <Pilules nom={TA.finAcces} valeurs={[{ id: "sans", nom: TA.sansFin }, { id: "jour", nom: TA.valableJusqua }]} valeur={fin === null ? "sans" : "jour"} onChoix={(v) => onFin(v === "sans" ? null : "")} />
+      <Pilules nom={TA.finAcces} valeurs={[{ id: "sans", nom: TA.sansFin }, { id: "jour", nom: TA.valableJusqua }]} valeur={fin === null ? "sans" : "jour"}
+        onChoix={(v) => (v === "sans" ? onFin(null) : fin === null && onFin(""))} />
       {fin !== null && <input type="date" aria-label={TA.finAcces} value={fin} onChange={(e) => onFin(e.target.value)} className={CHAMP} />}
     </div>
   );
@@ -53,7 +55,8 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
   const roleChoisi = proposes.some((r) => r.id === role) ? role : (defaut && proposes.some((r) => r.id === defaut) ? defaut : (proposes[0]?.id ?? ""));
   const superadmin = roleChoisi === SUPERADMIN;
   const tous = tousPossible(externe, tousPermis);
-  const pret = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(courriel.trim()) && !!roleChoisi && fin !== "";
+  // La fin d'accès ne compte pas pour un superadmin (elle est cachée et ne part pas).
+  const pret = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(courriel.trim()) && !!roleChoisi && (superadmin || fin !== "");
 
   function ouvrir() {
     setCourriel("");
@@ -96,12 +99,11 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
         <DialogContent showCloseButton={false} className={FENETRE}>
           <form onSubmit={inviter} className="flex flex-col gap-[22px]">
             <DialogTitle className={TITRE}>{TA.inviter}</DialogTitle>
-            <DialogDescription className="sr-only">{TA.inviter}</DialogDescription>
             <input type="email" aria-label={TA.courriel} placeholder={TA.courriel} autoComplete="off" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
             <Pilules nom={TA.role} valeurs={proposes.map((r) => ({ id: r.id, nom: r.nom }))} valeur={roleChoisi} onChoix={setRole} />
             {externePermis && (
               <button type="button" role="switch" aria-checked={externe} onClick={() => setExterne(!externe)} className="flex items-center gap-3 self-start text-[14px] text-ink">
-                <span aria-hidden className={"grid size-[22px] flex-none place-items-center rounded-[7px] " + (externe ? "bg-bleu text-on-bleu" : "bg-champ text-transparent")}>
+                <span aria-hidden className={"grid size-[22px] flex-none place-items-center rounded-[7px] " + (externe ? "bg-bleu text-on-bleu" : "bg-champ-5 text-transparent")}>
                   <Coche />
                 </span>
                 {TA.externeCase}
@@ -128,39 +130,27 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
   );
 }
 
-/** Le rôle d'un membre : notre liste (jamais celle du système), le rôle tenu en gras et coché ; le choix se confirme. */
+/**
+ * Le rôle d'un membre : « Changer », puis notre liste dessinée (comme le pays d'un client, lot D6), le rôle tenu en gras et
+ * coché ; le choix se confirme.
+ */
 export function ChangerRole({ membre, nom, actuel, roles }: { membre: string; nom: string; actuel: string; roles: { id: string; nom: string }[] }) {
   const { erreur, faire } = useGeste();
   const { demander, fenetre } = useDemande();
-  const [ouvert, setOuvert] = useState(false);
   return (
-    <div className="relative">
-      <BoutonChanger nom={TA.changerRole} onClick={() => setOuvert(!ouvert)} />
-      {ouvert && (
-        <>
-          <button type="button" aria-label={TA.fermer} onClick={() => setOuvert(false)} className="fixed inset-0 z-[24] cursor-default" />
-          <div role="listbox" aria-label={TA.role} className="kd-entre absolute top-11 right-0 z-[25] flex w-60 flex-col gap-0.5 rounded-2xl bg-eleve p-1.5 shadow-doux">
-            {roles.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                role="option"
-                aria-selected={r.id === actuel}
-                onClick={() => {
-                  setOuvert(false);
-                  if (r.id !== actuel) demander(TA.donnerRoleQuestion(r.nom, nom), TA.confirmer, () => void faire(`/api/admin/equipe/membres/${encodeURIComponent(membre)}`, "PATCH", { role: r.id }));
-                }}
-                className="flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-left text-[14px] text-ink hover:bg-champ aria-selected:font-[600]"
-              >
-                {r.nom}
-                {r.id === actuel && <Icone nom="ok" className="ml-auto size-4" />}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+    <div className="flex flex-col items-end gap-1 @max-[700px]:items-start">
+      <Liste
+        changer
+        nom={TA.changerRole}
+        valeur={actuel}
+        choix={roles.map((r) => ({ valeur: r.id, nom: r.nom }))}
+        onChoix={(id) => {
+          const r = roles.find((x) => x.id === id);
+          if (r && r.id !== actuel) demander(TA.donnerRoleQuestion(r.nom, nom), TA.confirmer, () => void faire(`/api/admin/equipe/membres/${encodeURIComponent(membre)}`, "PATCH", { role: r.id }));
+        }}
+      />
       {fenetre}
-      {erreur && <p role="alert" className="absolute top-11 right-0 m-0 w-60 text-right text-[13px] font-[500] text-rouge">{erreur}</p>}
+      {erreur && <p role="alert" className="m-0 text-[13px] font-[500] text-rouge">{erreur}</p>}
     </div>
   );
 }
@@ -202,7 +192,6 @@ export function ChangerAcces({ membre, nom, quoi, externe, tousPermis, perimetre
         <DialogContent showCloseButton={false} className={FENETRE}>
           <form onSubmit={avant(quoi === "perimetre" ? TA.perimetreQuestion(nom) : TA.finAccesQuestion(nom), TA.confirmer, () => void faire(url, "PATCH", corps(), () => setOuvert(false)))} className="flex flex-col gap-[22px]">
             <DialogTitle className={TITRE}>{titre}</DialogTitle>
-            <DialogDescription className="sr-only">{titre}</DialogDescription>
             {quoi === "perimetre" ? <ChoixPerimetre tous={tous} mode={mode} liste={liste} onMode={setMode} onListe={setListe} /> : <ChoixFin fin={fin} onFin={setFin} />}
             <ErreursChamps erreur={erreur} />
             <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} pret={fin !== ""} />
@@ -251,6 +240,7 @@ export function FenetreRole({ role }: { role: { id: string; nom: string; descrip
       } else {
         const r = await envoyer<{ role: { id: string } }>("/api/admin/equipe/roles", "POST", { nom, description, droits: [] });
         router.push(`/admin/equipe/roles/${encodeURIComponent(r!.role.id)}`);
+        router.refresh(); // la liste (layout) ne se relit pas d'elle-même : le nouveau rôle y entre
       }
       setOuvert(false);
     } catch (err) {
@@ -274,7 +264,6 @@ export function FenetreRole({ role }: { role: { id: string; nom: string; descrip
         <DialogContent showCloseButton={false} className={FENETRE}>
           <form onSubmit={enregistrer} className="flex flex-col gap-[22px]">
             <DialogTitle className={TITRE}>{role ? TA.renommer : TA.nouveauRole}</DialogTitle>
-            <DialogDescription className="sr-only">{role ? TA.renommer : TA.nouveauRole}</DialogDescription>
             <input aria-label={TA.nomDuRole} placeholder={TA.nomDuRole} maxLength={60} value={nom} onChange={(e) => setNom(e.target.value)} className={CHAMP} />
             <input aria-label={TA.description} placeholder={TA.description} maxLength={200} value={description} onChange={(e) => setDescription(e.target.value)} className={CHAMP} />
             <ErreursChamps erreur={erreur} />

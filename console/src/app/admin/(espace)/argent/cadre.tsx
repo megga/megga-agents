@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone, type NomIcone } from "@/components/admin/icones";
-import { MarqueDossierOuvert } from "@/components/admin/rail-dossiers";
+import { MarqueDossierOuvert, MarquePagePleine } from "@/components/admin/rail-dossiers";
 import { TA } from "@/lib/admin/textes";
 
 // La liste d'Argent (toile Console MEGGA, C-Argent) et la place du dossier, comme les Clients. Large (1000 de cadre et plus) :
@@ -47,7 +47,7 @@ export function CadreArgent({ mois, catalogue, erreur, children }: {
   const ouvert = segment !== null;
   const Titre = ouvert ? "h2" : "h1";
   return (
-    <div className="kd-plein flex h-full min-h-0 w-full">
+    <div className="flex h-full min-h-0 w-full">
       <section aria-label={TA.argent} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
         <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[52px]">
           <Titre className="m-0 min-w-0 flex-1 truncate text-[28px] leading-[35px] font-[500] tracking-[-0.84px] text-ink @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{TA.argent}</Titre>
@@ -64,6 +64,7 @@ export function CadreArgent({ mois, catalogue, erreur, children }: {
         {ouvert && <MarqueDossierOuvert />}
         {children}
       </div>
+      <MarquePagePleine />
     </div>
   );
 }
@@ -75,6 +76,19 @@ export function RetourArgent() {
       <Icone nom="gauche" />
       {TA.retourArgent}
     </Link>
+  );
+}
+
+/**
+ * L'atelier ne répond pas : la liste d'Argent le dit. Sur un cadre étroit, où elle s'efface devant le dossier ouvert, le
+ * dossier le dit à sa place (jamais les deux à l'écran).
+ */
+export function SansAtelier({ message }: { message: string }) {
+  return (
+    <div className="hidden min-h-0 w-full flex-1 flex-col gap-3.5 rounded-3xl bg-carte px-3.5 pt-1.5 pb-4 text-ink @max-[1000px]:flex">
+      <RetourArgent />
+      <Bandeau>{message}</Bandeau>
+    </div>
   );
 }
 

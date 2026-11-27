@@ -37,21 +37,26 @@ export function ActiverDossiers({ classes }: { classes: string }) {
 }
 
 /**
- * La marque d'un dossier ouvert : au téléphone, le visage du compte en haut à droite s'efface devant lui (globals.css, toile
- * .app.kd-ouvert .kd-compte ; lot D6). Rendue par le serveur, elle vaut dès le premier affichage. La console garde les pages
- * quittées, cachées (cacheComponents, React Activity) : une page cachée arrête ses effets, et la marque s'y retire, pour que
- * le dossier d'une page quittée ne cache pas le visage de la suivante ; revenue à l'écran, elle se repose. useLayoutEffect :
- * avant que l'écran ne se peigne, sans une image où le visage serait de trop, ou manquerait.
+ * Une marque qu'une page pose pour la coquille, lue en CSS par `:has()`. Rendue par le serveur, elle vaut dès le premier
+ * affichage. La console garde les pages quittées, cachées (cacheComponents, React Activity) : une page cachée arrête ses
+ * effets, et la marque s'y retire, pour qu'une page quittée ne décide pas de l'allure de la suivante ; revenue à l'écran, elle
+ * se repose. useLayoutEffect : avant que l'écran ne se peigne, sans une image de travers.
  */
-export function MarqueDossierOuvert() {
+function Marque({ nom }: { nom: "data-dossier-ouvert" | "data-page-pleine" }) {
   const marque = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const m = marque.current;
-    m?.setAttribute("data-dossier-ouvert", "");
-    return () => m?.removeAttribute("data-dossier-ouvert");
-  }, []);
-  return <span ref={marque} hidden data-dossier-ouvert="" />;
+    m?.setAttribute(nom, "");
+    return () => m?.removeAttribute(nom);
+  }, [nom]);
+  return <span ref={marque} hidden {...{ [nom]: "" }} />;
 }
+
+/** Un dossier ouvert : au téléphone, le visage du compte en haut à droite s'efface devant lui (globals.css ; toile, lot D6). */
+export const MarqueDossierOuvert = () => <Marque nom="data-dossier-ouvert" />;
+
+/** Une page qui prend toute la place (liste et dossier, ou le bento) : la coquille retire sa colonne centrée (layout). */
+export const MarquePagePleine = () => <Marque nom="data-page-pleine" />;
 
 export function RailDossiers({ entrees, nom, image }: { entrees: EntreeSection[]; nom: string; image: string | null }) {
   const chemin = usePathname();

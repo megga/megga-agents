@@ -14,6 +14,7 @@ import { listerRoles } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
 import { pret } from "@/lib/base";
 import { RechercheJournal } from "./recherche";
+import { MarquePagePleine } from "@/components/admin/rail-dossiers";
 
 // Le journal en Dossiers (toile Console MEGGA, C-Journal, lot D4) : chaque geste de l'équipe en ligne, rangé par jour, et
 // son dossier (qui, quand, le résultat, le client touché, le détail). La recherche, le membre de la pilule, « Plus
@@ -22,6 +23,8 @@ import { RechercheJournal } from "./recherche";
 // d'office à côté de la liste ; sur un petit, la liste seule, puis le geste choisi avec son retour.
 
 type Parametres = { membre: string | null; q: string; n: number; g: number | null };
+/** « Plus anciens » s'arrête là (40 fois 50 gestes) : au-delà, l'adresse resterait la même. */
+const PAGES_MAX = 40;
 
 function lire(p: Record<string, string | string[] | undefined>): Parametres {
   const un = (cle: string) => {
@@ -33,7 +36,7 @@ function lire(p: Record<string, string | string[] | undefined>): Parametres {
   return {
     membre: un("membre"),
     q: (un("q") ?? "").slice(0, 100),
-    n: Number.isSafeInteger(n) && n >= 1 ? Math.min(n, 40) : 1,
+    n: Number.isSafeInteger(n) && n >= 1 ? Math.min(n, PAGES_MAX) : 1,
     g: Number.isSafeInteger(g) && g >= 1 ? g : null,
   };
 }
@@ -103,9 +106,11 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
       db.tous<{ utilisateur: string; titulaire: string }>(`SELECT utilisateur, titulaire FROM clone_compte WHERE utilisateur IN (${marques})`, ...ids),
     ]);
     const titulaires = new Map(clones.map((c) => [c.utilisateur, c.titulaire]));
+    // Le nom d'un compte touché, seulement avec comptes.voir (celui d'un membre parti ne doit pas nommer un compte).
+    const voitComptes = peut(a, "comptes.voir");
     for (const c of comptes) {
       const nom = titulaires.get(c.id) ?? (c.name?.trim() || c.email);
-      noms.comptes.set(c.id, nom);
+      if (voitComptes) noms.comptes.set(c.id, nom);
       if (!noms.membres.has(c.id)) noms.membres.set(c.id, nom);
     }
   }
@@ -118,7 +123,7 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
   const pilule = [{ id: null as string | null, nom: TA.tous }, ...auteurs.map((x) => ({ id: x.id as string | null, nom: premierMot(noms.membres.get(x.id) ?? x.nom) }))];
 
   return (
-    <div className="kd-plein flex h-full min-h-0 w-full">
+    <div className="flex h-full min-h-0 w-full">
       <ListeDossiers
         titre={TA.journal}
         niveau={ouvert ? "h2" : "h1"}
@@ -168,13 +173,14 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
           </Fragment>
         ))}
         {lignes.length === 0 && <p className="m-0 px-3 py-2 text-[14px] text-faint">{p.q || p.membre ? TA.aucunGesteTrouve : TA.videJournal}</p>}
-        {encore && (
+        {encore && p.n < PAGES_MAX && (
           <Link href={adresse({ ...sans, n: p.n + 1 })} scroll={false} className="mx-auto mt-2 flex h-9 flex-none items-center rounded-full bg-carte px-4 text-[13px] font-[500] text-ink hover:bg-champ">
             {TA.plusAnciens}
           </Link>
         )}
       </ListeDossiers>
       <PlaceDossier ouvert={ouvert}>{montre && <DossierGeste l={montre} noms={noms} agents={agents} niveau={ouvert ? "h1" : "h2"} retour={adresse(sans)} maintenant={maintenant} />}</PlaceDossier>
+      <MarquePagePleine />
     </div>
   );
 }

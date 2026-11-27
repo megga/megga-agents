@@ -1,10 +1,11 @@
 "use client";
 
+import { Menu } from "@base-ui/react/menu";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, useContext, useState } from "react";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { Icone } from "@/components/admin/icones";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
 
 // Les gestes partagés des dossiers (toile Console MEGGA) : les boutons, les champs et les fenêtres comme ceux de la toile
@@ -63,7 +64,6 @@ export function Fenetre({ ouvert, onFermer, titre, fige = false, large = false, 
     <Dialog open={ouvert} disablePointerDismissal={fige} onOpenChange={(o) => !o && !fige && onFermer()}>
       <DialogContent showCloseButton={false} className={large ? FENETRE.replace("sm:max-w-[400px]", "sm:max-w-[560px]") : FENETRE}>
         <DialogTitle className={TITRE}>{titre}</DialogTitle>
-        <DialogDescription className="sr-only">{titre}</DialogDescription>
         {children}
       </DialogContent>
     </Dialog>
@@ -183,47 +183,40 @@ export type ElementMenu = { texte: string; faire: () => void; rouge?: boolean; s
 
 /**
  * Le menu « … » d'une ligne ou d'une tête (toile, .kd-menu) : nos propres éléments, sans contour, ceux qui coupent en rouge
- * sous un trait. Un clic au-dehors ou Échap le ferme ; choisir un élément le ferme avant le geste.
+ * sous un trait. Le menu de Base UI le porte : au clavier, et à sa place à l'écran (au téléphone, une ligne range ses gestes
+ * à gauche : le menu ne sort plus de l'écran). Choisir un élément le ferme avant le geste.
  */
 export function MenuPlus({ nom, elements }: { nom: string; elements: ElementMenu[] }) {
-  const [ouvert, setOuvert] = useState(false);
   if (!elements.length) return null;
   return (
-    <div className="relative flex-none" onKeyDown={(e) => e.key === "Escape" && setOuvert(false)}>
-      <button
-        type="button"
+    <Menu.Root>
+      <Menu.Trigger
         aria-label={nom}
         title={nom}
-        aria-haspopup="menu"
-        aria-expanded={ouvert}
-        onClick={() => setOuvert(!ouvert)}
-        className="grid size-10 place-items-center rounded-full text-muted-ink hover:bg-champ hover:text-ink aria-expanded:bg-champ aria-expanded:text-ink"
+        className="grid size-10 flex-none place-items-center rounded-full text-muted-ink hover:bg-champ hover:text-ink data-popup-open:bg-champ data-popup-open:text-ink"
       >
         <Icone nom="plusDe" />
-      </button>
-      {ouvert && (
-        <>
-          <button type="button" tabIndex={-1} aria-label={TA.fermer} onClick={() => setOuvert(false)} className="fixed inset-0 z-[24] cursor-default" />
-          <div role="menu" aria-label={nom} className="kd-entre absolute top-11 right-0 z-[25] flex w-[260px] flex-col gap-0.5 rounded-2xl bg-flottant p-1.5 shadow-doux">
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50 outline-none">
+          <Menu.Popup
+            aria-label={nom}
+            className="flex w-[260px] max-w-[calc(100vw-16px)] origin-(--transform-origin) flex-col gap-0.5 rounded-2xl bg-flottant p-1.5 shadow-doux outline-none transition-[opacity,translate,scale] duration-200 ease-[cubic-bezier(.22,1,.36,1)] data-ending-style:opacity-0 data-starting-style:-translate-y-1.5 data-starting-style:scale-[.96] data-starting-style:opacity-0 motion-reduce:transition-none"
+          >
             {elements.map((x, i) => (
               <Fragment key={i}>
-                {x.separe && <span aria-hidden className="mx-2.5 my-1 h-(--fin) flex-none bg-(--trait)" />}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOuvert(false);
-                    x.faire();
-                  }}
-                  className={"flex min-h-10 flex-none items-center rounded-[10px] px-3 py-2 text-left text-[14px] hover:bg-champ-5 " + (x.rouge ? "text-rouge" : "text-ink")}
+                {x.separe && <Menu.Separator className="mx-2.5 my-1 h-(--fin) flex-none bg-(--trait)" />}
+                <Menu.Item
+                  onClick={x.faire}
+                  className={"flex min-h-10 flex-none cursor-default items-center rounded-[10px] px-3 py-2 text-left text-[14px] outline-none select-none data-highlighted:bg-champ-5 " + (x.rouge ? "text-rouge" : "text-ink")}
                 >
                   {x.texte}
-                </button>
+                </Menu.Item>
               </Fragment>
             ))}
-          </div>
-        </>
-      )}
-    </div>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }

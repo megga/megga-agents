@@ -193,7 +193,7 @@ export function LigneBloc({ gauche, nom, sous, sousClasse = "text-muted-ink", dr
         {droite !== undefined && <span className="hidden text-[13px] leading-[18px] tabular-nums @max-[700px]:block">{droite}</span>}
       </span>
       {droite !== undefined && <span className="flex-none text-[13px] tabular-nums @max-[700px]:hidden">{droite}</span>}
-      {children && <div className="flex flex-none items-center gap-2">{children}</div>}
+      {children && <div className="flex flex-none items-center gap-2 @max-[700px]:max-w-full @max-[700px]:flex-wrap">{children}</div>}
     </Racine>
   );
 }

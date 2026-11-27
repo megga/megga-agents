@@ -14,6 +14,7 @@ import { joursDe } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 import { bento } from "@/lib/admin/vue";
 import { pret } from "@/lib/base";
+import { MarquePagePleine } from "@/components/admin/rail-dossiers";
 
 // La Vue d'ensemble en bento (modèle Dossiers, toile Console MEGGA, lot D2) : l'activité et la santé de la période, jamais
 // l'argent (Argent, page Coûts). Le moteur (clients.voir) : tout vient du relevé chiffré (une lecture pour tous les clients,
@@ -161,7 +162,7 @@ export default async function VueEnsemble({ searchParams }: PageProps<"/admin">)
   const carteConsole = comptes ? <CarteConsole jours={jours} seule={!moteur} /> : null;
   return (
     // Toute la largeur, et le bento tient dans l'écran (la toile) ; plus étroit, il passe en deux colonnes puis en une, et défile.
-    <div className="kd-plein flex min-h-0 w-full flex-1 flex-col gap-3.5 overflow-y-auto px-6 pt-[22px] pb-6 [scrollbar-width:thin] @max-[1000px]:block @max-[1000px]:*:mb-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-3.5 @max-[700px]:pb-4">
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-3.5 overflow-y-auto px-6 pt-[22px] pb-6 [scrollbar-width:thin] @max-[1000px]:block @max-[1000px]:*:mb-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-3.5 @max-[700px]:pb-4">
       <div className="flex flex-none flex-wrap items-center gap-3 @max-[700px]:gap-y-2.5 @max-[700px]:pr-[52px]">
         {titre}
         {clones && <ChoixPopulation actif="/admin" />}
@@ -172,6 +173,7 @@ export default async function VueEnsemble({ searchParams }: PageProps<"/admin">)
       ) : (
         <div className="kd-entre grid grid-cols-12 gap-3.5 @max-[1000px]:grid-cols-2 @max-[700px]:grid-cols-1">{carteConsole}</div>
       )}
+      <MarquePagePleine />
     </div>
   );
 }

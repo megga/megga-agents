@@ -94,6 +94,7 @@ describe("la non-escalade", () => {
     expect(peutDonnerRole(s, { id: "superadmin", droits: DROITS })).toBe(true);
     expect(peutEcrireRole(s, DROITS, null)).toBe(true);
     expect(peutToucherMembre(s, { utilisateur: "t", role: "superadmin" })).toBe(true);
+    expect(peutToucherMembre(s, { utilisateur: "s", role: "superadmin" })).toBe(false); // pas même sa propre ligne
     expect(perimetreInclus(s, "tous")).toBe(true);
     expect(peutCreerClient(acces({ droits: ["clients.creer"] }))).toBe(true);
     const l = acces({ utilisateur: "l", droits: ["clients.voir"] });

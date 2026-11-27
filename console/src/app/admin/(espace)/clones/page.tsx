@@ -142,8 +142,18 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
       {typeof brut === "string" && brut && !id && <Bandeau etat="warn">{TCA.identifiantInvalide}</Bandeau>}
       {id && !souci && !f && <Bandeau etat="faint">{TCA.introuvable}</Bandeau>}
       {f && <FicheClone f={f} a={a} />}
+      {id && !f && <CompteSansFiche titulaire={id} a={a} />}
     </>
   );
+}
+
+/**
+ * La fiche ne se lit pas (la porte muette, ou le clone introuvable chez elle) : les gestes sur le compte du titulaire restent,
+ * lus dans la base de la console seule, comme l'ancien écran Comptes (un compte à suspendre n'attend pas la porte).
+ */
+async function CompteSansFiche({ titulaire, a }: { titulaire: string; a: Acces }) {
+  const compte = peut(a, "comptes.gerer") ? await gestesDuClone(await pret(), a, titulaire) : null;
+  return compte ? <GestesCompte {...compte} /> : null;
 }
 
 export const instant = false;

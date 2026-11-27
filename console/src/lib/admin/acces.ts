@@ -117,10 +117,14 @@ export function peutEcrireRole(a: Acces, droits: readonly Droit[], roleId: strin
   return peut(a, "equipe.gerer") && droitsTenus(a, droits);
 }
 
-/** Sans être superadmin, on ne touche ni à sa propre ligne ni à un superadmin. */
+/**
+ * Personne ne touche à sa propre ligne, pas même un superadmin (comme l'écran ; choix de Julien du 28.11.2026) ; sans être
+ * superadmin, on ne touche pas non plus à un superadmin.
+ */
 export function peutToucherMembre(a: Acces, cible: { utilisateur: string; role: string }): boolean {
+  if (cible.utilisateur === a.utilisateur) return false;
   if (a.superadmin) return true;
-  return peut(a, "equipe.gerer") && cible.utilisateur !== a.utilisateur && cible.role !== SUPERADMIN;
+  return peut(a, "equipe.gerer") && cible.role !== SUPERADMIN;
 }
 
 /** Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. */

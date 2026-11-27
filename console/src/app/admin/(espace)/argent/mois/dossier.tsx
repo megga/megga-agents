@@ -6,9 +6,10 @@ import { peut, type Acces } from "@/lib/admin/acces";
 import { moisArgent, type LigneArgent } from "@/lib/admin/argent";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { bornerPayants } from "@/lib/admin/payants";
+import { agregerReleves } from "@/lib/admin/releves";
 import { TA } from "@/lib/admin/textes";
 import { jourZurich } from "@/lib/admin/usage";
-import { DossierArgent } from "../cadre";
+import { DossierArgent, SansAtelier } from "../cadre";
 import { LienPaiement } from "../paiement";
 import { BoutonRecharge } from "../recharge";
 
@@ -55,17 +56,21 @@ function Court({ l, children, geste }: { l: LigneArgent; children: React.ReactNo
 }
 
 export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2" }) {
-  const [lu, liste, r] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients()), ouRefus(atelier.releves(30))]);
-  if (lu instanceof RefusChamps) return null; // la liste le dit déjà, au-dessus
+  // 31 jours de relevé : le 1er du mois y est encore le 31.
+  const [lu, liste, r] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients()), ouRefus(atelier.releves(31))]);
+  if (lu instanceof RefusChamps) return <SansAtelier message={lu.message} />;
   const v = bornerPayants(a, lu);
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
   const m = moisArgent(v, r instanceof RefusChamps ? null : r, a, noms, jourZurich(new Date()));
   const recharge = peut(a, "tarifs.regler");
   const maxPoste = Math.max(0, ...m.postes.map((p) => p.cout));
+  // Les postes sans tarif ne sont pas comptés : le coût serait sous-estimé sans le dire (comme la page Coûts d'avant, lot D2).
+  const sansTarif = r instanceof RefusChamps ? [] : agregerReleves(r, a).sansTarif;
   return (
     <DossierArgent icone="calendrier" nom={m.nom} sous={TA.enCoursJours(m.jour, m.jours)} niveau={niveau}>
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
       {v.releve_lisible && m.marge === null && v.devise_couts && <Bandeau etat="warn">{TA.devisesDifferentes(v.devise, v.devise_couts)}</Bandeau>}
+      {sansTarif.length > 0 && <Bandeau etat="warn">{TA.sansTarif(sansTarif.map(TA.nomPoste).join(", "))}</Bandeau>}
       <div className="grid grid-cols-4 gap-2.5 @max-[1300px]:grid-cols-2">
         <Case etiquette={TA.revenu} valeur={TA.montant(m.revenu)} unite={m.devise} />
         <Case etiquette={TA.cout} valeur={TA.montant(m.cout)} unite={m.deviseCouts}
@@ -138,7 +143,7 @@ export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2"
           <span className={ETIQUETTE}>{TA.enRetard}</span>
           {m.retards.length ? m.retards.map((l) => (
             <Court key={l.client} l={l} geste={recharge ? <LienPaiement client={l.client} portail={l.stripeRelie} /> : undefined}>
-              <span className="text-[12.5px] leading-4 text-warn">{l.sansStripe ? TA.sansStripe : TA.statutsAbonnement.retard}</span>
+              {l.sansStripe && <span className="text-[12.5px] leading-4 text-warn">{TA.sansStripe}</span>}
             </Court>
           )) : <span className={SOUS}>{TA.aucunEnRetard}</span>}
         </section>

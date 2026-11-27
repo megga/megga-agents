@@ -43,7 +43,8 @@ export function Sous({ children, className = "" }: { children: React.ReactNode; 
  * (le jour, la valeur) ; format : la valeur d'un jour, en texte.
  */
 export function BarresJours({ serie, format, nom }: { serie: Point[]; format: (n: number) => string; nom: string }) {
-  const max = Math.max(1, ...serie.map((p) => p.valeur));
+  const plus = Math.max(0, ...serie.map((p) => p.valeur));
+  const max = plus > 0 ? plus : 1;
   return (
     <ul aria-label={nom} className="m-0 mt-1 flex min-h-[72px] flex-1 list-none items-end gap-1 p-0 @max-[700px]:h-[88px] @max-[700px]:flex-none">
       {serie.map((p, i) => (

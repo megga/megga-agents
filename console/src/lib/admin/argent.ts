@@ -4,9 +4,11 @@ import type { Releves } from "./releves";
 import type { Point } from "./vue";
 
 // Argent en Dossiers (toile Console MEGGA, C-Argent, lot D3) : le dossier du mois en cours. L'atelier ne garde que ce mois-ci
-// (GET /abonnements) : les mois passés viendront avec son historique. Le revenu, le coût et la marge sont ceux des abonnés,
-// comme l'atelier les compte ; le coût par jour et par poste vient du relevé chiffré, pour ces mêmes abonnés et ces mêmes
-// jours. Fonction pure : les payants arrivent bornés au périmètre (bornerPayants), le relevé l'est ici.
+// (GET /abonnements) : les mois passés viendront avec son historique. Le mois est le mois civil, du 1er à aujourd'hui (choix
+// de Julien du 28.11.2026) : l'atelier compte chaque abonné de sa date anniversaire à la suivante, ce qui ne fait pas un mois
+// commun. Le coût, par jour, par poste et par abonné, vient donc du relevé chiffré depuis le 1er (tous d'accord entre eux) ;
+// le revenu reste celui de l'atelier (le prix du mois et les recharges) ; la marge en découle. Les conversations restent
+// celles de l'enveloppe de chacun. Fonction pure : les payants arrivent bornés au périmètre (bornerPayants), le relevé l'est ici.
 
 const MOIS = new Intl.DateTimeFormat("fr-CH", { month: "long", year: "numeric", timeZone: "UTC" });
 const MOIS_COURT = new Intl.DateTimeFormat("fr-CH", { month: "long", timeZone: "UTC" });
@@ -68,51 +70,64 @@ function debutDuMois(aujourdhui: string): string {
   return `${aujourdhui.slice(0, 7)}-01`;
 }
 
-/** Le mois en cours : son premier jour (celui de l'atelier, sinon celui d'aujourd'hui), son nom, où l'on en est. */
-export function moisCourant(v: Pick<VuePayants, "clients">, aujourdhui: string) {
-  const debut = v.clients[0]?.mois.debut ?? debutDuMois(aujourdhui);
+/** Le mois en cours, le mois civil d'aujourd'hui (AAAA-MM-JJ, à Zurich) : son premier jour, son nom, où l'on en est. */
+export function moisCourant(aujourdhui: string) {
+  const debut = debutDuMois(aujourdhui);
   const d = new Date(`${debut}T00:00:00Z`);
   const jours = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  const jour = Math.min(jours, Math.max(1, Math.round((Date.parse(`${aujourdhui}T00:00:00Z`) - d.getTime()) / 86_400_000) + 1));
+  const jour = Math.min(jours, Math.max(1, Number(aujourdhui.slice(8, 10))));
   return { debut, d, jours, jour, nom: majuscule(MOIS.format(d)), court: majuscule(MOIS_COURT.format(d)) };
 }
 
 export function moisArgent(v: VuePayants, r: Releves | null, a: Acces, noms: ReadonlyMap<string, string | null>, aujourdhui: string): MoisArgent {
-  const { debut, d, jours, jour, nom, court } = moisCourant(v, aujourdhui);
+  const { debut, d, jours, jour, nom, court } = moisCourant(aujourdhui);
   const forfaits = new Map(v.catalogue.forfaits.map((f) => [f.id, f]));
   const memeDevise = v.devise_couts === null || v.devise_couts === v.devise;
-  const lignes: LigneArgent[] = v.clients.map((l: LignePayant) => ({
-    client: l.client,
-    nom: l.entreprise || noms.get(l.client) || l.client,
-    forfait: forfaits.get(l.abonnement.forfait) ?? null,
-    rythme: l.abonnement.rythme,
-    statut: l.abonnement.statut,
-    consommees: l.consommees,
-    enveloppe: l.enveloppe,
-    revenu: l.revenu,
-    cout: l.cout,
-    marge: l.marge,
-    multiple: memeDevise && l.cout > 0 && l.marge !== null ? arrondi(l.revenu / l.cout, 1) : null,
-    proche: l.proche,
-    sansStripe: !!l.stripe && !l.stripe.relie && l.abonnement.statut !== "parti",
-    stripeRelie: !!l.stripe?.relie,
-    rechargeEnCours: !!l.stripe?.recharge_en_cours,
-  }));
-  // Le relevé des abonnés, jour par jour depuis le début du mois.
+  // Le relevé des abonnés, jour par jour depuis le 1er du mois : le coût par jour, par poste et par abonné, les personnes.
   const abonnes = new Set(v.clients.map((l) => l.client));
   const parJour = new Map<string, number>();
   for (let i = 0; i < jour; i++) parJour.set(new Date(d.getTime() + i * 86_400_000).toISOString().slice(0, 10), 0);
   const postes = new Map<string, number>();
+  const parAbonne = new Map<string, number>();
+  let personnes = 0;
   for (const c of r ? filtrerClients(a, r.clients) : []) {
     if (!abonnes.has(c.id)) continue;
     for (const [j, x] of Object.entries(c.jours)) {
       if (!parJour.has(j)) continue;
       parJour.set(j, parJour.get(j)! + (x.cout ?? 0));
+      parAbonne.set(c.id, (parAbonne.get(c.id) ?? 0) + (x.cout ?? 0));
+      personnes += x.personnes;
       for (const [p, montant] of Object.entries(x.postes ?? {})) postes.set(p, (postes.get(p) ?? 0) + montant);
     }
   }
+  // Sans relevé lisible, le coût que l'atelier compte (depuis la date anniversaire de chacun) : mieux qu'un coût nul.
+  const coutDe = (l: LignePayant) => (r ? arrondi(parAbonne.get(l.client) ?? 0, 4) : l.cout);
+  const multipleDe = (revenu: number, cout: number) => (memeDevise && cout > 0 ? arrondi(revenu / cout, 1) : null);
+  const lignes: LigneArgent[] = v.clients.map((l: LignePayant) => {
+    const cout = coutDe(l);
+    return {
+      client: l.client,
+      nom: l.entreprise || noms.get(l.client) || l.client,
+      forfait: forfaits.get(l.abonnement.forfait) ?? null,
+      rythme: l.abonnement.rythme,
+      statut: l.abonnement.statut,
+      consommees: l.consommees,
+      enveloppe: l.enveloppe,
+      revenu: l.revenu,
+      cout,
+      marge: memeDevise ? arrondi(l.revenu - cout) : null,
+      multiple: multipleDe(l.revenu, cout),
+      proche: l.proche,
+      sansStripe: !!l.stripe && !l.stripe.relie && l.abonnement.statut !== "parti",
+      stripeRelie: !!l.stripe?.relie,
+      rechargeEnCours: !!l.stripe?.recharge_en_cours,
+    };
+  });
   const t = v.totaux;
+  const cout = r ? arrondi([...parJour.values()].reduce((n, x) => n + x, 0), 4) : t.cout;
   const consommees = lignes.reduce((n, l) => n + l.consommees, 0);
+  // Le coût d'une conversation : le coût du mois sur les personnes servies depuis le 1er (sans relevé, sur l'enveloppe).
+  const servies = r ? personnes : consommees;
   const part = (l: LigneArgent) => (l.enveloppe > 0 ? l.consommees / l.enveloppe : 0);
   return {
     debut,
@@ -123,13 +138,14 @@ export function moisArgent(v: VuePayants, r: Releves | null, a: Acces, noms: Rea
     devise: v.devise,
     deviseCouts: v.devise_couts ?? v.devise,
     revenu: t.revenu,
-    cout: t.cout,
-    marge: t.marge,
-    multiple: t.marge !== null && t.cout > 0 ? arrondi(t.revenu / t.cout, 1) : null,
+    cout,
+    marge: memeDevise ? arrondi(t.revenu - cout) : null,
+    multiple: multipleDe(t.revenu, cout),
     vise: v.catalogue.multiplicateur,
-    parConversation: consommees > 0 ? arrondi(t.cout / consommees, 4) : null,
+    parConversation: servies > 0 ? arrondi(cout / servies, 4) : null,
     consommees,
-    vendues: lignes.reduce((n, l) => n + l.enveloppe, 0),
+    // Les conversations vendues : les enveloppes de tous les abonnés, sauf les partis (choix de Julien du 28.11.2026).
+    vendues: lignes.reduce((n, l) => n + (l.statut === "parti" ? 0 : l.enveloppe), 0),
     coutParJour: [...parJour.entries()].map(([jourIso, valeur]) => ({ jour: jourIso, valeur: arrondi(valeur, 4) })),
     postes: [...postes.entries()].map(([poste, cout]) => ({ poste, cout: arrondi(cout, 4) })).sort((x, y) => y.cout - x.cout || x.poste.localeCompare(y.poste)),
     statuts: { actif: t.actif, essai: t.essai, retard: t.retard, parti: t.parti },

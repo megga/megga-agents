@@ -6,7 +6,7 @@ import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { FormAbonnement, FormRecharge } from "../../payants/forfaits/abonnement";
 import { FormCatalogue } from "../../payants/forfaits/catalogue";
-import { DossierArgent } from "../cadre";
+import { DossierArgent, SansAtelier } from "../cadre";
 
 // Le dossier des forfaits (couts.voir pour le lire, toile Console MEGGA, C-Argent) : chaque forfait, son prix, ses
 // conversations, ses abonnés, sa recharge. Le catalogue se règle avec tarifs.regler sur un périmètre complet ; l'abonnement
@@ -18,14 +18,14 @@ const LIGNE = "grid min-h-11 grid-cols-[minmax(0,1fr)_120px_130px_80px] items-ce
 export default async function PageForfaits() {
   const a = await gardePage("couts.voir");
   const [lu, liste] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients())]);
-  if (lu instanceof RefusChamps) return null; // la liste d'Argent le dit déjà
+  if (lu instanceof RefusChamps) return <SansAtelier message={lu.message} />;
   const v = bornerPayants(a, lu);
   const c = v.catalogue;
   const regle = peut(a, "tarifs.regler");
-  const abonnements = new Map(lu.clients.map((l) => [l.client, l.abonnement]));
+  const abonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const abonnes = (id: string) => v.clients.filter((l) => l.abonnement.forfait === id && l.abonnement.statut !== "parti").length;
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
-    id: x.id, nom: x.entreprise || x.id, abonnement: abonnements.get(x.id) ?? null,
+    id: x.id, nom: x.entreprise || x.id, abonnement: abonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!abonnements.get(x.id)?.stripe?.relie,
   }));
   return (
     <DossierArgent icone="forfait" nom={TA.forfaits} sous={TA.multipleVise(c.multiplicateur)} niveau="h1">
@@ -53,7 +53,6 @@ export default async function PageForfaits() {
         </section>
       )}
       {regle && liste instanceof RefusChamps && <Bandeau etat="warn">{liste.message}</Bandeau>}
-      {regle && !c.forfaits.length && <Bandeau etat="faint">{TA.aucunForfait}</Bandeau>}
       {regle && c.forfaits.length > 0 && clients.length > 0 && (
         <>
           <FormAbonnement clients={clients} forfaits={c.forfaits} />

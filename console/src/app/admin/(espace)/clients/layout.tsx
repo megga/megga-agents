@@ -1,14 +1,16 @@
 import { filtrerClients, peutCreerClient } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { gardePage } from "@/lib/admin/garde";
-import { agregerReleves, type Sante } from "@/lib/admin/releves";
+import { agregerReleves, completer, type Sante } from "@/lib/admin/releves";
 import { etatClient } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 import { CadreClients, type LigneListe } from "./cadre";
 
 // Les clients en Dossiers (toile Console MEGGA, 27.11.2026) : la liste à gauche, le dossier du client choisi à droite. La liste
 // vient de l'atelier, bornée au périmètre côté serveur ; l'état de chacun, du relevé chiffré du jour (une seule lecture pour
-// tous, aucun conteneur réveillé). Les soucis passent en tête, sans titre de section : la couleur du mot suffit.
+// tous, aucun conteneur réveillé), complété comme dans la Vue d'ensemble pour les clients hors relevé (une installation
+// révoquée ou silencieuse, un client absent de l'annuaire). Les soucis passent en tête, sans titre de section : la couleur du
+// mot suffit.
 
 /**
  * L'état d'un client dans la liste, avec les mots du dossier et de la vue d'ensemble : le pire d'abord ; en bonne santé, le
@@ -31,7 +33,10 @@ export default async function ListeEtDossier({ children }: LayoutProps<"/admin/c
   const a = await gardePage("clients.voir");
   const [r, releves] = await Promise.all([ouRefus(atelier.clients()), ouRefus(atelier.releves(1))]);
   const sante = new Map<string, Sante>();
-  if (!(releves instanceof RefusChamps)) for (const l of agregerReleves(releves, a).lignes) sante.set(l.client, l.sante);
+  if (!(releves instanceof RefusChamps)) {
+    const v = agregerReleves(releves, a);
+    for (const l of (r instanceof RefusChamps ? v : completer(v, releves, r.clients, a)).lignes) sante.set(l.client, l.sante);
+  }
   const lignes: LigneListe[] =
     r instanceof RefusChamps
       ? []

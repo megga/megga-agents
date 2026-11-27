@@ -18,6 +18,9 @@ import { cleDe } from "@/lib/cle-totp";
 import { navigateurDe } from "@/lib/navigateur";
 import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
 
+/** Un jour, à la manière suisse (27.11.2026), à Zurich. */
+const JOUR = new Intl.DateTimeFormat("fr-CH", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Zurich" });
+
 // Les gestes de Mon compte dans les Réglages (toile Console MEGGA, C-Reglages, lot D5), propres à l'admin : l'espace client et
 // le clone gardent les leurs (components/admin/mon-compte.tsx, components/compte/cles-acces.tsx). Chaque ligne garde son geste
 // (Changer, Ajouter, Activer) ; ce qui retire passe par le « … » de la ligne. Chaque geste se confirme ; un geste sur la double
@@ -95,7 +98,8 @@ function FenetrePhoto({ ouvert, fermer, nom, image }: { ouvert: boolean; fermer:
       <form onSubmit={avant(TA.confirmerPhoto, TA.enregistrerPhoto, () => void enregistrer())} className="flex flex-col gap-[22px]">
         <div className="flex items-center gap-4">
           <Avatar nom={nom} image={image} apercu={apercu?.url} taille={96} />
-          <label className={PETIT + " cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink"}>
+          {/* Dans la fenêtre : le gris de ses champs (champ-5), comme la toile. */}
+          <label className={PETIT.replace("bg-champ ", "bg-champ-5 ").replace("hover:bg-champ-survol", "hover:bg-trait-plein") + " cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink"}>
             <input ref={choix} id="compte-photo" type="file" accept="image/webp,image/jpeg,image/png,image/*" className="sr-only" onChange={(e) => choisir(e.target.files?.[0])} />
             {image || apercu ? TA.changerPhoto : TA.choisirPhoto}
           </label>
@@ -304,7 +308,7 @@ export function DoubleAuthentificationLigne({ active, facteurs }: { active: bool
       <div className="flex flex-col gap-[22px]">
         <div className="flex flex-col gap-2">
           <span className="text-[13px] font-[500] text-muted-ink">{TS.codesSecours}</span>
-          <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl bg-champ p-4 font-mono text-[14px] text-ink select-all">
+          <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl bg-champ-5 p-4 font-mono text-[14px] text-ink select-all">
             {secours.map((c) => (
               <li key={c}>{c}</li>
             ))}
@@ -394,7 +398,9 @@ export function ClesLigne({ cles, facteurs }: { cles: Cle[]; facteurs: Facteurs 
   const [reconnecter, setReconnecter] = useState(false);
   const [renommee, setRenommee] = useState<{ id: string; nom: string } | null>(null);
   const [apresPreuve, setApresPreuve] = useState<(() => Promise<void>) | null>(null);
-  const nomDe = (c: Cle) => c.nom || TS.cleSansNom;
+  // Deux clés au même nom (le même navigateur) se distinguent par le jour de leur ajout : on supprime la bonne.
+  const brut = (c: Cle) => c.nom || TS.cleSansNom;
+  const nomDe = (c: Cle) => (cles.filter((x) => brut(x) === brut(c)).length > 1 ? TA.cleDu(brut(c), JOUR.format(new Date(c.creeLe))) : brut(c));
   /** La fenêtre du renommage refermée : son refus part avec elle. */
   const fermerRenommage = () => {
     setRenommee(null);
@@ -497,7 +503,7 @@ export function AutresAppareils() {
   const { demander, fenetre } = useDemande();
   return (
     <>
-      <button type="button" onClick={() => demander(TA.deconnecterAutresTitre, TA.deconnecterAutres, () => void faire("/api/admin/compte/sessions", "DELETE"))} className={PETIT}>
+      <button type="button" onClick={() => demander(TA.deconnecterAutresTitre, TA.deconnecterAutres, () => void faire("/api/admin/compte/sessions", "DELETE"))} className={PETIT + " text-rouge"}>
         {TA.deconnecterAutres}
       </button>
       <Refus texte={erreur} />
