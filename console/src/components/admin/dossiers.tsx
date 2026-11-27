@@ -1,0 +1,153 @@
+import Link from "next/link";
+import { Icone, type NomIcone } from "@/components/admin/icones";
+import { initiale } from "@/components/console/avatar";
+import { estAdressePhoto } from "@/lib/photo-adresse";
+
+// Les pièces de la console Dossiers que le Journal et l'Équipe partagent (toile Console MEGGA, lot D4) : le visage rond d'un
+// membre, une ligne de liste, le titre d'un groupe, le retour à la liste, le dossier (sa tête, son corps qui défile), un bloc
+// de lignes « clé, valeur ». Large (1000 de cadre et plus) : liste et dossier côte à côte ; plus étroit, l'un ou l'autre.
+
+/** Le titre d'un groupe de la liste (Membres, Invitations, Aujourd'hui…). */
+export const GROUPE = "mx-3 mt-3 mb-1 flex-none text-[13px] font-[500] text-faint first:mt-0.5";
+
+/** Le visage rond d'un membre : sa photo de la console, sinon son initiale, blanc sur l'encre. taille : 40 ou 60. */
+export function Visage({ nom, image, grand = false }: { nom: string; image?: string | null; grand?: boolean }) {
+  const forme = grand ? "size-[60px] text-[22px] @max-[700px]:size-12 @max-[700px]:text-[18px]" : "size-10 text-[15px]";
+  if (estAdressePhoto(image)) {
+    // Une photo de la console, déjà réduite : next/image passerait sans le cookie de session.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={image!} alt="" className={"flex-none rounded-full bg-side object-cover " + forme} />;
+  }
+  return <span aria-hidden className={"grid flex-none place-items-center rounded-full bg-ink font-[600] text-bg " + forme}>{initiale(nom)}</span>;
+}
+
+/** L'icône d'une ligne qui n'est pas une personne (une invitation, un rôle), dans sa case. */
+export function CaseIcone({ nom, grand = false }: { nom: NomIcone; grand?: boolean }) {
+  return grand ? (
+    <span aria-hidden className="grid size-[60px] flex-none place-items-center rounded-[18px] bg-bg text-muted-ink @max-[700px]:size-12">
+      <Icone nom={nom} className="size-6" />
+    </span>
+  ) : (
+    <span aria-hidden className="grid size-10 flex-none place-items-center rounded-xl bg-carte text-muted-ink group-hover:bg-eleve group-aria-[current=page]:bg-eleve @min-[1000px]:group-data-[defaut]:bg-eleve">
+      <Icone nom={nom} />
+    </span>
+  );
+}
+
+/**
+ * Une ligne de la liste, en lien. actif : l'élément de l'adresse ; parDefaut : celui qui s'ouvre d'office à côté de la liste
+ * sur un grand cadre. sousClasse : la couleur de la précision (un refus).
+ */
+export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous, sousClasse = "text-muted-ink", droite }: {
+  href: string;
+  actif: boolean;
+  parDefaut?: boolean;
+  gauche: React.ReactNode;
+  nom: string;
+  sous: string;
+  sousClasse?: string;
+  droite?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      aria-current={actif ? "page" : undefined}
+      data-defaut={parDefaut ? "" : undefined}
+      className="group flex flex-none items-center gap-3.5 rounded-[14px] px-3 py-[11px] text-left transition-colors hover:bg-carte aria-[current=page]:bg-champ @min-[1000px]:data-[defaut]:bg-champ @max-[1000px]:aria-[current=page]:bg-transparent"
+    >
+      {gauche}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <b className="truncate text-[15px] leading-[22px] font-[500] text-ink">{nom}</b>
+        {sous && <span className={"truncate text-[13px] leading-[18px] " + sousClasse}>{sous}</span>}
+      </span>
+      {droite && <span className="flex-none text-[13px] text-faint tabular-nums">{droite}</span>}
+    </Link>
+  );
+}
+
+/** La colonne de la liste : son titre (h1 quand rien n'est choisi), des gestes à droite, le reste qui défile. */
+export function ListeDossiers({ titre, niveau, ouvert, actions, haut, children }: {
+  titre: string;
+  niveau: "h1" | "h2";
+  /** Un élément est dans l'adresse : sur un cadre étroit, la liste s'efface devant le dossier. */
+  ouvert: boolean;
+  actions?: React.ReactNode;
+  /** Ce qui reste au-dessus de la liste qui défile (la recherche, la pilule, un bandeau). */
+  haut?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const Titre = niveau;
+  return (
+    <section aria-label={titre} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
+      <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[88px]">
+        <Titre className="m-0 min-w-0 flex-1 truncate text-[28px] leading-[35px] font-[500] tracking-[-0.84px] text-ink @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{titre}</Titre>
+        {actions}
+      </div>
+      {haut}
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">{children}</div>
+    </section>
+  );
+}
+
+/** La place du dossier, à droite de la liste ; sur un cadre étroit, elle ne se montre que si un élément est choisi. */
+export function PlaceDossier({ ouvert, children }: { ouvert: boolean; children: React.ReactNode }) {
+  return <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>{children}</div>;
+}
+
+/** Le dossier : le retour (cadre étroit), la tête (visage ou icône, nom, précision, gestes à droite), le corps qui défile. */
+export function Dossier({ retour, retourTexte, visuel, nom, sous, niveau, actions, children }: {
+  retour: string;
+  retourTexte: string;
+  visuel: React.ReactNode;
+  nom: string;
+  sous: string;
+  /** h1 quand le dossier est l'élément de l'adresse ; h2 quand il s'ouvre d'office à côté de la liste. */
+  niveau: "h1" | "h2";
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const Titre = niveau;
+  return (
+    <article aria-label={nom} className="kd-entre flex min-h-0 w-full flex-1 flex-col gap-[18px] rounded-3xl bg-carte px-7 pt-6 text-ink @max-[700px]:gap-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-1.5">
+      <Link href={retour} scroll={false} className="-mb-1.5 -ml-2 hidden h-[38px] flex-none items-center gap-0.5 self-start rounded-full pr-3 pl-0.5 text-[15px] font-[500] text-ink hover:bg-champ @max-[1000px]:flex">
+        <Icone nom="gauche" />
+        {retourTexte}
+      </Link>
+      <header className="flex min-h-[60px] flex-wrap items-center gap-4 @max-[700px]:gap-3">
+        {visuel}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Titre className="m-0 truncate text-[22px] leading-[28px] font-[500] tracking-[-0.5px] @max-[700px]:text-[19px] @max-[700px]:leading-[25px]">{nom}</Titre>
+          {sous && <span className="truncate text-[14px] leading-[20px] text-muted-ink">{sous}</span>}
+        </div>
+        {actions && <div className="flex items-center gap-2 @max-[700px]:w-full">{actions}</div>}
+      </header>
+      <div className="-mx-7 flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-7 pb-7 [scrollbar-width:thin] *:flex-none @max-[700px]:-mx-3.5 @max-[700px]:px-3.5 @max-[700px]:pb-[18px]">
+        {children}
+      </div>
+    </article>
+  );
+}
+
+/** Un bloc du dossier, sur le fond de la page. */
+export function Bloc({ children, serre = false }: { children: React.ReactNode; serre?: boolean }) {
+  return <div className={"flex min-w-0 flex-col rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4 " + (serre ? "gap-0.5" : "gap-2.5")}>{children}</div>;
+}
+
+/**
+ * Une ligne « clé, valeur » d'un bloc, avec un geste facultatif à droite (Changer). ample : les lignes de l'Équipe, plus
+ * hautes et à la colonne plus large, qui portent un geste (toile, .ce-kv) ; sinon celles du Journal (.cj-kv).
+ */
+export function CleValeur({ cle, children, geste, ample = false }: { cle: string; children: React.ReactNode; geste?: React.ReactNode; ample?: boolean }) {
+  // Sur un téléphone (cadre de moins de 700), deux colonnes : le geste passe sous la valeur, qui garde toute sa largeur.
+  const mesure = ample
+    ? "min-h-11 grid-cols-[200px_minmax(0,1fr)_auto] @max-[700px]:grid-cols-[118px_minmax(0,1fr)]"
+    : "min-h-[34px] grid-cols-[150px_minmax(0,1fr)_auto] @max-[700px]:grid-cols-[116px_minmax(0,1fr)]";
+  return (
+    <div className={"grid items-center gap-x-4 gap-y-1.5 text-[14px] @max-[700px]:gap-x-2.5 " + mesure}>
+      <span className="text-muted-ink">{cle}</span>
+      <span className="min-w-0 font-[500] wrap-break-word">{children}</span>
+      {geste ? <div className="@max-[700px]:col-start-2 @max-[700px]:justify-self-start">{geste}</div> : <span className="@max-[700px]:hidden" />}
+    </div>
+  );
+}

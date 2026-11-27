@@ -200,16 +200,24 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(ligne(2)).toContainText(TA.enService);
   await expect(ligne(1)).not.toContainText(TA.enService);
 
-  // Le journal garde la mise en service, réussie, sur la boulangerie, avec le courriel du superadmin.
+  // Le journal garde la mise en service, réussie, sur la boulangerie (nommée), faite par le superadmin ; son dossier mène au client.
   await rail(page).getByRole("link", { name: TA.journal, exact: true }).click();
   await expect(titre(page, TA.journal)).toBeVisible();
   const trace = page
-    .getByRole("row")
-    .filter({ hasText: `client:${BOULANGERIE.id}` })
-    .filter({ hasText: TA.actionsJournal["clients.activer"] });
+    .getByRole("link")
+    .filter({ hasText: TA.actionsJournal["clients.activer"] })
+    .filter({ hasText: BOULANGERIE.entreprise });
   await expect(trace).toHaveCount(1);
-  await expect(trace).toContainText(TA.reussi);
-  await expect(trace).toContainText(SUPERADMIN_ESSAI.courriel);
+  await trace.click();
+  await expect(titre(page, TA.actionsJournal["clients.activer"])).toBeVisible();
+  const geste = page.getByRole("article", { name: TA.actionsJournal["clients.activer"] });
+  await expect(geste).toContainText(TA.reussi);
+  await expect(geste.getByRole("link", { name: new RegExp(BOULANGERIE.entreprise) })).toHaveAttribute("href", `/admin/clients/${BOULANGERIE.id}`);
+  // La recherche passe par l'adresse ; un mot sans geste vide la liste.
+  await page.getByRole("searchbox", { name: TA.chercherGeste }).fill("aucun-geste-ainsi");
+  await expect(page.getByText(TA.aucunGesteTrouve)).toBeVisible();
+  await page.getByRole("searchbox", { name: TA.chercherGeste }).fill("");
+  await expect(trace).toHaveCount(1);
   await page.screenshot({ path: "captures/admin-journal.png", fullPage: true });
 
   // Le menu du compte : de l'admin à la console, et retour par « Administration ».
@@ -228,21 +236,23 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const ailleurs = requetesAilleurs(page);
   await rail(page).getByRole("link", { name: TA.equipe, exact: true }).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
-  await page.getByRole("link", { name: TA.invitations, exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/equipe\/invitations$/);
+  // Les adresses d'avant mènent à l'Équipe, où invitations et rôles sont dans la liste.
+  await page.goto("/admin/equipe/invitations");
+  await expect(page).toHaveURL(/\/admin\/equipe$/);
+  await page.getByRole("button", { name: TA.inviter, exact: true }).click();
+  const fenetre = page.getByRole("dialog");
 
   // Le rôle proposé d'abord est le plus étroit ; l'externe est invité au rôle Exploitation, limité au garage.
-  const role = page.getByLabel(TA.role, { exact: true });
-  await expect(role.locator("option:checked")).toHaveText(TA.roleLecture);
-  await page.getByLabel(TA.courriel, { exact: true }).fill(EXTERNE_ESSAI.courriel);
-  await role.selectOption({ label: TA.roleExploitation });
-  await page.getByLabel(TA.externeCase).check();
-  await expect(page.getByText(TA.externeGarde)).toBeVisible();
-  for (const d of DROITS_EXTERNE) await expect(page.getByText(TA.nomsDroits[d], { exact: true })).toBeVisible();
-  await page.getByRole("textbox", { name: TA.uneListe }).fill(GARAGE.id);
+  await expect(fenetre.getByRole("radio", { name: TA.roleLecture, exact: true })).toHaveAttribute("aria-checked", "true");
+  await fenetre.getByLabel(TA.courriel, { exact: true }).fill(EXTERNE_ESSAI.courriel);
+  await fenetre.getByRole("radio", { name: TA.roleExploitation, exact: true }).click();
+  await fenetre.getByRole("switch", { name: TA.externeCase }).click();
+  await expect(fenetre.getByText(TA.externeGarde)).toBeVisible();
+  for (const d of DROITS_EXTERNE) await expect(fenetre).toContainText(TA.nomsDroits[d]);
+  await expect(fenetre.getByRole("radio", { name: TA.tousLesClients })).toBeDisabled();
+  await fenetre.getByRole("textbox", { name: TA.uneListe }).fill(GARAGE.id);
   await page.screenshot({ path: "captures/admin-equipe.png", fullPage: true });
-  await page.getByRole("button", { name: TA.inviter, exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TA.inviter, exact: true }).click(); // chaque geste se confirme
+  await fenetre.getByRole("button", { name: TA.inviter, exact: true }).click();
 
   // Le lien, montré une fois : ni Échap ni un clic au-dehors ne le ferment, seulement « Fermer » ; ensuite il n'est plus nulle part.
   const secret = page.getByRole("dialog");
@@ -254,13 +264,18 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await secret.getByRole("button", { name: TA.fermer, exact: true }).click();
   await expect(secret).toBeHidden();
   await expect(page.getByText(lien)).toHaveCount(0);
-  const enAttente = page.getByRole("row").filter({ hasText: EXTERNE_ESSAI.courriel });
+  // L'invitation en attente, dans la liste puis en dossier : externe, limitée au garage.
+  await page.getByRole("link").filter({ hasText: EXTERNE_ESSAI.courriel }).click();
+  const enAttente = page.getByRole("article", { name: EXTERNE_ESSAI.courriel });
+  await expect(enAttente).toContainText(TA.invitationEnAttente);
   await expect(enAttente).toContainText(TA.externe);
   await expect(enAttente).toContainText(GARAGE.id);
-  // À 800 px, l'invitation en attente se lit sans défilement de côté : ses colonnes secondaires se replient sous le courriel.
+  // À 800 px, le dossier de l'invitation prend la place de la liste, sans défilement de côté ; son retour ramène la liste.
   await page.setViewportSize({ width: 800, height: 900 });
   await expect(enAttente).toContainText(GARAGE.id);
-  expect(await tableauxQuiDefilent(page)).toEqual([]);
+  expect(await deborde(page)).toBe(false);
+  await enAttente.getByRole("link", { name: TA.retourEquipe, exact: true }).click();
+  await expect(titre(page, TA.equipe)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // L'externe, dans son propre navigateur : il rejoint par le lien, qui mène à l'espace client (app.localhost, comme
@@ -535,7 +550,9 @@ test("le superadmin règle son compte : nom, photo, mot de passe, double authent
   await anonyme.close();
   await rail(page).getByRole("link", { name: TA.equipe, exact: true }).click();
   await expect(titre(page, TA.equipe)).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: SUPERADMIN_ESSAI.courriel }).locator(`img[src="${adresse}"]`)).toBeVisible();
+  // Son propre dossier s'ouvre à côté de la liste, sa photo en tête ; la liste la montre aussi.
+  await expect(page.getByRole("article").locator(`img[src="${adresse}"]`)).toBeVisible();
+  await expect(page.getByRole("link").filter({ hasText: "Chef Renommé" }).locator(`img[src="${adresse}"]`)).toBeVisible();
 
   // Le téléphone, en clair : la page ne défile pas de côté.
   await page.goto("/admin/compte");

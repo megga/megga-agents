@@ -7,7 +7,6 @@ import PageComptes from "@/app/admin/(espace)/comptes/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
 import { Barres } from "@/components/admin/barres";
-import { Tableau } from "@/components/admin/tableau";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
@@ -227,15 +226,28 @@ describe("la carte Console de la vue d'ensemble", () => {
 });
 
 describe("le Journal, qui note les gestes sur les comptes", () => {
-  it("replie toutes ses colonnes sauf la première dans un cadre étroit, Détail compris, sans largeur fixe", async () => {
+  it("chaque geste en ligne, rangé par jour ; le plus récent ouvert à côté, avec son résultat et son détail en clé, valeur", async () => {
     etat.qui = "chef";
     await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok",
       detail: { motif: "Un motif assez long pour remplir la colonne du détail du journal" } });
-    const arbre = await PageJournal({ searchParams: Promise.resolve({}) } as never);
-    const [tableau] = elements(arbre, Tableau);
-    expect(tableau.props.colonnes).toEqual([TA.quand, TA.qui, TA.quoi, TA.surQuoi, TA.resultat, TA.detail]);
-    expect(tableau.props.replier).toEqual([1, 2, 3, 4, 5]);
-    expect(await html(arbre)).not.toMatch(/[\s"]w-\[340px\]/);
+    const h = await html(await PageJournal({ searchParams: Promise.resolve({}) } as never));
+    expect(h).toContain(`<h1 class="m-0 min-w-0 flex-1 truncate`);
+    expect(h).toContain(enHtml(TA.aujourdhui));
+    expect(h).toContain(enHtml(TA.actionsJournal["comptes.suspendu"]));
+    expect(h).toContain(TA.reussi);
+    expect(h).toContain("Un motif assez long pour remplir la colonne du détail du journal");
+    expect(h).toContain('href="/admin/journal?g=1"');
+    expect(h).not.toMatch(/[\s"]w-\[340px\]/);
+  });
+
+  it("un geste refusé dit sa raison ; le geste de l'adresse (?g=) prend le h1, hors de ce que le membre voit il n'est pas montré", async () => {
+    etat.qui = "chef";
+    await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "refuse 403", detail: null });
+    const h = await html(await PageJournal({ searchParams: Promise.resolve({ g: "1" }) } as never));
+    expect(h).toContain(TA.refuseCourt);
+    expect(h).toContain(enHtml(TA.raisons["403"]));
+    expect(h).toMatch(/<h1[^>]*>Suspendre un compte<\/h1>/);
+    expect(await html(await PageJournal({ searchParams: Promise.resolve({ g: "99" }) } as never))).not.toMatch(/<h1[^>]*>Suspendre/);
   });
 });
 
