@@ -266,7 +266,7 @@ describe("la garde des pages", () => {
     await membre(etat.db, { utilisateur: "p", role: "lecture", perimetre: ["garage-essai"] });
     await roleVide(etat.db);
     await membre(etat.db, { utilisateur: "v", role: "vide" });
-    await expect(gardePage()).rejects.toThrow("redirect:/connexion?retour=/admin");
+    await expect(gardePage()).rejects.toThrow("redirect:/admin/connexion");
     etat.qui = "c";
     await expect(gardePage()).rejects.toThrow("404");
     etat.qui = "v";
@@ -290,14 +290,17 @@ describe("la garde des pages", () => {
 });
 
 describe("le tri de /admin, avant toute page", () => {
-  it("envoie à la connexion sans cookie, sauf la page d'une invitation", async () => {
+  it("envoie à l'entrée de l'équipe sans cookie, sauf la page d'une invitation et l'entrée elle-même", async () => {
     const vers = (url: string) => proxy(new NextRequest(url)).headers.get("location");
-    expect(vers("http://localhost/admin/clients")).toBe("http://localhost/connexion?retour=/admin");
-    expect(vers("http://localhost/admin")).toBe("http://localhost/connexion?retour=/admin");
+    expect(vers("http://localhost/admin/clients")).toBe("http://localhost/admin/connexion");
+    expect(vers("http://localhost/admin")).toBe("http://localhost/admin/connexion");
     expect(vers("http://localhost/")).toBe("http://localhost/connexion");
     expect(vers("http://localhost/admin/invitation/abc")).toBeNull();
     expect(vers("http://localhost/admin/invitation")).toBeNull();
-    expect(vers("http://localhost/admin/invitations")).toBe("http://localhost/connexion?retour=/admin");
+    expect(vers("http://localhost/admin/invitations")).toBe("http://localhost/admin/connexion");
+    expect(vers("http://localhost/admin/connexion")).toBeNull();
+    expect(vers("http://localhost/admin/connexion/code")).toBeNull();
+    expect(vers("http://localhost/admin/connexions")).toBe("http://localhost/admin/connexion");
     const avecCookie = new NextRequest("http://localhost/admin/clients", { headers: { cookie: "better-auth.session_token=x" } });
     expect(proxy(avecCookie).headers.get("location")).toBeNull();
     expect(config.matcher).toEqual(["/", "/admin/:path*"]);

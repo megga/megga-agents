@@ -94,7 +94,7 @@ describe("la page Mon compte", () => {
   });
 
   it("sans session, la connexion ; sans être membre, 404", async () => {
-    await expect(PageMonCompte()).rejects.toThrow("redirect:/connexion?retour=/admin");
+    await expect(PageMonCompte()).rejects.toThrow("redirect:/admin/connexion");
     await compte(etat.db, { id: "c", courriel: "c@megga.test" });
     etat.qui = "c";
     await expect(PageMonCompte()).rejects.toThrow("404");

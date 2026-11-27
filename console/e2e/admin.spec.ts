@@ -1,11 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { DROITS_EXTERNE } from "../src/lib/admin/droits";
+import { TS } from "../src/lib/admin/textes-securite";
 import { TA } from "../src/lib/admin/textes";
 import { T } from "../src/lib/textes";
+import { TC } from "../src/lib/textes-clone";
 import { EXTERNE_ESSAI, ORDINAIRE_ESSAI, SUPERADMIN_ESSAI } from "./compte";
+import { connexion } from "./connexion";
 
 // Les parcours de l'admin, joués en série sur la même base (playwright.config.ts) : le superadmin du premier sert aux suivants,
 // le compte ordinaire du troisième au quatrième. L'atelier d'essai (agents/atelier_essai.py) fournit les clients.
@@ -69,6 +74,20 @@ async function connecter(page: Page, compte: { courriel: string; motDePasse: str
   await expect(page).toHaveURL(/\/$/);
 }
 
+/**
+ * L'entrée de l'équipe, dans la DA de la console (.dossiers) : sans session, /admin y mène. Seule la page affichée compte :
+ * Next garde la précédente, cachée, dans le document.
+ */
+async function entree(page: Page) {
+  await page.goto("/admin");
+  await expect(page).toHaveURL(/\/admin\/connexion$/);
+  await expect(page.locator(".dossiers:visible")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: T.connexionTitre, level: 1 })).toBeVisible();
+}
+
+/** Le code du moment, comme l'application le montrerait, d'après la clé affichée (par groupes de quatre). */
+const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode(cle.replace(/\s/g, "")))).totp();
+
 /** Ouvre un lien d'invitation, crée le compte (le courriel est celui de l'invitation) et rejoint l'admin. */
 async function rejoindre(page: Page, lien: string, compte: { nom: string; courriel: string; motDePasse: string }, arrivee = /\/admin$/) {
   await page.goto(lien);
@@ -111,6 +130,11 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   });
   const lien = sortie.trim().split("\n").at(-1) ?? "";
   expect(lien.startsWith(`${baseURL}/admin/invitation/`)).toBe(true);
+  // L'invitation d'un membre de MEGGA, sur l'admin : la DA de la console ; « Se connecter » mène à l'entrée de l'équipe.
+  await page.goto(lien);
+  await expect(page.locator(".dossiers:visible")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: TA.seConnecter, exact: true })).toHaveAttribute("href", "/admin/connexion?retour=/admin/invitation");
+  await page.screenshot({ path: "captures/admin-invitation.png", fullPage: true });
   await rejoindre(page, lien, SUPERADMIN_ESSAI);
 
   // La vue d'ensemble, d'après le relevé chiffré : les tuiles, dont le coût ; la santé de chaque client, la pire d'abord.
@@ -236,13 +260,21 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   const contexte = await navigateur(browser, baseURL);
   const externe = await contexte.newPage();
   const ailleursExterne = requetesAilleurs(externe);
+  // Son invitation garde la DA de l'espace client ; « Se connecter » mène à la connexion des clients.
+  await externe.goto(lien);
+  await expect(externe.getByRole("heading", { name: TA.invitationTitre })).toBeVisible();
+  await expect(externe.locator(".dossiers")).toHaveCount(0);
+  await expect(externe.getByRole("link", { name: TA.seConnecter, exact: true })).toHaveAttribute("href", "/connexion?retour=/admin/invitation");
   // Un client d'une seule entreprise arrive dans l'espace de celle-ci, jamais dans la vue d'ensemble ; /admin l'y renvoie aussi.
   await rejoindre(externe, lien, EXTERNE_ESSAI, new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
   await externe.goto(`${APP}/admin`);
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
-  // L'adresse de l'admin (sans session ici) ne lui ouvre rien : la connexion.
+  // L'adresse de l'admin (sans session ici) ne lui ouvre rien : l'entrée de l'équipe.
   await externe.goto("/admin/clients");
-  await expect(externe).toHaveURL(/\/connexion/);
+  await expect(externe).toHaveURL(/\/admin\/connexion$/);
+  // L'entrée de l'équipe ne vit pas sur l'espace client : l'adresse de l'admin.
+  await externe.goto(`${APP}/admin/connexion`);
+  await expect(externe).toHaveURL(new RegExp(`^${new URL(baseURL!).origin}/admin/connexion$`));
 
   // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
   for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte"]) {
@@ -420,8 +452,9 @@ function png(largeur: number, hauteur: number): Buffer {
   return Buffer.concat([signature, morceau("IHDR", entete), morceau("IDAT", deflateSync(lignes)), morceau("IEND", Buffer.alloc(0))]);
 }
 
-// Le dernier parcours : il change le mot de passe du superadmin et ferme sa session ; aucun ne reprend sessionChef après lui.
-test("le superadmin règle son compte : nom, photo, mot de passe ; le retour au site", async ({ browser, baseURL }) => {
+// Le dernier parcours : il change le mot de passe du superadmin, ferme sa session et pose sa double authentification ; aucun ne
+// reprend sessionChef après lui.
+test("le superadmin règle son compte : nom, photo, mot de passe, double authentification ; le retour au site, l'entrée de l'équipe", async ({ browser, baseURL }) => {
   // Une adresse à lui : le parcours d'un compte suspendu vient de faire trois connexions de l'adresse commune (ADRESSE), et
   // Better Auth n'en admet pas une quatrième dans les dix secondes.
   expect(sessionChef, "la session du premier parcours").toBeDefined();
@@ -489,11 +522,60 @@ test("le superadmin règle son compte : nom, photo, mot de passe ; le retour au 
   await page.getByRole("menuitem", { name: T.seDeconnecter }).click();
   await page.getByRole("dialog").getByRole("button", { name: T.seDeconnecter, exact: true }).click(); // chaque geste se confirme
   await expect(page).toHaveURL(/\/connexion$/);
-  await connecter(page, { courriel: SUPERADMIN_ESSAI.courriel, motDePasse: nouveau });
+
+  // L'entrée de l'équipe, puis tout droit à l'admin, sans passer par la console des agents.
+  await entree(page);
+  await page.screenshot({ path: "captures/admin-entree.png" });
+  expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(titre(page, TA.vueEnsemble)).toBeVisible();
   await page.goto("/admin/compte");
   await expect(titre(page, T.monCompte)).toBeVisible();
   await expect(page.getByLabel(TA.nomAffiche, { exact: true })).toHaveValue("Chef Renommé");
+
+  // La double authentification, posée depuis Mon compte : l'entrée de l'équipe finit alors sur son code, puis l'admin.
+  await page.getByLabel(TS.motDePasse, { exact: true }).fill(nouveau);
+  await page.getByRole("button", { name: TS.activer, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click(); // chaque geste se confirme
+  const cle = await page.locator("code").first().innerText();
+  await page.getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
+  await page.getByRole("button", { name: TS.verifier, exact: true }).click();
+  await page.getByRole("button", { name: TS.codesNotes, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
+  await expect(page.getByText(TS.activee)).toBeVisible();
+  await menu().click();
+  await page.getByRole("menuitem", { name: T.seDeconnecter }).click();
+  await page.getByRole("dialog").getByRole("button", { name: T.seDeconnecter, exact: true }).click();
+  await expect(page).toHaveURL(/\/connexion$/);
+  await entree(page);
+  expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
+  await expect(page).toHaveURL(/\/admin\/connexion\/code$/);
+  await expect(page.locator(".dossiers:visible")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: TC.codeTitre, level: 1 })).toBeVisible();
+  await page.screenshot({ path: "captures/admin-entree-code.png" });
+  await page.getByLabel(TC.codeAppli, { exact: true }).fill(await codeDe(cle));
+  await page.getByRole("button", { name: TC.verifier, exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(titre(page, TA.vueEnsemble)).toBeVisible();
   // L'aperçu de la photo est une adresse blob: du navigateur lui-même, jamais une requête hors de la console.
   expect(ailleurs.filter((url) => !url.startsWith(`blob:${baseURL}/`))).toEqual([]);
   await chef.close();
+
+  // L'entrée, vue d'un navigateur sans session : le clair du site vitrine et le Graphite du logiciel, sur téléphone aussi.
+  const sansSession = await browser.newContext({ baseURL, locale: "fr-FR", viewport: { width: 390, height: 844 }, extraHTTPHeaders: autreAdresse });
+  const vue = await sansSession.newPage();
+  const fond = () => vue.locator(".dossiers:visible").evaluate((m) => getComputedStyle(m).backgroundColor);
+  await entree(vue);
+  expect(await fond()).toBe("rgb(247, 250, 254)");
+  expect(await deborde(vue)).toBe(false);
+  await vue.screenshot({ path: "captures/admin-entree-telephone.png" });
+  await vue.emulateMedia({ colorScheme: "dark" });
+  await vue.reload();
+  await expect(vue.locator("html")).toHaveAttribute("data-theme", "douce");
+  expect(await fond()).toBe("rgb(26, 27, 30)");
+  expect(await deborde(vue)).toBe(false);
+  await vue.screenshot({ path: "captures/admin-entree-telephone-sombre.png" });
+  await vue.setViewportSize({ width: 1440, height: 900 });
+  await vue.screenshot({ path: "captures/admin-entree-sombre.png" });
+  await sansSession.close();
 });

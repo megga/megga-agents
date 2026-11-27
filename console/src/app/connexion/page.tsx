@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { adresseDeLEquipe } from "@/lib/admin/entree";
 import { fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
 import { cloneBranche } from "@/lib/clone";
 import { entetes, surApp } from "@/lib/hotes";
@@ -11,6 +12,12 @@ import { retourSur } from "./retour";
 // jamais tel quel.
 export default async function PageConnexion({ searchParams }: PageProps<"/connexion">) {
   const p = await searchParams;
+  // Sur l'adresse de l'équipe (console.megga.ai), aucun écran des clients : l'entrée de l'équipe, avec le retour d'une invitation.
+  if (adresseDeLEquipe(await entetes())) {
+    const vers = retourSur(p.retour) === "/admin/invitation" ? "/admin/connexion?retour=/admin/invitation" : "/admin/connexion";
+    // Le code d'une erreur au retour de Google ou Microsoft suit, pour que l'entrée le dise.
+    redirect(typeof p.error === "string" && p.error ? `${vers}${vers.includes("?") ? "&" : "?"}error=${encodeURIComponent(p.error)}` : vers);
+  }
   // Sans équipe d'agents (en ligne), « / » ne fait que renvoyer à /admin : on y va directement, sans ce détour. Sur
   // l'espace client (app.megga.ai), « / » par défaut, qui mène à l'espace du client ; une invitation garde son retour.
   const retour = retourSur(p.retour, surApp(await entetes()) || serveurAgents() ? "/" : "/admin");

@@ -17,8 +17,9 @@ function jetonRange(): string | null {
 /**
  * Au retour de la connexion : le jeton rangé par la page d'invitation est relu, effacé, et la page du lien rouverte.
  * Sans jeton rangé, l'invitation se montre invalide. Rien avant que le navigateur ait lu (undefined côté serveur).
+ * equipe : la DA de la console (cadre.tsx), sur l'admin.
  */
-export function Reprise() {
+export function Reprise({ equipe }: { equipe: boolean }) {
   const router = useRouter();
   const jeton = useSyncExternalStore(sansAbonnement, jetonRange, () => undefined);
 
@@ -32,5 +33,5 @@ export function Reprise() {
     router.replace(`/admin/invitation/${encodeURIComponent(jeton)}`);
   }, [jeton, router]);
 
-  return jeton === null ? <Rejoindre etat="invalide" jeton="" courriel="" /> : null;
+  return jeton === null ? <Rejoindre etat="invalide" jeton="" courriel="" equipe={equipe} /> : null;
 }
