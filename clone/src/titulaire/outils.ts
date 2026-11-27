@@ -107,7 +107,9 @@ export type Carte =
   | { genre: "compte"; service: (typeof SERVICES)[number] }
   | { genre: "mission"; id: number }
   | { genre: "portrait" }
-  | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie };
+  | { genre: "autonomie"; domaine: (typeof DOMAINES_CURSEUR)[number]; suggestion: NiveauAutonomie }
+  /** Une application à connecter, proposée par le clone dans la conversation (tiers.ts) : l'app lit son état dans /outils. */
+  | { genre: "connexion"; service: string; nom: string; logo?: string };
 
 export const OUTILS_ACCUEIL: DefOutil[] = [
   {
