@@ -29,7 +29,7 @@ const PORTE = {
     { id: "x", nom: "Piège", credits: 2, logo: "https://pirate.example/logo.png" },
     { id: "../etc", nom: "Chemin", credits: 3 },
   ],
-  agents: [{ id: "clone", nom: "Zéphi", credits: 12 }],
+  agents: [{ id: "clone", nom: "Zephi", credits: 12 }],
 };
 
 describe("ce que la porte rend", () => {
@@ -50,7 +50,7 @@ describe("ce que la porte rend", () => {
       // Un logo d'ailleurs n'arrive jamais au navigateur.
       { id: "x", nom: "Piège", credits: 2 },
     ]);
-    expect(u.agents).toEqual([{ id: "clone", nom: "Zéphi", credits: 12 }]);
+    expect(u.agents).toEqual([{ id: "clone", nom: "Zephi", credits: 12 }]);
   });
 
   it("une période illisible, à l'envers, impossible ou trop longue : rien ; aujourd'hui ramené dans la période", () => {
