@@ -1,24 +1,29 @@
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GestesCompte } from "@/app/admin/(espace)/comptes/[id]/compte";
+import { GestesCompte } from "@/app/admin/(espace)/clones/compte";
 import PageCompte from "@/app/admin/(espace)/comptes/[id]/page";
 import PageComptes from "@/app/admin/(espace)/comptes/page";
+import { MenuCompte } from "@/components/admin/gestes-compte";
+import { DossierMembre } from "@/app/admin/(espace)/equipe/dossiers";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageJournal from "@/app/admin/(espace)/journal/page";
 import { Barres } from "@/components/admin/barres";
+import { gestesDuClone, maisonDuCompte } from "@/lib/admin/comptes";
 import { noter } from "@/lib/admin/journal";
 import { creerRole } from "@/lib/admin/roles";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 import { compterTour } from "@/lib/admin/usage";
 import { creer } from "@/lib/agents";
+import { creerTableClone, lier } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, compte, membre } from "./aides";
 
-// L'écran Comptes, la fiche d'un compte et le bloc Console de la vue d'ensemble, appelés comme Next.js les rend (session, base
-// et atelier simulés, un lien est un simple <a>), puis dessinés en HTML. Sans comptes.voir, ni courriel de client ni total ;
-// les gestes seulement là où la bibliothèque les laissera passer.
+// Les comptes depuis que leur écran est fondu (lot D5) : les adresses d'avant mènent au dossier qui tient chaque compte ; les
+// gestes d'un membre de l'équipe dans son dossier, ceux d'un titulaire de clone dans sa fiche. Puis le bloc Console de la vue
+// d'ensemble et le Journal, appelés comme Next.js les rend (session, base et atelier simulés, un lien est un simple <a>). Sans
+// comptes.voir, ni courriel de client ni total ; les gestes seulement là où la bibliothèque les laissera passer.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null, appels: [] as string[] }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
@@ -70,7 +75,6 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
 }
 
 
-const liste = (p: Record<string, string> = {}) => PageComptes({ searchParams: Promise.resolve(p) } as never);
 const fiche = (id: string) => PageCompte({ params: Promise.resolve({ id }) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({ jours: "7" }) } as never);
 
@@ -94,74 +98,55 @@ beforeEach(async () => {
       "203.0.113.42", "Mozilla/5.0 Essai", "c"));
 });
 
-describe("l'écran Comptes", () => {
-  it("avec comptes.voir : chaque compte, son courriel, ses agents, ses messages sur 30 jours, son état, membre ou non", async () => {
-    etat.qui = "lecteur";
-    const h = await html(await liste());
-    expect(h).toContain("Garage du Lac");
-    expect(h).toContain("garage@exemple.test");
-    expect(h).toContain('href="/admin/comptes/c"');
-    expect(h).toContain(TA.actif);
-    expect(h).toContain(enHtml(TA.membreAdmin));
-    expect(h).not.toContain("203.0.113.42");
+/** Un titulaire de clone : son compte, lié à son identifiant opaque. */
+async function titulaireClone() {
+  await creerTableClone(etat.db);
+  await compte(etat.db, { id: "clone", courriel: "camille@exemple.test", nom: "Camille" });
+  await lier(etat.db, "clone", { titulaire: "t_abc123", zone: "europe" });
+}
+
+describe("les adresses d'avant des Comptes", () => {
+  it("la liste mène aux Clients ; un compte, au dossier qui le tient", async () => {
+    await titulaireClone();
+    expect(() => PageComptes()).toThrow("redirect:/admin/clients");
+    etat.qui = "chef";
+    await expect(fiche("invite")).rejects.toThrow("redirect:/admin/clients/garage-essai/acces"); // un externe : l'onglet Accès de son client
+    await expect(fiche("exploitant")).rejects.toThrow("redirect:/admin/equipe/membres/exploitant"); // l'équipe : son dossier
+    await expect(fiche("clone")).rejects.toThrow("redirect:/admin/clones?id=t_abc123"); // un clone : sa fiche
+    await expect(fiche("c")).rejects.toThrow("redirect:/admin/clients"); // sans dossier : les Clients
   });
 
-  it("la recherche (?q=) et les pages (?page=) passent par l'adresse ; une page trop loin montre la dernière", async () => {
-    etat.qui = "lecteur";
-    for (let i = 0; i < 55; i++) (await compte(etat.db, { id: `n${i}`, courriel: `client${i}@exemple.test`, nom: `Fleuriste ${i}` }));
-    const h = await html(await liste({ q: "lac" }));
-    expect(h).toContain("Garage du Lac");
-    expect(h).not.toContain("Fleuriste");
-    expect(h).toMatch(/<input[^>]*name="q"[^>]*value="lac"/);
-    expect(h).toContain(`href="/admin/comptes"`); // effacer la recherche
-    const p1 = await html(await liste({ q: "fleuriste" }));
-    expect(p1).toContain(TA.pageSur(1, 2));
-    expect(p1).toContain(`href="/admin/comptes?q=fleuriste&amp;page=2"`);
-    const loin = await html(await liste({ q: "fleuriste", page: "9" }));
-    expect(loin).toContain(TA.pageSur(2, 2));
-    expect(loin).toContain(`href="/admin/comptes?q=fleuriste"`); // la page précédente, la première, ne s'écrit pas
-    expect(await html(await liste({ q: "personne ici" }))).toContain(TA.aucunCompteTrouve);
-  });
-
-  it("un externe, ou un membre sans comptes.voir : 404", async () => {
+  it("sans comptes.voir : 404 ; sans le droit du dossier qui le tient, les Clients", async () => {
+    await titulaireClone();
     for (const qui of ["invite", "suiveur"]) {
       etat.qui = qui;
-      await expect(liste(), qui).rejects.toThrow("404");
       await expect(fiche("c"), qui).rejects.toThrow("404");
     }
+    const lecteur = acces({ droits: ["clients.voir", "comptes.voir"] });
+    expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/clients"); // sans equipe.gerer
+    expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/clients"); // sans clones.voir
+    expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/clients");
   });
 });
 
-describe("la fiche d'un compte", () => {
-  it("ses agents, ses sessions, sans adresse IP ni jeton ; un compte inconnu : 404", async () => {
-    etat.qui = "lecteur";
-    const h = await html(await fiche("c"));
-    expect(h).toContain("Lou");
-    expect(h).toContain("Mozilla/5.0 Essai");
-    expect(h).not.toMatch(/203\.0\.113|jeton-de-session/);
-    await expect(fiche("personne")).rejects.toThrow("404");
+describe("les gestes d'un compte, dans le dossier qui le tient", () => {
+  it("un membre de l'équipe : le « … » de son dossier, à qui en a la main (un superadmin, jamais pour soi)", async () => {
+    const menu = async (cible: string) => elements(await DossierMembre({ a: acces({ superadmin: true, utilisateur: "chef" }), id: cible, niveau: "h1" }), MenuCompte);
+    expect((await menu("exploitant"))[0].props.c).toMatchObject({ id: "exploitant", main: true, deuxFacteurs: false });
+    expect(await menu("chef")).toEqual([]); // le sien
+    expect(await menu("invite")).toEqual([]); // un externe : ses gestes sont dans l'onglet Accès de son client
+    // un autre superadmin : seulement retirer sa double authentification, s'il l'a posée
+    await membre(etat.db, { utilisateur: "chef2", role: "superadmin" });
+    expect(await menu("chef2")).toEqual([]);
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, "chef2");
+    expect((await menu("chef2"))[0].props.c).toMatchObject({ main: false, deuxFacteurs: true });
   });
 
-  it("les gestes seulement avec comptes.gerer et la main sur ce compte (peutAgirSur)", async () => {
-    etat.qui = "lecteur";
-    expect(elements(await fiche("c"), GestesCompte)).toEqual([]);
-    etat.qui = "exploitant";
-    expect(elements(await fiche("c"), GestesCompte)[0].props).toEqual({ id: "c", nom: "Garage du Lac", suspendu: false, sessions: 1, deuxFacteurs: false, main: true });
-    expect(elements(await fiche("lecteur"), GestesCompte)).toEqual([]); // un membre, sans être superadmin
-    expect(elements(await fiche("exploitant"), GestesCompte)).toEqual([]); // le sien
-    etat.qui = "chef";
-    expect(elements(await fiche("lecteur"), GestesCompte)).toHaveLength(1);
-    expect(elements(await fiche("chef"), GestesCompte)).toEqual([]);
-  });
-
-  it("un compte suspendu : son état et son motif ; réactiver plutôt que suspendre", async () => {
-    await etat.db.ecrire("UPDATE \"user\" SET banned = ?, \"banReason\" = 'Abus' WHERE id = 'c'", true);
-    etat.qui = "exploitant";
-    const arbre = await fiche("c");
-    expect(elements(arbre, GestesCompte)[0].props).toMatchObject({ suspendu: true });
-    const h = await html(arbre);
-    expect(h).toContain(TA.suspendu);
-    expect(h).toContain(TA.motifSuspension("Abus"));
+  it("un titulaire de clone : son identifiant opaque pour nom, jamais son nom ni son e-mail", async () => {
+    await titulaireClone();
+    expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_abc123")).toEqual({ id: "clone", nom: "t_abc123", suspendu: false, sessions: 0,
+      deuxFacteurs: false, main: true });
+    expect(await gestesDuClone(etat.db, acces({ superadmin: true, utilisateur: "chef" }), "t_inconnu")).toBeNull();
   });
 });
 
@@ -238,6 +223,18 @@ describe("le Journal, qui note les gestes sur les comptes", () => {
     expect(h).toContain("Un motif assez long pour remplir la colonne du détail du journal");
     expect(h).toContain('href="/admin/journal?g=1"');
     expect(h).not.toMatch(/[\s"]w-\[340px\]/);
+  });
+
+  it("le compte d'un titulaire de clone s'y lit par son titulaire opaque, jamais par son nom ni son e-mail", async () => {
+    await titulaireClone();
+    etat.qui = "chef";
+    await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:clone", resultat: "ok", detail: { motif: "Essai" } });
+    await noter(etat.db, { qui: "chef", courriel: "chef@megga.test", action: "comptes.suspendu", cible: "compte:c", resultat: "ok", detail: { motif: "Essai" } });
+    const h = await html(await PageJournal({ searchParams: Promise.resolve({ g: "1" }) } as never));
+    expect(h).toContain("t_abc123");
+    expect(h).toContain("Garage du Lac");
+    expect(h).not.toContain("Camille");
+    expect(h).not.toContain("camille@exemple.test");
   });
 
   it("un geste refusé dit sa raison ; le geste de l'adresse (?g=) prend le h1, hors de ce que le membre voit il n'est pas montré", async () => {

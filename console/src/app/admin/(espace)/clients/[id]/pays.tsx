@@ -1,42 +1,43 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
-import { envoyer, refusDe } from "@/components/admin/envoyer";
+import { Icone } from "@/components/admin/icones";
+import { useGeste } from "@/components/admin/gestes-dossier";
 import { TA } from "@/lib/admin/textes";
 
-// Le pays du client, dans l'en-tête de sa fiche (clients.creer) : un menu ; chaque choix se confirme avant de partir. La liste
-// et ses noms viennent du serveur : le navigateur ne les recalcule pas (son Intl pourrait nommer un pays autrement).
+// Le pays du client, sur sa ligne de l'onglet Accès (clients.creer ; toile, C-Clients : « Changer » et sa flèche fine). Chaque
+// choix se confirme avant de partir. La liste et ses noms viennent du serveur : le navigateur ne les recalcule pas (son Intl
+// pourrait nommer un pays autrement). Pour l'instant la liste du système, posée invisible sur le bouton : la liste dessinée
+// vient au lot D6, avec les autres.
 export function ChoixPays({ id, pays, liste }: { id: string; pays: string | null; liste: readonly { code: string; nom: string }[] }) {
-  const router = useRouter();
+  const { erreur, faire } = useGeste();
   const { demander, fenetre } = useDemande();
-  const [message, setMessage] = useState<string | null>(null);
   return (
-    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-      <select
-        aria-label={TA.choisirPays}
-        value={pays ?? ""}
-        onChange={(e) => {
-          const code = e.target.value || null;
-          demander(TA.paysQuestion(liste.find((p) => p.code === code)?.nom ?? null), code ? TA.enregistrer : TA.retirer, () => {
-            envoyer(`/api/admin/clients/${encodeURIComponent(id)}/pays`, "PUT", { pays: code })
-              .then(() => {
-                setMessage(TA.paysEnregistre);
-                router.refresh();
-              })
-              .catch((err: unknown) => setMessage(refusDe(err).erreur));
-          });
-        }}
-        className="max-w-full min-w-0 truncate rounded-lg bg-transparent text-[14px] text-muted-ink field-sizing-content hover:text-ink"
-      >
-        <option value="">{TA.aucunPays}</option>
-        {liste.map((p) => (
-          <option key={p.code} value={p.code}>{p.nom}</option>
-        ))}
-      </select>
-      {message && <span role="status" className="text-[13px] text-muted-ink">{message}</span>}
+    <div className="flex flex-col items-end gap-1">
+      <div className="relative flex-none">
+        <select
+          aria-label={TA.choisirPays}
+          value={pays ?? ""}
+          onChange={(e) => {
+            const code = e.target.value || null;
+            demander(TA.paysQuestion(liste.find((p) => p.code === code)?.nom ?? null), code ? TA.enregistrer : TA.retirer, () => {
+              void faire(`/api/admin/clients/${encodeURIComponent(id)}/pays`, "PUT", { pays: code });
+            });
+          }}
+          className="peer absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
+        >
+          <option value="">{TA.aucunPays}</option>
+          {liste.map((p) => (
+            <option key={p.code} value={p.code}>{p.nom}</option>
+          ))}
+        </select>
+        <span aria-hidden className="pointer-events-none flex h-9 items-center gap-1.5 rounded-full bg-carte pr-2.5 pl-3.5 text-[13px] font-[500] text-ink peer-hover:bg-champ peer-focus-visible:outline-2 peer-focus-visible:outline-ink">
+          {TA.changer}
+          <Icone nom="droite" className="size-4 text-faint" />
+        </span>
+      </div>
+      {erreur && <p role="alert" className="m-0 text-[13px] font-[500] text-rouge">{erreur}</p>}
       {fenetre}
-    </span>
+    </div>
   );
 }

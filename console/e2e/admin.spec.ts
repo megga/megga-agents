@@ -65,15 +65,6 @@ function requetesAilleurs(page: Page): string[] {
   return ailleurs;
 }
 
-/** Se connecte par /connexion et arrive dans la console. */
-async function connecter(page: Page, compte: { courriel: string; motDePasse: string }) {
-  await page.goto("/connexion");
-  await page.getByLabel(T.courriel).fill(compte.courriel);
-  await page.getByLabel(T.motDePasse).fill(compte.motDePasse);
-  await page.getByRole("button", { name: T.seConnecter, exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
 /**
  * L'entrée de l'équipe, dans la DA de la console (.dossiers) : sans session, /admin y mène. Seule la page affichée compte :
  * Next garde la précédente, cachée, dans le document.
@@ -220,10 +211,10 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(trace).toHaveCount(1);
   await page.screenshot({ path: "captures/admin-journal.png", fullPage: true });
 
-  // Le menu du compte : de l'admin à la console, et retour par « Administration ».
-  await page.getByRole("button", { name: T.compteEtReglages }).click();
-  await page.getByRole("menuitem", { name: TA.retourConsole }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // L'admin n'a plus de menu du compte (lot D5 : Mon compte et Se déconnecter sont dans les Réglages) ; la console des agents
+  // garde le sien, qui mène à l'admin par « Administration ».
+  await expect(page.getByRole("button", { name: T.compteEtReglages })).toHaveCount(0);
+  await page.goto("/");
   await page.getByRole("button", { name: T.compteEtReglages }).click();
   await page.getByRole("menuitem", { name: TA.administration }).click();
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
@@ -302,7 +293,7 @@ test("un externe ne voit que son client", async ({ browser, baseURL }) => {
   await expect(externe).toHaveURL(new RegExp(`^${new URL(baseURL!).origin}/admin/connexion$`));
 
   // L'admin lui est fermée : chaque page le renvoie à son espace, sans jamais dessiner le rail de l'admin ni rien d'un autre client.
-  for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte"]) {
+  for (const adresse of ["/admin/clients", `/admin/clients/${GARAGE.id}`, `/admin/clients/${BOULANGERIE.id}`, "/admin/equipe", "/admin/compte", "/admin/reglages/compte"]) {
     await externe.goto(`${APP}${adresse}`);
     await expect(externe, adresse).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
     await expect(rail(externe)).toHaveCount(0);
@@ -350,46 +341,55 @@ test("un compte ordinaire reçoit la page introuvable sur /admin", async ({ page
   expect(ailleurs).toEqual([]);
 });
 
-test("un compte suspendu ne se connecte plus", async ({ browser, baseURL }) => {
+test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plus", async ({ browser, baseURL }) => {
   const motif = "Essai de suspension";
-  // Le compte ordinaire, connecté dans son propre navigateur : ses requêtes passent. Ses trois connexions sont les seules
-  // de ce fichier (sessionChef).
+  // Le compte d'un client (l'externe du garage, du parcours d'avant), connecté dans son propre navigateur, sur l'espace client.
+  const APP = new URL(baseURL!).origin.replace("//localhost", "//app.localhost");
   const contexte = await navigateur(browser, baseURL);
-  const ordinaire = await contexte.newPage();
-  await connecter(ordinaire, ORDINAIRE_ESSAI);
-  expect((await ordinaire.request.get("/api/agents")).status()).toBe(200);
+  const externe = await contexte.newPage();
+  const seConnecter = async () => {
+    await externe.goto(`${APP}/connexion`);
+    await externe.getByLabel(T.courriel).fill(EXTERNE_ESSAI.courriel);
+    await externe.getByLabel(T.motDePasse).fill(EXTERNE_ESSAI.motDePasse);
+    await externe.getByRole("button", { name: T.seConnecter, exact: true }).click();
+  };
+  const session = async () => (await externe.request.get(`${APP}/api/auth/get-session`)).json();
+  await seConnecter();
+  await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+  expect(await session()).toMatchObject({ user: { email: EXTERNE_ESSAI.courriel } });
 
-  // Le superadmin le suspend, avec un motif, derrière une confirmation qui dit l'effet.
+  // Le superadmin le trouve dans l'onglet Accès du garage (Comptes fondus dans le dossier du client, lot D5) : son e-mail, sa
+  // double authentification, sa dernière connexion ; il le suspend par le « … » de sa ligne, avec un motif.
   const { contexte: chef, page } = await superadmin(browser, baseURL);
-  await rail(page).getByRole("link", { name: TA.clients, exact: true }).click();
-  await sousPages(page).getByRole("link", { name: TA.comptes, exact: true }).click();
-  await expect(titre(page, TA.comptes)).toBeVisible();
-  await page.screenshot({ path: "captures/admin-comptes.png", fullPage: true });
-  await page.getByRole("link", { name: ORDINAIRE_ESSAI.entreprise, exact: true }).click();
-  await expect(titre(page, ORDINAIRE_ESSAI.entreprise)).toBeVisible();
-  await page.getByLabel(TA.motif, { exact: true }).fill(motif);
-  await page.getByRole("button", { name: TA.suspendre, exact: true }).click();
-  const confirmation = page.getByRole("dialog");
-  await expect(confirmation).toContainText(TA.effetSuspendre);
-  await confirmation.getByRole("button", { name: TA.suspendre, exact: true }).click();
-  await expect(page.getByText(TA.compteSuspenduFait)).toBeVisible();
-  await expect(page.getByText(TA.motifSuspension(motif))).toBeVisible();
+  await page.goto("/admin/comptes");
+  await expect(page).toHaveURL(/\/admin\/clients$/);
+  await page.getByRole("link", { name: GARAGE.entreprise, exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: TA.acces, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/clients/${GARAGE.id}/acces$`));
+  const dossier = page.getByRole("article", { name: GARAGE.entreprise });
+  await expect(dossier).toContainText(TA.compteEtat(EXTERNE_ESSAI.courriel, TA.sansDoubleAuthentification));
+  await page.screenshot({ path: "captures/admin-acces.png", fullPage: true });
+  await dossier.getByRole("button", { name: TA.gestesPour(EXTERNE_ESSAI.nom) }).click();
+  await page.getByRole("menuitem", { name: TA.suspendre, exact: true }).click();
+  const fenetre = page.getByRole("dialog");
+  await expect(fenetre).toContainText(TA.suspendreTitre(EXTERNE_ESSAI.nom));
+  await fenetre.getByLabel(TA.motif, { exact: true }).fill(motif);
+  await fenetre.getByRole("button", { name: TA.suspendre, exact: true }).click();
+  await expect(dossier).toContainText(TA.compteEtat(EXTERNE_ESSAI.courriel, TA.suspenduMinuscule));
 
   // Ses sessions sont fermées tout de suite ; il ne se reconnecte pas, et lit pourquoi.
-  expect((await ordinaire.request.get("/api/agents")).status()).toBe(401);
-  await ordinaire.goto("/connexion");
-  await ordinaire.getByLabel(T.courriel).fill(ORDINAIRE_ESSAI.courriel);
-  await ordinaire.getByLabel(T.motDePasse).fill(ORDINAIRE_ESSAI.motDePasse);
-  await ordinaire.getByRole("button", { name: T.seConnecter, exact: true }).click();
-  await expect(ordinaire.getByText(T.compteSuspendu)).toBeVisible();
+  expect(await session()).toBeNull();
+  await seConnecter();
+  await expect(externe.getByText(T.compteSuspendu)).toBeVisible();
 
-  // Réactivé, il se reconnecte.
-  await page.getByRole("button", { name: TA.reactiver, exact: true }).click();
-  await expect(confirmation).toContainText(TA.effetReactiver);
-  await confirmation.getByRole("button", { name: TA.reactiver, exact: true }).click();
-  await expect(page.getByText(TA.compteReactive)).toBeVisible();
-  await ordinaire.getByRole("button", { name: T.seConnecter, exact: true }).click();
-  await expect(ordinaire).toHaveURL(/\/$/);
+  // Réactivé (la question, puis Réactiver), il se reconnecte.
+  await dossier.getByRole("button", { name: TA.gestesPour(EXTERNE_ESSAI.nom) }).click();
+  await page.getByRole("menuitem", { name: TA.reactiver, exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText(TA.reactiverTitre(EXTERNE_ESSAI.nom));
+  await page.getByRole("dialog").getByRole("button", { name: TA.reactiver, exact: true }).click();
+  await expect(dossier).toContainText(TA.compteEtat(EXTERNE_ESSAI.courriel, TA.sansDoubleAuthentification));
+  await seConnecter();
+  await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
   await contexte.close();
   await chef.close();
 });
@@ -398,21 +398,24 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
-  // Sur un téléphone, le rail devient la barre du bas, de toute la largeur (l'engrenage des Réglages passe en haut, au compte).
+  // Sur un téléphone, le rail devient la barre du bas, de toute la largeur ; le visage du membre, en haut à droite, mène aux
+  // Réglages (lot D5 : plus de menu du compte, l'engrenage reste en bas du rail sur un grand cadre).
   const barre = await rail(page).boundingBox();
   expect(barre?.width).toBeCloseTo(390, 0);
   expect((barre?.y ?? 0) + (barre?.height ?? 0)).toBeCloseTo(844, 0);
   expect(await deborde(page)).toBe(false);
-  // Les sections du rail Dossiers, chacune avec les pages d'avant qu'elle range : aucune ne se perd.
+  // Les sections du rail Dossiers : une page chacune, où les écrans d'avant sont fondus (Comptes et Installations dans le
+  // dossier du client, Mon compte et les alertes dans les Réglages).
   const sections: [string, string[]][] = [
-    [TA.clients, [TA.clients, TA.installations, TA.comptes]],
+    [TA.clients, [TA.clients]],
     [TA.vueEnsemble, [TA.vueEnsemble]],
     [TA.argent, [TA.argent]],
     [TA.journal, [TA.journal]],
     [TA.equipe, [TA.equipe]],
-    [TA.reglages, [TA.alertes]],
+    [TA.reglages, [TA.reglages]],
   ];
-  await expect(rail(page).getByRole("link")).toHaveText(sections.map(([section]) => section));
+  for (const [section] of sections) await expect(rail(page).getByRole("link", { name: section, exact: true }), section).toHaveCount(1);
+  await expect(page.getByRole("button", { name: T.compteEtReglages })).toHaveCount(0);
 
   for (const largeur of [390, 800]) {
     await page.setViewportSize({ width: largeur, height: 844 });
@@ -460,7 +463,7 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     }
   }
 
-  // La vue d'ensemble à 390 px, en clair puis en Nuit douce (le thème du menu du compte).
+  // La vue d'ensemble à 390 px, en clair puis en Nuit douce : le thème se choisit dans Réglages, Apparence (lot D5).
   await page.setViewportSize({ width: 390, height: 844 });
   await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
@@ -468,11 +471,14 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const clair = await fond();
   await page.screenshot({ path: "captures/admin-telephone.png", fullPage: true });
-  await page.getByRole("button", { name: T.compteEtReglages }).click();
-  await page.getByRole("button", { name: T.themeSombre, exact: true }).click();
+  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await page.getByRole("link").filter({ hasText: TA.apparence }).click();
+  await expect(titre(page, TA.apparence)).toBeVisible();
+  await page.getByRole("radio", { name: T.themeSombre, exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
-  await page.keyboard.press("Escape");
   expect(await fond()).not.toBe(clair);
+  expect(await deborde(page)).toBe(false);
+  await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
   await expect(carte(page, TA.sante)).toBeVisible();
   expect(await deborde(page)).toBe(false);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -504,7 +510,7 @@ function png(largeur: number, hauteur: number): Buffer {
 
 // Le dernier parcours : il change le mot de passe du superadmin, ferme sa session et pose sa double authentification ; aucun ne
 // reprend sessionChef après lui.
-test("le superadmin règle son compte : nom, photo, mot de passe, double authentification ; le retour au site, l'entrée de l'équipe", async ({ browser, baseURL }) => {
+test("le superadmin règle son compte dans les Réglages : nom, photo, mot de passe, double authentification ; l'entrée de l'équipe", async ({ browser, baseURL }) => {
   // Une adresse à lui : le parcours d'un compte suspendu vient de faire trois connexions de l'adresse commune (ADRESSE), et
   // Better Auth n'en admet pas une quatrième dans les dix secondes.
   expect(sessionChef, "la session du premier parcours").toBeDefined();
@@ -514,35 +520,38 @@ test("le superadmin règle son compte : nom, photo, mot de passe, double authent
   await page.goto("/admin");
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
   const ailleurs = requetesAilleurs(page);
-  const menu = () => page.getByRole("button", { name: T.compteEtReglages });
+  /** La question qui suit un geste (une seconde fenêtre, par-dessus la sienne) : son bouton. */
+  const question = (texte: string, bouton: string) => page.getByRole("dialog").filter({ hasText: texte }).getByRole("button", { name: bouton, exact: true });
 
-  // Le menu du compte : le retour au site, dans un nouvel onglet ; puis Mon compte.
-  await menu().click();
-  const site = page.getByRole("menuitem", { name: T.retourSite });
-  await expect(site).toHaveAttribute("href", "https://megga.ai");
-  await expect(site).toHaveAttribute("target", "_blank");
-  await expect(site).toHaveAttribute("rel", "noopener noreferrer");
-  await page.getByRole("menuitem", { name: T.monCompte }).click();
-  await expect(titre(page, T.monCompte)).toBeVisible();
-  await expect(page.getByLabel(TA.courriel, { exact: true })).toHaveValue(SUPERADMIN_ESSAI.courriel);
-  await expect(page.getByText(TA.cetAppareil)).toBeVisible();
+  // L'engrenage du rail ouvre les Réglages ; sur un grand cadre, Mon compte s'ouvre à côté de la liste. L'adresse d'avant y mène.
+  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await expect(titre(page, TA.reglages)).toBeVisible();
+  const reglages = page.getByRole("region", { name: TA.reglages });
+  for (const ligne of [T.monCompte, TA.apparence, TA.alertes, TA.destinations]) await expect(reglages.getByRole("link").filter({ hasText: ligne })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: SUPERADMIN_ESSAI.nom, level: 2 })).toBeVisible();
+  await page.goto("/admin/compte");
+  await expect(page).toHaveURL(/\/admin\/reglages\/compte$/);
+  await expect(titre(page, SUPERADMIN_ESSAI.nom)).toBeVisible();
+  await expect(page.getByText(SUPERADMIN_ESSAI.courriel, { exact: true })).toBeVisible();
+  await expect(page.getByText(TA.maintenantCetAppareil)).toBeVisible();
 
-  // Le nom : le menu le montre aussitôt.
-  await page.getByLabel(TA.nomAffiche, { exact: true }).fill("Chef Renommé");
-  await page.getByRole("button", { name: TA.enregistrer, exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click(); // chaque geste se confirme
-  await expect(page.getByText(TA.nomEnregistre)).toBeVisible();
-  await expect(menu()).toContainText("Chef Renommé");
+  // Le nom, dans sa fenêtre : la question, puis la tête du dossier et la liste le montrent aussitôt.
+  await page.getByRole("button", { name: TA.changerNom }).click();
+  await page.getByRole("dialog").getByLabel(TA.nomAffiche, { exact: true }).fill("Chef Renommé");
+  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await question(TA.confirmerNom, TA.enregistrer).click(); // chaque geste se confirme
+  await expect(titre(page, "Chef Renommé")).toBeVisible();
+  await expect(reglages.getByRole("link").filter({ hasText: TA.nomEtRole("Chef Renommé", TA.roleSuperadmin) })).toHaveCount(1);
 
-  // La photo : recadrée et réduite dans le navigateur, puis dans le menu et dans la liste de l'équipe.
+  // La photo : recadrée et réduite dans le navigateur, puis en tête du dossier et dans la liste de l'équipe.
+  await page.getByRole("button", { name: TA.changerPhoto }).click();
   await page.locator("#compte-photo").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png(640, 400) });
-  await page.getByRole("button", { name: TA.enregistrerPhoto }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrerPhoto, exact: true }).click(); // chaque geste se confirme
-  await expect(page.getByText(TA.photoEnregistree)).toBeVisible();
-  const photoMenu = menu().locator("img");
-  await expect(photoMenu).toHaveAttribute("src", /^\/api\/compte\/photo\/[^/?]+\?v=[0-9a-f]{12}$/);
-  await expect.poll(() => photoMenu.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(256);
-  const adresse = (await photoMenu.getAttribute("src")) ?? "";
+  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await question(TA.confirmerPhoto, TA.enregistrerPhoto).click(); // chaque geste se confirme
+  const photo = page.getByRole("article").locator("header img");
+  await expect(photo).toHaveAttribute("src", /^\/api\/compte\/photo\/[^/?]+\?v=[0-9a-f]{12}$/);
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(256);
+  const adresse = (await photo.getAttribute("src")) ?? "";
   await page.screenshot({ path: "captures/admin-mon-compte.png", fullPage: true });
   // Sans session, la photo ne se sert pas.
   const anonyme = await browser.newContext({ baseURL, extraHTTPHeaders: autreAdresse });
@@ -554,25 +563,30 @@ test("le superadmin règle son compte : nom, photo, mot de passe, double authent
   await expect(page.getByRole("article").locator(`img[src="${adresse}"]`)).toBeVisible();
   await expect(page.getByRole("link").filter({ hasText: "Chef Renommé" }).locator(`img[src="${adresse}"]`)).toBeVisible();
 
-  // Le téléphone, en clair : la page ne défile pas de côté.
-  await page.goto("/admin/compte");
+  // Le téléphone, en clair : le dossier en plein écran, la page ne défile pas de côté ; le visage du membre mène aux Réglages.
+  await page.goto("/admin/reglages/compte");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(titre(page, T.monCompte)).toBeVisible();
+  await expect(titre(page, "Chef Renommé")).toBeVisible();
   expect(await deborde(page)).toBe(false);
   await page.screenshot({ path: "captures/admin-mon-compte-telephone.png", fullPage: true });
+  await page.goto("/admin/journal");
+  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await expect(titre(page, TA.reglages)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin/reglages/compte");
 
-  // Le mot de passe : l'ancien exigé ; puis se déconnecter et revenir avec le nouveau.
+  // Le mot de passe, dans sa fenêtre : l'ancien exigé ; puis se déconnecter (en bas des Réglages) et revenir avec le nouveau.
   const nouveau = "essai-admin-2026-nouveau";
-  await page.getByLabel(TA.motDePasseActuel).fill(SUPERADMIN_ESSAI.motDePasse);
-  await page.getByLabel(TA.nouveauMotDePasse).fill(nouveau);
-  await page.getByLabel(TA.confirmerMotDePasse).fill(nouveau);
   await page.getByRole("button", { name: TA.changerMotDePasse }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TA.changerMotDePasse, exact: true }).click(); // chaque geste se confirme
-  await expect(page.getByText(TA.motDePasseChange)).toBeVisible();
-  await menu().click();
-  await page.getByRole("menuitem", { name: T.seDeconnecter }).click();
-  await page.getByRole("dialog").getByRole("button", { name: T.seDeconnecter, exact: true }).click(); // chaque geste se confirme
+  const fenetre = page.getByRole("dialog");
+  await fenetre.getByLabel(TA.motDePasseActuel).fill(SUPERADMIN_ESSAI.motDePasse);
+  await fenetre.getByLabel(TA.nouveauMotDePasse).fill(nouveau);
+  await fenetre.getByLabel(TA.confirmerMotDePasse).fill(nouveau);
+  await fenetre.getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await question(TA.confirmerChangementMotDePasse, TA.changerMotDePasse).click(); // chaque geste se confirme
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
+  await question(T.confirmerDeconnexion, T.seDeconnecter).click(); // chaque geste se confirme
   await expect(page).toHaveURL(/\/connexion$/);
 
   // L'entrée de l'équipe, puis tout droit à l'admin, sans passer par la console des agents.
@@ -581,23 +595,25 @@ test("le superadmin règle son compte : nom, photo, mot de passe, double authent
   expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
   await expect(page).toHaveURL(/\/admin$/);
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
-  await page.goto("/admin/compte");
-  await expect(titre(page, T.monCompte)).toBeVisible();
-  await expect(page.getByLabel(TA.nomAffiche, { exact: true })).toHaveValue("Chef Renommé");
+  await page.goto("/admin/reglages/compte");
+  await expect(titre(page, "Chef Renommé")).toBeVisible();
 
-  // La double authentification, posée depuis Mon compte : l'entrée de l'équipe finit alors sur son code, puis l'admin.
-  await page.getByLabel(TS.motDePasse, { exact: true }).fill(nouveau);
+  // La double authentification, posée depuis Mon compte : le mot de passe, le code, les codes de secours ; « Active » ensuite.
+  // L'entrée de l'équipe finit alors sur son code, puis l'admin.
   await page.getByRole("button", { name: TS.activer, exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click(); // chaque geste se confirme
-  const cle = await page.locator("code").first().innerText();
-  await page.getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
-  await page.getByRole("button", { name: TS.verifier, exact: true }).click();
-  await page.getByRole("button", { name: TS.codesNotes, exact: true }).click();
+  await page.getByRole("dialog").getByLabel(TS.motDePasse, { exact: true }).fill(nouveau);
+  await page.getByRole("dialog").getByRole("button", { name: TS.activer, exact: true }).click();
+  await question(TS.activerConfirmer, TS.activer).click(); // chaque geste se confirme
+  const cle = await page.getByRole("dialog").locator("code").first().innerText();
+  await page.getByRole("dialog").getByLabel(TS.code, { exact: true }).fill(await codeDe(cle));
+  await page.getByRole("dialog").getByRole("button", { name: TS.verifier, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: TS.codesNotes, exact: true }).click();
-  await expect(page.getByText(TS.activee)).toBeVisible();
-  await menu().click();
-  await page.getByRole("menuitem", { name: T.seDeconnecter }).click();
-  await page.getByRole("dialog").getByRole("button", { name: T.seDeconnecter, exact: true }).click();
+  await question(TS.codesNotesConfirmer, TS.codesNotes).click();
+  // « Active » à droite de la ligne (sous la précision au téléphone : le même mot, l'un des deux caché).
+  await expect(page.getByText(TA.active, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await rail(page).getByRole("link", { name: TA.reglages, exact: true }).click();
+  await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
+  await question(T.confirmerDeconnexion, T.seDeconnecter).click();
   await expect(page).toHaveURL(/\/connexion$/);
   await entree(page);
   expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);

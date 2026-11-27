@@ -11,9 +11,9 @@ import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 
-// Les gestes sur un compte de la console, chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou
-// réactiver ; déconnecter partout, s'il a des sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La page
-// ne les montre qu'au membre qui en a la main.
+// Les gestes sur le compte d'un titulaire de clone, dans sa fiche de l'écran Clones (lot D5, depuis l'écran Comptes fondu),
+// chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou réactiver ; déconnecter partout, s'il a des
+// sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La fiche ne les montre qu'au membre qui en a la main.
 
 const adresse = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 

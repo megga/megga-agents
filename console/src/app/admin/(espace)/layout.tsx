@@ -4,7 +4,6 @@ import { sectionsRail } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
 import { imageDe } from "@/lib/admin/photo";
 import { pret } from "@/lib/base";
-import { serveurAgents } from "@/lib/serveur-agents";
 
 // La coquille de l'admin, modèle Dossiers (toile Console MEGGA, 27.11.2026) : le rail à gauche, la page à droite, aux couleurs
 // du logiciel du clone (.dossiers dans globals.css). Sous 700 de large (le cadre, @container), le rail passe en bas. Elle vérifie le membre pour
@@ -17,7 +16,7 @@ export default async function CoquilleAdmin({ children }: LayoutProps<"/admin">)
     <div className={`dossiers ${poppins.variable} @container h-dvh bg-bg text-ink`}>
       <div className="relative flex h-full @max-[700px]:flex-col-reverse">
         <ActiverDossiers classes={poppins.variable} />
-        <RailDossiers entrees={entrees} nom={a.nom || a.courriel} image={await imageDe(await pret(), a.utilisateur)} consoleAgents={serveurAgents() !== null} />
+        <RailDossiers entrees={entrees} nom={a.nom || a.courriel} image={await imageDe(await pret(), a.utilisateur)} />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto has-[.kd-plein]:overflow-hidden">
           <SousPages entrees={entrees} />
           <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-7 pb-14 @max-[700px]:px-4 @max-[700px]:pt-5 has-[.kd-plein]:min-h-0 has-[.kd-plein]:max-w-none has-[.kd-plein]:flex-1 has-[.kd-plein]:p-0">

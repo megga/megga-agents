@@ -48,7 +48,7 @@ export function CadreArgent({ mois, catalogue, erreur, children }: {
   return (
     <div className="kd-plein flex h-full min-h-0 w-full">
       <section aria-label={TA.argent} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
-        <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[88px]">
+        <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[52px]">
           <Titre className="m-0 min-w-0 flex-1 truncate text-[28px] leading-[35px] font-[500] tracking-[-0.84px] text-ink @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{TA.argent}</Titre>
         </div>
         {erreur && <Bandeau>{erreur}</Bandeau>}

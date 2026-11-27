@@ -158,11 +158,12 @@ describe("les onglets d'un client", () => {
     expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.installation]);
   });
 
-  it("un membre Finance voit Suivi, Alertes, Versions ; Accès s'ouvre avec acces.gerer ou clients.piloter", () => {
+  it("Accès s'ouvre avec les comptes, les jetons ou le pays (lot D5) : Finance y voit les comptes ; la main est en tête du dossier", () => {
     const finance = ROLES_DE_DEPART.find((r) => r.id === "finance")!;
-    expect(textes(ongletsClient(acces({ droits: finance.droits }), "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions]);
-    for (const d of ["acces.gerer", "clients.piloter"] as const)
+    expect(textes(ongletsClient(acces({ droits: finance.droits }), "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.acces]);
+    for (const d of ["comptes.voir", "acces.gerer", "clients.creer"] as const)
       expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).toContain(TA.acces);
+    expect(textes(ongletsClient(acces({ droits: ["clients.voir", "clients.piloter"] }), "garage-essai", false))).not.toContain(TA.acces);
     expect(ongletsClient(acces({ superadmin: true }), "garage-essai", true).map((o) => o.href)).toEqual([
       "/admin/clients/garage-essai", "/admin/clients/garage-essai/alertes",
       "/admin/clients/garage-essai/versions", "/admin/clients/garage-essai/acces", "/admin/clients/garage-essai/installation",

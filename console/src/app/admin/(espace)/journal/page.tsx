@@ -95,9 +95,16 @@ export default async function PageJournal({ searchParams }: PageProps<"/admin/jo
   }
   if (aNommer.size) {
     const ids = [...aNommer];
-    const comptes = await db.tous<{ id: string; name: string | null; email: string }>(`SELECT id, name, email FROM "user" WHERE id IN (${ids.map(() => "?").join(", ")})`, ...ids);
+    const marques = ids.map(() => "?").join(", ");
+    const [comptes, clones] = await Promise.all([
+      db.tous<{ id: string; name: string | null; email: string }>(`SELECT id, name, email FROM "user" WHERE id IN (${marques})`, ...ids),
+      // Le compte d'un titulaire de clone se lit par son titulaire opaque, jamais par son nom ni son e-mail (lot C1.6), comme
+      // dans la fiche de son clone où ses gestes se font (lot D5).
+      db.tous<{ utilisateur: string; titulaire: string }>(`SELECT utilisateur, titulaire FROM clone_compte WHERE utilisateur IN (${marques})`, ...ids),
+    ]);
+    const titulaires = new Map(clones.map((c) => [c.utilisateur, c.titulaire]));
     for (const c of comptes) {
-      const nom = c.name?.trim() || c.email;
+      const nom = titulaires.get(c.id) ?? (c.name?.trim() || c.email);
       noms.comptes.set(c.id, nom);
       if (!noms.membres.has(c.id)) noms.membres.set(c.id, nom);
     }

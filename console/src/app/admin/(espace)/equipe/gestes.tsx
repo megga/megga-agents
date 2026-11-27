@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { perimetreDe, tousPossible } from "@/components/admin/formulaire";
+import { Bas, BoutonChanger, CHAMP, Coche, FENETRE, Pilules, TETE, TITRE, useGeste } from "@/components/admin/gestes-dossier";
 import { Icone } from "@/components/admin/icones";
 import { SecretUnique } from "@/components/admin/secret";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -15,58 +15,6 @@ import { TA } from "@/lib/admin/textes";
 // Les gestes de l'Équipe en Dossiers (toile Console MEGGA, C-Equipe, lot D4). Chacun passe par sa route, que la garde et la
 // bibliothèque bornent (non-escalade) : l'écran ne propose que ce qu'elles laisseront passer. Ce qui retire se confirme ;
 // changer un rôle, un périmètre ou une fin d'accès aussi (la question, puis Confirmer) ; cocher un droit s'applique au clic.
-
-const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-marque px-5 text-[14px] font-[500] text-on-marque disabled:bg-champ disabled:text-faint";
-const GRIS = "flex h-11 flex-none items-center justify-center rounded-full bg-champ px-5 text-[14px] font-[500] text-ink hover:bg-side";
-const CHAMP = "h-[46px] w-full min-w-0 rounded-full bg-champ px-[18px] text-[15px] text-ink outline-none placeholder:text-faint";
-const PILULE = "h-[38px] rounded-full bg-champ px-3.5 text-[13.5px] font-[500] text-ink hover:bg-hover aria-checked:bg-bleu aria-checked:text-on-bleu";
-/** Une fenêtre comme celles de la toile (.fen) : sur l'élevé, 28 de marge, le titre en 22. */
-const FENETRE = "gap-[22px] rounded-2xl bg-eleve p-7 shadow-doux sm:max-w-[400px]";
-const TITRE = "text-[22px] leading-[28px] font-[500] tracking-[-0.6px]";
-/** Un bouton gris de la tête d'un dossier (Retirer, Renommer, Supprimer), comme .btn2 de la toile. */
-const TETE = "flex h-11 flex-none items-center rounded-full bg-champ px-5 text-[14px] font-[500] hover:bg-side";
-
-/** Un geste envoyé, la liste relue ; un refus garde sa phrase pour l'écran. */
-function useGeste() {
-  const router = useRouter();
-  const [erreur, setErreur] = useState<string | null>(null);
-  async function faire(url: string, methode: "POST" | "PATCH" | "DELETE", corps?: unknown, puis?: () => void) {
-    setErreur(null);
-    try {
-      await envoyer(url, methode, corps);
-      puis?.();
-      router.refresh();
-      return true;
-    } catch (e) {
-      setErreur(refusDe(e).erreur);
-      return false;
-    }
-  }
-  return { erreur, setErreur, faire, router };
-}
-
-/** Le bas d'une fenêtre : Annuler à gauche du geste, le geste plein à droite. */
-function Bas({ onAnnuler, bouton, pret = true, envoi = false }: { onAnnuler: () => void; bouton: string; pret?: boolean; envoi?: boolean }) {
-  return (
-    <div className="flex justify-end gap-2.5">
-      <button type="button" onClick={onAnnuler} className={GRIS}>{TA.annuler}</button>
-      <button type="submit" disabled={!pret || envoi} className={PLEIN}>{bouton}</button>
-    </div>
-  );
-}
-
-/** Un choix parmi quelques valeurs, en pilules (rôle, périmètre, fin d'accès). */
-function Pilules<T extends string>({ nom, valeurs, valeur, onChoix }: { nom: string; valeurs: { id: T; nom: string; eteint?: boolean }[]; valeur: T; onChoix: (v: T) => void }) {
-  return (
-    <div role="radiogroup" aria-label={nom} className="flex flex-wrap gap-2">
-      {valeurs.map((v) => (
-        <button key={v.id} type="button" role="radio" aria-checked={v.id === valeur} disabled={v.eteint} onClick={() => onChoix(v.id)} className={PILULE + " disabled:text-faint disabled:hover:bg-champ"}>
-          {v.nom}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Le périmètre à choisir : Tous les clients (quand c'est permis) ou une liste d'identifiants. */
 function ChoixPerimetre({ tous, mode, liste, onMode, onListe }: { tous: boolean; mode: "tous" | "liste"; liste: string; onMode: (m: "tous" | "liste") => void; onListe: (v: string) => void }) {
@@ -177,24 +125,6 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
       </Dialog>
       <SecretUnique valeur={lien} onFermer={() => setLien(null)} />
     </>
-  );
-}
-
-function Coche() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="size-4">
-      <path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-/** « Changer » sur une ligne du dossier : un petit bouton gris et sa flèche fine. */
-function BoutonChanger({ nom, onClick }: { nom: string; onClick: () => void }) {
-  return (
-    <button type="button" aria-label={nom} onClick={onClick} className="flex h-9 flex-none items-center gap-1.5 rounded-full bg-carte pr-2.5 pl-3.5 text-[13px] font-[500] text-ink hover:bg-champ">
-      {TA.changer}
-      <Icone nom="droite" className="size-4 text-faint" />
-    </button>
   );
 }
 

@@ -1,13 +1,13 @@
 import type { Base } from "@/lib/donnees/base";
 import { lister, Refus, type Agent } from "@/lib/agents";
 import { auth } from "@/lib/auth";
-import { peutRetirerDoubleAuthentification, peutSuspendre, type Acces } from "./acces";
+import { peut, peutRetirerDoubleAuthentification, peutSuspendre, voitClient, type Acces } from "./acces";
 import type { Jours } from "./atelier";
 import { estObjet } from "./champs";
-import { enCours, membreEnCours } from "./membres";
+import { enCours, listerMembres, membreEnCours } from "./membres";
 import { TA } from "./textes";
 import { jourZurich, joursZurich, messagesDepuis, messagesParJour } from "./usage";
-import { revoquerClone } from "@/lib/clone";
+import { cloneDe, revoquerClone } from "@/lib/clone";
 
 // Les comptes de la console (la table user de Better Auth et leurs agents), leur fiche, les totaux de la vue d'ensemble ;
 // suspendre, réactiver, déconnecter partout. Le bannissement est celui de l'extension admin de Better Auth (auth.ts), ses routes
@@ -151,6 +151,100 @@ export async function peutAgirSur(b: Base, a: Acces, id: string, maintenant = ne
 export async function peutRetirerDoubleSur(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<boolean> {
   const m = await membreEnCours(b, id, maintenant);
   return peutRetirerDoubleAuthentification(a, { id, membre: m ? { role: m.role } : null });
+}
+
+/**
+ * Un compte tel que le dossier qui le tient le montre (l'onglet Accès d'un client, le dossier d'un membre de l'équipe, lot D5) :
+ * son état, sa double authentification, sa dernière connexion, et les gestes que le membre aura le droit de faire.
+ */
+export type CompteVu = {
+  id: string;
+  nom: string;
+  courriel: string;
+  image: string | null;
+  suspendu: boolean;
+  facteurs: { cle: boolean; code: boolean };
+  derniereConnexion: string | null;
+  sessions: number;
+  /** Suspendre, réactiver, déconnecter partout (peutSuspendre). */
+  main: boolean;
+  /** Retirer sa double authentification : posée, et permise (peutRetirerDoubleAuthentification). */
+  deuxFacteurs: boolean;
+};
+
+/** Un compte vu par un membre : la table user, ses clés d'accès, ses sessions ouvertes ; jamais un jeton ni une adresse IP. */
+export async function compteVu(
+  b: Base,
+  a: Acces,
+  m: { utilisateur: string; nom: string; courriel: string; image: string | null; role: string; derniereConnexion: string | null },
+  maintenant = new Date(),
+): Promise<CompteVu> {
+  const u = await b.un<{ banned: unknown; twoFactorEnabled: unknown }>('SELECT banned, "twoFactorEnabled" FROM "user" WHERE id = ?', m.utilisateur);
+  const cle = !!(await b.un('SELECT id FROM passkey WHERE "userId" = ?', m.utilisateur));
+  const n = await b.un<{ n: unknown }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ? AND "expiresAt" > ?', m.utilisateur, maintenant.toISOString());
+  const code = !!u?.twoFactorEnabled;
+  const cible = { id: m.utilisateur, membre: { role: m.role } };
+  return {
+    id: m.utilisateur,
+    nom: m.nom || m.courriel,
+    courriel: m.courriel,
+    image: m.image,
+    suspendu: !!u?.banned,
+    facteurs: { cle, code },
+    derniereConnexion: m.derniereConnexion,
+    sessions: Number(n?.n ?? 0),
+    main: peutSuspendre(a, cible),
+    deuxFacteurs: code && peutRetirerDoubleAuthentification(a, cible),
+  };
+}
+
+/**
+ * Les comptes d'un client (Comptes fondus dans son dossier, lot D5) : les membres externes en cours dont le périmètre le nomme,
+ * ceux qui entrent dans son espace. Le plus récemment connecté d'abord.
+ */
+export async function comptesDuClient(b: Base, a: Acces, client: string, maintenant = new Date()): Promise<CompteVu[]> {
+  const membres = (await listerMembres(b)).filter((m) => m.externe && enCours(m.finAcces, maintenant) && m.perimetre !== "tous" && m.perimetre.includes(client));
+  const vus = await Promise.all(membres.map((m) => compteVu(b, a, m, maintenant)));
+  return vus.sort((x, y) => (y.derniereConnexion ?? "").localeCompare(x.derniereConnexion ?? "") || x.nom.localeCompare(y.nom, "fr"));
+}
+
+/**
+ * Où vit un compte depuis que l'écran Comptes est fondu (lot D5) : l'onglet Accès du premier de ses clients que le membre voit
+ * (un externe), le dossier Équipe (un membre de l'équipe), la fiche de son clone ; sinon la liste des clients.
+ */
+export async function maisonDuCompte(b: Base, a: Acces, id: string, maintenant = new Date()): Promise<string> {
+  const m = await membreEnCours(b, id, maintenant);
+  if (m && !m.externe) return peut(a, "equipe.gerer") ? `/admin/equipe/membres/${encodeURIComponent(id)}` : "/admin/clients";
+  const client = m && m.perimetre !== "tous" ? m.perimetre.find((c) => voitClient(a, c)) : undefined;
+  if (client) return `/admin/clients/${encodeURIComponent(client)}/acces`;
+  const clone = await cloneDe(b, id);
+  if (clone && peut(a, "clones.voir")) return `/admin/clones?id=${encodeURIComponent(clone.titulaire)}`;
+  return "/admin/clients";
+}
+
+/**
+ * Les gestes sur le compte d'un titulaire de clone, pour sa fiche de l'écran Clones (lot D5 : les comptes y vivent jusqu'à ce que
+ * les clones rejoignent la liste des clients) : son titulaire opaque pour nom, jamais son nom ni son e-mail. null : aucun compte
+ * lié, ou aucun geste permis au membre.
+ */
+export async function gestesDuClone(b: Base, a: Acces, titulaire: string, maintenant = new Date()): Promise<{
+  id: string;
+  nom: string;
+  suspendu: boolean;
+  sessions: number;
+  deuxFacteurs: boolean;
+  main: boolean;
+} | null> {
+  const l = await b.un<{ utilisateur: string }>("SELECT utilisateur FROM clone_compte WHERE titulaire = ?", titulaire);
+  if (!l) return null;
+  const id = l.utilisateur;
+  const u = await b.un<{ banned: unknown; twoFactorEnabled: unknown }>('SELECT banned, "twoFactorEnabled" FROM "user" WHERE id = ?', id);
+  if (!u) return null;
+  const main = await peutAgirSur(b, a, id, maintenant);
+  const deuxFacteurs = !!u.twoFactorEnabled && (await peutRetirerDoubleSur(b, a, id, maintenant));
+  if (!main && !deuxFacteurs) return null;
+  const n = await b.un<{ n: unknown }>('SELECT COUNT(*) AS n FROM session WHERE "userId" = ? AND "expiresAt" > ?', id, maintenant.toISOString());
+  return { id, nom: titulaire, suspendu: !!u.banned, sessions: Number(n?.n ?? 0), deuxFacteurs, main };
 }
 
 /** Le compte visé : inconnu, 404 ; hors de la main du membre, 403. */

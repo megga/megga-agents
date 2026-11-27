@@ -4,15 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { Icone, type NomIcone } from "@/components/admin/icones";
-import { Compte } from "@/components/console/compte";
+import { initiale } from "@/components/console/avatar";
 import { Tete } from "@/components/console/tete";
 import { pageDe, sectionDe, type EntreeSection, type Section } from "@/lib/admin/sections";
 import { TA } from "@/lib/admin/textes";
+import { estAdressePhoto } from "@/lib/photo-adresse";
 
 // Le rail de la console Dossiers (toile Console MEGGA, choix de Julien du 27.11.2026) : la tête, les cinq sections en icônes
-// Iconly, les Réglages et le menu du compte en bas. Sous 700 de large, il devient la barre du bas (libellés sous les icônes)
-// et l'engrenage des Réglages, puis le compte, passent en haut à droite. Les sections et leurs pages viennent du serveur
-// (sectionsRail), bornées aux droits.
+// Iconly, l'engrenage des Réglages en bas (Mon compte, Apparence, Se déconnecter y sont ; plus de menu du compte, lot D5).
+// Sous 700 de large, il devient la barre du bas (libellés sous les icônes) et le visage du membre, en haut à droite, mène aux
+// Réglages. Les sections et leurs pages viennent du serveur (sectionsRail), bornées aux droits.
 
 const ICONES: Record<Section, NomIcone> = { clients: "clients", vue: "vue", argent: "argent", journal: "journal", equipe: "equipe", reglages: "reglages" };
 
@@ -21,9 +22,8 @@ const ENTREE =
 /** Sur un téléphone, une section de la barre du bas : l'icône, son nom dessous. */
 const BARRE =
   " @max-[700px]:flex @max-[700px]:size-auto @max-[700px]:min-w-0 @max-[700px]:flex-1 @max-[700px]:flex-col @max-[700px]:items-center @max-[700px]:justify-center @max-[700px]:gap-1 @max-[700px]:rounded-none @max-[700px]:hover:bg-transparent @max-[700px]:aria-[current=page]:bg-transparent";
-/** Les Réglages, en bas du rail ; sur un téléphone, l'engrenage seul en haut à droite, à côté du compte (cinq sections en bas). */
-const REGLAGES =
-  " mt-auto @max-[700px]:absolute @max-[700px]:top-3 @max-[700px]:right-[52px] @max-[700px]:z-20 @max-[700px]:mt-0 @max-[700px]:size-9 @max-[700px]:rounded-full @max-[700px]:hover:bg-champ";
+/** Les Réglages, en bas du rail ; sur un téléphone, le visage en haut à droite les ouvre (cinq sections en bas). */
+const REGLAGES = " mt-auto @max-[700px]:hidden";
 
 /** La coquille est ouverte : les fenêtres et les menus en portail prennent aussi les couleurs et la police de l'admin. */
 export function ActiverDossiers({ classes }: { classes: string }) {
@@ -36,14 +36,10 @@ export function ActiverDossiers({ classes }: { classes: string }) {
   return null;
 }
 
-export function RailDossiers({ entrees, nom, image, consoleAgents }: {
-  entrees: EntreeSection[];
-  nom: string;
-  image: string | null;
-  consoleAgents: boolean;
-}) {
+export function RailDossiers({ entrees, nom, image }: { entrees: EntreeSection[]; nom: string; image: string | null }) {
   const chemin = usePathname();
   const active = sectionDe(entrees, chemin)?.section ?? null;
+  const reglages = entrees.find((e) => e.section === "reglages");
   return (
     <nav
       aria-label={TA.railAdmin}
@@ -65,9 +61,23 @@ export function RailDossiers({ entrees, nom, image, consoleAgents }: {
           <span aria-hidden className={"hidden text-[10.5px] leading-[14px] font-[500] tracking-[-0.15px] whitespace-nowrap" + (e.section === "reglages" ? "" : " @max-[700px]:block")}>{e.texte}</span>
         </Link>
       ))}
-      <div className="w-full flex-none [&_button>b]:hidden [&_button>svg]:hidden @max-[700px]:absolute @max-[700px]:top-3 @max-[700px]:right-2 @max-[700px]:z-20 @max-[700px]:w-9 @max-[700px]:[&_button]:p-0 @max-[700px]:[&>div]:static @max-[700px]:[&>div]:bg-transparent @max-[700px]:[&>div]:p-0 @max-[700px]:[&>div]:before:hidden">
-        <Compte entreprise={nom} image={image} monCompte="/admin/compte" lien={consoleAgents ? { href: "/", texte: TA.retourConsole } : undefined} />
-      </div>
+      {/* Le compte au téléphone (toile, .kd-compte) : le visage du membre mène aux Réglages, sauf quand on y est déjà. */}
+      {reglages && active !== "reglages" && (
+        <Link
+          href={reglages.href}
+          aria-label={TA.reglages}
+          title={TA.reglages}
+          className="absolute top-3.5 right-3.5 z-20 hidden size-[38px] place-items-center overflow-hidden rounded-xl bg-ink text-[15px] font-[600] text-bg @max-[700px]:grid"
+        >
+          {estAdressePhoto(image) ? (
+            // Une photo de la console, déjà réduite : next/image passerait sans le cookie de session.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={image!} alt="" className="size-full object-cover" />
+          ) : (
+            <span aria-hidden>{initiale(nom)}</span>
+          )}
+        </Link>
+      )}
     </nav>
   );
 }

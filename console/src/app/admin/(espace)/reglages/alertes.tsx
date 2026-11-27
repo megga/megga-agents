@@ -1,0 +1,200 @@
+"use client";
+
+import { useState } from "react";
+import { useDemande } from "@/components/admin/demande";
+import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
+import { envoyer, refusDe } from "@/components/admin/envoyer";
+import { ErreursChamps } from "@/components/admin/erreurs";
+import { Bas, Case, CHAMP, Fenetre, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
+import type { Destination, RegleAlerte } from "@/lib/admin/atelier";
+import type { ChampErreur } from "@/lib/admin/champs";
+import { idLibre, nomDestination, type EtatVu, type Mesures } from "@/lib/admin/reglages-vue";
+import { TA } from "@/lib/admin/textes";
+
+// Les règles des alertes envoyées dans les Réglages (toile Console MEGGA, C-Reglages, lot D5) : une ligne par règle, son état
+// en un mot de couleur ; avec alertes.regler sur un périmètre complet, un clic ouvre la règle dans une fenêtre, « Ajouter une
+// règle » en ouvre une neuve. L'atelier reçoit toujours la liste entière et la valide champ par champ ; une règle se supprime
+// dans sa fenêtre. Les clients visés d'une règle ne se changent pas ici : gardés tels quels (tous, par défaut). Les listes
+// (mesure, comparaison, sans données) restent celles du système jusqu'au lot D6.
+
+type Ligne = Omit<RegleAlerte, "alerte" | "avertissement" | "fenetre_jours" | "rappel_heures"> & {
+  alerte: string;
+  avertissement: string;
+  fenetre_jours: string;
+  rappel_heures: string;
+};
+
+const COMPARAISONS = [">", ">=", "<", "<="] as const;
+const texte = (n: number | null) => (n == null ? "" : String(n));
+const nombre = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
+
+const ligneDe = (r: RegleAlerte): Ligne => ({
+  ...r,
+  alerte: texte(r.alerte),
+  avertissement: texte(r.avertissement),
+  fenetre_jours: texte(r.fenetre_jours),
+  rappel_heures: texte(r.rappel_heures),
+});
+
+const regleDe = (l: Ligne) => ({
+  ...l,
+  alerte: nombre(l.alerte),
+  avertissement: nombre(l.avertissement),
+  fenetre_jours: nombre(l.fenetre_jours) ?? 1,
+  rappel_heures: nombre(l.rappel_heures) ?? 0,
+});
+
+/** Une règle neuve : la première mesure, son libellé pour nom, un identifiant libre ; sans destination, rien ne part. */
+function neuve(mesures: Mesures, regles: readonly RegleAlerte[]): Ligne {
+  const mesure = Object.keys(mesures)[0] ?? "tours";
+  return {
+    id: idLibre(mesure, regles.map((r) => r.id)), nom: mesures[mesure]?.libelle ?? mesure, mesure, comparaison: ">=", alerte: "1",
+    avertissement: "", fenetre_jours: "1", sans_donnees: "ok", clients: [], destinations: [], rappel_heures: "0", en_pause: false,
+  };
+}
+
+type Contexte = { regles: RegleAlerte[]; mesures: Mesures; destinations: Destination[]; fenetreMax: number };
+
+/** Un champ de la fenêtre, son nom au-dessus. */
+function Champ({ titre, children }: { titre: string; children: React.ReactNode }) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-[13px] font-[500] text-muted-ink">{titre}</span>
+      {children}
+    </label>
+  );
+}
+
+/** Une règle dans sa fenêtre : la changer, ou la supprimer ; neuve (regle null), l'ajouter. */
+function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: RegleAlerte | null; ouvert: boolean; fermer: () => void }) {
+  const { router } = useGeste();
+  const { avant, demander, fenetre } = useDemande();
+  const [l, setL] = useState<Ligne>(() => (regle ? ligneDe(regle) : neuve(ctx.mesures, ctx.regles)));
+  const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const changer = (v: Partial<Ligne>) => setL((x) => ({ ...x, ...v }));
+
+  async function envoyerListe(liste: unknown[]) {
+    setEnvoi(true);
+    setRefus(null);
+    try {
+      await envoyer("/api/admin/alertes/regles", "PUT", liste);
+      fermer();
+      router.refresh();
+    } catch (e) {
+      setRefus(refusDe(e));
+    } finally {
+      setEnvoi(false);
+    }
+  }
+
+  const enregistrer = () => envoyerListe(regle ? ctx.regles.map((r) => (r.id === regle.id ? regleDe(l) : r)) : [...ctx.regles, regleDe(l)]);
+  const supprimer = () => envoyerListe(ctx.regles.filter((r) => r.id !== regle?.id));
+
+  return (
+    <Fenetre ouvert={ouvert} onFermer={fermer} titre={regle ? regle.nom : TA.nouvelleRegle} large>
+      <form noValidate onSubmit={avant(TA.enregistrerRegleQuestion(l.nom.trim() || TA.nouvelleRegle), TA.enregistrer, () => void enregistrer())} className="flex flex-col gap-[22px]">
+        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+          <div className="col-span-full">
+            <Champ titre={TA.nomRegle}>
+              <input value={l.nom} maxLength={80} onChange={(e) => changer({ nom: e.target.value })} className={CHAMP} />
+            </Champ>
+          </div>
+          <Champ titre={TA.mesure}>
+            <select value={l.mesure} onChange={(e) => changer({ mesure: e.target.value })} className={CHAMP}>
+              {Object.entries(ctx.mesures).map(([k, m]) => <option key={k} value={k}>{m.libelle}</option>)}
+            </select>
+          </Champ>
+          <Champ titre={TA.comparaison}>
+            <select value={l.comparaison} onChange={(e) => changer({ comparaison: e.target.value as Ligne["comparaison"] })} className={CHAMP}>
+              {COMPARAISONS.map((c) => <option key={c} value={c}>{TA.comparaisons[c]}</option>)}
+            </select>
+          </Champ>
+          <Champ titre={TA.seuilAlerte}>
+            <input inputMode="decimal" value={l.alerte} onChange={(e) => changer({ alerte: e.target.value })} className={CHAMP} />
+          </Champ>
+          <Champ titre={TA.seuilAvertissement}>
+            <input inputMode="decimal" value={l.avertissement} onChange={(e) => changer({ avertissement: e.target.value })} className={CHAMP} />
+          </Champ>
+          <Champ titre={TA.joursFenetre}>
+            <input type="number" min={1} max={ctx.fenetreMax} value={l.fenetre_jours} onChange={(e) => changer({ fenetre_jours: e.target.value })} className={CHAMP} />
+          </Champ>
+          <Champ titre={TA.rappelEnHeures}>
+            <input type="number" min={0} max={168} value={l.rappel_heures} onChange={(e) => changer({ rappel_heures: e.target.value })} className={CHAMP} />
+          </Champ>
+          <Champ titre={TA.sansDonnees}>
+            <select value={l.sans_donnees} onChange={(e) => changer({ sans_donnees: e.target.value as Ligne["sans_donnees"] })} className={CHAMP}>
+              {Object.entries(TA.sansDonneesChoix).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+            </select>
+          </Champ>
+          <div className="flex items-end pb-3">
+            <Case coche={l.en_pause} onChange={(v) => changer({ en_pause: v })}>{TA.enPause}</Case>
+          </div>
+        </div>
+        {ctx.destinations.length > 0 && (
+          <div role="group" aria-label={TA.destinations} className="flex flex-col gap-2.5">
+            <span className="text-[13px] font-[500] text-muted-ink">{TA.destinations}</span>
+            {ctx.destinations.map((d) => (
+              <Case key={d.id} coche={l.destinations.includes(d.id)} onChange={(v) => changer({ destinations: v ? [...l.destinations, d.id] : l.destinations.filter((x) => x !== d.id) })}>
+                <span className="wrap-anywhere">{nomDestination(d)}</span>
+              </Case>
+            ))}
+          </div>
+        )}
+        <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
+        <Bas
+          onAnnuler={fermer}
+          bouton={TA.enregistrer}
+          envoi={envoi}
+          gauche={regle ? (
+            <button type="button" onClick={() => demander(TA.supprimerRegleQuestion(regle.nom), TA.supprimer, () => void supprimer())} className="text-[14px] font-[500] text-rouge hover:underline">
+              {TA.supprimerRegle}
+            </button>
+          ) : undefined}
+        />
+      </form>
+      {fenetre}
+    </Fenetre>
+  );
+}
+
+/** « Ajouter une règle », en tête du dossier. */
+export function AjouterRegle({ ctx }: { ctx: Contexte }) {
+  const [n, setN] = useState(0); // une règle neuve à chaque ouverture
+  const [ouvert, setOuvert] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => (setN(n + 1), setOuvert(true))} className={PLEIN}>{TA.ajouterRegle}</button>
+      <FenetreRegle key={n} ctx={ctx} regle={null} ouvert={ouvert} fermer={() => setOuvert(false)} />
+    </>
+  );
+}
+
+/** Les règles : une ligne chacune, qui s'ouvre dans sa fenêtre pour qui peut les régler. */
+export function LignesRegles({ ctx, vues, modifiable }: { ctx: Contexte; vues: { regle: RegleAlerte; sous: string; etat: EtatVu }[]; modifiable: boolean }) {
+  const [ouverte, setOuverte] = useState<RegleAlerte | null>(null);
+  const contenu = (v: (typeof vues)[number]) => (
+    <LigneBloc
+      element={modifiable ? "span" : "div"}
+      gauche={<CaseLigne nom="activite" />}
+      nom={v.regle.nom}
+      sous={v.sous}
+      droite={<span className={"font-[500] " + v.etat.classe}>{v.etat.texte}</span>}
+    />
+  );
+  if (!vues.length) return <p className="m-0 py-2 text-[14px] text-faint">{TA.videRegles}</p>;
+  return (
+    <>
+      {vues.map((v) =>
+        modifiable ? (
+          <button key={v.regle.id} type="button" onClick={() => setOuverte(v.regle)} className="-mx-2.5 block rounded-[14px] px-2.5 text-left transition-colors hover:bg-carte">
+            {contenu(v)}
+          </button>
+        ) : (
+          <div key={v.regle.id}>{contenu(v)}</div>
+        ),
+      )}
+      {ouverte && <FenetreRegle key={ouverte.id} ctx={ctx} regle={ouverte} ouvert fermer={() => setOuverte(null)} />}
+    </>
+  );
+}

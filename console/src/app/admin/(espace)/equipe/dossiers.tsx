@@ -2,7 +2,9 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { Bloc, CaseIcone, CleValeur, Dossier, Visage } from "@/components/admin/dossiers";
 import { PerimetreVu } from "@/components/admin/formulaire";
-import type { Acces } from "@/lib/admin/acces";
+import { MenuCompte } from "@/components/admin/gestes-compte";
+import { peut, type Acces } from "@/lib/admin/acces";
+import { compteVu } from "@/lib/admin/comptes";
 import { SUPERADMIN } from "@/lib/admin/droits";
 import { TA } from "@/lib/admin/textes";
 import { facteursDe } from "@/lib/auth";
@@ -27,6 +29,11 @@ export async function DossierMembre({ a, id, niveau }: { a: Acces; id: string; n
   const perimetre = m.perimetre === "tous" ? "tous" : m.perimetre.clients;
   const perimetreEntier = m.perimetre === "tous" || m.perimetre.autres === 0;
   const roles = m.externe ? e.donnables.filter((r) => r.id !== SUPERADMIN) : e.donnables;
+  // Les gestes sur son compte (lot D5, l'écran Comptes fondu) : pour un membre de l'équipe ; ceux d'un externe sont dans
+  // l'onglet Accès de son client.
+  const c = !m.externe && peut(a, "comptes.gerer") ? await compteVu(db, a, { ...m, derniereConnexion: null }) : null;
+  const gestes = c && (c.main || c.deuxFacteurs) ? <MenuCompte c={c} /> : null;
+  const retirer = m.modifiable ? <Retirer texte={TA.retirerDeLEquipe} question={TA.retirerQuestion(nom)} bouton={TA.retirer} url={`/api/admin/equipe/membres/${encodeURIComponent(m.utilisateur)}`} apres={RETOUR} /> : null;
   return (
     <Dossier
       retour={RETOUR}
@@ -35,7 +42,7 @@ export async function DossierMembre({ a, id, niveau }: { a: Acces; id: string; n
       nom={nom}
       sous={m.soi ? TA.vous : m.nom ? m.courriel : ""}
       niveau={niveau}
-      actions={m.modifiable ? <Retirer texte={TA.retirerDeLEquipe} question={TA.retirerQuestion(nom)} bouton={TA.retirer} url={`/api/admin/equipe/membres/${encodeURIComponent(m.utilisateur)}`} apres={RETOUR} /> : undefined}
+      actions={retirer || gestes ? <>{retirer}{gestes}</> : undefined}
     >
       <Bloc>
         <CleValeur ample cle={TA.role} geste={m.modifiable && roles.length > 0 ? <ChangerRole membre={m.utilisateur} nom={nom} actuel={m.role} roles={roles} /> : undefined}>

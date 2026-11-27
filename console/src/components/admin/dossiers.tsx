@@ -67,7 +67,7 @@ export function LigneDossier({ href, actif, parDefaut = false, gauche, nom, sous
 }
 
 /** La colonne de la liste : son titre (h1 quand rien n'est choisi), des gestes à droite, le reste qui défile. */
-export function ListeDossiers({ titre, niveau, ouvert, actions, haut, children }: {
+export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, children }: {
   titre: string;
   niveau: "h1" | "h2";
   /** Un élément est dans l'adresse : sur un cadre étroit, la liste s'efface devant le dossier. */
@@ -75,17 +75,20 @@ export function ListeDossiers({ titre, niveau, ouvert, actions, haut, children }
   actions?: React.ReactNode;
   /** Ce qui reste au-dessus de la liste qui défile (la recherche, la pilule, un bandeau). */
   haut?: React.ReactNode;
+  /** Ce qui reste en bas de la colonne, sous la liste (Se déconnecter, dans les Réglages). */
+  bas?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const Titre = niveau;
   return (
     <section aria-label={titre} className={"flex min-h-0 w-[344px] flex-none flex-col gap-3 px-3 pt-[22px] pb-3 @max-[1000px]:w-full " + (ouvert ? "@max-[1000px]:hidden" : "")}>
-      <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[88px]">
+      <div className="flex min-h-10 items-center gap-2 pr-1 pl-2.5 @max-[700px]:pr-[52px]">
         <Titre className="m-0 min-w-0 flex-1 truncate text-[28px] leading-[35px] font-[500] tracking-[-0.84px] text-ink @max-[700px]:text-[24px] @max-[700px]:leading-[30px]">{titre}</Titre>
         {actions}
       </div>
       {haut}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]">{children}</div>
+      {bas && <div className="flex flex-none flex-col pt-1.5">{bas}</div>}
     </section>
   );
 }
@@ -132,6 +135,57 @@ export function Dossier({ retour, retourTexte, visuel, nom, sous, niveau, action
 /** Un bloc du dossier, sur le fond de la page. */
 export function Bloc({ children, serre = false }: { children: React.ReactNode; serre?: boolean }) {
   return <div className={"flex min-w-0 flex-col rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4 " + (serre ? "gap-0.5" : "gap-2.5")}>{children}</div>;
+}
+
+/** Le haut d'un bloc (toile, .kd-bloc-haut) : son nom en petit, des gestes à droite. */
+export function HautBloc({ titre, children }: { titre: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex min-h-6 flex-wrap items-center justify-between gap-3">
+      <span className="text-[13px] leading-[18px] font-[500] text-muted-ink">{titre}</span>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+/** La case d'icône d'une ligne de bloc (toile, .kd-ic) : 40 de côté, sur la carte. */
+export function CaseLigne({ nom, classe = "text-muted-ink" }: { nom: NomIcone; classe?: string }) {
+  return (
+    <span aria-hidden className={"grid size-10 flex-none place-items-center rounded-xl bg-carte " + classe}>
+      <Icone nom={nom} />
+    </span>
+  );
+}
+
+/**
+ * Une ligne d'un bloc (toile, .kd-l) : une icône ou un visage, le nom, sa précision, puis à droite un mot ou des gestes. Sur un
+ * téléphone (cadre de moins de 700), le mot de droite passe sous la précision, pour laisser au texte la place qu'il faut et
+ * garder les gestes sur la ligne ; les gestes passent dessous seulement quand ils sont trop larges.
+ */
+export function LigneBloc({ gauche, nom, sous, sousClasse = "text-muted-ink", droite, element = "div", children }: {
+  gauche: React.ReactNode;
+  nom: string;
+  sous?: string;
+  sousClasse?: string;
+  /** Un mot à droite (une heure, un état), en petit. */
+  droite?: React.ReactNode;
+  /** span : la ligne est dans un bouton (elle s'ouvre d'un clic), qui ne porte que du texte. */
+  element?: "div" | "span";
+  /** Les gestes de la ligne, à droite. */
+  children?: React.ReactNode;
+}) {
+  const Racine = element;
+  return (
+    <Racine className="flex min-h-14 items-center gap-3.5 @max-[700px]:flex-wrap @max-[700px]:gap-3">
+      {gauche}
+      <span className="flex min-w-0 flex-1 flex-col @max-[700px]:min-w-[150px]">
+        <b className="text-[15px] leading-[22px] font-[500] wrap-break-word text-ink">{nom}</b>
+        {sous && <span className={"text-[13px] leading-[18px] wrap-break-word tabular-nums " + sousClasse}>{sous}</span>}
+        {droite !== undefined && <span className="hidden text-[13px] leading-[18px] tabular-nums @max-[700px]:block">{droite}</span>}
+      </span>
+      {droite !== undefined && <span className="flex-none text-[13px] tabular-nums @max-[700px]:hidden">{droite}</span>}
+      {children && <div className="flex flex-none items-center gap-2">{children}</div>}
+    </Racine>
+  );
 }
 
 /**

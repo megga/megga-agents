@@ -162,7 +162,7 @@ export default async function VueEnsemble({ searchParams }: PageProps<"/admin">)
   return (
     // Toute la largeur, et le bento tient dans l'écran (la toile) ; plus étroit, il passe en deux colonnes puis en une, et défile.
     <div className="kd-plein flex min-h-0 w-full flex-1 flex-col gap-3.5 overflow-y-auto px-6 pt-[22px] pb-6 [scrollbar-width:thin] @max-[1000px]:block @max-[1000px]:*:mb-3.5 @max-[700px]:px-3.5 @max-[700px]:pt-3.5 @max-[700px]:pb-4">
-      <div className="flex flex-none flex-wrap items-center gap-3 @max-[700px]:gap-y-2.5 @max-[700px]:pr-[88px]">
+      <div className="flex flex-none flex-wrap items-center gap-3 @max-[700px]:gap-y-2.5 @max-[700px]:pr-[52px]">
         {titre}
         {clones && <ChoixPopulation actif="/admin" />}
         <ChoixPeriode jours={jours} chemin="/admin" glisse />

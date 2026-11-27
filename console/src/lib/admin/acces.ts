@@ -181,13 +181,11 @@ export function entreesRail(a: Acces): { href: string; texte: string }[] {
  * Le rail « Dossiers » (toile Console MEGGA, choix de Julien du 27.11.2026) : cinq sections et les Réglages en bas. Chaque
  * section regroupe des pages de l'admin d'avant, qui y restent atteignables par ses onglets tant qu'elles n'y sont pas fondues.
  */
-// autres : des pages de la section qui ne sont pas dans ses onglets, car on y va d'ailleurs (Mon compte, par le menu du compte).
+// autres : les adresses d'avant que la section range (elles mènent à sa page), sans onglet à elles.
 const SECTIONS: readonly { section: Section; texte: string; pages: readonly { href: string; texte: string; droit: Droit | null }[]; autres?: string[] }[] = [
-  { section: "clients", texte: TA.clients, pages: [
-    { href: "/admin/clients", texte: TA.clients, droit: "clients.voir" },
-    { href: "/admin/installations", texte: TA.installations, droit: "clients.voir" },
-    { href: "/admin/comptes", texte: TA.comptes, droit: "comptes.voir" },
-  ] },
+  // Comptes et Installations fondus dans le dossier du client (lot D5) : leurs adresses d'avant mènent aux Clients.
+  { section: "clients", texte: TA.clients, pages: [{ href: "/admin/clients", texte: TA.clients, droit: "clients.voir" }],
+    autres: ["/admin/installations", "/admin/comptes"] },
   { section: "vue", texte: TA.vueEnsemble, pages: [
     { href: "/admin", texte: TA.vueEnsemble, droit: null },
   ] },
@@ -197,7 +195,9 @@ const SECTIONS: readonly { section: Section; texte: string; pages: readonly { hr
     autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
   { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
   { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
-  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" }], autres: ["/admin/compte"] },
+  // Les Réglages en Dossiers (lot D5) : Mon compte, ouvert à tout membre, Apparence, Alertes et Destinations ; Mon compte et les
+  // alertes d'avant y mènent.
+  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
 ];
 
 /** Les sections du rail que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
@@ -207,6 +207,11 @@ export function sectionsRail(a: Acces): EntreeSection[] {
     if (!pages.length) return [];
     return [{ section: s.section, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
   });
+}
+
+/** L'onglet Accès d'un client (lot D5) : ses comptes (comptes.voir), ses jetons et ses clés (acces.gerer), son pays (clients.creer). */
+export function voitAccesClient(a: Acces): boolean {
+  return peut(a, "comptes.voir") || peut(a, "acces.gerer") || peut(a, "clients.creer");
 }
 
 /**
@@ -219,7 +224,7 @@ export function ongletsClient(a: Acces, id: string, horsCloudflare: boolean): { 
     { href: fiche, texte: TA.suivi, periode: true, ouvert: peut(a, "clients.voir") },
     { href: `${fiche}/alertes`, texte: TA.alertes, periode: true, ouvert: peut(a, "clients.voir") },
     { href: `${fiche}/versions`, texte: TA.versions, periode: false, ouvert: peut(a, "clients.voir") },
-    { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: peut(a, "acces.gerer") || peut(a, "clients.piloter") },
+    { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: voitAccesClient(a) },
     { href: `${fiche}/installation`, texte: TA.installation, periode: false, ouvert: horsCloudflare && peut(a, "clients.voir") },
   ];
   return onglets.filter((o) => o.ouvert).map(({ href, texte, periode }) => ({ href, texte, periode }));
