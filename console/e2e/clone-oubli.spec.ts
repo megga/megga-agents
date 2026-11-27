@@ -39,7 +39,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   // L'inscription, dans un premier navigateur qui reste connecté.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
@@ -50,7 +50,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   const d = page.getByRole("dialog");
   await d.getByRole("button", { name: "Créer mon clone", exact: true }).click();
   await expect(d).toHaveCount(0);
-  await page.getByLabel("Code reçu par courriel").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
+  await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
 
@@ -60,11 +60,11 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await oubli.goto(`${APP}/connexion`);
   await oubli.getByRole("link", { name: "Mot de passe oublié ?" }).click();
   await expect(oubli.getByRole("heading", { name: "Mot de passe oublié" })).toBeVisible();
-  await oubli.getByLabel("Courriel").fill(COURRIEL);
+  await oubli.getByLabel("E-mail").fill(COURRIEL);
   await oubli.getByRole("button", { name: "Recevoir un code" }).click();
   await expect(oubli.getByText(`Si ${COURRIEL} a un compte, un code vient d'y partir.`)).toBeVisible();
   const code = (await recu((t) => t.includes("changer le mot de passe"))).match(/\d{6}/)![0];
-  await oubli.getByLabel("Code reçu par courriel").fill(code);
+  await oubli.getByLabel("Code reçu par e-mail").fill(code);
   await oubli.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await oubli.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
   await capture(oubli, "oubli-code");
@@ -84,7 +84,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   expect(await connexion(oubli, COURRIEL, NOUVEAU)).toBe(200);
   await expect(oubli).toHaveURL(`${APP}/clone`);
   await oubli.goto(`${APP}/clone/securite/activite`);
-  await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par courriel")).toBeVisible();
+  await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
 
   expect(erreurs).toEqual([]);
 });

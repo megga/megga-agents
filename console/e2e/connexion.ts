@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
  */
 export async function connexion(page: Page, courriel: string, motDePasse: string): Promise<number> {
   for (let i = 0; i < 4; i++) {
-    await page.getByLabel("Courriel").fill(courriel);
+    await page.getByLabel("E-mail").fill(courriel);
     await page.getByLabel("Mot de passe").fill(motDePasse);
     const [r] = await Promise.all([
       page.waitForResponse((x) => x.url().includes("/sign-in/email")),
