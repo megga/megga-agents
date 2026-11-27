@@ -44,16 +44,28 @@ const regleDe = (l: Ligne) => ({
   rappel_heures: nombre(l.rappel_heures) ?? 0,
 });
 
-/** Une règle neuve : la première mesure, son libellé pour nom, un identifiant libre ; sans destination, rien ne part. */
-function neuve(mesures: Mesures, regles: readonly RegleAlerte[]): Ligne {
+/**
+ * Une règle neuve : la première mesure, son libellé pour nom ; sans destination, rien ne part. Son identifiant se tire de la
+ * mesure choisie au moment de l'enregistrer (listeAEnvoyer).
+ */
+function neuve(mesures: Mesures): Ligne {
   const mesure = Object.keys(mesures)[0] ?? "tours";
   return {
-    id: idLibre(mesure, regles.map((r) => r.id)), nom: mesures[mesure]?.libelle ?? mesure, mesure, comparaison: ">=", alerte: "1",
+    id: "", nom: mesures[mesure]?.libelle ?? mesure, mesure, comparaison: ">=", alerte: "1",
     avertissement: "", fenetre_jours: "1", sans_donnees: "ok", clients: [], destinations: [], rappel_heures: "0", en_pause: false,
   };
 }
 
 type Contexte = { regles: RegleAlerte[]; mesures: Mesures; destinations: Destination[]; fenetreMax: number };
+
+/**
+ * La liste entière que l'atelier reçoit : la règle ouverte remplacée par ce que la fenêtre dit, ou la neuve ajoutée sous un
+ * identifiant libre tiré de sa mesure, celle choisie dans la fenêtre (pas celle de l'ouverture).
+ */
+export function listeAEnvoyer(regles: readonly RegleAlerte[], ouverte: RegleAlerte | null, l: Ligne) {
+  const r = regleDe(l);
+  return ouverte ? regles.map((x) => (x.id === ouverte.id ? r : x)) : [...regles, { ...r, id: idLibre(l.mesure, regles.map((x) => x.id)) }];
+}
 
 /** Un champ de la fenêtre, son nom au-dessus. */
 function Champ({ titre, children }: { titre: string; children: React.ReactNode }) {
@@ -69,7 +81,7 @@ function Champ({ titre, children }: { titre: string; children: React.ReactNode }
 function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: RegleAlerte | null; ouvert: boolean; fermer: () => void }) {
   const { router } = useGeste();
   const { avant, demander, fenetre } = useDemande();
-  const [l, setL] = useState<Ligne>(() => (regle ? ligneDe(regle) : neuve(ctx.mesures, ctx.regles)));
+  const [l, setL] = useState<Ligne>(() => (regle ? ligneDe(regle) : neuve(ctx.mesures)));
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const changer = (v: Partial<Ligne>) => setL((x) => ({ ...x, ...v }));
@@ -88,7 +100,7 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
     }
   }
 
-  const enregistrer = () => envoyerListe(regle ? ctx.regles.map((r) => (r.id === regle.id ? regleDe(l) : r)) : [...ctx.regles, regleDe(l)]);
+  const enregistrer = () => envoyerListe(listeAEnvoyer(ctx.regles, regle, l));
   const supprimer = () => envoyerListe(ctx.regles.filter((r) => r.id !== regle?.id));
 
   return (

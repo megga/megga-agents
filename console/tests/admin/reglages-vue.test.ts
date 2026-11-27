@@ -79,8 +79,9 @@ describe("les destinations", () => {
 describe("la double authentification d'un compte", () => {
   it("par application, par clé d'accès, les deux, ou aucune", () => {
     expect(doubleDe({ cle: false, code: true })).toBe(TA.doubleParApplication);
-    expect(doubleDe({ cle: true, code: false })).toBe(TA.doubleParCle);
-    expect(doubleDe({ cle: true, code: true })).toBe(TA.doubleParLesDeux);
+    // Une clé d'accès seule n'est pas une double authentification : le mot de passe seul ouvre encore le compte.
+    expect(doubleDe({ cle: true, code: false })).toBe("sans double authentification, avec une clé d'accès");
+    expect(doubleDe({ cle: true, code: true })).toBe("double authentification par application, avec une clé d'accès");
     expect(doubleDe({ cle: false, code: false })).toBe(TA.sansDoubleAuthentification);
   });
 });

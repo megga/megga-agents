@@ -126,6 +126,8 @@ describe("les adresses d'avant des Comptes", () => {
     expect(await maisonDuCompte(etat.db, lecteur, "exploitant")).toBe("/admin/clients"); // sans equipe.gerer
     expect(await maisonDuCompte(etat.db, lecteur, "clone")).toBe("/admin/clients"); // sans clones.voir
     expect(await maisonDuCompte(etat.db, acces({ droits: ["clients.voir", "comptes.voir"], perimetre: ["boulangerie-essai"] }), "invite")).toBe("/admin/clients");
+    // Sans clients.voir, ni la liste ni les dossiers des clients : la vue d'ensemble.
+    for (const id of ["invite", "exploitant", "c"]) expect(await maisonDuCompte(etat.db, acces({ droits: ["comptes.voir"] }), id), id).toBe("/admin");
   });
 });
 

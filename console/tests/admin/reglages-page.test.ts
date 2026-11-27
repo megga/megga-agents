@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AvantAlertes from "@/app/admin/(espace)/alertes/page";
 import AvantRegles from "@/app/admin/(espace)/alertes/regles/page";
-import { AjouterRegle, LignesRegles } from "@/app/admin/(espace)/reglages/alertes";
+import { AjouterRegle, LignesRegles, listeAEnvoyer } from "@/app/admin/(espace)/reglages/alertes";
 import { CadreReglages } from "@/app/admin/(espace)/reglages/cadre";
 import { AjouterDestination, LignesDestinations } from "@/app/admin/(espace)/reglages/destinations";
 import ListeReglages from "@/app/admin/(espace)/reglages/layout";
 import PageAlertes from "@/app/admin/(espace)/reglages/alertes/page";
 import PageDestinations from "@/app/admin/(espace)/reglages/destinations/page";
-import { RefusChamps, type AlertesEnvoyees } from "@/lib/admin/atelier";
+import { RefusChamps, type AlertesEnvoyees, type RegleAlerte } from "@/lib/admin/atelier";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre, roleVide } from "./aides";
@@ -126,6 +126,18 @@ describe("la liste des Réglages", () => {
 });
 
 describe("le dossier des alertes", () => {
+  it("une règle neuve prend un identifiant libre tiré de la mesure choisie ; la règle ouverte garde le sien, à sa place", () => {
+    const regles: RegleAlerte[] = [{ id: "cout", nom: "Coût du jour", mesure: "cout", comparaison: ">", alerte: 200, avertissement: null, fenetre_jours: 1,
+      sans_donnees: "ok", clients: [], destinations: [], rappel_heures: 0, en_pause: false }];
+    // La fenêtre s'est ouverte sur la première mesure, puis « Coût » a été choisi : l'identifiant suit la mesure choisie.
+    const l: Parameters<typeof listeAEnvoyer>[2] = { id: "", nom: "Coût du soir", mesure: "cout", comparaison: ">=", alerte: "150", avertissement: "",
+      fenetre_jours: "1", sans_donnees: "ok", clients: [], destinations: [], rappel_heures: "0", en_pause: false };
+    const liste = listeAEnvoyer(regles, null, l);
+    expect(liste.map((r) => r.id)).toEqual(["cout", "cout-2"]);
+    expect(liste[1]).toMatchObject({ mesure: "cout", alerte: 150, avertissement: null, fenetre_jours: 1, rappel_heures: 0 });
+    expect(listeAEnvoyer(regles, regles[0], { ...l, id: "cout" }).map((r) => [r.id, r.alerte])).toEqual([["cout", 150]]);
+  });
+
   it("chaque règle en mots et son état ; avec alertes.regler, « Ajouter une règle » et les lignes qui s'ouvrent", async () => {
     const arbre = await alertes();
     const lignes = elements(arbre, LignesRegles)[0].props;

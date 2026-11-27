@@ -17,6 +17,7 @@ import {
   peutToucherMembre,
   perimetreVu,
   roleLePlusEtroit,
+  voitAccesClient,
   voitClient,
 } from "@/lib/admin/acces";
 import { avecPeriode } from "@/components/admin/onglets";
@@ -164,6 +165,8 @@ describe("les onglets d'un client", () => {
     for (const d of ["comptes.voir", "acces.gerer", "clients.creer"] as const)
       expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).toContain(TA.acces);
     expect(textes(ongletsClient(acces({ droits: ["clients.voir", "clients.piloter"] }), "garage-essai", false))).not.toContain(TA.acces);
+    // Le dossier du client demande clients.voir : sans lui, l'onglet ne s'ouvre pas, même avec les comptes.
+    expect(voitAccesClient(acces({ droits: ["comptes.voir", "acces.gerer", "clients.creer"] }))).toBe(false);
     expect(ongletsClient(acces({ superadmin: true }), "garage-essai", true).map((o) => o.href)).toEqual([
       "/admin/clients/garage-essai", "/admin/clients/garage-essai/alertes",
       "/admin/clients/garage-essai/versions", "/admin/clients/garage-essai/acces", "/admin/clients/garage-essai/installation",

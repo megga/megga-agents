@@ -123,12 +123,21 @@ function FenetreNom({ ouvert, fermer, nom: initial }: { ouvert: boolean; fermer:
   const { erreur, faire } = useGeste();
   const { avant, fenetre } = useDemande();
   const [nom, setNom] = useState(initial);
+  const [envoi, setEnvoi] = useState(false);
+  async function enregistrer() {
+    setEnvoi(true);
+    try {
+      await faire("/api/admin/compte", "PATCH", { nom }, fermer);
+    } finally {
+      setEnvoi(false);
+    }
+  }
   return (
     <Fenetre ouvert={ouvert} onFermer={fermer} titre={TA.nomAffiche}>
-      <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, () => void faire("/api/admin/compte", "PATCH", { nom }, fermer))} className="flex flex-col gap-[22px]">
+      <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, () => void enregistrer())} className="flex flex-col gap-[22px]">
         <input aria-label={TA.nomAffiche} placeholder={TA.nomAffiche} value={nom} maxLength={80} autoComplete="name" onChange={(e) => setNom(e.target.value)} className={CHAMP} />
         <ErreursChamps erreur={erreur} />
-        <Bas onAnnuler={fermer} bouton={TA.enregistrer} pret={!!nom.trim() && nom.trim() !== initial} />
+        <Bas onAnnuler={fermer} bouton={TA.enregistrer} pret={!!nom.trim() && nom.trim() !== initial} envoi={envoi} />
       </form>
       {fenetre}
     </Fenetre>
@@ -143,6 +152,15 @@ export function MotDePasse({ sous }: { sous: string }) {
   const [actuel, setActuel] = useState("");
   const [nouveau, setNouveau] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  async function changer() {
+    setEnvoi(true);
+    try {
+      await faire("/api/admin/compte/mot-de-passe", "POST", { actuel, nouveau }, () => setOuvert(false));
+    } finally {
+      setEnvoi(false);
+    }
+  }
   const ouvrir = () => {
     setActuel("");
     setNouveau("");
@@ -163,7 +181,7 @@ export function MotDePasse({ sous }: { sous: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             if (nouveau !== confirmation) return setErreur(TA.confirmationDifferente);
-            avant(TA.confirmerChangementMotDePasse, TA.changerMotDePasse, () => void faire("/api/admin/compte/mot-de-passe", "POST", { actuel, nouveau }, () => setOuvert(false)))(e);
+            avant(TA.confirmerChangementMotDePasse, TA.changerMotDePasse, () => void changer())(e);
           }}
           className="flex flex-col gap-3"
         >
@@ -172,7 +190,7 @@ export function MotDePasse({ sous }: { sous: string }) {
           {champ(TA.confirmerMotDePasse, confirmation, setConfirmation, "new-password")}
           <ErreursChamps erreur={erreur} />
           <div className="pt-2.5">
-            <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} pret={!!actuel && !!nouveau && !!confirmation} />
+            <Bas onAnnuler={() => setOuvert(false)} bouton={TA.enregistrer} pret={!!actuel && !!nouveau && !!confirmation} envoi={envoi} />
           </div>
         </form>
         {fenetre}

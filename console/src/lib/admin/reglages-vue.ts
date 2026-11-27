@@ -97,10 +97,12 @@ export function idLibre(base: string, pris: readonly string[]): string {
   return id;
 }
 
-/** La double authentification d'un compte, en mots : par application, par clé d'accès, les deux, ou aucune. */
+/**
+ * La double authentification d'un compte, en mots : par application, ou aucune ; une clé d'accès se dit à part. Elle est un
+ * facteur fort, pas une double authentification : sans le code de l'application, le mot de passe seul ouvre encore le compte
+ * (lib/auth.ts ne demande le second facteur qu'avec twoFactorEnabled).
+ */
 export function doubleDe(f: { cle: boolean; code: boolean }): string {
-  if (f.cle && f.code) return TA.doubleParLesDeux;
-  if (f.code) return TA.doubleParApplication;
-  if (f.cle) return TA.doubleParCle;
-  return TA.sansDoubleAuthentification;
+  const double = f.code ? TA.doubleParApplication : TA.sansDoubleAuthentification;
+  return f.cle ? TA.avecCleAcces(double) : double;
 }

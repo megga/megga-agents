@@ -209,9 +209,12 @@ export function sectionsRail(a: Acces): EntreeSection[] {
   });
 }
 
-/** L'onglet Accès d'un client (lot D5) : ses comptes (comptes.voir), ses jetons et ses clés (acces.gerer), son pays (clients.creer). */
+/**
+ * L'onglet Accès d'un client (lot D5), dans son dossier que clients.voir ouvre (clients/[id]/layout.tsx) : ses comptes
+ * (comptes.voir), ses jetons et ses clés (acces.gerer), son pays (clients.creer).
+ */
 export function voitAccesClient(a: Acces): boolean {
-  return peut(a, "comptes.voir") || peut(a, "acces.gerer") || peut(a, "clients.creer");
+  return peut(a, "clients.voir") && (peut(a, "comptes.voir") || peut(a, "acces.gerer") || peut(a, "clients.creer"));
 }
 
 /**
