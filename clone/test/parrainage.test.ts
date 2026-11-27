@@ -188,7 +188,7 @@ describe("la récompense", () => {
     expect(cp1.texte).toMatch(/Il vous reste 9 parrainages récompensés cette année/);
 
     const e = (await appel("/parrainage", { jeton: p.jeton })).corps;
-    expect(e).toMatchObject({ inscrits: 0, recompenses: 1, annee: { recompenses: 1, restants: 9 } });
+    expect(e).toMatchObject({ inscrits: 1, recompenses: 1, annee: { recompenses: 1, restants: 9 } });
   });
 
   it("l'événement relivré, puis les paiements des mois suivants : rien de plus", async () => {

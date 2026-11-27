@@ -92,7 +92,9 @@ export async function rattacher(env: Env, filleul: string, brut: unknown, deja =
 export async function etat(env: Env, titulaire: string) {
   const { code, suspendu } = await codeActif(env, titulaire);
   const n = await env.ANNUAIRE.prepare(
-    `SELECT SUM(CASE WHEN etat = 'inscrit' THEN 1 ELSE 0 END) AS inscrits,
+    // inscrits : tous ceux qui se sont rattachés à son code, quel que soit leur état (comme l'atelier) ; un filleul
+    // récompensé reste compté, le nombre ne redescend jamais au paiement.
+    `SELECT COUNT(*) AS inscrits,
        SUM(CASE WHEN etat = 'recompense' THEN 1 ELSE 0 END) AS recompenses,
        SUM(CASE WHEN etat = 'recompense' AND paye_le >= ?2 THEN 1 ELSE 0 END) AS annee
      FROM parrainages WHERE parrain = ?1`,
