@@ -19,6 +19,9 @@
   --faint: #a2a2b8;
   --accent: #e03e2a;
   --on-accent: #ffffff;
+  /* Le bleu foncé des boutons de connexion (« Connecter », « Continuer »), celui du logiciel du clone (Julien, 27.11.2026). */
+  --bleu: #05379a;
+  --on-bleu: #ffffff;
   --ok: #1fa971;
   --warn: #e8930c;
   --soft: #fff3f1;
@@ -47,6 +50,8 @@
   --faint: #646b77;
   --accent: #f0584a;
   --on-accent: #ffffff;
+  --bleu: #0866ff;
+  --on-bleu: #ffffff;
   --ok: #2bc48a;
   --warn: #f2a33a;
   --soft: #2a1513;
@@ -107,6 +112,8 @@
   --color-faint: var(--faint);
   --color-marque: var(--accent);
   --color-on-marque: var(--on-accent);
+  --color-bleu: var(--bleu);
+  --color-on-bleu: var(--on-bleu);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-soft: var(--soft);

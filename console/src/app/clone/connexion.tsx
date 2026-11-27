@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CarteConnexion } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
-import { poster } from "./gestes";
+import { BLEU, poster } from "./gestes";
 
 // Une application à connecter, proposée par le clone dans la conversation (sa carte, gardée avec sa réponse), comme sur la
 // maquette du logiciel (cx-carte, cx-fen) : son logo officiel, son nom, son état relu dans la liste des outils
@@ -108,7 +108,7 @@ export function CarteApp({
         {!connectee && !aRevoir && !plusPropose && (
           <button
             type="button"
-            className="h-[34px] rounded-full bg-marque px-4 text-[14px] font-bold whitespace-nowrap text-on-marque"
+            className={`h-[34px] rounded-full px-4 text-[14px] font-bold whitespace-nowrap ${BLEU}`}
             onClick={(e) => {
               setDepart(depuis(e.currentTarget));
               setSouci(null);
@@ -142,7 +142,7 @@ export function CarteApp({
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={attente} onClick={() => setOuvert(false)}>
               {TC.annuler}
             </Button>
-            <Button type="button" className="h-10 flex-1 rounded-full font-bold disabled:opacity-60" disabled={attente} onClick={() => void continuer()}>
+            <Button type="button" className={`h-10 flex-1 rounded-full font-bold disabled:opacity-60 ${BLEU}`} disabled={attente} onClick={() => void continuer()}>
               {attente ? TC.connexionEnCours : TC.continuer}
             </Button>
           </div>
