@@ -928,6 +928,14 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Ce qui cloche dans l'autre, dit après le verdict d'un tour reconnu. */
+  async remarquerJeu(id: number, remarque: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.remarquer(this.m, id, remarque);
+    });
+  }
+
   /** Les questions de la consolidation qui attendent la réponse du titulaire. */
   async questions(): Promise<{ id: number; genre: string; texte: string; etat: string }[]> {
     const m = this.m;

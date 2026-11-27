@@ -492,6 +492,11 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
       return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
     }
+    case "POST /jeu/remarque": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.tour)) throw new Refus("tour invalide");
+      return reponse(await moi.remarquerJeu(c.tour as number, texte(c.remarque, "remarque", 300)));
+    }
     case "POST /essais/ecart": {
       // Les essais seulement (docs/clone-agent/17-essais-c3.md) : en ligne, la route n'existe pas (plus haut).
       const n = Number((await lireCorps(r)).n);
