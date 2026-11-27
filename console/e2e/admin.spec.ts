@@ -102,6 +102,8 @@ async function rejoindre(page: Page, lien: string, compte: { nom: string; courri
 const rail = (page: Page) => page.getByRole("navigation", { name: TA.railAdmin });
 /** Les autres pages de la section ouverte (pas encore fondues dans ses dossiers), au-dessus de la page. */
 const sousPages = (page: Page) => page.getByRole("navigation", { name: TA.sousPages });
+/** Une carte du bento de la Vue d'ensemble, par son étiquette. */
+const carte = (page: Page, nom: string) => page.getByRole("region", { name: nom, exact: true });
 const titre = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 1, exact: true });
 
 /** La page ne défile pas de côté : ni le document, ni la zone de la page à droite du rail. */
@@ -139,19 +141,25 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await page.screenshot({ path: "captures/admin-invitation.png", fullPage: true });
   await rejoindre(page, lien, SUPERADMIN_ESSAI);
 
-  // La vue d'ensemble, d'après le relevé chiffré : les tuiles, dont le coût ; la santé de chaque client, la pire d'abord.
+  // La vue d'ensemble en bento, d'après le relevé chiffré : la santé, dont les clients à surveiller mènent aux Clients ; jamais
+  // l'argent (lot D2).
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
-  await expect(page.getByText(TA.clientsEnService, { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(TA.cout, { exact: true }).first()).toBeVisible();
-  // Le coût se lit en entier, devise comprise : la tuile passe à la ligne plutôt que de le couper.
+  const sante = carte(page, TA.sante);
+  await expect(sante).toBeVisible({ timeout: 15_000 });
+  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.panne() })).toHaveAttribute("href", "/admin/clients"); // une panne de transmission dure
+  await expect(sante.getByRole("link").filter({ hasText: TA.etatsVue.silencieux() })).toBeVisible();
+  await expect(carte(page, TA.conversations)).toBeVisible();
+  await expect(page.getByText(TA.cout, { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "captures/admin-vue.png", fullPage: true });
+
+  // Le coût, dans Argent (page Coûts) : il se lit en entier, devise comprise ; la tuile passe à la ligne plutôt que de le couper.
+  await rail(page).getByRole("link", { name: TA.argent, exact: true }).click();
+  await sousPages(page).getByRole("link", { name: TA.couts, exact: true }).click();
+  await expect(titre(page, TA.couts)).toBeVisible();
   const valeurCout = page.getByText(TA.cout, { exact: true }).first().locator("xpath=following-sibling::b");
   await expect(valeurCout).toContainText(/\d/);
   expect(await valeurCout.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true);
-  const sante = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: TA.sante, exact: true }) });
-  const ligneGarage = sante.getByRole("row").filter({ has: page.getByRole("link", { name: GARAGE.entreprise, exact: true }) });
-  await expect(ligneGarage.getByText(TA.santes.panne, { exact: true })).toBeVisible(); // une panne de transmission dure
-  await expect(sante.getByRole("row").filter({ hasText: "Fleuriste des Essais" }).getByText(TA.santes.silencieux, { exact: true })).toBeVisible();
-  await page.screenshot({ path: "captures/admin-vue.png", fullPage: true });
+  await page.screenshot({ path: "captures/admin-couts.png", fullPage: true });
 
   // La boulangerie : sa fiche, puis ses versions.
   await rail(page).getByRole("link", { name: TA.clients, exact: true }).click();
@@ -374,7 +382,7 @@ test("un compte suspendu ne se connecte plus", async ({ browser, baseURL }) => {
 test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL }) => {
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText(TA.clientsEnService, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
   // Sur un téléphone, le rail devient la barre du bas, de toute la largeur (l'engrenage des Réglages passe en haut, au compte).
   const barre = await rail(page).boundingBox();
   expect(barre?.width).toBeCloseTo(390, 0);
@@ -383,8 +391,8 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   // Les sections du rail Dossiers, chacune avec les pages d'avant qu'elle range : aucune ne se perd.
   const sections: [string, string[]][] = [
     [TA.clients, [TA.clients, TA.installations, TA.comptes]],
-    [TA.vueEnsemble, [TA.vueEnsemble, TA.analyses]],
-    [TA.argent, [TA.clientsPayants, TA.tarifs]],
+    [TA.vueEnsemble, [TA.vueEnsemble]],
+    [TA.argent, [TA.clientsPayants, TA.couts, TA.tarifs]],
     [TA.journal, [TA.journal]],
     [TA.equipe, [TA.equipe]],
     [TA.reglages, [TA.alertes]],
@@ -432,7 +440,7 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   // La vue d'ensemble à 390 px, en clair puis en Nuit douce (le thème du menu du compte).
   await page.setViewportSize({ width: 390, height: 844 });
   await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
-  await expect(page.getByText(TA.clientsEnService, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const clair = await fond();
@@ -442,7 +450,7 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
   await page.keyboard.press("Escape");
   expect(await fond()).not.toBe(clair);
-  await expect(page.getByText(TA.clientsEnService, { exact: true })).toBeVisible();
+  await expect(carte(page, TA.sante)).toBeVisible();
   expect(await deborde(page)).toBe(false);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: "captures/admin-sombre.png", fullPage: true });

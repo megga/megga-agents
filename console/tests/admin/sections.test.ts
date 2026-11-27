@@ -19,9 +19,11 @@ describe("les sections du rail Dossiers", () => {
       ["equipe", "/admin/equipe", TA.equipe],
       ["reglages", "/admin/alertes", TA.reglages],
     ]);
-    // chaque page de l'admin d'avant garde une place : aucune ne se perd en changeant de rail
+    // chaque page de l'admin d'avant garde une place : aucune ne se perd en changeant de rail (Analyses est fondue dans la Vue
+    // d'ensemble et dans Coûts, lot D2)
     const pages = s.flatMap((e) => [...e.pages.map((p) => p.href), ...(e.autres ?? [])]);
-    for (const h of ["/admin", "/admin/analyses", "/admin/clients", "/admin/alertes", "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal", "/admin/compte"]) {
+    expect(pages).not.toContain("/admin/analyses");
+    for (const h of ["/admin", "/admin/couts", "/admin/clients", "/admin/alertes", "/admin/installations", "/admin/comptes", "/admin/payants", "/admin/tarifs", "/admin/equipe", "/admin/journal", "/admin/compte"]) {
       expect(pages, h).toContain(h);
     }
   });
@@ -39,7 +41,7 @@ describe("les sections du rail Dossiers", () => {
     const de = (chemin: string) => sectionDe(s, chemin)?.section ?? null;
     expect(de("/admin")).toBe("vue");
     expect(de("/admin/clones")).toBe("vue");
-    expect(de("/admin/analyses")).toBe("vue");
+    expect(de("/admin/couts")).toBe("argent");
     expect(de("/admin/clients/garage-essai/versions")).toBe("clients");
     expect(de("/admin/comptes/42")).toBe("clients");
     expect(de("/admin/payants/forfaits")).toBe("argent");
@@ -51,6 +53,7 @@ describe("les sections du rail Dossiers", () => {
     const clients = s.find((e) => e.section === "clients")!;
     expect(pageDe(clients, "/admin/clients/garage-essai")?.href).toBe("/admin/clients");
     expect(pageDe(clients, "/admin/comptes/42")?.href).toBe("/admin/comptes");
+    expect(s.find((e) => e.section === "argent")!.pages.map((p) => p.href)).toEqual(["/admin/payants", "/admin/couts", "/admin/tarifs"]);
     // Mon compte n'est pas dans les onglets des Réglages : il est déjà dans le menu du compte
     expect(s.find((e) => e.section === "reglages")!.pages.map((p) => p.href)).toEqual(["/admin/alertes"]);
   });

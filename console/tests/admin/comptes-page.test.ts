@@ -70,8 +70,6 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
   return [...(el.type === type ? [el] : []), ...Object.values(el.props).flatMap((v) => elements(v, type))];
 }
 
-/** La valeur d'une tuile, d'après son titre. */
-const tuile = (h: string, titre: string) => new RegExp(`>${titre}</span><b[^>]*>([^<]*)</b>`).exec(h)?.[1];
 
 const liste = (p: Record<string, string> = {}) => PageComptes({ searchParams: Promise.resolve(p) } as never);
 const fiche = (id: string) => PageCompte({ params: Promise.resolve({ id }) } as never);
@@ -187,40 +185,44 @@ describe("les gestes sur un compte", () => {
   });
 });
 
-describe("le bloc Console de la vue d'ensemble", () => {
-  it("avec comptes.voir : comptes, agents, messages de la période, inscriptions et messages par jour", async () => {
+describe("la carte Console de la vue d'ensemble", () => {
+  /** Un chiffre de la carte Console, d'après son nom (le chiffre, puis son nom dessous). */
+  const chiffre = (h: string, nom: string) => new RegExp(`<b[^>]*>([^<]*)</b><span[^>]*>${nom}</span>`).exec(h)?.[1];
+  /** Les barres des messages, jour par jour. */
+  const messages = (h: string) => new RegExp(`<ul aria-label="${TA.messages}"[^>]*>(.*?)</ul>`).exec(h)?.[1];
+
+  it("avec comptes.voir : comptes, agents, messages de la période, inscriptions, et les messages jour par jour", async () => {
     etat.qui = "lecteur";
-    const arbre = await vue();
-    const h = await html(arbre);
-    expect(tuile(h, TA.comptes)).toBe("7");
-    expect(tuile(h, TA.agents)).toBe("1");
-    expect(tuile(h, TA.messages)).toBe("2");
-    // Sous le titre du bloc, ce qu'il compte pour la période choisie (?jours=7).
-    expect(h).toContain(`>${TA.console}</h2><p class="m-0 text-[13px] text-muted-ink">${enHtml(TA.periodeConsole(7))}</p>`);
-    // Deux cadres de barres (inscriptions, messages), sept jours chacun ; aujourd'hui, deux messages.
-    expect(h).toContain(`>${TA.inscriptions}</span>`);
-    expect(h.match(/<li[ >]/g)).toHaveLength(14);
-    // Le jour de Zurich, comme la page : entre minuit à Zurich et minuit UTC, le jour UTC serait celui de la veille.
+    const h = await html(await vue());
+    expect(chiffre(h, TA.comptes)).toBe("7");
+    expect(chiffre(h, TA.agents)).toBe("1");
+    expect(chiffre(h, TA.messages)).toBe("2");
+    expect(h).toContain(`aria-label="${TA.console}"`);
+    expect(h).toMatch(/\d+ inscriptions?</);
+    // Sept jours (?jours=7) ; aujourd'hui, deux messages, au jour de Zurich comme la page : entre minuit à Zurich et minuit UTC, le jour
+    // UTC serait celui de la veille.
+    const barres = messages(h) ?? "";
+    expect(barres.match(/<li[ >]/g)).toHaveLength(7);
     const aujourdhui = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
-    expect(h).toContain(enHtml(TA.barre(TA.jour(aujourdhui), 2)));
+    expect(barres).toContain(TA.jourBarre(TA.jour(aujourdhui), "2"));
   });
 
-  it("comptes.voir sans clients.voir : la période et le bloc Console, sans lire l'atelier", async () => {
+  it("comptes.voir sans clients.voir : la période et la carte Console, sans lire l'atelier", async () => {
     etat.qui = "compteur";
     const h = await html(await vue());
-    expect(tuile(h, TA.comptes)).toBe("7");
+    expect(chiffre(h, TA.comptes)).toBe("7");
     expect(h).toContain(`aria-label="${TA.periode}"`);
     expect(etat.appels).toEqual([]);
   });
 
-  it("sans comptes.voir (un membre limité aux clients) : ni tuile, ni total, ni barres", async () => {
+  it("sans comptes.voir (un membre limité aux clients) : ni carte, ni total, ni barres des messages", async () => {
     etat.qui = "suiveur";
     const h = await html(await vue());
-    expect(tuile(h, TA.comptes)).toBeUndefined();
-    expect(tuile(h, TA.agents)).toBeUndefined();
-    expect(h).not.toContain(`>${TA.console}<`);
-    expect(h).not.toContain(TA.inscriptions);
-    expect(h).not.toMatch(/<li[ >]/);
+    expect(chiffre(h, TA.comptes)).toBeUndefined();
+    expect(chiffre(h, TA.agents)).toBeUndefined();
+    expect(h).not.toContain(`aria-label="${TA.console}"`);
+    expect(h).not.toMatch(/\d+ inscriptions?</);
+    expect(messages(h)).toBeUndefined();
   });
 });
 

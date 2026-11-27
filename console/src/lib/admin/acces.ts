@@ -190,10 +190,11 @@ const SECTIONS: readonly { section: Section; texte: string; pages: readonly { hr
   ] },
   { section: "vue", texte: TA.vueEnsemble, pages: [
     { href: "/admin", texte: TA.vueEnsemble, droit: null },
-    { href: "/admin/analyses", texte: TA.analyses, droit: "clients.voir" },
   ] },
   { section: "argent", texte: TA.argent, pages: [
     { href: "/admin/payants", texte: TA.clientsPayants, droit: "couts.voir" },
+    // Les coûts du relevé (lot D2) : la Vue d'ensemble ne montre plus d'argent, Analyses y est fondue.
+    { href: "/admin/couts", texte: TA.couts, droit: "couts.voir" },
     { href: "/admin/tarifs", texte: TA.tarifs, droit: "couts.voir" },
   ] },
   { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },

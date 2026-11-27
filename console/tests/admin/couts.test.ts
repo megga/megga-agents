@@ -2,6 +2,7 @@ import { cloneElement, createElement, isValidElement, type ReactElement, type Re
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
+import PageCouts from "@/app/admin/(espace)/couts/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import PageTarifs from "@/app/admin/(espace)/tarifs/page";
 import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
@@ -113,6 +114,7 @@ const tuile = (h: string, titre: string) => new RegExp(`>${titre}</span><b[^>]*>
 const tarifs = () => PageTarifs();
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
+const couts = () => PageCouts({ searchParams: Promise.resolve({}) } as never);
 
 beforeEach(async () => {
   etat.db = await baseEssai();
@@ -182,29 +184,42 @@ describe("l'onglet Suivi", () => {
 });
 
 describe("la vue d'ensemble", () => {
-  it("un membre Lecture : ni tuile ni colonne de coût, ni montant, ni bandeau des coûts", async () => {
-    etat.qui = "lecteur";
-    const h = await html(await vue());
-    expect(tuile(h, TA.cout)).toBeUndefined();
-    for (const m of [TA.cout, "USD", TA.montant(1.8507), "deepseek", enHtml(TA.coutsIllisibles("Chalet des Essais"))]) expect(h, m).not.toContain(m);
+  // Lot D2 (modèle Dossiers) : l'activité et la santé, jamais l'argent, même avec couts.voir ; les coûts sont dans Argent.
+  it("ni tuile ni montant ni devise ni bandeau des coûts, avec ou sans couts.voir", async () => {
+    for (const qui of ["lecteur", "comptable"]) {
+      etat.qui = qui;
+      const h = await html(await vue());
+      for (const m of [`>${TA.cout}<`, "USD", TA.montant(1.8507), "deepseek", enHtml(TA.coutsIllisibles("Chalet des Essais"))]) expect(h, `${qui} ${m}`).not.toContain(m);
+    }
   });
 
-  it("avec couts.voir : la tuile « Coût » et sa devise, la colonne, le coût par jour et les modèles sans tarif", async () => {
+  it("une seule lecture, le relevé chiffré : aucun suivi ni aucune alerte de client ; la santé, la réponse", async () => {
     etat.qui = "comptable";
     const h = await html(await vue());
+    expect(simule.appels.sort()).toEqual(["clients", "releves 30"]); // 30 jours d'abord ; la liste des clients ne réveille aucun conteneur non plus
+    expect(h).toContain(TA.surEnForme(2)); // un des deux est silencieux
+    expect(h).toContain(TA.etatsVue.silencieux());
+    expect(h).toContain(`>${TA.reponseMoyenne}<`);
+    expect(h).toContain(TA.secondes(4));
+  });
+});
+
+describe("l'écran Coûts (Argent)", () => {
+  it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
+    for (const qui of ["lecteur", "invite"]) {
+      etat.qui = qui;
+      await expect(couts(), qui).rejects.toThrow("404");
+    }
+    expect(simule.appels).toEqual([]);
+  });
+
+  it("avec couts.voir : la tuile « Coût » et sa devise, la colonne, le coût par jour et les modèles sans tarif ; le relevé seul est lu", async () => {
+    etat.qui = "comptable";
+    const h = await html(await couts());
     expect(tuile(h, TA.cout)).toBe(TA.montantEn(1.8507, "USD"));
     expect(h).toContain(`>${TA.coutEn("USD")}</th>`);
     expect(h).toContain(TA.coutParJour("USD"));
     expect(h).toContain(enHtml(TA.sansTarif("deepseek-v4-pro, voix")));
-  });
-
-  it("une seule lecture, le relevé chiffré : aucun suivi ni aucune alerte de client, la santé la pire d'abord", async () => {
-    etat.qui = "comptable";
-    const h = await html(await vue());
-    expect(simule.appels.sort()).toEqual(["clients", "releves 7"]); // la liste des clients ne réveille aucun conteneur non plus
-    expect(tuile(h, TA.aSurveiller)).toBe("1");
-    expect(h.indexOf("Chalet des Essais")).toBeLessThan(h.indexOf("Boulangerie des Essais"));
-    expect(h).toContain(TA.santes.silencieux);
-    expect(h).toContain(TA.secondes(4));
+    expect(simule.appels).toEqual(["releves 7"]);
   });
 });

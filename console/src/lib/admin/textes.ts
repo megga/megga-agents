@@ -260,6 +260,28 @@ export const TA = {
   survolPays: (nom: string, clients: number, tours: number) => `${nom} : ${clients === 1 ? "1 client" : `${clients} clients`}, ${NOMBRE.format(tours)} tours`,
   videMonde: "Aucun pays réglé. Il se choisit sur la fiche de chaque client.",
   sansPays: (n: number) => (n === 1 ? "1 client sans pays." : `${n} clients sans pays.`),
+  // La Vue d'ensemble en bento (lib/admin/vue.ts, lot D2) : l'activité et la santé, jamais l'argent
+  parJour: "Par jour",
+  surEnForme: (enService: number) => `sur ${NOMBRE.format(enService)} en forme`,
+  etatsVue: {
+    panne: () => "en panne",
+    silencieux: () => "silencieux",
+    ecart: (n: number) => (n > 1 ? "écarts de version" : "écart de version"),
+    soucis: (n: number) => (n > 1 ? "soucis" : "souci"),
+  },
+  tauxDesTours: (pourcent: number) => `${NOMBRE.format(pourcent)} % des tours`,
+  passesAuSecours: (n: number) => `${NOMBRE.format(n)} passés au secours`,
+  casLents: (s: number) => `Cas lents ${NOMBRE.format(s)} s`,
+  vocaux: "Vocaux",
+  entendus: "Entendus",
+  dits: "Dits",
+  caracteresDits: (n: number) => `${NOMBRE.format(n)} caractères dits`,
+  enServiceCourt: "En service",
+  surClients: (n: number) => (n === 1 ? "sur 1 client" : `sur ${NOMBRE.format(n)} clients`),
+  outilsAppeles: "Outils les plus appelés",
+  echecsN: (n: number) => (n === 1 ? "1 échec" : `${NOMBRE.format(n)} échecs`),
+  inscriptionsN: (n: number) => (n === 1 ? "1 inscription" : `${NOMBRE.format(n)} inscriptions`),
+  jourBarre: (jour: string, valeur: string) => `${jour} : ${valeur}`,
   choisirPays: "Pays du client",
   aucunPays: "Sans pays",
   paysQuestion: (nom: string | null) => (nom ? `Régler le pays du client sur ${nom} ?` : `Retirer le pays du client ?`),
@@ -793,11 +815,6 @@ export const TA = {
   effetDeconnecter: "Toutes ses sessions se ferment tout de suite. Il peut se reconnecter.",
   sessionsFermees: "Sessions fermées.",
   inscriptions: "Inscriptions",
-  /** Ce que le bloc Console compte pour la période choisie (?jours=1, 7 ou 30), en jours de Zurich. */
-  periodeConsole: (jours: number) =>
-    jours === 1
-      ? "Messages et inscriptions d'aujourd'hui, jour de Zurich. Comptes et agents : en tout."
-      : `Messages et inscriptions d'aujourd'hui et des ${jours - 1} jours d'avant, jours de Zurich. Comptes et agents : en tout.`,
   barre: (jour: string, n: number) => `${jour} : ${NOMBRE.format(n)}`,
   compteInconnu: "Compte inconnu.",
   motifManquant: "Donnez un motif, en 200 caractères au plus.",
