@@ -1,0 +1,172 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// Apprendre (docs/clone-agent/20-learning.md) : l'écran du mode Learning, d'après la toile du logiciel. Un titulaire branche
+// Gmail sur la boîte synthétique « camille », ouvre Apprendre, répond à une séance de questions (une réponse trop courte, un
+// mot de passe refusé, un retour après chaque réponse, la fin et son score), puis joue une partie entière de « Qui a écrit
+// ça ? » (le verdict, ce qui cloche dans l'autre, la fin). Ni confirmation pour un choix, ni phrase d'aide. Le clone tourne
+// en local avec un faux modèle (CLONE_DIR).
+
+test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+
+const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
+const FAUX = "http://127.0.0.1:8788";
+const COURRIEL = `parcours-apprendre-${Date.now()}@exemple.fr`;
+const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-apprendre";
+/** Les tiers de la boîte « camille » : l'expéditeur se montre par l'un de ces noms, jamais par son adresse. */
+const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
+
+async function codeRecu(): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
+    const { texte } = (await r.json()) as { texte: string | null };
+    const code = texte?.match(/\d{6}/)?.[0];
+    if (code) return code;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun code reçu");
+}
+
+async function dire(page: Page, texte: string) {
+  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
+  await champ.fill(texte);
+  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
+  await champ.press("Enter");
+  await expect(champ).toHaveValue("");
+}
+
+async function capture(page: Page, nom: string) {
+  if (!process.env.E2E_CAPTURES) return;
+  // Les mouvements (une barre qui avance, un score qui compte) finissent avant la capture.
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png` });
+}
+
+async function confirmer(page: Page, action: string) {
+  const d = page.getByRole("dialog");
+  await d.getByRole("button", { name: action, exact: true }).click();
+  await expect(d).toHaveCount(0);
+}
+
+const score = async (page: Page) => Number((await page.getByTestId("score").first().textContent())!.replace(/[^\d,]/g, "").replace(",", "."));
+
+test("Apprendre : une séance de questions, puis une partie de « Qui a écrit ça ? », du début à la fin", async ({ page }) => {
+  test.setTimeout(10 * 60_000);
+  const boite = await fetch(`${FAUX}/__boite`, { method: "POST", body: JSON.stringify({ nom: "camille" }) });
+  expect(((await boite.json()) as { boite: string | null }).boite).toBe("camille");
+
+  // L'inscription, comme les autres parcours du clone.
+  await page.goto(`${APP}/clone/inscription`);
+  await page.getByLabel("Votre prénom").fill("Camille");
+  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByText("J'ai 18 ans ou plus").click();
+  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await confirmer(page, "Créer mon clone");
+  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+
+  // Gmail branché par l'accueil : le jeu lira la boîte synthétique.
+  const fil = page.getByTestId("fil-accueil-clone");
+  await dire(page, "Je suis graphiste.");
+  await dire(page, "Mes factures partent de mon Gmail.");
+  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  await confirmer(page, "Connecter Gmail");
+  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
+
+  // Apprendre est dans le menu ; l'ancienne adresse du jeu y mène.
+  await page.getByRole("button", { name: "Réglages" }).click();
+  await expect(page.getByRole("menuitem", { name: "Apprendre" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Qui a écrit ça ?" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.goto(`${APP}/clone/jeu`);
+  await expect(page).toHaveURL(`${APP}/clone/apprendre`);
+  const ecran = page.getByTestId("apprendre");
+  await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "false");
+  await expect(ecran.getByText("Éteint")).toBeVisible();
+  await capture(page, "apprendre-1-clair");
+
+  // Le mode Learning s'allume d'un geste, sans confirmation.
+  await ecran.getByRole("switch", { name: "Mode Learning" }).click();
+  await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Une séance de questions.
+  const avant = await score(page);
+  await ecran.getByRole("button", { name: /^Répondre à \d+ questions?$/ }).first().click();
+  const seance = page.getByTestId("seance");
+  await expect(seance).toBeVisible();
+  for (let n = 1; n <= 5; n++) {
+    const champ = seance.getByRole("textbox", { name: "Votre réponse" });
+    await expect(champ).toBeVisible({ timeout: 15_000 });
+    if (n === 1) {
+      await capture(page, "apprendre-2-question");
+      // Trop courte : rien ne part. Un mot de passe : refusé, dit en clair.
+      await champ.fill("ok");
+      await seance.getByRole("button", { name: "Envoyer" }).click();
+      await expect(champ).toBeVisible();
+      await champ.fill("Mon mot de passe : Lyon2024!");
+      await seance.getByRole("button", { name: "Envoyer" }).click();
+      await expect(seance.getByRole("alert")).toHaveText("Réponse refusée : mot de passe, code ou clé.");
+    }
+    if (n === 2) {
+      // Passée : elle reviendra plus tard ; la suivante arrive.
+      await seance.getByRole("button", { name: "Passer" }).click();
+      continue;
+    }
+    await champ.fill("Bonjour Julie, je vous propose jeudi à 10 h à l'atelier. Belle journée, Camille");
+    await champ.press("Meta+Enter");
+    await expect(seance.getByRole("status")).toBeVisible();
+    if (n === 1) await capture(page, "apprendre-3-retour");
+  }
+  await expect(seance.getByTestId("fin")).toBeVisible({ timeout: 15_000 });
+  await capture(page, "apprendre-4-fin-seance");
+  await seance.getByRole("button", { name: "Terminer" }).click();
+  await expect(seance).toHaveCount(0);
+  expect(await score(page)).toBeGreaterThan(avant);
+  await expect(ecran.getByText(/^4 \/ 15 réponses aujourd'hui$/)).toBeVisible();
+
+  // Une partie entière de « Qui a écrit ça ? » : le titulaire reconnaît sa réponse à chaque tour, sans confirmation.
+  await ecran.getByRole("button", { name: "Jouer une partie" }).first().click();
+  const partie = page.getByTestId("partie");
+  for (let n = 1; n <= 5; n++) {
+    const tour = partie.getByTestId(`tour-${n}`);
+    await expect(tour).toBeVisible({ timeout: 90_000 });
+    await expect(tour.getByTestId("expediteur")).toHaveText(TIERS);
+    if (n === 1) await capture(page, "apprendre-5-tour");
+    // La réponse du clone (le faux modèle) dit « je vous réponds demain » ; l'autre est la sienne.
+    const sienne = (await tour.getByTestId("reponse-a").textContent())?.includes("je vous réponds demain") ? "b" : "a";
+    await tour.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C'est la mienne" }).click();
+    await expect(tour.getByText("Bien vu.")).toBeVisible();
+    await expect(tour.getByTestId(`reponse-${sienne}`)).toContainText(", la vôtre");
+    if (n === 1) {
+      await tour.getByRole("textbox", { name: "Ce qui cloche dans l'autre" }).fill("Je ne dis jamais « je vous réponds demain ».");
+      await capture(page, "apprendre-6-bien-vu");
+    }
+    await tour.getByRole("button", { name: n === 5 ? "Voir le résultat" : "Tour suivant" }).click();
+  }
+  await expect(partie.getByTestId("fin")).toContainText("Vous avez reconnu vos 5 réponses.");
+  await capture(page, "apprendre-7-fin-partie");
+  await partie.getByRole("button", { name: "Terminer" }).click();
+  await expect(partie).toHaveCount(0);
+
+  // En sombre (Nuit douce), puis sur téléphone.
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "douce"));
+  await capture(page, "apprendre-8-sombre");
+  await ecran.getByRole("button", { name: /^Répondre à \d+ questions?$/ }).first().click();
+  await expect(seance.getByRole("textbox", { name: "Votre réponse" })).toBeVisible({ timeout: 15_000 });
+  await capture(page, "apprendre-9-sombre-question");
+  await seance.getByRole("button", { name: "Fermer" }).click();
+  await expect(seance).toHaveCount(0);
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "apprendre-10-telephone");
+  await ecran.getByRole("button", { name: "Jouer une partie" }).first().click();
+  await expect(partie.getByTestId("tour-1")).toBeVisible({ timeout: 90_000 });
+  await capture(page, "apprendre-11-telephone-tour");
+});

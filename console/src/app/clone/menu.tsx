@@ -9,7 +9,8 @@ import { FenetreDeconnexion } from "./deconnexion";
 import { FenetresDonnees, type GesteDonnees } from "./donnees";
 
 /**
- * Le menu de l'espace (l'engrenage) : la file « À valider » et le journal (lot C4.1), le portrait, les comptes (lot C2.4), les sources, les brouillons, les questions
+ * Le menu de l'espace (l'engrenage) : la file « À valider » et le journal (lot C4.1), Apprendre (le mode Learning, où se
+ * joue « Qui a écrit ça ? »), le portrait, les comptes (lot C2.4), les sources, les brouillons, les questions
  * (lot C3.4) et l'autonomie ; la sécurité (clés d'accès, double authentification), Mes données, puis se déconnecter ;
  * chaque geste ouvre sa fenêtre de confirmation.
  */
@@ -26,13 +27,13 @@ export function MenuClone() {
         <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuItem onClick={() => router.push("/clone/a-valider")}>{TC.aValider}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/journal")}>{TC.journal}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/clone/apprendre")}>{TC.apprendre.titre}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => router.push("/clone/portrait")}>{TC.monPortrait}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/comptes")}>{TC.mesComptes}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/sources")}>{TC.mesSources}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/brouillons")}>{TC.brouillons}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/questions")}>{TC.questions}</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => router.push("/clone/jeu")}>{TC.jeu}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/autonomie")}>{TC.autonomie}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securite}</DropdownMenuItem>
