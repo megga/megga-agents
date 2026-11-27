@@ -215,3 +215,24 @@
 @media (prefers-reduced-motion: reduce) {
   .flotte, .sol, .monte, .secoue, .nouveau, .points i { animation: none !important; }
 }
+
+/* La fenêtre « Se connecter à … » (maquette du logiciel, cx-fen) : elle grandit depuis le bouton de la carte (--depart),
+   puis repart vers lui en se resserrant. Le trait entre le clone et l'application file pendant l'attente. */
+.cx-fen[data-open] { animation: cx-ouvre 0.62s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.cx-fen[data-closed] { animation: cx-ferme 0.4s cubic-bezier(0.5, 0, 0.75, 0.2) both; }
+@keyframes cx-ouvre {
+  from { opacity: 0; transform: var(--depart, translateY(18px)) scale(0.35); }
+  60% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cx-ferme {
+  from { opacity: 1; transform: none; }
+  45% { opacity: 1; }
+  to { opacity: 0; transform: var(--depart, translateY(18px)) scale(0.35); }
+}
+.cx-trait { position: relative; width: 28px; height: 1px; flex: none; overflow: hidden; background: var(--line); }
+.cx-trait.attend::after { content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 1px; background: var(--ink); animation: cx-file 0.9s linear infinite; }
+@keyframes cx-file { from { transform: translateX(-12px); } to { transform: translateX(28px); } }
+@media (prefers-reduced-motion: reduce) {
+  .cx-fen[data-open], .cx-fen[data-closed], .cx-trait.attend::after { animation: none; }
+}

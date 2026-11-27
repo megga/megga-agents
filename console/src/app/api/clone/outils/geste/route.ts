@@ -31,7 +31,7 @@ export async function POST(requete: Request): Promise<Response> {
         : await auClone<{ url?: unknown; outils?: unknown }>(t.lien.titulaire, "/outils", { id: serveur }, process.env, 30_000);
       if (r.url !== undefined || slug) {
         const url = connexionAdmise(r.url, !!slug);
-        const temoin = temoinOutils(c.depuis === "conversation");
+        const temoin = temoinOutils(c.depuis === "conversation" ? serveur : null);
         return url ? Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } }) : refus(503);
       }
       return Response.json({ outils: Number(r.outils) || 0 }, { headers: { "cache-control": "no-store" } });

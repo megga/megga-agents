@@ -46,16 +46,30 @@ export const slugComposio = (id: string): string | null => {
   return /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(s) ? s : null;
 };
 
+/** L'identifiant d'un serveur ou d'une application, tel que la porte le donne. */
+export const ID_OUTIL = /^[a-z0-9_-]{1,100}$/;
+
 /**
- * Le témoin qui ramène dans la conversation après l'écran de connexion, quand c'est de là qu'on est parti (sa carte) ;
- * sinon, le retour mène à Mes comptes. Posé pour 10 minutes ou effacé, sur le chemin du retour seulement.
+ * Le témoin qui ramène dans la conversation après l'écran de connexion, quand c'est de là qu'on est parti (la carte de
+ * l'application, dont il garde l'identifiant : le retour s'y affiche) ; sinon, le retour mène à Mes comptes. Posé pour
+ * 10 minutes ou effacé, sur le chemin du retour seulement.
  */
 export const RETOUR_OUTILS = "clone-retour-outils";
-export const temoinOutils = (depuisConversation: boolean) =>
-  `${RETOUR_OUTILS}=${depuisConversation ? "conversation" : ""}; Path=/api/clone/outils; Max-Age=${depuisConversation ? 600 : 0}; HttpOnly; Secure; SameSite=Lax`;
+export const temoinOutils = (carte: string | null) =>
+  `${RETOUR_OUTILS}=${carte ? `conversation.${carte}` : ""}; Path=/api/clone/outils; Max-Age=${carte ? 600 : 0}; HttpOnly; Secure; SameSite=Lax`;
 
-/** Une application à connecter, proposée par le clone dans la conversation : ce que la carte montre, et rien d'autre. */
-export type CarteConnexion = { service: string; nom: string; logo?: string };
+/** La carte d'où l'on est parti, lue dans le témoin de retour ; null si l'on n'est pas parti de la conversation. */
+export function carteDuRetour(cookie: string | null): string | null {
+  const v = (cookie ?? "").split(/;\s*/).find((x) => x.startsWith(`${RETOUR_OUTILS}=conversation.`));
+  const id = v?.slice(`${RETOUR_OUTILS}=conversation.`.length) ?? "";
+  return ID_OUTIL.test(id) ? id : null;
+}
+
+/**
+ * Une application à connecter, proposée par le clone dans la conversation : ce que la carte montre, et rien d'autre.
+ * chezApplication : le titulaire s'identifie chez l'application (la fenêtre le dit).
+ */
+export type CarteConnexion = { service: string; nom: string; logo?: string; chezApplication?: true };
 
 /** Le logo officiel d'une application, servi par Composio ; d'ailleurs, aucun (la carte montre alors l'initiale). */
 export function logoAdmis(u: unknown): string | null {
@@ -74,11 +88,11 @@ export function cartesConnexion(v: unknown): CarteConnexion[] {
   const l: CarteConnexion[] = [];
   for (const x of v.slice(0, 10)) {
     const c = (x ?? {}) as Record<string, unknown>;
-    if (c.genre !== "connexion" || typeof c.service !== "string" || !/^[a-z0-9_-]{1,100}$/.test(c.service)) continue;
+    if (c.genre !== "connexion" || typeof c.service !== "string" || !ID_OUTIL.test(c.service)) continue;
     const nom = typeof c.nom === "string" ? c.nom.trim().slice(0, 60) : "";
     if (!nom || l.some((y) => y.service === c.service)) continue;
     const logo = logoAdmis(c.logo);
-    l.push({ service: c.service, nom, ...(logo ? { logo } : {}) });
+    l.push({ service: c.service, nom, ...(logo ? { logo } : {}), ...(c.chezApplication === true ? { chezApplication: true as const } : {}) });
   }
   return l;
 }

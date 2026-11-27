@@ -76,28 +76,42 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await expect(essai).toContainText("Laissez votre clone utiliser Notes d'essai");
   await capture(page, "connexion-carte-clair");
 
-  // Connecter : la fenêtre, puis l'écran du service. En local, le clone ne joint aucun service : le refus se dit sous la carte.
+  // Connecter : la fenêtre (le clone, le trait, l'application ; ce que l'accès permet), puis l'écran du service. En local, le
+  // clone ne joint aucun service : le refus se dit sur la carte, en rouge, avec « Réessayer ».
   await essai.getByRole("button", { name: "Connecter" }).click();
   const fenetre = page.getByRole("dialog");
   await expect(fenetre.getByText("Se connecter à Notes d'essai")).toBeVisible();
+  // Elle grandit depuis le bouton de la carte (maquette : cx-fen), et y repart en se fermant.
+  expect(await fenetre.evaluate((e) => [getComputedStyle(e).animationName, e.style.getPropertyValue("--depart")])).toEqual(["cx-ouvre", expect.stringMatching(/^translate\(-?\d+px, -?\d+px\)$/)]);
+  await expect(fenetre).toContainText("LectureToujours autorisé");
+  await expect(fenetre).toContainText("ÉcritureApprobation nécessaire");
+  // Un serveur sans écran de connexion : pas de mot de passe à saisir.
+  await expect(fenetre).not.toContainText("Mot de passe");
   await capture(page, "connexion-fenetre-clair");
   await fenetre.getByRole("button", { name: "Continuer" }).click();
   await expect(fenetre).toHaveCount(0);
   await expect(essai).toContainText("Connexion impossible.");
+  await expect(essai).not.toContainText("Laissez votre clone");
   await capture(page, "connexion-souci-clair");
 
-  // Branché (le service simulé du côté de la console) : la carte le dit, sans autre texte ; une connexion à refaire aussi.
-  await page.route("**/api/clone/outils/geste", (r) => r.fulfill({ json: { outils: 2 } }));
+  // Branché (le service simulé du côté de la console, qui tarde un peu : « Connexion… » le temps de l'attente) : la carte le
+  // dit, sans autre texte ; une connexion expirée aussi.
+  await page.route("**/api/clone/outils/geste", async (r) => {
+    await new Promise((f) => setTimeout(f, 1200));
+    await r.fulfill({ json: { outils: 2 } });
+  });
   await page.route("**/api/clone/outils/liste", (r) =>
     r.fulfill({ json: [{ id: "essai", nom: "Notes d'essai", etat: "actif", outils: 2 }, { id: "notion", nom: "Notion", etat: "a_rebrancher", outils: 0 }] }),
   );
-  await essai.getByRole("button", { name: "Connecter" }).click();
+  await essai.getByRole("button", { name: "Réessayer" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Continuer" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Connexion…" })).toBeDisabled();
+  await capture(page, "connexion-attente-clair");
   await expect(essai).toContainText("Connectée");
   await expect(essai).not.toContainText("Connexion impossible.");
   await expect(essai.getByRole("link", { name: "Gérer" })).toHaveAttribute("href", "/clone/comptes");
-  await expect(essai.getByRole("button", { name: "Connecter" })).toHaveCount(0);
-  await expect(notion).toContainText("Connexion à refaire.");
+  await expect(essai.getByRole("button")).toHaveCount(0);
+  await expect(notion).toContainText("Accès expiré");
   await expect(notion.getByRole("button", { name: "Reconnecter" })).toBeVisible();
 
   // Relue à la porte après un rechargement : les cartes restent avec leur réponse, chacune avec son état.
@@ -105,6 +119,21 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await expect(page.getByTestId("carte-essai")).toContainText("Connectée");
   await expect(page.getByTestId("carte-notion").getByRole("button", { name: "Reconnecter" })).toBeVisible();
   await capture(page, "connexion-etats-clair");
+
+  // Le retour de l'écran de Notion, sur sa carte : annulée, ou Notion n'a pas répondu ; l'adresse redevient la conversation.
+  await page.goto(`${APP}/clone?outils=refuse&service=notion`);
+  await expect(page.getByTestId("carte-notion")).toContainText("Connexion annulée");
+  await expect(page.getByTestId("carte-notion").getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  await capture(page, "connexion-annulee-clair");
+  await page.goto(`${APP}/clone?outils=erreur&service=notion`);
+  await expect(page.getByTestId("carte-notion")).toContainText("Notion ne répond pas");
+  // La fenêtre de Notion : son mot de passe se saisit chez Notion.
+  await page.getByTestId("carte-notion").getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Mot de passeSaisi chez Notion");
+  await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
+  expect(await page.getByRole("dialog").evaluate((e) => getComputedStyle(e).animationName)).toBe("cx-ferme");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // En sombre, et sur un téléphone.
   await page.emulateMedia({ colorScheme: "dark" });

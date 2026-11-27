@@ -24,7 +24,7 @@ vi.mock("@/lib/auth", async (original) => {
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
 
-const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
+const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, cartes: null as unknown, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
 let cookie = "";
 let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
@@ -33,6 +33,7 @@ beforeEach(async () => {
   oublierSessions();
   porte.effacer = 200;
   porte.messages = 200;
+  porte.cartes = null;
   porte.conversation = 200;
   porte.message = "titulaire introuvable";
   porte.appels.length = 0;
@@ -45,7 +46,9 @@ beforeEach(async () => {
     if (chemin === "/conversation" && porte.conversation !== 200) return Response.json({ erreur: "x" }, { status: porte.conversation });
     if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }]);
     if (chemin === "/messages")
-      return porte.messages === 200 ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1 }) : Response.json({ erreur: "x" }, { status: porte.messages });
+      return porte.messages === 200
+        ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1, ...(porte.cartes ? { cartes: porte.cartes } : {}) })
+        : Response.json({ erreur: "x" }, { status: porte.messages });
     if (chemin === "/interne/session") return Response.json({ jeton: "jeton-court" });
     if (chemin === "/export") return Response.json({ portrait: { faits: ["aime le thé"] } });
     if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: porte.message }, { status: porte.effacer });
@@ -173,6 +176,23 @@ describe("la conversation dans l'app", () => {
     porte.conversation = 500;
     const panne = await lire();
     expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
+  });
+
+  it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {
+    porte.cartes = [
+      { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { genre: "connexion", service: "c-x", nom: "X", logo: "https://pirate.example/x.png" },
+      { genre: "compte", service: "gmail" },
+      { genre: "connexion", service: "../y", nom: "Y" },
+    ];
+    const r = await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" });
+    expect(await r.json()).toEqual({
+      reponse: "Bonjour Ondine.",
+      cartes: [
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+        { genre: "connexion", service: "c-x", nom: "X" },
+      ],
+    });
   });
 
   it("un message : même origine, texte requis ; seule la réponse revient ; trop vite, un refus clair", async () => {
