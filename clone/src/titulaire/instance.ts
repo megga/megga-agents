@@ -567,12 +567,13 @@ export class Titulaire extends DurableObject<Env> {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, nouveaux: [demande], contexte,
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app", nouveaux: [demande], contexte,
         });
       } catch (e) {
-        const cartes = m.cartes;
+        // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
+        // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
         m.cartes = [];
-        await garder(null, 0, cartes);
+        await garder(null, 0);
         // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
         // renvoyer. La porte répond 500.
         console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));

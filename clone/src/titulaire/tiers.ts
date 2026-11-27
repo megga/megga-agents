@@ -5,7 +5,7 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { auHasard, defiDe, egales } from "./comptes";
 import type { Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -509,7 +509,9 @@ export function ouvrir(m: Magasin): DefOutil | null {
  */
 function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string): void {
   const l = logo ?? logoDe(c.id);
-  m.carte({ genre: "connexion", service: c.id, nom: nettoyer(c.nom, 60), ...(l ? { logo: l } : {}) });
+  // Le titulaire s'identifie chez l'application (son écran de connexion) : la fenêtre le dit (« Mot de passe »).
+  const chez = !!(c.oauth || c.composio);
+  m.carte({ genre: "connexion", service: c.id, nom: nettoyer(c.nom, 60), ...(l ? { logo: l } : {}), ...(chez ? { chezApplication: true as const } : {}) });
 }
 
 /**
@@ -523,7 +525,7 @@ export const PROPOSER = "proposer_connexion";
 export function proposeur(m: Magasin): DefOutil | null {
   if (strict(m)) return null;
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
-  const libres = catalogue(m).filter((c) => etats.get(c.id) !== "actif" && etats.get(c.id) !== "pause");
+  const libres = catalogue(m).filter((c) => etats.get(c.id) !== "actif");
   const composio = permis(m);
   if (!libres.length && !composio) return null;
   const liste = libres.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`).join("; ");
@@ -531,9 +533,9 @@ export function proposeur(m: Magasin): DefOutil | null {
     nom: PROPOSER,
     description:
       "Show the user a button to connect one of their apps, when the request needs an app that is not connected yet or whose connection must be redone. " +
-      "The user connects it themselves; never say it is connected before you are told. " +
+      "The user connects it themselves; never say it is connected. Email and calendar accounts are not connected here (the user connects them in their accounts). " +
       (liste ? `MEGGA's catalog: ${liste}. ` : "") +
-      (composio ? "Any other app: its short lowercase name (gmail, hubspot, google_sheets...)." : ""),
+      (composio ? "Any other app: its short lowercase name (hubspot, google_sheets, slack...)." : ""),
     schema: { type: "object", properties: { service: { type: "string", description: "The app id or short name" } }, required: ["service"], additionalProperties: false },
     domaine: "administratif",
     genre: "lire",
@@ -544,18 +546,22 @@ export function proposeur(m: Magasin): DefOutil | null {
 export async function proposerConnexion(m: Magasin, service: string): Promise<string> {
   if (strict(m)) throw new Error("not available at the Strict level");
   const id = service.trim().toLowerCase();
-  const c = catalogue(m).find((x) => x.id === id);
+  const slug = id.replace(/^c-/, "");
+  // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
+  if (DIRECTS.includes(slug)) return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
+  // Un service du catalogue, par son identifiant ou par son nom court chez Composio : toujours par le catalogue.
+  const c = catalogue(m).find((x) => x.id === id || x.id === slug || LOGO_DE[x.id] === slug);
   if (c) {
     const etat = ligne(m, c.id)?.etat;
-    if (etat === "actif" || etat === "pause") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
+    if (etat === "actif") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
     carteConnexion(m, c);
-    return CARTE_POSEE;
+    // En pause, sa liste d'outils a changé : le titulaire l'accepte (la carte mène à Mes comptes) avant tout usage.
+    return etat === "pause" ? `${c.nom} changed its tools: the user must accept the new list first (the card leads there). It cannot be used before.` : CARTE_POSEE;
   }
   // Une application de Composio : son nom court, relu dans le catalogue de Composio (son vrai nom et son logo).
-  const slug = id.replace(/^c-/, "");
   if (!permis(m) || !/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug)) throw new Error("unknown app");
   const etat = ligne(m, `${COMPOSIO}${slug}`)?.etat;
-  if (etat === "actif" || etat === "pause") return `This app is already connected: open it with ${OUVRIR}.`;
+  if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
   const a = (await m.env.RELAIS.applicationsComposio({ recherche: slug })).applications.find((x) => x.slug === slug);
   if (!a) throw new Error("unknown app");
   carteConnexion(m, { id: `${COMPOSIO}${slug}`, nom: a.nom, url: `composio:${slug}`, composio: true }, a.logo);
@@ -563,6 +569,9 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
 }
 
 const CARTE_POSEE = "The connect button is on screen. The user connects the app themselves; once connected, ouvrir_service lists it in a later message. Never say it is connected.";
+
+/** Les noms courts, chez Composio, des comptes que le clone connecte en direct (Gmail, Google Agenda, Outlook). */
+const DIRECTS = ["gmail", "googlecalendar", "google_calendar", "outlook", "microsoft_outlook", "outlook_calendar"];
 
 /** Les outils d'un service actif, quand le modèle l'ouvre. */
 export const outilsDe = (m: Magasin, id: string): DefOutil[] => outilsTiers(m).filter((o) => o.nom.startsWith(`${PREFIXE}${id}__`));
