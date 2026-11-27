@@ -12,7 +12,7 @@ import { controler, RAISONS } from "./coherence";
 import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
@@ -65,6 +65,8 @@ export interface Tache {
   style?: boolean;
   /** Les services branchés (lot C4.6) : offerts par un seul outil qui les ouvre, leurs outils chargés à la demande. */
   tiers?: boolean;
+  /** La réponse s'affiche dans l'app, où une carte peut proposer de connecter une application (jamais sur WhatsApp). */
+  cartes?: boolean;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -144,6 +146,9 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const offerts = [...t.outils];
   const ouvreur = t.tiers ? ouvrir(m) : null;
   if (ouvreur) offerts.push(ouvreur);
+  // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
+  const propose = t.tiers && t.cartes ? proposeur(m) : null;
+  if (propose) offerts.push(propose);
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
@@ -195,6 +200,9 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.depenser(rep.cout);
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
+    // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
+    // Les mêmes éléments sont masqués à chaque tour (les consignes repartent pseudonymisées) : le plus fort d'un tour, pas la somme.
+    m.sql("UPDATE taches SET exterieur = MAX(exterieur, ?), masques = MAX(masques, ?) WHERE id = ?", rep.route === "exterieur" ? 1 : 0, rep.masques ?? 0, id);
     compterPaliers(m, rep);
     fil = rep.fil;
     route = rep.route;
