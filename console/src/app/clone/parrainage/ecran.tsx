@@ -37,7 +37,8 @@ export function EcranParrainage({ initial, origine }: { initial: VueParrainageCl
     if (!lien) return;
     navigator.clipboard.writeText(lien).then(
       () => setCopie(true),
-      () => setNote(TC.erreurGenerale),
+      // Sans presse-papiers (refusé, ou adresse non sécurisée), le lien reste à sélectionner à la main : réessayer n'y changerait rien.
+      () => setNote(TC.copierALaMain),
     );
   }
 

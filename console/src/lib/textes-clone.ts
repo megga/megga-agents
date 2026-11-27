@@ -460,6 +460,7 @@ export const TC = {
   votreCode: (code: string) => `Votre code : ${code}`,
   copierLien: "Copier le lien",
   lienCopie: "Lien copié",
+  copierALaMain: "La copie n'a pas marché. Sélectionnez le lien pour le copier.",
   partager: "Partager",
   partageTexte: "Créez votre clone MEGGA avec mon lien : des crédits offerts à votre premier abonnement.",
   parrainageInscrits: "Inscrits",

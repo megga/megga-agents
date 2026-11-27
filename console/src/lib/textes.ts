@@ -224,6 +224,7 @@ export const T = {
   votreCodeParrainage: "Votre code de parrainage",
   copierMessage: "Copier le message",
   messageCopie: "Message copié",
+  copierMessageALaMain: "La copie n'a pas marché. Sélectionnez le message pour le copier.",
   changerCode: "Changer de code",
   changerCodeTitre: "Changer de code ?",
   changerCodeEffet: "L'ancien code cesse de valoir. Les entreprises déjà inscrites avec lui restent comptées.",

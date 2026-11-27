@@ -23,6 +23,7 @@ export function EcranParrainage({ client, initial }: { client: string; initial: 
   const [vue, setVue] = useState(initial);
   const [fait, setFait] = useState<string | null>(null);
   const [copie, setCopie] = useState(false);
+  const [copieRatee, setCopieRatee] = useState(false);
   const [saisi, setSaisi] = useState("");
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
   const { avant, fenetre } = useDemande();
@@ -68,7 +69,7 @@ export function EcranParrainage({ client, initial }: { client: string; initial: 
                 type="button"
                 className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque"
                 onClick={() => {
-                  navigator.clipboard.writeText(vue.message ?? "").then(() => setCopie(true), () => {});
+                  navigator.clipboard.writeText(vue.message ?? "").then(() => setCopie(true), () => setCopieRatee(true));
                 }}
               >
                 {copie ? T.messageCopie : T.copierMessage}
@@ -84,6 +85,7 @@ export function EcranParrainage({ client, initial }: { client: string; initial: 
             </Confirmation>
           </div>
           <Fait texte={fait} />
+          {copieRatee && !copie && <p role="status" className="m-0 text-[13.5px] text-muted-ink">{T.copierMessageALaMain}</p>}
         </section>
       )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
