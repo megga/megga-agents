@@ -9,12 +9,13 @@ import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { jourZurich } from "@/lib/admin/usage";
 import { DossierArgent } from "../cadre";
+import { LienPaiement } from "../paiement";
 import { BoutonRecharge } from "../recharge";
 
 // Le dossier du mois en cours (toile Console MEGGA, C-Argent) : le revenu, le coût, la marge et les conversations ; le coût
 // jour par jour et par poste ; les abonnements ; les abonnés bientôt à court (recharger, avec tarifs.regler, seulement hors
-// Stripe : un abonné relié à Stripe se recharge par sa carte) et ceux en
-// retard ; puis chaque abonné. La toile montre le revenu cumulé face au mois d'avant : sans historique ni revenu par jour à
+// Stripe : un abonné relié à Stripe se recharge par sa carte) et ceux en retard (le lien de paiement, ou le portail s'il est
+// relié à Stripe, à copier pour le lui envoyer, avec tarifs.regler) ; puis chaque abonné. La toile montre le revenu cumulé face au mois d'avant : sans historique ni revenu par jour à
 // l'atelier, c'est le coût par jour du relevé.
 
 const CASE = "flex min-w-0 flex-col gap-1 rounded-[18px] bg-bg px-[18px] py-4 @max-[700px]:px-4 @max-[700px]:py-3.5";
@@ -136,7 +137,7 @@ export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2"
         <section aria-label={TA.enRetard} className={BLOC}>
           <span className={ETIQUETTE}>{TA.enRetard}</span>
           {m.retards.length ? m.retards.map((l) => (
-            <Court key={l.client} l={l}>
+            <Court key={l.client} l={l} geste={recharge ? <LienPaiement client={l.client} portail={l.stripeRelie} /> : undefined}>
               <span className="text-[12.5px] leading-4 text-warn">{l.sansStripe ? TA.sansStripe : TA.statutsAbonnement.retard}</span>
             </Court>
           )) : <span className={SOUS}>{TA.aucunEnRetard}</span>}

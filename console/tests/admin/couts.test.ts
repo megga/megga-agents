@@ -235,6 +235,25 @@ describe("le dossier du mois (Argent)", () => {
     expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 30"]);
   });
 
+  it("un abonné en retard : le lien de paiement sans Stripe, le portail relié à Stripe, avec tarifs.regler seulement", async () => {
+    const avant = PAYANTS.clients[0];
+    const enRetard = (stripe?: { relie: boolean; recharge_en_cours: boolean }) =>
+      ({ ...avant, proche: false, abonnement: { ...avant.abonnement, statut: "retard" }, ...(stripe ? { stripe } : {}) }) as never;
+    try {
+      PAYANTS.clients[0] = enRetard();
+      etat.qui = "comptable";
+      expect(await html(await mois())).not.toContain(`>${TA.lienPaiementCourt}<`);
+      etat.qui = "finance";
+      expect(await html(await mois())).toContain(`>${TA.lienPaiementCourt}<`);
+      PAYANTS.clients[0] = enRetard({ relie: true, recharge_en_cours: false });
+      const h = await html(await mois());
+      expect(h).toContain(`>${TA.portailPaiementCourt}<`);
+      expect(h).not.toContain(`>${TA.lienPaiementCourt}<`);
+    } finally {
+      PAYANTS.clients[0] = avant;
+    }
+  });
+
   it("avec tarifs.regler : « Recharger » la recharge du forfait d'un abonné à court ; relié à Stripe, jamais à la main", async () => {
     etat.qui = "finance";
     expect(await html(await mois())).toContain(`>${TA.recharger}<`);
