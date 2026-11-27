@@ -1,6 +1,5 @@
 import type { Base, Valeur } from "@/lib/donnees/base";
 import type { Acces } from "./acces";
-import { estJour } from "./membres";
 
 // Le journal de l'admin : chaque écriture, réussie ou refusée, et chaque conversation ouverte.
 // Jamais un secret : le détail passe toujours par nettoyer, ici même, avant d'être écrit.
@@ -22,6 +21,12 @@ export type LigneJournal = {
 };
 
 export type FiltresJournal = { membre?: string; action?: string; client?: string; depuis?: string; jusqua?: string; page: number };
+
+/**
+ * La recherche du journal en Dossiers (lot D4) : un texte cherché dans le courriel de qui a agi et dans la cible ; actions
+ * et clients : les actions dont le libellé contient ce texte, les clients dont le nom le contient (lus par l'appelant).
+ */
+export type RechercheJournal = { texte: string; actions: string[]; clients: string[] };
 
 const MASQUE = "[masqué]";
 const CLE_SECRETE = /jeton|cle|token|secret|passe|password|authorization/i;
@@ -95,7 +100,7 @@ function debutJour(jour: string): string {
 const lendemain = (jour: string) => new Date(Date.parse(`${jour}T00:00:00Z`) + 24 * 3600 * 1000).toISOString().slice(0, 10);
 
 /** Ce que le membre voit, puis ses filtres. Limité à une liste : ses propres gestes et ceux qui touchent ses clients. */
-function conditions(a: Acces, f: FiltresJournal): { sql: string; valeurs: Valeur[] } {
+function conditions(a: Acces, f: FiltresJournal, r?: RechercheJournal): { sql: string; valeurs: Valeur[] } {
   const c: string[] = [];
   const valeurs: Valeur[] = [];
   const et = (sql: string, ...v: Valeur[]) => {
@@ -113,6 +118,21 @@ function conditions(a: Acces, f: FiltresJournal): { sql: string; valeurs: Valeur
   // depuis et jusqua sont des jours de Zurich, inclus : un geste montré « 05.01 00:30 » est du 5 janvier.
   if (f.depuis) et("quand >= ?", debutJour(f.depuis));
   if (f.jusqua) et("quand < ?", debutJour(lendemain(f.jusqua)));
+  if (r && r.texte) {
+    // Le texte cherché tel quel (ni % ni _ ne font joker) ; actions et clients, par leurs noms lus ailleurs.
+    const motif = `%${r.texte.toLowerCase().replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+    const ou = ["lower(courriel) LIKE ? ESCAPE '\\'", "lower(cible) LIKE ? ESCAPE '\\'"];
+    const v: Valeur[] = [motif, motif];
+    if (r.actions.length) {
+      ou.push(`action IN (${r.actions.map(() => "?").join(", ")})`);
+      v.push(...r.actions);
+    }
+    if (r.clients.length) {
+      ou.push(`cible IN (${r.clients.map(() => "?").join(", ")})`);
+      v.push(...r.clients.map((c) => `client:${c}`));
+    }
+    et(`(${ou.join(" OR ")})`, ...v);
+  }
   return { sql: c.length ? `WHERE ${c.join(" AND ")}` : "", valeurs };
 }
 
@@ -139,22 +159,35 @@ export async function lireJournal(b: Base, a: Acces, f: FiltresJournal): Promise
   return { lignes: lignes.map((l) => ({ ...l, detail: detailLu(l.detail), image: l.image ?? null })), pages, page };
 }
 
-/** Les filtres tels que l'adresse les donne ; une valeur mal formée est ignorée, la page retombe sur 1. */
-export function filtresDe(p: Record<string, string | string[] | undefined>): FiltresJournal {
-  const lire = (cle: string) => {
-    const v = p[cle];
-    const s = (Array.isArray(v) ? v[0] : v)?.trim();
-    return s || undefined;
-  };
-  const page = Number(lire("page"));
-  const f: FiltresJournal = { page: Number.isSafeInteger(page) && page >= 1 ? page : 1 };
-  for (const cle of ["membre", "action", "client"] as const) {
-    const v = lire(cle);
-    if (v) f[cle] = v;
-  }
-  for (const cle of ["depuis", "jusqua"] as const) {
-    const v = lire(cle);
-    if (estJour(v)) f[cle] = v;
-  }
-  return f;
+/**
+ * Les gestes de la liste du journal en Dossiers : le plus récent d'abord, les combien premiers (50 de plus à chaque « Plus
+ * anciens ») ; encore : il en reste de plus anciens.
+ */
+export async function lireGestes(b: Base, a: Acces, f: { membre?: string; recherche?: RechercheJournal; combien: number }): Promise<{ lignes: LigneJournal[]; encore: boolean }> {
+  const { sql, valeurs } = conditions(a, { membre: f.membre, page: 1 }, f.recherche);
+  const lignes = await b.tous<Ligne>(
+    `SELECT j.*, u.image FROM admin_journal j LEFT JOIN "user" u ON u.id = j.qui ${sql} ORDER BY j.quand DESC, j.id DESC LIMIT ?`,
+    ...valeurs, f.combien + 1);
+  return { lignes: lignes.slice(0, f.combien).map((l) => ({ ...l, detail: detailLu(l.detail), image: l.image ?? null })), encore: lignes.length > f.combien };
+}
+
+/** Un geste, s'il est de ceux que le membre voit (conditions) ; sinon rien. */
+export async function lireGeste(b: Base, a: Acces, id: number): Promise<LigneJournal | undefined> {
+  if (!Number.isSafeInteger(id) || id < 1) return undefined;
+  const { sql, valeurs } = conditions(a, { page: 1 });
+  const l = await b.un<Ligne>(
+    `SELECT j.*, u.image FROM admin_journal j LEFT JOIN "user" u ON u.id = j.qui ${sql ? sql + " AND" : "WHERE"} j.id = ?`, ...valeurs, id);
+  return l && { ...l, detail: detailLu(l.detail), image: l.image ?? null };
+}
+
+/**
+ * Qui a agi dans ce que le membre voit du journal, pour la pilule de la liste : l'identifiant, le nom du compte (sinon son
+ * courriel), le plus récent d'abord. Le serveur (qui vide) n'y est pas.
+ */
+export async function auteursDuJournal(b: Base, a: Acces): Promise<{ id: string; nom: string }[]> {
+  const { sql, valeurs } = conditions(a, { page: 1 });
+  const lignes = await b.tous<{ qui: string; courriel: string | null; nom: string | null; dernier: string }>(
+    `SELECT j.qui, MAX(j.courriel) AS courriel, MAX(u.name) AS nom, MAX(j.quand) AS dernier FROM admin_journal j
+     LEFT JOIN "user" u ON u.id = j.qui ${sql ? sql + " AND" : "WHERE"} j.qui IS NOT NULL GROUP BY j.qui ORDER BY dernier DESC`, ...valeurs);
+  return lignes.map((l) => ({ id: l.qui, nom: l.nom?.trim() || l.courriel || l.qui }));
 }

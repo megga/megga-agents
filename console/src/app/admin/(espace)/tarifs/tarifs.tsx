@@ -62,7 +62,6 @@ function ChampTarif({ id, titre, valeur, aide, onChange }: { id: string; titre: 
 }
 
 const titre2 = "m-0 text-[17px] font-extrabold";
-const sousTitre = "m-0 text-[13.5px] text-muted-ink";
 
 export function FormTarifs({ tarifs, proposes }: { tarifs: Tarifs; proposes: string[] }) {
   const { avant, fenetre } = useDemande();
@@ -127,10 +126,7 @@ export function FormTarifs({ tarifs, proposes }: { tarifs: Tarifs; proposes: str
           className={champ + " w-24"} />
       </div>
 
-      <div className="flex flex-col gap-1">
-        <h2 className={titre2}>{TA.parModele}</h2>
-        <p className={sousTitre}>{TA.parMillion(enDevise)}</p>
-      </div>
+      <h2 className={titre2}>{TA.parModele}</h2>
       {!lignes.length && <p className="trait m-0 rounded-2xl bg-bg px-4 py-6 text-center text-[14px] text-faint">{TA.videTarifs}</p>}
       {lignes.map((l, i) => (
         <fieldset key={l.modele} className="trait m-0 flex min-w-0 flex-col gap-3 rounded-2xl bg-bg px-4 pt-3 pb-4">

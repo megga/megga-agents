@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement, ReactNode } from "react";
-import CompteAdmin from "@/app/admin/(espace)/compte/page";
+import CompteAdmin from "@/app/admin/(espace)/reglages/compte/page";
 import CoquilleAdmin from "@/app/admin/(espace)/layout";
 import VueEnsemble from "@/app/admin/(espace)/page";
 import Racine from "@/app/page";
@@ -57,7 +57,7 @@ describe("l'arrivée d'un client", () => {
     etat.qui = "fleuriste";
     // Toute page de l'admin (sa coquille) le renvoie à son espace, avant d'en dessiner le rail.
     await expect(coquille()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
-    // Et chaque page, avant d'en rien calculer (gardePage) : ici, son compte.
+    // Et chaque page, avant d'en rien calculer (gardePage) : ici, Mon compte (dans les Réglages, lot D5).
     await expect(CompteAdmin()).rejects.toThrow("redirect:/accueil/fleuriste-geneve");
     // L'espace où il arrive l'accepte (la même règle), et la racine de la console, avec l'équipe d'agents, l'y mène aussi.
     await expect(gardeEspace("fleuriste-geneve")).resolves.toMatchObject({ utilisateur: "fleuriste" });
