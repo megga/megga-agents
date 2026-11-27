@@ -10,8 +10,9 @@ import { TC } from "@/lib/textes-clone";
 // 26.11.2026) : un code reçu à l'adresse du compte.
 // - « envoyer » : le code part. 5 demandes par heure et par adresse IP, et par courriel.
 // - « verifier » : le bon code marque la session prouvée (preuveLe), pour 10 minutes : les modifications du compte s'ouvrent.
-// Dès qu'un compte a une clé ou l'application, c'est elle qui prouve : ce code n'est plus proposé. Il ne vaut jamais au
-// plancher (forteLe).
+// Dès qu'un compte a une clé ou l'application, c'est elle qui prouve : ce code n'est plus proposé. Il ne pose jamais
+// l'authentification forte (forteLe) ; seule la suppression du compte l'accepte au plancher, faute d'autre preuve (décision
+// de Julien du 27.11.2026, api/clone/effacer).
 
 const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });

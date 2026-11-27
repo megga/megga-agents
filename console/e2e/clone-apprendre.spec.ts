@@ -57,7 +57,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // L'inscription, comme les autres parcours du clone.
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
@@ -66,7 +66,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);

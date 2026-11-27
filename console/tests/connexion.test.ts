@@ -40,8 +40,8 @@ describe("Google et Microsoft", () => {
 
 describe("les erreurs de connexion", () => {
   it("sont dites en français", () => {
-    expect(messageErreur("INVALID_EMAIL_OR_PASSWORD")).toBe("Courriel ou mot de passe incorrect.");
-    expect(messageErreur("USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")).toBe("Ce courriel a déjà un compte.");
+    expect(messageErreur("INVALID_EMAIL_OR_PASSWORD")).toBe("E-mail ou mot de passe incorrect.");
+    expect(messageErreur("USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")).toBe("Cet e-mail a déjà un compte.");
     expect(messageErreur("PASSWORD_TOO_SHORT")).toBe("Le mot de passe fait 8 caractères au moins.");
     expect(messageErreur("AUTRE_CHOSE")).toBe("Un souci est survenu. Réessayez.");
   });
