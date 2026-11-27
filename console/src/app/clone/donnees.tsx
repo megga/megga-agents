@@ -17,7 +17,7 @@ import { TC } from "@/lib/textes-clone";
 // Mes données (lot C1.4c) : télécharger tout ce que le clone garde (le mot de passe redemandé), ou supprimer le compte
 // (parcours de Julien du 27.11.2026) : pourquoi (un choix, « Autre » en dernier, et des précisions facultatives), la
 // confirmation, puis l'identité au plancher : la clé d'accès ou le code de l'application (FenetrePreuve, jamais un code de
-// secours), ou le mot de passe pour un compte qui n'a ni l'une ni l'autre. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
+// secours), ou un code reçu par e-mail pour un compte qui n'a ni l'une ni l'autre. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
 
 export type GesteDonnees = "telecharger" | "effacer";
 
@@ -76,7 +76,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
     if (!raison) return;
     setEnvoi(true);
     setErreur(null);
-    const corps = { raison, precisions, ...(fort ? {} : { motDePasse }) };
+    const corps = { raison, precisions };
     const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
     if (!r?.ok) {
@@ -151,11 +151,10 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
 
       <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && !preuve} fermer={fermer} titre={TC.supprimerConfirmer}>
         <form onSubmit={supprimer} className="flex flex-col gap-3">
-          {!fort && champMotDePasse("supprimer-mot-de-passe")}
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-            <Button type="submit" disabled={envoi || (!fort && !motDePasse)} className="h-10 flex-1 rounded-full font-bold">{TC.supprimerBouton}</Button>
+            <Button type="submit" disabled={envoi} className="h-10 flex-1 rounded-full font-bold">{TC.supprimerBouton}</Button>
           </div>
         </form>
       </Fenetre>
@@ -166,6 +165,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
         fermer={() => setPreuve(false)}
         fait={() => supprimer()}
         secours={false}
+        parCourriel={!fort}
         sansFacteur={
           <>
             {TS.sansFacteur}{" "}

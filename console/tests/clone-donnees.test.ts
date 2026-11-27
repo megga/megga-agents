@@ -69,6 +69,8 @@ afterEach(() => {
 const appel = (route: (r: Request) => Promise<Response>, chemin: string, corps?: unknown, entetes: Record<string, string> = {}) =>
   route(new Request(`http://localhost${chemin}`, { method: "POST", headers: { origin: "http://localhost", cookie, ...entetes }, body: corps === undefined ? undefined : JSON.stringify(corps) }));
 const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, id);
+/** Une preuve posée sur la session il y a `il_y_a` ms : le code par e-mail (preuveLe), la clé ou l'application (forteLe). */
+const prouver = (marque: "preuveLe" | "forteLe", il_y_a = 60_000) => etat.db.ecrire(`UPDATE session SET "${marque}" = ?`, new Date(Date.now() - il_y_a).toISOString());
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
@@ -86,16 +88,16 @@ describe("Mes données", () => {
     expect(porte.appels.map(({ chemin, entete }) => ({ chemin, entete }))).toEqual([{ chemin: "/interne/session", entete: expect.stringMatching(/^Bearer jeton-de-la-console/) }, { chemin: "/export", entete: "Bearer jeton-court" }]);
   });
 
-  it("l'effacement : mot de passe à l'appui ; la porte d'abord, puis tout le compte ; la session se ferme", async () => {
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: "faux-mot-de-passe" })).status).toBe(400);
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE }, { origin: "https://ailleurs.test" })).status).toBe(403);
+  it("la suppression : la porte d'abord, puis tout le compte ; la session se ferme", async () => {
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" }, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect(porte.appels).toEqual([]);
     porte.effacer = 503;
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
     expect(await compteExiste()).toBe(true);
     porte.effacer = 200;
     porte.appels.length = 0;
-    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher" });
     expect(r.status).toBe(204);
     expect(porte.appels[0].chemin).toBe("/interne/effacer");
     expect(r.headers.getSetCookie().some((c) => c.includes("session_token=;") || /session_token=[^;]*;.*Max-Age=0/i.test(c))).toBe(true);
@@ -106,26 +108,28 @@ describe("Mes données", () => {
     }
   });
 
-  it("un clone déjà effacé à la porte laisse effacer le compte ; un autre 404 (une adresse mal posée) non", async () => {
+  it("un clone déjà effacé à la porte laisse supprimer le compte ; un autre 404 (une adresse mal posée) non", async () => {
+    await prouver("preuveLe");
     porte.effacer = 404;
     porte.message = "introuvable";
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
     expect(await compteExiste()).toBe(true);
     porte.message = "titulaire introuvable";
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE })).status).toBe(204);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
   });
 
   it("supprimer le compte : une raison de la liste d'abord ; elle se garde à part, sans lien avec le compte", async () => {
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(400);
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "je-prefere-ne-pas-dire", motDePasse: MOT_DE_PASSE })).status).toBe(400);
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "toString", motDePasse: MOT_DE_PASSE })).status).toBe(400);
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", {})).status).toBe(400);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "je-prefere-ne-pas-dire" })).status).toBe(400);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "toString" })).status).toBe(400);
     expect(porte.appels).toEqual([]);
     porte.effacer = 503;
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "x", motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "x" })).status).toBe(503);
     expect(await etat.db.tous("SELECT * FROM clone_depart")).toEqual([]);
     porte.effacer = 200;
-    const r = await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "  Je n'utilise\n plus le clone  ", motDePasse: MOT_DE_PASSE });
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "  Je n'utilise\n plus le clone  " });
     expect(r.status).toBe(204);
     const departs = await etat.db.tous<Record<string, unknown>>("SELECT * FROM clone_depart");
     expect(departs).toEqual([{ id: expect.any(String), raison: "autre", precisions: "Je n'utilise plus le clone", le: new Date().toISOString().slice(0, 10) }]);
@@ -133,27 +137,33 @@ describe("Mes données", () => {
     expect(JSON.stringify(departs)).not.toContain("ondine");
   });
 
-  it("au plancher : avec une clé ou l'application, une authentification forte de moins de 10 minutes, jamais le mot de passe seul", async () => {
-    await deuxFacteurs();
+  it("sans clé ni application : le code reçu par e-mail, de moins de 10 minutes ; le mot de passe ne suffit pas", async () => {
     const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
     expect(r.status).toBe(403);
     expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
-    expect(porte.appels).toEqual([]);
-    // Une authentification forte trop ancienne ne vaut pas.
-    await etat.db.ecrire('UPDATE session SET "forteLe" = ?', new Date(Date.now() - 11 * 60_000).toISOString());
+    await prouver("preuveLe", 11 * 60_000);
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    expect(porte.appels).toEqual([]);
     expect(await compteExiste()).toBe(true);
-    await etat.db.ecrire('UPDATE session SET "forteLe" = ?', new Date(Date.now() - 60_000).toISOString());
+    await prouver("preuveLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
   });
 
-  it("5 essais de mot de passe par heure, pas plus", async () => {
-    const statuts = [];
-    for (let i = 0; i < 6; i++) statuts.push((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: "faux-mot-de-passe" })).status);
-    expect(statuts).toEqual([400, 400, 400, 400, 400, 429]);
-    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE })).status).toBe(429);
+  it("avec une clé ou l'application : une authentification forte de moins de 10 minutes ; ni le mot de passe ni un code par e-mail", async () => {
+    await deuxFacteurs();
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    await prouver("forteLe", 11 * 60_000);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    expect(porte.appels).toEqual([]);
     expect(await compteExiste()).toBe(true);
+    await prouver("forteLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
+    expect(await compteExiste()).toBe(false);
   });
 });
 
