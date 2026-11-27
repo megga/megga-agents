@@ -11,10 +11,12 @@ export interface Session {
   z: string; // zone
   exp: number;
   g?: number; // génération des sessions du titulaire (0 si absente)
+  /** L'heure (ms) de la dernière authentification forte (clé d'accès, double authentification), dite par la console. */
+  f?: number;
 }
 
-export async function signer(cle: string, t: string, z: string, maintenant = Date.now(), o: { g?: number; dureeMs?: number } = {}): Promise<string> {
-  const corps = b64(new TextEncoder().encode(JSON.stringify({ t, z, exp: maintenant + (o.dureeMs ?? DUREE_MS), g: o.g ?? 0 } satisfies Session)));
+export async function signer(cle: string, t: string, z: string, maintenant = Date.now(), o: { g?: number; dureeMs?: number; f?: number } = {}): Promise<string> {
+  const corps = b64(new TextEncoder().encode(JSON.stringify({ t, z, exp: maintenant + (o.dureeMs ?? DUREE_MS), g: o.g ?? 0, ...(o.f ? { f: o.f } : {}) } satisfies Session)));
   return `${corps}.${await hmac(cle, `session:${corps}`)}`;
 }
 
@@ -29,3 +31,7 @@ export async function verifier(cle: string, jeton: string | null, maintenant = D
     return null;
   }
 }
+
+/** Le plancher (docs/clone-agent/05) : un engagement se valide seulement après une authentification forte de moins de 10 minutes. */
+export const PREUVE_MS = 10 * 60_000;
+export const preuveRecente = (s: Session, maintenant = Date.now()) => typeof s.f === "number" && s.f <= maintenant && maintenant - s.f < PREUVE_MS;

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { formeLien, liens, liensInconnus } from "../src/titulaire/bornes";
 import type { Magasin } from "../src/titulaire/magasin";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -99,7 +100,8 @@ describe("un envoi qui porterait un lien (C4.3)", () => {
   });
 
   it("une action qui reste chez le titulaire (un événement sans invité) n'est pas bornée", async () => {
-    const { jeton } = await inscrire("liens-agenda@exemple.fr");
+    const { jeton, titulaire } = await inscrire("liens-agenda@exemple.fr");
+    await dejaFait(titulaire);
     const [a] = await actions(jeton, `OUTILLIEN creer_evenement ${JSON.stringify({ titre: "Bilan", debut: "2026-12-04T10:00:00Z", fin: "2026-12-04T11:00:00Z" })}`);
     expect(a).toMatchObject({ decision: "agir" });
   });

@@ -63,7 +63,7 @@ Pour chaque domaine et chaque genre, le titulaire choisit (décision de Thomas :
 
 Le réglage se fait par curseurs, ou en langage naturel (« réponds seul aux demandes de rendez-vous des clients connus »), que le clone traduit en une règle précise, montrée au titulaire avant d'être active. Une autonomie peut être plus fine qu'un domaine : par contact, par montant, par site.
 
-**Proposition à trancher par Julien et Thomas** : un petit **plancher** que même le titulaire ne peut pas baisser en v1, le temps d'avoir des preuves que le clone est fiable : payer au delà d'un montant, signer, supprimer définitivement, changer un mot de passe ou un moyen de paiement, partager un document d'identité. Ces actions restent « proposer » avec une confirmation renforcée (code ou biométrie de l'appareil). Ce n'est pas contraire au choix de l'utilisateur : c'est la v1, et le plancher pourra baisser avec la confiance mesurée. Sans plancher, le titulaire qui met tout en « agir » porte seul le risque, et nous la réputation.
+**Tranché par Thomas le 26.11.2026, comme proposé** (`clone/src/titulaire/tiers.ts`, `auPlancher` ; `instance.ts`, le « oui » d'un engagement). La proposition d'origine : un petit **plancher** que même le titulaire ne peut pas baisser en v1, le temps d'avoir des preuves que le clone est fiable : payer au delà d'un montant, signer, supprimer définitivement, changer un mot de passe ou un moyen de paiement, partager un document d'identité. Ces actions restent « proposer » avec une confirmation renforcée (code ou biométrie de l'appareil). Ce n'est pas contraire au choix de l'utilisateur : c'est la v1, et le plancher pourra baisser avec la confiance mesurée. Sans plancher, le titulaire qui met tout en « agir » porte seul le risque, et nous la réputation.
 
 ## Comment le clone décide d'une action
 
@@ -88,7 +88,7 @@ flowchart TD
 - qui vient d'une instruction trouvée dans un contenu (un mail, une page) plutôt que du titulaire ou d'une mission ;
 - vers un destinataire jamais vu, ou avec une pièce jointe sensible ;
 - qui sort de l'ordinaire (un montant, une heure, un volume inhabituels) ;
-- que le clone n'a jamais faite pour ce titulaire (la première fois est toujours proposée).
+- que le clone n'a jamais faite pour ce titulaire (la première fois est toujours proposée ; pour tout ce qui change quelque chose, pas seulement un envoi : décision de Thomas du 26.11.2026).
 
 ## La file « À valider »
 
@@ -121,7 +121,7 @@ Le clone lit en permanence des contenus écrits par d'autres (mails, pages, docu
 
 ## Questions pour Julien
 
-1. Le plancher de MEGGA en v1 : oui ou non, et quelles actions ?
+1. Le plancher de MEGGA en v1 : oui ou non, et quelles actions ? **Oui, comme proposé (Thomas, 26.11.2026).**
 2. Les MCP : un catalogue fermé (revu par MEGGA) en v1, ou des serveurs ajoutés par le titulaire ?
 3. Le fournisseur du navigateur dans le cloud (à comparer en C6 sur la zone, l'isolation et le coût).
 4. Composio : le titulaire choisit lui même ses outils dans une liste sûre ; MEGGA garde la main sur la liste. D'accord ?

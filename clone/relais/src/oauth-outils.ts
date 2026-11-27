@@ -4,7 +4,7 @@
 // catalogue (son serveur de connexion, épinglé), jamais ailleurs ; il ne garde rien : la configuration et les jetons vivent chiffrés dans l'instance du titulaire.
 
 import { CATALOGUE, CATALOGUE_ESSAI, type ConfigOAuth, type JetonsOutils, type ServeurCatalogue } from "../../commun/tiers";
-import { adresseServeur } from "./mcp";
+import { adresseServeur, lireBorne } from "./mcp";
 
 const DELAI = 15_000;
 
@@ -43,8 +43,9 @@ async function lireJson(url: string): Promise<Record<string, unknown> | null> {
     await r?.body?.cancel();
     return null;
   }
-  const t = await r.text();
-  if (t.length > 100_000) return null;
+  // Lu par morceaux, borné : un document sans fin n'est jamais lu en entier.
+  const t = await lireBorne(r).catch(() => "");
+  if (!t || t.length > 100_000) return null;
   try {
     const v = JSON.parse(t) as unknown;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -81,11 +82,19 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
   // L'émetteur annoncé est exactement celui qu'on attendait (RFC 8414, § 3.3).
   const sansBarre = (x: unknown) => String(x).replace(/\/+$/, "");
   if (sansBarre(adresseEditeur(meta.issuer, connexion)) !== sansBarre(emetteur.toString())) throw new Error("serveur d'outils : connexion refusée");
+  // PKCE S256 annoncé, ou rien (la spécification MCP de l'autorisation : un serveur qui ne l'annonce pas est refusé).
   const pkce = meta.code_challenge_methods_supported;
-  if (Array.isArray(pkce) && !pkce.includes("S256")) throw new Error("serveur d'outils : connexion refusée");
+  if (!Array.isArray(pkce) || !pkce.includes("S256")) throw new Error("serveur d'outils : connexion refusée");
   const autorisation = adresseEditeur(meta.authorization_endpoint, connexion);
   const jetons = adresseEditeur(meta.token_endpoint, connexion);
   const enregistrement = adresseEditeur(meta.registration_endpoint, connexion);
+  // Où retirer l'accès (RFC 7009), s'il est annoncé chez l'éditeur : au débranchement et à l'effacement.
+  let revocation: string | undefined;
+  try {
+    revocation = meta.revocation_endpoint === undefined ? undefined : adresseEditeur(meta.revocation_endpoint, connexion);
+  } catch {
+    revocation = undefined;
+  }
   // La ressource annoncée par le serveur, si elle est bien chez lui ; sinon son adresse du catalogue.
   const ressource = typeof pr?.resource === "string" && (() => {
     try {
@@ -115,7 +124,7 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
     throw new Error("serveur d'outils injoignable");
   });
   console.log(JSON.stringify({ relais: "outils-enregistrement", statut: r.status }));
-  const c = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  const c = objetBorne(await lireBorne(r).catch(() => ""));
   if (!r.ok || typeof c.client_id !== "string" || !c.client_id || c.client_id.length > 500) throw new Error("serveur d'outils : connexion refusée");
   return {
     autorisation,
@@ -124,7 +133,18 @@ export async function preparerOutils(env: EnvOutils, d: { url: string }): Promis
     ...(typeof c.client_secret === "string" && c.client_secret.length <= 500 ? { secret: c.client_secret } : {}),
     ressource,
     ...(portees ? { portees } : {}),
+    ...(revocation ? { revocation } : {}),
   };
+}
+
+/** Un objet JSON lu dans un texte borné ; {} pour tout le reste. */
+function objetBorne(t: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(t) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
 /** L'adresse de l'écran de connexion de l'éditeur, avec l'état et le défi PKCE de l'instance. */
@@ -156,7 +176,7 @@ async function demanderJetons(d: { config: ConfigOAuth; serveur: string }, corps
     throw new Error("serveur d'outils injoignable");
   });
   console.log(JSON.stringify({ relais: "outils-jetons", statut: r.status }));
-  return { statut: r.status, c: (await r.json().catch(() => ({}))) as Record<string, unknown> };
+  return { statut: r.status, c: objetBorne(await lireBorne(r).catch(() => "")) };
 }
 
 const jetonsDe = (c: Record<string, unknown>): JetonsOutils | null =>
@@ -188,3 +208,22 @@ export async function renouvelerOutils(d: { config: ConfigOAuth; serveur: string
   return j;
 }
 
+
+/**
+ * Retirer l'accès donné à MEGGA chez l'éditeur (RFC 7009) : au débranchement d'un serveur et à l'effacement du titulaire.
+ * Vrai seulement si l'éditeur l'a confirmé ; faux s'il n'annonce aucune adresse pour cela (le titulaire le retire lui-même).
+ */
+export async function revoquerOutils(d: { config: ConfigOAuth; serveur: string; jeton: string }): Promise<boolean> {
+  if (!d.config.revocation || !d.jeton || d.jeton.length > 8000) return false;
+  const url = adresseEditeur(d.config.revocation, duCatalogue(d.serveur).connexion);
+  const r = await fetch(url, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: d.jeton, token_type_hint: "refresh_token", client_id: d.config.client, ...(d.config.secret ? { client_secret: d.config.secret } : {}) }),
+    signal: AbortSignal.timeout(DELAI),
+  }).catch(() => null);
+  console.log(JSON.stringify({ relais: "outils-retrait", statut: r?.status ?? 0 }));
+  await r?.body?.cancel();
+  return r?.status === 200;
+}
