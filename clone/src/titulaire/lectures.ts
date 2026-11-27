@@ -4,6 +4,7 @@
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
+import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, dossierDuTour } from "./identite";
 import { proches } from "./sens";
@@ -335,6 +336,7 @@ export async function exporter(m: Magasin) {
     // L'activité de sécurité du compte (docs/clone-agent/24) : les connexions de la personne et les modifications du compte.
     activite,
     questions,
+    apprentissage: await apprentissage.exporter(m),
     jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
@@ -401,6 +403,8 @@ export function releve(m: Magasin): Record<string, number | string> {
   for (const x of m.sql<Agregat & { mission: number }>(`SELECT mission, ${champs} FROM taches WHERE mission IS NOT NULL GROUP BY mission`)) agregats(`mission_${x.mission}`, x);
   const payees = m.sql<{ credits: number; cout: number }>("SELECT COALESCE(SUM(credits), 0) AS credits, COALESCE(SUM(cout), 0) AS cout FROM taches WHERE credits > 0")[0];
   r.cout_par_credit = payees?.credits ? Math.round(payees.cout / payees.credits) : 0;
+  // Le mode Learning : allumé ou non, ses jours, le score arrondi (docs/clone-agent/20-learning.md).
+  Object.assign(r, apprentissage.releve(m));
   return r;
 }
 

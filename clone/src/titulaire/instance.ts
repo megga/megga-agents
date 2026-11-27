@@ -26,6 +26,7 @@ import {
   termesDuMotif,
   NIVEAUX,
 } from "./autonomie";
+import * as apprentissage from "./apprentissage";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -352,6 +353,8 @@ export class Titulaire extends DurableObject<Env> {
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
     this.m.titulaire;
     await corrigerPortrait(this.m, c);
+    // Une correction du titulaire, en mode Learning, est un apprentissage (oublier n'en est pas un).
+    if (!c.supprimer) apprentissage.noter(this.m, "correction");
   }
 
   /** Le curseur d'un domaine (observer, proposer, agir), réglé par le titulaire depuis l'app. */
@@ -877,6 +880,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       await premier.decider(this.m, id, etat, texte);
+      if (etat === "garde") apprentissage.noter(this.m, "brouillon");
     });
   }
 
@@ -918,7 +922,17 @@ export class Titulaire extends DurableObject<Env> {
     if (choix !== "a" && choix !== "b") throw new Error("choix : a ou b");
     return this.enSerie(async () => {
       this.m.titulaire;
-      return jeu.repondre(this.m, id, choix, remarque);
+      const r = await jeu.repondre(this.m, id, choix, remarque);
+      apprentissage.noter(this.m, "jeu");
+      return r;
+    });
+  }
+
+  /** Ce qui cloche dans l'autre, dit après le verdict d'un tour reconnu. */
+  async remarquerJeu(id: number, remarque: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.remarquer(this.m, id, remarque);
     });
   }
 
@@ -936,6 +950,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       await repondre(this.m, id, oui);
+      apprentissage.noter(this.m, "question");
     });
   }
 
@@ -944,6 +959,52 @@ export class Titulaire extends DurableObject<Env> {
    * jeton est gardé pour réessayer, comptes.ts, revoquer, et la réponse le dit). Chez Microsoft (lot C4.5), les jetons
    * effacés seulement : Microsoft n'a pas de révocation propre à une application (choix de Julien du 23.11.2026).
    */
+  // ---------- Le mode Learning (docs/clone-agent/20-learning.md) ----------
+
+  /** Le learning score, le mode Learning, les questions : où en est la ressemblance, et le prochain pas. */
+  async apprentissage() {
+    this.m.titulaire;
+    return apprentissage.etat(this.m);
+  }
+
+  async reglerApprentissage(r: apprentissage.Reglage) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      await apprentissage.regler(this.m, r);
+      return apprentissage.etat(this.m);
+    });
+  }
+
+  async seance() {
+    this.m.titulaire;
+    return apprentissage.seance(this.m);
+  }
+
+  /** Répondre à une question ; null : la passer ; garder : un rappel encore vrai tel quel. */
+  async repondreSeance(id: string, reponse: string | null, garder = false) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return apprentissage.repondre(this.m, id, reponse, garder);
+    });
+  }
+
+  /** Les signaux de l'écran, envoyés par l'app sur ordinateur ou téléphone (jamais de contenu). */
+  async observer(observations: unknown) {
+    const obs = apprentissage.lireObservations(observations);
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return apprentissage.observer(this.m, obs);
+    });
+  }
+
+  async oublierEcran(): Promise<{ oublie: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      apprentissage.oublierEcran(this.m);
+      return { oublie: true as const };
+    });
+  }
+
   // ---------- Les outils tiers (lot C4.6a) ----------
 
   /** Les serveurs du catalogue, branchés ou non. */
@@ -1234,6 +1295,8 @@ export class Titulaire extends DurableObject<Env> {
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
+    // Un « oui » en lot n'apprend rien de neuf (C5) : il ne compte pas comme un jour d'apprentissage.
+    if (resultat !== "valide_lot") apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
     return { etat: resultat, distance: dist, ...envoi };
   }
 
@@ -1383,6 +1446,7 @@ export class Titulaire extends DurableObject<Env> {
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
+      else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));
