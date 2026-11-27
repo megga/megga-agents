@@ -129,6 +129,31 @@ describe("le jeu « Qui a écrit ça ? »", () => {
     expect(await dans(titulaire, async (m) => m.sql("SELECT MAX(essais) AS n FROM jeu_tours")[0].n)).toBe(0);
   });
 
+  it("ce qui cloche, dit après le verdict : une fois, sur le dernier tour reconnu seulement", async () => {
+    const { jeton, titulaire } = await inscrire("jeu6@exemple.fr");
+    await brancher(jeton);
+    await appel("/jeu", jeton, {});
+    const t1 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    const sienne1 = t1.a.includes("je vous réponds demain") ? "b" : "a";
+    // Pris pour le sien : rien à remarquer sur ce tour (l'autre était le sien).
+    await appel("/jeu/repondre", jeton, { tour: t1.id, choix: sienne1 === "a" ? "b" : "a" });
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: "Trop long." })).statut).toBe(400);
+    const t2 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    const sienne2 = t2.a.includes("je vous réponds demain") ? "b" : "a";
+    await appel("/jeu/repondre", jeton, { tour: t2.id, choix: sienne2 });
+    // Un secret est refusé, et la remarque reste possible ; puis elle est retenue, une seule fois.
+    expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "mon mot de passe est hunter2" })).statut).toBe(400);
+    expect((await appel("/jeu/remarque", jeton, { tour: t1.id, remarque: "Trop long." })).statut).toBe(400);
+    expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: true });
+    expect((await appel("/jeu/remarque", jeton, { tour: t2.id, remarque: "Encore une." })).statut).toBe(400);
+    const regles = await dans(titulaire, async (m) => Promise.all(m.sql("SELECT texte_c, dure FROM regles").map(async (x) => [await m.d(x.texte_c, "regles:texte"), x.dure])));
+    expect(regles).toEqual([["Je ne dis jamais « je vous réponds demain ».", 0]]);
+    // Le tour suivant reconnu, une remarque déjà connue n'est pas gardée deux fois.
+    const t3 = (await appel("/jeu/tour", jeton, {})).corps.tour;
+    await appel("/jeu/repondre", jeton, { tour: t3.id, choix: t3.a.includes("je vous réponds demain") ? "b" : "a" });
+    expect((await appel("/jeu/remarque", jeton, { tour: t3.id, remarque: "Je ne dis jamais « je vous réponds demain »." })).corps).toEqual({ retenue: false });
+  });
+
   it("ne garde ni secret ni signature, et n'apprend rien sans la source des envoyés", async () => {
     const { jeton, titulaire } = await inscrire("jeu5@exemple.fr");
     await brancher(jeton);
