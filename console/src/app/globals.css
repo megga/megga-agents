@@ -271,3 +271,18 @@
   .ap-trace { stroke-dashoffset: 0; animation: none; }
   .ap-arc, .ap-barre, .ap-courbe path { transition: none; }
 }
+
+/* Utilisation (la toile du logiciel, Réglages, Utilisation) : la jauge pousse, les jours montent l'un après l'autre, les
+   lignes entrent ; la bulle du jour suit le survol. Une vue changée rejoue tout (sa clé change). */
+.ut-rempli { animation: ut-pousse 1s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ut-pile { transform-origin: 50% 100%; animation: ut-monte 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ut-ligne { animation: ut-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ut-bulle { transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); animation: ut-bulle 0.22s ease backwards; }
+.ut-pale { opacity: 0.22; }
+@keyframes ut-pousse { from { width: 0; } }
+@keyframes ut-monte { from { transform: scaleY(0); } }
+@keyframes ut-entre { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ut-bulle { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ut-rempli, .ut-pile, .ut-ligne, .ut-bulle { animation: none; transition: none; }
+}

@@ -12,7 +12,8 @@ import { FenetresDonnees, type GesteDonnees } from "./donnees";
 /**
  * Le menu de l'espace (l'engrenage) : la file « À valider » et le journal (lot C4.1), Apprendre (le mode Learning, où se
  * joue « Qui a écrit ça ? »), le portrait, les comptes (lot C2.4), les sources, les brouillons, les questions
- * (lot C3.4) et l'autonomie ; la sécurité (clés d'accès, double authentification), Mes données, puis se déconnecter ;
+ * (lot C3.4) et l'autonomie ; l'utilisation (les crédits du mois, docs/clone-agent/25), la sécurité (clés d'accès, double
+ * authentification), Mes données, puis se déconnecter ;
  * chaque geste ouvre sa fenêtre de confirmation.
  */
 export function MenuClone({ facteurs }: { facteurs: Facteurs }) {
@@ -37,6 +38,7 @@ export function MenuClone({ facteurs }: { facteurs: Facteurs }) {
           <DropdownMenuItem onClick={() => router.push("/clone/questions")}>{TC.questions}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/autonomie")}>{TC.autonomie}</DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => router.push("/clone/utilisation")}>{TC.utilisation.titre}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securite}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("telecharger")}>{TC.telecharger}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("effacer")}>{TC.supprimerCompte}</DropdownMenuItem>
