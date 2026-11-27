@@ -14,7 +14,7 @@ describe("les sections du rail Dossiers", () => {
     expect(s.map((e) => [e.section, e.href, e.texte])).toEqual([
       ["clients", "/admin/clients", TA.clients],
       ["vue", "/admin", TA.vueEnsemble],
-      ["argent", "/admin/payants", TA.argent],
+      ["argent", "/admin/argent", TA.argent],
       ["journal", "/admin/journal", TA.journal],
       ["equipe", "/admin/equipe", TA.equipe],
       ["reglages", "/admin/alertes", TA.reglages],
@@ -53,7 +53,10 @@ describe("les sections du rail Dossiers", () => {
     const clients = s.find((e) => e.section === "clients")!;
     expect(pageDe(clients, "/admin/clients/garage-essai")?.href).toBe("/admin/clients");
     expect(pageDe(clients, "/admin/comptes/42")?.href).toBe("/admin/comptes");
-    expect(s.find((e) => e.section === "argent")!.pages.map((p) => p.href)).toEqual(["/admin/payants", "/admin/couts", "/admin/tarifs"]);
+    // Argent en Dossiers (lot D3) : une page, la liste et ses dossiers ; les adresses d'avant y restent rangées
+    expect(s.find((e) => e.section === "argent")!.pages.map((p) => p.href)).toEqual(["/admin/argent"]);
+    expect(de("/admin/argent/tarifs")).toBe("argent");
+    expect(de("/admin/payants/parrainage")).toBe("argent");
     // Mon compte n'est pas dans les onglets des Réglages : il est déjà dans le menu du compte
     expect(s.find((e) => e.section === "reglages")!.pages.map((p) => p.href)).toEqual(["/admin/alertes"]);
   });

@@ -2,9 +2,9 @@ import { cloneElement, createElement, isValidElement, type ReactElement, type Re
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
-import PageCouts from "@/app/admin/(espace)/couts/page";
+import PageMois from "@/app/admin/(espace)/argent/mois/page";
+import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
 import VueEnsemble from "@/app/admin/(espace)/page";
-import PageTarifs from "@/app/admin/(espace)/tarifs/page";
 import { FormTarifs } from "@/app/admin/(espace)/tarifs/tarifs";
 import type { Suivi, Tarifs } from "@/lib/admin/atelier";
 import { creerRole } from "@/lib/admin/roles";
@@ -59,6 +59,7 @@ vi.mock("@/lib/admin/atelier", async (original) => {
       alertes: async (id: string) => (noter(`alertes ${id}`), { periode_jours: 7, alertes: [] }),
       tarifs: async () => (noter("tarifs"), simule.tarifs),
       releves: async (jours: number) => (noter(`releves ${jours}`), RELEVES),
+      payants: async () => (noter("payants"), PAYANTS),
     },
   };
 });
@@ -86,6 +87,17 @@ const RELEVES = vi.hoisted(() => {
   ] };
 });
 const ILLISIBLES = { erreur: "activité illisible" };
+// Les abonnés du mois en cours (GET /abonnements) : la boulangerie, près de son enveloppe vide.
+const PAYANTS = vi.hoisted(() => {
+  const mois = { debut: "2026-11-01" };
+  const ligne = { client: "boulangerie-essai", entreprise: "Boulangerie des Essais", forfait_inconnu: false, mois, enveloppe: 1000,
+    consommees: 960, reste: 40, proche: true, recharges: { nombre: 0, conversations: 0, prix: 0 }, revenu: 290, cout: 1.8507, marge: 288.1493,
+    abonnement: { forfait: "essentiel", rythme: "mensuel" as const, statut: "actif" as const, debut: "2026-11-01", seuil_recharge: null } };
+  return { devise: "USD", devise_couts: "USD", releve_lisible: true, clients: [ligne],
+    catalogue: { devise: "USD", multiplicateur: 5, forfaits: [{ id: "essentiel", nom: "Essentiel", prix_mensuel: 290, conversations: 1000,
+      remise_annuelle: 15, recharge: { conversations: 500, prix: 90 } }] },
+    totaux: { essai: 0, actif: 1, retard: 0, parti: 0, revenu: 290, cout: 1.8507, marge: 288.1493, proches: 1 } };
+});
 
 /** Les composants async du serveur (BlocMoteur) se rendent d'abord ; le reste se dessine en HTML. */
 async function resoudre(n: unknown): Promise<unknown> {
@@ -108,13 +120,11 @@ function elements(n: unknown, type: unknown): ReactElement<Record<string, unknow
   return [...(el.type === type ? [el] : []), ...Object.values(el.props).flatMap((v) => elements(v, type))];
 }
 
-/** La valeur d'une tuile, d'après son titre. */
-const tuile = (h: string, titre: string) => new RegExp(`>${titre}</span><b[^>]*>([^<]*)</b>`).exec(h)?.[1];
 
 const tarifs = () => PageTarifs();
 const suiviDe = (id: string) => PageSuivi({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never);
 const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
-const couts = () => PageCouts({ searchParams: Promise.resolve({}) } as never);
+const mois = () => PageMois();
 
 beforeEach(async () => {
   etat.db = await baseEssai();
@@ -204,22 +214,30 @@ describe("la vue d'ensemble", () => {
   });
 });
 
-describe("l'écran Coûts (Argent)", () => {
+describe("le dossier du mois (Argent)", () => {
   it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
     for (const qui of ["lecteur", "invite"]) {
       etat.qui = qui;
-      await expect(couts(), qui).rejects.toThrow("404");
+      await expect(mois(), qui).rejects.toThrow("404");
     }
     expect(simule.appels).toEqual([]);
   });
 
-  it("avec couts.voir : la tuile « Coût » et sa devise, la colonne, le coût par jour et les modèles sans tarif ; le relevé seul est lu", async () => {
+  it("avec couts.voir : le revenu, le coût, la marge, le coût par jour, les abonnés à court ; sans tarifs.regler, pas de recharge", async () => {
     etat.qui = "comptable";
-    const h = await html(await couts());
-    expect(tuile(h, TA.cout)).toBe(TA.montantEn(1.8507, "USD"));
-    expect(h).toContain(`>${TA.coutEn("USD")}</th>`);
-    expect(h).toContain(TA.coutParJour("USD"));
-    expect(h).toContain(enHtml(TA.sansTarif("deepseek-v4-pro, voix")));
-    expect(simule.appels).toEqual(["releves 7"]);
+    const h = await html(await mois());
+    expect(h).toContain(TA.montant(290));
+    expect(h).toContain(TA.montant(1.8507));
+    expect(h).toContain(TA.multipleDe(156.7));
+    expect(h).toContain(`<ul aria-label="${TA.coutParJourCourt}"`);
+    expect(h).toContain(enHtml(TA.conversationsSur(960, 1000)));
+    expect(h).not.toContain(`>${TA.recharger}<`);
+    expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 30"]);
+  });
+
+  it("avec tarifs.regler : « Recharger » la recharge du forfait d'un abonné à court", async () => {
+    etat.qui = "finance";
+    const h = await html(await mois());
+    expect(h).toContain(`>${TA.recharger}<`);
   });
 });

@@ -191,12 +191,10 @@ const SECTIONS: readonly { section: Section; texte: string; pages: readonly { hr
   { section: "vue", texte: TA.vueEnsemble, pages: [
     { href: "/admin", texte: TA.vueEnsemble, droit: null },
   ] },
-  { section: "argent", texte: TA.argent, pages: [
-    { href: "/admin/payants", texte: TA.clientsPayants, droit: "couts.voir" },
-    // Les coûts du relevé (lot D2) : la Vue d'ensemble ne montre plus d'argent, Analyses y est fondue.
-    { href: "/admin/couts", texte: TA.couts, droit: "couts.voir" },
-    { href: "/admin/tarifs", texte: TA.tarifs, droit: "couts.voir" },
-  ] },
+  // Argent en Dossiers (lot D3) : le mois en cours, Forfaits et Tarifs dans une liste ; les adresses d'avant (clients
+  // payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
+  { section: "argent", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
+    autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
   { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
   { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
   { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" }], autres: ["/admin/compte"] },

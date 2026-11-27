@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 // Les icônes de la console Dossiers : Iconly Bulk (pleines, deux tons, choix de Julien du 26.11.2026), à la couleur du texte ;
 // les flèches en trait fin Iconly Light, qui ne tournent pas. Les tracés viennent du kit gratuit Iconly 2.
 
-export type NomIcone = "clients" | "vue" | "argent" | "journal" | "equipe" | "reglages" | "chercher" | "plus" | "alerte" | "gauche" | "droite";
+export type NomIcone = "clients" | "vue" | "argent" | "journal" | "equipe" | "reglages" | "chercher" | "plus" | "alerte" | "gauche" | "droite"
+  | "calendrier" | "forfait" | "barres";
 
 const C = "currentColor";
 
@@ -67,6 +68,28 @@ const TRACES: Record<NomIcone, ReactNode> = {
     <g>
       <path d="M2.723,18.167H2.684a2.828,2.828,0,0,1-2.476-3.89L7.529,1.45a2.83,2.83,0,0,1,4.946.009l7.273,12.728A2.872,2.872,0,0,1,20,15.194a2.829,2.829,0,0,1-2.681,2.972H2.723Z" transform="translate(2 3.001)" fill={C} opacity="0.4" />
       <path d="M0,7.124A.875.875,0,1,1,.875,8,.879.879,0,0,1,0,7.124ZM0,3.7V.875a.875.875,0,0,1,1.75,0V3.7A.875.875,0,1,1,0,3.7Z" transform="translate(11.125 9.146)" fill={C} />
+    </g>
+  ),
+  calendrier: (
+    <g transform="translate(3 2)">
+      <path d="M5.127,12.743A4.776,4.776,0,0,1,0,7.613V0H18V7.674c0,3.138-1.976,5.069-5.137,5.069Z" transform="translate(0 7.257)" fill={C} />
+      <path d="M0,5.767A15.855,15.855,0,0,1,.155,3.64,4.591,4.591,0,0,1,4.541,0h8.911a4.639,4.639,0,0,1,4.386,3.64,15.892,15.892,0,0,1,.154,2.127Z" transform="translate(0.003 1.49)" fill={C} opacity="0.4" />
+      <path d="M.761,4.59a.747.747,0,0,0,.761-.77V.771A.748.748,0,0,0,.761,0,.748.748,0,0,0,0,.771V3.82a.747.747,0,0,0,.761.77" transform="translate(4.544 0)" fill={C} />
+      <path d="M.761,4.59a.753.753,0,0,0,.761-.77V.771A.754.754,0,0,0,.761,0,.748.748,0,0,0,0,.771V3.82a.747.747,0,0,0,.761.77" transform="translate(11.934 0)" fill={C} />
+    </g>
+  ),
+  forfait: (
+    <g transform="translate(2 4)">
+      <path d="M11.75,5.7V3.683a.72.72,0,0,1-.725-.7V.573A.577.577,0,0,0,10.435,0H3.791A3.744,3.744,0,0,0,0,3.683V6.115a.694.694,0,0,0,.213.5.739.739,0,0,0,.513.206,1.216,1.216,0,0,1,1.3,1.174A1.274,1.274,0,0,1,.735,9.253.692.692,0,0,0,0,9.92v2.406A3.734,3.734,0,0,0,3.781,16h6.654a.579.579,0,0,0,.59-.573V13.4a.715.715,0,0,1,.725-.7V10.87a.721.721,0,0,1-.725-.7V6.407a.72.72,0,0,1,.725-.7" fill={C} opacity="0.4" />
+      <path d="M6.228,7.995A1.282,1.282,0,0,0,7.515,9.254a.691.691,0,0,1,.735.658v2.414A3.728,3.728,0,0,1,4.468,16H1.315a.585.585,0,0,1-.59-.574V13.4a.708.708,0,0,0-.725-.7V10.871a.715.715,0,0,0,.725-.7V6.408A.714.714,0,0,0,0,5.7V3.683a.714.714,0,0,0,.725-.7V.574A.584.584,0,0,1,1.315,0H4.468A3.728,3.728,0,0,1,8.25,3.673V6.041a.692.692,0,0,1-.213.5.736.736,0,0,1-.513.207,1.277,1.277,0,0,0-1.3,1.249" transform="translate(11.75)" fill={C} />
+    </g>
+  ),
+  barres: (
+    <g transform="translate(2 2)">
+      <path d="M14.676,0H5.333C1.929,0,0,1.929,0,5.333v9.333C0,18.071,1.929,20,5.333,20h9.342C18.08,20,20,18.071,20,14.667V5.333C20,1.929,18.08,0,14.676,0" fill={C} opacity="0.4" />
+      <path d="M.827,0A.833.833,0,0,0,0,.836V7.707a.831.831,0,0,0,1.662,0V.836A.835.835,0,0,0,.827,0" transform="translate(4.542 7.369)" fill={C} />
+      <path d="M.827,0A.833.833,0,0,0,0,.836V10.987a.831.831,0,0,0,1.662,0V.836A.835.835,0,0,0,.827,0" transform="translate(9.209 4.089)" fill={C} />
+      <path d="M.836,0A.835.835,0,0,0,0,.836V4.08a.831.831,0,0,0,1.662,0V.836A.833.833,0,0,0,.836,0" transform="translate(13.804 10.996)" fill={C} />
     </g>
   ),
   gauche: (

@@ -152,14 +152,14 @@ test("un superadmin invité par la commande pilote un client et le retrouve au j
   await expect(page.getByText(TA.cout, { exact: true })).toHaveCount(0);
   await page.screenshot({ path: "captures/admin-vue.png", fullPage: true });
 
-  // Le coût, dans Argent (page Coûts) : il se lit en entier, devise comprise ; la tuile passe à la ligne plutôt que de le couper.
+  // Le coût, dans Argent (lot D3) : le dossier du mois en cours s'ouvre à côté de la liste ; il se lit en entier, devise
+  // comprise.
   await rail(page).getByRole("link", { name: TA.argent, exact: true }).click();
-  await sousPages(page).getByRole("link", { name: TA.couts, exact: true }).click();
-  await expect(titre(page, TA.couts)).toBeVisible();
-  const valeurCout = page.getByText(TA.cout, { exact: true }).first().locator("xpath=following-sibling::b");
+  await expect(titre(page, TA.argent)).toBeVisible();
+  const valeurCout = page.getByRole("article").getByText(TA.cout, { exact: true }).locator("xpath=following-sibling::span[1]");
   await expect(valeurCout).toContainText(/\d/);
   expect(await valeurCout.evaluate((b) => b.scrollWidth <= b.clientWidth)).toBe(true);
-  await page.screenshot({ path: "captures/admin-couts.png", fullPage: true });
+  await page.screenshot({ path: "captures/admin-argent.png", fullPage: true });
 
   // La boulangerie : sa fiche, puis ses versions.
   await rail(page).getByRole("link", { name: TA.clients, exact: true }).click();
@@ -392,7 +392,7 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   const sections: [string, string[]][] = [
     [TA.clients, [TA.clients, TA.installations, TA.comptes]],
     [TA.vueEnsemble, [TA.vueEnsemble]],
-    [TA.argent, [TA.clientsPayants, TA.couts, TA.tarifs]],
+    [TA.argent, [TA.argent]],
     [TA.journal, [TA.journal]],
     [TA.equipe, [TA.equipe]],
     [TA.reglages, [TA.alertes]],
@@ -419,10 +419,18 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
       }
     }
 
-    // L'onglet des forfaits : le catalogue, l'abonnement d'un client et la recharge se règlent sans défiler de côté.
+    // Les dossiers d'Argent (lot D3) : le mois en cours ; les forfaits (le catalogue, l'abonnement d'un client et la recharge
+    // se règlent sans défiler de côté, l'ancienne adresse y mène) ; les tarifs.
+    await page.goto("/admin/argent/mois");
+    await expect(page.getByRole("heading", { level: 1 }).filter({ hasText: /^\S+ \d{4}$/ })).toBeVisible({ timeout: 15_000 }); // « Novembre 2026 »
+    await sansDefilement(TA.mois);
     await page.goto("/admin/payants/forfaits");
+    await expect(page).toHaveURL(/\/admin\/argent\/forfaits$/);
     await expect(page.getByRole("heading", { name: TA.abonnerClient })).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.forfaits);
+    await page.goto("/admin/tarifs");
+    await expect(titre(page, TA.tarifs)).toBeVisible({ timeout: 15_000 });
+    await sansDefilement(TA.tarifs);
 
     // Chaque onglet de la fiche d'un client installé hors Cloudflare se voit (aucun caché hors du cadre) et mène à sa page.
     await page.goto(`/admin/clients/${CHALET.id}`);
