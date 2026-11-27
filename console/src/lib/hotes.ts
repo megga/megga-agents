@@ -22,6 +22,12 @@ export function origines(env: Env = process.env): { console: string | null; app:
   return { console: origine(env.BETTER_AUTH_URL), app: origine(env.APP_URL) };
 }
 
+/** L'origine de l'espace client, pour un lien à partager (le parrainage) : APP_URL, sinon BETTER_AUTH_URL ; null sans elles. */
+export function origineEspace(env: Env = process.env): string | null {
+  const o = origines(env);
+  return o.app ?? o.console;
+}
+
 /** L'hôte de la requête, tel que le Worker d'hébergement l'a vu (x-forwarded-host). */
 export function hoteDe(h: Headers): string | null {
   return h.get("x-forwarded-host") ?? h.get("host");

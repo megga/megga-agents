@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CreditCard, History, House, MessagesSquare, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { Bell, CreditCard, Gift, History, House, MessagesSquare, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { RailEntrees } from "@/components/admin/rail";
 import { TA } from "@/lib/admin/textes";
@@ -12,7 +12,7 @@ import { Compte } from "./compte";
 // écrans livrés (lib/espace.ts), le menu du compte en bas (Mon compte pour le client) ; un membre de l'équipe de MEGGA y
 // retrouve l'administration.
 
-const ICONES: Record<Ecran, LucideIcon> = { accueil: House, conversations: MessagesSquare, alertes: Bell, reglages: SlidersHorizontal, versions: History, abonnement: CreditCard };
+const ICONES: Record<Ecran, LucideIcon> = { accueil: House, conversations: MessagesSquare, alertes: Bell, reglages: SlidersHorizontal, versions: History, abonnement: CreditCard, parrainage: Gift };
 
 export function RailEspace({ client, entreprise, nom, image, megga }: {
   client: string;

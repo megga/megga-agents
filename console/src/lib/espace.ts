@@ -5,7 +5,7 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions" | "abonnement";
+export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions" | "abonnement" | "parrainage";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
@@ -14,10 +14,11 @@ const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "reglages", texte: T.menuReglages },
   { ecran: "versions", texte: T.menuVersions },
   { ecran: "abonnement", texte: T.menuAbonnement },
+  { ecran: "parrainage", texte: T.menuParrainage },
 ];
 
-/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, son paiement). */
-const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "abonnement"];
+/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, son paiement, son parrainage). */
+const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "abonnement", "parrainage"];
 
 /** L'adresse d'un écran de l'espace : l'accueil est la conversation avec l'agent d'accueil (/accueil/[client]). */
 export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {

@@ -1,6 +1,6 @@
 import { Bandeau } from "@/components/admin/erreurs";
 import { cadre, champ, titreBloc } from "@/components/admin/formulaire";
-import { ChoixPopulation } from "@/components/admin/population";
+import { ChoixPopulation, OngletsClones } from "@/components/admin/population";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
 import { Input } from "@/components/ui/input";
@@ -92,7 +92,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
   const a = await gardePage("clones.voir");
   const entreprises = peut(a, "clients.voir") || peut(a, "comptes.voir");
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TA.vueEnsemble}</h1>;
-  if (!clonesBranches()) return (<>{titre}<ChoixPopulation actif="/admin/clones" entreprises={entreprises} /><Bandeau etat="warn">{TCA.porteAbsente}</Bandeau></>);
+  if (!clonesBranches()) return (<>{titre}<ChoixPopulation actif="/admin/clones" entreprises={entreprises} /><OngletsClones actif="/admin/clones" /><Bandeau etat="warn">{TCA.porteAbsente}</Bandeau></>);
   const brut = (await searchParams).id;
   const id = typeof brut === "string" && brut ? identifiant(brut) : null;
   let t, f: Fiche | null = null, souci: string | null = null;
@@ -105,6 +105,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
     <>
       {titre}
       <ChoixPopulation actif="/admin/clones" entreprises={entreprises} />
+      <OngletsClones actif="/admin/clones" />
       {souci && <Bandeau>{souci}</Bandeau>}
       {t && (
         <>

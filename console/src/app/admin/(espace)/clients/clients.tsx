@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { estObjet, type ChampErreur } from "@/lib/admin/champs";
 import type { EtatClient } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
+import { TP } from "@/lib/admin/textes-parrainage";
+import { LONGUEUR_CODE, normaliserCode, suiteParrainage } from "@/lib/parrainage";
 
 // La liste des clients du moteur, déjà bornée au périmètre côté serveur : la recherche se fait ici, dans le navigateur
 // (entreprise, agent, identifiant). Dans un cadre étroit, les colonnes se replient sous l'entreprise. « Nouveau client » pour
@@ -55,6 +57,7 @@ function NouveauClient({ creation }: { creation: Creation }) {
   const [numero, setNumero] = useState("");
   const [prenom, setPrenom] = useState("");
   const [config, setConfig] = useState("");
+  const [parrain, setParrain] = useState("");
   const [refus, setRefus] = useState<{ erreur: string; champs: ChampErreur[] } | null>(null);
 
   /** La configuration collée, si elle forme un objet JSON. */
@@ -68,21 +71,25 @@ function NouveauClient({ creation }: { creation: Creation }) {
   }
 
   function corps(): Record<string, unknown> {
+    const avecParrain = parrain ? { parrain } : {};
     if (mode === "modele") {
       const client = { id: id.trim(), entreprise: entreprise.trim(), zone, ...(numero.trim() ? { numero_id: numero.trim() } : {}) };
-      return { gabarit, client, nom_agent: prenom.trim() };
+      return { gabarit, client, nom_agent: prenom.trim(), ...avecParrain };
     }
     const c = collee();
     if (!c) throw new Error(TA.configurationIllisible);
-    return { config: c };
+    return { config: c, ...avecParrain };
   }
 
-  /** Après confirmation : un refus s'affiche dans la confirmation (qui reste ouverte) et, champ par champ, sous le formulaire. */
+  /**
+   * Après confirmation : un refus s'affiche dans la confirmation (qui reste ouverte) et, champ par champ, sous le formulaire.
+   * Créé, le client s'ouvre sur ses versions, qui disent ce qu'est devenu le code de parrainage (docs/parrainage.md).
+   */
   async function creer() {
     setRefus(null);
     try {
-      const r = await envoyer<{ client: string }>("/api/admin/clients", "POST", corps());
-      if (r) router.push(`/admin/clients/${encodeURIComponent(r.client)}/versions`);
+      const r = await envoyer<{ client: string; parrainage?: unknown }>("/api/admin/clients", "POST", corps());
+      if (r) router.push(`/admin/clients/${encodeURIComponent(r.client)}/versions${suiteParrainage(r.parrainage)}`);
     } catch (e) {
       setRefus(refusDe(e));
       throw e;
@@ -138,6 +145,12 @@ function NouveauClient({ creation }: { creation: Creation }) {
           <span className="text-[12.5px] text-faint">{TA.configurationAide}</span>
         </div>
       )}
+      <div className="flex max-w-[360px] flex-col gap-1.5">
+        <Label htmlFor="nouveau-parrain" className={etiquette}>{TP.codeParrainage}</Label>
+        <Input id="nouveau-parrain" value={parrain} maxLength={LONGUEUR_CODE} autoComplete="off" spellCheck={false}
+          onChange={(e) => setParrain(normaliserCode(e.target.value))} className={champ + " tracking-[0.12em]"} />
+        <span className="text-[12.5px] text-faint">{TP.codeParrainageAide}</span>
+      </div>
       <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
       <div>
         <Confirmation titre={TA.creerClientTitre(idVu)} effet={TA.creerClientEffet} bouton={TA.creerClient} onConfirmer={creer}>

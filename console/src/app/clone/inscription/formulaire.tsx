@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 
 type Pays = { code: string; nom: string };
@@ -24,8 +25,10 @@ function Case({ id, coche, onChange, children }: { id: string; coche: boolean; o
   );
 }
 
-export function FormulaireClone({ pays }: { pays: Pays[] }) {
+export function FormulaireClone({ pays, parrain: depuisLien = "" }: { pays: Pays[]; parrain?: string }) {
   const [prenom, setPrenom] = useState("");
+  // Le code de parrainage, prérempli depuis le lien, modifiable : il part avec l'inscription, la porte décide (docs/parrainage.md).
+  const [parrain, setParrain] = useState(depuisLien);
   const [courriel, setCourriel] = useState("");
   const [motDePasse, setMotDePasse] = useState("");
   const [choix, setChoix] = useState<Pays | null>(null);
@@ -72,7 +75,10 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
     const r = await fetch("/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prenom, courriel, motDePasse, code, pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue }),
+      body: JSON.stringify({
+        prenom, courriel, motDePasse, code, pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue,
+        ...(parrain ? { parrain } : {}),
+      }),
     }).catch(() => null);
     const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
     if (r?.status === 202 && corps.attente) {
@@ -139,6 +145,19 @@ export function FormulaireClone({ pays }: { pays: Pays[] }) {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="parrain" className={ETIQUETTE}>{TC.codeParrainage}</Label>
+        <Input
+          id="parrain"
+          maxLength={LONGUEUR_CODE}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          value={parrain}
+          onChange={(e) => setParrain(normaliserCode(e.target.value))}
+          className={CHAMP + " tracking-[0.12em]"}
+        />
       </div>
       <div className="mt-1 flex flex-col gap-2.5">
         {choix?.code === "CH" && <Case id="ue" coche={ue} onChange={setUe}>{TC.accordUe}</Case>}

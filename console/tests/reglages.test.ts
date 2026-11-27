@@ -73,7 +73,7 @@ const params = (client = CLIENT) => ({ params: Promise.resolve({ client }) });
 
 describe("les réglages de l'espace", () => {
   it("dans le menu, pour le client comme pour l'équipe de MEGGA", () => {
-    expect(entreesEspace(CLIENT).map((e) => e.ecran)).toEqual(["accueil", "conversations", "alertes", "reglages", "versions", "abonnement"]);
+    expect(entreesEspace(CLIENT).map((e) => e.ecran)).toEqual(["accueil", "conversations", "alertes", "reglages", "versions", "abonnement", "parrainage"]);
     expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "reglages", "versions"]);
     expect(T.menuReglages).toBe("Réglages");
   });
