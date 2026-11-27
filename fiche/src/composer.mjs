@@ -4,6 +4,9 @@
 //   { "modele": "four-seasons-properties", "fiche": {…}, "photos": ["<base64>", …],
 //     "version": "marque" | "anonyme", "sans_prix": false, "serif": "instrument", "marque": "Nom de l'agence" }
 //
+// Composée, la fiche laisse en dernière ligne de la sortie d'erreur son bilan, { "photos": <photos posées> } :
+// une photo que pdf-lib ne sait pas lire est sautée, et l'agent le dit (relecture du 27.11.2026).
+//
 // Rien ne sort du conteneur : ni réseau, ni fichier. Le modèle choisit les polices et le logo
 // (modeles/<modèle>/ressources.js), la mise en page est la même pour tous.
 import { composerFiche } from "./pdf.js";
@@ -21,14 +24,17 @@ try {
   if (!MODELE.test(String(d.modele ?? ""))) throw new Error("modèle de fiche");
   const ressources = await import(new URL(`../modeles/${d.modele}/ressources.js`, import.meta.url));
   const photos = (d.photos ?? []).map((b) => new Uint8Array(Buffer.from(String(b), "base64")));
+  const bilan = { photos: 0 };
   const octets = await composerFiche(d.fiche, photos, {
     version: d.version === "anonyme" ? "anonyme" : "marque",
     sansPrix: Boolean(d.sans_prix),
     serif: d.serif === "gambetta" ? "gambetta" : "instrument",
     ressources,
+    bilan,
     marque: String(d.marque ?? ""),
   });
   process.stdout.write(Buffer.from(octets));
+  process.stderr.write(`\n${JSON.stringify(bilan)}\n`);
 } catch (e) {
   process.stderr.write(String(e?.message ?? e).slice(0, 500));
   process.exitCode = 1;

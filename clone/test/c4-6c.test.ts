@@ -182,6 +182,49 @@ describe("aucun accès laissé chez Composio", () => {
   });
 });
 
+describe("la seconde relecture (C4.6c)", () => {
+  const supprimes = async () => (await chezComposio()).filter((x) => x.methode === "DELETE").map((x) => x.chemin.split("/").at(-1));
+
+  it("une panne après un retour accepté retire le compte chez Composio ; rien n'est branché", async () => {
+    const { jeton } = await inscrire("c46c-panne@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await regler({ outilsPanne: true });
+    expect((await b.retour()).statut).toBe(502);
+    expect(await supprimes()).toContain(b.compte);
+    expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
+  });
+
+  it("un échec revenu sans compte : l'essai est clos, son compte retiré", async () => {
+    const { jeton } = await inscrire("c46c-sans-compte@exemple.fr");
+    const b = await brancherNotes(jeton);
+    expect((await appel("/applications/retour", jeton, { etat: b.etat, statut: "failed" })).statut).toBe(400);
+    expect(await supprimes()).toContain(b.compte);
+  });
+
+  it("la clé de MEGGA refusée par Composio : une panne de MEGGA (502), jamais un refus du titulaire", async () => {
+    const { jeton } = await inscrire("c46c-cle@exemple.fr");
+    await regler({ cle: false });
+    expect(await appel("/applications", jeton)).toMatchObject({ statut: 502, corps: { erreur: "application : clé de MEGGA refusée" } });
+  });
+
+  it("un retrait qui échoue est réessayé ; l'effacement retire aussi une connexion commencée", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-reessai@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await b.retour();
+    await regler({ suppressionPanne: true });
+    expect((await appel("/outils/retirer", jeton, { id: "c-notes" })).statut).toBe(200);
+    await regler({ suppressionPanne: false });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    await appel("/applications", jeton);
+    expect(await supprimes()).toContain(b.compte);
+    const commencee = await brancherNotes(jeton);
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const recu = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) => (o as unknown as { effacer: () => Promise<Json> }).effacer());
+    expect(recu).toMatchObject({ composio: "retire" });
+    expect(await supprimes()).toContain(commencee.compte);
+  });
+});
+
 describe("ouvert à qui", () => {
   it("Composio refermé : une application déjà branchée n'est plus offerte, ni ouverte, ni appelée ; elle se retire", async () => {
     const { jeton, titulaire } = await inscrire("c46c-referme@exemple.fr");

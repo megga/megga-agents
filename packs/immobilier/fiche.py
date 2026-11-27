@@ -19,35 +19,79 @@ import os
 import re
 import struct
 import unicodedata
+import weakref
 import zlib
 from pathlib import Path
 
 SERVICE = Path(os.environ.get("MEGGA_FICHE") or Path(__file__).resolve().parents[2] / "fiche" / "src" / "composer.mjs")
 DELAI = 90
+# Un document WhatsApp : 100 Mo au plus. Une fiche plus lourde ne part pas (relecture du 27.11.2026).
+DOCUMENT_MAX = 100_000_000
 LIBELLES = {
     "fr": {"surface": "Surface habitable", "chambres": "Chambres", "sdb": "Salles de bains", "pieces": "Pièces", "terrain": "Surface du terrain", "sur": "Prix sur demande"},
     "en": {"surface": "Living area", "chambres": "Bedrooms", "sdb": "Bathrooms", "pieces": "Rooms", "terrain": "Land area", "sur": "Price on request"},
 }
 
 
-async def composer(fiche: dict, photos: list[bytes], modele: str, version: str = "marque", sans_prix: bool = False,
-                   marque: str = "") -> bytes:
-    """Les octets du PDF, composés par le service de fiche."""
-    demande = json.dumps({"modele": modele, "fiche": fiche, "photos": [base64.b64encode(p).decode() for p in photos],
-                          "version": version, "sans_prix": sans_prix, "marque": marque}).encode()
-    # Le service de fiche ne reçoit que ce qu'il lui faut : jamais les clés du conteneur (relecture du 16.11.2026).
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
-    p = await asyncio.create_subprocess_exec("node", str(SERVICE), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                             stderr=asyncio.subprocess.PIPE, env=env)
+class Fiche(bytes):
+    """Les octets du PDF, et `photos` : le nombre de photos que le service a vraiment posées (pdf-lib saute sans bruit
+    une image qu'il ne sait pas lire), None s'il ne l'a pas dit."""
+
+    photos: int | None = None
+
+
+# Une composition à la fois dans le conteneur (relecture du 27.11.2026) : les photos y passent plusieurs fois (en base64
+# vers le service, puis dans le PDF), et le conteneur « basic » n'a qu'1 Gio. Un verrou par boucle d'événements.
+_VERROUS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _verrou() -> asyncio.Lock:
+    boucle = asyncio.get_running_loop()
+    if boucle not in _VERROUS:
+        _VERROUS[boucle] = asyncio.Lock()
+    return _VERROUS[boucle]
+
+
+def photos_posees(erreur: bytes) -> int | None:
+    """Le bilan que le service écrit en dernière ligne de sa sortie d'erreur : {"photos": n}."""
+    lignes = [x for x in erreur.decode(errors="replace").splitlines() if x.strip()]
     try:
-        sortie, erreur = await asyncio.wait_for(p.communicate(demande), DELAI)
-    except asyncio.TimeoutError:
-        p.kill()
-        await p.wait()
-        raise RuntimeError("la fiche a pris trop de temps") from None
+        n = json.loads(lignes[-1]).get("photos") if lignes else None
+    except (ValueError, AttributeError):
+        return None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+async def composer(fiche: dict, photos: list[bytes], modele: str, version: str = "marque", sans_prix: bool = False,
+                   marque: str = "") -> Fiche:
+    """Les octets du PDF, composés par le service de fiche, avec le nombre de photos posées (Fiche.photos)."""
+    async with _verrou():
+        demande = json.dumps({"modele": modele, "fiche": fiche, "photos": [base64.b64encode(p).decode() for p in photos],
+                              "version": version, "sans_prix": sans_prix, "marque": marque}).encode()
+        # Le service de fiche ne reçoit que ce qu'il lui faut : jamais les clés du conteneur (relecture du 16.11.2026).
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TZ") if k in os.environ}
+        p = await asyncio.create_subprocess_exec("node", str(SERVICE), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                 stderr=asyncio.subprocess.PIPE, env=env)
+        try:
+            sortie, erreur = await asyncio.wait_for(p.communicate(demande), DELAI)
+        except asyncio.TimeoutError:
+            p.kill()
+            await p.wait()
+            raise RuntimeError("la fiche a pris trop de temps") from None
+        del demande
     if p.returncode != 0 or not sortie.startswith(b"%PDF"):
         raise RuntimeError(f"fiche non composée : {erreur.decode(errors='replace')[:200]}")
-    return sortie
+    pdf = Fiche(sortie)
+    pdf.photos = photos_posees(erreur)
+    return pdf
+
+
+def envoyable(pdf: bytes) -> bytes:
+    """Le PDF, s'il tient dans un document WhatsApp ; sinon une erreur claire pour l'agent, avant tout dépôt chez Meta."""
+    if len(pdf) > DOCUMENT_MAX:
+        raise ValueError(f"la fiche fait {len(pdf) // 1_000_000} Mo, plus que les {DOCUMENT_MAX // 1_000_000} Mo d'un document "
+                         "WhatsApp : elle ne part pas. Propose-la avec moins de photos (photos_max)")
+    return pdf
 
 
 def court(t, n: int) -> str:

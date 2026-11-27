@@ -64,8 +64,10 @@ const TYPO = {
 /**
  * Les octets du PDF. `sansPrix` : aucun prix ni montant nulle part (sansprix.js),
  * pour la fiche partenaire. `trace`, facultatif, reçoit chaque texte posé (pour les tests).
+ * `bilan`, facultatif, reçoit le nombre de photos vraiment posées (`bilan.photos`) :
+ * une image que pdf-lib ne sait pas lire est sautée, et l'agent doit le savoir.
  */
-export async function composerFiche(fiche, photos = [], { version = "marque", serif = "instrument", sansPrix = false, trace = null, ressources, marque: nomMarque = "" } = {}) {
+export async function composerFiche(fiche, photos = [], { version = "marque", serif = "instrument", sansPrix = false, trace = null, bilan = null, ressources, marque: nomMarque = "" } = {}) {
   // Les polices et le logo du modèle de fiche du client (modeles/<modèle>/ressources.js), et le nom de sa marque.
   const { LOGO, POLICES } = ressources;
   if (sansPrix) fiche = ficheSansPrix(fiche);
@@ -98,6 +100,7 @@ export async function composerFiche(fiche, photos = [], { version = "marque", se
       console.warn("fiche : image illisible", e.message);
     }
   }
+  if (bilan) bilan.photos = images.length;
 
   // ── Les outils de dessin ──────────────────────────────────────
   // Chaque page a un fond blanc : sans lui, la page est transparente, et

@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Onboarding du clone MEGGA</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<style>
+/* L'onboarding du clone, après l'inscription : un écran par question, une carte centrée, la scène de la mascotte posée sur son bord.
+   La page s'adapte à toutes les largeurs et toutes les hauteurs : la scène se réduit avec la carte et avec la hauteur de l'écran (voir placer()). */
+:root{
+  --fond:#1A1B1E; --carte:#212226; --champ:#2A2B30; --champ2:#323338; --choisi:#3A3B41; --fenetre:#26272B;
+  --texte:#ECEDEF; --second:#A0A3AA; --discret:#7C7F87; --bleu:#0866FF; --rouge:#E5484D; --voile:rgba(8,9,11,.66);
+  --police:Poppins,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--fond);color:var(--second);font:400 15px/24px var(--police);-webkit-font-smoothing:antialiased}
+button,input,textarea{font-family:inherit}
+a{color:inherit}
+.app{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+.tete{height:72px;display:flex;align-items:center;padding:0 40px;flex:none}
+.tete .ecrans{flex:none}
+.logo{height:24px;display:block}
+.zone{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:0 24px 40px;scrollbar-width:none}
+.zone::before,.zone::after{content:'';flex:1 1 0}
+.zone::-webkit-scrollbar{display:none}
+.socle{position:relative;width:100%;max-width:560px;flex:none}
+.socle.large{max-width:780px}
+.scene{position:absolute;z-index:2;display:block;pointer-events:none}
+.scene img{width:100%;display:block}
+a.scene{pointer-events:auto}
+.carte{position:relative;background:var(--carte);border-radius:16px;padding:28px 36px 32px;display:flex;flex-direction:column;gap:22px}
+.haut{position:absolute;left:22px;top:27px}
+.haut + .t{padding-left:34px}
+.retour{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:none;border:0;cursor:pointer}
+.retour:hover{background:var(--champ)}
+.retour img{width:18px;height:18px;display:block}
+.t{margin:0;font:500 28px/35px var(--police);letter-spacing:-.84px;color:var(--texte);text-wrap:balance}
+.lbl{display:flex;flex-direction:column;gap:8px;font:500 15px var(--police);color:var(--texte)}
+.champ{width:100%;height:46px;border:0;border-radius:40px;background:var(--champ);padding:0 16px;color:var(--texte);font:400 15px var(--police);outline:none}
+.champ::placeholder{color:var(--discret)}
+.zone-texte{position:relative;display:block}
+.zone-texte textarea{display:block;width:100%;height:132px;resize:none;border:0;border-radius:16px;background:var(--champ);padding:14px 60px 14px 16px;color:var(--texte);font:400 15px/24px var(--police);outline:none}
+.zone-texte.court textarea{height:104px;padding-right:16px}
+.champ:focus-visible,.zone-texte textarea:focus-visible{box-shadow:inset 0 0 0 1px var(--second)}
+.parler{position:absolute;right:10px;bottom:10px;width:40px;height:40px;border:0;border-radius:50%;background:var(--texte);display:grid;place-items:center;cursor:pointer;transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
+.parler:hover{transform:scale(1.06)}.parler:active{transform:scale(.9)}
+.parler img{width:20px;height:20px;display:block}
+.avec-parler .champ{padding-right:52px}
+.avec-parler .parler{right:3px;bottom:3px}
+.voix{height:132px;border-radius:16px;background:var(--champ);padding:14px 10px 10px 16px;display:flex;flex-direction:column;gap:10px}
+.voix.court{height:46px;flex-direction:row;align-items:center;gap:12px;border-radius:40px;padding:3px 3px 3px 16px}
+.dicte{margin:0;flex:1;min-width:0;overflow-y:auto;color:var(--texte)}
+.voix.court .dicte{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.voix-bas{display:flex;align-items:center;gap:12px;flex:none}
+.ondes{flex:1;display:flex;align-items:center;gap:3px;height:32px}
+.voix.court .ondes{flex:none;width:86px;height:24px;overflow:hidden}
+.ondes i{width:3px;border-radius:3px;background:var(--texte);opacity:.85;flex:none}
+.duree{color:var(--texte);font:500 14px var(--police);font-variant-numeric:tabular-nums}
+.fin{height:40px;padding:0 16px;border:0;border-radius:40px;background:var(--rouge);color:#fff;font:500 14px var(--police);cursor:pointer}
+.puces{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;max-height:136px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--choisi) transparent}
+.puce{height:40px;padding:0 16px;border:0;border-radius:40px;background:var(--champ);color:var(--texte);font:500 14px var(--police);cursor:pointer;white-space:nowrap}
+.puce:hover{background:var(--champ2)}
+.puce.on,.puce.on:hover{background:var(--texte);color:var(--fond)}
+.rang{display:flex;gap:10px;align-items:center}
+.actions{justify-content:flex-end}
+.btn,.btn2{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 18px;border:0;border-radius:40px;font:500 14px var(--police);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn{background:var(--bleu);color:#fff}
+.btn2{background:var(--champ);color:var(--texte)}
+.fen .btn2{background:var(--champ2)}
+.btn:focus-visible,.btn2:focus-visible,.puce:focus-visible,.tuile:focus-visible,.visage:focus-visible,.retour:focus-visible,.famille:focus-visible,.outil:focus-visible{outline:2px solid var(--texte);outline-offset:2px}
+.choisis{margin:0 auto 0 0;color:var(--second);font-size:14px}
+.choisis b{color:var(--texte);font-weight:500}
+/* 1. Choisir son clone */
+.visages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.visage{display:flex;flex-direction:column;align-items:center;gap:10px;border:0;border-radius:16px;background:var(--champ);padding:16px 8px 12px;color:var(--texte);font:400 14px var(--police);cursor:pointer}
+.visage:hover{background:var(--champ2)}
+.visage.on{background:var(--choisi);font-weight:600}
+.visage img{height:92px;max-width:100%;object-fit:contain;display:block}
+/* 1 bis. Une photo de vous */
+.depot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:240px;border-radius:16px;background:var(--champ);padding:24px}
+.depot .rond{width:64px;height:64px;border-radius:50%;background:var(--champ2);display:grid;place-items:center;color:var(--texte)}
+.apercu{display:flex;justify-content:center;border-radius:16px;background:var(--champ);padding:24px}
+.vignette{display:grid;place-items:center;background:var(--choisi);color:var(--discret);border-radius:16px;width:192px;height:240px}
+/* 4. Vos outils */
+.cherche{position:relative;display:block}
+.cherche img{position:absolute;left:16px;top:14px;width:18px;height:18px}
+.cherche .champ{padding-left:44px}
+.familles{display:flex;gap:6px;flex-wrap:wrap}
+.famille{height:34px;padding:0 13px;border:0;border-radius:40px;background:none;color:var(--second);font:500 14px var(--police);cursor:pointer;white-space:nowrap}
+.famille:hover{color:var(--texte);background:var(--champ)}
+.famille.on{background:var(--champ);color:var(--texte);font-weight:600}
+.defile{height:196px;overflow-y:auto;margin:0 -6px;padding:0 6px;scrollbar-width:thin;scrollbar-color:var(--choisi) transparent}
+.tuiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tuile{position:relative;display:flex;align-items:center;gap:10px;height:52px;border:0;border-radius:14px;background:var(--champ);padding:0 12px;color:var(--texte);font:400 14px var(--police);cursor:pointer;text-align:left;min-width:0}
+.tuile:hover{background:var(--champ2)}
+.tuile.on{background:var(--choisi);font-weight:600}
+.tuile span.nom{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tuile .coche{margin-left:auto;width:14px;height:14px;visibility:hidden;flex:none}
+.tuile.on .coche{visibility:visible}
+.pastille{width:30px;height:30px;border-radius:8px;background:#fff;flex:none;display:grid;place-items:center;overflow:hidden}
+.pastille i{display:block;width:28px;height:28px;background-size:840px 868px;background-repeat:no-repeat}
+.pastille i.p0{background-image:url(interface/logos-1.webp)}
+.pastille i.p1{background-image:url(interface/logos-2.webp)}
+.pastille b{font:600 13px var(--police);color:var(--fond)}
+.rien{margin:0;padding:14px 4px}
+/* 7. Le clone se construit */
+.etapes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.etapes li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;color:var(--discret)}
+.etapes li.fait{color:var(--second)}
+.etapes li.cours{background:var(--champ);color:var(--texte);font-weight:500}
+.etapes li img{width:16px;height:16px;flex:none}
+.etapes li span{width:16px;flex:none}
+.etapes li b{margin-left:auto;font-weight:400;color:var(--second)}
+.photo-clone{display:grid;place-items:center;border-radius:18px;background:var(--choisi);color:var(--discret);text-decoration:none}
+.socle > .photo-clone{position:absolute;z-index:2;left:50%;transform:translateX(-50%);top:-100px;width:120px;height:150px}
+/* 8. Votre clone est prêt */
+.pret{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:0 24px 40px;gap:18px;scrollbar-width:none}
+.pret::-webkit-scrollbar{display:none}
+.pret > *:first-child{margin-top:auto}.pret > *:last-child{margin-bottom:auto}
+.qui{display:flex;flex-direction:column;align-items:center;gap:10px;flex:none}
+.qui img{display:block;width:auto}
+.qui .t{text-align:center}
+.qui .photo-clone{width:168px;height:210px}
+.pret .carte{width:100%;max-width:560px;flex:none}
+.groupe{display:flex;flex-direction:column;gap:8px}
+.groupe h2{margin:0;font:500 15px var(--police);color:var(--second)}
+.missions{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.missions li{padding:6px 0;color:var(--texte)}
+.logos{display:flex;flex-wrap:wrap;gap:8px}
+.outil{width:44px;height:44px;border:0;border-radius:12px;background:#fff;display:grid;place-items:center;cursor:pointer;padding:0;transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
+.outil:hover{transform:scale(1.06)}
+.outil i{display:block;width:28px;height:28px;background-size:840px 868px;background-repeat:no-repeat}
+.outil i.p0{background-image:url(interface/logos-1.webp)}
+.outil i.p1{background-image:url(interface/logos-2.webp)}
+.outil b{font:600 15px var(--police);color:var(--fond)}
+/* Fenêtre de confirmation */
+.voile{position:fixed;inset:0;z-index:6;background:var(--voile);display:flex;align-items:center;justify-content:center;padding:16px}
+.fen{width:100%;max-width:420px;background:var(--fenetre);border-radius:16px;padding:32px;display:flex;flex-direction:column;gap:24px}
+.fen h2{margin:0;font:500 22px/27.5px var(--police);letter-spacing:-.66px;color:var(--texte)}
+/* Menu Écrans, pour parcourir la maquette */
+.ecrans{margin-left:auto;height:32px;padding:0 12px;border:0;border-radius:40px;background:var(--fenetre);color:var(--second);font:500 13px var(--police);cursor:pointer}
+.menu-ecrans{position:fixed;z-index:8;inset:0;background:var(--voile);display:flex;justify-content:flex-end}
+.menu-ecrans .feuille{width:min(320px,100%);height:100%;overflow:auto;background:var(--fenetre);padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.feuille h3{margin:18px 8px 6px;font:500 12px var(--police);letter-spacing:.06em;text-transform:uppercase;color:var(--discret)}
+.feuille button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px;color:var(--texte);font:400 14px var(--police);cursor:pointer}
+.feuille button:hover,.feuille button.actif{background:var(--champ2)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:no-preference){
+  .voix{animation:ouvre .3s cubic-bezier(.2,.8,.2,1) both}
+  .ondes i{animation:onde 1.2s ease-in-out infinite;animation-delay:calc(var(--i) * .07s)}
+  @keyframes ouvre{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
+  @keyframes onde{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.45)}}
+}
+/* Téléphones et petites fenêtres : même écran, plus serré. La scène est réduite par placer(). */
+@media (max-width:640px){
+  .tete{height:64px;padding:0 max(20px,env(safe-area-inset-left,0px))}
+  .logo{height:20px}
+  .zone,.pret{padding:0 max(16px,env(safe-area-inset-left,0px)) calc(24px + env(safe-area-inset-bottom,0px))}
+  .carte{padding:22px 20px 24px;gap:18px}
+  .t{font-size:24px;line-height:30px;letter-spacing:-.6px}
+  .haut{left:8px;top:19px}
+  .haut + .t{padding-left:32px}
+  .puces{max-height:224px;gap:6px}
+  .puce{height:40px;padding:0 12px;font-size:13px}
+  .btn,.btn2{height:44px;padding:0 14px}
+  .actions .btn2{flex:1}
+  .zone-texte textarea{height:120px}.zone-texte.court textarea{height:96px}
+  .voix{height:120px}.voix.court{height:46px}
+  .voix.court .ondes{width:48px}.voix.court .duree{display:none}
+  .visages{gap:8px}.visage{padding:10px 4px 8px;gap:6px;font-size:13px}.visage img{height:60px}
+  .familles{flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:0 20px;scrollbar-width:none}
+  .familles::-webkit-scrollbar{display:none}
+  .defile{height:232px}
+  .tuiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tuile{height:48px;padding:0 10px;gap:8px;font-size:13px}
+  .depot{min-height:200px}.vignette{width:160px;height:200px}
+  .qui .t{font-size:24px;line-height:30px}
+  .qui .photo-clone{width:120px;height:150px}
+  .socle > .photo-clone{top:-76px;width:96px;height:120px}
+  .missions li{font-size:14px;line-height:22px;padding:5px 0}
+  .logos{gap:6px}.outil{width:38px;height:38px;border-radius:10px}.outil i{transform:scale(.85)}
+  .fen{padding:24px}
+}
+@media (max-width:360px){
+  .actions{flex-wrap:wrap}
+  .visage{font-size:12px}.visage img{height:52px}
+  .puce{padding:0 10px}
+}
+@media (min-width:641px) and (max-width:900px){.tuiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Écrans bas (petits téléphones, fenêtres basses) : les listes et les zones de texte se resserrent avec la hauteur, l'écran ne grandit pas. */
+@media (max-height:780px){
+  .tete{height:56px}
+  .carte{gap:16px}
+  .puces{max-height:clamp(84px,24vh,224px)}
+  .defile{height:clamp(104px,26vh,232px)}
+  .zone-texte textarea,.voix{height:clamp(72px,14vh,132px)}
+  .zone-texte.court textarea{height:clamp(64px,12vh,104px)}
+  .voix.court{height:46px}
+  .depot{min-height:clamp(140px,28vh,240px)}
+  .vignette{height:clamp(120px,26vh,240px);width:auto;aspect-ratio:4/5}
+  .visage img{height:clamp(44px,8vh,92px)}
+  .pret{gap:12px}
+  .missions li{padding:3px 0}
+  .etapes li{padding:7px 12px}
+}
+@media (max-height:720px){
+  .qui{flex-direction:row;gap:14px;justify-content:center;width:100%;max-width:560px}
+  .qui .t{text-align:left;font-size:22px;line-height:28px}
+  .qui .photo-clone{width:80px;height:100px}
+  .missions{max-height:clamp(84px,20vh,200px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--choisi) transparent}
+}
+@media (max-height:600px){
+  .defile{height:clamp(84px,19vh,232px)}
+  .puces{max-height:clamp(76px,19vh,224px)}
+  .zone-texte.court textarea{height:48px}
+  .lbl{gap:6px}
+  .tete{height:48px}
+  .zone,.pret{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+  .defile{height:clamp(76px,17vh,232px)}
+  .t{font-size:22px;line-height:28px}
+  .carte{padding-top:18px;padding-bottom:18px;gap:12px}
+  .btn,.btn2{height:40px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="tete"><img class="logo" src="interface/logo.svg" alt="MEGGA"><button class="ecrans" id="ecrans" type="button">Écrans</button></header>
+  <div id="ecran" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
+</div>
+<script>
+/* La table des mascottes : pour chaque écran, la scène et sa place sur ordinateur (carte de 560 de large).
+   « tel » : réglage propre aux écrans étroits, mesuré pour une carte de 358 de large. */
+const T = {
+ "Nilo": {
+  "nom": "Nilo",
+  "ecrans": {
+   "2": {
+    "socle": "292px",
+    "style": ""
+   },
+   "3": {
+    "style": "top: -164px",
+    "socle": "180px"
+   },
+   "4": {
+    "style": "width: 164px; top: -190px; right: 36px",
+    "socle": "196px"
+   },
+   "5": {
+    "style": "width: 240px; top: -174px; right: 10px",
+    "socle": "182px"
+   },
+   "6": {
+    "style": "width: 300px; top: -266px; right: 10px",
+    "socle": "274px"
+   },
+   "7": {
+    "socle": "290px",
+    "style": ""
+   },
+   "8": {
+    "style": "width: 250px; margin-left: -18px"
+   }
+  }
+ },
+ "Mimo": {
+  "nom": "Mimo",
+  "ecrans": {
+   "2": {
+    "style": "width: 356px; top: -275px",
+    "socle": "284px"
+   },
+   "3": {
+    "style": "width: 330px; top: -227px",
+    "socle": "236px"
+   },
+   "4": {
+    "style": "width: 260px; top: -179px; right: 36px",
+    "socle": "196px"
+   },
+   "5": {
+    "style": "width: 280px; top: -198px; right: 10px",
+    "socle": "206px"
+   },
+   "6": {
+    "style": "width: 300px; top: -262px; right: 10px",
+    "socle": "270px"
+   },
+   "7": {
+    "style": "top: -316px",
+    "socle": "322px"
+   },
+   "8": {
+    "style": "width: 250px; margin-left: -18px"
+   }
+  }
+ },
+ "Lumo": {
+  "nom": "Lumo",
+  "ecrans": {
+   "2": {
+    "style": "width: 356px; top: -332px",
+    "socle": "340px"
+   },
+   "3": {
+    "style": "width: 300px; top: -288px",
+    "socle": "280px",
+    "carte": "padding-top: 72px",
+    "haut": "top: 71px"
+   },
+   "4": {
+    "style": "width: 168px; top: -200px; right: 36px",
+    "socle": "206px"
+   },
+   "5": {
+    "style": "width: 300px; top: -173px; right: 10px",
+    "socle": "182px"
+   },
+   "6": {
+    "style": "width: 260px; top: -292px; right: 10px",
+    "socle": "300px"
+   },
+   "7": {
+    "style": "width: 230px; top: -284px",
+    "socle": "292px"
+   },
+   "8": {
+    "style": "width: 250px; margin-left: -18px"
+   }
+  }
+ },
+ "Brio": {
+  "nom": "Brio",
+  "ecrans": {
+   "2": {
+    "style": "width: 330px; top: -277px",
+    "socle": "285px"
+   },
+   "3": {
+    "style": "width: 310px; top: -287px",
+    "socle": "295px"
+   },
+   "4": {
+    "style": "width: 260px; top: -187px; right: 36px",
+    "socle": "196px"
+   },
+   "5": {
+    "style": "width: 210px; top: -208px; right: 10px",
+    "socle": "216px",
+    "carte": "padding-top: 56px",
+    "haut": "top: 55px"
+   },
+   "6": {
+    "style": "width: 280px; top: -249px; right: 10px",
+    "socle": "257px"
+   },
+   "7": {
+    "style": "width: 330px; top: -242px",
+    "socle": "292px"
+   },
+   "8": {
+    "style": "width: 270px; margin-left: -18px"
+   }
+  }
+ },
+ "Kumo": {
+  "nom": "Kumo",
+  "ecrans": {
+   "2": {
+    "style": "width: 215px; top: -299px; right: 14px",
+    "socle": "307px"
+   },
+   "3": {
+    "style": "width: 190px; top: -240px; right: 14px",
+    "socle": "248px"
+   },
+   "4": {
+    "style": "width: 185px; top: -198px; right: 36px",
+    "socle": "206px"
+   },
+   "5": {
+    "style": "width: 230px; top: -230px; right: 10px",
+    "socle": "238px"
+   },
+   "6": {
+    "style": "width: 280px; top: -205px; right: auto; left: calc(50% - 140px)",
+    "socle": "213px"
+   },
+   "7": {
+    "style": "width: 300px; top: -290px",
+    "socle": "298px"
+   },
+   "8": {
+    "style": "width: 280px; margin-left: -24px"
+   }
+  }
+ },
+ "Tilo": {
+  "nom": "Tilo",
+  "ecrans": {
+   "2": {
+    "style": "width: 220px; top: -295px; right: 14px",
+    "socle": "303px"
+   },
+   "3": {
+    "style": "width: 320px; top: -155px; right: auto; left: calc(50% - 160px)",
+    "socle": "163px"
+   },
+   "4": {
+    "style": "width: 230px; top: -222px; right: 36px",
+    "socle": "230px"
+   },
+   "5": {
+    "style": "width: 250px; top: -258px; right: 10px",
+    "socle": "266px"
+   },
+   "6": {
+    "style": "width: 200px; top: -288px; right: 10px",
+    "socle": "296px"
+   },
+   "7": {
+    "style": "width: 190px; top: -315px",
+    "socle": "322px"
+   },
+   "8": {
+    "style": "width: 210px; margin-left: -10px"
+   }
+  }
+ },
+ "Ouma": {
+  "nom": "Ouma",
+  "ecrans": {
+   "2": {
+    "style": "width: 260px; top: -164px; right: 14px",
+    "socle": "172px",
+    "carte": "padding-top: 84px",
+    "haut": "top: 83px"
+   },
+   "3": {
+    "style": "width: 300px; top: -220px; right: 14px",
+    "socle": "228px"
+   },
+   "4": {
+    "style": "width: 240px; top: -234px; right: 36px",
+    "socle": "242px"
+   },
+   "5": {
+    "style": "width: 260px; top: -173px; right: 10px",
+    "socle": "181px",
+    "carte": "padding-top: 84px",
+    "haut": "top: 83px"
+   },
+   "6": {
+    "style": "width: 180px; top: -176px; right: 30px",
+    "socle": "184px",
+    "carte": "padding-top: 104px",
+    "haut": "top: 103px"
+   },
+   "7": {
+    "style": "width: 230px; top: -154px; left: 60%",
+    "socle": "160px"
+   },
+   "8": {
+    "style": "width: 270px; margin-left: -24px"
+   }
+  }
+ },
+ "Zéphi": {
+  "nom": "Zéphi",
+  "ecrans": {
+   "2": {
+    "style": "width: 480px; top: -151px; right: auto; left: -58px",
+    "socle": "159px",
+    "tel": {
+     "style": "width: 260px; top: -82px; right: auto; left: -26px",
+     "socle": "90px"
+    }
+   },
+   "3": {
+    "style": "width: 600px; top: -254px; right: auto; left: 13px",
+    "socle": "262px"
+   },
+   "4": {
+    "style": "width: 380px; top: -215px; right: 36px",
+    "socle": "223px"
+   },
+   "5": {
+    "style": "width: 320px; top: -221px; right: -12px",
+    "socle": "229px"
+   },
+   "6": {
+    "style": "width: 170px; top: -293px; right: 24px",
+    "socle": "301px"
+   },
+   "7": {
+    "style": "width: 180px; top: -40px; left: calc(100% + 16px); transform: none",
+    "tel": {
+     "style": "width: 100px; top: -222px; left: auto; right: 14px; transform: none",
+     "socle": "230px"
+    }
+   },
+   "8": {
+    "style": "width: 260px; margin-left: -20px"
+   }
+  }
+ }
+};
+const MASCOTTES = ['Nilo','Mimo','Lumo','Brio','Kumo','Tilo','Ouma','Zéphi'];
+const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const SVG_PHOTO = '<svg viewBox="0 0 256 256" width="44" height="44" aria-hidden="true"><g fill="currentColor"><path d="M160 112a32 32 0 1 1-32-32a32 32 0 0 1 32 32" opacity=".2"/><path d="M224 40v36a8 8 0 0 1-16 0V48h-28a8 8 0 0 1 0-16h36a8 8 0 0 1 8 8m-8 132a8 8 0 0 0-8 8v28h-28a8 8 0 0 0 0 16h36a8 8 0 0 0 8-8v-36a8 8 0 0 0-8-8M76 208H48v-28a8 8 0 0 0-16 0v36a8 8 0 0 0 8 8h36a8 8 0 0 0 0-16M40 84a8 8 0 0 0 8-8V48h28a8 8 0 0 0 0-16H40a8 8 0 0 0-8 8v36a8 8 0 0 0 8 8m136 92a8 8 0 0 1-6.41-3.19a52 52 0 0 0-83.2 0a8 8 0 1 1-12.8-9.62A67.94 67.94 0 0 1 101 141.51a40 40 0 1 1 53.94 0a67.94 67.94 0 0 1 27.43 21.68A8 8 0 0 1 176 176m-48-40a24 24 0 1 0-24-24a24 24 0 0 0 24 24"/></g></svg>';
+const SVG_IMAGE = '<svg viewBox="0 0 256 256" width="28" height="28" aria-hidden="true"><g fill="currentColor"><path d="M224 56v122.06l-39.72-39.72a8 8 0 0 0-11.31 0L147.31 164l-49.65-49.66a8 8 0 0 0-11.32 0L32 168.69V56a8 8 0 0 1 8-8h176a8 8 0 0 1 8 8" opacity=".2"/><path d="M216 40H40a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h176a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16m0 16v102.75l-26.07-26.06a16 16 0 0 0-22.63 0l-20 20l-44-44a16 16 0 0 0-22.62 0L40 149.37V56ZM40 172l52-52l80 80H40Zm176 28h-21.37l-36-36l20-20L216 181.38zm-72-100a12 12 0 1 1 12 12a12 12 0 0 1-12-12"/></g></svg>';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const S = {
+  vue: '1', mascotte: 'Nilo', photo: false,
+  corvees: ['Relancer les factures', 'Envoyer les devis', 'Caler les rendez-vous'],
+  outils: ['gmail', 'googlecalendar', 'notion', 'stripe'], famille: 'Pour vous', q: '',
+  longueur: 'Courts', adresse: 'Selon la personne',
+  regles: ['Envoyer un message', 'Payer', 'Supprimer', 'Prendre un rendez-vous le mercredi'],
+  texte2: '', texte3: '', texte6: '', voix: null, confirmer: false, tout: [],
+};
+const VUES = {
+  '1': 'Choisir son clone', '1b': 'Une photo de vous', '2': 'Que faites-vous dans la vie ?', '3': "Qu'aimeriez-vous ne plus faire ?",
+  '4': 'Quels outils utilisez-vous ?', '5': 'Comment écrivez-vous ?', '6': 'Que ne doit-il jamais faire seul ?',
+  '7': 'Le clone se construit', '8': 'Votre clone est prêt',
+};
+
+/* ---------- Les écrans ---------- */
+const retour = (vers) => `<div class="haut"><button class="retour" type="button" data-aller="${vers}" aria-label="Retour"><img src="interface/retour.svg" alt=""></button></div>`;
+const scene = (n, lien) => {
+  if (S.photo) return '';
+  const e = T[S.mascotte].ecrans[n];
+  if (!e) return '';
+  const img = `<img src="scenes/${slug(S.mascotte)}-${n}.webp" alt="">`;
+  return lien ? `<a class="scene" id="scene" href="#8" aria-label="Voir le clone prêt">${img}</a>` : `<span class="scene" id="scene">${img}</span>`;
+};
+const ondes = (n) => '<span class="ondes" aria-hidden="true">' + Array.from({ length: n }, (_, i) => `<i style="--i:${i};height:${[8, 16, 24, 12, 28, 18, 10, 22, 30, 14, 8, 20, 26, 12][i % 14]}px"></i>`).join('') + '</span>';
+const voix = (cle, court, invite) => {
+  const v = S.voix && S.voix.cle === cle ? S.voix : null;
+  if (v) {
+    const dit = v.mots.slice(0, v.n).join(' ');
+    const duree = '0:' + String(Math.floor(v.t / 3)).padStart(2, '0');
+    return court
+      ? `<div class="voix court" role="group" aria-label="Réponse en parlant"><p class="dicte">${esc(dit)}</p>${ondes(14)}<span class="voix-bas"><span class="duree">${duree}</span><button class="fin" type="button" data-act="terminer">Terminer</button></span></div>`
+      : `<div class="voix" role="group" aria-label="Réponse en parlant"><p class="dicte">${esc(dit)}</p><div class="voix-bas">${ondes(14)}<span class="duree">${duree}</span><button class="fin" type="button" data-act="terminer">Terminer</button></div></div>`;
+  }
+  const bouton = `<button class="parler" type="button" data-parler="${cle}" aria-label="Répondre en parlant"><img src="interface/micro.svg" alt=""></button>`;
+  return court
+    ? `<label class="zone-texte avec-parler"><span class="sr">${invite}</span><input class="champ" type="text" placeholder="${invite}" value="${esc(S[cle])}" data-champ="${cle}">${bouton}</label>`
+    : `<label class="zone-texte"><span class="sr">${invite}</span><textarea data-champ="${cle}">${esc(S[cle])}</textarea>${bouton}</label>`;
+};
+const PHRASES = {
+  texte2: 'Graphiste indépendante à Lausanne. Je travaille seule, avec une dizaine de clients réguliers et quelques commandes ponctuelles.',
+  texte3: 'Préparer mes notes de frais chaque fin de mois',
+  texte6: 'Ne jamais écrire à un client après 20 heures',
+};
+const puces = (liste, choisies, cle) => `<div class="puces">${liste.map((n) => `<button class="puce${choisies.includes(n) ? ' on' : ''}" type="button" aria-pressed="${choisies.includes(n)}" data-basculer="${cle}" data-valeur="${esc(n)}">${esc(n)}</button>`).join('')}</div>`;
+const radio = (liste, val, cle, nom) => `<div class="puces" role="radiogroup" aria-label="${nom}">${liste.map((n) => `<button class="puce${val === n ? ' on' : ''}" type="button" role="radio" aria-checked="${val === n}" data-choisir="${cle}" data-valeur="${esc(n)}">${n}</button>`).join('')}</div>`;
+const actions = (suite, plus = '') => `<div class="rang actions">${plus}<button class="btn2" type="button" data-aller="${suite}">Passer</button><button class="btn" type="button" data-aller="${suite}">Continuer</button></div>`;
+const pastille = (e) => e.p === undefined ? `<b>${esc(e.n.charAt(0).toUpperCase())}</b>` : `<i class="p${e.p}" style="background-position:-${(e.k % 30) * 28}px -${Math.floor(e.k / 30) * 28}px"></i>`;
+
+const FAMILLES = {
+  'Pour vous': ['gmail', 'googlecalendar', 'notion', 'stripe', 'figma', 'googledrive', 'whatsapp', 'instagram', 'linkedin', 'canva', 'dropbox', 'trello', 'calendly', 'zoom', 'quickbooks', 'docusign'],
+  'Messages': ['gmail', 'outlook', 'slack', 'microsoft_teams', 'whatsapp', 'telegram', 'discord', 'intercom', 'zendesk', 'brevo', 'mailchimp'],
+  'Agenda et visio': ['googlecalendar', 'calendly', 'cal', 'zoom', 'googlemeet', 'microsoft_teams', 'calendarhero', 'zoho_calendar'],
+  'Fichiers': ['googledrive', 'one_drive', 'dropbox', 'box', 'notion', 'googledocs', 'googlesheets', 'airtable', 'smartsheet', 'docusign', 'canva', 'figma'],
+  'Ventes': ['hubspot', 'salesforce', 'pipedrive', 'shopify', 'mailchimp', 'brevo', 'typeform', 'webflow', 'intercom'],
+  'Compta': ['stripe', 'quickbooks', 'xero', 'paypal', 'square', 'wise', 'airwallex'],
+  'Réseaux': ['instagram', 'linkedin', 'facebook', 'youtube', 'tiktok', 'pinterest', 'twitter', 'reddit'],
+  'Organisation': ['trello', 'asana', 'jira', 'clickup', 'todoist', 'linear', 'monday', 'notion', 'github'],
+};
+
+const ECRANS = {
+  '1': () => `<main class="zone"><div class="socle large"><form class="carte" onsubmit="return false">
+      <h1 class="t">Camille, choisissez votre clone</h1>
+      <div class="visages" role="radiogroup" aria-label="Votre clone">${MASCOTTES.map((m) => `<button class="visage${!S.photo && S.mascotte === m ? ' on' : ''}" type="button" role="radio" aria-checked="${!S.photo && S.mascotte === m}" data-mascotte="${m}"><img src="profils/${slug(m)}.webp" alt="">${m}</button>`).join('')}</div>
+      <div class="rang actions"><button class="btn2" type="button" data-aller="1b">Utiliser votre propre image</button><button class="btn" type="button" data-aller="2">Continuer</button></div>
+    </form></div></main>`,
+  '1b': () => `<main class="zone"><div class="socle"><form class="carte" onsubmit="return false">
+      ${retour('1')}<h1 class="t">Une photo de vous</h1>
+      ${S.photo
+        ? `<div class="apercu"><span class="vignette">${SVG_PHOTO.replace('width="44" height="44"', 'width="56" height="56"')}</span></div>
+           <div class="rang actions"><button class="btn2" type="button" data-act="autre-photo">Choisir une autre</button><button class="btn" type="button" data-aller="2">Utiliser cette photo</button></div>`
+        : `<div class="depot"><span class="rond">${SVG_IMAGE}</span><button class="btn2" type="button" data-act="galerie">Choisir dans votre galerie</button></div>`}
+    </form></div></main>`,
+  '2': () => `<main class="zone"><div class="socle" id="socle">${scene('2')}<form class="carte" id="carte" onsubmit="return false">
+      ${retour(S.photo ? '1b' : '1')}<h1 class="t">Que faites-vous dans la vie ?</h1>
+      ${voix('texte2', false, 'Votre travail')}${actions('3')}</form></div></main>`,
+  '3': () => `<main class="zone"><div class="socle" id="socle">${scene('3')}<form class="carte" id="carte" onsubmit="return false">
+      ${retour('2')}<h1 class="t">Qu'aimeriez-vous ne plus faire ?</h1>
+      ${puces(['Répondre aux mails', 'Caler les rendez-vous', 'Envoyer les devis', 'Relancer les factures', 'Ranger les factures', 'Remplir des formulaires', 'Suivre une commande', 'Résilier un abonnement', 'Publier sur les réseaux', 'Rédiger des comptes rendus', 'Préparer les réunions', 'Chercher une information'], S.corvees, 'corvees')}
+      ${voix('texte3', true, 'Autre chose')}${actions('4')}</form></div></main>`,
+  '4': () => {
+    const plat = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const q = plat(S.q.trim());
+    const parS = Object.fromEntries(S.tout.map((e) => [e.s, e]));
+    const vus = q ? S.tout.filter((e) => plat(e.n).includes(q) || e.s.includes(q.replace(/\s+/g, '_')))
+      : S.famille === 'Toutes' ? S.tout : FAMILLES[S.famille].map((s) => parS[s]).filter(Boolean);
+    const total = S.tout.length ? S.tout.length.toLocaleString('fr-CH').replace(/[\s ’’]/g, ' ') : '1 800';
+    return `<main class="zone"><div class="socle large" id="socle">${scene('4')}<form class="carte" id="carte" onsubmit="return false">
+      ${retour('3')}<h1 class="t">Quels outils utilisez-vous ?</h1>
+      <label class="cherche"><span class="sr">Chercher une intégration</span><img src="interface/chercher.svg" alt=""><input class="champ" type="text" placeholder="Chercher parmi ${total} intégrations" value="${esc(S.q)}" data-chercher></label>
+      <div class="familles" role="radiogroup" aria-label="Familles">${Object.keys(FAMILLES).concat(['Toutes']).map((f) => `<button class="famille${!q && S.famille === f ? ' on' : ''}" type="button" role="radio" aria-checked="${!q && S.famille === f}" data-famille="${f}">${f}</button>`).join('')}</div>
+      <div class="defile"><div class="tuiles">${vus.map((e) => `<button class="tuile${S.outils.includes(e.s) ? ' on' : ''}" type="button" aria-pressed="${S.outils.includes(e.s)}" data-outil="${e.s}"><span class="pastille">${pastille(e)}</span><span class="nom">${esc(e.n)}</span><img class="coche" src="interface/coche.svg" alt=""></button>`).join('')}</div>
+        ${S.tout.length && !vus.length ? '<p class="rien">Aucune intégration à ce nom.</p>' : ''}</div>
+      ${actions('5', S.outils.length ? `<p class="choisis"><b>${S.outils.length}</b> choisis</p>` : '')}</form></div></main>`;
+  },
+  '5': () => `<main class="zone"><div class="socle" id="socle">${scene('5')}<form class="carte" id="carte" onsubmit="return false">
+      ${retour('4')}<h1 class="t">Comment écrivez-vous ?</h1>
+      <div class="lbl">Vos messages${radio(['Courts', 'Détaillés'], S.longueur, 'longueur', 'Vos messages')}</div>
+      <div class="lbl">Avec vos clients${radio(['Tu', 'Vous', 'Selon la personne'], S.adresse, 'adresse', 'Avec vos clients')}</div>
+      <label class="lbl">Un message que vous avez envoyé<span class="zone-texte court"><textarea>Bonjour Julie,
+Avec plaisir ! Je vous envoie le devis d'ici demain. Fin juin, c'est jouable.
+Belle journée,
+Camille</textarea></span></label>
+      ${actions('6')}</form></div></main>`,
+  '6': () => `<main class="zone"><div class="socle" id="socle">${scene('6')}<form class="carte" id="carte" onsubmit="return false">
+      ${retour('5')}<h1 class="t">Que ne doit-il jamais faire seul ?</h1>
+      ${puces(['Envoyer un message', 'Payer', 'Supprimer', 'Accepter un rendez-vous', 'Parler de mes tarifs', 'Répondre le week-end', 'Prendre un rendez-vous le mercredi'], S.regles, 'regles')}
+      ${voix('texte6', true, 'Autre règle')}
+      <div class="rang actions"><button class="btn2" type="button" data-act="confirmer">Passer</button><button class="btn" type="button" data-act="confirmer">Créer mon clone</button></div>
+    </form></div></main>
+    ${S.confirmer ? `<div class="voile"><div class="fen" role="dialog" aria-modal="true" aria-label="Créer votre clone"><h2>Créer votre clone avec ces réponses ?</h2><div class="rang actions"><button class="btn2" type="button" data-act="annuler">Annuler</button><button class="btn" type="button" data-aller="7">Oui</button></div></div></div>` : ''}`,
+  '7': () => {
+    const n = S.outils.length;
+    return `<main class="zone"><div class="socle" id="socle">${S.photo ? `<a class="photo-clone" href="#8" aria-label="Voir le clone prêt">${SVG_PHOTO}</a>` : scene('7', true)}
+      <div class="carte" id="carte" data-haut="72">
+        <h1 class="t">${S.photo ? 'Votre clone se construit' : esc(T[S.mascotte].nom) + ' se construit'}</h1>
+        <ul class="etapes">
+          <li class="fait"><img src="interface/coche.svg" alt="">Vos réponses<b>6 sur 6</b></li>
+          <li class="fait"><img src="interface/coche.svg" alt="">Ses compétences</li>
+          <li class="cours"><span></span>Ses outils<b>${n ? Math.ceil(n / 2) + ' sur ' + n : 'aucun'}</b></li>
+          <li><span></span>Ses premières missions</li>
+        </ul>
+      </div></div></main>`;
+  },
+  '8': () => {
+    const parS = Object.fromEntries(S.tout.map((e) => [e.s, e]));
+    const outils = S.outils.map((s) => parS[s]).filter(Boolean);
+    return `<main class="pret">
+      <div class="qui">${S.photo ? `<span class="photo-clone">${SVG_PHOTO.replace('width="44" height="44"', 'width="56" height="56"')}</span>` : `<img id="scene8" src="scenes/${slug(S.mascotte)}-8.webp" alt="">`}
+        <h1 class="t">${S.photo ? 'Camille, voici votre clone' : 'Camille, voici ' + esc(T[S.mascotte].nom) + ', votre clone'}</h1></div>
+      <div class="carte" id="carte8">
+        <section class="groupe"><h2>Ce qu'il fera pour vous</h2><ul class="missions">
+          <li>Relancer les factures impayées, chaque lundi</li><li>Préparer et envoyer les devis demandés</li><li>Caler les rendez-vous, jamais le mercredi</li><li>Préparer les notes de frais, chaque fin de mois</li><li>Proposer un post LinkedIn par semaine</li></ul></section>
+        ${S.outils.length ? `<section class="groupe"><h2>Ses outils à brancher</h2><div class="logos">${outils.map((e) => `<button class="outil" type="button" aria-label="Brancher ${esc(e.n)}" title="${esc(e.n)}">${pastille(e)}</button>`).join('')}</div></section>` : ''}
+        <div class="rang actions"><a class="btn" href="#1">Entrer</a></div>
+      </div></main>`;
+  },
+};
+
+/* ---------- La place de la scène : la même sur toutes les tailles d'écran ----------
+   Sur ordinateur, la scène est placée pour une carte de 560 de large (k = 1). Ailleurs, tout ce qui est en pixels est
+   multiplié par k : la ligne du rebord de l'image reste pile sur le bord haut de la carte. k est le plus petit de deux rapports :
+   la largeur de la carte sur 560, et la place qui reste en hauteur au-dessus de la carte. Ainsi la mascotte n'est jamais trop
+   grande, ni sur un petit téléphone, ni sur un écran large mais bas. */
+const K_TEL = 358 / 560;
+const DEFAUTS = { '7': 'width: 320px; top: -282px; left: 50%; transform: translateX(-50%)' };
+const DEFAUT = 'width: 356px; right: -6px; top: -284px';
+const fois = (s, f) => (s || '').replace(/(-?\d+(?:\.\d+)?)px/g, (_, n) => Math.round(parseFloat(n) * f) + 'px');
+const px = (s) => { const m = /(-?\d+(?:\.\d+)?)px/.exec(s || ''); return m ? parseFloat(m[1]) : null; };
+function placer() {
+  const n = S.vue;
+  const zone = document.querySelector('.zone, .pret');
+  if (n === '8') {
+    const img = document.getElementById('scene8'), carte = document.getElementById('carte8');
+    if (!img || !carte) return;
+    const etroit = innerWidth <= 640;
+    if (getComputedStyle(document.querySelector('.qui')).flexDirection === 'row') { img.style.height = Math.round(Math.max(64, Math.min(110, innerHeight * 0.16))) + 'px'; img.style.marginLeft = '0px'; return; }
+    const titre = document.querySelector('.qui .t').offsetHeight;
+    const libre = zone.clientHeight - carte.offsetHeight - titre - (etroit ? 24 + 14 * 2 + 10 : 40 + 18 * 2 + 10);
+    img.style.height = Math.round(Math.max(72, Math.min(etroit ? 150 : 210, libre))) + 'px';
+    const e = T[S.mascotte].ecrans['8'];
+    img.style.marginLeft = fois((/margin-left:\s*(-?\d+px)/.exec(e.style) || [])[1] || '0px', img.offsetHeight / 210);
+    return;
+  }
+  const socle = document.getElementById('socle'), carte = document.getElementById('carte');
+  if (!socle || !carte) return;
+  const el = document.getElementById('scene');
+  const e = !S.photo && T[S.mascotte].ecrans[n];
+  if (S.photo && n === '7') { socle.style.marginTop = (innerWidth <= 640 ? 84 : 110) + 'px'; return; }
+  if (!e || !el) { socle.style.marginTop = ''; carte.style.paddingTop = ''; return; }
+  const kLarg = Math.min(1, socle.offsetWidth / 560);
+  const etroit = kLarg < 0.999;
+  const besoinPlace = /calc\(100% \+/.test(e.style) && (innerWidth - socle.offsetWidth) / 2 < 230;
+  const tel = e.tel && (etroit || besoinPlace);
+  // Les valeurs de base, ramenées à k = 1.
+  const base = tel ? { style: fois(e.tel.style ?? e.style, 1 / K_TEL), socle: fois(e.tel.socle ?? e.socle, 1 / K_TEL) } : { style: e.style, socle: e.socle };
+  const socleBase = px(base.socle) ?? (n === '7' ? 0 : 132);
+  const hautCarte = carte.offsetHeight;
+  const libre = zone.clientHeight - parseFloat(getComputedStyle(zone).paddingBottom) - hautCarte - 12;
+  const kHaut = socleBase > 0 ? libre / socleBase : 1;
+  const k = Math.max(0.3, Math.min(kLarg, kHaut, 1));
+  el.style.cssText = fois((DEFAUTS[n] || DEFAUT) + '; ' + base.style, k);
+  socle.style.marginTop = Math.round(socleBase * k) + 'px';
+  carte.style.paddingTop = e.carte ? fois(e.carte.replace('padding-top:', '').trim(), k) : (n === '7' ? Math.round(72 * k) + 'px' : '');
+  const h = carte.querySelector('.haut');
+  if (h) h.style.top = e.haut ? fois(e.haut.replace('top:', '').trim(), k) : '';
+}
+
+/* ---------- Rendu et gestes ---------- */
+const racine = document.getElementById('ecran');
+function rendre() {
+  const garder = document.activeElement && document.activeElement.dataset ? Object.keys(document.activeElement.dataset)[0] : null;
+  racine.innerHTML = ECRANS[S.vue]();
+  if (garder === 'chercher') { const c = racine.querySelector('[data-chercher]'); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }
+  placer();
+  requestAnimationFrame(placer);
+}
+function aller(v) {
+  if (S.voix) { clearInterval(S.voix.minuteur); S.voix = null; }
+  S.vue = v; S.confirmer = false;
+  if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
+  rendre();
+  racine.querySelector('.zone, .pret')?.scrollTo(0, 0);
+}
+racine.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button, a');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.aller) return aller(d.aller);
+  if (d.mascotte) { S.mascotte = d.mascotte; S.photo = false; return rendre(); }
+  if (d.basculer) { const l = S[d.basculer]; S[d.basculer] = l.includes(d.valeur) ? l.filter((x) => x !== d.valeur) : [...l, d.valeur]; return rendre(); }
+  if (d.choisir) { S[d.choisir] = d.valeur; return rendre(); }
+  if (d.famille) { S.famille = d.famille; S.q = ''; return rendre(); }
+  if (d.outil) { S.outils = S.outils.includes(d.outil) ? S.outils.filter((x) => x !== d.outil) : [...S.outils, d.outil]; return rendre(); }
+  if (d.parler) {
+    const cle = d.parler, mots = PHRASES[cle].split(' ');
+    S.voix = { cle, mots, n: 0, t: 0 };
+    S.voix.minuteur = setInterval(() => { S.voix.t++; S.voix.n = Math.min(mots.length, S.voix.n + 1); rendre(); }, 330);
+    return rendre();
+  }
+  if (d.act === 'terminer') { clearInterval(S.voix.minuteur); S[S.voix.cle] = PHRASES[S.voix.cle]; S.voix = null; return rendre(); }
+  if (d.act === 'galerie') { S.photo = true; return rendre(); }
+  if (d.act === 'autre-photo') { S.photo = false; return rendre(); }
+  if (d.act === 'confirmer') { S.confirmer = true; return rendre(); }
+  if (d.act === 'annuler') { S.confirmer = false; return rendre(); }
+  const h = b.getAttribute('href');
+  if (h && h.startsWith('#')) { ev.preventDefault(); aller(h.slice(1)); }
+});
+racine.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t.dataset.chercher !== undefined) { S.q = t.value; rendre(); }
+  else if (t.dataset.champ) S[t.dataset.champ] = t.value;
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.confirmer) { S.confirmer = false; rendre(); } });
+let attente;
+addEventListener('resize', () => { cancelAnimationFrame(attente); attente = requestAnimationFrame(placer); });
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (VUES[h] && h !== S.vue) aller(h); });
+fetch('interface/integrations.json').then((r) => r.json()).then((tout) => { S.tout = tout; if (S.vue === '4' || S.vue === '8') rendre(); }).catch(() => {});
+
+/* Menu Écrans : aller à un écran, changer de mascotte ou passer à sa propre photo. */
+document.getElementById('ecrans').addEventListener('click', () => {
+  const m = document.createElement('div');
+  m.className = 'menu-ecrans';
+  m.innerHTML = `<nav class="feuille" aria-label="Écrans"><h3>Écrans</h3>${Object.entries(VUES).map(([k, v]) => `<button type="button" data-ecran="${k}" class="${k === S.vue ? 'actif' : ''}">${v}</button>`).join('')}
+    <h3>Mascotte</h3>${MASCOTTES.map((x) => `<button type="button" data-m="${x}" class="${!S.photo && S.mascotte === x ? 'actif' : ''}">${x}</button>`).join('')}<button type="button" data-m="photo" class="${S.photo ? 'actif' : ''}">Sa propre photo</button></nav>`;
+  m.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.ecran) aller(b.dataset.ecran);
+    if (b && b.dataset.m) { if (b.dataset.m === 'photo') S.photo = true; else { S.mascotte = b.dataset.m; S.photo = false; } rendre(); }
+    if (b || e.target === m) m.remove();
+  });
+  document.body.appendChild(m);
+});
+const h0 = location.hash.slice(1);
+aller(VUES[h0] ? h0 : '1');
+</script>
+</body>
+</html>
