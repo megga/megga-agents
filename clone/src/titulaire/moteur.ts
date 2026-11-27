@@ -9,11 +9,14 @@ import { faire } from "./faire";
 import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
 import { provisoires } from "./regles";
 import { controler, RAISONS } from "./coherence";
+import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
 
 const TOURS_MAX = 8;
+/** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
+const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
 /** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
 const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
@@ -40,7 +43,7 @@ export type Origine = "titulaire" | "mission" | "contenu";
 export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
 
 /** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
-export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "coherence";
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers" | "regle" | "lien" | "coherence";
 
 export interface Tache {
   id?: string;
@@ -62,6 +65,8 @@ export interface Tache {
   style?: boolean;
   /** Les services branchés (lot C4.6) : offerts par un seul outil qui les ouvre, leurs outils chargés à la demande. */
   tiers?: boolean;
+  /** La réponse s'affiche dans l'app, où une carte peut proposer de connecter une application (jamais sur WhatsApp). */
+  cartes?: boolean;
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -141,6 +146,9 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   const offerts = [...t.outils];
   const ouvreur = t.tiers ? ouvrir(m) : null;
   if (ouvreur) offerts.push(ouvreur);
+  // Proposer de connecter un service qui manque à la demande : une carte dans la conversation, rien ne sort.
+  const propose = t.tiers && t.cartes ? proposeur(m) : null;
+  if (propose) offerts.push(propose);
   // Un outil tiers qui engage (tout ce que MEGGA ne sait pas en lecture seule) écrit aussi au nom du titulaire.
   const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || o.genre === "engager" || typeof o.genre === "function").map((o) => o.nom);
   let aLu = false;
@@ -192,6 +200,9 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     m.depenser(rep.cout);
     // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
     if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
+    // Le journal de confidentialité (docs/clone-agent/12) : un tour parti chez un partenaire IA externe, et ce qui a été masqué.
+    // Les mêmes éléments sont masqués à chaque tour (les consignes repartent pseudonymisées) : le plus fort d'un tour, pas la somme.
+    m.sql("UPDATE taches SET exterieur = MAX(exterieur, ?), masques = MAX(masques, ?) WHERE id = ?", rep.route === "exterieur" ? 1 : 0, rep.masques ?? 0, id);
     compterPaliers(m, rep);
     fil = rep.fil;
     route = rep.route;
@@ -353,7 +364,8 @@ async function executerOutil(
   }
   // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
   // entrerait dans les consignes de toutes ses tâches suivantes).
-  if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
+  // Ni après un contenu lu dans la tâche : un mail piégé n'écrit pas même une note à confirmer (le banc de C4.3).
+  if (def.domaine === "memoire" && genre !== "lire" && (origine !== "titulaire" || aLu || aLuTiers))
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
@@ -377,16 +389,29 @@ async function executerOutil(
   const toujoursPropose = a.nom === "modifier_evenement" || a.nom === "repondre_invitation";
   if (genre === "envoyer" && (m.reglage("envois_autonomes") !== "1" || toujoursPropose) && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
     autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
-  // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
-  // pilote pas les mains (« archive tous les mails de la banque »).
-  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
-    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
+  // Une action après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée, quelle que soit la boîte (chez
+  // Google, chez Microsoft, la boîte d'exemple, un agenda qui n'est pas celui de la boîte). Un mail piégé ne pilote pas les
+  // mains (« archive tous les mails de la banque ») ; le banc d'injections de C4.3 le rejoue à chaque PR.
+  // La raison le dit au titulaire, qui a peut-être tout mis en « agir ».
   let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  if ((origine === "contenu" || aLu) && d.decision === "agir") d = { decision: "proposer", raison: APRES_CONTENU };
   // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
   // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
   if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
   if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
-  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: APRES_CONTENU };
+  // Les sorties bornées (lot C4.3) : un lien que le titulaire n'a jamais donné ne part pas seul vers d'autres (un envoi, un
+  // outil tiers, même pour lire : ses arguments sortent).
+  // Une action déjà proposée est marquée aussi : elle ne passe jamais par « Tout valider ».
+  let lien = false;
+  if ((d.decision === "agir" || d.decision === "proposer") && (genre === "envoyer" || tiers)) {
+    const mots = origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "";
+    if ((await liensInconnus(m, textesDe(e), mots)).length) {
+      lien = true;
+      m.compter("liens_inconnus");
+      if (d.decision === "agir") d = { decision: "proposer", raison: "Un lien que vous ne m'avez pas donné partirait : cela attend votre accord." };
+    }
+  }
   // Le contrôle de cohérence (lot C4.3) : un appel séparé, qui ne voit ni le contenu lu ni le fil, sur ce que tout le reste
   // laisse faire seul. Un doute, une panne : l'action attend l'accord du titulaire.
   let doute = false;
@@ -430,24 +455,21 @@ async function executerOutil(
     const maintenant = Date.now();
     // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
     // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
-    const motif: Motif =
-      origine === "contenu" || aLu
-        ? "contenu"
-        : inconnus.length
-          ? "inconnu"
-          : d.renforcee
-            ? "engagement"
-            : // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3) : regardée seule, jamais en lot.
-              d.provisoire
-              ? "regle"
-              : // Un doute du contrôle de cohérence : regardé seul, jamais en lot.
-                doute
-                ? "coherence"
-                : toujoursPropose || tiers
-              ? "tiers"
-              : !dejaFait && genre === "envoyer"
-                ? "premiere"
-                : "reglage";
+    // Le premier qui vaut, dans cet ordre ; seul « reglage » se valide en lot.
+    const motifs: [boolean, Motif][] = [
+      [origine === "contenu" || aLu, "contenu"],
+      [inconnus.length > 0, "inconnu"],
+      [!!d.renforcee, "engagement"],
+      // Une règle dite en mots, pas encore confirmée, la toucherait (C4.3).
+      [!!d.provisoire, "regle"],
+      // Un lien jamais donné par le titulaire (C4.3).
+      [lien, "lien"],
+      // Un doute du contrôle de cohérence (C4.3).
+      [doute, "coherence"],
+      [toujoursPropose || tiers, "tiers"],
+      [!dejaFait && genre !== "lire" && genre !== "preparer", "premiere"],
+    ];
+    const motif: Motif = motifs.find(([oui]) => oui)?.[1] ?? "reglage";
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,

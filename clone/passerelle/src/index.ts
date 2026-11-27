@@ -15,7 +15,7 @@ import { cout, coutMaximal, type EnvTresorerie, lirePrix, reglerSur, type Reserv
 
 export { Tresorerie } from "./tresorerie";
 import { appelerExterieur, type EnvExterieur, SEUIL_LONG, type Sortie } from "./exterieur";
-import { detecter, MORCEAU } from "./detecteur";
+import { detecter, EchecDetection, MORCEAU } from "./detecteur";
 import { appelerMaison, type EnvMaison, vecteursMaison } from "./maison";
 import { fuite, nouvelleTable, pseudonymiser, reidentifier, type Table, transformer } from "./pseudonymes";
 
@@ -107,9 +107,11 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             const d = await detecter(this.env, texte);
             coutDetection = cout(PRIX_DETECTION, d.usage);
             for (const x of d.connus) if (!fil.detectes.some((y) => y.valeur.toLowerCase() === x.valeur.toLowerCase())) fil.detectes.push(x);
-          } catch {
+          } catch (x) {
             route = "maison";
             motif = "detecteur-indisponible";
+            // Ce que les appels faits ont consommé reste dû, même quand le détecteur échoue ensuite.
+            if (x instanceof EchecDetection) coutDetection = cout(PRIX_DETECTION, x.usage);
           }
           await reglerSur(this.env, "maison", resa, coutDetection, req.gratuit === true);
         }

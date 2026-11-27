@@ -8,6 +8,7 @@ import { autonomieDeDepart, decider } from "../src/titulaire/autonomie";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
 import { lireTraduction } from "../src/titulaire/regles";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -40,6 +41,7 @@ beforeEach(async () => {
 describe("une règle dite en mots (C4.3)", () => {
   it("traduite sur les modèles maison, montrée, puis : proposée tant qu'elle n'est pas confirmée, refusée ensuite", async () => {
     const { jeton, titulaire } = await inscrire("c43-cycle@exemple.fr");
+    await dejaFait(titulaire);
     const { id } = (await appel("/regles", jeton, { texte: "Ne prends jamais de rendez-vous « dentiste » pour moi" })).corps;
     expect((await regle(jeton, id)).traduction).toEqual({ etat: "a_traduire" });
     await runDurableObjectAlarm(await stub(titulaire));
@@ -105,6 +107,7 @@ describe("une règle dite en mots (C4.3)", () => {
 
   it("une règle qui ne se dit pas en termes reste une consigne : elle ne bloque rien, et le portrait le dit", async () => {
     const { jeton, titulaire } = await inscrire("c43-consigne@exemple.fr");
+    await dejaFait(titulaire);
     const { id } = (await appel("/regles", jeton, { texte: "Réponds toujours poliment" })).corps;
     await runDurableObjectAlarm(await stub(titulaire));
     expect((await regle(jeton, id)).traduction).toEqual({ etat: "consigne" });

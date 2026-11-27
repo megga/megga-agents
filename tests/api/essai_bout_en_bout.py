@@ -99,10 +99,16 @@ def main() -> int:
         assert r[4]["statut"] == 200, r[4]
         assert r[5]["statut"] == 429 and r[5]["retry"], r[5]
         assert FauxClaude.vus[:2] == ["Bonjour, je m'appelle Jeanne.", "Comment je m'appelle ?"], FauxClaude.vus
-        # Le suivi les compte à part, et le fil se lit
+        # Le suivi les compte à part, et le fil se lit. Le journal (le refus de débit) et les compteurs s'écrivent en
+        # arrière-plan, jamais sur le chemin d'une réponse (noyau/tour.py, _plus_tard) : le suivi se relit jusqu'à ce qu'ils y
+        # soient, 10 secondes au plus, puis les nombres exacts sont vérifiés.
         requete = urllib.request.Request(f"http://127.0.0.1:{port}/interne/suivi", headers={"x-megga-interne": "interne"})
-        with urllib.request.urlopen(requete) as s:
-            suivi = json.load(s)
+        for _ in range(50):
+            with urllib.request.urlopen(requete) as s:
+                suivi = json.load(s)
+            if suivi["tours"] >= 3 and suivi["personnes"] >= 2 and "api_debit" in suivi["journal"]:
+                break
+            time.sleep(0.2)
         assert (suivi["tours"], suivi["tours_api"], suivi["personnes"]) == (3, 3, 2), suivi
         assert suivi["journal"]["api_debit"]["nombre"] == 1, suivi["journal"]
         print("Essai réussi.")
