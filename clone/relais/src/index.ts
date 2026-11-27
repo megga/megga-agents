@@ -467,6 +467,10 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     return oauth.renouvelerOutils(d);
   }
 
+  revoquerOutils(d: { config: ConfigOAuth; serveur: string; jeton: string }) {
+    return oauth.revoquerOutils(d);
+  }
+
   // Composio (lot C4.6c) : composio.ts.
   applicationsComposio(d: { recherche?: string; curseur?: string }) {
     return composio.applicationsComposio(this.env, d);

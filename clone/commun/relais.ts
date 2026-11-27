@@ -143,6 +143,8 @@ export interface RelaisRpc {
   echangerOutils(d: { config: ConfigOAuth; serveur: string; code: string; verificateur: string }): Promise<JetonsOutils>;
   /** Un jeton d'accès neuf ; null si l'autorisation n'existe plus chez l'éditeur. */
   renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }): Promise<JetonsOutils | null>;
+  /** Retirer l'accès donné à MEGGA chez l'éditeur (RFC 7009) ; vrai seulement s'il l'a confirmé. */
+  revoquerOutils(d: { config: ConfigOAuth; serveur: string; jeton: string }): Promise<boolean>;
   /** Le catalogue des applications de Composio, cherché (lot C4.6c). */
   applicationsComposio(d: { recherche?: string; curseur?: string }): Promise<{ applications: ApplicationComposio[]; suivant?: string }>;
   /** Le lien de connexion de Composio pour une application, au nom d'un titulaire opaque. */

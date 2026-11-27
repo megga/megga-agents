@@ -6,10 +6,9 @@
 //
 // Ce qu'il voit : l'action (l'outil, son genre, ses arguments déclarés, bornés), sa source (les mots du titulaire pour cette
 // tâche, ou la mission qu'il a confiée), ses règles, l'heure chez lui, le nombre d'actions de ce genre déjà faites, et si la
-// tâche a lu un contenu. Jamais ce contenu lui-même (un mail, une page). Chez Google, Microsoft ou un outil tiers, une action
-// qui suit un contenu lu est déjà proposée ; ailleurs (la boîte d'exemple, un agenda qui n'est pas celui de la boîte), il le
-// sait, et doute si l'action semble venir de ce contenu plutôt que de la demande. Le tri d'un mail reçu (origine « contenu »)
-// n'y passe pas : il garde ses propres règles, sans appel de plus.
+// tâche a lu un contenu. Jamais ce contenu lui-même (un mail, une page). Une action qui suit un contenu lu (un mail,
+// l'agenda, un outil tiers) est déjà proposée avant lui, quelle que soit la boîte (le banc d'injections de C4.3) : le signal
+// reste, par prudence, si une lecture nouvelle venait à échapper à cette règle. Le tri d'un mail reçu n'y passe pas.
 // L'appel reste sur les modèles maison (niveau strict) : rien ne sort de la zone.
 //
 // Il échoue fermé : une panne, une sortie illisible, le plafond du jour, et l'action attend l'accord du titulaire.
