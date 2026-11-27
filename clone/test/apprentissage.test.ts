@@ -105,6 +105,8 @@ describe("les deux voies du learning score", () => {
     // Jamais cinq questions du même genre : les quatre dimensions des questions y passent ; celles du moment d'abord.
     expect(new Set(questions.map((q: any) => q.dimension)).size).toBe(4);
     expect(questions.some((q: any) => q.origine === "moment")).toBe(true);
+    // À la naissance, tout est à zéro : la séance commence par l'écriture, celle que le prochain pas annonce.
+    expect(questions[0].dimension).toBe("ecriture");
 
     const ecriture = questions.find((q: any) => q.dimension === "ecriture");
     // Une réponse écrite doit ressembler à un message.

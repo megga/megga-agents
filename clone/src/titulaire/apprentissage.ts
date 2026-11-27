@@ -8,7 +8,7 @@
 // réglages : aucune migration.
 
 import { contientA } from "../../passerelle/src/classes";
-import { type Acquis, calculer, type Dimension, DIMENSIONS, type Score } from "../../commun/apprentissage";
+import { type Acquis, calculer, type Dimension, DIMENSIONS, POIDS, type Score } from "../../commun/apprentissage";
 import * as banque from "./banque";
 import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
@@ -264,7 +264,8 @@ export async function seance(m: Magasin) {
   const aujourdhui = reponsesDuJour(m, e, maintenant);
   const rang = (q: banque.Question) => (e.passees.includes(q.id) ? 1000 : 0) + banque.ORIGINES.indexOf(q.origine);
   const parDimension = new Map<string, banque.Question[]>();
-  const dims = [...new Set(ouvertes.map((q) => q.dimension))].sort((a, b) => s.dimensions[a] - s.dimensions[b]);
+  // La moins connue d'abord ; à égalité, celle qui pèse le plus dans le score (celle que le prochain pas annonce).
+  const dims = [...new Set(ouvertes.map((q) => q.dimension))].sort((a, b) => s.dimensions[a] - s.dimensions[b] || POIDS[b] - POIDS[a]);
   for (const d of dims)
     parDimension.set(
       d,
