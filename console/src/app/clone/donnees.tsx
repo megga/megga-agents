@@ -125,7 +125,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
                 role="radio"
                 aria-checked={raison === id}
                 onClick={() => setRaison(id)}
-                className={`flex min-h-[42px] flex-none items-center justify-between gap-3 rounded-xl px-3.5 text-left text-[14.5px] text-ink outline-none hover:bg-bg focus-visible:ring-2 focus-visible:ring-ink/20 ${raison === id ? "bg-bg font-semibold" : ""}`}
+                className={`flex min-h-[42px] flex-none items-center justify-between gap-3 rounded-xl px-3.5 text-left text-[14.5px] text-ink outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ink/20 ${raison === id ? "bg-hover font-semibold" : ""}`}
               >
                 {texte}
                 <Check className={`size-[18px] flex-none ${raison === id ? "opacity-100" : "opacity-0"}`} strokeWidth={2.2} aria-hidden />
@@ -139,7 +139,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
               value={precisions}
               maxLength={2000}
               onChange={(e) => setPrecisions(e.target.value)}
-              className="min-h-[88px] resize-none rounded-xl bg-bg px-3.5 py-3 text-[14px] leading-[21px] text-ink outline-none placeholder:text-faint"
+              className="trait min-h-[88px] resize-none rounded-xl bg-transparent px-3.5 py-3 text-[14px] leading-[21px] text-ink outline-none placeholder:text-faint focus-visible:border-trait-fort"
             />
           </div>
           <div className="mt-1 flex gap-2">
