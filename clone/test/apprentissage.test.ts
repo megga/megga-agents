@@ -90,6 +90,7 @@ describe("les deux voies du learning score", () => {
     expect(e.questions).toMatchObject({ repondues: 0, aujourdhui: 0, parJour: 15 });
     // Le jeu : aucune boîte branchée, trois parties possibles aujourd'hui.
     expect(e.jeu).toEqual({ boite: false, restantes: 3, parJour: 3 });
+    expect(e.ecranObserve).toBe(false);
     expect(e.questions.ouvertes).toBeGreaterThan(100);
     expect((await appel("/apprentissage/questions", jeton)).corps.questions).toHaveLength(5);
     expect((await appel("/apprentissage", jeton, { actif: "oui" }, "PUT")).statut).toBe(400);
@@ -338,11 +339,13 @@ describe("le mode Learning : l'observation", () => {
     const exp = (await appel("/export", jeton)).corps.apprentissage;
     expect(exp.ecran).toEqual([expect.objectContaining({ app: "Figma", appareil: "ordinateur", jours: "semaine", jours_vus: 3, minutes: 120 })]);
 
+    expect((await appel("/apprentissage", jeton)).corps.ecranObserve).toBe(true);
     expect((await appel("/apprentissage/ecran/oublier", jeton, {})).corps).toEqual({ oublie: true });
     await dans(titulaire, async (m) => {
       expect(m.sql("SELECT COUNT(*) AS n FROM faits")[0].n).toBe(0);
       expect(m.reglage("habitudes_c")).toBeNull();
     });
+    expect((await appel("/apprentissage", jeton)).corps.ecranObserve).toBe(false);
     // Le canal éteint retire l'accord : le rallumer le redemande.
     await appel("/apprentissage", jeton, { canaux: { ecran: false } }, "PUT");
     expect((await appel("/apprentissage", jeton)).corps.accordEcran).toBeNull();

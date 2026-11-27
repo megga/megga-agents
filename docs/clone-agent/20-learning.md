@@ -182,7 +182,7 @@ Aucune migration : l'état du mode, les questions répondues, l'historique du sc
 
 | Route | Ce qu'elle fait |
 |---|---|
-| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), jeu (boîte branchée, parties restantes aujourd'hui), dernier passage en direct, historique (90 jours) |
+| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), jeu (boîte branchée, parties restantes aujourd'hui), ce que l'écran a déjà appris (`ecranObserve`), dernier passage en direct, historique (90 jours) |
 | `PUT /apprentissage` | `{ actif, canaux: { comptes, ecran }, accordEcran }` : allumer, éteindre, choisir ce que le mode observe ; l'écran exige `accordEcran: true` |
 | `GET /apprentissage/questions` | les cinq prochaines questions (identifiant, dimension, origine, texte, longueur minimale, et pour un rappel l'ancienne réponse), à tout moment |
 | `POST /apprentissage/questions` | `{ id, reponse }`, `{ id, passer: true }`, ou pour un rappel `{ id, garder: true }` ; rend le score avant et après |

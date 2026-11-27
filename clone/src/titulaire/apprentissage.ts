@@ -161,6 +161,8 @@ export async function etat(m: Magasin) {
     actif: e.actif,
     canaux: e.canaux,
     accordEcran: e.accord_ecran ? new Date(e.accord_ecran).toISOString() : null,
+    // Ce que l'écran a déjà appris (des signaux ou des habitudes) : l'écran Apprendre propose alors de l'oublier.
+    ecranObserve: !!m.reglage("habitudes_c") || m.compte("SELECT COUNT(*) AS n FROM faits WHERE source = 'ecran'") > 0,
     depuis: e.active_le && e.actif ? new Date(e.active_le).toISOString() : null,
     score: s.score,
     depart: 1,
