@@ -44,6 +44,15 @@ export type EtatJeu = {
 };
 
 const jour = () => new Date().toISOString().slice(0, 10);
+
+/** Les parties qu'on peut encore commencer aujourd'hui (le prochain pas du mode Learning ne propose pas un jeu fermé). */
+export function partiesRestantes(m: Magasin): number {
+  const [j, n, r] = (m.reglage("jeu_parties_jour") ?? "").split(":");
+  if (j !== jour()) return PARTIES_PAR_JOUR;
+  if ((Number(r) || 0) >= RECHERCHES_PAR_JOUR) return 0;
+  return Math.max(0, PARTIES_PAR_JOUR - (Number(n) || 0));
+}
+
 /** Sans ce qui est cité, sans la signature (« -- » et ce qui suit) : les deux réponses ont la même forme. */
 export const propre = (t: string) =>
   sansCitations(t)

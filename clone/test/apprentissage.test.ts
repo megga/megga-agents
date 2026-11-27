@@ -88,6 +88,8 @@ describe("les deux voies du learning score", () => {
     expect(e).toMatchObject({ actif: false, canaux: { comptes: true, ecran: false }, score: 1, depart: 1, plafond: 99, erosion: 0, joursApprentissage: 0, prochainPas: { geste: "questions" } });
     expect(e.dimensions.map((d: any) => d.cle)).toEqual(["ecriture", "decisions", "connaissances", "habitudes", "fidelite"]);
     expect(e.questions).toMatchObject({ repondues: 0, aujourdhui: 0, parJour: 15 });
+    // Le jeu : aucune boîte branchée, trois parties possibles aujourd'hui.
+    expect(e.jeu).toEqual({ boite: false, restantes: 3, parJour: 3 });
     expect(e.questions.ouvertes).toBeGreaterThan(100);
     expect((await appel("/apprentissage/questions", jeton)).corps.questions).toHaveLength(5);
     expect((await appel("/apprentissage", jeton, { actif: "oui" }, "PUT")).statut).toBe(400);
@@ -143,6 +145,29 @@ describe("les deux voies du learning score", () => {
     expect((await appel("/apprentissage/questions", jeton, { id: autre.id, passer: true })).corps.apres).toBe(e.score);
     const suite = (await appel("/apprentissage/questions", jeton)).corps.questions.map((q: any) => q.id);
     expect(suite).not.toContain(autre.id);
+  });
+});
+
+describe("le prochain pas, quand la fidélité rapporte le plus", () => {
+  const score = { ...calculer(RIEN, { joursApprentissage: 0, joursSansApprendre: null }), prochaine: "fidelite" as const };
+  const jour = new Date().toISOString().slice(0, 10);
+  // Un magasin réduit à ce que lit le prochain pas : la boîte branchée et le compteur des parties du jour.
+  const faux = (reglages: Record<string, string>, boite = true) => ({ sql: (q: string) => (boite && q.includes("FROM comptes") ? [{ un: 1 }] : []), reglage: (c: string) => reglages[c] ?? null }) as any;
+  const garde = (actif: boolean) => ({ actif, canaux: { comptes: true, ecran: false } }) as any;
+  const ouvertes = [{ dimension: "ecriture" }] as any;
+  const geste = (m: any, actif: boolean, questions: any, aujourdhui: number) => apprentissage.prochainPas(m, garde(actif), score, questions, aujourdhui).geste;
+
+  it("le jeu tant qu'il reste une partie ; puis les questions, le mode Learning, et les propositions à valider", () => {
+    expect(geste(faux({}), false, ouvertes, 0)).toBe("jeu");
+    expect(geste(faux({}, false), false, ouvertes, 0)).toBe("brancher");
+    // Trois parties jouées aujourd'hui : le jeu est fermé, n'importe quelle question fait encore avancer.
+    const ferme = faux({ jeu_parties_jour: `${jour}:3:3` });
+    expect(geste(ferme, false, ouvertes, 0)).toBe("questions");
+    expect(geste(ferme, false, ouvertes, 15)).toBe("activer");
+    expect(geste(ferme, true, ouvertes, 15)).toBe("valider");
+    // Six recherches sans partie trouvée ferment aussi le jeu ; hier ne compte plus.
+    expect(geste(faux({ jeu_parties_jour: `${jour}:1:6` }), true, [], 0)).toBe("valider");
+    expect(geste(faux({ jeu_parties_jour: "2020-01-01:3:6" }), true, [], 0)).toBe("jeu");
   });
 });
 

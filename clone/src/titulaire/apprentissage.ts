@@ -12,6 +12,7 @@ import { type Acquis, calculer, type Dimension, DIMENSIONS, type Score } from ".
 import * as banque from "./banque";
 import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
+import { PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
@@ -20,7 +21,7 @@ import { oublierVecteurs } from "./sens";
 export type Canal = "comptes" | "ecran";
 export const CANAUX: readonly Canal[] = ["comptes", "ecran"];
 
-interface EtatGarde {
+export interface EtatGarde {
   actif: boolean;
   canaux: Record<Canal, boolean>;
   /** L'accord exprès pour l'observation de l'écran (ms), retiré avec le canal. */
@@ -172,6 +173,8 @@ export async function etat(m: Magasin) {
     joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null,
     prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui),
     questions: { repondues: Object.keys(e.repondues).length, ouvertes: ouvertes.length, aujourdhui, parJour: REPONSES_PAR_JOUR },
+    // Le jeu « Qui a écrit ça ? » : la boîte qu'il lit, et les parties qu'on peut encore commencer aujourd'hui.
+    jeu: { boite: boiteBranchee(m), restantes: partiesRestantes(m), parJour: PARTIES_PAR_JOUR },
     direct: e.direct ? new Date(e.direct).toISOString() : null,
     historique: h.slice(-90).map(([jour, score]) => ({ jour, score })),
   };
@@ -179,17 +182,26 @@ export async function etat(m: Magasin) {
 
 /**
  * Ce que le titulaire peut faire maintenant pour faire monter le score le plus : un geste concret. Les questions d'abord quand
- * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte.
+ * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte. La fidélité
+ * se prouve au jeu (tant qu'il reste une partie aujourd'hui), puis par les propositions validées sans retouche (« valider »).
  */
-function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number): { dimension: Dimension; geste: string } {
+export function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number): { dimension: Dimension; geste: string } {
   const d = s.prochaine;
-  const questions = aujourdhui < REPONSES_PAR_JOUR && ouvertes.some((q) => q.dimension === d);
-  const boite = m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
-  if (d === "fidelite") return { dimension: d, geste: boite ? "jeu" : "brancher" };
+  const reste = aujourdhui < REPONSES_PAR_JOUR;
+  // La fidélité n'a pas de questions : quand le jeu est fermé pour aujourd'hui, n'importe quelle question fait encore avancer.
+  const questions = reste && (d === "fidelite" ? ouvertes.length > 0 : ouvertes.some((q) => q.dimension === d));
+  const boite = boiteBranchee(m);
+  if (d === "fidelite" && (!boite || partiesRestantes(m) > 0)) return { dimension: d, geste: boite ? "jeu" : "brancher" };
   if (questions) return { dimension: d, geste: "questions" };
   if (!e.actif) return { dimension: d, geste: "activer" };
   if (d === "habitudes" && !e.canaux.ecran) return { dimension: d, geste: "ecran" };
+  if (d === "fidelite") return { dimension: d, geste: "valider" };
   return { dimension: d, geste: boite ? "sources" : "brancher" };
+}
+
+/** Une boîte mail branchée : le jeu la lit, et les comptes en direct aussi. */
+function boiteBranchee(m: Magasin): boolean {
+  return m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
 }
 
 export interface Reglage {
