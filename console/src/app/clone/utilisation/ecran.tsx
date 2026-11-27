@@ -1,0 +1,198 @@
+"use client";
+
+import { useState } from "react";
+import { dateCourte, dateLongue, heuresRendues, type Ligne, type Utilisation, vueDe } from "@/lib/clone-utilisation";
+import { TC } from "@/lib/textes-clone";
+
+// Utilisation (docs/clone-agent/25), d'après la toile du logiciel (Réglages, Utilisation) : le chiffre du mois et sa jauge
+// partagée par couleur, les jours de la période (les jours à venir en pistes claires), puis la liste, à hauteur fixe, qui
+// défile. Survoler ou toucher un jour met son détail dans la liste ; toucher une ligne la fait ressortir et la descend au
+// pied de chaque jour. Le choix « Agents | Applications » n'apparaît qu'à partir de deux agents.
+
+const U = TC.utilisation;
+const NOMBRE = new Intl.NumberFormat("fr-CH");
+const nb = (n: number) => NOMBRE.format(n);
+
+/** Le logo d'une application (sa marque en fond léger), la bulle de la conversation, ou l'initiale. */
+function Visuel({ l }: { l: Ligne }) {
+  const [casse, setCasse] = useState(false);
+  return (
+    <span className="grid size-9 flex-none place-items-center rounded-[12px]" style={{ background: `color-mix(in srgb, ${l.couleur} 16%, transparent)` }}>
+      {l.id === "conversation" ? (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ color: l.couleur }}>
+          <path
+            opacity=".4"
+            d="M12.02 2C6.21 2 2 6.74 2 12c0 1.68.49 3.41 1.35 4.99.16.26.18.59.07.9l-.67 2.24c-.15.54.31.94.82.78l2.02-.6c.55-.18.98.05 1.49.36 1.46.86 3.28 1.3 4.92 1.3 4.96 0 10-3.83 10-10C22 6.65 17.7 2 12.02 2Z"
+          />
+          <path d="M11.98 13.29c-.71-.01-1.28-.58-1.28-1.29 0-.7.58-1.28 1.28-1.27.71 0 1.28.57 1.28 1.28 0 .7-.57 1.28-1.28 1.28Zm-4.61 0c-.7 0-1.28-.58-1.28-1.28 0-.71.57-1.28 1.28-1.28.71 0 1.28.57 1.28 1.28 0 .7-.57 1.27-1.28 1.28Zm7.94-1.28c0 .7.57 1.28 1.28 1.28.71 0 1.28-.58 1.28-1.28 0-.71-.57-1.28-1.28-1.28-.71 0-1.28.57-1.28 1.28Z" />
+        </svg>
+      ) : l.logo && !casse ? (
+        // eslint-disable-next-line @next/next/no-img-element -- un logo de Composio, petit, sans optimisation à faire
+        <img src={l.logo} alt="" referrerPolicy="no-referrer" className="size-5" onError={() => setCasse(true)} />
+      ) : (
+        <span aria-hidden="true" className="text-[15px] font-extrabold" style={{ color: l.couleur }}>
+          {l.nom.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function EcranUtilisation({ u }: { u: Utilisation }) {
+  const plusieurs = u.agents.length > 1;
+  const [vue, setVue] = useState<"applications" | "agents">(plusieurs ? "agents" : "applications");
+  const [jourSurvol, setJourSurvol] = useState(-1);
+  const [jourFixe, setJourFixe] = useState(-1);
+  const [choisi, setChoisi] = useState("");
+  const [survol, setSurvol] = useState("");
+  const vueMontree = plusieurs ? vue : "applications";
+  const { jours, lignes, series } = vueDe(u, vueMontree);
+  const parJour = jours.map((_, i) => series.reduce((a, s) => a + s.parJour[i], 0));
+  const max = Math.max(1, ...parJour);
+  const auj = jours.indexOf(u.periode.aujourdhui);
+  const jour = jourSurvol >= 0 ? jourSurvol : jourFixe;
+  const enAvant = survol || choisi;
+  // Une ligne rangée dans « Autres » fait ressortir « Autres » dans la jauge et les jours.
+  const serie = enAvant && lignes.find((l) => l.id === enAvant)?.dansAutres ? "autres" : enAvant;
+  const pale = (id: string) => (serie && serie !== id ? "ut-pale" : "");
+  const total = u.jauge.inclus + u.jauge.recharges;
+  const hauteur = (i: number) => (parJour[i] / max) * 88;
+  const position = (i: number) => `calc((100% - var(--g) * ${jours.length - 1}) / ${jours.length} * ${i + 0.5} + var(--g) * ${i})`;
+  const changer = (v: "applications" | "agents") => {
+    if (v === vue) return;
+    setVue(v);
+    setChoisi("");
+    setSurvol("");
+  };
+
+  return (
+    <section className="trait flex flex-col rounded-[22px] bg-bg p-5 max-[760px]:p-4" aria-label={U.creditsDuMois} data-testid="utilisation">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <h2 className="m-0 text-[14.5px] font-medium leading-[21px]">{U.creditsDuMois}</h2>
+          <p className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[15px] text-muted-ink">
+            <b className="text-[36px] leading-[44px] font-extrabold tracking-[-0.03em] text-ink tabular-nums">{nb(u.jauge.utilises)}</b>
+            {total > 0 && U.sur(nb(total))}
+          </p>
+          <p className="m-0 text-[13px] leading-[19px] text-muted-ink">
+            {U.heures(heuresRendues(u.jauge.utilises))}, {U.renouvellement(dateCourte(u.periode.renouvellement))}
+          </p>
+        </div>
+        {plusieurs && (
+          <div role="tablist" aria-label={U.repartition} className="relative grid flex-none grid-cols-2 rounded-full bg-side p-1 max-[760px]:w-full">
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-bleu transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)]"
+              style={{ transform: vue === "applications" ? "translateX(100%)" : "none" }}
+            />
+            {(["agents", "applications"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={vue === v}
+                onClick={() => changer(v)}
+                className={`relative z-[1] h-9 rounded-full px-4 text-[14px] font-semibold transition-colors ${vue === v ? "text-on-bleu" : "text-muted-ink hover:text-ink"}`}
+              >
+                {v === "agents" ? U.agents : U.applications}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {total > 0 && (
+        <div role="img" aria-label={U.jauge(nb(u.jauge.utilises), nb(total))} className="mt-[18px] h-2.5 overflow-hidden rounded-full bg-hover">
+          <div key={vueMontree} className="ut-rempli flex h-full gap-[2px] overflow-hidden rounded-full" style={{ width: `${Math.min(100, (u.jauge.utilises / total) * 100)}%` }}>
+            {series.map((s) => (
+              <i key={s.id} className={`block h-full min-w-0 transition-opacity duration-300 ${pale(s.id)}`} style={{ flex: `${s.credits} 1 0`, background: s.couleur, order: serie === s.id ? -1 : 0 }} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-[26px] flex flex-col gap-2.5 [--g:4px] max-[760px]:[--g:3px]" onMouseLeave={() => setJourSurvol(-1)}>
+        <div className="relative grid h-[184px] gap-[var(--g)] max-[760px]:h-[132px]" style={{ gridTemplateColumns: `repeat(${jours.length}, minmax(0, 1fr))` }}>
+          {jours.map((j, i) => {
+            // Les jours à venir : une piste claire, rien à survoler.
+            if (auj >= 0 && i > auj) return <span key={j} aria-hidden="true" className="h-full rounded-[6px] bg-side" />;
+            const morceaux = series.filter((s) => s.parJour[i] > 0).reverse();
+            return (
+              <button
+                key={j}
+                type="button"
+                aria-label={`${dateLongue(j)}, ${U.credits(nb(parJour[i]))}`}
+                aria-pressed={jourFixe === i}
+                onMouseEnter={() => setJourSurvol(i)}
+                onFocus={() => setJourSurvol(i)}
+                onBlur={() => setJourSurvol(-1)}
+                onClick={() => setJourFixe(jourFixe === i ? -1 : i)}
+                className={`flex h-full min-w-0 flex-col justify-end rounded-[6px] transition-colors ${i === jour ? "bg-line" : "bg-hover hover:bg-line"}`}
+              >
+                {parJour[i] > 0 && (
+                  <span
+                    key={vueMontree}
+                    className="ut-pile flex w-full flex-col gap-[1.5px] overflow-hidden rounded-[6px]"
+                    style={{ height: `${hauteur(i)}%`, animationDelay: `${i * 22}ms` }}
+                  >
+                    {morceaux.map((s) => (
+                      <i key={s.id} className={`block min-h-0 transition-opacity duration-300 ${pale(s.id)}`} style={{ flex: `${s.parJour[i]} 1 0`, background: s.couleur, order: serie === s.id ? 1 : 0 }} />
+                    ))}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {jour >= 0 && (auj < 0 || jour <= auj) && (
+            <span
+              className={`ut-bulle trait pointer-events-none absolute z-[2] flex items-baseline gap-1.5 rounded-[10px] bg-bg px-2.5 py-1 text-[12.5px] font-semibold whitespace-nowrap shadow-[var(--shadow)] ${
+                jour < 2 ? "-translate-x-[14px]" : jour > jours.length - 3 ? "translate-x-[calc(-100%+14px)]" : "-translate-x-1/2"
+              }`}
+              style={{ left: position(jour), bottom: `calc(${hauteur(jour)}% + 10px)` }}
+            >
+              {jour === auj ? U.aujourdhui : dateLongue(jours[jour])}
+              <span className="font-normal text-muted-ink">{U.credits(nb(parJour[jour]))}</span>
+            </span>
+          )}
+        </div>
+        <div className="relative h-[18px] text-[12px] leading-[18px] text-faint" aria-hidden="true">
+          {(auj < 0 || auj > 3) && <span className="absolute left-0">{dateCourte(jours[0])}</span>}
+          {auj >= 0 && (
+            <span className="absolute -translate-x-1/2 font-semibold text-muted-ink" style={{ left: position(auj) }}>
+              {U.aujourdhui}
+            </span>
+          )}
+          {(auj < 0 || auj < jours.length - 4) && <span className="absolute right-0">{dateCourte(jours[jours.length - 1])}</span>}
+        </div>
+      </div>
+
+      {lignes.length > 0 && (
+        <div className="mt-5 pt-3.5 shadow-[inset_0_var(--fin)_0_var(--trait)]">
+          <div key={vueMontree} className="-mx-1.5 grid max-h-[198px] grid-cols-2 content-start gap-x-5 gap-y-0.5 overflow-y-auto px-1.5 max-[760px]:max-h-[242px] max-[760px]:grid-cols-1">
+            {lignes.map((l, k) => {
+              const valeur = jour >= 0 ? l.parJour[jour] : l.credits;
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  aria-pressed={choisi === l.id}
+                  onMouseEnter={() => setSurvol(l.id)}
+                  onMouseLeave={() => setSurvol("")}
+                  onClick={() => setChoisi(choisi === l.id ? "" : l.id)}
+                  className={`ut-ligne flex min-h-[42px] w-full items-center gap-3 rounded-[14px] py-[3px] pr-3 pl-[3px] text-left transition-[background-color,opacity] duration-200 ${
+                    enAvant === l.id ? "bg-side" : "hover:bg-side"
+                  } ${enAvant && enAvant !== l.id ? "opacity-[.42]" : ""}`}
+                  style={{ animationDelay: `${k * 45}ms` }}
+                >
+                  <Visuel l={l} />
+                  <span className="min-w-0 flex-1 truncate text-[14px] leading-[19px] font-semibold">{l.nom}</span>
+                  <span className={`flex-none text-[15px] font-semibold tabular-nums ${jour >= 0 && !valeur ? "text-faint" : ""}`}>{nb(valeur)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

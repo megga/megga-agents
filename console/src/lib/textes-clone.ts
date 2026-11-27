@@ -487,4 +487,19 @@ export const TC = {
     questions: "Questions",
     fermer: "Fermer",
   },
+  // Utilisation (docs/clone-agent/25) : les crédits de la période, jour par jour, par application et par agent, d'après la toile.
+  utilisation: {
+    titre: "Utilisation",
+    creditsDuMois: "Crédits du mois",
+    sur: (n: string) => `sur ${n}`,
+    heures: (h: number) => `Environ ${h}\u00a0h rendues`,
+    renouvellement: (d: string) => `renouvellement le ${d}`,
+    agents: "Agents",
+    applications: "Applications",
+    repartition: "Répartition des crédits",
+    aujourdhui: "Aujourd’hui",
+    credits: (n: string) => `${n} crédit${n === "1" || n === "0" ? "" : "s"}`,
+    jauge: (u: string, total: string) => `${u} crédits sur ${total}`,
+    autres: "Autres",
+  },
 } as const;
