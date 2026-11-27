@@ -286,3 +286,116 @@
 @media (prefers-reduced-motion: reduce) {
   .ut-rempli, .ut-pile, .ut-ligne, .ut-bulle { animation: none; transition: none; }
 }
+
+/*
+ * La console de MEGGA (l'admin), modèle « Dossiers » choisi par Julien le 27.11.2026 sur la toile « Console MEGGA » : les
+ * couleurs du logiciel du clone (le clair du site vitrine, le sombre Graphite) et la police Poppins, pour l'admin seule.
+ * Les jetons de la maquette gardent leurs noms (bg-side, text-ink…) : toutes les pages de l'admin les prennent d'un coup.
+ * .dossiers : la coquille de l'admin ; html.dossiers-actif : posé tant que l'admin est ouverte, pour les fenêtres et les
+ * menus qui s'ouvrent hors de la coquille (portails).
+ */
+.dossiers,
+:root.dossiers-actif {
+  --bg: #f7fafe;
+  --side: #eff4fa;
+  --hover: #ebf1f8;
+  --line: #dce5f1;
+  --ink: #010714;
+  --muted: #5e636c;
+  --faint: #6b717c;
+  /* Les boutons pleins gardent le rouge de la mascotte (règle de Julien du 17.11.2026) ; le bleu va aux onglets et à « Connecter ». */
+  --accent: #d2372d;
+  --on-accent: #ffffff;
+  --bleu: #05379a;
+  /* Un mot en bleu (l'écart de version) : le bleu en clair ; en sombre, le blanc cassé, car ce bleu en texte y est trop pâle. */
+  --bleu-texte: var(--bleu);
+  --rouge: #c62e2e;
+  --coupe: #d2372d;
+  --ok: #1f945d;
+  --warn: #b26a00;
+  --avis: #d97a0b;
+  --soft: #fcefe3;
+  --carte: #ebf1f8;
+  --champ: #e1eaf5;
+  --eleve: #ffffff;
+  --jauge-fond: #dce5f1;
+  --shadow: 0 24px 60px rgba(10, 30, 70, 0.18);
+  --trait: rgba(1, 7, 20, 0.065);
+  --trait-fort: rgba(1, 7, 20, 0.14);
+  --halo: opacity(1);
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--eleve);
+  --card-foreground: var(--ink);
+  --popover: var(--eleve);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--side);
+  --secondary-foreground: var(--ink);
+  --muted-foreground: var(--muted);
+  --accent-foreground: var(--ink);
+  --destructive: var(--coupe);
+  --border: var(--trait);
+  --input: var(--trait);
+  --ring: var(--ink);
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --bg: #1a1b1e;
+  --side: #1e1f22;
+  --hover: #212226;
+  --line: #2c2d32;
+  --ink: #ecedef;
+  --muted: #a0a3aa;
+  --faint: #7c7f87;
+  --accent: #d2372d;
+  --on-accent: #ffffff;
+  --bleu: #0866ff;
+  --bleu-texte: var(--ink);
+  --rouge: #ff6b6f;
+  --ok: #5dd392;
+  --warn: #ffb224;
+  --avis: #f2a33a;
+  --soft: #2b2321;
+  --carte: #212226;
+  --champ: #2a2b30;
+  --eleve: #26272b;
+  --jauge-fond: #1a1b1e;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  --trait: rgba(255, 255, 255, 0.075);
+  --trait-fort: rgba(255, 255, 255, 0.16);
+}
+.dossiers,
+:root.dossiers-actif body {
+  font-family: var(--font-poppins), system-ui, sans-serif;
+}
+:root.dossiers-actif body {
+  background: var(--bg);
+}
+/* Poppins se lit plus fort que Figtree : les graisses de la maquette se ramènent à celles du logiciel (500 et 600). */
+:is(.dossiers, :root.dossiers-actif) .font-extrabold { font-weight: 500; }
+:is(.dossiers, :root.dossiers-actif) .font-bold { font-weight: 600; }
+:is(.dossiers, :root.dossiers-actif) .font-semibold { font-weight: 500; }
+/* Un état qui alerte se lit en rouge ; le bleu reste aux boutons. */
+:is(.dossiers, :root.dossiers-actif) .text-marque { color: var(--rouge); }
+
+@theme inline {
+  --color-carte: var(--carte);
+  --color-champ: var(--champ);
+  --color-bleu-texte: var(--bleu-texte);
+  --color-eleve: var(--eleve);
+  --color-rouge: var(--rouge);
+  --color-coupe: var(--coupe);
+  --color-avis: var(--avis);
+  --color-jauge-fond: var(--jauge-fond);
+}
+
+/* Les tiges de la coquille Dossiers : les barres de suivi qui poussent, l'entrée douce d'un dossier. */
+.kd-pousse { transform-origin: 50% 100%; animation: kd-pousse 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.kd-entre { animation: kd-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes kd-pousse { from { transform: scaleY(0.2); opacity: 0; } }
+@keyframes kd-entre { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .kd-pousse, .kd-entre { animation: none; }
+}
