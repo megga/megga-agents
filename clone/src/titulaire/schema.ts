@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 12;
+export const VERSION_SCHEMA = 15;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -57,6 +57,18 @@ export const MIGRATIONS: Record<number, string[]> = {
   11: [],
   // C4.6b : la connexion d'un serveur du catalogue (où se connecter, le client, les jetons), chiffrée.
   12: ["ALTER TABLE serveurs ADD COLUMN connexion_c TEXT"],
+  // C4, le journal de confidentialité (docs/clone-agent/12) : pour chaque tâche, si un partenaire IA externe en a vu une version
+  // pseudonymisée, et combien d'éléments ont été masqués.
+  // Les tâches d'avant : leur dernier tour dit au moins si elles sont parties ; les éléments masqués n'étaient pas comptés.
+  13: [
+    "ALTER TABLE taches ADD COLUMN exterieur INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE taches ADD COLUMN masques INTEGER NOT NULL DEFAULT 0",
+    "UPDATE taches SET exterieur = 1 WHERE route = 'exterieur'",
+  ],
+  // C5 : les leçons du titulaire (ses « oui », retouches et « non »), une table neuve (SCHEMA).
+  14: [],
+  // L'activité de sécurité du compte (docs/clone-agent/24, étape 3), une table neuve (SCHEMA).
+  15: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -64,6 +76,8 @@ export const INDEX = `
 CREATE UNIQUE INDEX IF NOT EXISTS mails_externe ON mails (externe) WHERE externe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
+-- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
+CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -74,6 +88,7 @@ export const PREUVES: [number, string, string][] = [
   [7, "taches", "cause_c"],
   [9, "taches", "cout"],
   [11, "serveurs", "connexion_c"],
+  [12, "taches", "masques"],
 ];
 
 export const SCHEMA = `
@@ -119,6 +134,14 @@ CREATE TABLE IF NOT EXISTS jeu_tours (
 CREATE TABLE IF NOT EXISTS vecteurs (genre TEXT NOT NULL, ref INTEGER NOT NULL, v_c TEXT NOT NULL, PRIMARY KEY (genre, ref));
 -- Les questions au titulaire (C3.2), posées dans le point du jour, trois au plus : une personne lue souvent, un fait lu qui
 -- contredit ce qu'il a dit. genre : personne, conflit ; ref : la ligne en question ; etat : nouvelle, posee, repondue.
+-- Les leçons (C5, apprendre.ts) : chaque geste du titulaire sur une proposition. cle, situation, personne : ce qu'on compare
+-- d'une décision à l'autre ; avant, apres : le texte proposé et celui qu'il a envoyé, pour une retouche, gardés le temps d'en
+-- lire des préférences ; traite : lue pour les décisions ; lue : lue pour les préférences ; regle : la préférence qu'elle a
+-- fait naître ; oubliee : cette préférence retirée par le titulaire (elle ne revient pas).
+CREATE TABLE IF NOT EXISTS lecons (
+  id INTEGER PRIMARY KEY, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL, resultat TEXT NOT NULL,
+  cle_c TEXT NOT NULL, situation_c TEXT NOT NULL, personne_c TEXT, avant_c TEXT, apres_c TEXT, le INTEGER NOT NULL,
+  traite INTEGER NOT NULL DEFAULT 0, lue INTEGER NOT NULL DEFAULT 0, regle INTEGER, oubliee INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
   etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
@@ -127,7 +150,7 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
-  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER);
+  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0);
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (
@@ -190,4 +213,9 @@ CREATE TABLE IF NOT EXISTS connexions (id INTEGER PRIMARY KEY, le INTEGER NOT NU
 
 -- Les événements de Stripe déjà appliqués : Stripe relivre un événement, qui ne doit jamais compter deux fois.
 CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL);
+
+-- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, lisibles par le titulaire
+-- seul (GET /activite, l'export).
+CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
 `;

@@ -35,6 +35,15 @@ export interface ServeurCatalogue {
 const lire = (...noms: string[]) => Object.fromEntries(noms.map((n) => [n, "lire" as const]));
 
 /**
+ * Le logo officiel d'un serveur du catalogue, pour la carte qui propose de le connecter dans la conversation : celui que
+ * Composio sert pour la même application (le même service que meta.logo de son catalogue). Un serveur sans logo connu n'en
+ * a pas : jamais une icône à sa place.
+ */
+/** Le nom court, chez Composio, de chaque serveur du catalogue : son logo, et jamais une seconde connexion par Composio. */
+export const LOGO_DE: Record<string, string> = { notion: "notion", linear: "linear", airtable: "airtable", clickup: "clickup", calcom: "cal", stripe: "stripe", atlassian: "atlassian" };
+export const logoDe = (id: string): string | undefined => (LOGO_DE[id] ? `https://logos.composio.dev/api/${LOGO_DE[id]}` : undefined);
+
+/**
  * Le catalogue fermé de MEGGA, choisi par Julien le 23.11.2026 : des serveurs officiels, hébergés par leur éditeur, où le
  * titulaire se connecte lui-même. Seules les lectures que MEGGA connaît sont des lectures ; tout autre outil est « engager »,
  * toujours proposé, jusqu'à ce que MEGGA le classe.
@@ -111,6 +120,8 @@ export interface ConfigOAuth {
   /** L'adresse du serveur, envoyée comme « resource » (RFC 8707). */
   ressource: string;
   portees?: string;
+  /** Où retirer l'accès chez l'éditeur (RFC 7009), s'il l'annonce. */
+  revocation?: string;
 }
 
 /** Des jetons d'un serveur d'outils. */

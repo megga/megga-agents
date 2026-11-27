@@ -8,6 +8,7 @@ import { Magasin } from "../src/titulaire/magasin";
 import { describe, expect, it } from "vitest";
 import { classer } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -141,7 +142,8 @@ describe("les connexions et l'export (revue de C1.7b)", () => {
   });
 
   it("l'export donne tout : l'agenda, les tâches, les connexions, sans limite", async () => {
-    const { jeton } = await inscrire("export-tout@exemple.fr");
+    const { jeton, titulaire } = await inscrire("export-tout@exemple.fr");
+    await dejaFait(titulaire);
     await outil(jeton, "creer_evenement", { titre: "Dentiste", debut: "2026-12-01T10:00", fin: "2026-12-01T11:00" });
     const e = (await appel("/export", jeton)).corps as Json;
     expect(e.agenda.map((x: Json) => x.titre)).toContain("Dentiste");
