@@ -277,7 +277,7 @@
 .ut-rempli { animation: ut-pousse 1s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .ut-pile { transform-origin: 50% 100%; animation: ut-monte 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .ut-ligne { animation: ut-entre 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-.ut-bulle { transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.22s cubic-bezier(0.22, 1, 0.36, 1); animation: ut-bulle 0.22s ease backwards; }
+.ut-bulle { transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.22s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); animation: ut-bulle 0.22s ease backwards; }
 .ut-pale { opacity: 0.22; }
 @keyframes ut-pousse { from { width: 0; } }
 @keyframes ut-monte { from { transform: scaleY(0); } }

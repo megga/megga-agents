@@ -492,14 +492,18 @@ export const TC = {
     titre: "Utilisation",
     creditsDuMois: "Crédits du mois",
     sur: (n: string) => `sur ${n}`,
-    heures: (h: number) => `Environ ${h}\u00a0h rendues`,
+    /** Le temps rendu : en minutes sous une heure, en heures au-delà. */
+    rendu: (minutes: number) => {
+      const [n, unite] = minutes < 60 ? [minutes, "min"] : [Math.round(minutes / 60), "h"];
+      return `Environ ${n}\u00a0${unite} rendue${n > 1 ? "s" : ""}`;
+    },
     renouvellement: (d: string) => `renouvellement le ${d}`,
     agents: "Agents",
     applications: "Applications",
     repartition: "Répartition des crédits",
     aujourdhui: "Aujourd’hui",
     credits: (n: string) => `${n} crédit${n === "1" || n === "0" ? "" : "s"}`,
-    jauge: (u: string, total: string) => `${u} crédits sur ${total}`,
+    jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
 } as const;
