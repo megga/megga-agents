@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Fragment, useState } from "react";
+import { createContext, Fragment, useContext, useState } from "react";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { Icone } from "@/components/admin/icones";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,22 +9,42 @@ import { TA } from "@/lib/admin/textes";
 
 // Les gestes partagés des dossiers (toile Console MEGGA) : les boutons, les champs et les fenêtres comme ceux de la toile
 // (.btn, .btn2, .fen), le « Changer » d'une ligne, le menu « … » d'une ligne ou d'une tête, et l'envoi d'un geste. Nés dans
-// l'Équipe (lot D4), partagés depuis les Réglages et le dossier d'un client (lot D5).
+// l'Équipe (lot D4), partagés depuis les Réglages et le dossier d'un client (lot D5). Dans une fenêtre, un champ ou un bouton
+// gris prend champ-5 (trait-plein au survol) ; ailleurs, un bouton gris passe à champ-survol au survol (lot D6).
+
+const Dossiers = createContext(false);
+
+/**
+ * La coquille de l'admin : les fenêtres partagées (useDemande, Confirmation, SecretUnique) y prennent le style de la toile
+ * (.fen). Hors de l'admin (le clone, l'espace client), elles gardent le leur : les couleurs de la toile n'existent que sous
+ * .dossiers.
+ */
+export function FenetresDossiers({ children }: { children: React.ReactNode }) {
+  return <Dossiers.Provider value>{children}</Dossiers.Provider>;
+}
+
+/** Vrai dans la coquille de l'admin. */
+export const useStyleDossiers = () => useContext(Dossiers);
 
 /** Un bouton plein, au rouge de la mascotte (règle de Julien du 17.11.2026). */
-export const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-marque px-5 text-[14px] font-[500] text-on-marque disabled:bg-champ disabled:text-faint";
-/** Un bouton gris (.btn2). */
-export const GRIS = "flex h-11 flex-none items-center justify-center rounded-full bg-champ px-5 text-[14px] font-[500] text-ink hover:bg-side";
+export const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-marque px-5 text-[14px] font-[500] text-on-marque disabled:bg-champ-5 disabled:text-faint";
+/** Un bouton gris d'une fenêtre (.fen .btn2). */
+export const GRIS = "flex h-11 flex-none items-center justify-center rounded-full bg-champ-5 px-5 text-[14px] font-[500] text-ink hover:bg-trait-plein";
 /** Les mêmes, en petit (.kd-petit), sur une ligne ou dans le haut d'un bloc. */
 export const PETIT_PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-marque px-3.5 text-[13px] font-[500] text-on-marque disabled:bg-champ disabled:text-faint";
-export const PETIT = "flex h-9 flex-none items-center justify-center rounded-full bg-champ px-3.5 text-[13px] font-[500] text-ink hover:bg-side disabled:text-faint";
+export const PETIT = "flex h-9 flex-none items-center justify-center rounded-full bg-champ px-3.5 text-[13px] font-[500] text-ink hover:bg-champ-survol disabled:text-faint";
 /** Un champ de fenêtre. */
-export const CHAMP = "h-[46px] w-full min-w-0 rounded-full bg-champ px-[18px] text-[15px] text-ink outline-none placeholder:text-faint";
-/** Une fenêtre comme celles de la toile (.fen) : sur l'élevé, 28 de marge, le titre en 22 ; plus haute que l'écran, elle défile. */
-export const FENETRE = "max-h-[calc(100dvh-2rem)] gap-[22px] overflow-y-auto rounded-2xl bg-eleve p-7 shadow-doux sm:max-w-[400px]";
+export const CHAMP = "h-[46px] w-full min-w-0 rounded-full bg-champ-5 px-[18px] text-[15px] text-ink outline-none placeholder:text-faint";
+/**
+ * Une fenêtre comme celles de la toile (.fen) : sur l'élevé, 28 de marge, le titre en 22, l'ombre large ; plus haute que
+ * l'écran, elle défile.
+ */
+export const FENETRE = "max-h-[calc(100dvh-2rem)] gap-[22px] overflow-y-auto rounded-2xl bg-eleve p-7 text-ink shadow-[0_40px_90px_var(--ombre)] sm:max-w-[400px]";
 export const TITRE = "text-[22px] leading-[28px] font-[500] tracking-[-0.6px]";
+/** Ce qu'une fenêtre dit sous son titre (la conséquence d'un geste, un secret montré une fois), en gris. */
+export const SOUS_TITRE = "-mt-3 text-[14px] leading-5 text-muted-ink";
 /** Un bouton gris de la tête d'un dossier (Retirer, Renommer, Supprimer), comme .btn2 de la toile. */
-export const TETE = "flex h-11 flex-none items-center rounded-full bg-champ px-5 text-[14px] font-[500] hover:bg-side";
+export const TETE = "flex h-11 flex-none items-center rounded-full bg-champ px-5 text-[14px] font-[500] hover:bg-champ-survol";
 
 /**
  * Une fenêtre de la toile (.fen) : son titre, puis ce qu'elle porte (un formulaire et son bas). fige : elle ne se ferme ni par
@@ -69,10 +89,13 @@ export function useGeste() {
   return { erreur, setErreur, faire, router };
 }
 
+/** La rangée du bas d'une fenêtre : les boutons à droite (règle de Julien du 27.11.2026), le bouton du geste au-dessus s'il faut passer à la ligne. */
+export const RANGEE_BAS = "flex flex-wrap-reverse items-center justify-end gap-2.5";
+
 /** Le bas d'une fenêtre : Annuler à gauche du geste, le geste plein à droite ; un lien discret tout à gauche (gauche). */
 export function Bas({ onAnnuler, bouton, pret = true, envoi = false, gauche }: { onAnnuler: () => void; bouton: string; pret?: boolean; envoi?: boolean; gauche?: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
+    <div className={RANGEE_BAS}>
       {gauche && <div className="mr-auto">{gauche}</div>}
       <button type="button" onClick={onAnnuler} className={GRIS}>{TA.annuler}</button>
       <button type="submit" disabled={!pret || envoi} className={PLEIN}>{bouton}</button>
@@ -99,11 +122,11 @@ export function Coche() {
   );
 }
 
-/** Une case à cocher dessinée (pas celle du système), son nom à droite. */
+/** Une case à cocher dessinée (pas celle du système), son nom à droite ; dans une fenêtre, sur champ-5 comme ses champs. */
 export function Case({ coche, onChange, children }: { coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
     <button type="button" role="checkbox" aria-checked={coche} onClick={() => onChange(!coche)} className="flex items-center gap-3 self-start text-left text-[14px] text-ink">
-      <span aria-hidden className={"grid size-[22px] flex-none place-items-center rounded-[7px] " + (coche ? "bg-bleu text-on-bleu" : "bg-champ text-transparent")}>
+      <span aria-hidden className={"grid size-[22px] flex-none place-items-center rounded-[7px] " + (coche ? "bg-bleu text-on-bleu" : "bg-champ-5 text-transparent")}>
         <Coche />
       </span>
       {children}
@@ -111,19 +134,39 @@ export function Case({ coche, onChange, children }: { coche: boolean; onChange: 
   );
 }
 
-/** Un choix parmi quelques valeurs, en pilules (rôle, périmètre, fin d'accès). */
+/**
+ * Un choix parmi quelques valeurs, en pilules (rôle, périmètre, fin d'accès, la façon de créer). Au clavier, comme des boutons
+ * radio : un seul arrêt de tabulation (le choisi), les flèches passent au suivant et le choisissent (lot D6).
+ */
 export function Pilules<T extends string>({ nom, valeurs, valeur, onChoix }: { nom: string; valeurs: { id: T; nom: string; eteint?: boolean }[]; valeur: T; onChoix: (v: T) => void }) {
+  const choisi = valeurs.findIndex((v) => v.id === valeur && !v.eteint);
+  const arret = choisi >= 0 ? choisi : valeurs.findIndex((v) => !v.eteint);
+  /** La flèche : la pilule suivante (ou précédente) qui n'est pas éteinte, en boucle ; elle est choisie et prend le focus. */
+  function fleche(e: React.KeyboardEvent<HTMLButtonElement>, i: number) {
+    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!pas) return;
+    e.preventDefault();
+    for (let k = 1; k <= valeurs.length; k++) {
+      const j = (i + pas * k + valeurs.length * k) % valeurs.length;
+      if (valeurs[j].eteint) continue;
+      onChoix(valeurs[j].id);
+      (e.currentTarget.parentElement?.children[j] as HTMLElement | undefined)?.focus();
+      return;
+    }
+  }
   return (
     <div role="radiogroup" aria-label={nom} className="flex flex-wrap gap-2">
-      {valeurs.map((v) => (
+      {valeurs.map((v, i) => (
         <button
           key={v.id}
           type="button"
           role="radio"
           aria-checked={v.id === valeur}
           disabled={v.eteint}
+          tabIndex={i === arret ? 0 : -1}
+          onKeyDown={(e) => fleche(e, i)}
           onClick={() => onChoix(v.id)}
-          className="h-[38px] rounded-full bg-champ px-3.5 text-[13.5px] font-[500] text-ink hover:bg-hover aria-checked:bg-bleu aria-checked:text-on-bleu disabled:text-faint disabled:hover:bg-champ"
+          className="h-[38px] rounded-full bg-champ-5 px-3.5 text-[13.5px] font-[500] text-ink hover:bg-trait-plein aria-checked:bg-bleu aria-checked:text-on-bleu disabled:text-faint disabled:hover:bg-champ-5"
         >
           {v.nom}
         </button>
@@ -158,7 +201,7 @@ export function MenuPlus({ nom, elements }: { nom: string; elements: ElementMenu
       {ouvert && (
         <>
           <button type="button" tabIndex={-1} aria-label={TA.fermer} onClick={() => setOuvert(false)} className="fixed inset-0 z-[24] cursor-default" />
-          <div role="menu" aria-label={nom} className="kd-entre absolute top-11 right-0 z-[25] flex w-[260px] flex-col gap-0.5 rounded-2xl bg-eleve p-1.5 shadow-doux">
+          <div role="menu" aria-label={nom} className="kd-entre absolute top-11 right-0 z-[25] flex w-[260px] flex-col gap-0.5 rounded-2xl bg-flottant p-1.5 shadow-doux">
             {elements.map((x, i) => (
               <Fragment key={i}>
                 {x.separe && <span aria-hidden className="mx-2.5 my-1 h-(--fin) flex-none bg-(--trait)" />}
@@ -169,7 +212,7 @@ export function MenuPlus({ nom, elements }: { nom: string; elements: ElementMenu
                     setOuvert(false);
                     x.faire();
                   }}
-                  className={"flex min-h-10 flex-none items-center rounded-[10px] px-3 py-2 text-left text-[14px] hover:bg-champ " + (x.rouge ? "text-rouge" : "text-ink")}
+                  className={"flex min-h-10 flex-none items-center rounded-[10px] px-3 py-2 text-left text-[14px] hover:bg-champ-5 " + (x.rouge ? "text-rouge" : "text-ink")}
                 >
                   {x.texte}
                 </button>

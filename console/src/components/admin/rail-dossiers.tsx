@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Icone, type NomIcone } from "@/components/admin/icones";
 import { initiale } from "@/components/console/avatar";
 import { Tete } from "@/components/console/tete";
@@ -36,6 +36,23 @@ export function ActiverDossiers({ classes }: { classes: string }) {
   return null;
 }
 
+/**
+ * La marque d'un dossier ouvert : au téléphone, le visage du compte en haut à droite s'efface devant lui (globals.css, toile
+ * .app.kd-ouvert .kd-compte ; lot D6). Rendue par le serveur, elle vaut dès le premier affichage. La console garde les pages
+ * quittées, cachées (cacheComponents, React Activity) : une page cachée arrête ses effets, et la marque s'y retire, pour que
+ * le dossier d'une page quittée ne cache pas le visage de la suivante ; revenue à l'écran, elle se repose. useLayoutEffect :
+ * avant que l'écran ne se peigne, sans une image où le visage serait de trop, ou manquerait.
+ */
+export function MarqueDossierOuvert() {
+  const marque = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const m = marque.current;
+    m?.setAttribute("data-dossier-ouvert", "");
+    return () => m?.removeAttribute("data-dossier-ouvert");
+  }, []);
+  return <span ref={marque} hidden data-dossier-ouvert="" />;
+}
+
 export function RailDossiers({ entrees, nom, image }: { entrees: EntreeSection[]; nom: string; image: string | null }) {
   const chemin = usePathname();
   const active = sectionDe(entrees, chemin)?.section ?? null;
@@ -61,13 +78,14 @@ export function RailDossiers({ entrees, nom, image }: { entrees: EntreeSection[]
           <span aria-hidden className={"hidden text-[10.5px] leading-[14px] font-[500] tracking-[-0.15px] whitespace-nowrap" + (e.section === "reglages" ? "" : " @max-[700px]:block")}>{e.texte}</span>
         </Link>
       ))}
-      {/* Le compte au téléphone (toile, .kd-compte) : le visage du membre mène aux Réglages, sauf quand on y est déjà. */}
+      {/* Le compte au téléphone (toile, .kd-compte) : le visage du membre mène aux Réglages, sauf quand on y est déjà ; il
+          s'efface devant un dossier ouvert (globals.css). */}
       {reglages && active !== "reglages" && (
         <Link
           href={reglages.href}
           aria-label={TA.reglages}
           title={TA.reglages}
-          className="absolute top-3.5 right-3.5 z-20 hidden size-[38px] place-items-center overflow-hidden rounded-xl bg-ink text-[15px] font-[600] text-bg @max-[700px]:grid"
+          className="kd-compte absolute top-3.5 right-3.5 z-20 hidden size-[38px] place-items-center overflow-hidden rounded-xl bg-ink text-[15px] font-[600] text-bg @max-[700px]:grid"
         >
           {estAdressePhoto(image) ? (
             // Une photo de la console, déjà réduite : next/image passerait sans le cookie de session.

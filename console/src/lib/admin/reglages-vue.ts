@@ -80,8 +80,11 @@ export function reglesVers(id: string, regles: readonly RegleAlerte[]): string {
   return vers.map((r) => r.nom).join(", ");
 }
 
+/** Le genre d'une destination, en mots (E-mail, Slack, Adresse web). */
+export const genreDestination = (d: Destination) => TA.genresDestination[d.genre] ?? d.genre;
+
 /** Ce qu'une destination montre d'elle : son genre et son adresse (déjà masquée par l'atelier pour Slack et le web). */
-export const nomDestination = (d: Destination) => TA.genreEtAdresse(TA.genresDestination[d.genre] ?? d.genre, d.adresse);
+export const nomDestination = (d: Destination) => TA.genreEtAdresse(genreDestination(d), d.adresse);
 
 /** Les genres des destinations, chacun une fois, dans l'ordre : « E-mail, Slack, adresse web ». */
 export function genresDe(destinations: readonly Destination[]): string {

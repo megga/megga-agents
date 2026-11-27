@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Icone, type NomIcone } from "@/components/admin/icones";
+import { MarqueDossierOuvert } from "@/components/admin/rail-dossiers";
 import { initiale } from "@/components/console/avatar";
 import { estAdressePhoto } from "@/lib/photo-adresse";
 
@@ -93,9 +94,17 @@ export function ListeDossiers({ titre, niveau, ouvert, actions, haut, bas, child
   );
 }
 
-/** La place du dossier, à droite de la liste ; sur un cadre étroit, elle ne se montre que si un élément est choisi. */
+/**
+ * La place du dossier, à droite de la liste ; sur un cadre étroit, elle ne se montre que si un élément est choisi. Ouverte, elle
+ * le marque (MarqueDossierOuvert) : au téléphone, le visage du compte en haut à droite s'efface alors (lot D6).
+ */
 export function PlaceDossier({ ouvert, children }: { ouvert: boolean; children: React.ReactNode }) {
-  return <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>{children}</div>;
+  return (
+    <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
+      {ouvert && <MarqueDossierOuvert />}
+      {children}
+    </div>
+  );
 }
 
 /** Le dossier : le retour (cadre étroit), la tête (visage ou icône, nom, précision, gestes à droite), le corps qui défile. */
@@ -163,7 +172,8 @@ export function CaseLigne({ nom, classe = "text-muted-ink" }: { nom: NomIcone; c
  */
 export function LigneBloc({ gauche, nom, sous, sousClasse = "text-muted-ink", droite, element = "div", children }: {
   gauche: React.ReactNode;
-  nom: string;
+  /** Le nom de la ligne : un texte, ou des morceaux qui se coupent à leur place (une destination et son adresse). */
+  nom: React.ReactNode;
   sous?: string;
   sousClasse?: string;
   /** Un mot à droite (une heure, un état), en petit. */

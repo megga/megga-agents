@@ -59,7 +59,6 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {!main ? null : suspendu ? (
           <Confirmation
             titre={TA.reactiverTitre(nom)}
-            effet={TA.effetReactiver}
             bouton={TA.reactiver}
             onConfirmer={() => agir(`${adresse(id)}/suspension`, "DELETE", undefined, TA.compteReactive)}
           >
@@ -68,8 +67,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         ) : (
           <Confirmation
             titre={TA.suspendreTitre(nom)}
-            effet={TA.effetSuspendre}
             bouton={TA.suspendre}
+            rouge
             desactive={!motif.trim()}
             onConfirmer={async () => {
               await agir(`${adresse(id)}/suspension`, "POST", { motif: motif.trim() }, TA.compteSuspenduFait);
@@ -82,8 +81,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {main && sessions > 0 && (
           <Confirmation
             titre={TA.deconnecterTitre(nom)}
-            effet={TA.effetDeconnecter}
             bouton={TA.deconnecterPartout}
+            rouge
             onConfirmer={() => agir(`${adresse(id)}/sessions`, "DELETE", undefined, TA.sessionsFermees)}
           >
             {TA.deconnecterPartout}
@@ -92,8 +91,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {deuxFacteurs && (
           <Confirmation
             titre={TS.retirerPour(nom)}
-            effet={TS.effetRetirerPour}
             bouton={TS.retirer}
+            rouge
             onConfirmer={() => agir(`${adresse(id)}/double-authentification`, "DELETE", undefined, TS.retiree)}
           >
             {TS.retirerDoubleAuthentification}

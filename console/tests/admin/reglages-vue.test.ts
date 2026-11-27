@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EtatAlerte, RegleAlerte } from "@/lib/admin/atelier";
-import { dateMotDePasse, descriptionRegle, doubleDe, etatRegle, genresDe, idLibre, ilYa, nomDestination, reglesVers } from "@/lib/admin/reglages-vue";
+import { dateMotDePasse, descriptionRegle, doubleDe, etatRegle, genreDestination, genresDe, idLibre, ilYa, nomDestination, reglesVers } from "@/lib/admin/reglages-vue";
 import { TA } from "@/lib/admin/textes";
 
 // Les Réglages et le dossier d'un client tels que l'écran les dit (lot D5) : le temps écoulé, une règle d'alerte en mots et
@@ -60,6 +60,7 @@ describe("les destinations", () => {
   const d = (id: string, genre: "courriel" | "slack" | "web", adresse = "x") => ({ id, genre, adresse });
   it("le genre et l'adresse ; les règles qui y envoient ; les genres de la liste, chacun une fois", () => {
     expect(nomDestination(d("courriel", "courriel", "alertes@megga.ai"))).toBe(TA.genreEtAdresse("E-mail", "alertes@megga.ai"));
+    expect(genreDestination(d("slack", "slack", "https://hooks.slack.com/…cret"))).toBe("Slack");
     const regles = [regle({ id: "a", nom: "A", destinations: ["courriel"] }), regle({ id: "b", nom: "B", destinations: ["courriel", "slack"] })];
     expect(reglesVers("courriel", regles)).toBe(TA.toutesLesRegles);
     expect(reglesVers("slack", regles)).toBe("B");

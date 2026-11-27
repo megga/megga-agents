@@ -6,6 +6,8 @@ import { Confirmation } from "@/components/admin/confirmation";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { Bandeau, ErreursChamps } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc, zoneTexte } from "@/components/admin/formulaire";
+import { Pilules } from "@/components/admin/gestes-dossier";
+import { Liste } from "@/components/admin/liste";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { estObjet, type ChampErreur } from "@/lib/admin/champs";
@@ -80,38 +82,22 @@ export function NouveauClient({ creation }: { creation: Creation }) {
       <h2 className={titreBloc}>{TA.nouveauClient}</h2>
       {creation.avertissement && <Bandeau etat="warn">{creation.avertissement}</Bandeau>}
       {modeles && (
-        <div role="radiogroup" className="flex flex-wrap gap-x-4 gap-y-1.5 text-[14px]">
-          {(["modele", "config"] as const).map((m) => (
-            <label key={m} className="flex items-center gap-2">
-              <input type="radio" name="nouveau-mode" checked={mode === m} onChange={() => { setMode(m); setRefus(null); }} className="accent-marque" />
-              {m === "modele" ? TA.dApresModele : TA.configEntiere}
-            </label>
-          ))}
-        </div>
+        <Pilules nom={TA.nouveauClient} valeurs={[{ id: "modele", nom: TA.dApresModele }, { id: "config", nom: TA.configEntiere }]} valeur={mode}
+          onChoix={(m) => { setMode(m); setRefus(null); }} />
       )}
       {mode === "modele" ? (
         <div className="grid gap-3.5 min-[761px]:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="nouveau-gabarit" className={etiquette}>{TA.modeleMetier}</Label>
-            <select id="nouveau-gabarit" value={gabarit} onChange={(e) => setGabarit(e.target.value)} className={"trait " + champ}>
-              {creation.gabarits.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.titre}
-                </option>
-              ))}
-            </select>
+            <Liste id="nouveau-gabarit" bouton={"trait " + champ} valeur={gabarit}
+              choix={creation.gabarits.map((g) => ({ valeur: g.id, nom: g.titre }))} onChoix={setGabarit} />
           </div>
           <Champ id="nouveau-id" titre={TA.identifiant} aide={TA.identifiantAide} valeur={id} onChange={setId} />
           <Champ id="nouveau-entreprise" titre={TA.entreprise} valeur={entreprise} onChange={setEntreprise} />
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="nouveau-zone" className={etiquette}>{TA.zone}</Label>
-            <select id="nouveau-zone" value={zone} onChange={(e) => setZone(e.target.value)} className={"trait " + champ}>
-              {creation.zones.map((z) => (
-                <option key={z} value={z}>
-                  {TA.zones[z] ?? z}
-                </option>
-              ))}
-            </select>
+            <Liste id="nouveau-zone" bouton={"trait " + champ} valeur={zone}
+              choix={creation.zones.map((z) => ({ valeur: z, nom: TA.zones[z] ?? z }))} onChoix={setZone} />
           </div>
           <Champ id="nouveau-numero" titre={TA.numeroWhatsapp} aide={TA.numeroWhatsappAide} valeur={numero} onChange={setNumero} />
           <Champ id="nouveau-prenom" titre={TA.prenomAgent} valeur={prenom} onChange={setPrenom} />
@@ -125,7 +111,7 @@ export function NouveauClient({ creation }: { creation: Creation }) {
       )}
       <ErreursChamps erreur={refus?.erreur ?? null} champs={refus?.champs} />
       <div>
-        <Confirmation titre={TA.creerClientTitre(idVu)} effet={TA.creerClientEffet} bouton={TA.creerClient} onConfirmer={creer}>
+        <Confirmation titre={TA.creerClientTitre(idVu)} bouton={TA.creerClient} plein onConfirmer={creer}>
           {TA.creerClient}
         </Confirmation>
       </div>

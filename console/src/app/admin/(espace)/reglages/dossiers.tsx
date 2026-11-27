@@ -5,7 +5,7 @@ import { Bandeau } from "@/components/admin/erreurs";
 import { peutReglerAlertes, voitReglesAlertes, type Acces } from "@/lib/admin/acces";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { appareilsDe, motDePasseDe } from "@/lib/admin/compte";
-import { dateMotDePasse, descriptionRegle, etatRegle, ilYa, nomDestination, reglesVers } from "@/lib/admin/reglages-vue";
+import { dateMotDePasse, descriptionRegle, etatRegle, genreDestination, ilYa, nomDestination, reglesVers } from "@/lib/admin/reglages-vue";
 import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -131,7 +131,7 @@ export async function DossierDestinations({ a }: { a: Acces }) {
       {d instanceof RefusChamps && <Bandeau>{d.message}</Bandeau>}
       {lu && (
         <Bloc>
-          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, nom: nomDestination(x), sous: reglesVers(x.id, lu.regles) }))} />
+          <LignesDestinations modifiable={regler} vues={lu.destinations.map((x) => ({ id: x.id, nom: nomDestination(x), genre: genreDestination(x), adresse: x.adresse, sous: reglesVers(x.id, lu.regles) }))} />
         </Bloc>
       )}
     </Dossier>

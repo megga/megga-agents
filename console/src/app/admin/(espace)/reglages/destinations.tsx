@@ -6,6 +6,7 @@ import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, CHAMP, Fenetre, MenuPlus, PETIT, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
+import { Liste } from "@/components/admin/liste";
 import { SecretUnique } from "@/components/admin/secret";
 import type { Destination } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
@@ -15,10 +16,26 @@ import { TA } from "@/lib/admin/textes";
 // Les destinations des alertes dans les Réglages (toile Console MEGGA, C-Reglages, lot D5) : une ligne chacune, son genre et
 // son adresse (masquée par l'atelier pour Slack et le web), les règles qui y envoient ; avec alertes.regler sur un périmètre
 // complet, Essayer sur la ligne et Retirer dans son « … ». Ajouter : le genre et l'adresse ; l'identifiant se tire du genre.
-// La clé de signature d'une adresse web n'est montrée qu'une fois. Le genre reste une liste du système jusqu'au lot D6.
+// La clé de signature d'une adresse web n'est montrée qu'une fois. Le genre se choisit dans notre liste dessinée (lot D6).
 
-/** Une destination de la liste, telle que la ligne la dit. */
-export type DestinationVue = { id: string; nom: string; sous: string };
+/** Une destination de la liste, telle que la ligne la dit : nom (« Genre, adresse ») pour les questions, genre et adresse pour la ligne. */
+export type DestinationVue = { id: string; nom: string; genre: string; adresse: string; sous: string };
+
+/**
+ * « Genre, adresse » sur une ligne : l'adresse ne se coupe jamais en son milieu. Trop longue pour suivre le genre (au
+ * téléphone), elle passe d'un seul tenant à la ligne suivante, raccourcie par « … » seulement si elle dépasse encore (choix de
+ * Julien, lot D6). Le texte reste celui de TA.genreEtAdresse : l'adresse prend la place qu'il lui donne.
+ */
+export function GenreEtAdresse({ genre, adresse }: { genre: string; adresse: string }) {
+  const [avant, apres = ""] = TA.genreEtAdresse(genre, "\u0000").split("\u0000");
+  return (
+    <>
+      {avant}
+      <span className="inline-block max-w-full truncate align-bottom">{adresse}</span>
+      {apres}
+    </>
+  );
+}
 
 export function LignesDestinations({ vues, modifiable }: { vues: DestinationVue[]; modifiable: boolean }) {
   const { erreur, faire } = useGeste();
@@ -30,7 +47,7 @@ export function LignesDestinations({ vues, modifiable }: { vues: DestinationVue[
     <>
       {vues.map((d) => (
         <div key={d.id} className="flex flex-col">
-          <LigneBloc gauche={<CaseLigne nom="envoyer" />} nom={d.nom} sous={d.sous}>
+          <LigneBloc gauche={<CaseLigne nom="envoyer" />} nom={<GenreEtAdresse genre={d.genre} adresse={d.adresse} />} sous={d.sous}>
             {modifiable && (
               <>
                 <button
@@ -94,12 +111,11 @@ export function AjouterDestination({ pris }: { pris: string[] }) {
       <button type="button" onClick={ouvrir} className={PLEIN}>{TA.ajouter}</button>
       <Fenetre ouvert={ouvert} onFermer={() => setOuvert(false)} titre={TA.nouvelleDestination}>
         <form noValidate onSubmit={avant(TA.confirmerDestination, TA.ajouterDestination, () => void ajouter())} className="flex flex-col gap-[22px]">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-[500] text-muted-ink">{TA.genre}</span>
-            <select value={genre} onChange={(e) => setGenre(e.target.value as Destination["genre"])} className={CHAMP}>
-              {Object.entries(TA.genresDestination).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <span aria-hidden className="text-[13px] font-[500] text-muted-ink">{TA.genre}</span>
+            <Liste nom={TA.genre} valeur={genre} onChoix={setGenre}
+              choix={(Object.keys(TA.genresDestination) as Destination["genre"][]).map((k) => ({ valeur: k, nom: TA.genresDestination[k] }))} />
+          </div>
           <label className="flex flex-col gap-1.5">
             <span className="text-[13px] font-[500] text-muted-ink">{TA.adresse}</span>
             <input value={adresse} maxLength={500} autoComplete="off" onChange={(e) => setAdresse(e.target.value)} className={CHAMP} />

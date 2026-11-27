@@ -1,4 +1,5 @@
 import { poppins } from "@/app/admin/police";
+import { FenetresDossiers } from "@/components/admin/gestes-dossier";
 import { ActiverDossiers, RailDossiers, SousPages } from "@/components/admin/rail-dossiers";
 import { sectionsRail } from "@/lib/admin/acces";
 import { gardePage } from "@/lib/admin/garde";
@@ -9,6 +10,7 @@ import { pret } from "@/lib/base";
 // du logiciel du clone (.dossiers dans globals.css). Sous 700 de large (le cadre, @container), le rail passe en bas. Elle vérifie le membre pour
 // dessiner le rail ; chaque page le revérifie elle-même avec son droit (une mise en page ne se rejoue pas à la navigation).
 // Une page qui prend toute la place (la liste et le dossier des clients) le dit par .kd-plein : la colonne centrée s'efface.
+// Ses fenêtres partagées (questions, confirmations, secrets) prennent le style de la toile (FenetresDossiers, lot D6).
 export default async function CoquilleAdmin({ children }: LayoutProps<"/admin">) {
   const a = await gardePage(); // un client d'une seule entreprise : renvoyé à son espace (gardePage), avant le rail
   const entrees = sectionsRail(a);
@@ -20,7 +22,7 @@ export default async function CoquilleAdmin({ children }: LayoutProps<"/admin">)
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto has-[.kd-plein]:overflow-hidden">
           <SousPages entrees={entrees} />
           <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-8 pt-7 pb-14 @max-[700px]:px-4 @max-[700px]:pt-5 has-[.kd-plein]:min-h-0 has-[.kd-plein]:max-w-none has-[.kd-plein]:flex-1 has-[.kd-plein]:p-0">
-            {children}
+            <FenetresDossiers>{children}</FenetresDossiers>
           </div>
         </main>
       </div>

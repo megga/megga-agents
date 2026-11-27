@@ -5,6 +5,7 @@ import { useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { useState } from "react";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone } from "@/components/admin/icones";
+import { MarqueDossierOuvert } from "@/components/admin/rail-dossiers";
 import { initiale } from "@/components/console/avatar";
 import { TA } from "@/lib/admin/textes";
 
@@ -73,7 +74,10 @@ export function CadreClients({ lignes, erreur, porteMuette, peutCreer, children 
           {!erreur && vues.length === 0 && <p className="m-0 px-3 py-2 text-[14px] text-faint">{lignes.length ? TA.aucunClientTrouve : TA.videClients}</p>}
         </div>
       </section>
-      <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>{children}</div>
+      <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
+        {ouvert && <MarqueDossierOuvert />}
+        {children}
+      </div>
     </div>
   );
 }

@@ -390,6 +390,14 @@ test("le compte d'un client, suspendu depuis l'onglet Accès, ne se connecte plu
   await expect(dossier).toContainText(TA.compteEtat(EXTERNE_ESSAI.courriel, TA.sansDoubleAuthentification));
   await seConnecter();
   await expect(externe).toHaveURL(new RegExp(`^${APP}/accueil/${GARAGE.id}$`));
+
+  // Le pays du garage, dans notre liste dessinée (lot D6) : « Changer », la Suisse dans la liste, la question, Enregistrer.
+  await dossier.getByRole("combobox", { name: TA.choisirPays }).click();
+  await page.getByRole("option", { name: "Suisse", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText(TA.paysQuestion("Suisse"));
+  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await expect(dossier.getByText("Suisse", { exact: true }).first()).toBeVisible();
+  await expect(dossier.getByText("France", { exact: true })).toHaveCount(0);
   await contexte.close();
   await chef.close();
 });
@@ -450,11 +458,15 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     await expect(titre(page, TA.tarifs)).toBeVisible({ timeout: 15_000 });
     await sansDefilement(TA.tarifs);
 
-    // Chaque onglet de la fiche d'un client installé hors Cloudflare se voit (aucun caché hors du cadre) et mène à sa page.
+    // Chaque onglet de la fiche d'un client installé hors Cloudflare mène à sa page. Trop nombreux pour un téléphone, ils
+    // restent sur une seule ligne qui défile du doigt (toile ; choix de Julien, lot D6), sans faire défiler la page de côté.
     await page.goto(`/admin/clients/${CHALET.id}`);
     await expect(titre(page, CHALET.entreprise)).toBeVisible();
+    const onglets = page.getByRole("main").getByRole("navigation").filter({ has: page.getByRole("link", { name: TA.installation, exact: true }) });
+    expect((await onglets.boundingBox())?.height).toBeLessThan(50);
     for (const onglet of [TA.suivi, TA.alertes, TA.versions, TA.acces, TA.installation]) {
       const lien = page.getByRole("main").getByRole("link", { name: onglet, exact: true });
+      await lien.scrollIntoViewIfNeeded();
       await expect(lien).toBeInViewport();
       await lien.click();
       await expect(lien).toHaveAttribute("aria-current", "page");
@@ -463,8 +475,21 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
     }
   }
 
-  // La vue d'ensemble à 390 px, en clair puis en Nuit douce : le thème se choisit dans Réglages, Apparence (lot D5).
+  // Au téléphone, le visage du compte (en haut à droite) s'efface devant un dossier ouvert, comme sur la toile (lot D6) ; il
+  // revient ailleurs, même juste après ce dossier, que la console garde caché pour un retour.
   await page.setViewportSize({ width: 390, height: 844 });
+  const visage = rail(page).getByRole("link", { name: TA.reglages, exact: true });
+  await page.goto(`/admin/clients/${CHALET.id}`);
+  await expect(titre(page, CHALET.entreprise)).toBeVisible();
+  await expect(visage).toBeHidden();
+  await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
+  await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
+  await expect(visage).toBeVisible();
+  await page.goBack();
+  await expect(titre(page, CHALET.entreprise)).toBeVisible();
+  await expect(visage).toBeHidden();
+
+  // La vue d'ensemble à 390 px, en clair puis en Nuit douce : le thème se choisit dans Réglages, Apparence (lot D5).
   await rail(page).getByRole("link", { name: TA.vueEnsemble, exact: true }).click();
   await expect(carte(page, TA.sante)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

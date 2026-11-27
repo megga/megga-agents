@@ -6,6 +6,8 @@ import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc, zoneTexte } from "@/components/admin/formulaire";
+import { Pilules } from "@/components/admin/gestes-dossier";
+import { Liste } from "@/components/admin/liste";
 import { TableauDifferences } from "@/components/admin/versions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -100,14 +102,8 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
       {fenetre}
       <h2 className={titreBloc}>{TA.preparerBrouillon}</h2>
       {modeles && (
-        <div role="radiogroup" className="flex flex-wrap gap-x-4 gap-y-1.5 text-[14px]">
-          {(["json", "modele"] as const).map((m) => (
-            <label key={m} className="flex items-center gap-2">
-              <input type="radio" name="preparer-mode" checked={mode === m} onChange={() => { setMode(m); setRefus(null); setResultat(null); }} className="accent-marque" />
-              {m === "json" ? TA.dApresChangements : TA.dApresModele}
-            </label>
-          ))}
-        </div>
+        <Pilules nom={TA.preparerBrouillon} valeurs={[{ id: "json", nom: TA.dApresChangements }, { id: "modele", nom: TA.dApresModele }]} valeur={mode}
+          onChoix={(m) => { setMode(m); setRefus(null); setResultat(null); }} />
       )}
       {base && <p className="m-0 text-[13.5px] text-muted-ink">{base.enService ? TA.dApresEnService(base.numero) : TA.dApresVersion(base.numero)}</p>}
       {mode === "json" ? (
@@ -122,13 +118,8 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
         <div className="grid gap-3.5 min-[761px]:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="preparer-gabarit" className={etiquette}>{TA.modeleMetier}</Label>
-            <select id="preparer-gabarit" value={gabarit} onChange={(e) => setGabarit(e.target.value)} className={"trait " + champ}>
-              {gabarits.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.titre}
-                </option>
-              ))}
-            </select>
+            <Liste id="preparer-gabarit" bouton={"trait " + champ} valeur={gabarit}
+              choix={gabarits.map((g) => ({ valeur: g.id, nom: g.titre }))} onChoix={setGabarit} />
             {choisi && <span className="text-[12.5px] text-faint">{choisi.description}</span>}
           </div>
           <div className="flex flex-col gap-1.5">

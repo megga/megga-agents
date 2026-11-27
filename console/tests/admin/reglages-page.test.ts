@@ -173,8 +173,8 @@ describe("le dossier des destinations", () => {
   it("le genre et l'adresse (masquée par l'atelier), les règles qui y envoient ; « Ajouter » avec alertes.regler", async () => {
     const arbre = await destinations();
     expect(elements(arbre, LignesDestinations)[0].props).toEqual({ modifiable: true, vues: [
-      { id: "courriel", nom: TA.genreEtAdresse("E-mail", "alertes@megga.ai"), sous: TA.toutesLesRegles },
-      { id: "slack", nom: TA.genreEtAdresse("Slack", "https://hooks.slack.com/…cret"), sous: "Échecs en hausse" },
+      { id: "courriel", nom: TA.genreEtAdresse("E-mail", "alertes@megga.ai"), genre: "E-mail", adresse: "alertes@megga.ai", sous: TA.toutesLesRegles },
+      { id: "slack", nom: TA.genreEtAdresse("Slack", "https://hooks.slack.com/…cret"), genre: "Slack", adresse: "https://hooks.slack.com/…cret", sous: "Échecs en hausse" },
     ] });
     expect(elements(arbre, AjouterDestination)[0].props).toEqual({ pris: ["courriel", "slack"] });
     etat.qui = "lecteur";

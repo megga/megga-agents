@@ -6,16 +6,18 @@ import { CaseLigne, LigneBloc } from "@/components/admin/dossiers";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { Bas, Case, CHAMP, Fenetre, PLEIN, useGeste } from "@/components/admin/gestes-dossier";
+import { Liste } from "@/components/admin/liste";
 import type { Destination, RegleAlerte } from "@/lib/admin/atelier";
 import type { ChampErreur } from "@/lib/admin/champs";
-import { idLibre, nomDestination, type EtatVu, type Mesures } from "@/lib/admin/reglages-vue";
+import { genreDestination, idLibre, type EtatVu, type Mesures } from "@/lib/admin/reglages-vue";
 import { TA } from "@/lib/admin/textes";
+import { GenreEtAdresse } from "./destinations";
 
 // Les règles des alertes envoyées dans les Réglages (toile Console MEGGA, C-Reglages, lot D5) : une ligne par règle, son état
 // en un mot de couleur ; avec alertes.regler sur un périmètre complet, un clic ouvre la règle dans une fenêtre, « Ajouter une
 // règle » en ouvre une neuve. L'atelier reçoit toujours la liste entière et la valide champ par champ ; une règle se supprime
-// dans sa fenêtre. Les clients visés d'une règle ne se changent pas ici : gardés tels quels (tous, par défaut). Les listes
-// (mesure, comparaison, sans données) restent celles du système jusqu'au lot D6.
+// dans sa fenêtre. Les clients visés d'une règle ne se changent pas ici : gardés tels quels (tous, par défaut). La mesure, la
+// comparaison et le cas sans données se choisissent dans nos listes dessinées (lot D6).
 
 type Ligne = Omit<RegleAlerte, "alerte" | "avertissement" | "fenetre_jours" | "rappel_heures"> & {
   alerte: string;
@@ -77,6 +79,16 @@ function Champ({ titre, children }: { titre: string; children: React.ReactNode }
   );
 }
 
+/** Une liste de la fenêtre, son nom au-dessus : le bouton de la liste porte ce nom (une étiquette l'ouvrirait). */
+function ChampListe<T extends string>({ titre, valeur, choix, onChoix }: { titre: string; valeur: T; choix: { valeur: T; nom: string }[]; onChoix: (v: T) => void }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span aria-hidden className="text-[13px] font-[500] text-muted-ink">{titre}</span>
+      <Liste nom={titre} valeur={valeur} choix={choix} onChoix={onChoix} />
+    </div>
+  );
+}
+
 /** Une règle dans sa fenêtre : la changer, ou la supprimer ; neuve (regle null), l'ajouter. */
 function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: RegleAlerte | null; ouvert: boolean; fermer: () => void }) {
   const { router } = useGeste();
@@ -112,16 +124,10 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
               <input value={l.nom} maxLength={80} onChange={(e) => changer({ nom: e.target.value })} className={CHAMP} />
             </Champ>
           </div>
-          <Champ titre={TA.mesure}>
-            <select value={l.mesure} onChange={(e) => changer({ mesure: e.target.value })} className={CHAMP}>
-              {Object.entries(ctx.mesures).map(([k, m]) => <option key={k} value={k}>{m.libelle}</option>)}
-            </select>
-          </Champ>
-          <Champ titre={TA.comparaison}>
-            <select value={l.comparaison} onChange={(e) => changer({ comparaison: e.target.value as Ligne["comparaison"] })} className={CHAMP}>
-              {COMPARAISONS.map((c) => <option key={c} value={c}>{TA.comparaisons[c]}</option>)}
-            </select>
-          </Champ>
+          <ChampListe titre={TA.mesure} valeur={l.mesure} onChoix={(mesure) => changer({ mesure })}
+            choix={Object.entries(ctx.mesures).map(([k, m]) => ({ valeur: k, nom: m.libelle }))} />
+          <ChampListe titre={TA.comparaison} valeur={l.comparaison} onChoix={(comparaison) => changer({ comparaison })}
+            choix={COMPARAISONS.map((c) => ({ valeur: c, nom: TA.comparaisons[c] }))} />
           <Champ titre={TA.seuilAlerte}>
             <input inputMode="decimal" value={l.alerte} onChange={(e) => changer({ alerte: e.target.value })} className={CHAMP} />
           </Champ>
@@ -134,11 +140,8 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
           <Champ titre={TA.rappelEnHeures}>
             <input type="number" min={0} max={168} value={l.rappel_heures} onChange={(e) => changer({ rappel_heures: e.target.value })} className={CHAMP} />
           </Champ>
-          <Champ titre={TA.sansDonnees}>
-            <select value={l.sans_donnees} onChange={(e) => changer({ sans_donnees: e.target.value as Ligne["sans_donnees"] })} className={CHAMP}>
-              {Object.entries(TA.sansDonneesChoix).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-            </select>
-          </Champ>
+          <ChampListe titre={TA.sansDonnees} valeur={l.sans_donnees} onChoix={(sans_donnees) => changer({ sans_donnees })}
+            choix={(Object.keys(TA.sansDonneesChoix) as Ligne["sans_donnees"][]).map((k) => ({ valeur: k, nom: TA.sansDonneesChoix[k] }))} />
           <div className="flex items-end pb-3">
             <Case coche={l.en_pause} onChange={(v) => changer({ en_pause: v })}>{TA.enPause}</Case>
           </div>
@@ -148,7 +151,9 @@ function FenetreRegle({ ctx, regle, ouvert, fermer }: { ctx: Contexte; regle: Re
             <span className="text-[13px] font-[500] text-muted-ink">{TA.destinations}</span>
             {ctx.destinations.map((d) => (
               <Case key={d.id} coche={l.destinations.includes(d.id)} onChange={(v) => changer({ destinations: v ? [...l.destinations, d.id] : l.destinations.filter((x) => x !== d.id) })}>
-                <span className="wrap-anywhere">{nomDestination(d)}</span>
+                <span className="min-w-0">
+                  <GenreEtAdresse genre={genreDestination(d)} adresse={d.adresse} />
+                </span>
               </Case>
             ))}
           </div>

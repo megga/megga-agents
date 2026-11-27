@@ -159,6 +159,61 @@
   }
 }
 
+/*
+ * Les fenêtres et les listes de l'admin (lot D6), aux couleurs de la toile Console MEGGA (.fen, .voile, .kd-menu) : un champ
+ * ou un bouton gris dans une fenêtre prend champ-5 (trait-plein au survol), un bouton gris ailleurs champ-survol, une liste
+ * ouverte flottant ; le voile floute la page derrière, la fenêtre monte en grandissant un peu.
+ */
+.dossiers,
+:root.dossiers-actif {
+  --champ-5: #e1eaf5;
+  --champ-survol: #d5dfec;
+  --trait-plein: #c9d6e6;
+  --flottant: #ffffff;
+  --voile: rgba(1, 7, 20, 0.22);
+  --ombre: rgba(10, 30, 70, 0.18);
+}
+:root[data-theme="douce"] .dossiers,
+:root[data-theme="douce"].dossiers-actif {
+  --champ-5: #323338;
+  --champ-survol: #323338;
+  --trait-plein: #3a3b41;
+  --flottant: #2a2b30;
+  --voile: rgba(8, 9, 11, 0.38);
+  --ombre: rgba(0, 0, 0, 0.5);
+}
+@theme inline {
+  --color-champ-5: var(--champ-5);
+  --color-champ-survol: var(--champ-survol);
+  --color-trait-plein: var(--trait-plein);
+  --color-flottant: var(--flottant);
+}
+:root.dossiers-actif [data-slot="dialog-overlay"] {
+  background: var(--voile);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+/* À l'ouverture seulement : à la fermeture, le voile part avec la fenêtre (Base UI retire tout à la fin de sa sortie). */
+:root.dossiers-actif [data-slot="dialog-overlay"][data-open] {
+  --tw-animation-duration: 0.4s;
+}
+:root.dossiers-actif [data-slot="dialog-content"][data-open] {
+  --tw-enter-translate-y: 14px;
+  --tw-enter-scale: 0.94;
+  --tw-animation-duration: 0.5s;
+  --tw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.dossiers-actif :is([data-slot="dialog-overlay"], [data-slot="dialog-content"]) { animation: none; }
+}
+/*
+ * Au téléphone, un dossier ouvert prend l'écran : le visage du compte, en haut à droite, s'efface (toile, .app.kd-ouvert
+ * .kd-compte). La marque vient de MarqueDossierOuvert (rail-dossiers.tsx), retirée d'une page quittée que la console garde cachée.
+ */
+@container (width < 700px) {
+  .dossiers:has([data-dossier-ouvert]) .kd-compte { display: none; }
+}
+
 /* Tous les contours : un seul point d'écran. */
 @utility trait {
   border: var(--fin) solid var(--trait);

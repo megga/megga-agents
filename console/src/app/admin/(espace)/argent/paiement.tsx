@@ -28,8 +28,8 @@ export function LienPaiement({ client, portail }: { client: string; portail: boo
   return (
     <Confirmation
       titre={portail ? TA.portailPaiementTitre : TA.lienPaiementTitre}
-      effet={portail ? TA.portailPaiementEffet : TA.lienPaiementEffet}
       bouton={portail ? TA.portailPaiement : TA.lienPaiement}
+      plein
       onConfirmer={async () => {
         const r = await envoyer<{ url: string }>(`/api/admin/clients/${encodeURIComponent(client)}/stripe/${portail ? "portail" : "lien"}`, "POST");
         setCopie(false);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone, type NomIcone } from "@/components/admin/icones";
+import { MarqueDossierOuvert } from "@/components/admin/rail-dossiers";
 import { TA } from "@/lib/admin/textes";
 
 // La liste d'Argent (toile Console MEGGA, C-Argent) et la place du dossier, comme les Clients. Large (1000 de cadre et plus) :
@@ -59,7 +60,10 @@ export function CadreArgent({ mois, catalogue, erreur, children }: {
           {catalogue.map((e) => <Ligne key={e.segment} e={e} actif={segment === e.segment} parDefaut={false} />)}
         </div>
       </section>
-      <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>{children}</div>
+      <div className={"flex min-h-0 min-w-0 flex-1 py-3 pr-3 @max-[1000px]:px-2 @max-[700px]:py-1.5 " + (ouvert ? "" : "@max-[1000px]:hidden")}>
+        {ouvert && <MarqueDossierOuvert />}
+        {children}
+      </div>
     </div>
   );
 }
