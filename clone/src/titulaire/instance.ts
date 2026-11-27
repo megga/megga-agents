@@ -26,6 +26,7 @@ import {
   termesDuMotif,
   NIVEAUX,
 } from "./autonomie";
+import * as apprentissage from "./apprentissage";
 import { nouvelleCleEnveloppee } from "./chiffrement";
 import { boiteDemo } from "./demo";
 import { consolider, repondre } from "./consolidation";
@@ -196,6 +197,16 @@ export class Titulaire extends DurableObject<Env> {
     m.poser("courriel_c", await m.c(courriel, "reglages:courriel"));
   }
 
+  /**
+   * Le nouveau prénom du titulaire, changé depuis la console (docs/clone-agent/24, étape 1) : celui que le clone emploie pour
+   * lui parler et pour le reconnaître dans ses mails. Le changement se rejoue sans dommage.
+   */
+  async changerPrenom(prenom: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.poser("prenom_c", await m.c(prenom, "reglages:prenom"));
+  }
+
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
   async noterConnexion(): Promise<void> {
     const m = this.m;
@@ -207,6 +218,31 @@ export class Titulaire extends DurableObject<Env> {
   async connexions(): Promise<string[]> {
     this.m.titulaire;
     return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
+  }
+
+  /**
+   * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés. Un événement rejoué (même heure, même genre) ne compte
+   * qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
+   */
+  async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    if (m.sql("SELECT 1 FROM activite WHERE le = ? AND genre = ?", e.le, e.genre).length) return;
+    m.sql(
+      "INSERT INTO activite (le, genre, appareil_c, ville_c) VALUES (?, ?, ?, ?)",
+      e.le,
+      e.genre,
+      e.appareil ? await m.c(e.appareil, "activite:appareil") : null,
+      e.ville ? await m.c(e.ville, "activite:ville") : null,
+    );
+    m.sql("DELETE FROM activite WHERE id <= (SELECT MAX(id) FROM activite) - 1000");
+  }
+
+  /** L'activité de sécurité, la plus récente d'abord. */
+  async activite(): Promise<lectures.Activite[]> {
+    this.m.titulaire;
+    return lectures.activiteDe(this.m, "DESC");
   }
 
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
@@ -317,6 +353,8 @@ export class Titulaire extends DurableObject<Env> {
   async corriger(c: { genre: "fait" | "personne" | "regle" | "mission"; id: number; valeur?: string; supprimer?: boolean }): Promise<void> {
     this.m.titulaire;
     await corrigerPortrait(this.m, c);
+    // Une correction du titulaire, en mode Learning, est un apprentissage (oublier n'en est pas un).
+    if (!c.supprimer) apprentissage.noter(this.m, "correction");
   }
 
   /** Le curseur d'un domaine (observer, proposer, agir), réglé par le titulaire depuis l'app. */
@@ -495,7 +533,7 @@ export class Titulaire extends DurableObject<Env> {
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
    * demande en cours compte).
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
@@ -510,11 +548,14 @@ export class Titulaire extends DurableObject<Env> {
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
       // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
       // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
-      const garder = async (reponse: string | null, fil: number) => {
-        const lignes: [string, string][] = [["titulaire", await m.c(texteDemande, "echanges:texte")]];
-        if (reponse) lignes.push(["clone", await m.c(reponse.slice(0, 20_000), "echanges:texte")]);
+      // Les cartes posées pendant le tour (une application à connecter, tiers.ts) restent avec la réponse du clone : seulement
+      // dans l'app, où elles s'affichent ; jamais sur WhatsApp.
+      const garder = async (reponse: string | null, fil: number, cartes: Carte[] = []) => {
+        const avecCartes = canal === "app" && cartes.length > 0;
+        const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
+        if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null]);
         const le = Date.now();
-        for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
+        for (const [auteur, c, k] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES (?, ?, ?, ?, ?, ?)", auteur, canal, c, fil, le, k);
         m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       };
       if (retire) {
@@ -524,21 +565,27 @@ export class Titulaire extends DurableObject<Env> {
         return { reponse, actions: [], credits: 0 };
       }
       let r: ResultatTache;
+      m.cartes = [];
       try {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, nouveaux: [demande], contexte,
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app", nouveaux: [demande], contexte,
         });
       } catch (e) {
+        // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
+        // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
+        m.cartes = [];
         await garder(null, 0);
         // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
         // renvoyer. La porte répond 500.
         console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
         throw new Error("panne de la tâche");
       }
-      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
-      return r;
+      const cartes = m.cartes;
+      m.cartes = [];
+      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
+      return canal === "app" && cartes.length ? { ...r, cartes } : r;
     });
   }
 
@@ -833,6 +880,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       await premier.decider(this.m, id, etat, texte);
+      if (etat === "garde") apprentissage.noter(this.m, "brouillon");
     });
   }
 
@@ -874,7 +922,17 @@ export class Titulaire extends DurableObject<Env> {
     if (choix !== "a" && choix !== "b") throw new Error("choix : a ou b");
     return this.enSerie(async () => {
       this.m.titulaire;
-      return jeu.repondre(this.m, id, choix, remarque);
+      const r = await jeu.repondre(this.m, id, choix, remarque);
+      apprentissage.noter(this.m, "jeu");
+      return r;
+    });
+  }
+
+  /** Ce qui cloche dans l'autre, dit après le verdict d'un tour reconnu. */
+  async remarquerJeu(id: number, remarque: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.remarquer(this.m, id, remarque);
     });
   }
 
@@ -892,6 +950,7 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       this.m.titulaire;
       await repondre(this.m, id, oui);
+      apprentissage.noter(this.m, "question");
     });
   }
 
@@ -900,6 +959,52 @@ export class Titulaire extends DurableObject<Env> {
    * jeton est gardé pour réessayer, comptes.ts, revoquer, et la réponse le dit). Chez Microsoft (lot C4.5), les jetons
    * effacés seulement : Microsoft n'a pas de révocation propre à une application (choix de Julien du 23.11.2026).
    */
+  // ---------- Le mode Learning (docs/clone-agent/20-learning.md) ----------
+
+  /** Le learning score, le mode Learning, les questions : où en est la ressemblance, et le prochain pas. */
+  async apprentissage() {
+    this.m.titulaire;
+    return apprentissage.etat(this.m);
+  }
+
+  async reglerApprentissage(r: apprentissage.Reglage) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      await apprentissage.regler(this.m, r);
+      return apprentissage.etat(this.m);
+    });
+  }
+
+  async seance() {
+    this.m.titulaire;
+    return apprentissage.seance(this.m);
+  }
+
+  /** Répondre à une question ; null : la passer ; garder : un rappel encore vrai tel quel. */
+  async repondreSeance(id: string, reponse: string | null, garder = false) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return apprentissage.repondre(this.m, id, reponse, garder);
+    });
+  }
+
+  /** Les signaux de l'écran, envoyés par l'app sur ordinateur ou téléphone (jamais de contenu). */
+  async observer(observations: unknown) {
+    const obs = apprentissage.lireObservations(observations);
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return apprentissage.observer(this.m, obs);
+    });
+  }
+
+  async oublierEcran(): Promise<{ oublie: true }> {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      apprentissage.oublierEcran(this.m);
+      return { oublie: true as const };
+    });
+  }
+
   // ---------- Les outils tiers (lot C4.6a) ----------
 
   /** Les serveurs du catalogue, branchés ou non. */
@@ -995,7 +1100,7 @@ export class Titulaire extends DurableObject<Env> {
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
-      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est débranché.`, "notifications:texte"), Date.now());
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est déconnecté.`, "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -1190,6 +1295,8 @@ export class Titulaire extends DurableObject<Env> {
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
+    // Un « oui » en lot n'apprend rien de neuf (C5) : il ne compte pas comme un jour d'apprentissage.
+    if (resultat !== "valide_lot") apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
     return { etat: resultat, distance: dist, ...envoi };
   }
 
@@ -1339,6 +1446,7 @@ export class Titulaire extends DurableObject<Env> {
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));
+      else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
       else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
       else if (e.genre === "envoi") await this.enSerie(() => mains.partir(m, Number(donnees.id)));

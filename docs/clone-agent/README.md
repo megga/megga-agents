@@ -54,6 +54,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [12-confidentialite.md](12-confidentialite.md) | la confidentialité : trois classes de données, modèles maison, sas de pseudonymisation, passerelle unique, canaris |
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
 | [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison (Workers AI), voie de Claude, workerd ; les décisions de Julien du 22.11.2026 |
+| [20-learning.md](20-learning.md) | le learning score et ses deux voies : les questions (une banque qui se renouvelle) et le mode Learning (l'observation des comptes et de l'écran) ; le calcul, l'étude de la progression, l'érosion, les routes |
 
 ## Les principes qui ne bougent pas
 
