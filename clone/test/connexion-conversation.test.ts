@@ -46,7 +46,7 @@ describe("le clone propose de connecter une application", () => {
     const { jeton } = await inscrire("connexion-catalogue@exemple.fr");
     const r = await message(jeton, "proposer_connexion", { service: "notion" });
     expect(r.actions).toEqual([{ outil: "proposer_connexion", decision: "lu" }]);
-    const attendue = [{ genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion" }];
+    const attendue = [{ genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true }];
     expect(r.cartes).toEqual(attendue);
     expect(await cartes(jeton)).toEqual(attendue);
     // Proposer n'ouvre aucune connexion : ni l'éditeur, ni Composio.
@@ -66,7 +66,7 @@ describe("le clone propose de connecter une application", () => {
   it("une application de Composio : son vrai nom et son logo relus chez Composio ; une inconnue est refusée", async () => {
     const { jeton } = await inscrire("connexion-composio@exemple.fr");
     expect((await message(jeton, "proposer_connexion", { service: "notes" })).cartes).toEqual([
-      { genre: "connexion", service: "c-notes", nom: "Notes", logo: "https://logos.example/notes.png" },
+      { genre: "connexion", service: "c-notes", nom: "Notes", logo: "https://logos.example/notes.png", chezApplication: true },
     ]);
     // Seulement une recherche dans le catalogue : aucun lien de connexion ouvert.
     const chez = (await journal()).filter((x) => x.hote === "composio.example");
@@ -75,6 +75,35 @@ describe("le clone propose de connecter une application", () => {
     expect(r.actions[0]).toMatchObject({ outil: "proposer_connexion", decision: "refuser" });
     expect(r.cartes).toBeUndefined();
     expect((await message(jeton, "proposer_connexion", { service: "../notes" })).cartes).toBeUndefined();
+  });
+
+  it("un service en pause : sa carte, pour accepter sa nouvelle liste ; un service du catalogue par son nom chez Composio", async () => {
+    const { jeton, titulaire } = await inscrire("connexion-pause@exemple.fr");
+    expect((await appel("/outils", jeton, { id: "essai" })).statut).toBe(201);
+    await dans(titulaire, async (m) => m.sql("UPDATE serveurs SET etat = 'pause' WHERE id = 'essai'"));
+    expect((await message(jeton, "proposer_connexion", { service: "essai" })).cartes).toEqual([{ genre: "connexion", service: "essai", nom: "Notes d'essai" }]);
+    // Notion par son nom chez Composio, ou préfixé : toujours la carte du catalogue, jamais une seconde connexion par Composio.
+    for (const service of ["c-notion", "cal"]) {
+      const r = await message(jeton, "proposer_connexion", { service });
+      expect(r.cartes?.[0]).toMatchObject({ genre: "connexion", service: service === "cal" ? "calcom" : "notion", chezApplication: true });
+    }
+    expect((await journal()).some((x) => x.hote === "composio.example")).toBe(false);
+  });
+
+  it("une boîte mail ou un agenda : jamais par cette carte, ni par Composio", async () => {
+    const { jeton } = await inscrire("connexion-directe@exemple.fr");
+    for (const service of ["gmail", "c-gmail", "googlecalendar", "outlook"]) expect((await message(jeton, "proposer_connexion", { service })).cartes).toBeUndefined();
+    expect((await journal()).some((x) => x.hote === "composio.example")).toBe(false);
+  });
+
+  it("sur WhatsApp, l'outil n'est pas offert : aucune carte n'y serait vue", async () => {
+    const { titulaire } = await inscrire("connexion-whatsapp@exemple.fr");
+    const r = await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o) =>
+      (o as unknown as { message: (t: string, c: string) => Promise<Json> }).message('OUTIL proposer_connexion {"service":"notion"}', "whatsapp"),
+    );
+    expect(r.cartes).toBeUndefined();
+    const offerts = (await journal()).filter((x) => x.chemin === "/v1/messages").flatMap((x) => (JSON.parse(x.corps).tools ?? []).map((o: Json) => o.name));
+    expect(offerts).not.toContain("proposer_connexion");
   });
 
   it("niveau strict : l'outil n'est pas offert, aucune carte", async () => {
@@ -107,7 +136,7 @@ describe("une connexion perdue pendant un message", () => {
     await regler({ inactif: true });
     await message(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" });
     // Le nom gardé au branchement ; pas de logo connu pour une application de Composio hors du catalogue de MEGGA.
-    expect(await cartes(jeton)).toEqual([{ genre: "connexion", service: "c-notes", nom: "Notes" }]);
+    expect(await cartes(jeton)).toEqual([{ genre: "connexion", service: "c-notes", nom: "Notes", chezApplication: true }]);
     expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "a_rebrancher" });
   });
 });
