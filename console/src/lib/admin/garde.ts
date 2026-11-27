@@ -208,8 +208,9 @@ export async function gardePage(droit?: Droit, client?: string): Promise<Acces> 
 export async function gardeMembrePage(droit?: Droit, client?: string): Promise<Acces> {
   await connection();
   const s = await session();
-  // Sur l'espace client, la connexion ramène à « / », qui mène à l'espace ; sur l'admin, à /admin.
-  if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/connexion?retour=/admin");
+  // Sur l'espace client, la connexion des clients ramène à « / », qui mène à l'espace ; sur l'admin, l'entrée de l'équipe
+  // mène à /admin.
+  if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;
