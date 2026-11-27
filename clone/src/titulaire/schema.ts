@@ -80,6 +80,8 @@ CREATE INDEX IF NOT EXISTS sorties_episode ON sorties (episode);
 CREATE UNIQUE INDEX IF NOT EXISTS evenements_externe ON evenements (externe) WHERE externe IS NOT NULL;
 -- La décision avant chaque action (la première fois, le volume du contrôle de cohérence, C4.3) lit les épisodes par genre.
 CREATE INDEX IF NOT EXISTS episodes_genre ON episodes (domaine, genre, le);
+-- La page Utilisation (docs/clone-agent/25) lit les tâches de la période.
+CREATE INDEX IF NOT EXISTS taches_cree_le ON taches (cree_le);
 `;
 
 /** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
@@ -150,7 +152,7 @@ CREATE TABLE IF NOT EXISTS questions (
   etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
 
 -- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
--- JSON, pour la page Utilisation ; des identifiants seulement.
+-- JSON, pour la page Utilisation ; des identifiants seulement ; NULL pour une tâche d'avant ce suivi (schéma 15 et avant).
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
