@@ -21,7 +21,9 @@ Routes (toutes sous /atelier) :
   GET   /clients                                les clients et leur état (MEGGA : tous ; client : le sien) ;
                                                 « ecart » : l'annuaire de la porte ne sert pas la version en service
   POST  /clients                                MEGGA : un nouveau client, d'une configuration complète
-                                                ou d'un modèle par métier (gabarit, identité, prénom)
+                                                ou d'un modèle par métier (gabarit, identité, prénom) ; « parrain » :
+                                                un code de parrainage facultatif, ignoré s'il ne vaut pas (dit dans
+                                                « parrainage » et « parrainage_motif »)
   GET   /clients/{id}                           un client, sa version en service et sa configuration
   PUT   /clients/{id}/pays                      MEGGA : le pays du client (code ISO à deux lettres, ou null)
   GET   /clients/{id}/versions                  l'historique
@@ -63,6 +65,8 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
   GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
+  GET   /clients/{id}/parrainage, …             MEGGA ou le client : son parrainage ; MEGGA : /parrainages, le réglage
+                                                (atelier/routes_parrainage.py, docs/parrainage.md)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à
@@ -105,11 +109,14 @@ from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
 from . import gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import routes_parrainage
 from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
 from .couts import Tarifs
 from .essai import essayer
 from .forfaits import Abonnements
+from .parrainage import Parrainages
+from .parrainage import envoyer as envoyer_parrainage
 from .stripe import Stripe
 from .pilotage import TAILLE as TAILLE_RELEVE
 from .pilotage import Pilotage
@@ -341,9 +348,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     def liste_gabarits(qui: Identite = Depends(identite)):
         return {"gabarits": gabarits.lister()}
 
-    @r.post("/clients", status_code=201)
-    def creer_client(qui: Identite = Depends(identite), corps: dict = Body(...)):
-        megga(qui)
+    def nouveau_client(corps: dict) -> dict:
         if corps.get("gabarit") is not None:
             donnees = gabarits.nouvelle_config(corps["gabarit"], corps.get("client"), corps.get("nom_agent"))
         else:
@@ -352,6 +357,20 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         if versions.db.get_component(conf.id, include_deleted=True) is not None:
             raise Refus(409, "ce client existe déjà")
         return {"client": conf.id, **versions.creer(conf, "megga")}
+
+    @r.post("/clients", status_code=201)
+    async def creer_client(qui: Identite = Depends(identite), corps: dict = Body(...)):
+        megga(qui)
+        sortie = await bd(nouveau_client, corps)
+        if corps.get("parrain") in (None, ""):
+            return sortie
+        # Un code qui ne vaut pas n'empêche jamais la création : il est ignoré, et la réponse le dit.
+        try:
+            fait = await bd(parrainages.rattacher, sortie["client"], corps["parrain"])
+        except Refus as e:
+            return {**sortie, "parrainage": "ignore", "parrainage_motif": e.message}
+        await envoyer_parrainage(porte, fait["a_prevenir"])
+        return {**sortie, "parrainage": "rattache"}
 
     @r.get("/clients/{ident}")
     async def lire(ident: str, qui: Identite = Depends(identite)):
@@ -599,8 +618,10 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                           etats=EtatsAlertes(env["DATABASE_URL"]), porte=porte, rassembler_tout=rassembler_tout,
                           transport=transport_alertes)
     abonnements = Abonnements(env["DATABASE_URL"])
+    parrainages = Parrainages(env["DATABASE_URL"], reglages, abonnements)
     routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout)
+    routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")
     def tarifs(qui: Identite = Depends(identite)):
@@ -656,7 +677,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     # Stripe (atelier/routes_stripe.py) : sa route d'événements est hors de /atelier, sans jeton mais signée.
     stripe = Stripe(env["STRIPE_CLE"], transport_stripe) if env.get("STRIPE_CLE") else None
     routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
-                         client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe, secret=env.get("STRIPE_SIGNATURE"))
+                         client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe, secret=env.get("STRIPE_SIGNATURE"),
+                         parrainages=parrainages, porte=porte)
     app.include_router(r)
     return app
 
