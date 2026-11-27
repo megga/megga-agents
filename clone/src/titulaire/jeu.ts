@@ -53,6 +53,11 @@ export function partiesRestantes(m: Magasin): number {
   return Math.max(0, PARTIES_PAR_JOUR - (Number(n) || 0));
 }
 
+/** Une boîte mail que le jeu peut lire : branchée, avec le courrier (pas l'agenda seul, pas « à rebrancher »). */
+export async function boiteJouable(m: Magasin): Promise<boolean> {
+  return brancheDe(await jetonsBoite(m), "mail");
+}
+
 /** Sans ce qui est cité, sans la signature (« -- » et ce qui suit) : les deux réponses ont la même forme. */
 export const propre = (t: string) =>
   sansCitations(t)

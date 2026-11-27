@@ -12,7 +12,7 @@ import { type Acquis, calculer, type Dimension, DIMENSIONS, POIDS, type Score } 
 import * as banque from "./banque";
 import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
-import { PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
+import { boiteJouable, PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
@@ -157,6 +157,16 @@ export async function etat(m: Magasin) {
   const avant = [...h].reverse().find(([j]) => j <= ilYa7) ?? h[0];
   const ouvertes = await banque.ouvertes(m, e, maintenant);
   const aujourdhui = reponsesDuJour(m, e, maintenant);
+  const boite = await boiteJouable(m);
+  // La courbe : un point par jour des 90 derniers, le dernier score connu les jours sans apprentissage ni lecture.
+  const parJour = new Map(h);
+  let dernier = [...h].reverse().find(([j]) => j < jourDe(m, maintenant - 89 * JOUR_MS))?.[1];
+  const courbe: { jour: string; score: number }[] = [];
+  for (let k = 89; k >= 0; k--) {
+    const jour = jourDe(m, maintenant - k * JOUR_MS);
+    dernier = parJour.get(jour) ?? dernier;
+    if (dernier !== undefined) courbe.push({ jour, score: dernier });
+  }
   return {
     actif: e.actif,
     canaux: e.canaux,
@@ -173,12 +183,12 @@ export async function etat(m: Magasin) {
     maturite: s.maturite,
     joursApprentissage: e.jours,
     joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null,
-    prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui),
+    prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui, boite),
     questions: { repondues: Object.keys(e.repondues).length, ouvertes: ouvertes.length, aujourdhui, parJour: REPONSES_PAR_JOUR },
     // Le jeu « Qui a écrit ça ? » : la boîte qu'il lit, et les parties qu'on peut encore commencer aujourd'hui.
-    jeu: { boite: boiteBranchee(m), restantes: partiesRestantes(m), parJour: PARTIES_PAR_JOUR },
+    jeu: { boite, restantes: partiesRestantes(m), parJour: PARTIES_PAR_JOUR },
     direct: e.direct ? new Date(e.direct).toISOString() : null,
-    historique: h.slice(-90).map(([jour, score]) => ({ jour, score })),
+    historique: courbe,
   };
 }
 
@@ -187,21 +197,22 @@ export async function etat(m: Magasin) {
  * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte. La fidélité
  * se prouve au jeu (tant qu'il reste une partie aujourd'hui), puis par les propositions validées sans retouche (« valider »).
  */
-export function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number): { dimension: Dimension; geste: string } {
+export function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number, boiteMail: boolean): { dimension: Dimension; geste: string } {
   const d = s.prochaine;
   const reste = aujourdhui < REPONSES_PAR_JOUR;
   // La fidélité n'a pas de questions : quand le jeu est fermé pour aujourd'hui, n'importe quelle question fait encore avancer.
   const questions = reste && (d === "fidelite" ? ouvertes.length > 0 : ouvertes.some((q) => q.dimension === d));
-  const boite = boiteBranchee(m);
+  // Le jeu lit la boîte mail (boiteMail) ; les sources, n'importe quel compte branché.
+  const boite = boiteMail;
   if (d === "fidelite" && (!boite || partiesRestantes(m) > 0)) return { dimension: d, geste: boite ? "jeu" : "brancher" };
   if (questions) return { dimension: d, geste: "questions" };
   if (!e.actif) return { dimension: d, geste: "activer" };
   if (d === "habitudes" && !e.canaux.ecran) return { dimension: d, geste: "ecran" };
   if (d === "fidelite") return { dimension: d, geste: "valider" };
-  return { dimension: d, geste: boite ? "sources" : "brancher" };
+  return { dimension: d, geste: boiteBranchee(m) ? "sources" : "brancher" };
 }
 
-/** Une boîte mail branchée : le jeu la lit, et les comptes en direct aussi. */
+/** Un compte branché (Google ou Microsoft) : ses sources se choisissent. */
 function boiteBranchee(m: Magasin): boolean {
   return m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
 }

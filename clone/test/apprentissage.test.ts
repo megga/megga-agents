@@ -136,6 +136,8 @@ describe("les deux voies du learning score", () => {
     expect(e).toMatchObject({ actif: false, joursApprentissage: 1, joursSansApprendre: 0, questions: { repondues: 3, aujourdhui: 3 } });
     expect(e.score).toBeGreaterThan(1);
     expect(e.historique.at(-1).score).toBe(e.score);
+    // Un point par jour, sans trou : la courbe ne commence qu'au premier score connu.
+    expect(e.historique).toHaveLength(1);
 
     // Répondue deux fois, inconnue, ou avec un secret : refusée, rien n'est gardé.
     expect((await appel("/apprentissage/questions", jeton, { id: ecriture.id, reponse: "Encore une réponse assez longue." })).statut).toBe(400);
@@ -151,18 +153,32 @@ describe("les deux voies du learning score", () => {
   });
 });
 
+describe("la courbe des 90 jours", () => {
+  it("un point par jour : un jour sans apprentissage ni lecture garde le dernier score connu", async () => {
+    const { jeton, titulaire } = await inscrire("learning-courbe@exemple.fr");
+    const jour = (k: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - k * 86_400_000));
+    await dans(titulaire, async (m) => m.poser("apprentissage_historique", JSON.stringify([[jour(120), 3], [jour(10), 5], [jour(4), 8]])));
+    const h = (await appel("/apprentissage", jeton)).corps.historique;
+    expect(h).toHaveLength(90);
+    expect(h[0]).toEqual({ jour: jour(89), score: 3 });
+    expect(h.find((x: any) => x.jour === jour(7)).score).toBe(5);
+    expect(h.at(-1).jour).toBe(jour(0));
+  });
+});
+
 describe("le prochain pas, quand la fidélité rapporte le plus", () => {
   const score = { ...calculer(RIEN, { joursApprentissage: 0, joursSansApprendre: null }), prochaine: "fidelite" as const };
   const jour = new Date().toISOString().slice(0, 10);
   // Un magasin réduit à ce que lit le prochain pas : la boîte branchée et le compteur des parties du jour.
-  const faux = (reglages: Record<string, string>, boite = true) => ({ sql: (q: string) => (boite && q.includes("FROM comptes") ? [{ un: 1 }] : []), reglage: (c: string) => reglages[c] ?? null }) as any;
+  const faux = (reglages: Record<string, string>) => ({ sql: (q: string) => (q.includes("FROM comptes") ? [{ un: 1 }] : []), reglage: (c: string) => reglages[c] ?? null }) as any;
   const garde = (actif: boolean) => ({ actif, canaux: { comptes: true, ecran: false } }) as any;
   const ouvertes = [{ dimension: "ecriture" }] as any;
-  const geste = (m: any, actif: boolean, questions: any, aujourdhui: number) => apprentissage.prochainPas(m, garde(actif), score, questions, aujourdhui).geste;
+  const geste = (m: any, actif: boolean, questions: any, aujourdhui: number, boite = true) => apprentissage.prochainPas(m, garde(actif), score, questions, aujourdhui, boite).geste;
 
   it("le jeu tant qu'il reste une partie ; puis les questions, le mode Learning, et les propositions à valider", () => {
     expect(geste(faux({}), false, ouvertes, 0)).toBe("jeu");
-    expect(geste(faux({}, false), false, ouvertes, 0)).toBe("brancher");
+    // Sans boîte mail jouable (l'agenda seul, une boîte à rebrancher) : brancher, jamais un jeu qui ne commencerait pas.
+    expect(geste(faux({}), false, ouvertes, 0, false)).toBe("brancher");
     // Trois parties jouées aujourd'hui : le jeu est fermé, n'importe quelle question fait encore avancer.
     const ferme = faux({ jeu_parties_jour: `${jour}:3:3` });
     expect(geste(ferme, false, ouvertes, 0)).toBe("questions");

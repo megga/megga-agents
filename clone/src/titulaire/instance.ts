@@ -1295,7 +1295,8 @@ export class Titulaire extends DurableObject<Env> {
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
-    apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
+    // Un « oui » en lot n'apprend rien de neuf (C5) : il ne compte pas comme un jour d'apprentissage.
+    if (resultat !== "valide_lot") apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
     return { etat: resultat, distance: dist, ...envoi };
   }
 
