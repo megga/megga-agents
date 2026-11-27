@@ -136,18 +136,21 @@ export function Case({ coche, onChange, children }: { coche: boolean; onChange: 
 
 /**
  * Un choix parmi quelques valeurs, en pilules (rôle, périmètre, fin d'accès, la façon de créer). Au clavier, comme des boutons
- * radio : un seul arrêt de tabulation (le choisi), les flèches passent au suivant et le choisissent (lot D6).
+ * radio : un seul arrêt de tabulation (le choisi), les flèches passent au suivant et le choisissent, Début et Fin au premier
+ * et au dernier (lot D6).
  */
 export function Pilules<T extends string>({ nom, valeurs, valeur, onChoix }: { nom: string; valeurs: { id: T; nom: string; eteint?: boolean }[]; valeur: T; onChoix: (v: T) => void }) {
   const choisi = valeurs.findIndex((v) => v.id === valeur && !v.eteint);
   const arret = choisi >= 0 ? choisi : valeurs.findIndex((v) => !v.eteint);
   /** La flèche : la pilule suivante (ou précédente) qui n'est pas éteinte, en boucle ; elle est choisie et prend le focus. */
   function fleche(e: React.KeyboardEvent<HTMLButtonElement>, i: number) {
-    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const bout = e.key === "Home" ? valeurs.length - 1 : e.key === "End" ? 0 : null; // la recherche part du bout opposé
+    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "Home" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "End" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
+    const depart = bout ?? i;
     for (let k = 1; k <= valeurs.length; k++) {
-      const j = (i + pas * k + valeurs.length * k) % valeurs.length;
+      const j = (depart + pas * k + valeurs.length * k) % valeurs.length;
       if (valeurs[j].eteint) continue;
       onChoix(valeurs[j].id);
       (e.currentTarget.parentElement?.children[j] as HTMLElement | undefined)?.focus();

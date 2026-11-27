@@ -79,7 +79,7 @@ export function Confirmation({ titre, effet, bouton, onConfirmer, desactive = fa
       </DialogTrigger>
       <DialogContent showCloseButton={false} className={s.fenetre}>
         <DialogTitle className={s.titre}>{titre}</DialogTitle>
-        <DialogDescription className={effet ? s.effet : "sr-only"}>{effet || titre}</DialogDescription>
+        {effet && <DialogDescription className={s.effet}>{effet}</DialogDescription>}
         {erreur && (
           <p role="alert" className={s.erreur}>
             {erreur}

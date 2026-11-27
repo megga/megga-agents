@@ -359,7 +359,8 @@ export const TA = {
   lienPaiementCourt: "Lien de paiement",
   portailPaiementCourt: "Portail de paiement",
   copierLien: "Copier le lien",
-  rechargerQuestion: (nom: string, conversations: number, prix: string) => `Ajouter ${NOMBRE.format(conversations)} conversations à ${nom}, pour ${prix} ?`,
+  rechargerQuestion: (nom: string, conversations: number, prix: string) =>
+    `Ajouter ${NOMBRE.format(conversations)} ${conversations === 1 ? "conversation" : "conversations"} à ${nom}, pour ${prix} ?`,
   multipleVise: (n: number) => `Multiple visé ×${NOMBRE.format(n)}`,
   clientsAbonnes: (n: number) => (n === 1 ? "1 client" : `${NOMBRE.format(n)} clients`),
   rechargeDe: (conversations: number, prix: string) => `${NOMBRE.format(conversations)} conversations pour ${prix}`,
