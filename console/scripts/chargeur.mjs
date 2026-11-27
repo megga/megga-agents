@@ -1,5 +1,7 @@
 // Fait tourner un script TypeScript de la console sous Node, sans compilation ni dépendance (npm run admin:inviter).
-// Node retire lui-même les types (--experimental-transform-types) ; ce chargeur ne fait que la résolution que Next.js
+// Node efface lui-même les types, sans option depuis Node 22.18 (l'option --experimental-transform-types n'existe plus
+// en Node 26) : seulement une syntaxe effaçable, que tsconfig.json garde par erasableSyntaxOnly (ni propriété de
+// paramètre, ni enum, ni namespace). Ce chargeur ne fait que la résolution que Next.js
 // et Vitest font d'habitude : « @/x » vers console/src/x, et un chemin relatif sans extension complété sous console/,
 // en essayant "", .ts, .tsx, /index.ts. Tout le reste passe à la résolution de Node (--conditions=react-server rend
 // server-only vide). Les fichiers .ts de la console sont des modules ES.

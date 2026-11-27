@@ -38,11 +38,10 @@ export async function lier(b: Base, utilisateur: string, l: Lien): Promise<void>
 }
 
 export class RefusPorte extends Error {
-  constructor(
-    readonly statut: number,
-    message: string,
-  ) {
+  readonly statut: number;
+  constructor(statut: number, message: string) {
     super(message);
+    this.statut = statut;
   }
 }
 
