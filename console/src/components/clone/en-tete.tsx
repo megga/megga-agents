@@ -15,11 +15,11 @@ export function EnTeteEcran({ titre, children }: { titre: string; children?: Rea
   );
 }
 
-/** Le corps d'un écran : une colonne lisible, qui défile. */
-export function CorpsEcran({ children }: { children: React.ReactNode }) {
+/** Le corps d'un écran : une colonne lisible, qui défile ; large : deux colonnes sur ordinateur (Apprendre). */
+export function CorpsEcran({ children, large = false }: { children: React.ReactNode; large?: boolean }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-10 max-[760px]:px-3.5">
-      <div className="mx-auto flex max-w-[760px] flex-col gap-4">{children}</div>
+      <div className={`mx-auto flex flex-col gap-4 ${large ? "max-w-[1000px]" : "max-w-[760px]"}`}>{children}</div>
     </div>
   );
 }
