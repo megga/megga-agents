@@ -464,7 +464,6 @@ export const TC = {
     sources: "Choisir vos sources",
     connecter: "Connecter",
     boite: "Votre boîte mail",
-    reponsesDuJour: (n: number, sur: number) => `${n} / ${sur} réponses aujourd'hui`,
     passer: "Passer",
     envoyer: "Envoyer",
     toujoursVrai: "Toujours vrai",

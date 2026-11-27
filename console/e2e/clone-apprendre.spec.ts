@@ -129,7 +129,6 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await seance.getByRole("button", { name: "Terminer" }).click();
   await expect(seance).toHaveCount(0);
   expect(await score(page)).toBeGreaterThan(avant);
-  await expect(ecran.getByText(/^4 \/ 15 réponses aujourd'hui$/)).toBeVisible();
 
   // Une partie entière de « Qui a écrit ça ? » : le titulaire reconnaît sa réponse à chaque tour, sans confirmation.
   await ecran.getByRole("button", { name: "Jouer une partie" }).first().click();

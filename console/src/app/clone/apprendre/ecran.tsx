@@ -200,7 +200,6 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
               {second.bouton}
             </button>
           )}
-          <span className="-mt-1 text-center text-[13px] text-muted-ink tabular-nums">{A.reponsesDuJour(etat.questions.aujourdhui, etat.questions.parJour)}</span>
           {souci && (
             <span role="status" className="text-center text-[14px] text-muted-ink">
               {souci}
