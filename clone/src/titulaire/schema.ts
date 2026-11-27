@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 15;
+export const VERSION_SCHEMA = 16;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -69,6 +69,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   14: [],
   // L'activité de sécurité du compte (docs/clone-agent/24, étape 3), une table neuve (SCHEMA).
   15: [],
+  // La page Utilisation (docs/clone-agent/25) : les applications que chaque tâche a utilisées, des identifiants seulement.
+  16: ["ALTER TABLE taches ADD COLUMN services TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -89,6 +91,7 @@ export const PREUVES: [number, string, string][] = [
   [9, "taches", "cout"],
   [11, "serveurs", "connexion_c"],
   [12, "taches", "masques"],
+  [15, "taches", "services"],
 ];
 
 export const SCHEMA = `
@@ -146,11 +149,13 @@ CREATE TABLE IF NOT EXISTS questions (
   id INTEGER PRIMARY KEY, genre TEXT NOT NULL, ref INTEGER NOT NULL, autre INTEGER, texte_c TEXT NOT NULL, source TEXT NOT NULL,
   etat TEXT NOT NULL DEFAULT 'nouvelle', cree_le INTEGER NOT NULL, UNIQUE (genre, ref));
 
--- Le travail du clone.
+-- Le travail du clone. services : les applications que la tâche a utilisées (gmail, google_agenda, un service tiers), en
+-- JSON, pour la page Utilisation ; des identifiants seulement.
 CREATE TABLE IF NOT EXISTS taches (
   id TEXT PRIMARY KEY, origine TEXT NOT NULL, gamme TEXT NOT NULL, etat TEXT NOT NULL, fil_c TEXT,
   route TEXT, credits INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL, cause_c TEXT,
-  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0);
+  cout INTEGER NOT NULL DEFAULT 0, mission INTEGER, exterieur INTEGER NOT NULL DEFAULT 0, masques INTEGER NOT NULL DEFAULT 0,
+  services TEXT);
 -- La file « À valider » (C4.1). motif : pourquoi l'action attend (reglage, contenu, inconnu, engagement, premiere) ; seul
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 CREATE TABLE IF NOT EXISTS a_valider (

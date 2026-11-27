@@ -64,6 +64,7 @@ import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
 import * as apprendre from "./apprendre";
+import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
@@ -243,6 +244,12 @@ export class Titulaire extends DurableObject<Env> {
   async activite(): Promise<lectures.Activite[]> {
     this.m.titulaire;
     return lectures.activiteDe(this.m, "DESC");
+  }
+
+  /** La page Utilisation (docs/clone-agent/25) : les crédits de la période, jour par jour, par application et par agent. */
+  async utilisation(): Promise<Utilisation> {
+    this.m.titulaire;
+    return utilisation(this.m);
   }
 
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */

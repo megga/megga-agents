@@ -13,6 +13,7 @@ import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { noterService, serviceDuDomaine } from "./utilisation";
 
 const TOURS_MAX = 8;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
@@ -231,6 +232,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
         const service = String((a.entree ?? {}).service ?? "");
         const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service) : [];
         for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        // La page Utilisation : la tâche a ouvert ce service pour s'en servir.
+        if (neufs.length) noterService(m, id, service);
         resultats.push(
           neufs.length
             ? { type: "resultat", id: a.id, contenu: `Tools of ${service} are now available: ${neufs.map((o) => o.nom).join(", ")}.` }
@@ -367,6 +370,9 @@ async function executerOutil(
   // Ni après un contenu lu dans la tâche : un mail piégé n'écrit pas même une note à confirmer (le banc de C4.3).
   if (def.domaine === "memoire" && genre !== "lire" && (origine !== "titulaire" || aLu || aLuTiers))
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
+  // La page Utilisation (docs/clone-agent/25) : l'application que la tâche utilise, notée à l'appel, qu'il lise, agisse ou propose.
+  const service = tiers ? a.nom.slice(2, a.nom.indexOf("__")) : serviceDuDomaine(m, def.domaine);
+  if (service) noterService(m, tache, service);
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
