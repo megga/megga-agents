@@ -1,38 +1,22 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Confirmation } from "@/components/admin/confirmation";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { Bandeau, ErreursChamps } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc, zoneTexte } from "@/components/admin/formulaire";
-import { Pastille, PastillesEtat, type Etat } from "@/components/admin/pastille";
-import { Tableau } from "@/components/admin/tableau";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { estObjet, type ChampErreur } from "@/lib/admin/champs";
-import type { EtatClient } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
 
-// La liste des clients du moteur, déjà bornée au périmètre côté serveur : la recherche se fait ici, dans le navigateur
-// (entreprise, agent, identifiant). Dans un cadre étroit, les colonnes se replient sous l'entreprise. « Nouveau client » pour
-// qui peut créer : d'après un modèle par métier, ou d'une configuration entière (seule offerte si les modèles ou les zones ne se
-// lisent pas) ; derrière une confirmation (l'identifiant ne changera plus) ; l'atelier dit ce qui ne va pas, champ par champ.
-
-export type LigneClient = {
-  id: string;
-  entreprise: string | null;
-  agent: string | null;
-  version: string;
-  etat: EtatClient;
-  installation: { etat: Etat; texte: string };
-};
+// « Nouveau client » (la liste des clients est dans cadre.tsx) pour qui peut créer : d'après un modèle par métier, ou d'une
+// configuration entière (seule offerte si les modèles ou les zones ne se lisent pas) ; derrière une confirmation (l'identifiant
+// ne changera plus) ; l'atelier dit ce qui ne va pas, champ par champ.
 
 /** Ce que le formulaire du nouveau client propose : les modèles par métier et les zones ; avertissement : ils ne se lisent pas. */
 export type Creation = { gabarits: { id: string; titre: string }[]; zones: string[]; avertissement: string | null };
-
-const trouve = (l: LigneClient, q: string) => [l.entreprise, l.agent, l.id].some((v) => v?.toLocaleLowerCase("fr").includes(q));
 
 function Champ({ id, titre, aide, valeur, onChange }: { id: string; titre: string; aide?: string; valeur: string; onChange: (v: string) => void }) {
   return (
@@ -44,7 +28,7 @@ function Champ({ id, titre, aide, valeur, onChange }: { id: string; titre: strin
   );
 }
 
-function NouveauClient({ creation }: { creation: Creation }) {
+export function NouveauClient({ creation }: { creation: Creation }) {
   const router = useRouter();
   const modeles = creation.gabarits.length > 0 && creation.zones.length > 0;
   const [mode, setMode] = useState<"modele" | "config">(modeles ? "modele" : "config");
@@ -83,6 +67,7 @@ function NouveauClient({ creation }: { creation: Creation }) {
     try {
       const r = await envoyer<{ client: string }>("/api/admin/clients", "POST", corps());
       if (r) router.push(`/admin/clients/${encodeURIComponent(r.client)}/versions`);
+      router.refresh(); // la liste (clients/layout.tsx) ne se relit pas d'elle-même : le nouveau client y entre
     } catch (e) {
       setRefus(refusDe(e));
       throw e;
@@ -145,48 +130,5 @@ function NouveauClient({ creation }: { creation: Creation }) {
         </Confirmation>
       </div>
     </section>
-  );
-}
-
-export function Clients({ lignes, creation }: { lignes: LigneClient[]; creation: Creation | null }) {
-  const [recherche, setRecherche] = useState("");
-  const [nouveau, setNouveau] = useState(false);
-  const q = recherche.trim().toLocaleLowerCase("fr");
-  const vues = q ? lignes.filter((l) => trouve(l, q)) : lignes;
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          type="search"
-          aria-label={TA.rechercherClient}
-          placeholder={TA.rechercherClient}
-          value={recherche}
-          onChange={(e) => setRecherche(e.target.value)}
-          className={champ + " max-w-[360px] min-w-48 flex-1"}
-        />
-        {creation && (
-          <button type="button" aria-expanded={nouveau} onClick={() => setNouveau((n) => !n)}
-            className="trait h-10 rounded-full bg-bg px-4 text-[14px] font-semibold whitespace-nowrap text-ink hover:bg-hover aria-expanded:bg-hover">
-            {TA.nouveauClient}
-          </button>
-        )}
-      </div>
-      {creation && nouveau && <NouveauClient creation={creation} />}
-      <Tableau
-        colonnes={[TA.entreprise, TA.agent, TA.identifiant, TA.version, TA.etat, TA.installation]}
-        vide={lignes.length ? TA.aucunClientTrouve : TA.videClients}
-        replier={[1, 2, 3, 4, 5]}
-        lignes={vues.map((l) => [
-          <Link key="entreprise" href={`/admin/clients/${encodeURIComponent(l.id)}`} className="font-bold text-ink hover:underline">
-            {l.entreprise || l.id}
-          </Link>,
-          <span key="agent">{l.agent ?? ""}</span>,
-          <span key="id" className="whitespace-nowrap text-muted-ink">{l.id}</span>,
-          <span key="version" className="whitespace-nowrap">{l.version}</span>,
-          <PastillesEtat key="etat" etat={l.etat} />,
-          <Pastille key="installation" etat={l.installation.etat} texte={l.installation.texte} />,
-        ])}
-      />
-    </>
   );
 }

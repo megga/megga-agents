@@ -28,7 +28,7 @@ export function ChoixPays({ id, pays, liste }: { id: string; pays: string | null
               .catch((err: unknown) => setMessage(refusDe(err).erreur));
           });
         }}
-        className="w-48 max-w-full min-w-0 truncate rounded-lg bg-transparent text-[14px] text-muted-ink hover:text-ink"
+        className="max-w-full min-w-0 truncate rounded-lg bg-transparent text-[14px] text-muted-ink field-sizing-content hover:text-ink"
       >
         <option value="">{TA.aucunPays}</option>
         {liste.map((p) => (

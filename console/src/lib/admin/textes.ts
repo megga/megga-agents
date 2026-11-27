@@ -51,6 +51,11 @@ export const TA = {
 
   // La coquille
   railAdmin: "L'admin MEGGA",
+  // Le rail Dossiers (toile Console MEGGA, 27.11.2026) : les sections qui regroupent les pages, et le retour à la liste sur téléphone
+  argent: "Argent",
+  reglages: "Réglages",
+  sousPages: "Pages de la section",
+  retourClients: "Clients",
 
   // La page d'une invitation
   invitationTitre: "Rejoindre l'admin",

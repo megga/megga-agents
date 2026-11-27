@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GestesInstallation } from "@/app/admin/(espace)/clients/[id]/installation/installation";
 import PageInstallation from "@/app/admin/(espace)/clients/[id]/installation/page";
-import { Clients } from "@/app/admin/(espace)/clients/clients";
+import { NouveauClient } from "@/app/admin/(espace)/clients/clients";
 import PageClients from "@/app/admin/(espace)/clients/page";
 import PageInstallations from "@/app/admin/(espace)/installations/page";
 import { RefusChamps } from "@/lib/admin/atelier";
@@ -139,24 +139,33 @@ describe("l'onglet Installation", () => {
 });
 
 describe("le nouveau client", () => {
+  // Il s'ouvre à la place du dossier, par le « + » de la liste (?nouveau=1) ; la liste elle-même est dans clients/layout.tsx.
+  const page = (nouveau?: string) => PageClients({ searchParams: Promise.resolve(nouveau ? { nouveau } : {}) } as never);
+
   it("proposé à qui peut créer (clients.creer et tous les clients), avec les modèles et les zones", async () => {
-    expect(elements(await PageClients(), Clients)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
+    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
       zones: ["suisse", "europe", "client"], avertissement: null });
   });
 
   it("les modèles illisibles : toujours proposé, la configuration collée seule, avec l'avertissement qui dit pourquoi", async () => {
     simule.gabarits = new RefusChamps(502, TA.atelierInjoignable);
-    expect(elements(await PageClients(), Clients)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+  });
+
+  it("sans ?nouveau=1, la place reste calme et rien n'est lu", async () => {
+    simule.appels = [];
+    expect(elements(await page(), NouveauClient)).toEqual([]);
+    expect(simule.appels).toEqual([]);
   });
 
   it("un membre limité à une liste, ou sans clients.creer : ni le formulaire, ni les modèles lus", async () => {
     for (const qui of ["limite", "lecteur"]) {
       etat.qui = qui;
       simule.appels = [];
-      const arbre = await PageClients();
-      expect(elements(arbre, Clients)[0].props.creation, qui).toBeNull();
+      const arbre = await page("1");
+      expect(elements(arbre, NouveauClient), qui).toEqual([]);
       expect(html(arbre)).not.toContain(TA.nouveauClient);
-      expect(simule.appels).toEqual(["clients"]);
+      expect(simule.appels).toEqual([]);
     }
   });
 });

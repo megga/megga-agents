@@ -1,0 +1,94 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { Icone, type NomIcone } from "@/components/admin/icones";
+import { Compte } from "@/components/console/compte";
+import { Tete } from "@/components/console/tete";
+import { pageDe, sectionDe, type EntreeSection, type Section } from "@/lib/admin/sections";
+import { TA } from "@/lib/admin/textes";
+
+// Le rail de la console Dossiers (toile Console MEGGA, choix de Julien du 27.11.2026) : la tête, les cinq sections en icônes
+// Iconly, les Réglages et le menu du compte en bas. Sous 700 de large, il devient la barre du bas (libellés sous les icônes)
+// et l'engrenage des Réglages, puis le compte, passent en haut à droite. Les sections et leurs pages viennent du serveur
+// (sectionsRail), bornées aux droits.
+
+const ICONES: Record<Section, NomIcone> = { clients: "clients", vue: "vue", argent: "argent", journal: "journal", equipe: "equipe", reglages: "reglages" };
+
+const ENTREE =
+  "grid size-[46px] flex-none place-items-center rounded-[14px] text-muted-ink transition-colors hover:bg-eleve hover:text-ink aria-[current=page]:bg-champ aria-[current=page]:text-ink";
+/** Sur un téléphone, une section de la barre du bas : l'icône, son nom dessous. */
+const BARRE =
+  " @max-[700px]:flex @max-[700px]:size-auto @max-[700px]:min-w-0 @max-[700px]:flex-1 @max-[700px]:flex-col @max-[700px]:items-center @max-[700px]:justify-center @max-[700px]:gap-1 @max-[700px]:rounded-none @max-[700px]:hover:bg-transparent @max-[700px]:aria-[current=page]:bg-transparent";
+/** Les Réglages, en bas du rail ; sur un téléphone, l'engrenage seul en haut à droite, à côté du compte (cinq sections en bas). */
+const REGLAGES =
+  " mt-auto @max-[700px]:absolute @max-[700px]:top-3 @max-[700px]:right-[52px] @max-[700px]:z-20 @max-[700px]:mt-0 @max-[700px]:size-9 @max-[700px]:rounded-full @max-[700px]:hover:bg-champ";
+
+/** La coquille est ouverte : les fenêtres et les menus en portail prennent aussi les couleurs et la police de l'admin. */
+export function ActiverDossiers({ classes }: { classes: string }) {
+  useEffect(() => {
+    const racine = document.documentElement;
+    const ajoutees = ["dossiers-actif", ...classes.split(/\s+/).filter(Boolean)];
+    racine.classList.add(...ajoutees);
+    return () => racine.classList.remove(...ajoutees);
+  }, [classes]);
+  return null;
+}
+
+export function RailDossiers({ entrees, nom, image, consoleAgents }: {
+  entrees: EntreeSection[];
+  nom: string;
+  image: string | null;
+  consoleAgents: boolean;
+}) {
+  const chemin = usePathname();
+  const active = sectionDe(entrees, chemin)?.section ?? null;
+  return (
+    <nav
+      aria-label={TA.railAdmin}
+      className="flex w-[76px] flex-none flex-col items-center gap-1.5 bg-side pt-4 pb-3.5 @max-[700px]:h-[68px] @max-[700px]:w-full @max-[700px]:flex-row @max-[700px]:items-stretch @max-[700px]:gap-0 @max-[700px]:px-0.5 @max-[700px]:py-0"
+    >
+      <span className="mb-3 flex-none @max-[700px]:hidden">
+        <Tete couleur={0} yeux={0} className="w-[42px]" />
+      </span>
+      {entrees.map((e) => (
+        <Link
+          key={e.section}
+          href={e.href}
+          aria-label={e.texte}
+          title={e.texte}
+          aria-current={active === e.section ? "page" : undefined}
+          className={ENTREE + (e.section === "reglages" ? REGLAGES : BARRE)}
+        >
+          <Icone nom={ICONES[e.section]} className="size-6" />
+          <span aria-hidden className={"hidden text-[10.5px] leading-[14px] font-[500] tracking-[-0.15px] whitespace-nowrap" + (e.section === "reglages" ? "" : " @max-[700px]:block")}>{e.texte}</span>
+        </Link>
+      ))}
+      <div className="w-full flex-none [&_button>b]:hidden [&_button>svg]:hidden @max-[700px]:absolute @max-[700px]:top-3 @max-[700px]:right-2 @max-[700px]:z-20 @max-[700px]:w-9 @max-[700px]:[&_button]:p-0 @max-[700px]:[&>div]:static @max-[700px]:[&>div]:bg-transparent @max-[700px]:[&>div]:p-0 @max-[700px]:[&>div]:before:hidden">
+        <Compte entreprise={nom} image={image} monCompte="/admin/compte" lien={consoleAgents ? { href: "/", texte: TA.retourConsole } : undefined} />
+      </div>
+    </nav>
+  );
+}
+
+/**
+ * Les autres pages d'une section qui en a plusieurs (pas encore fondues dans ses dossiers), en raccourcis au-dessus de la page :
+ * jamais celle où l'on est, que son titre nomme déjà.
+ */
+export function SousPages({ entrees }: { entrees: EntreeSection[] }) {
+  const chemin = usePathname();
+  const e = sectionDe(entrees, chemin);
+  const ici = e && pageDe(e, chemin);
+  const autres = ici ? e.pages.filter((p) => p.href !== ici.href) : [];
+  if (!autres.length) return null;
+  return (
+    <nav aria-label={TA.sousPages} className="flex flex-none flex-wrap gap-1.5 px-8 pt-5 @max-[700px]:px-4 @max-[700px]:pt-3 @max-[700px]:pr-[100px]">
+      {autres.map((p) => (
+        <Link key={p.href} href={p.href} className="flex h-9 items-center rounded-full bg-carte px-3.5 text-[14px] font-[500] whitespace-nowrap text-muted-ink transition-colors hover:bg-champ hover:text-ink">
+          {p.texte}
+        </Link>
+      ))}
+    </nav>
+  );
+}

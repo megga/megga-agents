@@ -100,6 +100,8 @@ async function rejoindre(page: Page, lien: string, compte: { nom: string; courri
 }
 
 const rail = (page: Page) => page.getByRole("navigation", { name: TA.railAdmin });
+/** Les autres pages de la section ouverte (pas encore fondues dans ses dossiers), au-dessus de la page. */
+const sousPages = (page: Page) => page.getByRole("navigation", { name: TA.sousPages });
 const titre = (page: Page, nom: string) => page.getByRole("heading", { name: nom, level: 1, exact: true });
 
 /** La page ne défile pas de côté : ni le document, ni la zone de la page à droite du rail. */
@@ -336,7 +338,8 @@ test("un compte suspendu ne se connecte plus", async ({ browser, baseURL }) => {
 
   // Le superadmin le suspend, avec un motif, derrière une confirmation qui dit l'effet.
   const { contexte: chef, page } = await superadmin(browser, baseURL);
-  await rail(page).getByRole("link", { name: TA.comptes, exact: true }).click();
+  await rail(page).getByRole("link", { name: TA.clients, exact: true }).click();
+  await sousPages(page).getByRole("link", { name: TA.comptes, exact: true }).click();
   await expect(titre(page, TA.comptes)).toBeVisible();
   await page.screenshot({ path: "captures/admin-comptes.png", fullPage: true });
   await page.getByRole("link", { name: ORDINAIRE_ESSAI.entreprise, exact: true }).click();
@@ -372,10 +375,21 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
   const { contexte: chef, page } = await superadmin(browser, baseURL);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText(TA.clientsEnService, { exact: true })).toBeVisible({ timeout: 15_000 });
-  expect((await rail(page).boundingBox())?.width).toBeCloseTo(76, 0);
+  // Sur un téléphone, le rail devient la barre du bas, de toute la largeur (l'engrenage des Réglages passe en haut, au compte).
+  const barre = await rail(page).boundingBox();
+  expect(barre?.width).toBeCloseTo(390, 0);
+  expect((barre?.y ?? 0) + (barre?.height ?? 0)).toBeCloseTo(844, 0);
   expect(await deborde(page)).toBe(false);
-  const entrees = [TA.vueEnsemble, TA.analyses, TA.clients, TA.alertes, TA.installations, TA.comptes, TA.clientsPayants, TA.tarifs, TA.equipe, TA.journal];
-  await expect(rail(page).getByRole("link")).toHaveText(entrees);
+  // Les sections du rail Dossiers, chacune avec les pages d'avant qu'elle range : aucune ne se perd.
+  const sections: [string, string[]][] = [
+    [TA.clients, [TA.clients, TA.installations, TA.comptes]],
+    [TA.vueEnsemble, [TA.vueEnsemble, TA.analyses]],
+    [TA.argent, [TA.clientsPayants, TA.tarifs]],
+    [TA.journal, [TA.journal]],
+    [TA.equipe, [TA.equipe]],
+    [TA.reglages, [TA.alertes]],
+  ];
+  await expect(rail(page).getByRole("link")).toHaveText(sections.map(([section]) => section));
 
   for (const largeur of [390, 800]) {
     await page.setViewportSize({ width: largeur, height: 844 });
@@ -385,11 +399,16 @@ test("à 390 et à 800 px, en clair et en Nuit douce", async ({ browser, baseURL
       if (largeur === 800) expect(await tableauxQuiDefilent(page), `${ou}, ${largeur} px`).toEqual([]);
     };
 
-    // Chaque entrée du rail mène à sa page.
-    for (const entree of entrees) {
-      await rail(page).getByRole("link", { name: entree, exact: true }).click();
-      await expect(titre(page, entree)).toBeVisible({ timeout: 15_000 });
-      await sansDefilement(entree);
+    // Chaque section du rail mène à sa première page, puis à chacune des autres par les raccourcis de la section.
+    for (const [section, [premiere, ...autres]] of sections) {
+      await rail(page).getByRole("link", { name: section, exact: true }).click();
+      await expect(titre(page, premiere)).toBeVisible({ timeout: 15_000 });
+      await sansDefilement(premiere);
+      for (const autre of autres) {
+        await sousPages(page).getByRole("link", { name: autre, exact: true }).click();
+        await expect(titre(page, autre)).toBeVisible({ timeout: 15_000 });
+        await sansDefilement(autre);
+      }
     }
 
     // L'onglet des forfaits : le catalogue, l'abonnement d'un client et la recharge se règlent sans défiler de côté.

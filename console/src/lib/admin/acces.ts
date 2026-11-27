@@ -1,6 +1,7 @@
 import { Refus } from "@/lib/agents";
 import { DROITS, DROITS_EXTERNE, estDroit, SUPERADMIN, type Droit } from "./droits";
 import { TA } from "./textes";
+import type { EntreeSection, Section } from "./sections";
 
 // L'accès d'un membre : ses droits, son périmètre, et ce qu'il peut faire à l'équipe sans escalade.
 // Fonctions pures : la garde (garde.ts) les applique à chaque requête, l'écran ne fait que les suivre.
@@ -174,6 +175,39 @@ const RAIL: readonly { href: string; texte: string; droit: Droit | null }[] = [
 /** Les entrées du rail que les droits du membre ouvrent ; la vue d'ensemble pour tout membre. */
 export function entreesRail(a: Acces): { href: string; texte: string }[] {
   return RAIL.filter((e) => e.droit === null || peut(a, e.droit)).map(({ href, texte }) => ({ href, texte }));
+}
+
+/**
+ * Le rail « Dossiers » (toile Console MEGGA, choix de Julien du 27.11.2026) : cinq sections et les Réglages en bas. Chaque
+ * section regroupe des pages de l'admin d'avant, qui y restent atteignables par ses onglets tant qu'elles n'y sont pas fondues.
+ */
+// autres : des pages de la section qui ne sont pas dans ses onglets, car on y va d'ailleurs (Mon compte, par le menu du compte).
+const SECTIONS: readonly { section: Section; texte: string; pages: readonly { href: string; texte: string; droit: Droit | null }[]; autres?: string[] }[] = [
+  { section: "clients", texte: TA.clients, pages: [
+    { href: "/admin/clients", texte: TA.clients, droit: "clients.voir" },
+    { href: "/admin/installations", texte: TA.installations, droit: "clients.voir" },
+    { href: "/admin/comptes", texte: TA.comptes, droit: "comptes.voir" },
+  ] },
+  { section: "vue", texte: TA.vueEnsemble, pages: [
+    { href: "/admin", texte: TA.vueEnsemble, droit: null },
+    { href: "/admin/analyses", texte: TA.analyses, droit: "clients.voir" },
+  ] },
+  { section: "argent", texte: TA.argent, pages: [
+    { href: "/admin/payants", texte: TA.clientsPayants, droit: "couts.voir" },
+    { href: "/admin/tarifs", texte: TA.tarifs, droit: "couts.voir" },
+  ] },
+  { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
+  { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
+  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/alertes", texte: TA.alertes, droit: "clients.voir" }], autres: ["/admin/compte"] },
+];
+
+/** Les sections du rail que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
+export function sectionsRail(a: Acces): EntreeSection[] {
+  return SECTIONS.flatMap((s) => {
+    const pages = s.pages.filter((p) => p.droit === null || peut(a, p.droit)).map(({ href, texte }) => ({ href, texte }));
+    if (!pages.length) return [];
+    return [{ section: s.section, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
+  });
 }
 
 /**
