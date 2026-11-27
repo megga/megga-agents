@@ -107,8 +107,20 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
   - **Standard** (par défaut) : la règle de ce fichier ; un modèle extérieur ne voit que du pseudonymisé, jamais de classe A ;
   - **Strict** : rien ne sort, même pseudonymisé ; tout passe par les modèles maison (quelques tâches difficiles seront moins fines ou plus lentes, et le clone le dit) ;
   - **Ma machine** (offre Local) : rien ne quitte la machine (le réglage « Tout sur ma machine » de 11).
-- **Le journal de confidentialité**, dans l'app : pour chaque tâche, si elle est restée chez MEGGA ou si un « partenaire IA externe » a vu une version pseudonymisée, et combien d'éléments ont été masqués. Sans nommer le modèle (l'identité unique de 11) ; la politique de confidentialité, elle, nomme les sous-traitants.
+- **Le journal de confidentialité**, dans l'app : pour chaque tâche, si elle est restée chez MEGGA ou si un « partenaire IA externe » a vu une version pseudonymisée, et combien d'éléments ont été masqués. Sans nommer le modèle (l'identité unique de 11), ni dans l'app ni dans la politique de confidentialité, qui ne donne que les catégories de sous-traitants et leurs pays (décision de Julien, 27.11.2026).
 - **Marquer une source ou un domaine comme sensible**, en un geste ou en langage naturel (« tout ce qui touche à ma santé reste entre nous »).
+
+## Ce qui ne se voit pas de l'extérieur
+
+Décision de Julien (27.11.2026) : qui teste le site ou les modules ne doit rien apprendre de notre technique.
+
+- **Aucun partenaire IA nommé**, ni dans l'app, ni dans la politique de confidentialité, ni sur le site. La politique donne la catégorie et le pays (« un fournisseur de modèles d'IA, aux États-Unis »), le minimum de la nLPD (art. 19) et du RGPD (art. 13). Les noms restent dus en privé à qui les demande (RGPD art. 15, CJUE C-154/21) et aux clients entreprises dans leur contrat.
+- **Aucun code publié**, ni la passerelle ni ses règles, et **aucun résultat de test publié**.
+- **Rien de visible** : ni nom de fournisseur, ni nom de modèle, ni morceau de code dans le site, les modules, les en-têtes, les messages d'erreur ou les réponses du clone. Seul l'hébergeur reste visible dans le réseau, comme pour tout site qu'il sert.
+- **Les tests externes se font en boîte noire**, sans le code. L'audit de ce qui se voit se fait à la fin des lots.
+- **La preuve, sans rien révéler** : plus tard, des enclaves attestées dont seul un auditeur tenu au secret voit le code.
+
+Le point complet (marché, règles, recommandations) : [Le point sur la confidentialité](https://claude.ai/artifact/E46gMh99MyAxXFE26RiDNu), 27.11.2026.
 
 ## Ce que ça garantit, et ce que ça ne garantit pas
 
