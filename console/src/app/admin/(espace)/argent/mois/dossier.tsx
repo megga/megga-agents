@@ -12,7 +12,8 @@ import { DossierArgent } from "../cadre";
 import { BoutonRecharge } from "../recharge";
 
 // Le dossier du mois en cours (toile Console MEGGA, C-Argent) : le revenu, le coût, la marge et les conversations ; le coût
-// jour par jour et par poste ; les abonnements ; les abonnés bientôt à court (recharger, avec tarifs.regler) et ceux en
+// jour par jour et par poste ; les abonnements ; les abonnés bientôt à court (recharger, avec tarifs.regler, seulement hors
+// Stripe : un abonné relié à Stripe se recharge par sa carte) et ceux en
 // retard ; puis chaque abonné. La toile montre le revenu cumulé face au mois d'avant : sans historique ni revenu par jour à
 // l'atelier, c'est le coût par jour du relevé.
 
@@ -120,7 +121,7 @@ export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2"
             <Court
               key={l.client}
               l={l}
-              geste={recharge && l.forfait?.recharge && !l.rechargeEnCours ? (
+              geste={recharge && l.forfait?.recharge && !l.rechargeEnCours && !l.stripeRelie ? (
                 <BoutonRecharge client={l.client} nom={l.nom} conversations={l.forfait.recharge.conversations} prix={l.forfait.recharge.prix}
                   prixTexte={TA.montantEn(l.forfait.recharge.prix, m.devise)} />
               ) : l.rechargeEnCours ? <span className="text-[12.5px] text-muted-ink">{TA.rechargeEnCours}</span> : undefined}

@@ -28,6 +28,8 @@ export type LigneArgent = {
   multiple: number | null;
   proche: boolean;
   sansStripe: boolean;
+  /** Relié à Stripe : ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
+  stripeRelie: boolean;
   rechargeEnCours: boolean;
 };
 
@@ -93,6 +95,7 @@ export function moisArgent(v: VuePayants, r: Releves | null, a: Acces, noms: Rea
     multiple: memeDevise && l.cout > 0 && l.marge !== null ? arrondi(l.revenu / l.cout, 1) : null,
     proche: l.proche,
     sansStripe: !!l.stripe && !l.stripe.relie && l.abonnement.statut !== "parti",
+    stripeRelie: !!l.stripe?.relie,
     rechargeEnCours: !!l.stripe?.recharge_en_cours,
   }));
   // Le relevé des abonnés, jour par jour depuis le début du mois.

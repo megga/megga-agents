@@ -56,6 +56,12 @@ describe("le mois en cours d'Argent", () => {
     expect(m.statuts).toEqual({ actif: 1, essai: 1, retard: 1, parti: 0 });
   });
 
+  it("un abonné relié à Stripe le dit : sa recharge passe par sa carte", () => {
+    const relie = moisArgent({ ...vue, clients: [{ ...lignes[1], stripe: { relie: true, recharge_en_cours: false } }] }, null, a, noms, "2026-11-03");
+    expect(relie.courts[0]).toMatchObject({ stripeRelie: true, sansStripe: false });
+    expect(m.courts[0].stripeRelie).toBe(false);
+  });
+
   it("sans la même devise : ni marge ni multiple", () => {
     const autre = moisArgent({ ...vue, devise_couts: "USD", totaux: totauxDe(lignes, false) }, null, a, noms, "2026-11-03");
     expect([autre.marge, autre.multiple]).toEqual([null, null]);

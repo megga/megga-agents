@@ -235,9 +235,15 @@ describe("le dossier du mois (Argent)", () => {
     expect(simule.appels.sort()).toEqual(["clients", "payants", "releves 30"]);
   });
 
-  it("avec tarifs.regler : « Recharger » la recharge du forfait d'un abonné à court", async () => {
+  it("avec tarifs.regler : « Recharger » la recharge du forfait d'un abonné à court ; relié à Stripe, jamais à la main", async () => {
     etat.qui = "finance";
-    const h = await html(await mois());
-    expect(h).toContain(`>${TA.recharger}<`);
+    expect(await html(await mois())).toContain(`>${TA.recharger}<`);
+    const avant = PAYANTS.clients[0];
+    PAYANTS.clients[0] = { ...avant, stripe: { relie: true, recharge_en_cours: false } } as never;
+    try {
+      expect(await html(await mois())).not.toContain(`>${TA.recharger}<`);
+    } finally {
+      PAYANTS.clients[0] = avant;
+    }
   });
 });
