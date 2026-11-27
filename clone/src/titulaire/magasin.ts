@@ -54,6 +54,14 @@ export class Magasin {
   }
 
   reglage(cle: string): string | null {
+    // La coupure générale de MEGGA (COUPURE_GENERALE, docs/clone-agent/22) vaut une coupure de chaque titulaire : tout ce qui
+    // lit « coupe_megga » s'arrête (modèles, actions, envois, ingestion), sans rien écrire dans l'instance.
+    if (cle === "coupe_megga" && this.env.COUPURE_GENERALE === "1") return "1";
+    return this.brut(cle);
+  }
+
+  /** Le réglage tel qu'il est gardé dans l'instance, sans la coupure générale. */
+  brut(cle: string): string | null {
     return this.sql<{ valeur: string }>("SELECT valeur FROM reglages WHERE cle = ?", cle)[0]?.valeur ?? null;
   }
 

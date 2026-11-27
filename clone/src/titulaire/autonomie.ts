@@ -162,7 +162,9 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
     if (a.origine === "contenu") return { decision: "proposer", raison: "Cette demande vient d'un message reçu, pas de vous." };
     if (a.inconnus.length) return { decision: "proposer", raison: "Un destinataire est nouveau pour moi." };
   }
-  if (!a.dejaFait && a.genre === "envoyer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
+  // La première fois est toujours proposée (docs/clone-agent/05), pour tout ce qui change quelque chose : archiver, étiqueter,
+  // créer un événement, un outil tiers, pas seulement envoyer (décision de Thomas du 26.11.2026).
+  if (!a.dejaFait && a.genre !== "lire" && a.genre !== "preparer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
   return { decision: "agir", raison: "Dans ce que vous m'avez permis." };
 }
 

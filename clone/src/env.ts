@@ -22,6 +22,14 @@ export interface Env {
   COMPOSIO_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
+  /** « 1 » : un engagement ne se valide qu'après une authentification forte récente (la session le dit, docs/clone-agent/05). */
+  PLANCHER_PREUVE?: string;
+  /** « 1 » : la coupure générale (docs/clone-agent/22) ; chaque clone s'arrête comme coupé par MEGGA, les droits restent. */
+  COUPURE_GENERALE?: string;
+  /** Le contact du programme de signalement des failles (mailto: ou https:), pour security.txt (docs/clone-agent/22). */
+  SECURITE_CONTACT?: string;
+  /** La page publique de la politique de signalement, si elle existe. */
+  SECURITE_POLITIQUE?: string;
   CLE_ANNUAIRE: string;
   CLE_ZONE_EUROPE: string;
   CLE_ZONE_ETATS_UNIS?: string;
