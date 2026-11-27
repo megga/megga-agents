@@ -59,6 +59,7 @@ Chaque crédit est donné **une seule fois**, même si Stripe relivre l'événem
 
 - L'annuaire du clone ne garde que des identifiants opaques : qui a parrainé qui, l'état, les dates. Jamais un nom, jamais un courriel.
 - Le parrain ne voit jamais qui sont ses filleuls : seulement des nombres (inscrits, récompensés, plafond). Ses courriels disent « une personne que vous avez invitée », jamais un nom.
+- Chez le parrain, « inscrits » compte tous ceux qui se sont rattachés à son code, quel que soit leur état : un filleul récompensé (ou refusé) reste compté. Les totaux de MEGGA, eux, séparent les états (`inscrits` y est le nombre encore en attente de paiement).
 - À l'effacement d'un titulaire : son code disparaît ; ses parrainages comme filleul disparaissent ; ceux où il était parrain perdent son identifiant (gardés pour les totaux, sans lien vers personne).
 - Pour l'atelier, l'adresse des courriels est celle que l'entreprise a donnée à Stripe en payant (`customer_details.email`), gardée avec ses identifiants Stripe. Sans elle, pas de courriel : l'espace client montre tout de même ses parrainages.
 
