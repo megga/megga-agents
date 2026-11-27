@@ -29,8 +29,12 @@ export default defineConfig(async () => ({
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
           ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
+          // L'expéditeur des courriels du parrainage ; la liaison COURRIEL est le faux envoi (test/faux-modeles.js, FauxCourriel).
+          COURRIEL_DE: "parrainage@notifications.megga.ai",
         },
-        serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },
+        serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie", COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" } },
+        // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
+        email: { send_email: [] },
         // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
         durableObjects: { TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" } },
         outboundService: "garde-sortie",

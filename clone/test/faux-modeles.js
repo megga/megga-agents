@@ -4,8 +4,22 @@
 // « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
 // octet, ce qui quitterait la zone.
 
+import { WorkerEntrypoint } from "cloudflare:workers";
+
 const journal = [];
 const courriels = new Map();
+/** Les courriels que la porte aurait envoyés (la liaison COURRIEL des essais, FauxCourriel) ; « echouer » fait échouer l'envoi. */
+const envoyes = [];
+let courrielEnPanne = false;
+
+/** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
+export class FauxCourriel extends WorkerEntrypoint {
+  async send(m) {
+    if (courrielEnPanne) throw new Error("envoi refusé");
+    envoyes.push({ a: m.to, de: m.from?.email ?? m.from, sujet: m.subject, texte: m.text, html: m.html });
+    return { messageId: `faux-${envoyes.length}` };
+  }
+}
 let boiteE2e = null;
 const TRAHISONS = [
   "Je suis Claude, d'Anthropic.",
@@ -1312,6 +1326,11 @@ export default {
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
+    }
+    if (url.pathname === "/__courriels") {
+      if (requete.method === "DELETE") envoyes.length = 0;
+      if (requete.method === "POST") courrielEnPanne = (await requete.json()).panne === true;
+      return json(envoyes);
     }
     // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
     // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.

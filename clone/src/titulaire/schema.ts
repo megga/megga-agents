@@ -213,6 +213,9 @@ CREATE TABLE IF NOT EXISTS connexions (id INTEGER PRIMARY KEY, le INTEGER NOT NU
 
 -- Les événements de Stripe déjà appliqués : Stripe relivre un événement, qui ne doit jamais compter deux fois.
 CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL);
+-- Les crédits offerts déjà donnés (le parrainage, docs/parrainage.md) : l'empreinte de leur clé, jamais purgée, pour qu'un
+-- don rejoué ne compte jamais deux fois. L'empreinte seule : l'identifiant de l'autre titulaire ne reste pas ici.
+CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NULL);
 
 -- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
 -- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, lisibles par le titulaire

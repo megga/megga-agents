@@ -36,7 +36,11 @@
     // Le relais des connecteurs (lot C2.2) : la seule sortie vers les services des titulaires (Google).
     { "binding": "RELAIS", "service": "megga-clone-relais", "entrypoint": "Relais" }
   ],
+  // Les courriels du parrainage (docs/parrainage.md), écrits par l'instance du titulaire, seule à connaître son adresse.
+  "send_email": [{ "name": "COURRIEL" }],
   "vars": {
+    // L'expéditeur des courriels, sur un sous-domaine à part, ouvert à Email Sending.
+    "COURRIEL_DE": "parrainage@notifications.megga.ai",
     // Les zones ouvertes (feuille de route organique : l'Europe d'abord).
     "ZONES_OUVERTES": "europe",
     // La valve du gratuit : places gratuites ouvertes ce mois-ci (calculées chaque mois sur la marge).

@@ -50,12 +50,13 @@ Le prototype demandé par Thomas (21.11.2026) pour vérifier l'architecture de [
 | Mail reçu | `POST /demo/mail-entrant` (essai seulement) | tri par un modèle maison ; une demande venue d'un mail n'est jamais exécutée seule |
 | Pause, confidentialité | `POST /pause`, `POST /confidentialite` | tout en « observer » ; niveau strict : rien ne sort, même pseudonymisé |
 | Journal, notifications | `GET /journal`, `GET /notifications` | ce que le clone a fait ; le point du jour, composé sans modèle |
-| Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation |
+| Facturation | `POST /stripe` | événements signés (5 minutes) : offre, recharge, résiliation ; au premier abonnement payé d'un filleul, la récompense du parrainage (503 si un don échoue : Stripe relivre) |
+| Parrainage | `GET /parrainage`, `POST /parrainage/code` ; `parrain` à la naissance ; `GET /interne/admin/parrainages`, `POST /interne/admin/parrainages/code`, `POST /interne/admin/parrainages/refuser` (clé d'administration) | docs/parrainage.md : un code de 8 caractères créé à la première demande ; le filleul rattaché à sa naissance (un code mauvais est ignoré, jamais un refus) ; 100 crédits chacun au premier abonnement payé du filleul, jamais à une recharge ni à un essai gratuit ; 10 parrainages récompensés par an et par parrain ; même client Stripe que le parrain : refusé ; les crédits offerts ne périment pas ; notification et courriel par l'instance (liaison `COURRIEL`) ; l'annuaire ne garde que des identifiants opaques |
 | Relevé | `GET /interne/releves` | pour MEGGA : des nombres, jamais de contenu |
 | Console de MEGGA | `GET /interne/admin/totaux`, `GET /interne/admin/titulaire?id=`, `POST /interne/admin/couper`, `/relancer` (clé d'administration) | des totaux (zone, pays, offre, inscrits et actifs du jour et des 7 jours) et la fiche d'un titulaire par son identifiant opaque, en nombres seulement ; couper arrête tout appel de modèle et toute action (même validée), sans que le titulaire puisse le relancer, et le prévient ; la relance lui rend sa pause d'avant ; un pays ou une zone de moins de 5 titulaires se fond dans « autres », affiché seulement à partir de 5 ; les places gratuites restantes du mois |
 | Conversation | `POST /messages`, `GET /conversation` (`?avant=` pour remonter) | chaque demande et chaque réponse gardées chiffrées (2 000 messages au plus) ; les 12 derniers redonnés au clone avant la demande, balisés comme contexte, jamais dans ses consignes, et seulement ceux d'une tâche partie vers l'extérieur (jamais de classe A) |
 | Export | `GET /export` | tout, lisible |
-| Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi |
+| Effacement | `DELETE /compte`, ou `POST /interne/effacer` (la console, avec le compte) | l'instance vidée (clé comprise), l'annuaire aussi ; son code de parrainage et ses parrainages comme filleul disparaissent, ceux où il était parrain perdent son identifiant |
 
 ## Ce que les essais prouvent
 
