@@ -12,10 +12,13 @@ import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
 import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
+import { oublierPersonne, oublierPreference } from "./apprendre";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
   if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
+  // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
+  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {
@@ -248,8 +251,17 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!table) throw new Error("genre inconnu");
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
+    // Une personne oubliée emporte les décisions et leçons qui la visaient (lot C5) : son adresse, lue avant de l'effacer.
+    const courriel = c.genre === "personne" ? m.sql<{ courriel_c: string | null }>("SELECT courriel_c FROM personnes WHERE id = ?", c.id)[0]?.courriel_c : null;
+    // Une préférence apprise, retirée : son texte, gardé pour qu'elle ne revienne pas.
+    const preference = c.genre === "regle" ? m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ? AND dure = 0", c.id)[0]?.texte_c : null;
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
-    if (c.genre === "regle") oublierTraduction(m, c.id);
+    if (c.genre === "regle") {
+      oublierTraduction(m, c.id);
+      // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
+      if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
+    }
+    if (courriel) await oublierPersonne(m, await m.d(courriel, "personnes:courriel"));
     if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
     oublierVecteurs(m);
     return;
