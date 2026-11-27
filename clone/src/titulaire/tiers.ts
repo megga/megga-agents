@@ -562,7 +562,7 @@ export async function proposerConnexion(m: Magasin, service: string): Promise<st
   return CARTE_POSEE;
 }
 
-const CARTE_POSEE = "The connect button is on screen. The user connects the app themselves; you will be told when it is done. Do not claim it is connected.";
+const CARTE_POSEE = "The connect button is on screen. The user connects the app themselves; once connected, ouvrir_service lists it in a later message. Never say it is connected.";
 
 /** Les outils d'un service actif, quand le modèle l'ouvre. */
 export const outilsDe = (m: Magasin, id: string): DefOutil[] => outilsTiers(m).filter((o) => o.nom.startsWith(`${PREFIXE}${id}__`));
