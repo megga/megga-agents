@@ -1,15 +1,20 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Fleche } from "@/components/console/icones";
 import { Tete } from "@/components/console/tete";
+import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
+import { CarteApp } from "./connexion";
+import { lireJson } from "./gestes";
 
 // La conversation avec son clone (lot C1.5b) : lue à la porte par /api/clone/conversation, chaque message remis par
 // /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026). Après un échec,
-// la conversation est relue à la porte, qui fait foi : un message déjà traité n'est jamais à renvoyer.
+// la conversation est relue à la porte, qui fait foi : un message déjà traité n'est jamais à renvoyer. Une réponse peut porter
+// des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils.
 
-type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string };
+type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[] };
 
 /**
  * Une page de la conversation : les échanges à montrer, et, d'après la page brute, s'il y en a de plus anciens et d'où
@@ -19,19 +24,31 @@ type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: stri
 async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
   const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store" }).catch(() => null);
   if (!r?.ok) return null;
-  const brut = ((await r.json().catch(() => null)) as { echanges: Echange[] } | null)?.echanges;
+  const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
-  return { l: brut.filter((e) => e.texte.trim()), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
+  // Seules les cartes d'une réponse du clone qui proposent une application ; une réponse faite seulement d'elles se montre.
+  const l = brut.map((e): Echange => ({ id: e.id, auteur: e.auteur, texte: e.texte, ...(e.auteur === "clone" ? { cartes: cartesConnexion(e.cartes) } : {}) }));
+  return { l: l.filter((e) => e.texte.trim() || e.cartes?.length), plein: brut.length >= 50, premier: brut[0]?.id ?? null };
 }
 
-export function Conversation() {
+/** L'état de chaque application, relu dans la liste des outils : une carte sans état propose de la connecter. */
+async function lireEtats(): Promise<Map<string, string> | null> {
+  const l = await lireJson<ServeurOutils[]>("/api/clone/outils/liste");
+  return l ? new Map(l.map((s) => [s.id, s.etat])) : null;
+}
+
+/** retour : le retour de l'écran de connexion d'une application, partie d'une carte de la conversation. */
+export function Conversation({ retour = null }: { retour?: "branche" | "refuse" | "erreur" | null }) {
+  const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
+  const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);
   const [texte, setTexte] = useState("");
   const [attend, setAttend] = useState(false);
   const [synchro, setSynchro] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
+  // Branchée, la carte le dit ; seul un souci s'écrit.
+  const [erreur, setErreur] = useState<string | null>(retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
   const [annonce, setAnnonce] = useState("");
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
@@ -44,7 +61,18 @@ export function Conversation() {
   const enAttente = useRef(new Map<string, { t: string; connu: number }>());
   const plusAncien = useRef<number | string | null>(null);
 
+  const relireEtats = useCallback(async () => {
+    const e = await lireEtats();
+    if (e) setEtats(e);
+  }, []);
+
   useEffect(() => {
+    // Le retour de l'écran de connexion lu une fois : l'adresse redevient celle de la conversation.
+    if (retour) router.replace("/clone");
+  }, [retour, router]);
+
+  useEffect(() => {
+    void lireEtats().then((e) => e && setEtats(e));
     void lire().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
       if (page) {
@@ -144,7 +172,7 @@ export function Conversation() {
     setAttend(true);
     setAnnonce(TC.enAttente);
     const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte: t }) }).catch(() => null);
-    const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string } | null;
+    const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown } | null;
     // Un refus clair (texte refusé, trop de messages) : rien n'est parti. La bulle s'efface et le texte revient au champ.
     if (r && (r.status === 400 || r.status === 429)) {
       setAttend(false);
@@ -158,7 +186,10 @@ export function Conversation() {
       // Le tour est fini (une réponse vide aussi : seules des actions) ; puis les identifiants de la porte, avant le suivant.
       setAttend(false);
       setAnnonce(corps?.reponse ?? "");
-      if (corps?.reponse) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps.reponse! }]);
+      const cartes = cartesConnexion(corps?.cartes);
+      if (corps?.reponse || cartes.length) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes }]);
+      // Une application proposée : son état, avant qu'on n'y touche.
+      if (cartes.length) void relireEtats();
       setSynchro(true);
       // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
       incertain.current = !(await fusionner(t, connu)).trouve;
@@ -201,7 +232,10 @@ export function Conversation() {
             ) : (
               <div key={m.id} className="flex items-start gap-3">
                 <Tete couleur={0} yeux={0} className="w-11 flex-none pt-1" />
-                <div className="min-w-0 flex-1 pt-2 whitespace-pre-wrap">{m.texte}</div>
+                <div className="min-w-0 flex-1 pt-2">
+                  {m.texte.trim() && <div className="whitespace-pre-wrap">{m.texte}</div>}
+                  {m.cartes?.map((c) => <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} />)}
+                </div>
               </div>
             ),
           )}

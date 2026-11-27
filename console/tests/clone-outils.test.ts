@@ -4,7 +4,7 @@ import { POST as geste } from "@/app/api/clone/outils/geste/route";
 import { GET as liste } from "@/app/api/clone/outils/liste/route";
 import { GET as retour } from "@/app/api/clone/outils/route";
 import { oublierSessions } from "@/lib/clone";
-import { connexionAdmise } from "@/lib/clone-outils";
+import { cartesConnexion, connexionAdmise, logoAdmis } from "@/lib/clone-outils";
 import { type Apercu, estTiers, phrase, valeurArgument, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
@@ -108,6 +108,36 @@ describe("les gestes", () => {
     expect(["https://airtable.com/oauth2/v1/authorize", "https://access.stripe.com/mcp/oauth2/authorize", "https://mcp.atlassian.com/v1/authorize"].every((u) => connexionAdmise(u))).toBe(true);
   });
 
+  it("une application de Composio : son nom court à la porte, un lien seulement vers l'écran de Composio", async () => {
+    porte.reponse = { url: "https://connect.composio.dev/link/ln_abc" };
+    const r = await geste(ecrit({ geste: "brancher", id: "c-google_sheets" }));
+    expect(await r.json()).toEqual({ url: "https://connect.composio.dev/link/ln_abc" });
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications", corps: { slug: "google_sheets" } }]);
+    // L'écran d'un éditeur du catalogue n'est pas admis pour Composio, ni Composio pour un éditeur.
+    for (const [id, url] of [["c-notion", "https://mcp.notion.com/authorize"], ["notion", "https://connect.composio.dev/link/ln_abc"], ["c-notion", "https://connect.composio.dev.pirate.example/link"]]) {
+      porte.reponse = { url };
+      expect((await geste(ecrit({ geste: "brancher", id }))).status).toBe(503);
+    }
+    // Une réponse sans lien n'est jamais prise pour un branchement fait.
+    porte.reponse = { outils: 3 };
+    expect((await geste(ecrit({ geste: "brancher", id: "c-notion" }))).status).toBe(503);
+    // Un nom court qui n'en est pas un ne part pas.
+    porte.appels.length = 0;
+    for (const id of ["c-", "c-Notion", "c-a__b", `c-${"a".repeat(41)}`]) expect((await geste(ecrit({ geste: "brancher", id }))).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+  });
+
+  it("parti de la conversation, le témoin de retour y ramènera ; sinon, il s'efface", async () => {
+    porte.reponse = { url: "https://mcp.notion.com/authorize?state=s" };
+    const depuis = await geste(ecrit({ geste: "brancher", id: "notion", depuis: "conversation" }));
+    expect(depuis.headers.get("set-cookie")).toBe("clone-retour-outils=conversation; Path=/api/clone/outils; Max-Age=600; HttpOnly; Secure; SameSite=Lax");
+    const ailleurs = await geste(ecrit({ geste: "brancher", id: "notion" }));
+    expect(ailleurs.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    // Un refus ne pose rien.
+    porte.reponse = { url: "https://pirate.example/" };
+    expect((await geste(ecrit({ geste: "brancher", id: "notion", depuis: "conversation" }))).headers.get("set-cookie")).toBeNull();
+  });
+
   it("un refus de la porte dit seulement son genre", async () => {
     porte.statut = 400;
     for (const [erreur, attendu] of [
@@ -173,6 +203,18 @@ describe("le retour de l'éditeur", () => {
     expect(porte.appels.every((a) => a.chemin === "/applications/retour")).toBe(true);
   });
 
+  it("parti d'une carte de la conversation : retour dans la conversation, et le témoin s'efface", async () => {
+    const avec = (q: string) => retour(new Request(`https://app.megga.ai/api/clone/outils${q}`, { headers: { cookie: "autre=1; clone-retour-outils=conversation" } }));
+    const r = await avec(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`);
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone?outils=branche");
+    expect(r.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    expect((await avec("?error=access_denied&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone?outils=refuse");
+    // Sans le témoin : Mes comptes, et le témoin s'efface aussi.
+    const sans = await revenir("?code=abc&state=etat-1");
+    expect(sans.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=branche");
+    expect(sans.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
   it("Composio : un état qui n'en est pas un ne va pas à la porte ; une panne se dit ; sans session, la connexion", async () => {
     expect((await revenir("?composio=court&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
     expect((await revenir("?composio=&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
@@ -189,6 +231,28 @@ describe("le retour de l'éditeur", () => {
     porte.appels.length = 0;
     expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/connexion");
     expect(porte.appels).toEqual([]);
+  });
+});
+
+describe("les cartes de la conversation", () => {
+  it("seulement une application à connecter, bien formée ; un logo seulement de Composio", () => {
+    expect(
+      cartesConnexion([
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion" },
+        { genre: "connexion", service: "c-notes", nom: " Notes ", logo: "https://pirate.example/notes.png" },
+        { genre: "connexion", service: "notion", nom: "Notion encore" },
+        { genre: "compte", service: "google" },
+        { genre: "connexion", service: "../x", nom: "X" },
+        { genre: "connexion", service: "vide", nom: "  " },
+        null,
+      ]),
+    ).toEqual([
+      { service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion" },
+      { service: "c-notes", nom: "Notes" },
+    ]);
+    expect(cartesConnexion("x")).toEqual([]);
+    expect(cartesConnexion(undefined)).toEqual([]);
+    for (const u of ["http://logos.composio.dev/api/x", "https://logos.composio.dev.pirate.example/x", "https://a:b@logos.composio.dev/x", "javascript:alert(1)", 3]) expect(logoAdmis(u)).toBeNull();
   });
 });
 

@@ -1,12 +1,14 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { connexionAdmise } from "@/lib/clone-outils";
+import { connexionAdmise, slugComposio, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Brancher, accepter la nouvelle liste, retirer un serveur d'outils (lots C4.6a et C4.6b du clone). Le titulaire confirme
 // chaque geste à l'écran avant cet appel. Brancher un serveur où il se connecte rend le lien de l'écran de l'éditeur, et
-// seulement s'il mène chez un éditeur du catalogue.
+// seulement s'il mène chez un éditeur du catalogue. Une application de Composio (« c-<nom court> », lot C4.6c), proposée par
+// le clone dans la conversation, rend le lien de l'écran de Composio, et seulement lui. Parti de la conversation (sa carte),
+// le retour y ramène (témoin posé ici) ; sinon, à Mes comptes.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const id = (v: unknown) => (typeof v === "string" && /^[a-z0-9_-]{1,100}$/.test(v) ? v : null);
@@ -15,16 +17,22 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; empreinte?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { geste?: unknown; id?: unknown; empreinte?: unknown; depuis?: unknown } | null;
   const serveur = id(c?.id);
   if (!c || !serveur || !["brancher", "accepter", "retirer"].includes(c.geste as string)) return refus(400, TC.erreurChamps);
   if (c.geste === "accepter" && !(typeof c.empreinte === "string" && /^[a-f0-9]{64}$/.test(c.empreinte))) return refus(400, TC.erreurChamps);
+  // Une application de Composio : seulement la brancher (retirer passe par le même geste que les autres).
+  const slug = slugComposio(serveur);
+  if (serveur.startsWith("c-") && c.geste === "brancher" && !slug) return refus(400, TC.erreurChamps);
   try {
     if (c.geste === "brancher") {
-      const r = await auClone<{ url?: unknown; outils?: unknown }>(t.lien.titulaire, "/outils", { id: serveur }, process.env, 30_000);
-      if (r.url !== undefined) {
-        const url = connexionAdmise(r.url);
-        return url ? Response.json({ url }, { headers: { "cache-control": "no-store" } }) : refus(503);
+      const r = slug
+        ? await auClone<{ url?: unknown; outils?: unknown }>(t.lien.titulaire, "/applications", { slug }, process.env, 30_000)
+        : await auClone<{ url?: unknown; outils?: unknown }>(t.lien.titulaire, "/outils", { id: serveur }, process.env, 30_000);
+      if (r.url !== undefined || slug) {
+        const url = connexionAdmise(r.url, !!slug);
+        const temoin = temoinOutils(c.depuis === "conversation");
+        return url ? Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } }) : refus(503);
       }
       return Response.json({ outils: Number(r.outils) || 0 }, { headers: { "cache-control": "no-store" } });
     }

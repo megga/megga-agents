@@ -1,5 +1,6 @@
 import { auClone, RefusPorte } from "@/lib/clone";
 import { RETOUR_TEMOIN, type Fournisseur } from "@/lib/clone-accueil";
+import { RETOUR_OUTILS, temoinOutils } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { origines } from "@/lib/hotes";
 
@@ -49,7 +50,8 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
 
 /**
  * Le retour de l'écran de connexion d'un éditeur du catalogue (lot C4.6b du clone) : le code et l'état vont à la porte, au
- * nom du titulaire de la session ; puis retour à Mes comptes, qui dit seulement si c'est branché.
+ * nom du titulaire de la session ; puis retour à Mes comptes, qui dit seulement si c'est branché, ou à la conversation si
+ * la connexion est partie de sa carte (le témoin posé par le geste, qui s'efface).
  *
  * Composio (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « composio » (posé par le relais dans
  * l'adresse de retour, que Composio garde), puis ce que Composio ajoute, « status » (success ou failed) et
@@ -57,13 +59,15 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
  * Composio. Un échec y va aussi : l'essai y est clos, et le compte ouvert par ce lien retiré chez Composio.
  */
 export async function retourOutils(requete: Request): Promise<Response> {
+  const effacer = temoinOutils(false);
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
-    const u = new URL("/clone/comptes", espace(requete));
+    const conversation = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_OUTILS}=conversation`);
+    const u = new URL(conversation ? "/clone" : "/clone/comptes", espace(requete));
     u.searchParams.set("outils", resultat);
-    return new Response(null, { status: 303, headers: { location: u.toString() } });
+    return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });
   };
   const t = await titulaireDe(requete);
-  if (!t) return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString() } });
+  if (!t) return new Response(null, { status: 303, headers: { location: new URL("/connexion", espace(requete)).toString(), "set-cookie": effacer } });
   const q = new URL(requete.url).searchParams;
   if (q.has("composio")) {
     const etat = q.get("composio") ?? "";
