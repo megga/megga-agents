@@ -1038,7 +1038,7 @@ export class Titulaire extends DurableObject<Env> {
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
-      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est débranché.`, "notifications:texte"), Date.now());
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est déconnecté.`, "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
