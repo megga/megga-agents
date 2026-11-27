@@ -91,7 +91,7 @@ export const T = {
   agentIntrouvable: "Agent introuvable.",
   connectezVous: "Connectez-vous.",
   serviceIndisponible: "Le service ne répond pas. Réessayez dans un instant.",
-  agentsNonBranches: "L'équipe d'agents n'est pas encore branchée.",
+  agentsNonBranches: "L'équipe d'agents n'est pas encore connectée.",
 
   // L'accueil des entreprises (lot E2, nouveau) : la conversation qui prépare l'agent du client
   accueilBonjour: (entreprise: string) => `Bonjour ! Je vais préparer l'agent de ${entreprise}. Parlez-moi de votre entreprise : que faites-vous ?`,
@@ -118,12 +118,12 @@ export const T = {
   extraitIndisponible: "Cet extrait ne peut pas être joué pour l'instant.",
   jeChoisisVoix: (nom: string) => `Je choisis la voix ${nom}.`,
   voixChoisie: (nom: string) => `Voix choisie : ${nom}`,
-  brancher: "Brancher",
-  branche: "Branché",
+  brancher: "Connecter",
+  branche: "Connecté",
   ajouter: "Ajouter",
   jeVeuxOutil: (titre: string) => `Je veux ${titre}.`,
   outilAjoute: (titre: string) => `Outil ajouté : ${titre}`,
-  resteABrancher: "Un compte reste à brancher. Votre agent s'en servira dès qu'il le sera.",
+  resteABrancher: "Un compte reste à connecter. Votre agent s'en servira dès qu'il le sera.",
   miseEnServiceMegga: "Cette version change un réglage que MEGGA fait pour vous : MEGGA la mettra en service.",
 
   // L'espace du client (lot E4.1, nouveau) : le menu autour de l'accueil, l'agent en ligne et ses chiffres, alertes, versions
@@ -150,7 +150,7 @@ export const T = {
     conteneur_injoignable: "Agent injoignable",
     installation_silencieuse: "Installation sans nouvelles",
     installation_revoquee: "Installation déconnectée",
-    installation_absente: "Installation pas encore branchée",
+    installation_absente: "Installation pas encore connectée",
     agent_en_panne: "Agent en panne",
     licence_expiree: "Licence expirée",
     licence_hors_delai: "Licence à renouveler",

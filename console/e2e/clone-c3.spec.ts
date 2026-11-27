@@ -63,7 +63,7 @@ test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique"
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
@@ -73,8 +73,8 @@ test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique"
 
   // Mes sources, avant tout compte : un seul lien par service à brancher, même quand deux cartes en dépendent (Gmail).
   await page.goto(`${APP}/clone/sources`);
-  await expect(page.getByRole("link", { name: "Brancher Gmail" })).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Brancher Agenda Google" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Connecter Gmail" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
   await capture(page, "c3-0-sources-sans-compte");
   await page.goto(`${APP}/clone`);
 
@@ -82,15 +82,15 @@ test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique"
   const fil = page.getByTestId("fil-accueil-clone");
   await dire(page, "Je suis graphiste.");
   await dire(page, "Mes factures partent de mon Gmail.");
-  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Brancher Gmail" }).click();
-  await confirmer(page, "Brancher Gmail");
+  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(`${APP}/clone`);
   await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
 
   // Mes sources : les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
   await page.goto(`${APP}/clone/sources`);
   // L'agenda n'est pas branché : sa carte mène à Mes comptes, et ne le dit qu'une fois.
-  await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Brancher Agenda Google" })).toHaveAttribute("href", "/clone/comptes");
+  await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/comptes");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");

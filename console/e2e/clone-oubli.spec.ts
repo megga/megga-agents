@@ -45,7 +45,7 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   const d = page.getByRole("dialog");
   await d.getByRole("button", { name: "Créer mon clone", exact: true }).click();

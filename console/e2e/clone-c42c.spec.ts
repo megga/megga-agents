@@ -62,7 +62,7 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
@@ -74,8 +74,8 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
 
   // L'agenda branché, puis les actions autorisées.
   await page.goto(`${APP}/clone/comptes`);
-  await page.getByTestId("brancher-google_agenda").getByRole("button", { name: "Brancher Agenda Google" }).click();
-  await confirmer(page, "Brancher Agenda Google");
+  await page.getByTestId("brancher-google_agenda").getByRole("button", { name: "Connecter Agenda Google" }).click();
+  await confirmer(page, "Connecter Agenda Google");
   await page.getByTestId("lecture-google_agenda").getByRole("button", { name: "Autoriser les actions" }).click();
   await confirmer(page, "Autoriser les actions");
   await expect(page.getByTestId("agir-google_agenda")).toBeVisible();
