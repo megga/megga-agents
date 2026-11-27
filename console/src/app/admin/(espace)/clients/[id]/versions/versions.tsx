@@ -8,7 +8,8 @@ import { Fait } from "@/components/admin/erreurs";
 import { TA } from "@/lib/admin/textes";
 
 // Le pilotage d'une version (clients.piloter) : la mettre en service, y revenir, la forcer, ou la relancer après un écart,
-// chacun derrière une confirmation qui dit son effet. La route refait les contrôles : l'écran les suit.
+// chacun derrière une confirmation qui dit son effet (gardé, choix de Julien du lot D6). La route refait les contrôles : l'écran
+// les suit.
 
 type Geste = { titre: string; bouton: string; effet: string; forcer: boolean };
 
@@ -46,6 +47,7 @@ export function GestesVersion({ id, version, enService, ecart, ordre }: {
           titre={geste.titre}
           effet={geste.effet}
           bouton={geste.bouton}
+          plein={geste.bouton !== TA.revenirVersion}
           onConfirmer={async () => {
             const r = await envoyer<{ pilotage?: { ordre?: number } }>(`/api/admin/clients/${encodeURIComponent(id)}/versions/${version.numero}/activer`,
               "POST", geste.forcer ? { forcer: true } : {});

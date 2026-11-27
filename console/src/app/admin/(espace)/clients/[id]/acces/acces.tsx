@@ -1,161 +1,173 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Confirmation } from "@/components/admin/confirmation";
-import { envoyer } from "@/components/admin/envoyer";
-import { Fait } from "@/components/admin/erreurs";
-import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
-import { Pastille } from "@/components/admin/pastille";
+import { useDemande } from "@/components/admin/demande";
+import { CaseLigne, HautBloc, LigneBloc, Visage } from "@/components/admin/dossiers";
+import { envoyer, refusDe } from "@/components/admin/envoyer";
+import { ErreursChamps } from "@/components/admin/erreurs";
+import { MenuCompte, type GestesSurCompte } from "@/components/admin/gestes-compte";
+import { Bas, CHAMP, Fenetre, MenuPlus, PETIT_PLEIN, useGeste } from "@/components/admin/gestes-dossier";
 import { SecretUnique } from "@/components/admin/secret";
-import { Tableau } from "@/components/admin/tableau";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
 
-// Les gestes de l'onglet Accès : reprendre ou rendre la main (clients.piloter) ; créer un jeton, retirer les jetons, créer ou
-// retirer une clé de logiciel (acces.gerer). Chacun derrière une confirmation qui dit son effet. Un jeton ou une clé n'est
-// tenu que par SecretUnique, le temps de le copier : fermé, il est oublié (aucun autre état ne le garde).
+// Les gestes de l'onglet Accès d'un client (toile Console MEGGA, C-Clients, lot D5) : ses comptes (comptes.gerer, et la main
+// sur chacun : peutSuspendre, peutRetirerDoubleAuthentification), ses jetons et les clés de ses logiciels (acces.gerer). Ce qui
+// coupe ou retire passe par le « … » de sa ligne et se confirme ; suspendre demande son motif. Un jeton ou une clé n'est tenu
+// que par SecretUnique, le temps de le copier : fermé, il est oublié.
 
-const adresse = (id: string) => `/api/admin/clients/${encodeURIComponent(id)}`;
+const client = (id: string) => `/api/admin/clients/${encodeURIComponent(id)}`;
 
-/** Qui tient l'agent : reprendre la main (seul MEGGA met alors en service) ou la rendre au client. */
-export function Main({ id, gere }: { id: string; gere: boolean }) {
-  const router = useRouter();
-  const [fait, setFait] = useState<string | null>(null);
-  const bouton = gere ? TA.rendreMain : TA.reprendreMain;
+/** Un message sous les lignes : un refus (rouge) ou un avertissement rendu par la route (ambre). */
+type Message = { texte: string; classe: string } | null;
+
+function Ligne({ message }: { message: Message }) {
+  return message ? <p role={message.classe === "text-rouge" ? "alert" : "status"} className={"m-0 text-[13px] font-[500] " + message.classe}>{message.texte}</p> : null;
+}
+
+/** Un compte du client, tel que sa ligne le montre, avec les gestes que le membre a la main de faire. */
+export type CompteLigne = GestesSurCompte & { image: string | null; sous: string; droite: string };
+
+/** Les comptes du client : une ligne chacun ; avec comptes.gerer, le « … » de ce que le membre a la main de faire. */
+export function ComptesClient({ comptes, gerer }: { comptes: CompteLigne[]; gerer: boolean }) {
+  if (!comptes.length) return <p className="m-0 py-2 text-[14px] text-faint">{TA.aucunCompte}</p>;
   return (
-    <section className={cadre}>
-      <h2 className={titreBloc}>{TA.quiTientAgent}</h2>
-      <p className="m-0 text-[14px]">{gere ? TA.tenuParMeggaPhrase : TA.tenuParClient}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Confirmation
-          titre={gere ? TA.rendreTitre : TA.reprendreTitre}
-          effet={gere ? TA.rendreEffet : TA.reprendreEffet}
-          bouton={bouton}
-          onConfirmer={async () => {
-            const r = await envoyer<{ gere_par_megga: boolean }>(`${adresse(id)}/reprise`, "POST", { gere_par_megga: !gere });
-            setFait(r?.gere_par_megga ? TA.mainReprise : TA.mainRendue);
-            router.refresh();
-          }}
-        >
-          {bouton}
-        </Confirmation>
-        <Fait texte={fait} />
-      </div>
-    </section>
+    <>
+      {comptes.map((c) => (
+        <LigneBloc key={c.id} gauche={<Visage nom={c.nom} image={c.image} />} nom={c.nom} sous={c.sous} droite={<span className="text-faint">{c.droite}</span>}>
+          {gerer && <MenuCompte c={c} />}
+        </LigneBloc>
+      ))}
+    </>
   );
 }
 
-/** Les jetons du client : aucune route ne les liste ; en créer un (montré une fois), ou les retirer tous. */
-export function Jetons({ id }: { id: string }) {
+/** Les jetons du client : aucune route ne les liste ; en créer un (montré une fois), ou les retirer tous (dans le « … »). */
+export function Jetons({ id, nom }: { id: string; nom: string }) {
+  const { demander, fenetre } = useDemande();
   const [secret, setSecret] = useState<string | null>(null);
-  const [fait, setFait] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message>(null);
+
+  async function creer() {
+    setMessage(null);
+    try {
+      const r = await envoyer<{ jeton: string }>(`${client(id)}/jetons`, "POST");
+      setSecret(r?.jeton ?? null);
+    } catch (e) {
+      setMessage({ texte: refusDe(e).erreur, classe: "text-rouge" });
+    }
+  }
+
+  async function retirer() {
+    setMessage(null);
+    try {
+      const r = await envoyer<{ retires: number }>(`${client(id)}/jetons`, "DELETE");
+      setMessage({ texte: TA.jetonsRetires(r?.retires ?? 0), classe: "text-ok" });
+    } catch (e) {
+      setMessage({ texte: refusDe(e).erreur, classe: "text-rouge" });
+    }
+  }
+
   return (
-    <section className={cadre}>
-      <h2 className={titreBloc}>{TA.jetonsClient}</h2>
-      <p className="m-0 text-[13.5px] text-muted-ink">{TA.jetonsSansListe}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Confirmation
-          titre={TA.creerJetonTitre}
-          effet={TA.creerJetonEffet}
-          bouton={TA.creerJeton}
-          onConfirmer={async () => {
-            const r = await envoyer<{ jeton: string }>(`${adresse(id)}/jetons`, "POST");
-            setFait(null);
-            setSecret(r?.jeton ?? null);
-          }}
-        >
-          {TA.creerJeton}
-        </Confirmation>
-        <Confirmation
-          titre={TA.retirerJetonsTitre}
-          effet={TA.retirerJetonsEffet}
-          bouton={TA.retirerJetons}
-          onConfirmer={async () => {
-            const r = await envoyer<{ retires: number }>(`${adresse(id)}/jetons`, "DELETE");
-            setFait(TA.jetonsRetires(r?.retires ?? 0));
-          }}
-        >
-          {TA.retirerJetons}
-        </Confirmation>
-      </div>
-      <Fait texte={fait} />
+    <>
+      <HautBloc titre={TA.jetons}>
+        <button type="button" onClick={() => demander(TA.creerJetonPour(nom), TA.creer, () => void creer())} className={PETIT_PLEIN}>{TA.creerJeton}</button>
+        <MenuPlus nom={TA.plusDeGestes} elements={[{ texte: TA.retirerJetons, rouge: true, faire: () => demander(TA.retirerJetonsTitre, TA.retirerJetons, () => void retirer()) }]} />
+      </HautBloc>
+      <Ligne message={message} />
       <SecretUnique valeur={secret} onFermer={() => setSecret(null)} />
-    </section>
+      {fenetre}
+    </>
   );
 }
 
 /** Une clé telle que l'écran la montre : jamais la clé elle-même, que l'atelier ne garde pas. */
 export type CleVue = { id: string; logiciel: string; parMinute: number | null; creeLe: string; retireeLe: string | null };
 
-/** Les clés des logiciels du client : la liste, en retirer une, en créer une (montrée une fois). */
-export function Cles({ id, cles }: { id: string; cles: CleVue[] }) {
-  const router = useRouter();
+/** Les clés des logiciels du client : une ligne chacune, Retirer dans son « … ». */
+export function ClesLogiciels({ id, cles }: { id: string; cles: CleVue[] }) {
+  const { erreur, faire } = useGeste();
+  const { demander, fenetre } = useDemande();
+  if (!cles.length) return <p className="m-0 py-2 text-[14px] text-faint">{TA.videCles}</p>;
+  return (
+    <>
+      {cles.map((c) => (
+        <LigneBloc
+          key={c.id}
+          gauche={<CaseLigne nom="cadenas" />}
+          nom={c.logiciel}
+          sous={c.retireeLe ? TA.retireeLe(c.retireeLe) : TA.cleCreeeLe(c.creeLe, c.parMinute === null ? null : TA.nombre(c.parMinute))}
+          sousClasse={c.retireeLe ? "text-faint" : "text-muted-ink"}
+        >
+          {!c.retireeLe && (
+            <MenuPlus
+              nom={TA.gestesPour(c.logiciel)}
+              elements={[{ texte: TA.retirer, rouge: true, faire: () => demander(TA.retirerCleTitre(c.logiciel), TA.retirer, () => void faire(`${client(id)}/cles/${encodeURIComponent(c.id)}`, "DELETE")) }]}
+            />
+          )}
+        </LigneBloc>
+      ))}
+      {erreur && <p role="alert" className="m-0 text-[13px] font-[500] text-rouge">{erreur}</p>}
+      {fenetre}
+    </>
+  );
+}
+
+/** « Créer une clé », en haut du bloc : le logiciel et son débit par minute (vide : celui de l'atelier) ; la clé, montrée une fois. */
+export function CreerCle({ id }: { id: string }) {
+  const { router } = useGeste();
+  const [ouvert, setOuvert] = useState(false);
   const [logiciel, setLogiciel] = useState("");
   const [parMinute, setParMinute] = useState("");
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
 
-  async function creer() {
-    const debit = parMinute.trim() === "" ? {} : { par_minute: Number(parMinute) };
-    const r = await envoyer<{ cle: string }>(`${adresse(id)}/cles`, "POST", { logiciel: logiciel.trim(), ...debit });
-    setLogiciel("");
-    setParMinute("");
-    setSecret(r?.cle ?? null);
-    router.refresh();
+  async function creer(e: React.FormEvent) {
+    e.preventDefault();
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      const debit = parMinute.trim() === "" ? {} : { par_minute: Number(parMinute) };
+      const r = await envoyer<{ cle: string }>(`${client(id)}/cles`, "POST", { logiciel: logiciel.trim(), ...debit });
+      setOuvert(false);
+      setSecret(r?.cle ?? null);
+      router.refresh();
+    } catch (x) {
+      setErreur(refusDe(x).erreur);
+    } finally {
+      setEnvoi(false);
+    }
   }
 
   return (
-    <section className={cadre}>
-      <h2 className={titreBloc}>{TA.clesLogiciels}</h2>
-      <Tableau
-        colonnes={[TA.logiciel, TA.identifiant, TA.parMinute, TA.creeeLe, TA.etat]}
-        vide={TA.videCles}
-        replier={[1, 2, 3, 4]}
-        lignes={cles.map((c) => [
-          <b key="logiciel" className="font-bold wrap-anywhere">{c.logiciel}</b>,
-          <span key="id" className="whitespace-nowrap text-muted-ink">{c.id}</span>,
-          <span key="debit" className="tabular-nums">{c.parMinute === null ? TA.inconnu : TA.nombre(c.parMinute)}</span>,
-          <span key="cree" className="whitespace-nowrap">{c.creeLe}</span>,
-          c.retireeLe ? (
-            <Pastille key="etat" etat="faint" texte={TA.retireeLe(c.retireeLe)} />
-          ) : (
-            <span key="etat" className="flex flex-wrap items-center gap-2">
-              <Pastille etat="ok" texte={TA.enService} />
-              <Confirmation
-                titre={TA.retirerCleTitre(c.logiciel)}
-                effet={TA.retirerCleEffet}
-                bouton={TA.retirer}
-                onConfirmer={async () => {
-                  await envoyer(`${adresse(id)}/cles/${encodeURIComponent(c.id)}`, "DELETE");
-                  router.refresh();
-                }}
-              >
-                {TA.retirer}
-              </Confirmation>
-            </span>
-          ),
-        ])}
-      />
-      <div className="grid gap-3.5 min-[761px]:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="cle-logiciel" className={etiquette}>{TA.logiciel}</Label>
-          <Input id="cle-logiciel" value={logiciel} maxLength={20} autoComplete="off" onChange={(e) => setLogiciel(e.target.value)} className={champ} />
-          <span className="text-[12.5px] text-faint">{TA.logicielAide}</span>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="cle-debit" className={etiquette}>{TA.parMinute}</Label>
-          <Input id="cle-debit" type="number" inputMode="numeric" min={1} max={600} step={1} value={parMinute} onChange={(e) => setParMinute(e.target.value)}
-            className={champ} />
-          <span className="text-[12.5px] text-faint">{TA.parMinuteAide}</span>
-        </div>
-      </div>
-      <div>
-        <Confirmation titre={TA.creerCleTitre(logiciel.trim())} effet={TA.creerCleEffet} bouton={TA.creerCle} onConfirmer={creer}>
-          {TA.creerCle}
-        </Confirmation>
-      </div>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setLogiciel("");
+          setParMinute("");
+          setErreur(null);
+          setOuvert(true);
+        }}
+        className={PETIT_PLEIN}
+      >
+        {TA.creerCle}
+      </button>
+      <Fenetre ouvert={ouvert} onFermer={() => setOuvert(false)} titre={TA.nouvelleCle}>
+        <form onSubmit={creer} className="flex flex-col gap-[22px]">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-[500] text-muted-ink">{TA.logiciel}</span>
+            <input value={logiciel} maxLength={20} autoComplete="off" onChange={(e) => setLogiciel(e.target.value)} className={CHAMP} />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-[500] text-muted-ink">{TA.parMinute}</span>
+            <input type="number" inputMode="numeric" min={1} max={600} step={1} value={parMinute} onChange={(e) => setParMinute(e.target.value)} className={CHAMP} />
+          </label>
+          <ErreursChamps erreur={erreur} />
+          <Bas onAnnuler={() => setOuvert(false)} bouton={TA.creer} pret={!!logiciel.trim()} envoi={envoi} />
+        </form>
+      </Fenetre>
       <SecretUnique valeur={secret} onFermer={() => setSecret(null)} />
-    </section>
+    </>
   );
 }

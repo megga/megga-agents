@@ -40,7 +40,7 @@ function charger(fichier: File): Promise<HTMLImageElement> {
 const enBlob = (c: HTMLCanvasElement, type: string) => new Promise<Blob | null>((r) => c.toBlob(r, type, 0.85));
 
 /** Le carré du centre, réduit à 256 × 256, en WebP ; en JPEG si le navigateur ne sait pas écrire du WebP. */
-async function recadrer(fichier: File): Promise<Blob> {
+export async function recadrer(fichier: File): Promise<Blob> {
   const img = await charger(fichier);
   const cote = Math.min(img.naturalWidth, img.naturalHeight);
   if (!cote) throw new Error(TA.photoIllisible);
@@ -59,7 +59,7 @@ async function recadrer(fichier: File): Promise<Blob> {
 }
 
 /** Les octets d'un Blob en base64, sans l'en-tête data:. */
-function base64(blob: Blob): Promise<string> {
+export function base64(blob: Blob): Promise<string> {
   return new Promise((resoudre, rejeter) => {
     const lecteur = new FileReader();
     lecteur.onload = () => resoudre(String(lecteur.result).split(",", 2)[1] ?? "");
