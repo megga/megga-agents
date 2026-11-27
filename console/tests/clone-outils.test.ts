@@ -142,6 +142,54 @@ describe("le retour de l'éditeur", () => {
     etat.titulaire = null;
     expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/connexion");
   });
+
+  // Composio (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « composio », puis « status » et
+  // « connected_account_id » que Composio ajoute. Ni code ni « state ».
+  const ETAT = "e".repeat(32);
+  const branche = "https://app.megga.ai/clone/comptes?outils=branche";
+  const refuse = "https://app.megga.ai/clone/comptes?outils=refuse";
+  it("Composio : l'état, le compte et le statut à la porte, puis Mes comptes", async () => {
+    const r = await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc-123`);
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe(branche);
+    expect(porte.appels).toEqual([{ methode: "POST", chemin: "/applications/retour", corps: { etat: ETAT, compte: "ca_abc-123", statut: "success" } }]);
+  });
+
+  it("Composio : un échec va aussi à la porte, qui clôt l'essai ; seul « success » est une réussite", async () => {
+    // La porte refuse tout retour qui n'est pas une réussite (400) : l'essai est clos, le compte retiré chez Composio.
+    porte.statut = 400;
+    porte.reponse = { erreur: "application : connexion refusée" };
+    expect((await revenir(`?composio=${ETAT}&status=failed`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?composio=${ETAT}`)).headers.get("location")).toBe(refuse);
+    expect((await revenir(`?composio=${ETAT}&status=SUCCESS&connected_account_id=ca_abc`)).headers.get("location")).toBe(refuse);
+    // Un compte qui n'en est pas un ne part jamais.
+    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=..%2Fautre`)).headers.get("location")).toBe(refuse);
+    expect(porte.appels.map((a) => a.corps)).toEqual([
+      { etat: ETAT, compte: "", statut: "failed" },
+      { etat: ETAT, compte: "", statut: "failed" },
+      { etat: ETAT, compte: "ca_abc", statut: "failed" },
+      { etat: ETAT, compte: "", statut: "success" },
+    ]);
+    expect(porte.appels.every((a) => a.chemin === "/applications/retour")).toBe(true);
+  });
+
+  it("Composio : un état qui n'en est pas un ne va pas à la porte ; une panne se dit ; sans session, la connexion", async () => {
+    expect((await revenir("?composio=court&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
+    expect((await revenir("?composio=&status=success&connected_account_id=ca_abc")).headers.get("location")).toBe(refuse);
+    expect(porte.appels).toEqual([]);
+    // Composio en panne (502 à la porte) ou la porte elle-même : un souci, pas un refus.
+    porte.statut = 502;
+    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=erreur");
+    // « composio » présent : jamais pris pour le retour d'un éditeur, même avec un code.
+    porte.statut = 200;
+    porte.appels.length = 0;
+    await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc&code=abc&state=etat-1`);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/applications/retour"]);
+    etat.titulaire = null;
+    porte.appels.length = 0;
+    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/connexion");
+    expect(porte.appels).toEqual([]);
+  });
 });
 
 describe("un appel tiers à valider", () => {
