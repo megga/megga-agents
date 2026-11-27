@@ -152,7 +152,10 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   }
   await expect(partie.getByTestId("fin")).toContainText("Vous avez reconnu vos 5 réponses.");
   await capture(page, "apprendre-7-fin-partie");
-  await partie.getByRole("button", { name: "Terminer" }).click();
+  // Rejouer : une seule partie de plus (la troisième, sur téléphone, doit encore s'ouvrir plus bas).
+  await partie.getByRole("button", { name: "Rejouer" }).click();
+  await expect(partie.getByTestId("tour-1")).toBeVisible({ timeout: 90_000 });
+  await partie.getByRole("button", { name: "Fermer" }).click();
   await expect(partie).toHaveCount(0);
 
   // En sombre (Nuit douce), puis sur téléphone.

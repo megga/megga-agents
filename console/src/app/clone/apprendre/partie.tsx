@@ -39,6 +39,10 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
   const [remarque, setRemarque] = useState("");
   const [souci, setSouci] = useState<string | null>(null);
   const [avant, setAvant] = useState(etat.score);
+  // Le score au début de la partie, lu par finir sans le recréer (sinon l'effet de chargement repartirait).
+  const depuis = useRef(etat.score);
+  // Une partie demandée et pas encore répondue : jamais deux à la fois (chacune compte dans les trois du jour).
+  const demande = useRef(false);
   const [apres, setApres] = useState(etat.score);
   const [rejouer, setRejouer] = useState(false);
   const enCours = useRef(false);
@@ -55,10 +59,10 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
   const finir = useCallback(async () => {
     const e = await relire();
     if (!vivant.current) return;
-    setApres(e?.score ?? avant);
+    setApres(e?.score ?? depuis.current);
     setRejouer(!!e && e.jeu.boite && e.jeu.restantes > 0);
     setPhase("fin");
-  }, [relire, avant]);
+  }, [relire]);
 
   /** Le tour suivant, écrit par le clone : une demande à la fois. */
   const preparer = useCallback(async () => {
@@ -88,10 +92,14 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
 
   /** Une partie neuve : le clone cherche des fils où le titulaire a répondu (jusqu'à cinq). */
   const commencer = useCallback(async () => {
+    if (demande.current) return;
+    demande.current = true;
     setPhase("prepa");
     setJoues(0);
     setTrompes(0);
-    const r = await geste({ geste: "commencer" });
+    const r = await geste({ geste: "commencer" }).finally(() => {
+      demande.current = false;
+    });
     if (!vivant.current) return;
     const n = Number(r.corps.tours) || 0;
     if (r.statut !== 200 || !n) {
@@ -106,10 +114,12 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
   // Une partie en cours (un autre onglet, une fenêtre fermée) reprend où elle en était ; sinon une partie neuve commence.
   useEffect(() => {
     vivant.current = true;
+    // Ce passage de l'effet seulement : un second passage (le mode strict de React) ne laisse pas le premier continuer.
+    let actif = true;
     void (async () => {
       const r = await fetch("/api/clone/jeu", { cache: "no-store" }).catch(() => null);
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatJeu | null) : null;
-      if (!vivant.current) return;
+      if (!actif || !vivant.current) return;
       if (e?.partie && !e.partie.finie) {
         setTotal(e.partie.total || 5);
         setJoues(e.partie.tours);
@@ -121,6 +131,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
       } else await commencer();
     })();
     return () => {
+      actif = false;
       vivant.current = false;
     };
   }, [commencer, preparer]);
@@ -260,6 +271,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                       type="button"
                       className={PLEIN}
                       onClick={() => {
+                        depuis.current = apres;
                         setAvant(apres);
                         void commencer();
                       }}

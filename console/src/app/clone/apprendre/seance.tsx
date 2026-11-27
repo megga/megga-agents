@@ -248,7 +248,7 @@ export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                 <button type="button" className={CONTOUR} onClick={passer} disabled={occupe}>
                   {A.passer}
                 </button>
-                {q.origine === "rappel" && (
+                {q.origine === "rappel" && q.ancienne !== undefined && (
                   <button type="button" className={CONTOUR} onClick={() => void repondre({ garder: true })} disabled={occupe}>
                     {A.toujoursVrai}
                   </button>
