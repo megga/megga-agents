@@ -307,6 +307,8 @@
   --accent: #d2372d;
   --on-accent: #ffffff;
   --bleu: #05379a;
+  /* Un mot en bleu (l'écart de version) : le bleu en clair ; en sombre, le blanc cassé, car ce bleu en texte y est trop pâle. */
+  --bleu-texte: var(--bleu);
   --rouge: #c62e2e;
   --coupe: #d2372d;
   --ok: #1f945d;
@@ -350,6 +352,7 @@
   --accent: #d2372d;
   --on-accent: #ffffff;
   --bleu: #0866ff;
+  --bleu-texte: var(--ink);
   --rouge: #ff6b6f;
   --ok: #5dd392;
   --warn: #ffb224;
@@ -380,6 +383,7 @@
 @theme inline {
   --color-carte: var(--carte);
   --color-champ: var(--champ);
+  --color-bleu-texte: var(--bleu-texte);
   --color-eleve: var(--eleve);
   --color-rouge: var(--rouge);
   --color-coupe: var(--coupe);

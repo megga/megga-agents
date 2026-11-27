@@ -21,7 +21,7 @@ function etatListe(sante: Sante | null, arrete: boolean, c: { nom_agent: string 
   if (sante === "silencieux") return { etat: TA.santes.silencieux, classe: "text-faint", rang: 1 };
   if (sante === "soucis") return { etat: TA.santes.soucis, classe: "text-warn", rang: 2 };
   // l'écart se lit aussi dans l'atelier, quand le relevé manque
-  if (sante === "ecart" || (sante === null && c.ecart === true)) return { etat: TA.santes.ecart, classe: "text-bleu", rang: 3 };
+  if (sante === "ecart" || (sante === null && c.ecart === true)) return { etat: TA.santes.ecart, classe: "text-bleu-texte", rang: 3 };
   if (c.version_en_service == null) return { etat: TA.jamaisEnService, classe: "text-faint", rang: 4 };
   if (c.gere_par_megga) return { etat: TA.tenuParMegga, classe: "text-muted-ink", rang: 5 };
   return { etat: c.nom_agent ?? "", classe: "text-muted-ink", rang: 6 };
