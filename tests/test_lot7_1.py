@@ -59,14 +59,14 @@ class ExpediteurMedias(FauxExpediteur):
         return b"\xff\xd8photo"
 
 
-def agent_fsp(tmp_path, conf=None, gestionnaires=GESTIONNAIRES):
+def agent_fsp(tmp_path, conf=None, gestionnaires=GESTIONNAIRES, attente=0.01):
     url = f"sqlite:///{tmp_path}/fsp.db"
     agents = {n: AgentNomme(n) for n in ("gestionnaire", "partenaire", "visiteur")}
     exp = ExpediteurMedias()
     env = {"CLIENT_CONFIG": json.dumps(conf or FSP_WA), "DATABASE_URL": url, "META_APP_SECRET": SECRET, "INTERNE_TOKEN": "interne"}
     if gestionnaires:
         env["GESTIONNAIRES"] = gestionnaires
-    app = creer(env, agent=AgentNomme("public"), agents=agents, expediteur=exp, attente=0.01)
+    app = creer(env, agent=AgentNomme("public"), agents=agents, expediteur=exp, attente=attente)
     return TestClient(app), agents, exp, app, url
 
 
@@ -205,7 +205,10 @@ def test_les_medias_recus_sont_lus():
 
 
 def test_une_photo_est_vue_par_le_modele_et_numerotee(tmp_path):
-    _, agents, exp, app, url = agent_fsp(tmp_path)
+    # La photo et le PDF arrivent dans le même webhook et partent ensemble au modèle : entre les deux, le webhook lit la base
+    # dans un fil (le message déjà vu, le rôle), ce qui dépasse parfois 10 ms sur une machine de la CI chargée. L'attente du
+    # regroupement est donc d'une demi-seconde ici (2,5 secondes en ligne).
+    _, agents, exp, app, url = agent_fsp(tmp_path, attente=0.5)
     c = webhook([
         {"from": GREG.lstrip("+"), "id": "p1", "type": "image", "timestamp": str(int(time.time())), "image": {"id": "IMG1", "mime_type": "image/jpeg", "caption": "la terrasse"}},
         {"from": GREG.lstrip("+"), "id": "p2", "type": "document", "timestamp": str(int(time.time())), "document": {"id": "DOC1", "mime_type": "application/pdf", "filename": "plaquette.pdf"}},

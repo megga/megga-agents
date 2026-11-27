@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 14;
+export const VERSION_SCHEMA = 15;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -67,6 +67,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   ],
   // C5 : les leçons du titulaire (ses « oui », retouches et « non »), une table neuve (SCHEMA).
   14: [],
+  // L'activité de sécurité du compte (docs/clone-agent/24, étape 3), une table neuve (SCHEMA).
+  15: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -211,4 +213,9 @@ CREATE TABLE IF NOT EXISTS connexions (id INTEGER PRIMARY KEY, le INTEGER NOT NU
 
 -- Les événements de Stripe déjà appliqués : Stripe relivre un événement, qui ne doit jamais compter deux fois.
 CREATE TABLE IF NOT EXISTS stripe_vus (id TEXT PRIMARY KEY, le INTEGER NOT NULL);
+
+-- L'activité de sécurité du compte, écrite par la console (docs/clone-agent/24, étape 3) : les connexions de la personne (son
+-- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, lisibles par le titulaire
+-- seul (GET /activite, l'export).
+CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
 `;

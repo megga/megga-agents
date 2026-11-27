@@ -17,6 +17,8 @@ import { oublierPersonne, oublierPreference } from "./apprendre";
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
   if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
+  // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
+  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {
