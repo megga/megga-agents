@@ -92,7 +92,7 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const pays = texte(c.pays, "pays", 2);
   const consentements = (c.consentements ?? {}) as Record<string, unknown>;
   if (consentements.traitement !== true || consentements.comptes !== true)
-    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous brancherez.");
+    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous connecterez.");
 
   let fuseau: string | undefined;
   if (c.fuseau !== undefined) {

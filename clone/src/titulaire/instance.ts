@@ -530,7 +530,7 @@ export class Titulaire extends DurableObject<Env> {
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
    * demande en cours compte).
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
@@ -545,11 +545,14 @@ export class Titulaire extends DurableObject<Env> {
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
       // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
       // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
-      const garder = async (reponse: string | null, fil: number) => {
-        const lignes: [string, string][] = [["titulaire", await m.c(texteDemande, "echanges:texte")]];
-        if (reponse) lignes.push(["clone", await m.c(reponse.slice(0, 20_000), "echanges:texte")]);
+      // Les cartes posées pendant le tour (une application à connecter, tiers.ts) restent avec la réponse du clone : seulement
+      // dans l'app, où elles s'affichent ; jamais sur WhatsApp.
+      const garder = async (reponse: string | null, fil: number, cartes: Carte[] = []) => {
+        const avecCartes = canal === "app" && cartes.length > 0;
+        const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
+        if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null]);
         const le = Date.now();
-        for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
+        for (const [auteur, c, k] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES (?, ?, ?, ?, ?, ?)", auteur, canal, c, fil, le, k);
         m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       };
       if (retire) {
@@ -559,6 +562,7 @@ export class Titulaire extends DurableObject<Env> {
         return { reponse, actions: [], credits: 0 };
       }
       let r: ResultatTache;
+      m.cartes = [];
       try {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
@@ -566,14 +570,18 @@ export class Titulaire extends DurableObject<Env> {
           origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, nouveaux: [demande], contexte,
         });
       } catch (e) {
-        await garder(null, 0);
+        const cartes = m.cartes;
+        m.cartes = [];
+        await garder(null, 0, cartes);
         // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
         // renvoyer. La porte répond 500.
         console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
         throw new Error("panne de la tâche");
       }
-      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
-      return r;
+      const cartes = m.cartes;
+      m.cartes = [];
+      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
+      return canal === "app" && cartes.length ? { ...r, cartes } : r;
     });
   }
 
@@ -1030,7 +1038,7 @@ export class Titulaire extends DurableObject<Env> {
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
-      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est débranché.`, "notifications:texte"), Date.now());
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est déconnecté.`, "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
