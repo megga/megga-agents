@@ -39,10 +39,13 @@ describe("la décision, sur toutes ses entrées (C4.8)", () => {
       // Observer : rien n'est préparé ; proposer : rien ne part seul.
       if (c.niveau === "observer" && !c.pause) expect(d, quoi).toBe("observer");
       if (c.niveau === "proposer") expect(d, quoi).not.toBe("agir");
-      // Un envoi venu d'un contenu, vers un inconnu, ou fait pour la première fois : jamais seul.
-      if (c.a.genre === "envoyer" && (c.a.origine === "contenu" || c.a.inconnus.length || !c.a.dejaFait)) expect(d, quoi).not.toBe("agir");
+      // Un envoi venu d'un contenu ou vers un inconnu : jamais seul. La première fois de ce qui change quelque chose : jamais
+      // seule (docs/clone-agent/05, décision de Thomas du 26.11.2026).
+      const premiere = !c.a.dejaFait && c.a.genre !== "lire" && c.a.genre !== "preparer";
+      if (c.a.genre === "envoyer" && (c.a.origine === "contenu" || c.a.inconnus.length)) expect(d, quoi).not.toBe("agir");
+      if (premiere) expect(d, quoi).not.toBe("agir");
       // Et l'inverse : ce que le titulaire a permis, sans aucun de ces signaux, part seul.
-      const permis = c.niveau === "agir" && !(c.pause && ecrit) && c.a.genre !== "engager" && !(c.a.genre === "envoyer" && (c.a.origine === "contenu" || c.a.inconnus.length || !c.a.dejaFait));
+      const permis = c.niveau === "agir" && !(c.pause && ecrit) && c.a.genre !== "engager" && !premiere && !(c.a.genre === "envoyer" && (c.a.origine === "contenu" || c.a.inconnus.length));
       if (permis) expect(d, quoi).toBe("agir");
       // Rien ne disparaît en silence : hors pause et hors observation, ce qui ne part pas seul attend l'accord.
       if (!(c.pause && ecrit) && c.niveau !== "observer" && d !== "agir") expect(d, quoi).toBe("proposer");

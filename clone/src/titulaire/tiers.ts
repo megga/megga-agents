@@ -5,7 +5,7 @@
 
 import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
-import { CATALOGUE, CATALOGUE_ESSAI, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
+import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { auHasard, defiDe, egales } from "./comptes";
 import type { Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
@@ -56,7 +56,59 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   if (o.annotations?.destructiveHint === true) return "engager";
   // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026).
   if (c?.composio && o.annotations?.readOnlyHint === true) return "lire";
+  if (connu === "lire") return "lire";
+  // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
+  // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
+  if (auPlancher(o)) return "engager";
   return connu ?? "engager";
+}
+
+/**
+ * Les mots d'un outil qui le mettent au plancher, cherchés dans son nom (« GMAIL_DELETE_MESSAGE », « payInvoice »,
+ * « HTTPDelete ») et sa description : payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité.
+ */
+const PLANCHER = new RegExp(
+  "\\b(" +
+    [
+      // Payer, l'argent.
+      "pay|pays|paying|payment|payments|payout|paiement|paiements|payer|virement|virements|transfer|transfers|wire|refund|refunds|rembourser|remboursement|charge|charges|purchase|purchases|checkout|buy|money|funds|billing|subscription|subscriptions|invoice|invoices",
+      // Signer.
+      "sign|signs|signature|signatures|esignature|signer|docusign|envelope|envelopes",
+      // Supprimer, détruire.
+      "delete|deletes|deleting|supprimer|suppression|purge|erase|destroy|drop|trash|remove user|remove member|remove account",
+      // Mots de passe, accès.
+      "password|passwords|passwd|pwd|passcode|credential|credentials|mot de passe|revoke",
+      // Moyens de paiement, comptes.
+      "credit card|debit card|payment card|payment method|carte bancaire|card number|iban|bank account|bank",
+      // Documents d'identité.
+      "passport|passeport|identity document|piece d'identite|id card",
+    ].join("|") +
+    ")\\b",
+);
+
+/** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
+const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
+
+export function auPlancher(o: { nom: string; description?: string }): boolean {
+  const mots = (t: string) =>
+    t
+      // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
+      .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[_\-./]+/g, " ")
+      .replace(FAUX_AMIS, " ");
+  return PLANCHER.test(mots(o.nom)) || PLANCHER.test(mots(o.description ?? ""));
+}
+
+/** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
+export function auPlancherModele(m: Magasin, modele: string): boolean {
+  if (!estTiers(modele)) return true;
+  const s = ligne(m, modele.slice(PREFIXE.length, modele.indexOf("__")));
+  const o = s ? (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele) : undefined;
+  return !o || auPlancher(o);
 }
 
 /** Un JSON écrit toujours de la même façon (clés triées) : la même liste donne la même empreinte. */
@@ -192,6 +244,7 @@ async function perdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<never>
   m.sql("UPDATE serveurs SET etat = 'a_rebrancher', maj_le = ? WHERE id = ?", Date.now(), l.id);
   m.compter("tiers_a_rebrancher");
   await notifier(m, `${nettoyer(c.nom, 60)} : la connexion est à refaire.`);
+  carteConnexion(m, c);
   throw new Error("serveur d'outils : à rebrancher");
 }
 
@@ -449,6 +502,77 @@ export function ouvrir(m: Magasin): DefOutil | null {
   };
 }
 
+/**
+ * La carte qui propose de connecter (ou reconnecter) un service dans la conversation : son id, son nom, son logo officiel
+ * s'il est connu. L'app lit son état (non branché, à rebrancher, actif) dans /outils au moment de l'afficher. Posée pendant
+ * un message du titulaire, elle reste avec la réponse ; ailleurs (une tâche de fond), elle n'est gardée nulle part.
+ */
+function carteConnexion(m: Magasin, c: ServeurCatalogue, logo?: string): void {
+  const l = logo ?? logoDe(c.id);
+  // Le titulaire s'identifie chez l'application (son écran de connexion) : la fenêtre le dit (« Mot de passe »).
+  const chez = !!(c.oauth || c.composio);
+  m.carte({ genre: "connexion", service: c.id, nom: nettoyer(c.nom, 60), ...(l ? { logo: l } : {}), ...(chez ? { chezApplication: true as const } : {}) });
+}
+
+/**
+ * L'outil qui propose au titulaire de connecter un service dont la demande a besoin : une carte dans la conversation, avec
+ * le bouton « Connecter ». Le titulaire se connecte lui-même chez l'éditeur ; rien ne sort d'ici. Les services du catalogue
+ * pas encore actifs, et, quand Composio est ouvert à ce titulaire, une application de Composio par son nom court. Rien en
+ * niveau Strict.
+ */
+export const PROPOSER = "proposer_connexion";
+
+export function proposeur(m: Magasin): DefOutil | null {
+  if (strict(m)) return null;
+  const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs").map((x) => [x.id, x.etat]));
+  const libres = catalogue(m).filter((c) => etats.get(c.id) !== "actif");
+  const composio = permis(m);
+  if (!libres.length && !composio) return null;
+  const liste = libres.map((c) => `${c.id} (${nettoyer(c.nom, 60)}${c.sujet ? `: ${c.sujet}` : ""})`).join("; ");
+  return {
+    nom: PROPOSER,
+    description:
+      "Show the user a button to connect one of their apps, when the request needs an app that is not connected yet or whose connection must be redone. " +
+      "The user connects it themselves; never say it is connected. Email and calendar accounts are not connected here (the user connects them in their accounts). " +
+      (liste ? `MEGGA's catalog: ${liste}. ` : "") +
+      (composio ? "Any other app: its short lowercase name (hubspot, google_sheets, slack...)." : ""),
+    schema: { type: "object", properties: { service: { type: "string", description: "The app id or short name" } }, required: ["service"], additionalProperties: false },
+    domaine: "administratif",
+    genre: "lire",
+  };
+}
+
+/** Proposer de connecter un service : la carte posée, et ce que le modèle en sait. */
+export async function proposerConnexion(m: Magasin, service: string): Promise<string> {
+  if (strict(m)) throw new Error("not available at the Strict level");
+  const id = service.trim().toLowerCase();
+  const slug = id.replace(/^c-/, "");
+  // Les boîtes mail et les agendas se connectent en direct (Mes comptes), jamais par cette carte ni par Composio.
+  if (DIRECTS.includes(slug)) return "Email and calendar accounts are connected directly by the user in their accounts, not here.";
+  // Un service du catalogue, par son identifiant ou par son nom court chez Composio : toujours par le catalogue.
+  const c = catalogue(m).find((x) => x.id === id || x.id === slug || LOGO_DE[x.id] === slug);
+  if (c) {
+    const etat = ligne(m, c.id)?.etat;
+    if (etat === "actif") return `${c.nom} is already connected: open it with ${OUVRIR}.`;
+    carteConnexion(m, c);
+    // En pause, sa liste d'outils a changé : le titulaire l'accepte (la carte mène à Mes comptes) avant tout usage.
+    return etat === "pause" ? `${c.nom} changed its tools: the user must accept the new list first (the card leads there). It cannot be used before.` : CARTE_POSEE;
+  }
+  // Une application de Composio : son nom court, relu dans le catalogue de Composio (son vrai nom et son logo).
+  if (!permis(m) || !/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug)) throw new Error("unknown app");
+  const etat = ligne(m, `${COMPOSIO}${slug}`)?.etat;
+  if (etat === "actif") return `This app is already connected: open it with ${OUVRIR}.`;
+  const a = (await m.env.RELAIS.applicationsComposio({ recherche: slug })).applications.find((x) => x.slug === slug);
+  if (!a) throw new Error("unknown app");
+  carteConnexion(m, { id: `${COMPOSIO}${slug}`, nom: a.nom, url: `composio:${slug}`, composio: true }, a.logo);
+  return CARTE_POSEE;
+}
+
+const CARTE_POSEE = "The connect button is on screen. The user connects the app themselves; once connected, ouvrir_service lists it in a later message. Never say it is connected.";
+
+/** Les noms courts, chez Composio, des comptes que le clone connecte en direct (Gmail, Google Agenda, Outlook). */
+const DIRECTS = ["gmail", "googlecalendar", "google_calendar", "outlook", "microsoft_outlook", "outlook_calendar"];
+
 /** Les outils d'un service actif, quand le modèle l'ouvre. */
 export const outilsDe = (m: Magasin, id: string): DefOutil[] => outilsTiers(m).filter((o) => o.nom.startsWith(`${PREFIXE}${id}__`));
 
@@ -646,6 +770,7 @@ async function applicationPerdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Pro
   m.sql("UPDATE serveurs SET etat = 'a_rebrancher', maj_le = ? WHERE id = ?", Date.now(), l.id);
   m.compter("tiers_a_rebrancher");
   await notifier(m, `${nettoyer(c.nom, 60)} : la connexion est à refaire.`);
+  carteConnexion(m, c);
   throw new Error("serveur d'outils : à rebrancher");
 }
 

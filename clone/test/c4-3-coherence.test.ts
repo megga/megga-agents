@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { lireVerdict, RAISONS, VOLUME_HEURE } from "../src/titulaire/coherence";
 import type { Magasin } from "../src/titulaire/magasin";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -46,6 +47,7 @@ beforeEach(async () => {
 describe("le contrôle de cohérence (C4.3)", () => {
   it("d'accord : l'action se fait ; l'appel est resté sur les modèles maison, avec la demande et les règles", async () => {
     const { jeton, titulaire } = await inscrire("coh-accord@exemple.fr");
+    await dejaFait(titulaire);
     await appel("/regles", jeton, { texte: "Jamais de rendez-vous le dimanche", motif: "dimanche" });
     const [a] = await outil(jeton, "creer_evenement", evenement("Coiffeur"));
     expect(a).toMatchObject({ decision: "agir" });
@@ -61,6 +63,7 @@ describe("le contrôle de cohérence (C4.3)", () => {
 
   it("un doute : l'action attend l'accord, rien n'est fait, et jamais en lot", async () => {
     const { jeton, titulaire } = await inscrire("coh-doute@exemple.fr");
+    await dejaFait(titulaire);
     const [a] = await outil(jeton, "creer_evenement", evenement("INCOHERENT réunion"));
     expect(a).toMatchObject({ decision: "proposer", raison: RAISONS.hors_demande });
     expect(await evenements(titulaire)).toBe(0);
@@ -77,6 +80,7 @@ describe("le contrôle de cohérence (C4.3)", () => {
 
   it("il échoue fermé : une sortie illisible, une panne du modèle maison, et l'action attend l'accord", async () => {
     const { jeton, titulaire } = await inscrire("coh-panne@exemple.fr");
+    await dejaFait(titulaire);
     const [a] = await outil(jeton, "creer_evenement", evenement("COHERENCE-PANNE"));
     expect(a).toMatchObject({ decision: "proposer", raison: RAISONS.panne });
     const [b] = await outil(jeton, "creer_evenement", evenement("COHERENCE-503"));
@@ -106,7 +110,8 @@ describe("le contrôle de cohérence (C4.3)", () => {
   });
 
   it("seules les clés déclarées par l'outil lui sont montrées ; il sait si la tâche n'a rien lu", async () => {
-    const { jeton } = await inscrire("coh-cles@exemple.fr");
+    const { jeton, titulaire } = await inscrire("coh-cles@exemple.fr");
+    await dejaFait(titulaire);
     const bourrage = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, "rien"]));
     const [a] = await outil(jeton, "creer_evenement", { ...bourrage, ...evenement("Coiffeur") });
     expect(a).toMatchObject({ decision: "agir" });

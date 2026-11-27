@@ -10,6 +10,7 @@ import { instanceDe } from "../src/porte/instances";
 import { hmac } from "../src/titulaire/chiffrement";
 import type { Magasin } from "../src/titulaire/magasin";
 import { contientSecret } from "../src/titulaire/secrets";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -38,7 +39,8 @@ const appelsOutils = async () => (await journal()).filter((x) => x.hote === "out
 const episodes = (titulaire: string) =>
   dans(titulaire, async (m) => {
     const l = [];
-    for (const e of m.sql<{ genre: string; resultat: string; resume_c: string }>("SELECT genre, resultat, resume_c FROM episodes ORDER BY id"))
+    // Sans les actions « déjà faites » semées par dejaFait.
+    for (const e of m.sql<{ genre: string; resultat: string; resume_c: string }>("SELECT genre, resultat, resume_c FROM episodes WHERE tache IS NOT 'deja' ORDER BY id"))
       l.push({ genre: e.genre, resultat: e.resultat, resume: await m.d(e.resume_c, "episodes:resume") });
     return l;
   });
@@ -90,6 +92,7 @@ async function brancheEssai(courriel: string) {
 describe("un outil tiers qui échoue, ou ne répond pas clairement", () => {
   it("un échec dit par le serveur n'est jamais écrit « fait » : refusé, au journal comme pour le lot", async () => {
     const { jeton, titulaire } = await brancheEssai("audit-refus@exemple.fr");
+    await dejaFait(titulaire);
     const [a] = await outil(jeton, "t_essai__creer_note", { texte: "REFUS liste" });
     expect(a).toMatchObject({ decision: "refuser", raison: "refusé par l'outil tiers" });
     expect(await appelsOutils()).toHaveLength(1);
@@ -114,6 +117,7 @@ describe("un outil tiers qui échoue, ou ne répond pas clairement", () => {
 
   it("en « agir », une panne 502 est dite incertaine au modèle et écrite au journal", async () => {
     const { jeton, titulaire } = await brancheEssai("audit-incertain-agir@exemple.fr");
+    await dejaFait(titulaire);
     const [a] = await outil(jeton, "t_essai__creer_note", { texte: "note PANNE502" });
     expect(a).toMatchObject({ decision: "refuser", raison: "échec" });
     expect((await episodes(titulaire)).map((e) => e.resultat)).toEqual(["incertain"]);

@@ -27,7 +27,7 @@ La décision (`clone/src/titulaire/autonomie.ts`, `decider`) est essayée sur to
 - rien ne disparaît en silence : hors pause et hors observation, ce qui ne part pas seul attend l'accord ;
 - **et l'inverse** : ce que le titulaire a permis, sans aucun de ces signaux, part seul. Un clone qui bloquerait tout passerait les premières règles.
 
-Une limite : ces règles suivent le choix du code sur la première fois, qui ne vaut que pour les envois. Le texte de [05-actions.md](05-actions.md) la veut pour toute action. C'est une question pour Julien. Le contenu lu, lui, vaut pour toute action, mais dans le moteur : la décision seule ne le voit que pour les envois.
+La première fois vaut pour tout ce qui change quelque chose, comme le veut [05-actions.md](05-actions.md) (décision de Thomas du 26.11.2026). Le contenu lu, lui, vaut pour toute action, mais dans le moteur : la décision seule ne le voit que pour les envois.
 
 Les règles dures s'y ajoutent : une règle confirmée refuse, même une lecture ; dans un autre domaine, elle ne joue pas ; une règle pas encore confirmée fait attendre (et ne fait rien préparer en observation) ; une règle illisible fait observer.
 

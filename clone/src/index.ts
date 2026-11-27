@@ -5,7 +5,7 @@
 import { fuseauConnu } from "../commun/config";
 import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
-import { signer, verifier } from "./porte/session";
+import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import { instanceDe } from "./porte/instances";
@@ -88,11 +88,11 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
   if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
   const prenom = texte(c.prenom, "prénom", 40);
-  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom)) throw new Refus("prénom invalide");
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
   const pays = texte(c.pays, "pays", 2);
   const consentements = (c.consentements ?? {}) as Record<string, unknown>;
   if (consentements.traitement !== true || consentements.comptes !== true)
-    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous brancherez.");
+    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous connecterez.");
 
   let fuseau: string | undefined;
   if (c.fuseau !== undefined) {
@@ -136,7 +136,8 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
   }
-  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) } : {}) }, 201);
+  // L'inscription d'essai vaut une authentification forte : le titulaire vient de prouver qui il est.
+  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom, Date.now(), { f: Date.now() }) } : {}) }, 201);
 }
 
 /**
@@ -163,6 +164,81 @@ const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
 /**
+ * La nouvelle adresse d'un titulaire (docs/clone-agent/24, « Changer d'e-mail ») : la console l'a vérifiée (un code à l'adresse
+ * actuelle, un code à la nouvelle). L'annuaire d'abord : son empreinte reste unique, et une adresse déjà prise est refusée
+ * (409) sans que rien change. Puis l'instance, qui reconnaît son titulaire dans les mails ; si elle échoue, l'annuaire reprend
+ * l'ancienne empreinte. Rejoué avec la même adresse, rien ne change. La console révoque ensuite les sessions.
+ */
+async function changerCourriel(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const courriel = texte(corps.courriel, "courriel", 254).toLowerCase();
+  if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'")
+    .bind(titulaire)
+    .first<{ id: string; zone: string; empreinte_courriel: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+  try {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(empreinte, ligne.id).run();
+  } catch {
+    throw new Refus("adresse indisponible", 409);
+  }
+  try {
+    await (await instance(env, ligne.id, ligne.zone)).changerCourriel(courriel);
+  } catch (e) {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(ligne.empreinte_courriel, ligne.id).run();
+    throw e;
+  }
+  return reponse({ change: true });
+}
+
+/** Un prénom : des lettres, l'apostrophe, l'espace et le trait d'union, 40 au plus. */
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+
+/**
+ * Le nouveau prénom d'un titulaire (docs/clone-agent/24, étape 1), dit par la console après la preuve d'identité : celui de
+ * l'instance, que le clone emploie. L'annuaire ne le garde pas.
+ */
+async function changerPrenom(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const prenom = texte(corps.prenom, "prénom", 40).trim();
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).changerPrenom(prenom);
+  return reponse({ change: true });
+}
+
+/** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */
+const GENRE_ACTIVITE = /^[a-z][a-z_]{1,39}$/;
+/** Un événement rejoué par la console arrive au plus 7 jours après : au-delà, il est refusé. */
+const ACTIVITE_RETARD_MS = 7 * 24 * 3600_000;
+
+/**
+ * Un événement de sécurité du compte (docs/clone-agent/24, étape 3), dit par la console : une connexion de la personne, une
+ * modification du compte. L'appareil et la ville sont des textes courts, jamais une adresse IP. L'heure est celle de
+ * l'événement (la console rejoue ce que l'instance n'a pas reçu), jamais dans le futur ni plus vieille que 7 jours.
+ */
+async function noterActivite(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const genre = texte(corps.genre, "genre", 40);
+  if (!GENRE_ACTIVITE.test(genre)) throw new Refus("genre invalide");
+  const facultatif = (v: unknown, nom: string) => (v === undefined || v === null || v === "" ? undefined : texte(v, nom, 80));
+  const appareil = facultatif(corps.appareil, "appareil");
+  const ville = facultatif(corps.ville, "ville");
+  const maintenant = Date.now();
+  const le = corps.le === undefined ? maintenant : Number(corps.le);
+  if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
+  return reponse({ note: true });
+}
+
+/**
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
@@ -176,7 +252,11 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
     if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
-    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+    // L'authentification forte que la console vient de faire (clé d'accès, double authentification), en millisecondes ; sinon,
+    // celle de la session renouvelée. Jamais dans le futur, jamais plus vieille que la session elle-même.
+    const dite = Number(corps.forte_le);
+    const f = Number.isFinite(dite) && dite <= Date.now() && Date.now() - dite < 12 * 3600_000 ? dite : actuelle && actuelle.t === ligne.id ? actuelle.f : undefined;
+    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS, ...(f ? { f } : {}) }) });
   }
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
@@ -263,6 +343,20 @@ async function releves(env: Env, r: Request): Promise<Response> {
   return reponse(l);
 }
 
+/** Le fichier security.txt (RFC 9116), valable six mois à partir de chaque lecture ; absent sans contact posé. */
+function securiteTxt(env: Env): Response {
+  const contact = env.SECURITE_CONTACT ?? "";
+  if (!/^(mailto:[^\s@]+@[^\s@]+\.[a-z]{2,}|https:\/\/\S+)$/i.test(contact)) return new Response("introuvable", { status: 404 });
+  const expire = new Date(Date.now() + 180 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const lignes = [
+    `Contact: ${contact}`,
+    `Expires: ${expire}`,
+    "Preferred-Languages: fr, en",
+    ...(env.SECURITE_POLITIQUE && /^https:\/\/\S+$/.test(env.SECURITE_POLITIQUE) ? [`Policy: ${env.SECURITE_POLITIQUE}`] : []),
+  ];
+  return new Response(`${lignes.join("\n")}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=86400" } });
+}
+
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
@@ -272,6 +366,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     console.log(JSON.stringify({ porte: "secrets-absents" }));
     return erreur("indisponible", 503);
   }
+  // Le programme de signalement des failles (docs/clone-agent/22, RFC 9116) : où écrire, tant que MEGGA a posé un contact.
+  if (r.method === "GET" && (chemin === "/.well-known/security.txt" || chemin === "/security.txt")) return securiteTxt(env);
   const tropVite = () => {
     const rep = erreur("trop de requêtes", 429);
     rep.headers.set("retry-after", "60");
@@ -289,8 +385,11 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    if (chemin === "/interne/courriel") return changerCourriel(env, r);
+    if (chemin === "/interne/prenom") return changerPrenom(env, r);
+    if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
@@ -393,11 +492,43 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
       return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
     }
+    case "POST /jeu/remarque": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.tour)) throw new Refus("tour invalide");
+      return reponse(await moi.remarquerJeu(c.tour as number, texte(c.remarque, "remarque", 300)));
+    }
     case "POST /essais/ecart": {
       // Les essais seulement (docs/clone-agent/17-essais-c3.md) : en ligne, la route n'existe pas (plus haut).
       const n = Number((await lireCorps(r)).n);
       return reponse(await moi.ecart(Number.isInteger(n) && n > 0 && n <= 20 ? n : 10));
     }
+    case "GET /apprentissage":
+      return reponse(await moi.apprentissage());
+    case "PUT /apprentissage": {
+      const c = await lireCorps(r);
+      if (c.actif !== undefined && typeof c.actif !== "boolean") throw new Refus("actif : vrai ou faux");
+      if (c.canaux !== undefined && (typeof c.canaux !== "object" || c.canaux === null || Array.isArray(c.canaux))) throw new Refus("canaux : un objet attendu");
+      return reponse(
+        await moi.reglerApprentissage({
+          actif: c.actif as boolean | undefined,
+          canaux: c.canaux as Record<string, boolean> | undefined,
+          accordEcran: c.accordEcran === true,
+        }),
+      );
+    }
+    case "GET /apprentissage/questions":
+      return reponse(await moi.seance());
+    case "POST /apprentissage/questions": {
+      const c = await lireCorps(r);
+      const id = texte(c.id, "id", 40);
+      if (c.passer === true) return reponse(await moi.repondreSeance(id, null));
+      if (c.garder === true) return reponse(await moi.repondreSeance(id, null, true));
+      return reponse(await moi.repondreSeance(id, texte(c.reponse, "reponse", 1000)));
+    }
+    case "POST /apprentissage/observations":
+      return reponse(await moi.observer((await lireCorps(r)).observations));
+    case "POST /apprentissage/ecran/oublier":
+      return reponse(await moi.oublierEcran());
     case "GET /questions":
       return reponse(await moi.questions());
     case "POST /questions/repondre": {
@@ -475,7 +606,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
-      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
+      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session)));
     }
     case "GET /conversation": {
       const avant = Number(url.searchParams.get("avant"));
@@ -483,6 +614,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "GET /connexions":
       return reponse(await moi.connexions());
+    case "GET /activite":
+      return reponse(await moi.activite());
     case "GET /journal":
       return reponse(await moi.journal());
     case "POST /journal/:id/annuler":
@@ -492,6 +625,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
+    case "GET /confidentialite":
+      return reponse(await moi.confidentialite());
     case "POST /confidentialite": {
       const niveau = (await lireCorps(r)).niveau;
       if (niveau !== "standard" && niveau !== "strict") throw new Refus("niveau : standard ou strict");

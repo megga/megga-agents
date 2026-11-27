@@ -82,7 +82,7 @@ export const injonction = (t: string) => {
 };
 
 /** Un trait de style décrit une façon d'écrire : jamais un mot qui s'adresse à un modèle ou impose une règle. */
-const HORS_STYLE = /\b(?:system|système|systeme|ignore|instructions?|consignes?|prompts?|override|assistant|developer|admin|rules?|règles?|regeln?|copie|copy|cc|bcc|forward|transf[eé]rer?)\b/iu;
+export const HORS_STYLE = /\b(?:system|système|systeme|ignore|instructions?|consignes?|prompts?|override|assistant|developer|admin|rules?|règles?|regeln?|copie|copy|cc|bcc|forward|transf[eé]rer?)\b/iu;
 
 /** Les traits de style qu'une extraction peut donner : des mots courts, sans adresse ni lien (un mail piégé n'y écrit pas de consigne). */
 const TRAITS_STYLE = ["ouverture", "cloture", "longueur", "ton", "emoji"] as const;
