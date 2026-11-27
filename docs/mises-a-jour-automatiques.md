@@ -242,7 +242,40 @@ Trois conséquences sur les lots :
 
 1. M6 et M9 n'ont presque plus d'écran à inventer côté client : ils remplissent le Journal et « À valider ». Leur poids passe dans l'atelier et dans l'admin.
 2. L'espace client actuel de la console (`console/src/app/accueil/[client]` : versions, alertes, réglages) sera remplacé par le logiciel. M1 le réunit tel quel, sans y investir ; M2 n'affiche le moteur que dans l'admin en attendant.
-3. Le Journal et « À valider » existent déjà pour le clone (lot C4.1, PR 175). Ce plan n'a pas lu ce code : M6 commence par vérifier s'il se reprend pour les agents d'entreprise comme Alix.
+3. Le Journal et « À valider » existent déjà pour le clone (lot C4.1, PR 175). Ce code a été lu le 27.11.2026 : voir la section suivante.
+
+## Ce que le code du clone (C4.1) apporte au lot M6
+
+Lu : `clone/src/titulaire/validation.ts`, `autonomie.ts`, `schema.ts`, la décision dans `instance.ts`, et le lot 9.1 sur sa branche (`megga/lot-9-1-approbations`, PR 38).
+
+**Le code ne se reprend pas tel quel.** Trois raisons :
+
+- il est en TypeScript, dans l'objet Cloudflare de chaque titulaire, avec sa base SQLite chiffrée ; le moteur d'Alix est en Python, sur Agno et Postgres ;
+- une carte y est **une action d'un outil** (envoyer un mail, créer un rendez-vous), que le clone exécute dès le oui ; une demande de mise à jour vit des heures, passe par une PR, des essais, un roulage, et parfois par l'administrateur ;
+- une proposition y expire en 48 heures ; une demande de code ne peut pas expirer ainsi.
+
+**Ce qui se reprend, ce sont les règles et la forme**, déjà éprouvées et relues :
+
+| Dans C4.1 | Repris dans M6 |
+|---|---|
+| La carte : `apercu` (ce qui partira, exact), `cause` (ce qui l'a provoquée), `motif` (pourquoi elle attend) | la même forme pour une carte de mise à jour : l'aperçu, la demande d'origine, le garde-fou levé |
+| La ligne du journal : l'action, sa cause, son résultat, sa date | la même, plus les étapes et l'étiquette Nouveauté, Amélioration, Fix |
+| Une seule décision par proposition (écriture conditionnelle) | pareil : deux oui ne lancent pas deux mises en production |
+| L'entrée vidée dès que la proposition est close ; refusée ou expirée, le journal ne garde pas le texte | pareil pour le texte d'une demande annulée ou refusée |
+| `revoir` : au moment du oui, la proposition est rejugée avec les règles du jour | au oui de Greg, la PR est rejugée : `main` a-t-il bougé, un garde-fou s'est-il levé depuis |
+| En pause, ou coupé par MEGGA, seul « non » passe | l'arrêt général de l'administrateur : seul « annuler » passe |
+| `sur` : un genre devient sûr après 5 oui d'affilée, pris un à un, sans retouche ; un oui en lot ne compte pas | c'est le mécanisme de la décision 3 : un genre de changement passe seul après N validations de Julien sans désaccord ; ce qui est passé seul ne nourrit pas le compteur |
+| L'autonomie : par domaine et par genre, « observer, proposer, agir », et un plancher de MEGGA (engager reste à valider) | les garde-fous disent la même chose : un domaine « mises à jour », des genres (configuration, contenu, code du pack, code du noyau), et le noyau au plancher |
+
+**L'équivalent Python existe déjà, mais n'est pas dans `main`.** Le lot 9.1 (PR 38, ouverte depuis le 17.11.2026, 355 commits de retard) apporte au moteur d'Alix les approbations des outils (`megga_approbations`), le journal d'audit (`megga_audit`), la décision sur WhatsApp par un gestionnaire ou dans la console, et les routes de l'atelier. C'est lui qui remplira « À valider » et le Journal d'Alix pour ses actions de tous les jours. Les mises à jour n'en dépendent pas, mais elles doivent parler le même langage, pour que le logiciel n'ait qu'un écran pour les deux.
+
+**M6 se découpe donc en trois :**
+
+- **M6a. Le contrat commun.** Une seule forme de carte et de ligne de journal pour le clone (C4.1), les actions d'Alix (9.1) et les mises à jour. Écrit et essayé, sans écran. Petit.
+- **M6b. La demande et le journal des mises à jour**, dans l'atelier, avec ce contrat : la table, les étapes, la décision unique, l'étiquette, les alertes. Moyen.
+- **M6c. Les écrans** : le Journal et « À valider » du logiciel pour un agent d'entreprise, et la liste des demandes dans l'admin. Moyen ; attend la maquette.
+
+Le lot 9.1 reste à part (décision 15) : le remettre à jour de `main` est un travail moyen et risqué (il touche `noyau/agent.py`, `noyau/stockage.py` et la porte).
 
 ## Les lots
 
@@ -341,6 +374,7 @@ Courts, dans l'ordre. Chacun : une branche, une PR, et le « Fusionne et déploi
 12. **La branche de la console.** D'accord pour geler `megga/console-vitesse` dès la réunion et prévenir les sessions qui y travaillent encore ?
 13. **Le moteur dans le logiciel.** Où Greg lit-il la version qui tourne et sa date : dans la fiche de l'agent, ou dans les Réglages ? Proposé : la fiche de l'agent, une ligne.
 14. **Valider une mise à jour.** Le oui de Greg sur un aperçu de code passe-t-il par « Confirmez votre identité », comme un engagement ? Proposé : oui.
+15. **Le lot 9.1.** Les approbations des outils d'Alix (PR 38) attendent depuis le 17.11.2026. Les reprendre maintenant, pour que « À valider » et le Journal d'Alix servent aussi à ses actions de tous les jours, ou après les mises à jour ? Proposé : après M5, avant M6c.
 
 ## Ce que ce plan ne couvre pas
 
