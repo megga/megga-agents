@@ -15,8 +15,18 @@ Avec MEGGA_RECOPIE=1 (une cellule passée à l'option B), dans l'ordre :
    - témoin non nul : restore -integrity-check quick ; refus si rien n'est restauré ou si le TXID restauré est plus petit ;
    une lignée neuve en préparation se restaure depuis sa source ;
 5. un refus n'ouvre jamais la base : /sante répond 503 avec la raison, jusqu'à l'arrêt du conteneur ;
-6. elle lance litestream replicate -exec « python -m noyau », lui relaie SIGTERM, et l'arrête au premier refus de bail
+6. elle rejoue le registre d'effacements de la cellule sur la base restaurée (noyau/effacement.py), avant Litestream :
+   une personne effacée ne revient jamais par une restauration ; un rejeu en échec est un refus ;
+7. elle lance litestream replicate -exec « python -m noyau », lui relaie SIGTERM, et l'arrête au premier refus de bail
    (dans ses journaux, ou à la vérification du bail toutes les 10 secondes).
+
+Le service « restauration » (phase 3 ; plan, 5.11), que l'objet lance sous le gel avec un bail sur une lignée neuve :
+1. il restaure la lignée source à l'instant demandé (restore -timestamp), ou il importe un export déchiffré avec la clé
+   de données donnée pour lui seul (noyau/sauvegarde.py), dans une base vide ;
+2. il rejoue le registre d'effacements ;
+3. il recopie la base dans la lignée neuve, attend que tout y soit (la socket de contrôle), arrête Litestream en douceur ;
+4. il rend compte à la réserve (POST /_restauration, le TXID recopié) puis s'arrête : l'objet ne bascule sur la lignée
+   neuve qu'avec ce compte rendu, vérifié contre le témoin. Un échec, à toute étape, laisse la lignée en préparation.
 
 Le secret n'est jamais écrit sur le disque ni dans un environnement : la configuration de Litestream passe par un tube.
 Les journaux ne portent ni contenu, ni secret : des durées, des TXID, des tailles, des raisons.
@@ -24,6 +34,7 @@ Les journaux ne portent ni contenu, ni secret : des durées, des TXID, des taill
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
@@ -37,7 +48,10 @@ import time
 import urllib.error
 import urllib.request
 
-PROTOCOLES = (1,)
+# La version de l'échange avec la réserve (porte/src/recopie.js, PROTOCOLE) : 2 depuis la phase 3 (le registre
+# d'effacements, le service « restauration »). Une réserve en version 1 (un objet qui garde un moment l'ancien code après
+# un déploiement) n'a pas de registre : rien à rejouer.
+PROTOCOLES = (1, 2)
 RESERVE = os.environ.get("MEGGA_RESERVE_URL", "http://r2.megga.internal")
 # Le dossier de la base : /data dans l'image (à l'utilisateur agent) ; un autre pour les essais sur un poste.
 DOSSIER = os.environ.get("MEGGA_DOSSIER_BASE", "/data").rstrip("/")
@@ -54,6 +68,10 @@ SHUTDOWN_TIMEOUT = "45s"
 SHUTDOWN_SYNC_TIMEOUT = "15s"
 SECRET = re.compile(r"^[0-9a-f]{32}$")
 REFUS_BAIL = "MEGGA-BAIL-RETIRE"
+# Le service « restauration » : le temps laissé à Litestream pour recopier toute la base dans la lignée neuve.
+ATTENTE_RECOPIE_S = float(os.environ.get("MEGGA_ATTENTE_RECOPIE_S", "900"))
+INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$")
+CLE_DONNEES = re.compile(r"^[0-9a-f]{64}$")
 
 
 def journal(evt: str, **champs) -> None:
@@ -111,8 +129,16 @@ class Sante:
         self.serveur.server_close()
 
 
-def lire_json(chemin: str, delai: float = 5.0) -> dict:
-    with urllib.request.urlopen(urllib.request.Request(RESERVE + chemin, headers={"accept": "application/json"}), timeout=delai) as r:
+def lire_json(chemin: str, delai: float = 5.0, secret: str | None = None, corps: dict | None = None) -> dict:
+    entetes = {"accept": "application/json"}
+    if secret:
+        entetes["x-megga-secret"] = secret
+    donnees = None
+    if corps is not None:
+        donnees = json.dumps(corps).encode()
+        entetes["content-type"] = "application/json"
+    req = urllib.request.Request(RESERVE + chemin, data=donnees, headers=entetes, method="POST" if corps is not None else "GET")
+    with urllib.request.urlopen(req, timeout=delai) as r:
         return json.load(r)
 
 
@@ -142,7 +168,47 @@ def etat_reserve() -> dict:
         raise Refus("réserve : source invalide")
     if not SECRET.match(str(e.get("secret") or "")):
         raise Refus("le secret de la recopie a déjà été remis : un autre processus l'a demandé")
+    if e.get("service") == "restauration":
+        r = e.get("restauration")
+        if e["v"] < 2:
+            raise Refus("restauration : une réserve d'une version d'échange trop ancienne")
+        if not isinstance(r, dict) or bool(r.get("quand")) == bool(r.get("export")):
+            raise Refus("restauration : un instant ou un export, l'un des deux")
+        if r.get("quand") and (not INSTANT.match(str(r["quand"])) or not e.get("source") or not e.get("temoin_source")):
+            raise Refus("restauration : instant ou source invalide")
+        if r.get("export") and not CLE_DONNEES.match(str(r.get("cle_donnees") or "")):
+            raise Refus("restauration : la clé de données de l'export manque")
     return e
+
+
+def lire_effacements(secret: str) -> dict:
+    """Le registre d'effacements de la cellule (GET /_effacements) : {cle, empreintes}. Une réserve qui ne le rend pas
+    vaut refus : une base restaurée ne s'ouvre jamais sans que le registre y soit rejoué."""
+    try:
+        r = lire_json("/_effacements", delai=10.0, secret=secret)
+    except (OSError, ValueError) as err:
+        raise Refus(f"registre d'effacements illisible ({type(err).__name__})") from None
+    if not isinstance(r.get("empreintes"), list) or (r["empreintes"] and not re.fullmatch(r"[0-9a-f]{64}", str(r.get("cle") or ""))):
+        raise Refus("registre d'effacements invalide")
+    return r
+
+
+def rejouer_effacements(base: str, registre: dict) -> dict:
+    """Le registre rejoué sur la base restaurée, par le noyau (python -m noyau.effacement), avant Litestream : ses
+    écritures entrent dans le premier fichier recopié. Le registre passe par l'entrée standard."""
+    if not registre.get("empreintes"):
+        return {"effacees": 0, "duree_s": 0.0}
+    debut = time.monotonic()
+    p = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", f"sqlite:///{base}"], input=json.dumps(registre),
+                       capture_output=True, text=True, timeout=600)
+    if p.returncode != 0:
+        journal("effacements_echec", code=p.returncode)
+        raise Refus("le registre d'effacements n'a pas pu être rejoué")
+    try:
+        resume = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Refus("rejeu du registre illisible") from None
+    return {"effacees": resume.get("effacees", 0), "duree_s": round(time.monotonic() - debut, 2)}
 
 
 def configuration(base: str, lignee: int, secret: str, socket: str | None = None) -> str:
@@ -197,11 +263,14 @@ class Arret(Exception):
     """SIGTERM pendant la préparation : rien n'a été ouvert, rien n'est écrit dans la recopie."""
 
 
-def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threading.Event | None = None) -> dict:
-    """La restauration, vérifiée contre le témoin. Rend un résumé ; lève Refus (ou Arret sous SIGTERM)."""
+def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threading.Event | None = None, quand: str | None = None) -> dict:
+    """La restauration, vérifiée contre le témoin. Rend un résumé ; lève Refus (ou Arret sous SIGTERM).
+    `quand` : un instant (service « restauration ») ; l'état restauré ne dépasse alors jamais le témoin de la source."""
     debut = time.monotonic()
     args = [LITESTREAM, "restore", "-no-expand-env", "-json"]
     args += ["-if-replica-exists"] if temoin == 0 else ["-integrity-check", "quick"]
+    if quand:
+        args += ["-timestamp", quand]
     fd = tube(configuration(base, lecture, secret))
     try:
         proc = subprocess.Popen(args + ["-config", f"/dev/fd/{fd}", base], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -224,6 +293,8 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
         derniere = (erreurs.strip().splitlines() or ["?"])[-1][-300:]
         journal("restauration_echec", code=proc.returncode, erreur=derniere)
         # Sans -if-replica-exists, Litestream sort en erreur quand la lignée est vide : une recopie vide, témoin non nul.
+        if quand and "no matching backup" in erreurs:
+            raise Refus("aucun état de la recopie à cet instant (hors de la fenêtre de restauration)")
         if temoin and "no matching backup" in erreurs:
             raise Refus("rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide")
         raise Refus(f"restauration en échec (code {proc.returncode})")
@@ -239,9 +310,125 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
     except (ValueError, KeyError, TypeError):
         raise Refus("TXID de la restauration illisible") from None
     resume["txid"] = txid
+    if quand:
+        if not 1 <= txid <= temoin:
+            raise Refus(f"restauration à un instant hors de la lignée source ({txid}, témoin {temoin})")
+        return resume
     if txid < temoin:
         raise Refus(f"restauration en retard sur le témoin ({txid} < {temoin})")
     return resume
+
+
+def importer_export(base: str, r: dict) -> dict:
+    """Le service « restauration » depuis un export : le noyau le lit par l'entrée des exports, le déchiffre avec la
+    clé de données (par l'entrée standard, jamais en argument ni dans un environnement) et l'importe dans la base vide."""
+    debut = time.monotonic()
+    p = subprocess.run([sys.executable, "-m", "noyau.sauvegarde", "restaurer", f"sqlite:///{base}", str(r["export"]), str(r.get("proprietaire") or "")],
+                       input=str(r["cle_donnees"]) + "\n", capture_output=True, text=True, timeout=3600)
+    if p.returncode != 0:
+        raison = "?"
+        for ligne in reversed(p.stderr.strip().splitlines()):
+            try:
+                raison = str(json.loads(ligne).get("raison") or "?")[:200]
+                break
+            except ValueError:
+                continue
+        raise Refus(f"export non restauré : {raison}")
+    try:
+        resume = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Refus("restauration de l'export illisible") from None
+    return {"lignes": resume.get("lignes"), "octets": resume.get("octets"), "duree_s": round(time.monotonic() - debut, 2)}
+
+
+def _socket_de(base: str) -> tuple[str, str | None]:
+    """Le chemin de la socket de contrôle, et le dossier de travail de Litestream quand le chemin est trop long."""
+    socket = os.path.join(os.path.dirname(base), "litestream.sock")
+    # Un chemin de socket Unix tient en 104 octets sur macOS (108 sous Linux) : sur un poste d'essai au dossier
+    # profond, la socket est nommée depuis le dossier de la base, où Litestream et le noyau sont lancés.
+    if len(socket.encode()) > 100:
+        return "litestream.sock", os.path.dirname(base)
+    return socket, None
+
+
+def recopier_et_finir(base: str, etat: dict, arret: threading.Event) -> int:
+    """Le service « restauration » : Litestream recopie la base dans la lignée neuve ; on attend, par la socket de
+    contrôle, que tout soit dans R2, puis Litestream s'arrête en douceur. Rend le TXID recopié."""
+    from noyau import base_locale  # bibliothèque standard seulement
+
+    socket, dossier = _socket_de(base)
+    fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
+    p = subprocess.Popen([LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}"], pass_fds=(fd,), cwd=dossier,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    os.close(fd)
+    threading.Thread(target=lambda: [sys.stdout.write(l) for l in p.stdout], daemon=True).start()
+    chemin_socket = socket if dossier is None else os.path.join(dossier, socket)
+    fin = time.monotonic() + ATTENTE_RECOPIE_S
+    txid = 0
+    try:
+        while time.monotonic() < fin and not arret.is_set():
+            if p.poll() is not None:
+                raise Refus(f"Litestream arrêté pendant la recopie (code {p.returncode})")
+            try:
+                r = base_locale.litestream(chemin_socket, "POST", "/sync", {"path": base, "wait": True, "timeout": 30}, delai=35)
+                local, recopie = int(r.get("txid") or 0), int(r.get("replicated_txid") or 0)
+                if local >= 1 and recopie >= local:
+                    txid = recopie
+                    break
+            except (OSError, RuntimeError, ValueError):
+                pass
+            time.sleep(0.5)
+        if not txid:
+            raise Arret() if arret.is_set() else Refus("la base n'a pas été recopiée dans la lignée neuve à temps")
+    finally:
+        if p.poll() is None:
+            p.send_signal(signal.SIGTERM)
+        try:
+            code = p.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            code = -9
+    if code != 0:
+        raise Refus(f"Litestream ne s'est pas arrêté proprement (code {code})")
+    return txid
+
+
+def rapporter(secret: str, compte_rendu: dict) -> None:
+    """Le compte rendu du service « restauration » à l'objet (POST /_restauration) : le TXID recopié, ou la raison
+    d'un échec. Sans lui, l'objet ne bascule jamais sur la lignée neuve."""
+    try:
+        lire_json("/_restauration", delai=15.0, secret=secret, corps=compte_rendu)
+    except (OSError, ValueError) as err:
+        journal("compte_rendu_echec", erreur=type(err).__name__)
+        raise Refus("compte rendu de la restauration refusé") from None
+
+
+def service_restauration(base: str, etat: dict, arret: threading.Event) -> int:
+    """Le service « restauration » de bout en bout (plan, 5.11) ; rend le code de sortie du conteneur."""
+    r = etat["restauration"]
+    debut = time.monotonic()
+    try:
+        effacer_local(base)
+        if r.get("quand"):
+            resume = restaurer(base, etat["source"], etat["temoin_source"], etat["secret"], arret, quand=r["quand"])
+        else:
+            resume = importer_export(base, r)
+        journal("restauration_service", genre="instant" if r.get("quand") else "export", **{k: v for k, v in resume.items() if k in ("txid", "lignes", "octets", "duree_s")})
+        rejeu = rejouer_effacements(base, lire_effacements(etat["secret"]))
+        txid = recopier_et_finir(base, etat, arret)
+        compte_rendu = {"ok": True, "txid": txid, "duree_s": round(time.monotonic() - debut, 2), "effacees": rejeu["effacees"],
+                        "txid_source": resume.get("txid"), "lignes": resume.get("lignes")}
+        rapporter(etat["secret"], compte_rendu)
+        journal("restauration_finie", **compte_rendu)
+        return 0
+    except Arret:
+        journal("arret", raison="SIGTERM pendant la restauration")
+        return 0
+    except Refus as refus:
+        journal("refus", raison=str(refus))
+        with contextlib.suppress(Refus):
+            rapporter(etat["secret"], {"ok": False, "raison": str(refus)[:200]})
+        return 3
 
 
 def bail_valide() -> bool | None:
@@ -252,14 +439,9 @@ def bail_valide() -> bool | None:
         return None
 
 
-def servir(base: str, etat: dict) -> int:
+def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
     """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail."""
-    socket = os.path.join(os.path.dirname(base), "litestream.sock")
-    # Un chemin de socket Unix tient en 104 octets sur macOS (108 sous Linux) : sur un poste d'essai au dossier
-    # profond, la socket est nommée depuis le dossier de la base, où Litestream et le noyau sont lancés.
-    dossier_travail = None
-    if len(socket.encode()) > 100:
-        socket, dossier_travail = "litestream.sock", os.path.dirname(base)
+    socket, dossier_travail = _socket_de(base)
     arrete = threading.Event()
     proc: list = []
 
@@ -275,6 +457,8 @@ def servir(base: str, etat: dict) -> int:
     signal.signal(signal.SIGINT, relayer)
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     env = {**os.environ, "MEGGA_LITESTREAM_SOCKET": socket}
+    if restauration_s is not None:  # un SLI du relevé (plan, 5.12)
+        env["MEGGA_RESTAURATION_S"] = f"{restauration_s:.2f}"
     proc.append(subprocess.Popen(
         [LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}", "-exec", f"{sys.executable} -m noyau"],
         pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, cwd=dossier_travail,
@@ -314,13 +498,21 @@ def principal() -> None:
     arret = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: arret.set())
     try:
+        debut = time.monotonic()
         base = chemin_base(os.environ.get("DATABASE_URL", ""))
         etat = etat_reserve()
+        if etat.get("service") == "restauration":
+            code = service_restauration(base, etat, arret)
+            if code:
+                sante.etat = {"ok": False, "etat": "refus", "raison": "restauration en échec"}
+            sys.exit(code)
         source = etat.get("source")
         lecture, temoin = (source, etat["temoin_source"]) if source else (etat["lignee"], etat["temoin"])
         effacer_local(base)
         resume = restaurer(base, lecture, temoin, etat["secret"], arret)
-        journal("restauration", **resume, lignee=etat["lignee"])
+        rejeu = rejouer_effacements(base, lire_effacements(etat["secret"])) if etat["v"] >= 2 else {"effacees": 0}
+        restauration_s = round(time.monotonic() - debut, 2)
+        journal("restauration", **resume, lignee=etat["lignee"], effacees=rejeu["effacees"], total_s=restauration_s)
     except Arret:
         journal("arret", raison="SIGTERM pendant la préparation")
         sys.exit(0)
@@ -333,7 +525,7 @@ def principal() -> None:
     if arret.is_set():
         sys.exit(0)
     sante.fermer()
-    sys.exit(servir(base, etat))
+    sys.exit(servir(base, etat, restauration_s))
 
 
 if __name__ == "__main__":

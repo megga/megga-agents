@@ -1,0 +1,125 @@
+"""L'effacement d'une personne et le rejeu du registre (phase 3 de la base chez Cloudflare, docs/base-cloudflare/README.md,
+5.9), sur SQLite et sur Postgres."""
+
+import json
+import subprocess
+import sys
+
+import pytest
+from agno.run.agent import RunOutput
+from agno.run.base import RunStatus
+from agno.session import AgentSession
+from sqlalchemy import func, select
+
+from noyau import effacement, stockage
+from test_portabilite import LONGUE, MOTEURS, P1, P2, nouvelle, remplir  # noqa: F401 (fixture)
+
+CLE = "ab" * 32
+
+
+def compter(url: str) -> dict[str, int]:
+    e = stockage.moteur(url)
+    with e.connect() as c:
+        return {t.name: c.execute(select(func.count()).select_from(t)).scalar() for t in stockage._tables(e, c).sorted_tables}
+
+
+def valeurs(url: str) -> set:
+    """Toutes les valeurs texte de toutes les tables : une personne effacée ne doit plus y paraître comme valeur entière."""
+    e = stockage.moteur(url)
+    vues = set()
+    with e.connect() as c:
+        for t in stockage._tables(e, c).sorted_tables:
+            for ligne in c.execute(select(t)):
+                vues.update(v for v in ligne if isinstance(v, str))
+    return vues
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_une_personne_effacee_de_toutes_les_tables(nouvelle, genre):
+    url = nouvelle(genre)
+    remplir(url, atelier=False)
+    db = stockage.base_agno(url)
+    # Une seconde session d'Agno, « <personne>:<heure> », comme après « oublier » (noyau/autour.py).
+    db.upsert_session(AgentSession(session_id=f"{P1}:1700000100", agent_id="agent", user_id=P1, created_at=1700000100))
+    db.upsert_run(RunOutput(run_id="run-x", session_id=f"{P1}:1700000100", agent_id="agent", user_id=P1, content="ok",
+                            status=RunStatus.completed), session_id=f"{P1}:1700000100", user_id=P1)
+    avant = compter(url)
+    assert P1 in effacement.personnes(url) and P2 in effacement.personnes(url)
+    comptes = effacement.effacer(url, P1)
+    apres = compter(url)
+    # P1 ne paraît plus nulle part comme valeur ; P2 (qui a ses propres lignes) reste.
+    assert P1 not in valeurs(url)
+    assert P1 not in effacement.personnes(url) and P2 in effacement.personnes(url)
+    for table in ("megga_contacts", "megga_rappels", "megga_etats", "megga_medias", "megga_regles", "megga_veilles", "megga_differes",
+                  "agno_sessions", "agno_runs", "agno_memories"):
+        assert comptes.get(table), table
+    assert apres["agno_sessions"] == avant["agno_sessions"] - 2 and apres["agno_runs"] == 0 and apres["agno_memories"] == 0
+    # Son numéro dans les lignes d'un autre est vidé, la ligne reste : le blocage, la demande et la question de P2.
+    assert apres["megga_bloques"] == avant["megga_bloques"] and apres["megga_demandes"] == avant["megga_demandes"]
+    assert apres["megga_fil"] == 2  # les deux messages de P2
+    # Rien ne cite de valeur : des noms de tables et des comptes.
+    assert all(isinstance(k, str) and isinstance(v, int) for k, v in comptes.items())
+    # Effacer une seconde fois ne change rien.
+    assert effacement.effacer(url, P1) == {}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_partenaire_efface_avec_ses_demandes_et_leurs_propositions(nouvelle, genre):
+    url = nouvelle(genre)
+    remplir(url, atelier=False)
+    comptes = effacement.effacer(url, P2)
+    assert comptes["megga_demandes"] and comptes["megga_propositions"] and comptes["megga_recherches"] and comptes["megga_questions"]
+    apres = compter(url)
+    assert apres["megga_demandes"] == apres["megga_propositions"] == apres["megga_recherches"] == apres["megga_questions"] == 0
+    assert P2 not in valeurs(url)
+
+
+def test_un_identifiant_d_api_n_efface_jamais_un_voisin(tmp_path):
+    """« _ » et « % » ne sont pas des jokers : l'identifiant est comparé tel quel (substr, jamais LIKE)."""
+    url = f"sqlite:///{tmp_path}/b.db"
+    stockage.preparer(url)
+    db = stockage.base_agno(url)
+    for s in ("api:crm:a_b", "api:crm:aXb", "api:crm:a_b:1700000000", "api:crm:aXb:1700000000"):
+        db.upsert_session(AgentSession(session_id=s, agent_id="agent", user_id=s.rsplit(":", 1)[0] if s.count(":") == 3 else s,
+                                       created_at=1700000000))
+    effacement.effacer(url, "api:crm:a_b")
+    e = stockage.moteur(url)
+    with e.connect() as c:
+        t = stockage._tables(e, c).tables["agno_sessions"]
+        restantes = {l.session_id for l in c.execute(select(t.c.session_id))}
+    assert restantes == {"api:crm:aXb", "api:crm:aXb:1700000000"}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_registre_rejoue_efface_les_personnes_qui_y_sont_et_elles_seules(nouvelle, genre):
+    url = nouvelle(genre)
+    remplir(url, atelier=False)
+    registre = [effacement.empreinte(CLE, P1), effacement.empreinte(CLE, "+41790009999"), "pas une empreinte"]
+    resume = effacement.rejouer(url, CLE, registre)
+    assert resume["effacees"] == 1 and resume["lignes"] > 0
+    assert P1 not in valeurs(url) and P2 in valeurs(url) and LONGUE in valeurs(url)
+    # Rejoué une seconde fois : plus rien à effacer.
+    assert effacement.rejouer(url, CLE, registre)["effacees"] == 0
+    # Un registre vide ne lit même pas la base.
+    assert effacement.rejouer(url, CLE, []) == {"personnes": 0, "effacees": 0, "lignes": 0}
+
+
+def test_l_empreinte_depend_de_la_cle_et_refuse_une_cle_invalide():
+    assert effacement.empreinte(CLE, P1) != effacement.empreinte("cd" * 32, P1)
+    assert effacement.empreinte(CLE, P1) == effacement.empreinte(CLE, P1)
+    for mauvaise in ("", "ab", "zz" * 32):
+        with pytest.raises(ValueError):
+            effacement.empreinte(mauvaise, P1)
+    with pytest.raises(ValueError):
+        effacement.effacer("sqlite:///x.db", "")
+
+
+def test_le_rejeu_par_la_ligne_de_commande_lit_le_registre_sur_l_entree_standard(tmp_path):
+    url = f"sqlite:///{tmp_path}/b.db"
+    remplir(url, atelier=False)
+    r = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", url], input=json.dumps({"cle": CLE, "empreintes": [effacement.empreinte(CLE, P1)]}),
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    sortie = json.loads(r.stdout.strip().splitlines()[-1])
+    assert sortie["evt"] == "effacements_rejoues" and sortie["effacees"] == 1
+    assert P1 not in r.stdout and P1 not in valeurs(url)

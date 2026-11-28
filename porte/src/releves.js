@@ -55,6 +55,27 @@ function nettoyerJour(j) {
     delais: { lecture: delai(d.lecture), reponse: delai(d.reponse), lentes: nombre(d.lentes) } };
 }
 
+const ouNombre = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+
+/**
+ * Les SLI de la base d'une cellule de l'option B (noyau/base_locale.py, Releve.carte ; plan de la base chez Cloudflare,
+ * 5.12) : des nombres seulement, champ par champ. Rend null sans bloc « base ».
+ */
+export function nettoyerBase(b) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return null;
+  const sous = (o, champs) => Object.fromEntries(champs.map((k) => [k, ouNombre(objet(o)[k])]));
+  return {
+    jour: ou(b.jour, JOUR),
+    octets: ouNombre(b.octets),
+    disque_libre_octets: ouNombre(b.disque_libre_octets),
+    restauration_s: ouNombre(b.restauration_s),
+    ecart_recopie_s: sous(b.ecart_recopie_s, ["actuel", "p95", "max", "echantillons", "rates"]),
+    verrou: sous(b.verrou, ["attentes", "max_ms", "lentes"]),
+    boucle: sous(b.boucle, ["max_ms", "lentes"]),
+    confirmations: sous(b.confirmations, ["n", "max_ms"]),
+  };
+}
+
 /** Le relevé tel qu'il est rangé : seulement des nombres et des noms permis. Rend null s'il n'a pas la forme attendue. */
 export function nettoyer(brut) {
   const r = objet(brut);
@@ -63,11 +84,18 @@ export function nettoyer(brut) {
   for (const [jour, j] of Object.entries(objet(r.jours)).slice(0, JOURS_RELEVE_MAX)) if (JOUR.test(jour)) jours[jour] = nettoyerJour(j);
   if (!Object.keys(jours).length) return null;
   const image = objet(r.image);
+  // La base de l'option B : ses chiffres du jour rejoignent ceux du jour (base_octets, restauration_s, ecart_recopie_s).
+  const base = nettoyerBase(r.base);
+  if (base?.jour && jours[base.jour]) {
+    jours[base.jour].base = { base_octets: base.octets, restauration_s: base.restauration_s, ecart_recopie_s: base.ecart_recopie_s.p95,
+      ecart_recopie_max_s: base.ecart_recopie_s.max, verrou_max_ms: base.verrou.max_ms, boucle_max_ms: base.boucle.max_ms };
+  }
   return {
     image: { version: ou(image.version, NOM_COURT), revision: ou(image.revision, REVISION) },
     rappels_en_attente: nombre(r.rappels_en_attente),
     derniere_activite: r.derniere_activite == null ? null : nombre(r.derniere_activite),
     jours,
+    ...(base ? { base } : {}),
   };
 }
 
@@ -129,6 +157,8 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
     if (!releve) throw new Error("relevé mal formé");
     await ranger(objetClient.env.ANNUAIRE, objetClient.ctx.id.name, releve, await objetClient.etat(), maintenant);
     await stock.put("releve_reussi", maintenant);
+    // Les SLI de la base, pour les alertes de l'objet (src/alertes.js, alertesDeLaBase).
+    if (releve.base) await stock.put("base_sli", { ...releve.base, quand: maintenant });
     await stock.delete("releve_echec");
     return true;
   } catch (e) {

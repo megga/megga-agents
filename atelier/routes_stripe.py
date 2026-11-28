@@ -24,6 +24,8 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 
+from noyau import base_locale
+
 from .forfaits import Abonnements, lire_catalogue, prix_du_mois, vue
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, verifier_signature
@@ -352,6 +354,14 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return JSONResponse({"erreur": "signature"}, status_code=400)
         fait = await bd(traiter, e, abonnements)
         log.info("Stripe %s : %s", e.get("type"), fait)
+        # Une écriture critique (plan de la base chez Cloudflare, 5.5) : sous l'option B, l'événement n'est acquitté
+        # qu'après sa recopie confirmée dans R2. Sinon, 503 : Stripe le renvoie, et son traitement se rejoue sans
+        # doublon (une recharge par facture, un abonnement relié une fois).
+        try:
+            await asyncio.to_thread(base_locale.confirmer)
+        except base_locale.RecopieNonConfirmee as err:
+            log.warning("Stripe %s traité mais %s : non acquitté", e.get("type"), err)
+            return JSONResponse({"erreur": "recopie non confirmée"}, status_code=503)
         o = (e.get("data") or {}).get("object") or {}
         second = o.get("subscription")
         # Seulement un abonnement payé par nos liens (metadata.forfait, posé par lien_abonnement) : jamais celui d'un autre produit.

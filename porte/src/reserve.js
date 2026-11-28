@@ -360,19 +360,42 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
   const memoire = { octets: 0 };
   try {
     if (!props?.dossier || !props?.bail || !props?.secret || !LIGNEE.test(String(props.lignee ?? ""))) throw new ErreurS3(403, "AccessDenied", "props incomplètes");
-    // L'état de la recopie, pour l'amorce : avant toute autre chose, sans identifiant de clé.
-    if (url.pathname === "/_etat" || url.pathname === "/_bail") {
+    // Les routes de l'amorce : avant toute autre chose, sans identifiant de clé. /_etat et /_bail sans secret (l'amorce
+    // le reçoit de /_etat) ; /_effacements et /_restauration avec le secret du bail (x-megga-secret), que seule l'amorce a.
+    if (["/_etat", "/_bail", "/_effacements", "/_restauration"].includes(url.pathname)) {
       op = { nom: url.pathname.slice(1) };
-      if (requete.method !== "GET" || url.search) throw new ErreurS3(405, "MethodNotAllowed", "GET seul");
+      const methode = op.nom === "_restauration" ? "POST" : "GET";
+      if (requete.method !== methode || url.search) throw new ErreurS3(405, "MethodNotAllowed", `${methode} seul`);
       const fenetre = Math.floor(Date.now() / FENETRE_ETAT_MS);
       const compte = appelsEtat.get(props.bail);
       const n = compte?.fenetre === fenetre ? compte.n + 1 : 1;
       if (appelsEtat.size > 1000) appelsEtat.clear();
       appelsEtat.set(props.bail, { fenetre, n });
       if (n > APPELS_ETAT_MAX) throw new ErreurS3(503, "SlowDown", "trop d'appels : réessayer");
-      const e = op.nom === "_bail" ? await appeler(() => objet.reserveBail({ bail: props.bail })) : await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true }));
-      if (op.nom === "_etat" && !e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
-      return (reponse = Response.json(e, { headers: { "cache-control": "no-store" } }));
+      const json = (e) => Response.json(e, { headers: { "cache-control": "no-store" } });
+      if (op.nom === "_bail") return (reponse = json(await appeler(() => objet.reserveBail({ bail: props.bail }))));
+      if (op.nom === "_etat") {
+        const e = await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true }));
+        if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
+        return (reponse = json(e));
+      }
+      if (!egalConstant(requete.headers.get("x-megga-secret"), props.secret)) throw new ErreurS3(403, "AccessDenied", "secret du bail exigé");
+      if (op.nom === "_effacements") {
+        const e = await appeler(() => objet.reserveEffacements({ bail: props.bail }));
+        if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
+        return (reponse = json({ cle: e.cle, empreintes: e.empreintes }));
+      }
+      // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}).
+      const corps = await lireCorps(requete, 4096, memoire);
+      let compte_rendu;
+      try {
+        compte_rendu = JSON.parse(new TextDecoder().decode(corps));
+      } catch {
+        throw new ErreurS3(400, "MalformedJSON", "compte rendu illisible");
+      }
+      const e = await appeler(() => objet.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu }));
+      if (!e.ok) throw new ErreurS3(403, "AccessDenied", "compte rendu refusé : aucune restauration servie par ce bail");
+      return (reponse = json({ ok: true }));
     }
     // Litestream seul : son identifiant de clé est le secret du bail.
     if (!egalConstant(identifiantDeCle(requete.headers.get("authorization")), props.secret)) throw new ErreurS3(403, "InvalidAccessKeyId", "identifiant de clé refusé");

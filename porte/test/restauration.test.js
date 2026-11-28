@@ -1,0 +1,484 @@
+// Les lignées et la restauration (docs/base-cloudflare/README.md, 5.9 et 5.11 ; phase 3) : l'état de la recopie, la
+// réserve de l'amorce (/_effacements, /_restauration), l'objet qui suit le service « restauration » à l'alarme, le
+// registre d'effacements, l'export du jour, la suppression des lignées abandonnées, les alertes de la base.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AgentEurope } from "../src/agent.js";
+import { ALERTES_BASE, SEUILS_BASE, alertesDeLaBase } from "../src/alertes.js";
+import { Registre, empreinte } from "../src/effacements.js";
+import { recevoir } from "../src/index.js";
+import { EtatRecopie, RETENTION_LIGNEE_MS, dossierDe } from "../src/recopie.js";
+import { nettoyer, nettoyerBase } from "../src/releves.js";
+import { servirReserve } from "../src/reserve.js";
+import { R2Simule } from "./outils/r2.js";
+
+const EXPORT = "quotidien/20261128T020000Z-0123456789abcdef.export";
+const CLE_DONNEES = "ab".repeat(32);
+
+function stockageMemoire() {
+  const m = new Map();
+  return {
+    m,
+    get: async (k) => structuredClone(m.get(k)),
+    put: async (k, v) => void m.set(k, structuredClone(v)),
+    delete: async (k) => m.delete(k),
+    list: async ({ prefix = "" } = {}) => new Map([...m].filter(([k]) => k.startsWith(prefix))),
+  };
+}
+
+function etatRecopie(h = { t: 1_800_000_000_000 }) {
+  const alertes = [];
+  const etat = new EtatRecopie(stockageMemoire(), { maintenant: () => h.t, attendre: async (ms) => void (h.t += ms), alerter: async (q, m) => alertes.push([q, m]) });
+  return { etat, h, alertes };
+}
+
+/** Écrit un fichier de niveau 0 dans la lignée du bail courant, comme la réserve (debut, puis fin). */
+async function ecrire(etat, txid) {
+  const e = await etat.charger();
+  const d = await etat.debut({ bail: e.bail.id, operation: "put", niveau: 0, max: txid });
+  assert.equal(d.ok, true, JSON.stringify(d));
+  await etat.fin({ ticket: d.ticket, succes: true, operation: "put", niveau: 0, max: txid });
+}
+
+test("une restauration à un instant donné : lignée neuve, le service normal retenu, la source lisible, la bascule vérifiée", async () => {
+  const { etat, h } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.nouveauBail("normal");
+  for (let t = 1; t <= 5; t++) await ecrire(etat, t);
+  const avant = h.t;
+  h.t += 3_600_000;
+  // Les demandes mal formées : refusées avant tout changement.
+  for (const [demande, raison] of [
+    [{ quand: h.t + 1000 }, /futur/],
+    [{ quand: h.t - RETENTION_LIGNEE_MS - 1 }, /fenêtre/],
+    [{}, /l'un des deux/],
+    [{ quand: avant, export: EXPORT, cle_donnees: CLE_DONNEES }, /l'un des deux/],
+    [{ export: "quotidien/../x", cle_donnees: CLE_DONNEES }, /clé d'export/],
+    [{ export: EXPORT, cle_donnees: "x" }, /clé de données/],
+  ]) await assert.rejects(etat.ouvrirRestauration(demande), raison);
+  assert.equal((await etat.charger()).restauration, null);
+  const o = await etat.ouvrirRestauration({ quand: avant + 10 });
+  assert.deepEqual(o.source, 1);
+  assert.equal(o.cible, 2);
+  await assert.rejects(etat.ouvrirRestauration({ quand: avant + 10 }), /déjà en cours/);
+  // Le service normal ne peut plus prendre de bail ; le service « restauration » écrit la lignée 2 et lit la 1.
+  await assert.rejects(etat.nouveauBail("normal"), /restauration est en cours/);
+  const b = await etat.nouveauBail("restauration");
+  assert.deepEqual([b.lignee, b.source], [2, 1]);
+  const props = await etat.props({ famille: "clients", identifiant: "essai", juridiction: "eu", objet: "a".repeat(64) });
+  assert.deepEqual([props.lignee, props.source, props.service], [2, 1, "restauration"]);
+  const etat1 = await etat.pourReserve({ bail: b.bail, remettre: true });
+  assert.equal(etat1.temoin, 0);
+  assert.equal(etat1.temoin_source, 5);
+  assert.equal(etat1.restauration.quand, new Date(avant + 10).toISOString().replace(/\.\d{3}Z$/, "Z"));
+  // Le compte rendu : le secret du bail exigé.
+  assert.deepEqual(await etat.compteRenduRestauration({ bail: b.bail, secret: "faux", compte_rendu: { ok: true, txid: 1 } }), { ok: false, code: "secret" });
+  // La lignée 2 reçoit un instantané entier (TXID 1), puis le compte rendu ; la bascule n'a lieu qu'après.
+  await ecrire(etat, 1);
+  assert.equal((await etat.charger()).lignee, 1, "pas de bascule sur le premier fichier");
+  assert.deepEqual(await etat.compteRenduRestauration({ bail: b.bail, secret: props.secret, compte_rendu: { ok: true, txid: 1, duree_s: 4.2 } }), { ok: true });
+  await etat.retirerBail();
+  const fin = await etat.terminerRestauration();
+  assert.deepEqual([fin.bascule, fin.lignee, fin.ancienne], [true, 2, 1]);
+  const e = await etat.charger();
+  assert.equal(e.lignee, 2);
+  assert.deepEqual(e.abandonnees.map((a) => a.lignee), [1]);
+  assert.equal(e.restauration.cle_donnees, null);
+  // Le service normal repart sur la lignée 2.
+  assert.equal((await etat.nouveauBail("normal")).lignee, 2);
+});
+
+test("une restauration sans compte rendu, ou au témoin trop bas, est abandonnée : la lignée courante ne change pas", async () => {
+  for (const cas of ["sans", "echec", "temoin"]) {
+    const { etat } = etatRecopie();
+    await etat.incarnation(undefined);
+    await etat.nouveauBail("normal");
+    await ecrire(etat, 1);
+    await etat.retirerBail();
+    const o = await etat.ouvrirRestauration({ export: EXPORT, cle_donnees: CLE_DONNEES });
+    assert.equal(o.source, null);
+    const b = await etat.nouveauBail("restauration");
+    const p = await etat.pourReserve({ bail: b.bail, remettre: true });
+    assert.equal(p.restauration.cle_donnees, CLE_DONNEES, "la clé de données, avec le secret");
+    assert.equal((await etat.pourReserve({ bail: b.bail, remettre: true })).restauration.cle_donnees, undefined, "une seule fois");
+    if (cas === "echec") await etat.compteRenduRestauration({ bail: b.bail, secret: p.secret, compte_rendu: { ok: false, raison: "export abîmé" } });
+    if (cas === "temoin") await etat.compteRenduRestauration({ bail: b.bail, secret: p.secret, compte_rendu: { ok: true, txid: 9 } });
+    await etat.retirerBail();
+    const fin = await etat.terminerRestauration();
+    assert.equal(fin.bascule, false, cas);
+    const e = await etat.charger();
+    assert.equal(e.lignee, 1);
+    assert.equal(e.restauration.etape, "echec");
+    assert.deepEqual(e.abandonnees.map((a) => a.lignee), [2]);
+    // Une nouvelle restauration prend un numéro jamais donné : la 3, pas la 2 dont des fichiers peuvent rester.
+    assert.equal((await etat.ouvrirRestauration({ export: EXPORT, cle_donnees: CLE_DONNEES })).cible, 3);
+  }
+});
+
+test("l'instant donné choisit la lignée qui le contient, courante ou abandonnée encore dans la fenêtre", async () => {
+  const { etat, h } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 3);
+  const dansLa1 = h.t + 1000;
+  h.t += 60_000;
+  const o = await etat.ouvrirRestauration({ quand: dansLa1 });
+  const b = await etat.nouveauBail("restauration");
+  const p = await etat.pourReserve({ bail: b.bail, remettre: true });
+  await ecrire(etat, 1);
+  await etat.compteRenduRestauration({ bail: b.bail, secret: p.secret, compte_rendu: { ok: true, txid: 1 } });
+  await etat.retirerBail();
+  await etat.terminerRestauration();
+  h.t += 60_000;
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 2);
+  h.t += 60_000;
+  // Un instant d'avant la bascule est dans la lignée 1 (abandonnée), un instant d'après dans la 2.
+  assert.equal(etat.ligneeA(dansLa1), 1);
+  assert.equal(etat.ligneeA(h.t - 1000), o.cible);
+  // La lignée 1 sort de la fenêtre 192 h après sa fermeture : elle est à supprimer, jamais la courante.
+  assert.deepEqual(await etat.ligneesASupprimer(), []);
+  h.t += RETENTION_LIGNEE_MS;
+  assert.deepEqual(await etat.ligneesASupprimer(), [1]);
+  await etat.ligneeSupprimee(1);
+  assert.deepEqual(await etat.ligneesASupprimer(), []);
+  assert.throws(() => etat.ligneeA(dansLa1), /fenêtre/);
+});
+
+test("après une attente expirée, la source devient une lignée abandonnée quand la neuve est complète", async () => {
+  const { etat } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 1);
+  const e = await etat.charger();
+  await etat.debut({ bail: e.bail.id, operation: "put", niveau: 0, max: 2 }); // une écriture qui ne finit jamais
+  const b = await etat.nouveauBail("normal", { attenteMs: 1000 });
+  assert.equal(b.lignee_neuve, true);
+  assert.equal(b.source, 1);
+  await ecrire(etat, 1);
+  const apres = await etat.charger();
+  assert.equal(apres.source, null);
+  assert.deepEqual(apres.abandonnees.map((a) => a.lignee), [1]);
+  // Une restauration ouverte pendant qu'une écriture de l'ancien titulaire traîne : abandonnée, jamais mêlée.
+  await etat.ouvrirRestauration({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  const f = await etat.charger();
+  await etat.debut({ bail: f.bail.id, operation: "put", niveau: 0, max: 2 });
+  await assert.rejects(etat.nouveauBail("restauration", { attenteMs: 1000 }), /attente des écritures expirée/);
+  assert.equal((await etat.charger()).restauration.etape, "echec");
+});
+
+test("la réserve sert le registre et le compte rendu au seul détenteur du secret du bail", async () => {
+  const { etat } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.ouvrirRestauration({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await etat.nouveauBail("restauration");
+  const props = await etat.props({ famille: "clients", identifiant: "essai", juridiction: "eu", objet: "a".repeat(64) });
+  const registre = new Registre(stockageMemoire());
+  await registre.inscrire("+41790000001");
+  const objet = {
+    reserveEtat: (a) => etat.pourReserve(a),
+    reserveBail: (a) => etat.bail(a),
+    reserveEffacements: async ({ bail }) => (etat.bailValide(bail) ? { ok: true, ...(await registre.tout()) } : { ok: false }),
+    reserveRestauration: (a) => etat.compteRenduRestauration(a),
+  };
+  const appel = (chemin, { methode = "GET", secret, corps } = {}) => {
+    const h = new Headers();
+    if (secret) h.set("x-megga-secret", secret);
+    if (corps) h.set("content-length", String(Buffer.byteLength(corps)));
+    return servirReserve(new Request(`http://r2.megga.internal${chemin}`, { method: methode, headers: h, body: corps }), { props, r2: new R2Simule(), objet });
+  };
+  assert.equal((await appel("/_effacements")).status, 403);
+  assert.equal((await appel("/_effacements", { secret: "0".repeat(32) })).status, 403);
+  const r = await (await appel("/_effacements", { secret: props.secret })).json();
+  assert.equal(r.empreintes.length, 1);
+  assert.match(r.cle, /^[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(r).includes("+4179"), "jamais le numéro");
+  assert.equal((await appel("/_restauration", { methode: "POST", corps: '{"ok":true,"txid":1}' })).status, 403);
+  assert.equal((await appel("/_restauration", { methode: "POST", secret: props.secret, corps: "pas du json" })).status, 400);
+  assert.equal((await appel("/_restauration", { methode: "POST", secret: props.secret, corps: '{"ok":true,"txid":1}' })).status, 200);
+  assert.equal((await etat.charger()).restauration.rapport.txid, 1);
+  assert.equal((await appel("/_restauration", { secret: props.secret })).status, 405);
+});
+
+test("l'empreinte du registre est celle du noyau (HMAC-SHA256, noyau/effacement.py)", async () => {
+  // Calculées par noyau.effacement.empreinte("ab" * 32, …).
+  assert.equal(await empreinte("ab".repeat(32), "+41790000001"), "348f48a693ac5deb9208a603e9045941574c269fb4139ccf346ae6364b3f72a7");
+  assert.equal(await empreinte("ab".repeat(32), "api:crm:Zoé"), "d6df48351ed9ad5a41905af43748393e713295cd657bc5df8d5d6b573595741d");
+  const r = new Registre(stockageMemoire());
+  assert.deepEqual(await r.tout(), { cle: null, empreintes: [] });
+  assert.equal((await r.inscrire("+41790000001")).nouvelle, true);
+  assert.equal((await r.inscrire("+41790000001")).nouvelle, false);
+  assert.equal(await r.nombre(), 1);
+});
+
+// Un objet de client avec un faux conteneur, comme test/gel.test.js, et un stockage qui sait lister.
+function cellule({ running = false, env = {} } = {}) {
+  const journal = [];
+  const stock = stockageMemoire();
+  let alarme = null;
+  const c = {
+    running,
+    start: (o) => {
+      journal.push(["start", o]);
+      c.running = true;
+    },
+    signal: async (n) => {
+      journal.push(["signal", n]);
+      c.running = false;
+    },
+    destroy: async () => {
+      journal.push(["destroy"]);
+      c.running = false;
+    },
+    interceptOutboundHttp: async (hote, cible) => journal.push(["interception", hote, cible]),
+    setInactivityTimeout: async () => {},
+    getTcpPort: () => ({
+      fetch: async (u, o = {}) => {
+        const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+        journal.push(["conteneur", chemin, o.body ?? null]);
+        if (chemin === "/interne/effacer") return Response.json({ tables: { megga_fil: 3, agno_runs: 2 }, confirme: true });
+        if (chemin === "/interne/exporter") {
+          const { genre } = JSON.parse(o.body);
+          if (c.exportEnEchec) return Response.json({ erreur: "export en échec" }, { status: 503 });
+          return Response.json({ cle: `${genre}/20261128T020000Z-0123456789abcdef.export`, octets: 1234, lignes: 56, duree_s: 0.5 });
+        }
+        if (chemin === "/sante") return Response.json({ ok: true });
+        return new Response("ok");
+      },
+    }),
+  };
+  const seau = new R2Simule();
+  const ctx = {
+    id: { name: "exercices", toString: () => "f".repeat(64) },
+    blockConcurrencyWhile: (f) => f(),
+    waitUntil: () => {},
+    storage: { ...stock, getAlarm: async () => alarme, setAlarm: async (t) => void (alarme = t) },
+    container: c,
+    exports: { Reserve: ({ props }) => ({ reserve: props }), Exports: ({ props }) => ({ exports: props }) },
+  };
+  const annuaire = { prepare: () => ({ bind: () => ({ first: async () => ({ id: "exercices", zone: "europe", config: '{"id":"exercices"}', incarnation: null }), run: async () => ({ meta: { changes: 1 } }) }) }) };
+  const a = new AgentEurope(ctx, { ADMIN_TOKEN: "admin", RECOPIES_EU: seau, EXPORTS_EU: new R2Simule(), SAUVEGARDES_CLE_PUBLIQUE: "Y2xl", ANNUAIRE: annuaire, ...env });
+  // Le démarrage du service normal, sans la sonde de santé ni l'annuaire : seulement ce que fait la recopie.
+  a.demarrer = async () => {
+    if (await a.gel()) throw new Error("cellule gelée");
+    if (!c.running) {
+      await a.recopie().incarnation(undefined);
+      await a.recopie().nouveauBail("normal");
+      c.start({ env: { normal: true } });
+    }
+  };
+  return { a, c, journal, stock, seau, alarme: () => alarme };
+}
+
+test("l'objet restaure à un instant donné : gel, arrêt doux, service « restauration », bascule vérifiée, dégel", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  const r = o.a.recopie();
+  await ecrire(r, 1);
+  await ecrire(r, 2);
+  await new Promise((f) => setTimeout(f, 20));
+  const quand = Date.now() - 5; // après l'ouverture de la lignée 1 : un instant d'avant la cellule n'est dans aucune lignée
+  const demande = await o.a.restaurer({ quand });
+  assert.deepEqual([demande.source, demande.cible], [1, 2]);
+  assert.ok(await o.a.gel(), "gelée");
+  assert.equal(o.c.running, false, "arrêtée en douceur");
+  assert.ok(o.alarme() <= Date.now());
+  // L'alarme lance le service : un conteneur sans secret, la réserve et l'entrée des exports interceptées.
+  await o.a.alarm();
+  const [, depart] = o.journal.filter((j) => j[0] === "start").at(-1);
+  assert.deepEqual(depart.env, { MEGGA_RECOPIE: "1", DATABASE_URL: "sqlite:////data/base.db" });
+  assert.deepEqual(o.journal.filter((j) => j[0] === "interception").slice(-2).map((j) => j[1]), ["r2.megga.internal", "exports.megga.internal"]);
+  const props = o.journal.filter((j) => j[0] === "interception").at(-1)[2].exports;
+  assert.deepEqual([props.service, props.lignee, props.source], ["restauration", 2, 1]);
+  // Tant que le conteneur tourne, l'alarme le suit sans rien changer.
+  await o.a.alarm();
+  assert.equal((await r.charger()).lignee, 1);
+  // Le service écrit la lignée 2, rend compte, s'arrête.
+  await ecrire(r, 1);
+  await o.a.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu: { ok: true, txid: 1, duree_s: 3 } });
+  o.c.running = false;
+  await o.a.alarm();
+  const e = await r.charger();
+  assert.equal(e.lignee, 2);
+  assert.equal(await o.a.gel(), null, "dégelée : la restauration avait posé le gel");
+  const [h] = (await o.a.base()).restaurations;
+  assert.deepEqual([h.genre, h.ok, h.lignee, h.service_s], ["instant", true, 2, 3]);
+  // Le service normal repart, sur la lignée 2.
+  await o.a.alarm();
+  assert.equal((await r.charger()).bail.lignee, 2);
+  assert.ok((await o.a.base()).audit.some((x) => x.action === "restaurer"));
+});
+
+test("une restauration en échec laisse la cellule gelée sur sa lignée, avec une alerte à acquitter ; un gel d'avant reste", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await ecrire(o.a.recopie(), 1);
+  await o.a.geler("enquête");
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  o.c.running = false; // le service s'arrête sans compte rendu
+  await o.a.alarm();
+  const e = await o.a.recopie().charger();
+  assert.equal(e.lignee, 1);
+  assert.ok(await o.a.gel());
+  const alertes = o.stock.m.get("alertes");
+  assert.ok(alertes.some((a) => a.quoi === "recopie_restauration" && !a.resolue));
+  await o.a.resoudreAlertes();
+  assert.ok(o.stock.m.get("alertes").some((a) => a.quoi === "recopie_restauration" && !a.resolue), "jamais levée par un /sante sain");
+  // Une restauration réussie ensuite ne dégèle pas un gel posé avant elle.
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  const props = o.journal.filter((j) => j[0] === "interception").at(-1)[2].exports;
+  await ecrire(o.a.recopie(), 1);
+  await o.a.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu: { ok: true, txid: 1 } });
+  o.c.running = false;
+  await o.a.alarm();
+  assert.equal((await o.a.recopie().charger()).lignee, 3);
+  assert.ok(await o.a.gel(), "le gel d'avant reste");
+});
+
+test("effacer une personne : le registre d'abord, puis la base ; gelée, le rejeu s'en chargera", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  const r = await o.a.effacerPersonne("+41790000001");
+  assert.deepEqual([r.inscrite, r.nouvelle, r.faite, r.lignes, r.confirme], [true, true, true, 5, true]);
+  assert.equal(await o.a.registre().nombre(), 1);
+  assert.ok(![...o.stock.m.keys()].some((k) => k.includes("+4179")), "le numéro n'est jamais une clé du stockage");
+  assert.ok(!JSON.stringify(o.stock.m.get("audit")).includes("+4179"), "ni dans l'audit");
+  await o.a.geler("essai");
+  const g = await o.a.effacerPersonne("api:crm:abc");
+  assert.deepEqual([g.inscrite, g.faite, g.rejeu], [true, false, true]);
+  assert.equal(await o.a.registre().nombre(), 2);
+  await assert.rejects(o.a.effacerPersonne("Zoé"), /personne/);
+});
+
+test("l'export du jour : une fois par jour après 1 h UTC, le mensuel au premier du mois, un échec réessayé 30 minutes plus tard", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.effacerPersonne("+41790000001");
+  const nuit = Date.parse("2026-12-01T00:30:00Z");
+  assert.equal(await o.a.exporterSiDu(nuit), null, "pas avant 1 h");
+  const r = await o.a.exporterSiDu(Date.parse("2026-12-01T01:02:00Z"));
+  assert.equal(r.genre, "quotidien");
+  const envoyes = o.journal.filter((j) => j[1] === "/interne/exporter").map((j) => JSON.parse(j[2]));
+  assert.deepEqual(envoyes.map((x) => x.genre), ["mensuel", "quotidien"]);
+  assert.equal(envoyes[0].effacements.empreintes.length, 1, "le registre joint à l'export");
+  assert.equal(await o.a.exporterSiDu(Date.parse("2026-12-01T05:00:00Z")), null, "une fois par jour");
+  o.c.exportEnEchec = true;
+  assert.equal(await o.a.exporterSiDu(Date.parse("2026-12-02T01:00:00Z")), null);
+  assert.equal(o.stock.m.get("exports").echecs, 1);
+  assert.equal(await o.a.exporterSiDu(Date.parse("2026-12-02T01:10:00Z")), null);
+  assert.equal(o.stock.m.get("exports").echecs, 1, "pas réessayé avant 30 minutes");
+  o.c.exportEnEchec = false;
+  assert.equal((await o.a.exporterSiDu(Date.parse("2026-12-02T01:31:00Z"))).genre, "quotidien");
+  assert.equal(o.stock.m.get("exports").echecs, 0);
+  // Sans la clé publique des sauvegardes : aucun export, jamais en clair.
+  const sans = cellule({ env: { SAUVEGARDES_CLE_PUBLIQUE: "" } });
+  await sans.a.recopie().activer();
+  assert.equal(await sans.a.exporterSiDu(Date.parse("2026-12-01T02:00:00Z")), null);
+  assert.ok(!sans.journal.some((j) => j[1] === "/interne/exporter"));
+});
+
+test("la suppression des lignées abandonnées : seulement après la fenêtre, jamais la courante, une fois par jour", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  const r = o.a.recopie();
+  await ecrire(r, 1);
+  const e = await r.charger();
+  const dossier = dossierDe({ famille: "clients", identifiant: "exercices", incarnation: e.incarnation });
+  for (const n of [1, 2]) for (let i = 1; i <= 3; i++) await o.seau.put(`${dossier}/${n}/0000/${String(i).padStart(16, "0")}-${String(i).padStart(16, "0")}.ltx`, "x");
+  await o.seau.put(`clients/autre/${"0".repeat(32)}/1/0000/x.ltx`, "x");
+  // La lignée 1 abandonnée il y a plus de 192 h, la 2 courante.
+  Object.assign(e, { lignee: 2, temoins: { 1: 1, 2: 1 }, abandonnees: [{ lignee: 1, fermee: Date.now() - RETENTION_LIGNEE_MS - 1 }] });
+  e.bail.lignee = 2;
+  await r.enregistrer();
+  const p = await o.a.purgerLignees();
+  assert.deepEqual(p, { fichiers: 3, supprimees: [1] });
+  const restantes = [...o.seau.objets.keys()];
+  assert.equal(restantes.filter((k) => k.startsWith(`${dossier}/2/`)).length, 3);
+  assert.ok(restantes.includes(`clients/autre/${"0".repeat(32)}/1/0000/x.ltx`));
+  assert.equal(await o.a.purgerLignees(), null, "une fois par jour");
+});
+
+test("les alertes de la base : les seuils du plan, levées quand la mesure redescend", async () => {
+  const m = Date.parse("2026-11-28T12:00:00Z");
+  const sain = { octets: 50e6, disque_libre_octets: 3e9, restauration_s: 1.2, ecart_recopie_s: { actuel: 0, p95: 0.5, max: 1, echantillons: 1000, rates: 0 }, verrou: { max_ms: 3 }, boucle: { max_ms: 20 } };
+  assert.deepEqual(alertesDeLaBase({ base: sain, dernierExport: { quand: m - 3_600_000 }, maintenant: m }), []);
+  const quoi = (b, x = {}) => alertesDeLaBase({ base: { ...sain, ...b }, dernierExport: { quand: m - 3_600_000 }, maintenant: m, ...x }).map((a) => a.quoi);
+  assert.deepEqual(quoi({ ecart_recopie_s: { actuel: 12, p95: 0.5 } }), ["base_ecart"]);
+  assert.deepEqual(quoi({ ecart_recopie_s: { actuel: 0, p95: 3 } }), ["base_ecart"]);
+  assert.deepEqual(quoi({ ecart_recopie_s: { echantillons: 10, rates: 20 } }), ["base_ecart"]);
+  assert.deepEqual(quoi({ octets: 1.1 * 1024 ** 3 }), ["base_taille"]);
+  assert.deepEqual(quoi({ octets: 1.5 * 1024 ** 3, disque_libre_octets: 2 * 1024 ** 3 }), ["base_taille", "base_disque"]);
+  assert.deepEqual(quoi({ verrou: { max_ms: 1200 } }), ["base_verrou"]);
+  assert.deepEqual(quoi({ boucle: { max_ms: 3700 } }), ["base_verrou"]);
+  assert.deepEqual(quoi({ restauration_s: 31 }), ["base_restauration"]);
+  assert.deepEqual(quoi({}, { dernierExport: { quand: m - SEUILS_BASE.export_age_ms - 1 } }), ["base_export"]);
+  assert.deepEqual(alertesDeLaBase({ base: null, dernierExport: null, active_depuis: m - 49 * 3_600_000, maintenant: m }).map((a) => a.quoi), ["base_export"]);
+  assert.ok([...ALERTES_BASE].every((q) => q.startsWith("base_")));
+  // L'objet note une alerte nouvelle, la lève quand la mesure redescend, sans attendre une personne.
+  const o = cellule();
+  await o.stock.put("base_sli", { ...sain, octets: 1.2 * 1024 ** 3, quand: Date.now() });
+  await o.stock.put("exports", { dernier: { quand: Date.now() } });
+  assert.deepEqual((await o.a.evaluerBase()).map((a) => a.quoi), ["base_taille"]);
+  assert.equal(o.stock.m.get("alertes").filter((a) => !a.resolue).length, 1);
+  await o.a.evaluerBase();
+  assert.equal(o.stock.m.get("alertes").length, 1, "pas deux fois la même");
+  await o.a.resoudreAlertes();
+  assert.equal(o.stock.m.get("alertes").filter((a) => !a.resolue).length, 1, "un /sante sain ne la lève pas");
+  await o.stock.put("base_sli", { ...sain, quand: Date.now() });
+  await o.a.evaluerBase();
+  assert.equal(o.stock.m.get("alertes").filter((a) => !a.resolue).length, 0);
+});
+
+test("le relevé chiffré garde les SLI de la base : des nombres seulement, rangés aussi dans les chiffres du jour", () => {
+  const b = nettoyerBase({ jour: "2026-11-28", octets: 1000, restauration_s: 1.5, ecart_recopie_s: { actuel: 0.2, p95: 1, max: 3, texte: "x" }, verrou: { max_ms: "beaucoup" }, intrus: "+41790000001" });
+  assert.equal(b.ecart_recopie_s.p95, 1);
+  assert.equal(b.verrou.max_ms, null);
+  assert.ok(!JSON.stringify(b).includes("+4179") && !JSON.stringify(b).includes("texte"));
+  const r = nettoyer({ forme: 1, jours: { "2026-11-28": { tours: 3 } }, base: { jour: "2026-11-28", octets: 2048, restauration_s: 0.9, ecart_recopie_s: { p95: 0.5, max: 1 } } });
+  assert.deepEqual(r.jours["2026-11-28"].base, { base_octets: 2048, restauration_s: 0.9, ecart_recopie_s: 0.5, ecart_recopie_max_s: 1, verrou_max_ms: null, boucle_max_ms: null });
+  assert.equal(nettoyer({ forme: 1, jours: { "2026-11-28": {} } }).base, undefined);
+});
+
+test("les routes de la base : restaurer, effacer, exporter, les exports et leur en-tête ; l'atelier attend sa phase", async () => {
+  const o = cellule();
+  const appels = [];
+  const agent = new Proxy(o.a, {
+    get: (cible, nom) => (["restaurer", "effacerPersonne", "exporter", "activerOptionB"].includes(nom) ? async (...a) => (appels.push([nom, ...a]), { ok: true }) : typeof cible[nom] === "function" ? cible[nom].bind(cible) : cible[nom]),
+  });
+  await o.a.recopie().activer();
+  await o.a.recopie().incarnation(undefined);
+  const e = await o.a.recopie().charger();
+  const dossier = dossierDe({ famille: "clients", identifiant: "exercices", incarnation: e.incarnation });
+  const exports = o.a.env.EXPORTS_EU;
+  const enTete = 'MEGGA-SAUVEGARDE\n{"alg":"x"}\n';
+  await exports.put(`quotidien/${dossier}/20261128T020000Z-0123456789abcdef.export`, enTete + "contenu chiffré");
+  const env = {
+    ADMIN_TOKEN: "admin", EXPORTS_EU: exports,
+    ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "exercices", zone: "europe", config: "{}" }) }) }) },
+    AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => agent }) },
+    ATELIER: { jurisdiction: () => ({ getByName: () => agent }) },
+  };
+  const appel = (chemin, methode = "POST", corps) =>
+    recevoir(new Request(`https://porte${chemin}`, { method: methode, headers: { authorization: "Bearer admin" }, body: corps === undefined ? undefined : JSON.stringify(corps) }), env);
+  assert.equal((await appel("/admin/clients/exercices/base/restaurer", "POST", { quand: "hier" })).status, 400);
+  assert.equal((await appel("/admin/clients/exercices/base/restaurer", "POST", { quand: "2026-11-28T10:00:00Z" })).status, 200);
+  assert.deepEqual(appels.at(-1), ["restaurer", { quand: Date.parse("2026-11-28T10:00:00Z") }]);
+  await appel("/admin/clients/exercices/base/restaurer", "POST", { export: EXPORT, cle_donnees: CLE_DONNEES });
+  assert.deepEqual(appels.at(-1), ["restaurer", { export: EXPORT, cle_donnees: CLE_DONNEES }]);
+  await appel("/admin/clients/exercices/base/effacer", "POST", { personne: "+41790000001" });
+  assert.deepEqual(appels.at(-1), ["effacerPersonne", "+41790000001"]);
+  await appel("/admin/clients/exercices/base/exporter", "POST", { genre: "mensuel" });
+  assert.deepEqual(appels.at(-1), ["exporter", "mensuel"]);
+  const liste = await (await appel("/admin/clients/exercices/base/exports", "GET")).json();
+  assert.deepEqual(liste.exports.map((x) => x.cle), ["quotidien/20261128T020000Z-0123456789abcdef.export"]);
+  const entete = await appel("/admin/clients/exercices/base/exports/quotidien/20261128T020000Z-0123456789abcdef.export", "GET");
+  assert.equal(await entete.text(), enTete, "l'en-tête seul, jamais le contenu");
+  assert.equal((await appel("/admin/clients/exercices/base/exports/quotidien/../x", "GET")).status, 404);
+  assert.equal((await appel("/admin/atelier/base/restaurer", "POST", { quand: "2026-11-28T10:00:00Z" })).status, 404);
+  assert.equal((await recevoir(new Request("https://porte/admin/clients/exercices/base/effacer", { method: "POST", body: "{}" }), env)).status, 401);
+});

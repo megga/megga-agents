@@ -9,8 +9,10 @@
 // L'atelier (lot 5) tourne de la même façon : un objet, un conteneur de la même image.
 import { DurableObject } from "cloudflare:workers";
 import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
+import { ALERTES_BASE, alertesDeLaBase } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
-import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE } from "./recopie.js";
+import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
+import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { releverSiDu } from "./releves.js";
 
 const PORT = 8080;
@@ -27,7 +29,20 @@ const GARDES_ALERTE = 100;
 // la base à chaque requête (constat 11).
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
-const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation"]);
+const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
+  "recopie_restauration", "base_effacements", "base_purge"]);
+// Le service « restauration » est suivi par l'alarme, toutes les quelques secondes, jusqu'à l'arrêt de son conteneur.
+const SUIVI_RESTAURATION_MS = 5_000;
+// L'export quotidien (plan, 2.2 et 5.11) : après 1 h UTC, une fois par jour ; un échec se réessaie 30 minutes plus tard.
+const EXPORT_HEURE_UTC = 1;
+const EXPORT_REESSAI_MS = 30 * 60_000;
+const EXPORT_MS = 10 * 60_000;
+// La suppression des lignées abandonnées (plan, 5.9) : une fois par jour, 10 000 fichiers au plus par passage.
+const PURGE_MS = 24 * 3_600_000;
+const PURGE_FICHIERS_MAX = 10_000;
+const HISTORIQUE_MAX = 10;
+// Une personne à effacer : un numéro, ou une personne d'un logiciel (noyau/api.py).
+const PERSONNE_A_EFFACER = /^(\+\d{6,20}|api:[a-z0-9][a-z0-9-]{0,19}:[A-Za-z0-9._-]{1,40})$/;
 // Le suivi : une lecture récente est rendue telle quelle (en mémoire seulement, jamais rangée).
 const CACHE_SUIVI_MS = 5 * 60 * 1000;
 const CACHE_CONVERSATIONS_MS = 60 * 1000;
@@ -111,6 +126,24 @@ class Conteneur extends DurableObject {
     return this.etatRecopie;
   }
 
+  /** Le registre d'effacements de la cellule (src/effacements.js). */
+  registre() {
+    this.registreEffacements ??= new Registre(this.ctx.storage);
+    return this.registreEffacements;
+  }
+
+  /** GET /_effacements de la réserve : le registre, au titulaire du bail seul. */
+  async reserveEffacements({ bail }) {
+    await this.recopie().charger();
+    if (!this.recopie().bailValide(bail)) return { ok: false };
+    return { ok: true, ...(await this.registre().tout()) };
+  }
+
+  /** POST /_restauration de la réserve : le compte rendu du service « restauration ». */
+  reserveRestauration(a) {
+    return this.recopie().compteRenduRestauration(a);
+  }
+
   // Les appels de la réserve (src/reserve.js), par RPC : l'objet décide de chaque écriture.
   reserveEtat(a) {
     return this.recopie().pourReserve(a);
@@ -166,7 +199,21 @@ class Conteneur extends DurableObject {
 
   /** L'état de la base d'une cellule, pour l'administration : sans secret ni contenu. */
   async base() {
-    return { gel: await this.gel(), recopie: await this.recopie().resume(), conteneur: Boolean(this.ctx.container?.running), versions: this.versions() };
+    const lire = (k) => this.ctx.storage.get(k);
+    return {
+      gel: await this.gel(), recopie: await this.recopie().resume(), conteneur: Boolean(this.ctx.container?.running), versions: this.versions(),
+      restaurations: (await lire("restaurations")) ?? [], exports: (await lire("exports")) ?? null, sli: (await lire("base_sli")) ?? null,
+      effacements: await this.registre().nombre(), audit: ((await lire("audit")) ?? []).slice(-HISTORIQUE_MAX),
+    };
+  }
+
+  /** Le journal des actions d'administration sur la base (plan, 5.10) : l'action, l'heure, le résultat ; jamais un contenu. */
+  async auditer(action, resultat) {
+    const entree = { quand: Date.now(), action, resultat: String(resultat).slice(0, 120) };
+    console.log(JSON.stringify({ evt: "admin_base", proprietaire: this.ctx.id.name, ...entree }));
+    const audit = (await this.ctx.storage.get("audit")) ?? [];
+    audit.push(entree);
+    await this.ctx.storage.put("audit", audit.slice(-50));
   }
 
   /** Ce que l'arrêt doux demande avant SIGTERM : rien ici (l'atelier n'a pas de tours à vider). */
@@ -227,12 +274,40 @@ class Conteneur extends DurableObject {
     await this.ctx.storage.put("alertes", alertes.slice(-ALERTES_MAX)).catch(() => {});
   }
 
-  /** Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure, sauf celles qu'une personne doit acquitter. */
+  /**
+   * Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure, sauf celles qu'une personne
+   * doit acquitter et celles de la base, que leur mesure lève (evaluerBase).
+   */
   async resoudreAlertes() {
     const alertes = (await this.ctx.storage.get("alertes")) ?? [];
-    if (!alertes.some((a) => !a.resolue && !ALERTES_A_ACQUITTER.has(a.quoi))) return;
+    const garder = (a) => a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) || ALERTES_BASE.has(a.quoi);
+    if (alertes.every(garder)) return;
     const maintenant = Date.now();
-    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) ? a : { ...a, resolue: maintenant })));
+    await this.ctx.storage.put("alertes", alertes.map((a) => (garder(a) ? a : { ...a, resolue: maintenant })));
+  }
+
+  /**
+   * Les alertes de la base de l'option B (src/alertes.js, alertesDeLaBase), d'après les SLI du dernier relevé et le
+   * dernier export : une alerte nouvelle est notée, une alerte dont la mesure est redescendue est levée.
+   */
+  async evaluerBase(maintenant = Date.now()) {
+    const sli = await this.ctx.storage.get("base_sli");
+    const exports = await this.ctx.storage.get("exports");
+    const actives = alertesDeLaBase({ base: sli && maintenant - sli.quand < 3_600_000 ? sli : null, dernierExport: exports?.dernier ?? null,
+      active_depuis: exports?.depuis ?? null, maintenant });
+    const alertes = (await this.ctx.storage.get("alertes")) ?? [];
+    const quoi = new Set(actives.map((a) => a.quoi));
+    let change = false;
+    const suite = alertes.map((a) => {
+      if (!a.resolue && ALERTES_BASE.has(a.quoi) && !quoi.has(a.quoi)) {
+        change = true;
+        return { ...a, resolue: maintenant };
+      }
+      return a;
+    });
+    if (change) await this.ctx.storage.put("alertes", suite);
+    for (const a of actives) if (!suite.some((x) => !x.resolue && x.quoi === a.quoi)) await this.noterAlerte(a.quoi, a.message);
+    return actives;
   }
 
   async fetch(requete) {
@@ -356,6 +431,8 @@ class Conteneur extends DurableObject {
     env.MEGGA_RECOPIE = "1";
     env.DATABASE_URL = `sqlite:///${CHEMIN_BASE}`;
     delete env.DATABASE_URL_NEON;
+    // La clé publique des sauvegardes (une variable du Worker, jamais la privée) : sans elle, aucun export chiffré.
+    if (this.env.SAUVEGARDES_CLE_PUBLIQUE) env.MEGGA_SAUVEGARDES_CLE = this.env.SAUVEGARDES_CLE_PUBLIQUE;
     c.start({ enableInternet: true, env });
     await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.Reserve({ props }));
     // L'entrée des exports, quand le seau des exports de la juridiction est lié (créé en phase 3, avec ses verrous).
@@ -388,6 +465,210 @@ class AgentClient extends Conteneur {
 
   inscrireIncarnation(incarnation) {
     return inscrireIncarnation(this.env.ANNUAIRE, this.ctx.id.name, incarnation);
+  }
+
+  /**
+   * Passe une cellule à l'option B (phase 3 : le client des exercices, qui naît sur l'option B). Refusé pour une cellule
+   * qui a une base Neon : sa migration (phase 4) a sa propre route, avec la copie et la réconciliation.
+   */
+  async activerOptionB() {
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (secrets.DATABASE_URL) throw new Error("cette cellule a une base Neon : la migrer (phase 4), pas l'activer");
+    if (!this.env[LIAISONS[this.constructor.juridiction].recopies]) throw new Error("seau des recopies absent");
+    const avant = await this.recopie().active();
+    await this.recopie().activer(true);
+    if (!avant) {
+      const exports = (await this.ctx.storage.get("exports")) ?? {};
+      await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? Date.now() });
+    }
+    await this.redemarrer();
+    await this.auditer("activer", avant ? "déjà active" : "activée");
+    return { active: true, deja: avant };
+  }
+
+  /**
+   * Restaurer la base à un instant donné (`quand`, en ms) ou depuis un export (`export` et sa clé de données) (plan, 5.11) :
+   * une lignée neuve est ouverte, la cellule gelée et arrêtée en douceur, puis l'alarme lance et suit le service
+   * « restauration ». Rend tout de suite ; base() montre l'avancement, et l'historique des restaurations la durée.
+   */
+  async restaurer({ quand = null, export: cleExport = null, cle_donnees = null } = {}) {
+    const r = this.recopie();
+    if (!(await r.active())) throw new Error("la cellule n'est pas sur l'option B");
+    const etaitGelee = Boolean(await this.gel());
+    // La lignée neuve d'abord : elle valide la demande (instant dans la fenêtre, export bien formé) avant tout arrêt, et
+    // aucun service normal ne peut plus démarrer (nouveauBail le refuse tant qu'elle est en cours).
+    const o = await r.ouvrirRestauration({ quand, export: cleExport, cle_donnees, proprietaire: this.ctx.id.name });
+    await this.ctx.storage.put("restauration_degeler", !etaitGelee);
+    await this.geler("restauration");
+    await this.ctx.storage.setAlarm(Date.now());
+    await this.auditer("restaurer", `${quand !== null ? "instant" : "export"}, lignée ${o.cible}`);
+    return { ...o, etape: "service" };
+  }
+
+  /** Le service « restauration » : un conteneur sans secret ni configuration, avec la réserve et l'entrée des exports. */
+  async demarrerRestauration(c) {
+    const r = this.recopie();
+    const { famille, juridiction } = this.constructor;
+    await r.nouveauBail("restauration");
+    const props = await r.props({ famille, identifiant: this.ctx.id.name, juridiction, objet: this.ctx.id.toString() });
+    const env = { MEGGA_RECOPIE: "1", DATABASE_URL: `sqlite:///${CHEMIN_BASE}` };
+    if (this.env.VERSION_PORTE?.tag) env.MEGGA_REVISION = this.env.VERSION_PORTE.tag;
+    c.start({ enableInternet: true, env });
+    await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.Reserve({ props }));
+    if (this.env[LIAISONS[juridiction].exports]) await c.interceptOutboundHttp(HOTE_EXPORTS, this.ctx.exports.Exports({ props }));
+  }
+
+  /**
+   * Fait avancer une restauration en cours, à l'alarme (sous le gel) : lancer le service, attendre l'arrêt de son
+   * conteneur, puis basculer sur la lignée neuve (seulement avec un compte rendu vérifié contre le témoin) ou l'abandonner.
+   * Rend vrai si une restauration est en cours (l'alarme est alors reposée ici).
+   */
+  async avancerRestauration(maintenant = Date.now()) {
+    const r = this.recopie();
+    const e = await r.charger();
+    const rest = e.restauration;
+    if (!rest || rest.etape !== "service") return false;
+    const c = this.ctx.container;
+    if (!rest.lance) {
+      try {
+        if (c.running) await this.arreterEnDouceur("restauration");
+        await this.demarrerRestauration(c);
+        rest.lance = maintenant;
+        await r.enregistrer();
+      } catch (err) {
+        await r.abandonnerRestauration(`service de restauration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
+        await this.finirRestauration(maintenant);
+        return true;
+      }
+      await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
+      return true;
+    }
+    if (c.running && maintenant - rest.lance < RESTAURATION_MAX_MS) {
+      await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
+      return true;
+    }
+    if (c.running) await arreterEnDouceur(c, { alerter: (quoi, m) => this.noterAlerte(quoi, `restauration trop longue : ${m}`) });
+    await r.retirerBail();
+    await r.terminerRestauration();
+    await this.finirRestauration(maintenant);
+    return true;
+  }
+
+  /** La fin d'une restauration : l'historique, l'alerte d'un échec, et le dégel si la restauration l'avait posé. */
+  async finirRestauration(maintenant = Date.now()) {
+    const rest = (await this.recopie().charger()).restauration;
+    const ok = rest.etape === "finie";
+    const historique = (await this.ctx.storage.get("restaurations")) ?? [];
+    historique.push({ id: rest.id, genre: rest.quand !== null ? "instant" : "export", demandee: rest.demandee, finie: maintenant,
+      duree_s: Math.round((maintenant - rest.demandee) / 100) / 10, service_s: rest.rapport?.duree_s ?? null, ok, lignee: ok ? rest.cible : null,
+      raison: ok ? null : rest.raison });
+    await this.ctx.storage.put("restaurations", historique.slice(-HISTORIQUE_MAX));
+    await this.auditer("restauration finie", ok ? `basculée sur la lignée ${rest.cible}` : `échec : ${rest.raison}`);
+    if (!ok) {
+      // La cellule reste gelée sur sa lignée d'avant : une personne décide (relancer, ou dégeler).
+      await this.noterAlerte("recopie_restauration", `restauration en échec, lignée ${rest.cible} abandonnée : ${rest.raison}`);
+      await this.ctx.storage.setAlarm(maintenant + VEILLE_MS);
+      return;
+    }
+    if (await this.ctx.storage.get("restauration_degeler")) await this.degeler();
+    else await this.ctx.storage.setAlarm(maintenant + VEILLE_MS);
+    await this.ctx.storage.delete("restauration_degeler");
+  }
+
+  /**
+   * Effacer une personne (plan, 5.9) : d'abord le registre (son empreinte, jamais son numéro), puis la base, par le
+   * conteneur, avec la recopie confirmée. Une cellule gelée ou injoignable : l'effacement se fera au prochain démarrage,
+   * par le rejeu du registre (option B) ; sur Neon, il faut le redemander.
+   */
+  async effacerPersonne(personne) {
+    if (!PERSONNE_A_EFFACER.test(String(personne ?? ""))) throw new Error("personne : un numéro au format +41… ou un identifiant d'API");
+    const { nouvelle } = await this.registre().inscrire(personne);
+    const n = await this.registre().nombre();
+    if (n >= EFFACEMENTS_ALERTE && n % 1000 === 0) await this.noterAlerte("base_effacements", `${n} personnes au registre d'effacements`);
+    const optionB = await this.recopie().active();
+    if (await this.gel()) {
+      await this.auditer("effacer", "inscrite, cellule gelée");
+      return { inscrite: true, nouvelle, faite: false, rejeu: optionB };
+    }
+    await this.pret();
+    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/effacer", {
+      method: "POST", headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" }, body: JSON.stringify({ personne }),
+    });
+    const d = await r.json().catch(() => ({}));
+    const tables = Object.values(d.tables ?? {}).reduce((x, y) => x + (Number(y) || 0), 0);
+    await this.auditer("effacer", `${r.status}, ${tables} ligne(s), recopie ${d.confirme ? "confirmée" : "non confirmée"}`);
+    if (!r.ok && r.status !== 503) throw new Error(`effacement refusé par le conteneur (${r.status})`);
+    return { inscrite: true, nouvelle, faite: r.ok || r.status === 503, lignes: tables, confirme: Boolean(d.confirme), rejeu: optionB };
+  }
+
+  /** Un export chiffré, demandé au conteneur (le quotidien, le mensuel, ou à la demande) ; rend son résumé ou lève. */
+  async exporter(genre = "quotidien", maintenant = Date.now()) {
+    if (!["quotidien", "mensuel"].includes(genre)) throw new Error("genre : quotidien ou mensuel");
+    if (!(await this.recopie().active())) throw new Error("la cellule n'est pas sur l'option B");
+    await this.pret();
+    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/exporter", {
+      method: "POST", headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
+      body: JSON.stringify({ genre, effacements: await this.registre().tout() }), signal: AbortSignal.timeout(EXPORT_MS),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.cle) throw new Error(`export ${genre} refusé (${r.status}) : ${String(d.erreur ?? "").slice(0, 120)}`);
+    const exports = (await this.ctx.storage.get("exports")) ?? {};
+    const dernier = { quand: maintenant, genre, cle: d.cle, octets: d.octets ?? null, lignes: d.lignes ?? null, duree_s: d.duree_s ?? null };
+    await this.ctx.storage.put("exports", { ...exports, dernier, ...(genre === "mensuel" ? { mois: new Date(maintenant).toISOString().slice(0, 7) } : {}), echecs: 0, erreur: null });
+    return dernier;
+  }
+
+  /** L'export du jour (à l'alarme, après 1 h UTC) : le mensuel aussi au premier du mois. Ne lève rien. */
+  async exporterSiDu(maintenant = Date.now()) {
+    const juridiction = this.constructor.juridiction;
+    if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
+    const exports = (await this.ctx.storage.get("exports")) ?? {};
+    const jour = new Date(maintenant).toISOString().slice(0, 10);
+    if (new Date(maintenant).getUTCHours() < EXPORT_HEURE_UTC || exports.dernier?.quand && new Date(exports.dernier.quand).toISOString().slice(0, 10) === jour) return null;
+    if (exports.essai && maintenant - exports.essai < EXPORT_REESSAI_MS) return null;
+    await this.ctx.storage.put("exports", { ...exports, essai: maintenant });
+    try {
+      if (exports.mois !== jour.slice(0, 7)) await this.exporter("mensuel", maintenant);
+      return await this.exporter("quotidien", maintenant);
+    } catch (e) {
+      const apres = (await this.ctx.storage.get("exports")) ?? {};
+      await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
+      return null;
+    }
+  }
+
+  /**
+   * La suppression des lignées abandonnées sorties de la fenêtre de restauration (plan, 5.9), une fois par jour, par la
+   * liaison du seau, 10 000 fichiers au plus par passage. Jamais la lignée courante, sa source, ni une restauration en cours.
+   */
+  async purgerLignees(maintenant = Date.now()) {
+    if (maintenant - ((await this.ctx.storage.get("purge_le")) ?? 0) < PURGE_MS) return null;
+    await this.ctx.storage.put("purge_le", maintenant);
+    const r = this.recopie();
+    const e = await r.charger();
+    const { famille, juridiction } = this.constructor;
+    const seau = this.env[LIAISONS[juridiction].recopies];
+    if (!seau || !e.incarnation) return null;
+    const dossier = dossierDe({ famille, identifiant: this.ctx.id.name, incarnation: e.incarnation });
+    let fichiers = 0;
+    const supprimees = [];
+    try {
+      for (const n of await r.ligneesASupprimer()) {
+        for (;;) {
+          const l = await seau.list({ prefix: `${dossier}/${n}/`, limit: 1000 });
+          if (!l.objects.length) break;
+          await seau.delete(l.objects.map((o) => o.key));
+          fichiers += l.objects.length;
+          if (fichiers >= PURGE_FICHIERS_MAX) return { fichiers, supprimees };
+        }
+        await r.ligneeSupprimee(n);
+        supprimees.push(n);
+      }
+    } catch (err) {
+      await this.noterAlerte("base_purge", `suppression des lignées abandonnées en échec : ${String(err?.message ?? err).slice(0, 120)}`);
+    }
+    if (supprimees.length) await this.auditer("lignées supprimées", `${supprimees.join(", ")} (${fichiers} fichiers)`);
+    return { fichiers, supprimees };
   }
 
   /** Un webhook de Meta : s'il n'arrive pas au conteneur, il est gardé pour être rejoué, rien ne se perd. */
@@ -639,8 +920,14 @@ class AgentClient extends Conteneur {
    */
   async alarm() {
     this.activite = Date.now();
-    // Pendant le gel, l'alarme se repose sans réveiller le conteneur (plan de la base chez Cloudflare, 5.6).
+    // Pendant le gel, l'alarme se repose sans réveiller le conteneur (plan de la base chez Cloudflare, 5.6), sauf pour
+    // suivre une restauration en cours (5.11), qui pose elle-même l'alarme suivante.
     if (await this.gel()) {
+      try {
+        if (await this.avancerRestauration()) return;
+      } catch (e) {
+        await this.noterAlerte("recopie_restauration", e);
+      }
       await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
       return;
     }
@@ -682,6 +969,12 @@ class AgentClient extends Conteneur {
     const veille = Date.now() + VEILLE_MS;
     await this.ctx.storage.setAlarm(prochain ? Math.min(Math.max(Math.round(prochain * 1000), Date.now() + 5000), veille) : veille);
     await releverSiDu(this, this.ctx.container.getTcpPort(PORT), jeton); // releves.js : ne lève rien, garde son échec à part
+    if (await this.recopie().active()) {
+      // L'option B : l'export du jour, la suppression des lignées abandonnées, les alertes de la base. Rien n'est levé.
+      await this.exporterSiDu().catch(() => null);
+      await this.purgerLignees().catch(() => null);
+      await this.evaluerBase().catch(() => null);
+    }
     if (rejeu) throw rejeu;
   }
 

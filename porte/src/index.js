@@ -42,6 +42,18 @@
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
 //   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter]   la même chose pour l'atelier
+//   POST /admin/clients/:id/base/activer
+//                                  passe une cellule sans base Neon à l'option B (le client des exercices, phase 3)
+//   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
+//                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
+//                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
+//                                  sous le gel ; rend tout de suite, GET …/base en montre l'avancement
+//   POST /admin/clients/:id/base/effacer {personne}
+//                                  l'effacement d'une personne : le registre d'effacements (une empreinte), puis la base
+//   POST /admin/clients/:id/base/exporter {genre}
+//                                  un export chiffré tout de suite (quotidien ou mensuel), comme celui de chaque nuit
+//   GET  /admin/clients/:id/base/exports[/<genre>/<nom>]
+//                                  la liste des exports de la cellule, ou l'en-tête d'un export (jamais son contenu)
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
 //                                  puis repart sur la nouvelle image (jeton ADMIN_TOKEN)
 //   *    /atelier/…                l'API de l'atelier, transmise telle quelle à son conteneur,
@@ -58,7 +70,8 @@ import { RefusAnnuaire, clientParId, clientParNumero, idValide, inscrire, lister
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
 import { envoyerCourriel, evaluerAlertes, evaluerRecharges } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
-import { agentDe } from "./zones.js";
+import { ZONES, agentDe } from "./zones.js";
+import { LIAISONS, dossierDe } from "./recopie.js";
 
 export { AgentEtatsUnis, AgentEurope, Atelier } from "./agent.js";
 // La réserve de la recopie (option B) : l'interception sortante que l'objet pose au démarrage d'une cellule passée à l'option B.
@@ -116,8 +129,8 @@ export async function recevoir(requete, env, ctx) {
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter))?$/);
-  if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "");
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports)(\/.*)?)?$/);
+  if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
   if (url.pathname === "/stripe") return stripe(requete, env);
@@ -434,29 +447,86 @@ async function suivre(requete, env, id, chemin, params) {
  * La base d'une cellule (un client, ou l'atelier si `id` est null) : son état, le gel et le dégel. Avant de geler ou de
  * dégeler, l'objet doit tourner le code de ce déploiement : après un déploiement, il garde un moment l'ancien.
  */
-async function baseCellule(requete, env, id, action) {
+async function baseCellule(requete, env, id, action, suite = "") {
   if (!autorise(requete, env)) return texte("refusé", 401);
   let agent;
+  let client = null;
   if (id === null) agent = atelierDe(env);
   else {
-    const client = await clientParId(env.ANNUAIRE, id);
+    client = await clientParId(env.ANNUAIRE, id);
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
+  // Les restaurations, l'effacement, les exports : les cellules des clients en phase 3 ; l'atelier en phase 5.
+  if (["activer", "restaurer", "effacer", "exporter", "exports"].includes(action) && id === null) return texte("pas pour l'atelier avant sa migration (phase 5)", 404);
+  if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
+  if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
   if (requete.method !== "POST") return texte("méthode", 405);
   const objet = await agent.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
   if (action === "degeler") return json(await agent.degeler());
   if (action === "acquitter") return json(await agent.acquitter());
-  let raison = "";
+  let corps = {};
   try {
-    raison = String((await requete.json())?.raison ?? "").slice(0, 200);
+    corps = (await requete.json()) ?? {};
   } catch {
     // un gel sans raison écrite
   }
-  return json(await agent.geler(raison));
+  // Les refus de la demande (instant hors de la fenêtre, export mal formé, cellule sur Neon) : 409, avec la raison.
+  const essayer = async (f) => {
+    try {
+      return json(await f());
+    } catch (e) {
+      return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
+    }
+  };
+  if (action === "activer") return essayer(() => agent.activerOptionB());
+  if (action === "restaurer") {
+    if (corps.quand !== undefined) {
+      const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;
+      if (!Number.isFinite(quand)) return json({ erreur: "quand : un instant ISO 8601 en UTC (2026-11-28T10:00:00Z)" }, 400);
+      return essayer(() => agent.restaurer({ quand }));
+    }
+    return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }));
+  }
+  if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? "")));
+  if (action === "exporter") return essayer(() => agent.exporter(String(corps.genre ?? "quotidien")));
+  return json(await agent.geler(String(corps.raison ?? "").slice(0, 200)));
+}
+
+/**
+ * Les exports d'une cellule, lus par la porte dans le seau de sa juridiction : la liste (clés, tailles, heures), ou
+ * l'en-tête d'un export, en clair et sans contenu, que noyau/sauvegarde.py cle-donnees ouvre avec la clé privée.
+ */
+async function exportsCellule(env, client, agent, suite) {
+  const z = ZONES[client.zone];
+  const seau = z && env[LIAISONS[z.juridiction]?.exports];
+  if (!seau) return json({ erreur: "seau des exports absent pour cette zone" }, 503);
+  const incarnation = (await agent.base()).recopie?.incarnation;
+  if (!incarnation) return json({ exports: [] });
+  const dossier = dossierDe({ famille: "clients", identifiant: client.id, incarnation });
+  if (!suite) {
+    const exports = [];
+    for (const genre of ["quotidien", "mensuel"]) {
+      let curseur;
+      do {
+        const l = await seau.list({ prefix: `${genre}/${dossier}/`, cursor: curseur, limit: 1000 });
+        for (const o of l.objects) exports.push({ cle: `${genre}/${o.key.split("/").at(-1)}`, octets: o.size, quand: o.uploaded.toISOString() });
+        curseur = l.truncated ? l.cursor : undefined;
+      } while (curseur);
+    }
+    return json({ exports });
+  }
+  const m = /^\/(quotidien|mensuel)\/([0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export)$/.exec(suite);
+  if (!m) return json({ erreur: "export inconnu" }, 404);
+  const o = await seau.get(`${m[1]}/${dossier}/${m[2]}`, { range: { offset: 0, length: 16 * 1024 } });
+  if (!o) return json({ erreur: "export inconnu" }, 404);
+  const debut = new Uint8Array(await o.arrayBuffer());
+  const fin = debut.indexOf(10, debut.indexOf(10) + 1);
+  if (fin < 0) return json({ erreur: "en-tête illisible" }, 422);
+  return new Response(debut.slice(0, fin + 1), { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
 }
 
 /**

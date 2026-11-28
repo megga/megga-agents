@@ -153,6 +153,20 @@ def message(e: BaseException, longueur: int = 200) -> str:
 
 # Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.
 ATTENTES: list[float] | None = None
+# Le relevé du jour des attentes du verrou (phase 3, R24) : leur nombre, la plus longue et celles au-delà d'ATTENTE_LENTE,
+# par jour UTC. Lu par le relevé chiffré (noyau/base_locale.py) ; des nombres seulement.
+VERROU: dict = {"jour": "", "n": 0, "max_s": 0.0, "lentes": 0}
+
+
+def _noter_attente(attente: float) -> None:
+    jour = time.strftime("%Y-%m-%d", time.gmtime())
+    v = VERROU
+    if v["jour"] != jour:
+        v.update(jour=jour, n=0, max_s=0.0, lentes=0)
+    v["n"] += 1
+    v["max_s"] = max(v["max_s"], attente)
+    if attente >= ATTENTE_LENTE:
+        v["lentes"] += 1
 # Au-delà, une attente du verrou se dit dans le journal (sans contenu) : un tour attend, et la boucle avec lui si
 # l'appel est synchrone (ADR-009).
 ATTENTE_LENTE = 1.0
@@ -178,6 +192,7 @@ def ecriture(e: Engine, verrou: str | None = None) -> Iterator:
             attente = time.perf_counter() - debut
             if ATTENTES is not None:
                 ATTENTES.append(attente)
+            _noter_attente(attente)
             if attente >= ATTENTE_LENTE:
                 log.warning("verrou d'écriture attendu %.2f s", attente)
         elif verrou:
@@ -502,7 +517,9 @@ def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=Non
         if proprietaire is not None and garde is not None and garde != proprietaire:
             raise ValueError("la base source appartient à un autre propriétaire que celui donné")
         proprietaire = garde or proprietaire
-        with _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
+        # Un flux de texte déjà ouvert (la sauvegarde chiffrée, noyau/sauvegarde.py) s'écrit tel quel : rien en clair sur le disque.
+        flux = contextlib.nullcontext(fichier) if hasattr(fichier, "write") else _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz)
+        with flux as f:
             n = _ecrire_export(f, e, c, meta, ignorees, proprietaire, retouche)
     if ignorees:
         log.info("export : tables hors de la liste laissées : %s", ", ".join(ignorees))

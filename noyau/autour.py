@@ -112,6 +112,11 @@ class Autour:
         await self._sans_echec(asyncio.to_thread(self.etats.ecrire, personne, "session", s))
         return s["id"]
 
+    def oublier_en_memoire(self, personne: str) -> None:
+        """Après l'effacement d'une personne (noyau/effacement.py) : rien d'elle ne reste en mémoire."""
+        self._sessions.pop(personne, None)
+        getattr(self, "_roles", {}).pop(personne, None)
+
     async def oublier(self, personne: str) -> None:
         """La conversation de cette personne repart à neuf (une nouvelle session d'Agno) : ses anciens tours ne sont plus
         relus, le fil (son résumé) reste. Après une panne qui lui a fait dire des choses fausses (audit du 17.11.2026 :
