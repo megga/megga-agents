@@ -67,6 +67,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import api as entree_api
+from . import base_locale
 from . import config as configuration
 from . import licence as licences
 from . import pilotage as pilotages
@@ -86,6 +87,8 @@ from .voix import Voie
 from .whatsapp import FENETRE_S, FRAICHEUR_S, Expediteur, SansWhatsApp, lire_echecs, lire_entrants, signature_valide
 
 log = logging.getLogger("megga")
+# L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours.
+DELAI_ARRET_RECOPIE = 20.0
 CLES = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
 
@@ -255,10 +258,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     # Chez le client, pas de licence valide, pas de démarrage (vérifiée sans appel extérieur), avant de toucher
     # à la base ; une configuration poussée garde l'identifiant du fichier (noyau/pilotage.py, config_de).
     licence = licences.verifier(env.get("MEGGA_LICENCE", ""), fichier.id, cle=cle_licence) if chez_le_client else None
+    # Sous Litestream (option B), la porte a déjà fini les tours par /interne/vider avant SIGTERM : l'arrêt est borné,
+    # pour laisser à Litestream sa dernière recopie dans son propre délai (noyau/amorce.py, SHUTDOWN_TIMEOUT).
+    sous_litestream = env.get("MEGGA_RECOPIE") == "1"
+    delai_arret = min(delai_vider, DELAI_ARRET_RECOPIE) if sous_litestream else delai_vider
+    version_base = None
     if agent is None:
         if not url:
             raise RuntimeError("DATABASE_URL manquante")
-        stockage.migrer(url)  # avant toute table : une base neuve se reconnaît à ce qu'elle n'en a aucune
+        version_base = stockage.migrer(url)  # avant toute table : une base neuve se reconnaît à ce qu'elle n'en a aucune
     # La dernière configuration poussée par MEGGA et acceptée, revérifiée ; sinon le fichier.
     ordres = stockage.Ordres(url) if pilotage_actif and url else None
     conf, pilotee, refus = fichier, None, None
@@ -439,8 +447,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # sa tournée de rappels (un rappel envoyé est aussi marqué), puis les tours en cours se terminent.
         arret.set()
         if veille:
-            await asyncio.wait({veille}, timeout=delai_vider)
-        restantes = await finir_les_tours(delai_vider)
+            await asyncio.wait({veille}, timeout=delai_arret)
+        restantes = await finir_les_tours(delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
 
@@ -489,6 +497,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             etat["licence"] = licences.etat_du_jour(licence)
         if chez_le_client or ordres is not None:  # d'où vient la configuration servie : poussée par MEGGA (version, ordre), ou le fichier
             etat["configuration"] = {"source": "pilotage", **pilotee} if pilotee else {"source": "fichier"}
+        if sous_litestream:  # la taille, le dernier commit et l'écart de recopie (noyau/base_locale.py)
+            try:
+                etat["base"] = {"version_tables": version_base,
+                                **await asyncio.to_thread(base_locale.etat, url, env.get("MEGGA_LITESTREAM_SOCKET"))}
+            except Exception as e:  # l'agent sert ; l'état de la recopie se lit mal
+                etat["base"] = {"version_tables": version_base, "erreur": type(e).__name__}
         if licence_echue():  # les sondes le voient : l'agent n'est plus en service
             return JSONResponse({**etat, "ok": False}, status_code=503)
         return etat
@@ -878,4 +892,6 @@ def principal() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO)
-    uvicorn.run(creer(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False)
+    # Sous Litestream, une requête qui traîne ne retient pas l'arrêt au-delà de 10 s (la dernière recopie attend).
+    fin = {"timeout_graceful_shutdown": 10} if os.environ.get("MEGGA_RECOPIE") == "1" else {}
+    uvicorn.run(creer(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False, **fin)
