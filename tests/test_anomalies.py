@@ -2,6 +2,7 @@
 critique, deux écritures au même instant, et la garantie qui empêche l'anomalie.
 
   mise à jour perdue d'un abonnement    Postgres : la ligne verrouillée (FOR UPDATE) ; SQLite : BEGIN IMMEDIATE (ecriture)
+  double recharge d'une même facture    Postgres : un verrou consultatif sur la référence ; SQLite : BEGIN IMMEDIATE
   deux tours d'une session              Postgres : le verrou consultatif d'Agno ; SQLite : le numéro calculé dans l'INSERT
   double prise d'un différé             les deux : DELETE ... RETURNING, une seule instruction
   double réservation d'une proposition  les deux : un UPDATE conditionnel (choix IS NULL)
@@ -73,6 +74,17 @@ def test_aucune_mise_a_jour_perdue_sur_un_abonnement(nouvelle, genre):
     premier.join()
     assert a.stripe("exemple") == {"client": "cus_1", "abonnement": "sub_1", "recharge_en_cours": True}
     assert attente >= 0.15  # elle a attendu, au lieu de lire l'état d'avant
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_une_facture_livree_deux_fois_au_meme_instant_ne_recharge_qu_une_fois(nouvelle, genre):
+    """Stripe livre deux fois le même événement (un nouvel essai pendant que le premier est en route) : une seule recharge."""
+    a = Abonnements(nouvelle(genre))
+    a.regler("exemple", Abonnement(forfait="essentiel", debut="2026-11-01"))
+    for tour in range(TOURS):
+        faites = ensemble(*(lambda: a.recharger("exemple", 100, 19.5, "stripe", reference=f"in_{tour}") for _ in range(3)))
+        assert sum(r is not None for r in faites) == 1
+    assert len(a.recharges(0)) == TOURS
 
 
 @pytest.mark.parametrize("genre", MOTEURS)

@@ -153,10 +153,12 @@ class Abonnements:
 
     def recharger(self, client: str, conversations: int, prix: float, source: str, quand: float | None = None,
                   reference: str | None = None) -> dict | None:
-        """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée."""
+        """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée. Deux livraisons du même événement au
+        même instant n'en comptent qu'une : sous Postgres, un verrou sur la référence sérialise la lecture et l'écriture
+        (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
              "reference": reference}
-        with ecriture(self._e) as c:
+        with ecriture(self._e, verrou=f"recharge:{reference}" if reference else None) as c:
             if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
                 return None
             c.execute(insert(self._r).values(**r))

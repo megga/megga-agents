@@ -1,0 +1,256 @@
+{
+ "date": "2026-11-28",
+ "sqlite": {
+  "avant": {
+   "fil.messages": {
+    "plan": [
+     "SEARCH megga_fil USING INDEX ix_fil_personne (personne=?)",
+     "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "mediane_ms": 1.758
+   },
+   "rappels.echus": {
+    "plan": [
+     "SEARCH megga_rappels USING INDEX ix_rappels_quand (quand<?)"
+    ],
+    "mediane_ms": 22.093
+   },
+   "rappels.prochain": {
+    "plan": [
+     "SEARCH megga_rappels USING INDEX ix_rappels_quand"
+    ],
+    "mediane_ms": 23.289
+   },
+   "rappels.lister": {
+    "plan": [
+     "SEARCH megga_rappels USING INDEX ix_rappels_personne (personne=?)",
+     "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "mediane_ms": 1.061
+   },
+   "journal.purger": {
+    "plan": [
+     "SEARCH megga_journal USING COVERING INDEX ix_journal_quand (quand<?)"
+    ],
+    "mediane_ms": 2.061
+   },
+   "journal.valeurs": {
+    "plan": [
+     "SEARCH megga_journal USING INDEX ix_journal_quand (quand>?)"
+    ],
+    "mediane_ms": 1.334
+   },
+   "journal.alertes": {
+    "plan": [
+     "SEARCH megga_journal USING INDEX ix_journal_quand (quand>?)"
+    ],
+    "mediane_ms": 0.632
+   }
+  },
+  "apres": {
+   "fil.messages": {
+    "plan": [
+     "SEARCH megga_fil USING INDEX ix_fil_personne_quand (personne=?)",
+     "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+    ],
+    "mediane_ms": 0.07
+   },
+   "rappels.echus": {
+    "plan": [
+     "SEARCH megga_rappels USING INDEX ix_rappels_attente (quand<?)"
+    ],
+    "mediane_ms": 0.017
+   },
+   "rappels.prochain": {
+    "plan": [
+     "SEARCH megga_rappels USING COVERING INDEX ix_rappels_attente"
+    ],
+    "mediane_ms": 0.013
+   },
+   "rappels.lister": {
+    "plan": [
+     "SEARCH megga_rappels USING INDEX ix_rappels_personne (personne=?)",
+     "USE TEMP B-TREE FOR ORDER BY"
+    ],
+    "mediane_ms": 1.045
+   },
+   "journal.purger": {
+    "plan": [
+     "SEARCH megga_journal USING COVERING INDEX ix_journal_quand_genre (quand<?)"
+    ],
+    "mediane_ms": 2.094
+   },
+   "journal.valeurs": {
+    "plan": [
+     "SEARCH megga_journal USING INDEX ix_journal_quand_genre (quand>?)"
+    ],
+    "mediane_ms": 0.089
+   },
+   "journal.alertes": {
+    "plan": [
+     "SEARCH megga_journal USING INDEX ix_journal_quand_genre (quand>?)"
+    ],
+    "mediane_ms": 0.093
+   }
+  }
+ },
+ "postgres": {
+  "avant": {
+   "fil.messages": {
+    "plan": [
+     "Limit",
+     "  ->  Incremental Sort",
+     "        Sort Key: quand DESC, id DESC",
+     "        Presorted Key: quand",
+     "        ->  Index Scan Backward using ix_fil_quand on megga_fil",
+     "              Filter: ((personne)::text = '+41790000000'::text)"
+    ],
+    "mediane_ms": 0.479
+   },
+   "rappels.echus": {
+    "plan": [
+     "Sort",
+     "  Sort Key: quand",
+     "  ->  Seq Scan on megga_rappels",
+     "        Filter: ((quand <= '1800000000'::double precision) AND ((etat)::text = 'attente'::text))"
+    ],
+    "mediane_ms": 3.195
+   },
+   "rappels.prochain": {
+    "plan": [
+     "Result",
+     "  InitPlan 1",
+     "    ->  Limit",
+     "          ->  Index Scan using ix_rappels_quand on megga_rappels",
+     "                Filter: ((etat)::text = 'attente'::text)"
+    ],
+    "mediane_ms": 6.357
+   },
+   "rappels.lister": {
+    "plan": [
+     "Sort",
+     "  Sort Key: quand",
+     "  ->  Bitmap Heap Scan on megga_rappels",
+     "        Recheck Cond: ((personne)::text = '+41790000000'::text)",
+     "        Filter: ((etat)::text = ANY ('{attente,differe}'::text[]))",
+     "        ->  Bitmap Index Scan on ix_rappels_personne",
+     "              Index Cond: ((personne)::text = '+41790000000'::text)"
+    ],
+    "mediane_ms": 0.85
+   },
+   "journal.purger": {
+    "plan": [
+     "Finalize Aggregate",
+     "  ->  Gather",
+     "        Workers Planned: 2",
+     "        ->  Partial Aggregate",
+     "              ->  Parallel Seq Scan on megga_journal",
+     "                    Filter: (quand < '1792224000'::double precision)"
+    ],
+    "mediane_ms": 7.331
+   },
+   "journal.valeurs": {
+    "plan": [
+     "Limit",
+     "  ->  Sort",
+     "        Sort Key: quand DESC",
+     "        ->  Bitmap Heap Scan on megga_journal",
+     "              Recheck Cond: (quand >= '1799913600'::double precision)",
+     "              Filter: ((genre)::text = 'delai_reponse'::text)",
+     "              ->  Bitmap Index Scan on ix_journal_quand",
+     "                    Index Cond: (quand >= '1799913600'::double precision)"
+    ],
+    "mediane_ms": 0.693
+   },
+   "journal.alertes": {
+    "plan": [
+     "Limit",
+     "  ->  Sort",
+     "        Sort Key: quand DESC",
+     "        ->  Bitmap Heap Scan on megga_journal",
+     "              Recheck Cond: (quand >= '1799913600'::double precision)",
+     "              Filter: ((genre)::text = ANY ('{tour_echec,envoi_echec}'::text[]))",
+     "              ->  Bitmap Index Scan on ix_journal_quand",
+     "                    Index Cond: (quand >= '1799913600'::double precision)"
+    ],
+    "mediane_ms": 0.504
+   }
+  },
+  "apres": {
+   "fil.messages": {
+    "plan": [
+     "Limit",
+     "  ->  Incremental Sort",
+     "        Sort Key: quand DESC, id DESC",
+     "        Presorted Key: quand",
+     "        ->  Index Scan Backward using ix_fil_personne_quand on megga_fil",
+     "              Index Cond: ((personne)::text = '+41790000000'::text)"
+    ],
+    "mediane_ms": 0.33
+   },
+   "rappels.echus": {
+    "plan": [
+     "Sort",
+     "  Sort Key: quand",
+     "  ->  Bitmap Heap Scan on megga_rappels",
+     "        Recheck Cond: ((quand <= '1800000000'::double precision) AND ((etat)::text = 'attente'::text))",
+     "        ->  Bitmap Index Scan on ix_rappels_attente",
+     "              Index Cond: (quand <= '1800000000'::double precision)"
+    ],
+    "mediane_ms": 0.188
+   },
+   "rappels.prochain": {
+    "plan": [
+     "Result",
+     "  InitPlan 1",
+     "    ->  Limit",
+     "          ->  Index Only Scan using ix_rappels_attente on megga_rappels"
+    ],
+    "mediane_ms": 0.215
+   },
+   "rappels.lister": {
+    "plan": [
+     "Sort",
+     "  Sort Key: quand",
+     "  ->  Bitmap Heap Scan on megga_rappels",
+     "        Recheck Cond: ((personne)::text = '+41790000000'::text)",
+     "        Filter: ((etat)::text = ANY ('{attente,differe}'::text[]))",
+     "        ->  Bitmap Index Scan on ix_rappels_personne",
+     "              Index Cond: ((personne)::text = '+41790000000'::text)"
+    ],
+    "mediane_ms": 0.728
+   },
+   "journal.purger": {
+    "plan": [
+     "Finalize Aggregate",
+     "  ->  Gather",
+     "        Workers Planned: 2",
+     "        ->  Partial Aggregate",
+     "              ->  Parallel Seq Scan on megga_journal",
+     "                    Filter: (quand < '1792224000'::double precision)"
+    ],
+    "mediane_ms": 7.082
+   },
+   "journal.valeurs": {
+    "plan": [
+     "Limit",
+     "  ->  Sort",
+     "        Sort Key: quand DESC",
+     "        ->  Bitmap Heap Scan on megga_journal",
+     "              Recheck Cond: ((quand >= '1799913600'::double precision) AND ((genre)::text = 'delai_reponse'::text))",
+     "              ->  Bitmap Index Scan on ix_journal_quand_genre",
+     "                    Index Cond: ((quand >= '1799913600'::double precision) AND ((genre)::text = 'delai_reponse'::text))"
+    ],
+    "mediane_ms": 0.353
+   },
+   "journal.alertes": {
+    "plan": [
+     "Limit",
+     "  ->  Index Scan Backward using ix_journal_quand_genre on megga_journal",
+     "        Index Cond: ((quand >= '1799913600'::double precision) AND ((genre)::text = ANY ('{tour_echec,envoi_echec}'::text[])))"
+    ],
+    "mediane_ms": 0.418
+   }
+  }
+ }
+}

@@ -1,0 +1,351 @@
+{
+ "date": "2026-11-28",
+ "commande": "PYTHONPATH=tests .venv/bin/python tests/plans_du_tour.py <base>",
+ "configuration": "clients/exemple.yaml, réglé comme Four Seasons (fil, historique de 40 tours, mémoire par les outils)",
+ "avant": [
+  {
+   "sql": "DELETE FROM megga_vus WHERE megga_vus.quand < ?",
+   "plan": [
+    "SEARCH megga_vus USING INDEX ix_megga_vus_quand (quand<?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_vus (id, quand) VALUES (?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT megga_bloques.personne FROM megga_bloques WHERE megga_bloques.personne = ?",
+   "plan": [
+    "SEARCH megga_bloques USING COVERING INDEX sqlite_autoindex_megga_bloques_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "UPDATE megga_contacts SET dernier_entrant=? WHERE megga_contacts.personne = ? AND megga_contacts.dernier_entrant < ?",
+   "plan": [
+    "SEARCH megga_contacts USING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_contacts.personne FROM megga_contacts WHERE megga_contacts.personne = ?",
+   "plan": [
+    "SEARCH megga_contacts USING COVERING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_contacts (personne, dernier_entrant, nom) VALUES (?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "DELETE FROM megga_differes WHERE megga_differes.personne = ? AND megga_differes.quand < ?",
+   "plan": [
+    "SEARCH megga_differes USING INDEX ix_megga_differes_personne (personne=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_differes.id, megga_differes.personne, megga_differes.contenu, megga_differes.quand FROM megga_differes WHERE megga_differes.personne = ? ORDER BY megga_differes.quand",
+   "plan": [
+    "SEARCH megga_differes USING INDEX ix_megga_differes_personne (personne=?)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.id, megga_rappels.personne, megga_rappels.quand, megga_rappels.texte, megga_rappels.etat, megga_rappels.cree FROM megga_rappels WHERE megga_rappels.personne = ? AND megga_rappels.etat = ? ORDER BY megga_rappels.quand",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX ix_megga_rappels_personne (personne=?)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  {
+   "sql": "SELECT megga_etats.valeur FROM megga_etats WHERE megga_etats.personne = ? AND megga_etats.cle = ?",
+   "plan": [
+    "SEARCH megga_etats USING INDEX sqlite_autoindex_megga_etats_1 (personne=? AND cle=?)"
+   ]
+  },
+  {
+   "sql": "DELETE FROM megga_etats WHERE megga_etats.personne = ? AND megga_etats.cle = ?",
+   "plan": [
+    "SEARCH megga_etats USING INDEX sqlite_autoindex_megga_etats_1 (personne=? AND cle=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_etats (personne, cle, valeur, quand) VALUES (?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "INSERT INTO megga_fil (id, personne, quand, sens, genre, texte) VALUES (?, ?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+   "plan": [
+    "SCAN sqlite_master"
+   ]
+  },
+  {
+   "sql": "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
+   "plan": [
+    "SCAN sqlite_master"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_schema_versions (table_name, version, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (table_name) DO UPDATE SET version = ?, updated_at = ?",
+   "plan": []
+  },
+  {
+   "sql": "SELECT agno_sessions.session_id, agno_sessions.user_id, agno_sessions.agent_id, agno_sessions.team_id, agno_sessions.workflow_id, agno_sessions.created_at, JSON_QUOTE(JSON_EXTRACT(agno_sessions.session_data, ?)) AS compaction_metrics FROM agno_sessions WHERE agno_sessions.session_id IN (?)",
+   "plan": [
+    "SEARCH agno_sessions USING INDEX sqlite_autoindex_agno_sessions_1 (session_id=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_sessions (session_id, session_type, agent_id, user_id, session_data, agent_data, metadata, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET agent_id = ?, user_id = ?, session_data = ?, agent_data = ?, metadata = ?, summary = ?, updated_at = ? WHERE agno_sessions.user_id = ? OR agno_sessions.user_id IS NULL RETURNING session_id, session_type, agent_id, team_id, workflow_id, user_id, session_data, agent_data, team_data, workflow_data, metadata, summary, created_at, updated_at",
+   "plan": [
+    "SEARCH agno_runs USING COVERING INDEX idx_agno_runs_session_id (session_id=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_runs (run_id, session_id, run_type, agent_id, team_id, workflow_id, user_id, parent_run_id, status, run_index, run_data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, max(?, (SELECT coalesce(max(agno_runs.run_index) + ?, ?) AS coalesce_1 FROM agno_runs WHERE agno_runs.session_id = ?)), ?, ?, ?) ON CONFLICT (run_id) DO UPDATE SET user_id = excluded.user_id, parent_run_id = excluded.parent_run_id, status = excluded.status, run_index = coalesce(agno_runs.run_index, excluded.run_index), run_data = excluded.run_data, updated_at = excluded.updated_at RETURNING created_at",
+   "plan": [
+    "SCALAR SUBQUERY 1",
+    "SEARCH agno_runs USING COVERING INDEX idx_agno_runs_session_id_run_index (session_id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_fil.quand, megga_fil.sens, megga_fil.genre, megga_fil.texte FROM megga_fil WHERE megga_fil.personne = ? ORDER BY megga_fil.quand DESC, megga_fil.id DESC LIMIT ? OFFSET ?",
+   "plan": [
+    "SEARCH megga_fil USING INDEX ix_megga_fil_personne (personne=?)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_journal (id, quand, genre, quantite, detail) VALUES (?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT agno_sessions.session_id, agno_sessions.session_type, agno_sessions.agent_id, agno_sessions.team_id, agno_sessions.workflow_id, agno_sessions.user_id, agno_sessions.session_data, agno_sessions.agent_data, agno_sessions.team_data, agno_sessions.workflow_data, agno_sessions.metadata, agno_sessions.summary, agno_sessions.created_at, agno_sessions.updated_at FROM agno_sessions WHERE agno_sessions.session_id = ? AND agno_sessions.user_id = ?",
+   "plan": [
+    "SEARCH agno_sessions USING INDEX sqlite_autoindex_agno_sessions_1 (session_id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT agno_runs.run_id, CAST(agno_runs.run_data AS TEXT) AS run_data FROM agno_runs WHERE agno_runs.session_id = ? ORDER BY agno_runs.run_index ASC, agno_runs.created_at ASC, agno_runs.run_id ASC",
+   "plan": [
+    "SEARCH agno_runs USING INDEX idx_agno_runs_session_id_run_index (session_id=?)",
+    "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_rappels (id, personne, quand, texte, etat, cree) VALUES (?, ?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "DELETE FROM megga_journal WHERE megga_journal.quand < ?",
+   "plan": [
+    "SEARCH megga_journal USING INDEX ix_megga_journal_quand (quand<?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.id, megga_rappels.personne, megga_rappels.quand, megga_rappels.texte, megga_rappels.etat, megga_rappels.cree FROM megga_rappels WHERE megga_rappels.etat = ? AND megga_rappels.quand <= ? ORDER BY megga_rappels.quand",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX ix_megga_rappels_quand (quand<?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.etat FROM megga_rappels WHERE megga_rappels.id = ?",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX sqlite_autoindex_megga_rappels_1 (id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_contacts.dernier_entrant FROM megga_contacts WHERE megga_contacts.personne = ?",
+   "plan": [
+    "SEARCH megga_contacts USING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "UPDATE megga_rappels SET etat=? WHERE megga_rappels.id = ? AND megga_rappels.etat IN (?)",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX sqlite_autoindex_megga_rappels_1 (id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT min(megga_rappels.quand) AS min_1 FROM megga_rappels WHERE megga_rappels.etat = ?",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX ix_megga_rappels_quand"
+   ]
+  }
+ ],
+ "apres": [
+  {
+   "sql": "DELETE FROM megga_vus WHERE megga_vus.quand < ?",
+   "plan": [
+    "SEARCH megga_vus USING INDEX ix_megga_vus_quand (quand<?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_vus (id, quand) VALUES (?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT megga_bloques.personne FROM megga_bloques WHERE megga_bloques.personne = ?",
+   "plan": [
+    "SEARCH megga_bloques USING COVERING INDEX sqlite_autoindex_megga_bloques_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "UPDATE megga_contacts SET dernier_entrant=? WHERE megga_contacts.personne = ? AND megga_contacts.dernier_entrant < ?",
+   "plan": [
+    "SEARCH megga_contacts USING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_contacts.personne FROM megga_contacts WHERE megga_contacts.personne = ?",
+   "plan": [
+    "SEARCH megga_contacts USING COVERING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_contacts (personne, dernier_entrant, nom) VALUES (?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "DELETE FROM megga_differes WHERE megga_differes.personne = ? AND megga_differes.quand < ?",
+   "plan": [
+    "SEARCH megga_differes USING INDEX ix_megga_differes_personne (personne=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_differes.id, megga_differes.personne, megga_differes.contenu, megga_differes.quand FROM megga_differes WHERE megga_differes.personne = ? ORDER BY megga_differes.quand",
+   "plan": [
+    "SEARCH megga_differes USING INDEX ix_megga_differes_personne (personne=?)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.id, megga_rappels.personne, megga_rappels.quand, megga_rappels.texte, megga_rappels.etat, megga_rappels.cree FROM megga_rappels WHERE megga_rappels.personne = ? AND megga_rappels.etat = ? ORDER BY megga_rappels.quand",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX ix_megga_rappels_personne (personne=?)",
+    "USE TEMP B-TREE FOR ORDER BY"
+   ]
+  },
+  {
+   "sql": "SELECT megga_etats.valeur FROM megga_etats WHERE megga_etats.personne = ? AND megga_etats.cle = ?",
+   "plan": [
+    "SEARCH megga_etats USING INDEX sqlite_autoindex_megga_etats_1 (personne=? AND cle=?)"
+   ]
+  },
+  {
+   "sql": "DELETE FROM megga_etats WHERE megga_etats.personne = ? AND megga_etats.cle = ?",
+   "plan": [
+    "SEARCH megga_etats USING INDEX sqlite_autoindex_megga_etats_1 (personne=? AND cle=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_etats (personne, cle, valeur, quand) VALUES (?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+   "plan": [
+    "SCAN sqlite_master"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_fil (id, personne, quand, sens, genre, texte) VALUES (?, ?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?",
+   "plan": [
+    "SCAN sqlite_master"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_schema_versions (table_name, version, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (table_name) DO UPDATE SET version = ?, updated_at = ?",
+   "plan": []
+  },
+  {
+   "sql": "SELECT agno_sessions.session_id, agno_sessions.user_id, agno_sessions.agent_id, agno_sessions.team_id, agno_sessions.workflow_id, agno_sessions.created_at, JSON_QUOTE(JSON_EXTRACT(agno_sessions.session_data, ?)) AS compaction_metrics FROM agno_sessions WHERE agno_sessions.session_id IN (?)",
+   "plan": [
+    "SEARCH agno_sessions USING INDEX sqlite_autoindex_agno_sessions_1 (session_id=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_sessions (session_id, session_type, agent_id, user_id, session_data, agent_data, metadata, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET agent_id = ?, user_id = ?, session_data = ?, agent_data = ?, metadata = ?, summary = ?, updated_at = ? WHERE agno_sessions.user_id = ? OR agno_sessions.user_id IS NULL RETURNING session_id, session_type, agent_id, team_id, workflow_id, user_id, session_data, agent_data, team_data, workflow_data, metadata, summary, created_at, updated_at",
+   "plan": [
+    "SEARCH agno_runs USING COVERING INDEX idx_agno_runs_session_id (session_id=?)"
+   ]
+  },
+  {
+   "sql": "INSERT INTO agno_runs (run_id, session_id, run_type, agent_id, team_id, workflow_id, user_id, parent_run_id, status, run_index, run_data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, max(?, (SELECT coalesce(max(agno_runs.run_index) + ?, ?) AS coalesce_1 FROM agno_runs WHERE agno_runs.session_id = ?)), ?, ?, ?) ON CONFLICT (run_id) DO UPDATE SET user_id = excluded.user_id, parent_run_id = excluded.parent_run_id, status = excluded.status, run_index = coalesce(agno_runs.run_index, excluded.run_index), run_data = excluded.run_data, updated_at = excluded.updated_at RETURNING created_at",
+   "plan": [
+    "SCALAR SUBQUERY 1",
+    "SEARCH agno_runs USING COVERING INDEX idx_agno_runs_session_id_run_index (session_id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_fil.quand, megga_fil.sens, megga_fil.genre, megga_fil.texte FROM megga_fil WHERE megga_fil.personne = ? ORDER BY megga_fil.quand DESC, megga_fil.id DESC LIMIT ? OFFSET ?",
+   "plan": [
+    "SEARCH megga_fil USING INDEX ix_megga_fil_personne_quand (personne=?)",
+    "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_journal (id, quand, genre, quantite, detail) VALUES (?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "SELECT agno_sessions.session_id, agno_sessions.session_type, agno_sessions.agent_id, agno_sessions.team_id, agno_sessions.workflow_id, agno_sessions.user_id, agno_sessions.session_data, agno_sessions.agent_data, agno_sessions.team_data, agno_sessions.workflow_data, agno_sessions.metadata, agno_sessions.summary, agno_sessions.created_at, agno_sessions.updated_at FROM agno_sessions WHERE agno_sessions.session_id = ? AND agno_sessions.user_id = ?",
+   "plan": [
+    "SEARCH agno_sessions USING INDEX sqlite_autoindex_agno_sessions_1 (session_id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT agno_runs.run_id, CAST(agno_runs.run_data AS TEXT) AS run_data FROM agno_runs WHERE agno_runs.session_id = ? ORDER BY agno_runs.run_index ASC, agno_runs.created_at ASC, agno_runs.run_id ASC",
+   "plan": [
+    "SEARCH agno_runs USING INDEX idx_agno_runs_session_id_run_index (session_id=?)",
+    "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"
+   ]
+  },
+  {
+   "sql": "INSERT INTO megga_rappels (id, personne, quand, texte, etat, cree) VALUES (?, ?, ?, ?, ?, ?)",
+   "plan": []
+  },
+  {
+   "sql": "DELETE FROM megga_journal WHERE megga_journal.quand < ?",
+   "plan": [
+    "SEARCH megga_journal USING INDEX ix_megga_journal_quand_genre (quand<?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.id, megga_rappels.personne, megga_rappels.quand, megga_rappels.texte, megga_rappels.etat, megga_rappels.cree FROM megga_rappels WHERE megga_rappels.etat = ? AND megga_rappels.quand <= ? ORDER BY megga_rappels.quand",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX ix_megga_rappels_attente (quand<?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_rappels.etat FROM megga_rappels WHERE megga_rappels.id = ?",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX sqlite_autoindex_megga_rappels_1 (id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT megga_contacts.dernier_entrant FROM megga_contacts WHERE megga_contacts.personne = ?",
+   "plan": [
+    "SEARCH megga_contacts USING INDEX sqlite_autoindex_megga_contacts_1 (personne=?)"
+   ]
+  },
+  {
+   "sql": "UPDATE megga_rappels SET etat=? WHERE megga_rappels.id = ? AND megga_rappels.etat IN (?)",
+   "plan": [
+    "SEARCH megga_rappels USING INDEX sqlite_autoindex_megga_rappels_1 (id=?)"
+   ]
+  },
+  {
+   "sql": "SELECT min(megga_rappels.quand) AS min_1 FROM megga_rappels WHERE megga_rappels.etat = ?",
+   "plan": [
+    "SEARCH megga_rappels USING COVERING INDEX ix_megga_rappels_attente"
+   ]
+  }
+ ]
+}
