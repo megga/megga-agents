@@ -2,16 +2,15 @@
 
     .venv/bin/python banc/mesure_neon.py <fichier .env.local> [sortie.json]
 
-L'adresse est lue dans le fichier sans jamais s'afficher. Chaque session est ouverte en lecture seule
-(default_transaction_read_only), avec un délai par instruction. Ne sort que des noms de bases et de tables, des
-comptes et des tailles : jamais une ligne, un texte ou un paramètre.
+L'adresse est lue dans le fichier sans jamais s'afficher, même en cas d'erreur : seul le type de l'erreur sort.
+Chaque session est ouverte en lecture seule (default_transaction_read_only), vérifiée avant toute requête, avec un
+délai par instruction. Ne sort que des noms de bases et de tables, des comptes et des tailles : jamais une ligne, un
+texte ou un paramètre. Le script ne fait que des SELECT ; la lecture seule de la session en est la garde.
 """
 
 import json
 import sys
 import time
-from urllib.parse import urlsplit, urlunsplit
-
 import psycopg
 
 OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=60000"
@@ -26,14 +25,13 @@ def adresse(fichier: str) -> str:
     return v.get("DATABASE_URL_UNPOOLED") or v["DATABASE_URL"]
 
 
-def vers_base(url: str, base: str) -> str:
-    p = urlsplit(url)
-    return urlunsplit((p.scheme, p.netloc, "/" + base, p.query, p.fragment))
-
-
-def connecter(url: str):
-    c = psycopg.connect(url, options=OPTIONS, connect_timeout=30, autocommit=True)
-    assert c.execute("SHOW default_transaction_read_only").fetchone()[0] == "on"
+def connecter(url: str, base: str | None = None):
+    """Une session en lecture seule ; `base` choisit la base sans recomposer l'adresse."""
+    options = {"dbname": base} if base else {}
+    c = psycopg.connect(url, options=OPTIONS, connect_timeout=30, autocommit=True, **options)
+    if c.execute("SHOW default_transaction_read_only").fetchone()[0] != "on":
+        c.close()
+        raise RuntimeError("session pas en lecture seule : arrêt")
     return c
 
 
@@ -77,7 +75,7 @@ def main():
     for b in bases:
         debut = time.perf_counter()
         try:
-            with connecter(vers_base(url, b)) as c:
+            with connecter(url, b) as c:
                 sortie["bases"][b] = mesurer(c)
         except Exception as e:  # une base inaccessible : son nom et le genre d'erreur, jamais le message (il peut porter l'adresse)
             sortie["bases"][b] = {"erreur": type(e).__name__}
@@ -89,4 +87,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001 (le message ou la trace pourraient porter l'adresse : seul le type sort)
+        print(f"échec : {type(e).__name__}", file=sys.stderr)
+        sys.exit(1)

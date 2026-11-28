@@ -44,13 +44,15 @@ Les trois échecs ne viennent pas du pilote : chaque essai écrit ou lit directe
 | `PRAGMA table_info`, `index_list`, `foreign_key_list` sur `main` | acceptés |
 | `PRAGMA temp.table_info` | **refusé par la plateforme** (`SQLITE_AUTH`) ; le dialecte ne lit plus que `main` |
 | `PRAGMA foreign_keys` | **actif par défaut** (1) |
-| `ATTACH`, `BEGIN`, deux instructions, `__cf_kv` (toute casse), `PRAGMA journal_mode` | refusés par la passerelle |
+| `ATTACH`, `BEGIN`, deux instructions, `__cf_kv` (toute casse), `PRAGMA journal_mode` | refusés par la passerelle (la relecture a trouvé un contournement : section 8) |
 | BLOB | aller et retour intact |
 | `'Abc' LIKE 'abc'` | vrai (insensible à la casse ASCII, comme prévu) |
 
-**`rollback()` sans effet après écriture** : 2 sur toute la suite, tous deux dans `Nonces.nouveau` (`stockage.py`) : la purge des vieux nonces reste faite quand l'insertion échoue sur un doublon. Sans conséquence : la purge est juste en elle-même. Famille « ordre sûr » (plan, 5.6).
+**`rollback()` sans effet après écriture** : 2 sur toute la suite, tous deux dans `Nonces.nouveau` (`stockage.py`) : la purge des vieux nonces reste faite quand l'insertion échoue sur un doublon. Sans conséquence : la purge est juste en elle-même.
 
 ## 3. Trouvailles qui changent le plan
+
+Écrites pour l'option A, écartée depuis (section 7). La trouvaille 1 n'a plus d'objet avec l'option B ; la 3 vaut encore (plan, 5.8) ; les autres ne concernaient que la passerelle.
 
 1. **Les transactions d'Agno (le risque principal).** Agno 3.2 (`agno/db/sqlite/sqlite.py`) a 111 transactions, dont 37 à plusieurs instructions et 26 qui écrivent. Quatre sont appelées directement par l'atelier pour les versions des configurations (`atelier/versions.py`) : `upsert_component`, `create_component_with_config` (9 instructions), `upsert_config` (19), `set_current_version` (7). À travers la passerelle, une coupure au milieu laisserait une version à moitié écrite. Les tours des clients ne semblent passer que par des écritures simples (7 instructions par tour, toutes réussies), mais `delete_session`, `upsert_memories` et `update_run_if_matches` sont à plusieurs instructions. Nous ne pouvons pas réécrire Agno. Trois voies, à trancher avant la phase 1 :
    - **a.** un mode « transaction » dans le pilote : les écritures entre `begin` et `commit` partent en un lot à la validation. Correct seulement si le bloc ne relit pas ses propres écritures : à vérifier fonction par fonction dans le code d'Agno ;
@@ -60,7 +62,7 @@ Les trois échecs ne viennent pas du pilote : chaque essai écrit ou lit directe
 3. **Clés étrangères actives et cascade.** `agno_runs.session_id` est en `ON DELETE CASCADE`. `importer` supprime puis réinsère chaque ligne : réimporter une session efface ses tours avant que l'import ne les remette. Correct si l'export est complet, mais une reprise interrompue perdrait des tours. L'import vers la passerelle se fait donc sur une base vide, jamais en rejeu partiel.
 4. **`changes()` est périmé après une lecture** : corrigé dans le banc (comparaison de `total_changes()` avant et après).
 5. **Un paramètre lié n'entre pas dans la limite de 100 Ko par instruction** (banc local) : 90 Ko, 150 Ko et 3 Mo passent en paramètre ; 15 Mo sont refusés (`SQLITE_TOOBIG`, au-delà des 8 Mo par ligne). Le plus gros `run_data` mesuré (102 Ko) passe donc. À confirmer sur la plateforme.
-6. **Coût en écritures** : chaque écriture par la passerelle écrit aussi sa clé d'idempotence et la génération, soit environ trois lignes facturées pour une. Négligeable au tarif actuel, à noter dans 5.12.
+6. **Coût en écritures** : chaque écriture par la passerelle écrit aussi sa clé d'idempotence et la génération, soit environ trois lignes facturées pour une. Négligeable au tarif actuel.
 
 ## 4. Les bases Neon (mesuré, lecture seule)
 
@@ -79,7 +81,7 @@ Environ 8 Mo de chaque base sont les catalogues de Postgres : les données elles
 
 **Le facteur TOAST** : le texte de `run_data` est deux fois sa taille compressée par Postgres. Dans SQLite, il garde sa taille de texte.
 
-**Projection** (**estimé** à partir de ces mesures) : à 37 Ko par tour, Four Seasons écrit environ 0,6 Mo par jour à son rythme actuel, soit 0,2 Go par an ; même à 300 tours par jour, 4 Go par an. La limite de 10 Go d'un objet est loin : la rétention de 5.8 n'est pas urgente, elle reste utile pour la vie privée.
+**Projection** (**estimé** à partir de ces mesures) : à 37 Ko par tour, Four Seasons écrit environ 0,6 Mo par jour à son rythme actuel, soit 0,2 Go par an ; même à 300 tours par jour, 4 Go par an. Sous l'option B, la limite est le disque du conteneur (section 8) : à 300 tours par jour, il serait plein en moins d'un an. La rétention (plan, 2.2) reste aussi utile pour la vie privée.
 
 **La console n'est pas dans cette branche** du projet : sa base est ailleurs (l'adresse se tape en masqué, `console/README.md`). Elle sera mesurée au début de sa phase.
 
@@ -108,10 +110,10 @@ Le lieu du conteneur vient de ses variables `CLOUDFLARE_LOCATION` et `CLOUDFLARE
 
 **Ce que disent ces chiffres**
 
-1. **La distance fait tout.** La passerelle coûte 4 à 6 ms de plus que l'aller et retour direct entre l'objet et son conteneur. Le reste est le trajet entre deux villes.
+1. **La distance fait tout.** La passerelle coûte 2 à 6 ms de plus que l'aller et retour direct entre l'objet et son conteneur. Le reste est le trajet entre deux villes.
 2. **Le conteneur n'est jamais à côté de son objet.** Sur dix démarrages : Madrid, Amsterdam, Zurich, Francfort, pour un objet à Varsovie puis à Vienne. La documentation le confirme : « A Container and its associated Durable Object are not guaranteed to run in the same location », y compris avec le mode `durable_object` (en bêta). Forcer le conteneur en Europe de l'Est l'a envoyé à Zurich et Francfort ; indiquer l'Europe de l'Ouest pour l'objet l'a placé à Vienne.
-3. **Une écriture coûte 20 à 25 ms de plus qu'une lecture** : la plateforme ne répond qu'une fois l'écriture rendue durable.
-4. **Neon est plus rapide depuis le même conteneur, dans tous les cas** : de 1,5 fois (Madrid) à 4 fois (Francfort). Le critère « pas pire que Neon » échoue partout.
+3. **Une écriture coûte 16 à 24 ms de plus qu'une lecture** : la plateforme ne répond qu'une fois l'écriture rendue durable.
+4. **Neon est plus rapide depuis le même conteneur, dans tous les cas** : de 1,5 fois (Madrid) à près de 7 fois (Francfort). Le critère « pas pire que Neon » échoue partout.
 5. **Un tour de 25 instructions prend de 0,6 à 1,6 s de base**, contre 150 ms visés.
 
 **Autres résultats**
@@ -130,7 +132,7 @@ Le lieu du conteneur vient de ses variables `CLOUDFLARE_LOCATION` et `CLOUDFLARE
 | Temps de base par tour au p95 pas pire que Neon, et 150 ms au plus | **échoue** : 0,6 à 1,7 s, toujours plus lent que Neon depuis le même conteneur |
 | Mêmes chiffres après trois redémarrages | **échoue** : de 18,5 à 56 ms par lecture selon l'endroit |
 | L'interception tient après un déploiement | **tenu** |
-| Aucune anomalie de 5.6 ; 50 redémarrages forcés sans perte | non faits : sans objet si l'option A est écartée |
+| Aucune anomalie de cohérence ; 50 redémarrages forcés sans perte | non faits : sans objet si l'option A est écartée |
 
 ## 7. La décision : l'option B
 
@@ -142,7 +144,7 @@ Les trois voies examinées :
 2. **L'option A avec un appel par tour** : une API métier dans l'objet. Il faudrait réécrire `stockage.py` en TypeScript, Agno garderait ses 7 instructions par tour, et tout dépendrait encore du placement. Écartée.
 3. **Rester sur Neon** : écarté par Julien le 28.11.2026.
 
-**Décision de Julien, le 28.11.2026 : l'option B, avec son RPO d'environ 1 s** (question 4 du plan) : en cas de panne brutale d'un conteneur, les écritures de la dernière seconde environ peuvent se perdre.
+**Décision de Julien, le 28.11.2026 : l'option B, avec son RPO d'environ 1 s** (plan, 2.2) : en cas de panne brutale d'un conteneur, les écritures de la dernière seconde environ peuvent se perdre.
 
 ## 8. Phase 0 bis : l'option B sur le banc (mesuré)
 
@@ -152,14 +154,14 @@ Les trois voies examinées :
 |---|---|
 | `banc/conteneur/amorce.py` | télécharge Litestream 0.5.18 depuis sa release GitHub et **refuse un binaire dont l'empreinte SHA-256 n'est pas celle publiée par GitHub** ; restaure la base ; **refuse d'ouvrir la base si la restauration échoue alors qu'une recopie existe** (repartir à vide ferait de la base vide la recopie la plus récente) ; lance `litestream replicate -exec` et lui relaie SIGTERM |
 | `banc/conteneur/b.py` | la base SQLite locale (WAL, `synchronous=NORMAL`), un écrivain continu à lignes numérotées, la vérification après restauration (trous, `integrity_check`, empreinte SHA-256 de chaque ligne aléatoire) |
-| `Reserve` (`banc/src/index.js`) | le sous-ensemble de l'API S3 dont Litestream a besoin (listes v1 et v2, lecture avec plages, écriture vérifiée par Content-MD5, suppression par lot, envoi en plusieurs parties), servi sur le seau R2 par sa liaison, derrière l'interception `http://r2.megga` |
+| `Reserve` (`banc/src/index.js`) | le sous-ensemble de l'API S3 dont Litestream a besoin (listes v1 et v2, lecture avec plages, écriture vérifiée par Content-MD5 quand il est envoyé, suppression par lot, envoi en plusieurs parties : écrit, jamais réussi, voir la relecture plus bas), servi sur le seau R2 par sa liaison, derrière l'interception `http://r2.megga` |
 | Seau `megga-agents-banc` | R2, juridiction UE |
 
-**Trois garanties par construction**, sans aucune clé dans le conteneur :
+**Trois garanties**, sans aucune clé dans le conteneur, avec les limites trouvées à la relecture (plus bas) :
 
 - **Cloisonnement** : la réserve range chaque clé sous le dossier du client de ses props, posées par l'objet. Un conteneur ne peut ni lire ni écrire la recopie d'un autre.
 - **Un seul écrivain** : l'objet avance une **époque** à chaque démarrage de conteneur ; la réserve refuse toute écriture d'une époque périmée. Litestream ne protège pas contre deux processus qui recopient au même endroit : cette garde est indispensable.
-- **Intégrité en route** : R2 vérifie le Content-MD5 de chaque fichier envoyé.
+- **Intégrité en route** : R2 vérifie le Content-MD5 quand Litestream l'envoie (à confirmer par une capture en phase 1).
 
 **Latence locale** (1 000 à 30 mesures par ligne, conteneur `basic`) :
 
@@ -174,7 +176,7 @@ Les trois voies examinées :
 
 Contre 600 à 1 600 ms par la passerelle (option A) et, depuis le même conteneur, 100 à 950 ms sur Neon selon le placement.
 
-**Pannes brutales** (`destroy`, l'équivalent d'une machine qui s'éteint), pendant 50 écritures par seconde :
+**Pannes brutales** (`destroy`, l'équivalent d'une machine qui s'éteint), pendant 50 écritures par seconde demandées (30 pour la panne 7 ; des lignes de 50 Ko pour les pannes 6 et 7, aléatoires pour la 7 seulement) :
 
 | Panne | Écritures perdues | Soit | Trous | Intégrité | Redémarrage complet | Dont restauration |
 |---|---|---|---|---|---|---|
@@ -196,13 +198,23 @@ La perte reste **sous 1,1 s**. La base restaurée est toujours **cohérente** : 
 
 **Ce que coûte la recopie** : 75 Mo dans R2 pour une base de 175 Mo, dont 66 Mo de données incompressibles (les données réelles, du texte et du JSON, se compressent bien mieux). Le téléchargement de Litestream (0,5 à 0,7 s) disparaîtra quand il sera dans l'image.
 
+**La relecture du 28.11.2026** a trouvé, dans ce prototype, des limites que le plan corrige :
+
+- Le changement d'époque ne protège pas un envoi déjà en cours : l'essai l'a changée entre deux envois, jamais pendant (plan, 5.4, le bail).
+- Un conteneur dont l'époque est périmée continue de servir en local (plan, 5.4).
+- Le refus de l'amorce ne repose que sur le code de sortie de Litestream : une recopie vide ou tronquée passerait (plan, 5.5, le témoin).
+- Le programme de mesure s'arrête aussitôt sous SIGTERM : l'arrêt doux du vrai noyau, qui attend jusqu'à 100 s la fin des tours, n'a pas été essayé (plan, 5.6).
+- Dans la réserve : la fin d'un envoi en plusieurs parties échoue sans doute (les guillemets codés `&#34;` ne sont pas décodés) ; un corps `aws-chunked` malformé fait boucler le décodeur ; l'aiguillage exécute des opérations qu'il ne comprend pas ; les curseurs de liste ne sont pas vérifiés (plan, 5.4).
+- Le nom du dossier vient du paramètre `?cellule=` des commandes : `b/x` rangerait sa recopie dans celle de `b` (plan, 5.2, familles et incarnation).
+- Dans la passerelle de l'option A : un identifiant entre guillemets qui contient `--` contourne la liste blanche, et après un redémarrage de l'objet, une cellule de l'option B peut l'atteindre. Sans objet en production.
+
 **Deux trouvailles d'exploitation**
 
 1. **Après un déploiement, un objet peut garder l'ancienne version du code une à deux minutes.** Observé deux fois : un démarrage lancé juste après `wrangler deploy` a reçu l'ancien programme. Pour la migration : vérifier la version de l'objet (`VERSION_PORTE`) avant de geler ou de basculer un client. C'est aussi ce qui avait faussé un premier essai « aléatoire » : ses lignes étaient en fait répétées (taux de compression mesuré : 0,1 %), d'où une recopie anormalement petite. Aucune donnée ne manquait.
-2. **La taille de la base est bornée par le disque du conteneur** (4 Go en `basic`, 8 Go en `standard-1`), et la restauration s'allonge avec elle (environ 5 s pour 175 Mo). Les bases mesurées pèsent quelques Mo et grossissent d'environ 0,2 Go par an au plus : large marge, à surveiller.
+2. **La taille de la base est bornée par le disque du conteneur** (4 Go en `basic`, 8 Go en `standard-1`), et la restauration s'allonge avec elle (environ 5 s pour 175 Mo). Les bases mesurées pèsent quelques Mo et grossissent d'environ 0,2 Go par an au rythme actuel (section 4) : large marge, à surveiller.
 
 ## 9. Ce qui reste, et ce qui demande l'accord de Julien
 
-1. **Réécrire le plan pour l'option B** : fait le 28.11.2026 ([README.md](README.md) et [prompt.md](prompt.md)). L'époque du banc y devient le mandat, demandé par l'amorce à chaque démarrage.
-2. **Le Worker de banc reste déployé**, conteneurs arrêtés ; son seau `megga-agents-banc` garde 75 Mo de lignes fabriquées. Les supprimer demande l'accord de Julien.
+1. **Réécrire le plan pour l'option B** : fait le 28.11.2026 ([README.md](README.md) et [prompt.md](prompt.md)). L'époque du banc y devient le bail (plan, 5.4), après la relecture.
+2. **Le Worker de banc reste déployé**, conteneurs arrêtés ; son seau `megga-agents-banc` garde 75 Mo de lignes fabriquées. Les supprimer demande l'accord de Julien (plan, question 8). Son adresse workers.dev reste ouverte derrière un jeton : à fermer, ou le jeton à changer, s'il ne sert pas d'ici la phase 1.
 3. **La console** : sa base est ailleurs que dans ce projet Neon ; elle sera mesurée au début de sa phase.

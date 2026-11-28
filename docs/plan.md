@@ -106,8 +106,8 @@ Chaque client a une **zone**, choisie à l'installation : là où tournent son a
 | Zone | Pour qui | Agents | Base | Fichiers |
 |---|---|---|---|---|
 | `suisse` | clients suisses | Exoscale (Genève ou Zurich) | Postgres géré d'Exoscale, avec copie de secours | stockage Exoscale en Suisse |
-| `europe` | clients de l'UE (RGPD) | Cloudflare, `jurisdiction: "eu"` | Neon, Francfort | R2, juridiction UE |
-| `etats-unis` | clients américains | Cloudflare, `jurisdiction: "us"` | Neon, États-Unis | R2, juridiction États-Unis |
+| `europe` | clients de l'UE (RGPD) | Cloudflare, `jurisdiction: "eu"` | Neon, Francfort ; vers SQLite dans le conteneur, recopié dans R2 (`docs/base-cloudflare/`) | R2, juridiction UE |
+| `etats-unis` | clients américains | Cloudflare, `jurisdiction: "us"` | SQLite dans le conteneur, recopié dans R2 (`docs/base-cloudflare/`) ; aucun client encore | R2, juridiction États-Unis |
 | `client` | installation chez le client | son infrastructure | son Postgres | son stockage |
 
 **Les règles des zones** :
@@ -174,10 +174,10 @@ Alix FSP tourne sans interruption pendant toute la construction. Elle ne bascule
 
 - Dépôt de la plateforme : `megga/megga-agents` (Julien, 15.11.2026). L'agence de démo s'appellera MEGGA Estates ; elle attend que Julien la lance.
 - Zones : Suisse chez Exoscale, Europe et États-Unis chez Cloudflare (Julien, 15.11.2026).
-- Postgres des zones Europe et États-Unis : Neon au départ (environ 15 $ par mois pour 10 clients). La migration vers une base maison chez Cloudflare (SQLite par client) se décide vers la centaine de clients, mais se prépare dès le lot 1 :
+- Postgres des zones Europe et États-Unis : Neon au départ (environ 15 $ par mois pour 10 clients). Julien a décidé le 28.11.2026 d'en sortir pour une base maison chez Cloudflare. Ce qui l'a préparé dès le lot 1 :
   - un seul module du noyau parle à la base ; rien d'autre n'y touche ;
   - nos tables sont décrites et versionnées dans le dépôt ;
   - un outil exporte et importe un client entier (il sert aussi au changement de zone et au mode 2) ;
   - les tests tournent aussi sur SQLite, le moteur de la base Cloudflare, pour qu'aucune particularité de Postgres ne s'installe dans le code.
-  - Le plan de construction et de migration (Thomas, 27.11.2026 ; réécrit le 28.11.2026 pour l'option B, choisie par Julien sur la mesure de la phase 0) : la base SQLite dans le conteneur de chaque client, recopiée en continu vers R2 par Litestream, migration client par client ; `docs/base-cloudflare/`, avec le prompt d'exécution et le compte rendu de la phase 0.
+  - Le plan de sortie de Neon, son prompt et ses mesures : `docs/base-cloudflare/`.
 
