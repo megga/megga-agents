@@ -9,8 +9,9 @@
 | Fichier | Rôle |
 |---|---|
 | `noyau/stockage.py` | `exporter` au format 2 (les tables dans l'en-tête, une ligne de fin qui les compte), lu à un seul instant : une copie prise par `VACUUM INTO` sous SQLite, `REPEATABLE READ` en lecture seule sous Postgres ; `importer` dans des tables vidées, en une transaction, séquences remises, refus d'un export tronqué ; une liste explicite de tables (`megga_`, `agno_`) ; `empreintes` et `comparer` ; `ecriture` (`BEGIN IMMEDIATE` sous SQLite, verrou consultatif nommé sous Postgres) pour toutes nos écritures ; nos tables en `STRICT` sous SQLite, avec leurs `CHECK` ; les index de 5.8 et la migration 3 ; trois anomalies corrigées (`Differes.prendre`, `Rappels.marquer` et `etat`, `Regles.apprendre`) |
-| `noyau/envois.py` | un rappel échu relu et marqué sous le verrou de la personne : il ne part qu'une fois |
-| `atelier/forfaits.py`, `atelier/alertes.py` | leurs écritures par `ecriture` ; une recharge par facture (verrou sur la référence) ; leurs colonnes JSON marquées |
+| `noyau/envois.py`, `noyau/app.py` | un rappel réservé dans la base avant l'envoi (`attente` vers `envoi`), rendu s'il échoue, relâché au démarrage : il ne part qu'une fois, d'un processus à l'autre |
+| `noyau/amorce.py` | une copie d'export laissée par un export interrompu effacée au démarrage |
+| `atelier/forfaits.py`, `atelier/alertes.py` | leurs écritures par `ecriture` ; le statut d'un abonnement lu et écrit dans une transaction ; une recharge par facture (verrou sur la référence, index unique pour une base neuve) ; leurs colonnes JSON marquées |
 | `tests/test_portabilite.py` | l'aller et retour entre les moteurs (les quatre sens), les tables vidées, l'export abîmé refusé sans rien changer, le format 1 relu, les tables hors liste, l'instantané de l'export, les empreintes, `deleted_at`, les gardes de SQLite, les écarts de sémantique |
 | `tests/test_anomalies.py` | les anomalies de 5.7, et la double recharge, sur les deux moteurs |
 | `tests/test_plans.py`, `tests/plans_du_tour.py` | des tours de bout en bout (webhook, Agno, nos tables, un faux modèle), chaque instruction passée à `EXPLAIN QUERY PLAN` ; la migration 3 sur une base d'avant, sur les deux moteurs |
@@ -19,7 +20,7 @@
 | `docs/base-cloudflare/README.md` | 1.2, 2.3, 5.5, 5.7, 5.8, 6.4 mis à jour ; ADR-009 à 011 ; R5, R10 modifiés, R24 à R26 nouveaux |
 | `docs/base-cloudflare/mesures/` | les mesures de cette phase (quatre fichiers datés du 28.11.2026) |
 
-Commits sur `megga/base-phase-2-1daff2` (base : `megga/base-phase-1-2ec938`, PR 254) : `1e463a4`, `d88311c`, et ceux de la relecture et du compte rendu.
+Commits sur `megga/base-phase-2-1daff2` (base : `megga/base-phase-1-2ec938`, PR 254) : `1e463a4` et `d88311c` (le code), `0cebd54` (le plan et l'aller et retour Neon), `a6fa810` (les constats de la relecture), et celui de ce compte rendu.
 
 ## 2. Mesuré
 
@@ -32,11 +33,13 @@ Commande : `pytest tests/test_anomalies.py`, sur ce code (« après ») et sur l
 | Anomalie | Avant, SQLite | Avant, Postgres | Après, les deux |
 |---|---|---|---|
 | Mise à jour perdue d'un abonnement (`fusionner_stripe`, le webhook et un lien au même instant) | **perdue** (le champ du second écrasé) | tenue (`FOR UPDATE`) | tenue ; la seconde écriture attend la première (0,3 s dans l'essai) |
+| Le forfait changé pendant que Stripe change le statut (`statut` contre `regler`, trouvé par la relecture) | **l'ancien forfait revient** | **l'ancien forfait revient** | le nouveau reste |
 | Double recharge (la même facture livrée trois fois au même instant) | **3 recharges** | **3 recharges** | 1 |
 | Deux tours d'une session au même instant (8 fils, 40 tours) | tenue | tenue | tenue : 40 rangs distincts |
 | Double prise d'un différé | **chaque message pris deux fois** | **chaque message pris deux fois** | chacun une fois, aucun perdu |
 | Double réservation d'une proposition | tenue | tenue | tenue |
-| Double envoi d'un rappel (deux passages au même instant) | **2 envois** | **2 envois** | 1 |
+| Double envoi d'un rappel (deux passages au même instant, dans un processus) | **2 envois** | **2 envois** | 1 |
+| Double envoi d'un rappel (deux conteneurs qui se chevauchent, trouvé par la relecture) | **2 envois** | **2 envois** | 1 ; un rappel resté réservé par un conteneur arrêté repart au démarrage suivant |
 
 ### 2.2 Les attentes de verrou et la boucle asyncio
 
@@ -97,15 +100,18 @@ Sur l'accord de Julien (28.11.2026, dans cette session) : la branche `base-phase
 | Durées | empreintes 5,6 s ; export 5,3 s ; import SQLite 0,26 s ; import dans la branche 47 s | 9,5 s ; 9,2 s ; 0,29 s ; 35 s |
 | Copies locales | effacées | effacées |
 
+Un troisième passage, avec le code final (après la relecture : le propriétaire vérifié à chaque import, le null JSON distinct, les prochaines clés dans l'en-tête), le même jour : 35 lignes, empreintes identiques dans les deux sens sur les 43 tables portables que la branche porte alors (les tables qu'Agno crée, vides), insertions au-dessus du maximum, copies effacées ; import dans la branche 37 s.
+
 L'import dans la branche est long pour 35 lignes : il fait des centaines d'allers et retours (la création des tables qui manquaient, la lecture du catalogue, 33 tables vidées, les séquences) depuis ce poste jusqu'à Francfort. Les lignes fabriquées sont retirées de la branche après le second passage. La migration 3 (les index) jouée ensuite sur la branche : version 2 à 3 en 1,1 s, les cinq anciens index remplacés par les trois nouveaux, rejouée sans effet.
 
 ### 2.7 Les suites
 
 | Suite | Commande | Résultat |
 |---|---|---|
-| Le noyau sur SQLite | `.venv/bin/python -m pytest -q` | 715 réussis, 9 sautés (695 et 8 avant la phase) |
-| Le noyau sur Postgres 17 local | `TEST_POSTGRES_URL=... .venv/bin/python -m pytest -q` (une base neuve) | 755 réussis, 7 sautés (718 et 7 avant) |
-| L'amorce avec le vrai Litestream | `MEGGA_LITESTREAM_ESSAI=<binaire> .venv/bin/python -m pytest -q tests/test_amorce.py` | 15 réussis |
+| Le noyau sur SQLite, avec le vrai Litestream | `MEGGA_LITESTREAM_ESSAI=<binaire> .venv/bin/python -m pytest -q` | 729 réussis, 6 sautés (698 et 5 à la fin de la phase 1) |
+| Le noyau sur Postgres 17 local | `TEST_POSTGRES_URL=... .venv/bin/python -m pytest -q` (une base neuve) | 782 réussis, 7 sautés (718 et 7 à la fin de la phase 1) |
+| La porte (inchangée) | `cd porte && npm ci && npm test` | 120 réussis |
+| Les anomalies sur le code de la phase 1 | `PYTHONPATH=<code de 01e96f4> pytest tests/test_anomalies.py`, deux moteurs | 11 échecs voulus (2.1) ; deux autres, parce qu'ils essaient `Rappels.relacher`, qui n'existait pas |
 
 ## 3. Estimé et à vérifier
 
@@ -130,15 +136,36 @@ Les livrables : `importer` (tables vidées, séquences, liste explicite, `delete
 
 ### 5.1 La relecture indépendante
 
-À compléter après la relecture.
+Faite le 28.11.2026 par une relecture indépendante du code de la phase (sans les conclusions de l'auteur), contre les chemins de perte de données, la concurrence, la compatibilité entre moteurs, la sécurité de l'aller et retour Neon et les essais qui ne prouveraient pas ce qu'ils disent. Elle a vérifié ses constats par des essais locaux, sur SQLite et sur Postgres. 14 constats ; tous traités, chacun avec son essai :
+
+| N° | Constat | Traitement |
+|---|---|---|
+| 1 | **Grave.** Un export vide (une adresse de source mal tapée crée une base SQLite vide) ou d'un autre client effaçait la cible sans erreur | **corrigé** : une base SQLite absente est une erreur (export, empreintes) ; un export vide ne remplace pas une base pleine sans `forcer` ; le propriétaire dans l'en-tête, vérifié s'il est donné ; sous Postgres, les tables verrouillées pendant l'import ; essai `test_un_export_vide_mal_adresse_ou_d_un_autre_ne_vide_pas_la_cible` ; R27 |
+| 2 | La mise à jour perdue restait possible par `statut()` (lu sur une connexion, réécrit sur une autre) | **corrigé** : lu et écrit dans une transaction, `FOR UPDATE` ; essai, rouge sur le code d'avant |
+| 3 | Le double envoi d'un rappel n'était empêché que dans un processus | **corrigé** : réservé dans la base avant l'envoi, rendu s'il échoue, relâché au démarrage ; aussi pour les rappels différés ; essais à deux objets `Conversations` |
+| 4 | NaN passait sous Postgres, refusé sous SQLite (`json_valid`) : une base ne passerait plus | **corrigé** : NaN et l'infini écrits null dans nos JSON, sur les deux moteurs ; essai |
+| 5 | Une date dans une clé (les métriques d'Agno) faisait échouer l'empreinte | **corrigé** : la clé de tri prend la date en ISO ; essai dans les quatre sens |
+| 6 | Un NULL SQL devenait un null JSON à l'import, et les empreintes ne le voyaient pas | **corrigé** : distingués par l'export (`IS NULL`), l'import (`none_as_null`, `JSON.NULL`) et les empreintes ; essai dans les quatre sens |
+| 7 | `true` et `1` dans un JSON donnaient la même empreinte | **corrigé** : un booléen ne devient 0 ou 1 qu'au premier niveau ; essai |
+| 8 | Un export au format 1, coupé à une fin de ligne, remplaçait toute la base | **corrigé** : le format 1 seulement avec `ancien_format=True` ; essai |
+| 9 | Sous SQLite, une migration n'était pas une transaction (le DDL hors transaction) | **corrigé** : `ecriture` dans `migrer` ; l'essai d'une étape qui ouvrait sa propre connexion la crée sur celle de la migration ; un nouvel essai de quatre démarrages simultanés a trouvé, et fait corriger, une table créée deux fois au même instant |
+| 10 | Sous SQLite, une clé auto-incrémentée effacée était redonnée (« oublie la règle 3 ») | **corrigé** : `AUTOINCREMENT` sur nos trois tables, la prochaine clé dans l'en-tête de l'export, remise à l'import sur les deux moteurs ; essai dans les quatre sens |
+| 11 | La copie de `VACUUM INTO` ne vérifiait pas la place libre, et une copie interrompue restait | **corrigé** : refus sans la place de la base et une marge ; l'amorce efface la copie laissée ; essai |
+| 12 | Aucune contrainte d'unicité sur la référence d'une recharge (l'image précédente ne prend pas le verrou) | **corrigé en partie** : un index unique partiel pour une base neuve, et l'import vers SQLite refusera un doublon ; une base existante (l'atelier chez Neon) n'est pas changée, pour ne pas faire tomber son démarrage sur un doublon ancien : à voir en phase 5 |
+| 13 | `banc/mesure_verrous.py` effaçait le dossier qu'on lui donne | **corrigé** : un dossier neuf seulement |
+| 14 | Les erreurs de SQLAlchemy citaient leurs paramètres (des numéros, du texte) | **corrigé** : `hide_parameters=True` |
+
+Les essais que la relecture jugeait trop faibles sont complétés (le statut, deux processus pour les rappels, le JSON et le NULL dans les empreintes) ; pour les deux autres (les noms d'index supposés de la version 2, la valeur écrite en dur dans `mesure_index.py`), elle a vérifié à part que la conclusion tient. Ce qu'elle a trouvé juste : la migration 3 depuis de vraies bases de la version 2, l'index partiel avec un paramètre, les cinq coupures d'export, la copie en 0600, le verrou par référence et `DELETE ... RETURNING`, l'absence d'interblocage, `STRICT` et les `CHECK` absents sous Postgres, et les gardes de l'aller et retour Neon.
 
 ### 5.2 Le registre
 
-Mis à jour dans le plan (section 9) : R5 et R10 modifiés ; R24 (la boucle bloquée par le verrou de SQLite à saturation), R25 (une sauvegarde au format 2 refusée par l'image précédente) et R26 (la migration 3 change la base Postgres de chaque client au premier démarrage) nouveaux.
+Mis à jour dans le plan (section 9) : R5 et R10 modifiés ; R24 (la boucle bloquée par le verrou de SQLite à saturation), R25 (une sauvegarde refusée par l'autre format), R26 (la migration 3 change la base Postgres de chaque client au premier démarrage) et R27 (un import qui efface la bonne base avec un mauvais export) nouveaux.
 
 **Ce que j'ai cherché contre mes propres choix.**
 - **Le mode de défaillance** : à saturation, une écriture qui attend plus de 5 s (`busy_timeout`) échoue (« database is locked ») ; mesuré 3,3 s au plus, sous la limite, mais sans marge garantie. Avant cette phase, la même écriture attendait aussi, seulement plus tard (à sa première écriture). Le journal le dit au-delà d'une seconde.
 - **Le mode de défaillance** : un import refusé garde les tables vides que `preparer` a créées avant sa transaction (et leurs versions dans `agno_schema_versions`) ; aucune donnée ne change. Écrit dans l'essai.
+- **Le mode de défaillance** (trouvé par la relecture, le plus grave) : l'import, qui vide la cible, faisait confiance à son export. Il vérifie maintenant qu'il n'est ni vide pour une base pleine, ni d'un autre propriétaire, ni tronqué, et qu'il vient d'une base qui existe (R27).
+- **Le mode de défaillance** : un rappel réservé par un conteneur arrêté en route repart au démarrage suivant ; si l'autre conteneur l'envoyait à cet instant (un chevauchement), il partirait deux fois, comme avant la phase. Le relâchement parcourt `megga_rappels` au démarrage (pas pendant un tour).
 - **Le coût caché** : l'import tient le verrou d'écriture (ou, sous Postgres, les tables vidées) pendant toute sa durée : 35 à 47 s sur la branche depuis ce poste. Il ne se fait que pendant un gel. L'export par `VACUUM INTO` double la place de la base sur le disque le temps de la copie (phase 1, question des seuils) ; les empreintes lisent toute la base (4,1 s pour 99 Mio).
 - **Le coût caché** : `BEGIN IMMEDIATE` fait tenir le verrou d'écriture pendant les lectures d'une transaction d'écriture ; mesuré sans effet à une charge plausible.
 - **La contradiction** : le plan disait « la recette de SQLAlchemy pour pysqlite » ; elle romprait les transactions qu'Agno ouvre lui-même (`BEGIN IMMEDIATE` dans `append_transcript_entries`). Seules nos transactions la suivent (ADR-009), et le plan est corrigé (5.5).
@@ -151,4 +178,5 @@ Mis à jour dans le plan (section 9) : R5 et R10 modifiés ; R24 (la boucle bloq
 2. **La branche Neon `base-phase-2-megga-estates`** : la garder pour la phase 4 (une source de répétition), ou la supprimer (sur son accord écrit pour cette suppression). Elle porte aussi une copie de `four_seasons_properties`, `neondb` et `megga_atelier`, comme toute branche du projet. Son calcul s'endort après 5 minutes sans connexion.
 3. **R24** : accepter qu'à saturation la boucle puisse attendre quelques secondes, avec l'alerte, ou demander dès maintenant la base asynchrone d'Agno (un chantier à part).
 4. **La migration 3** part avec le prochain déploiement de l'image (« Fusionne et déploie ») : elle change les index de la base Neon de chaque client à son premier démarrage (R26).
-5. Restent ouvertes, de la phase 1 : les seaux `megga-recopies-eu` et `-us`, la migration D1 `0005`, le sort du banc, Litestream sous un autre utilisateur, les seuils de taille.
+5. **L'unicité de la référence d'une recharge** dans la base existante de l'atelier (constat 12) : à poser en phase 5, après avoir vérifié qu'aucun doublon n'y est.
+6. Restent ouvertes, de la phase 1 : les seaux `megga-recopies-eu` et `-us`, la migration D1 `0005`, le sort du banc, Litestream sous un autre utilisateur, les seuils de taille.
