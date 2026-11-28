@@ -1,8 +1,8 @@
 # Phase 1 : le socle de l'option B, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Rien n'est déployé, rien n'est fusionné, aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
+28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée, rien n'est fusionné, aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
 
-**État : en attente du banc.** Tout ce qui pouvait s'essayer sans la vraie plateforme est fait et tenu : sur ce poste, avec le vrai binaire de Litestream, l'image de production sous Linux et le banc joué en local par `wrangler dev`. Les essais qui exigent la vraie plateforme (l'interception réelle, le vrai R2, un conteneur `basic`) attendent l'accord de Julien pour déployer le banc (section 6). Les sections 2 et 4 seront complétées après.
+**État : fini, en attente du « go » de Julien pour la phase 2.** Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attend Julien (section 4).
 
 ## 1. Ce qui est fait
 
@@ -29,7 +29,7 @@
 | `docs/base-cloudflare/README.md` | les faits vérifiés (1.3), les décisions de la phase (5.4, 5.5), l'ADR-008, le registre des risques |
 | `docs/base-cloudflare/captures/`, `docs/base-cloudflare/mesures/` | la capture des opérations de Litestream ; les mesures du banc local |
 
-Commits sur `megga/base-phase-1-2ec938` : `4f24368`, `3f9194e`, `4a67447`, et ceux de ce compte rendu.
+Commits sur `megga/base-phase-1-2ec938` (PR 254) : `4f24368`, `3f9194e`, `4a67447`, `4894e4e`, et celui des essais sur la plateforme.
 
 ## 2. Mesuré
 
@@ -107,7 +107,37 @@ Commande : `npx wrangler dev --local` dans `banc/` (workerd, Docker pour les con
 
 Deux défauts trouvés et corrigés grâce à ce banc : la source d'une lignée en préparation n'était lisible que par le service `restauration` (le successeur d'une attente expirée ne pouvait pas restaurer) ; un conteneur en refus restait allumé, sans jamais de nouvel essai avec un bail neuf.
 
-### 2.5 Les suites
+### 2.5 Sur la vraie plateforme (le banc)
+
+Le banc `megga-agents-banc`, déployé le 28.11.2026 vers 09 h UTC (versions `45ed9708`, puis `dd841336`), sur l'accord de Julien : la classe `CelluleB1` (le vrai code de la porte), l'image de production poussée dans le registre de Cloudflare, des conteneurs `basic` en juridiction UE, le seau `megga-agents-banc` (UE). Commandes : `python3 banc/scenario_phase1.py https://megga-agents-banc... <jeton> ...` et les commandes `/p1/r2`, `/p1/mesures`. Résultats : [mesures/banc-2026-11-28.json](mesures/banc-2026-11-28.json) et [mesures/banc-mesures-2026-11-28.json](mesures/banc-mesures-2026-11-28.json).
+
+| Essai | Résultat |
+|---|---|
+| Création seule sur le vrai R2 (`If-None-Match: *`) | tenue : la seconde écriture rend `null`, le contenu reste le premier |
+| Somme SHA-256 fausse | refusée par R2 (« The SHA-256 checksum you specified did not match ») |
+| Pagination de 1 205 fichiers à travers la réserve, sur le vrai R2 | 1 205 clés distinctes, en 3 pages, curseurs scellés |
+| Place sur un conteneur `basic` avec l'image de production | disque de 3,85 Go, dont 0,59 Go pris : **3,25 Go libres** au démarrage |
+| Taille d'une requête interceptée | 16 à 128 Mio passent tous (la documentation annonce 100 Mio) ; nos requêtes en portent 32 au plus |
+| Un envoi en plusieurs parties à travers la vraie interception | une base de 40 Mio : 1 création, 3 parties de 16 Mio, 1 fin ; recopiée en 2,7 s ; restaurée en 6,1 s (une lecture de 42 Mio) ; 40 lignes sur 40 justes, intégrité ok |
+| La capture à travers la vraie interception | les mêmes opérations et les mêmes en-têtes qu'en local, sans réécriture : ni `aws-chunked`, ni `transfer-encoding`, la somme SHA-256 sur chaque requête (les suppressions de la rétention, à 5 minutes, ne sont pas dans ces essais courts : capture locale, 2.1) |
+| Les noms interceptés | `r2.megga.internal` et `mesure.banc` résolus vers la même adresse (11.9.0.1) ; une requête à cette adresse avec `Host: r2.megga.internal` atteint la réserve : **l'aiguillage se fait sur l'en-tête `Host`** ; un nom en `.internal` non intercepté ne se résout pas |
+| `ptrace_scope` | **absent** (`/proc/sys/kernel/yama` n'existe pas) : les règles ordinaires de ptrace valent, et un processus du même utilisateur peut lire la mémoire de Litestream (ADR-008, R16) |
+| Les journaux du Worker (`wrangler tail`) | les appels à la réserve y paraissent, l'en-tête `authorization` masqué (« REDACTED ») : le secret du bail n'y est pas |
+| Premier démarrage d'une cellule de l'option B | 12,7 s (incarnation, bail, restauration à vide, Litestream, noyau) |
+| Arrêt doux pendant un tour long (8 s de modèle, arrêt à 2,5 s) | la réponse part ; `/interne/vider` 6,0 s, puis arrêt 1,3 s après SIGTERM ; aucun `destroy()` |
+| Redémarrage | 21,8 s ; TXID restauré 9 au-dessus du témoin 8 ; la conversation retrouvée |
+| Gel | arrêt doux 2,0 s ; 3 webhooks gardés ; l'API refusée ; au dégel, rejoués (22,5 s, le démarrage compris) |
+| Une écriture en cours pendant un changement de bail | attendue 6,4 s ; même lignée |
+| L'attente expirée (2 s pour l'essai) | lignée 2 ouverte, alertée ; le successeur restaure la lignée 1 puis écrit la 2 |
+| Conteneur périmé | arrêté de lui-même 3,8 s après le changement de bail |
+| Recopie tronquée, vide, réserve muette | trois refus alertés, le conteneur arrêté, la base jamais ouverte (7,5 s, 10,0 s, 33,5 s) |
+| Retour au service après les refus | 22,4 s ; la conversation entière, la continuité vérifiée tour par tour |
+| Arrêt doux d'un programme qui ignore SIGTERM (le programme de mesure) | `destroy()` de dernier recours à 60 s, avec l'alerte « arret », jamais résolue seule |
+| Un déploiement du Worker pendant qu'un conteneur tourne (le second) | ni arrêt ni signal : le même bail, `/sante` à 200, la conversation continue. L'objet a gardé l'ancien code plus de 3 minutes après le déploiement |
+
+**Ce que la plateforme a appris en plus.** L'alarme d'une cellule relance son conteneur toutes les 4 minutes (la veille de la porte) : sur le banc, les cellules sont gelées à la fin des essais, et aucun conteneur ne tourne. Un déploiement qui change l'image, pendant qu'un conteneur tourne, n'a pas été essayé (le second déploiement ne changeait que le code du Worker) ; la documentation dit que les conteneurs pilotés par un objet ne participent pas aux déploiements progressifs, et la porte les redémarre elle-même (`/admin/redemarrer`), en douceur désormais.
+
+### 2.6 Les suites
 
 | Suite | Commande | Résultat |
 |---|---|---|
@@ -118,8 +148,8 @@ Deux défauts trouvés et corrigés grâce à ce banc : la source d'une lignée 
 
 ## 3. Estimé et à vérifier
 
-- **À vérifier sur le banc** : la capture à travers la vraie interception (les en-têtes intacts ou réécrits) ; la création seule (`If-None-Match: *`) et la pagination sur le vrai R2 ; un envoi en plusieurs parties sur le vrai R2 ; la taille maximale d'une requête interceptée (documentée à 100 Mio ; nos requêtes en portent 32 au plus) ; la place libre sur un conteneur `basic` qui tourne l'image de production ; un déploiement pendant qu'un conteneur tourne (aucun SIGTERM attendu) ; les essais du bail, des refus, de l'arrêt doux et du gel sur la plateforme ; le réglage `ptrace_scope` du noyau Linux de la plateforme (ADR-008).
 - **À vérifier, sans moyen de le provoquer** : l'arrêt d'un conteneur par la maintenance d'un hôte (non documenté). Le pire cas reste le RPO de 2.2.
+- **À vérifier plus tard** : un déploiement qui change l'image pendant qu'un conteneur tourne (attendu : rien, la porte redémarre elle-même) ; la capture des suppressions de la rétention à travers la vraie interception (vues en local) ; la durée de restauration d'une base de 1 Go (2.2 : 30 s au plus ; 6,1 s mesurées pour 42 Mio).
 - **Estimé** : deux appels à l'objet par écriture dans R2, soit environ une écriture par seconde sous charge et autant d'appels (le coût de 5.13) ; la vérification du bail toutes les 10 s par l'amorce, 8 640 appels par jour et par conteneur.
 - **Renvoyé en phase 2** : `BEGIN IMMEDIATE` pour les transactions d'écriture sous SQLite, avec la mesure de son effet sur la boucle asyncio (plan, 2.3) ; l'export par `VACUUM INTO`.
 - **Renvoyé en phase 3** : la recopie confirmée des écritures critiques (la socket est prête) ; l'écart de recopie en secondes (il est en TXID) ; les exports chiffrés et leurs seaux.
@@ -128,18 +158,18 @@ Deux défauts trouvés et corrigés grâce à ce banc : la source d'une lignée 
 
 | Critère | État |
 |---|---|
-| Sans effet sur les données des clients ; seul l'arrêt doux change pour tous les conteneurs, essayé d'abord sur le banc | **tenu dans le code** : aucune cellule n'est passée à l'option B (il faut `recopie.active`, posé par aucune route) ; l'arrêt doux essayé sur l'image et sur le banc local ; **sur le vrai banc : en attente** |
+| Sans effet sur les données des clients ; seul l'arrêt doux change pour tous les conteneurs, essayé d'abord sur le banc | **tenu** : aucune cellule n'est passée à l'option B (il faut `recopie.active`, posé par aucune route) ; l'arrêt doux essayé sur l'image, sur le banc local et sur le vrai banc (2.5), dernier recours compris |
 | La suite au vert sur SQLite et sur Postgres | **tenu** sur ce poste (2.5) ; l'intégration continue de la PR le confirmera |
-| La capture des opérations de Litestream | **tenu en local** (2.1) ; **à travers la vraie interception : en attente** |
-| Un envoi en plusieurs parties de plus de 5 Mio | **tenu en local** (12 Mio et 40 Mio, à travers la réserve) ; **sur le vrai R2 : en attente** |
-| La pagination au-delà de 1 000 fichiers sur le vrai R2 | **non tenu** : tenu sur le R2 simulé et sur celui de Miniflare ; le vrai R2 attend le banc |
-| Les essais du bail (écriture en cours pendant un changement de bail, conteneur périmé arrêté) | **tenu en local** (porte, image, banc local) ; **sur la plateforme : en attente** |
-| Les essais du refus (recopie vide, tronquée, réserve muette) | **tenu en local** ; **sur la plateforme : en attente** |
-| L'arrêt doux pendant un tour long, sans perte | **tenu en local** ; **sur la plateforme : en attente** |
-| Le gel | **tenu en local** ; **sur la plateforme : en attente** |
-| L'arrêt par la plateforme mesuré | **non tenu** : la documentation dit que nos conteneurs ne participent pas aux déploiements progressifs ; la mesure attend le banc ; la maintenance d'un hôte reste non documentée |
-| La place libre sur le disque mesurée | **non tenu** : attend un conteneur `basic` sur le banc |
-| Une revue de sécurité écrite sans constat ouvert | **tenu** (section 5.1) : 14 constats corrigés avec leurs essais, 3 acceptés avec leur raison ; 4 points à vérifier sur le banc |
+| La capture des opérations de Litestream | **tenu** : en local (2.1, toutes les opérations) et à travers la vraie interception (2.5, sauf les suppressions de la rétention, hors de ces essais courts) |
+| Un envoi en plusieurs parties de plus de 5 Mio | **tenu** : 40 Mio en 3 parties de 16 Mio, à travers la vraie interception, sur le vrai R2 |
+| La pagination au-delà de 1 000 fichiers sur le vrai R2 | **tenu** : 1 205 fichiers, 3 pages |
+| Les essais du bail (écriture en cours pendant un changement de bail, conteneur périmé arrêté) | **tenu** sur la plateforme (2.5) |
+| Les essais du refus (recopie vide, tronquée, réserve muette) | **tenu** sur la plateforme |
+| L'arrêt doux pendant un tour long, sans perte | **tenu** sur la plateforme |
+| Le gel | **tenu** sur la plateforme |
+| L'arrêt par la plateforme mesuré | **tenu en partie** : un déploiement du Worker n'arrête ni ne signale un conteneur (mesuré) ; un déploiement qui change l'image n'est pas essayé (la porte redémarre elle-même) ; la maintenance d'un hôte n'est pas documentée ni provocable : le RPO de 2.2 reste le pire cas |
+| La place libre sur le disque mesurée | **tenu** : 3,25 Go libres sur un conteneur `basic` avec l'image de production |
+| Une revue de sécurité écrite sans constat ouvert | **tenu** (section 5.1) : 14 constats corrigés avec leurs essais, 3 acceptés avec leur raison ; les points à vérifier vérifiés sur le banc |
 | Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **non créés** : décision de Julien (section 6) |
 
 ## 5. Les risques
@@ -169,13 +199,13 @@ Faite le 28.11.2026 par une relecture indépendante du code de la phase (sans le
 | 17 | Le scénario du banc ne vérifiait pas la continuité des tours | **corrigé** : chaque tour vérifie le compte exact des messages, avec une seule incertitude bornée là où un titulaire est remplacé pendant qu'il sert (R19) |
 | | Les délais d'arrêt sans marge | **corrigé** : sous Litestream, le noyau s'arrête en 20 s au plus (un seul délai pour la veille et les tours), la dernière recopie en 15 s, sous les 45 s de Litestream ; la porte attend 60 s |
 
-**À vérifier sur le banc** (la revue les a relevés, ils ne se vérifient qu'en vrai) : `If-None-Match: *` sur le vrai R2 ; l'aiguillage par `Host` sur la plateforme ; si les journaux du Worker gardent les en-têtes des requêtes de la réserve (l'en-tête `authorization` y porterait le secret du bail) ; `ptrace_scope` sur la plateforme (1 en local).
+**Vérifié ensuite sur le banc** (la revue les avait relevés) : `If-None-Match: *` est respecté par le vrai R2 ; l'aiguillage se fait bien sur l'en-tête `Host` (le constat 16 se confirme sur la plateforme) ; les journaux du Worker masquent l'en-tête `authorization` ; **`ptrace_scope` est absent** sur la plateforme : un processus du même utilisateur peut lire la mémoire de Litestream, donc le secret du bail. Le constat 5 et R16 s'en trouvent renforcés : la barrière du secret tient contre un outil ou une requête détournée, pas contre un code malveillant qui tourne dans le noyau. La parade (Litestream sous un autre utilisateur) est une décision de Julien (section 6).
 
 Aucun constat n'est ouvert : les constats sont corrigés ou acceptés avec leur raison (12, 16, et la part restante du 5), et les points à vérifier attendent le banc.
 
 ### 5.2 Le registre
 
-Mis à jour dans le plan (section 9) : R3, R13, R16 et R17 modifiés ; R19 à R22 nouveaux (la réponse d'un conteneur périmé dont l'écriture est refusée, un refus qui dure, un gel de plus de 24 heures, une cellule activée avant la migration 0005 ou un déploiement sans les seaux).
+Mis à jour dans le plan (section 9) : R3, R11, R13, R16 et R17 modifiés ; R19 à R23 nouveaux (la réponse d'un conteneur périmé dont l'écriture est refusée, un refus qui dure, un gel de plus de 24 heures, une cellule activée avant la migration 0005 ou un déploiement sans les seaux, un objet qui garde l'ancien code plusieurs minutes).
 
 **Ce que j'ai cherché contre mes propres choix.**
 - Le témoin peut-il dépasser la recopie ? Non : il n'avance qu'après une écriture réussie dans R2. Il peut rester en retard d'un fichier (une fin d'écriture perdue), ce qui ne fait jamais refuser à tort une bonne restauration.
@@ -186,7 +216,9 @@ Mis à jour dans le plan (section 9) : R3, R13, R16 et R17 modifiés ; R19 à R2
 
 ## 6. Ce que Julien doit décider avant la phase suivante
 
-1. **Le déploiement du banc** `megga-agents-banc`, pour finir la phase : deux déploiements (le second pendant qu'un conteneur tourne, pour mesurer l'arrêt par la plateforme). Ce qu'il fait : il construit l'image de production sur ce poste et la pousse dans le registre de Cloudflare ; il ajoute la classe `CelluleB1` (migration `v2`) et la liaison `RECOPIES_EU` sur le seau du banc ; des conteneurs `basic` en juridiction UE, arrêtés en douceur à la fin. Il écrit des données fabriquées dans le seau du banc, sous `clients/b1-*/`, `clients/mesures/`, `clients/essai-pagination/` (1 205 petits fichiers) et `essais-phase-1/` ; Litestream y efface ses propres fichiers compactés, comme il le fait en service. Rien d'autre n'est effacé. Coût : quelques minutes de conteneur.
+1. **Le « go » de la phase 2** (la portabilité, sur une branche Neon de `megga-estates` créée sans expiration, sur son accord).
 2. **Les seaux de production** `megga-recopies-eu` et `megga-recopies-us` (plan, question 6), à créer avant de déployer cette PR : sans eux, `wrangler deploy` de la porte échoue. Ils n'ont ni verrou ni règle de cycle de vie (Litestream compacte et efface lui-même, plan 5.10).
 3. **La migration 0005 de l'annuaire**, à appliquer avant de passer une cellule à l'option B (phase 3), sur son accord.
-4. **Le banc à la fin** (question 8) : le supprimer, ou le garder pour la phase 3.
+4. **Le banc** (question 8) : il reste déployé, ses trois cellules gelées et sans conteneur. Son seau garde des données fabriquées, sous `clients/b1-phase1/`, `clients/deploiement/`, `clients/mesures/`, `clients/essai-pagination/` (1 205 petits fichiers) et `essais-phase-1/`, et celles de la phase 0. Le garder pour les exercices de la phase 3, ou le supprimer (sur son accord écrit pour cette suppression).
+5. **Litestream sous un autre utilisateur Unix** (ADR-008), puisque la plateforme n'a pas de restriction de ptrace : pour que même un code malveillant dans le noyau ne puisse pas lire le secret. Le prix : l'amorce démarre en root puis baisse ses droits, ce qui change l'image pour les installations chez les clients (Helm `runAsNonRoot`, Compose) ; une variante d'image propre à Cloudflare l'éviterait. À trancher avant la phase 4 (la migration des clients).
+6. **Les seuils de taille d'une base** (plan, 2.2), à régler sur la place libre mesurée (3,25 Go) : je propose une alerte à 1 Go et un plan d'action à 1,5 Go, puisque l'export par `VACUUM INTO` (phase 2) double la base sur le disque le temps de la copie.

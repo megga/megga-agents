@@ -1,0 +1,101 @@
+{
+ "etat": "fini",
+ "place_avant": {
+  "/data": {
+   "total": 3853623296,
+   "libre": 3246043136,
+   "pris": 590802944
+  },
+  "/": {
+   "total": 3853623296,
+   "libre": 3246043136,
+   "pris": 590802944
+  }
+ },
+ "plateforme": {
+  "ptrace_scope": "illisible : FileNotFoundError",
+  "dns_r2.megga.internal": [
+   "11.9.0.1",
+   "fd00::119:1"
+  ],
+  "dns_mesure.banc": [
+   "11.9.0.1",
+   "fd00::119:1"
+  ],
+  "dns_inconnu.megga.internal": "gaierror",
+  "host_croise": {
+   "ip": "fd00::119:1",
+   "statut": 200,
+   "corps": "{\"valide\":true}"
+  }
+ },
+ "taille_max": [
+  {
+   "mio": 16,
+   "ok": true,
+   "recu": 16777216,
+   "s": 0.13
+  },
+  {
+   "mio": 32,
+   "ok": true,
+   "recu": 33554432,
+   "s": 0.24
+  },
+  {
+   "mio": 64,
+   "ok": true,
+   "recu": 67108864,
+   "s": 0.57
+  },
+  {
+   "mio": 96,
+   "ok": true,
+   "recu": 100663296,
+   "s": 0.77
+  },
+  {
+   "mio": 100,
+   "ok": true,
+   "recu": 104857600,
+   "s": 0.77
+  },
+  {
+   "mio": 101,
+   "ok": true,
+   "recu": 105906176,
+   "s": 0.77
+  },
+  {
+   "mio": 128,
+   "ok": true,
+   "recu": 134217728,
+   "s": 0.93
+  }
+ ],
+ "multipart": {
+  "ok": true,
+  "octets_base": 42008576,
+  "recopie_s": 2.67,
+  "restauration_s": 6.14,
+  "txid": 1,
+  "temoin": 1,
+  "lignes": 40,
+  "fausses": 0,
+  "integrite": "ok",
+  "journal": "(journal de Litestream omis)"
+ },
+ "place_apres": {
+  "/data": {
+   "total": 3853623296,
+   "libre": 3119554560,
+   "pris": 717291520
+  },
+  "/": {
+   "total": 3853623296,
+   "libre": 3119554560,
+   "pris": 717291520
+  }
+ },
+ "attente_totale_s": 21.4
+}

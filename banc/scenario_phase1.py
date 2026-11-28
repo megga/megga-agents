@@ -19,7 +19,7 @@ R = {"cellule": CELLULE, "debut": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtim
 
 def p1(action, corps=None, cellule=CELLULE, delai=300):
     req = urllib.request.Request(f"{BASE}/p1/{action}?cellule={cellule}", data=json.dumps(corps).encode() if corps is not None else None,
-                                 method="POST" if corps is not None else "GET", headers={"authorization": f"Bearer {JETON}", "content-type": "application/json"})
+                                 method="POST" if corps is not None else "GET", headers={"authorization": f"Bearer {JETON}", "content-type": "application/json", "user-agent": "banc-megga-phase1"})
     try:
         with urllib.request.urlopen(req, timeout=delai) as r:
             return json.loads(r.read())
