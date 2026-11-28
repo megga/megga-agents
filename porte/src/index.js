@@ -466,7 +466,13 @@ async function baseCellule(requete, env, id, action, suite = "") {
   const objet = await agent.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
-  if (action === "degeler") return json(await agent.degeler());
+  if (action === "degeler") {
+    try {
+      return json(await agent.degeler());
+    } catch (e) {
+      return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
+    }
+  }
   if (action === "acquitter") return json(await agent.acquitter());
   let corps = {};
   try {

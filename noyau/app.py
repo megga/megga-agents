@@ -94,6 +94,9 @@ log = logging.getLogger("megga")
 DELAI_ARRET_RECOPIE = 15.0
 # L'écart de recopie se relève toutes les 5 secondes sous Litestream (base_locale.RELEVE, plan 5.12).
 ECHANTILLON_S = 5.0
+# Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
+EFFACEMENT_SECOND_S = 60.0
+EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
 
@@ -793,6 +796,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         async with conversations._a_son_tour(personne):
             tables = await asyncio.to_thread(effacement.effacer, url, personne)
         conversations.oublier_en_memoire(personne)
+        # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement) : un second
+        # passage, une minute après (relecture de la phase 3).
+        async def plus_tard():
+            await asyncio.sleep(EFFACEMENT_SECOND_S)
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(effacement.effacer, url, personne)
+        # Hors des tâches des tours : un arrêt n'attend pas ce second passage (au pire, le rejeu du registre s'en charge).
+        t = asyncio.create_task(plus_tard())
+        EN_FOND.add(t)
+        t.add_done_callback(EN_FOND.discard)
         try:
             confirme = await asyncio.to_thread(base_locale.confirmer, url)
         except base_locale.RecopieNonConfirmee as e:

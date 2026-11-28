@@ -60,7 +60,8 @@ export const FENETRE_TXID = 100;
 // point en sorte, puis la porte la supprime (plan, 5.9).
 export const RETENTION_LIGNEE_MS = 192 * 3_600_000;
 // Le service « restauration » : au-delà, il est arrêté et la restauration est un échec (la lignée reste abandonnée).
-export const RESTAURATION_MAX_MS = 60 * 60_000;
+// Une base de 1 Go : l'import (jusqu'à une heure) puis la recopie (15 minutes au plus) ; avec de la marge.
+export const RESTAURATION_MAX_MS = 2 * 60 * 60_000;
 const CLE_DONNEES = /^[0-9a-f]{64}$/;
 const CLE_EXPORT = /^(quotidien|mensuel)\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export$/;
 // Les opérations qui rendent un fichier visible dans la recopie : elles seules retiennent un successeur.
@@ -316,10 +317,24 @@ export class EtatRecopie {
 
   // Les appels de la réserve (src/reserve.js).
 
-  /** GET /_etat : la lignée et les témoins ; le secret une seule fois par bail (au premier appel, celui de l'amorce). */
-  async pourReserve({ bail, remettre = false }) {
+  /**
+   * GET /_etat : la lignée et les témoins ; le secret une seule fois par bail (au premier appel, celui de l'amorce).
+   * `protocoles` : les versions que l'amorce annonce (x-megga-protocoles) ; sans annonce, une amorce d'avant la phase 3,
+   * à qui l'échange répond en version 1. Le service « restauration » exige la version 2 : sur une image trop ancienne,
+   * la restauration échoue tout de suite (au lieu d'attendre son délai), avec la raison.
+   */
+  async pourReserve({ bail, remettre = false, protocoles = null }) {
     const e = await this.charger();
     if (!this.bailValide(bail)) return { ok: false, code: "bail" };
+    const v = Array.isArray(protocoles) && protocoles.includes(PROTOCOLE) ? PROTOCOLE : 1;
+    if (v < 2 && e.bail.service === "restauration") {
+      const r = e.restauration;
+      if (r?.etape === "service" && !r.rapport) {
+        r.rapport = { ok: false, raison: "image trop ancienne pour le service de restauration (échange en version 1)", quand: this.maintenant() };
+        await this.enregistrer();
+      }
+      return { ok: false, code: "version" };
+    }
     let secret = null;
     if (remettre && !e.bail.remis) {
       secret = e.bail.secret;
@@ -329,7 +344,7 @@ export class EtatRecopie {
     const source = e.bail.source ?? null;
     const sortie = {
       ok: true,
-      v: PROTOCOLE,
+      v,
       lignee: e.bail.lignee,
       temoin: e.temoins[e.bail.lignee] ?? 0,
       source,
@@ -502,6 +517,7 @@ export class EtatRecopie {
     e.lignees[cible] = { ouverte: null, fermee: null };
     e.restauration = {
       id: aleatoire(8), cible, source, quand, export: cleExport, cle_donnees, proprietaire, demandee: this.maintenant(), etape: "service", rapport: null,
+      historise: false,
     };
     await this.enregistrer();
     return { id: e.restauration.id, cible, source };

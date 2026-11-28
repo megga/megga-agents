@@ -775,9 +775,12 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
     preparer(url)
     e = moteur(url)
     n = 0
-    with open(fichier, "rb") as f:
-        gz = f.read(2) == b"\x1f\x8b"  # un export compressé (les sauvegardes du pilote)
-    with _ouvrir(fichier, "r", gz) as f, ecriture(e) as c:
+    # Un flux de texte déjà ouvert (la restauration d'une sauvegarde chiffrée, déchiffrée au fil : noyau/sauvegarde.py).
+    flux = hasattr(fichier, "readline")
+    if not flux:
+        with open(fichier, "rb") as f:
+            gz = f.read(2) == b"\x1f\x8b"  # un export compressé (les sauvegardes du pilote)
+    with (contextlib.nullcontext(fichier) if flux else _ouvrir(fichier, "r", gz)) as f, ecriture(e) as c:
         meta = _tables(e, c)
         tables = {t.name: t for t in meta.sorted_tables}
         entete = json.loads(f.readline() or "{}")

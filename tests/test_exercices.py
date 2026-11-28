@@ -107,7 +107,15 @@ def test_exercice_restauration_depuis_un_export(banc, tmp_path):
     export_s = time.monotonic() - t_export
     assert statut == 200 and export["cle"].startswith("quotidien/"), export
     assert banc.message("après l'export")[0] == 200
+    # Une personne présente dans l'export, effacée après lui : la restauration depuis l'export ne doit pas la ramener.
+    assert banc.message("bonjour", personne="patient-efface")[0] == 200
+    t_export_ms = int(time.time() * 1000)
+    statut, export2 = lire(f"http://127.0.0.1:{banc.port}/interne/exporter", "POST", {"genre": "quotidien", "effacements": {}}, {"x-megga-interne": "interne"}, delai=60)
+    assert statut == 200
+    banc.harnais("effacer?personne=api:essai:patient-efface")
+    assert lire(f"http://127.0.0.1:{banc.port}/interne/effacer", "POST", {"personne": "api:essai:patient-efface"}, {"x-megga-interne": "interne"})[0] == 200
     assert banc.arreter(p)[0] == 0
+    export = export2
     # Sur le poste qui garde la clé privée : l'en-tête de l'export, puis sa clé de données.
     entete = base64.b64decode(banc.harnais(f"entete?cle={export['cle']}", "GET")["entete"])
     import io
@@ -121,7 +129,9 @@ def test_exercice_restauration_depuis_un_export(banc, tmp_path):
     assert banc.harnais("terminer")["bascule"] is True
     p = banc.demarrer()
     retour_s = time.monotonic() - t0
-    assert recus(banc) == 4, "l'état de l'export : rien d'après"
+    assert recus(banc) == 5, "l'état de l'export : rien d'après"
+    assert "api:essai:patient-efface" not in personnes(banc), "le registre de l'objet, rejoué après l'import"
+    assert t_export_ms > 0
     assert banc.message("encore là ?")[0] == 200
     assert banc.arreter(p)[0] == 0
     noter("export", export_s=round(export_s, 2), octets=export["octets"], service_s=round(service_s, 2), rto_s=round(retour_s, 2))
@@ -181,12 +191,17 @@ def test_exercice_bascule_de_lignee_interrompue(banc):
     # harnais le retient) : le pire moment, la lignée neuve pleine et rien pour le dire à l'objet.
     banc.harnais("retenir_rapport?ms=15000")
     s = banc.demarrer(attendre_sante=False, service="restauration")
+    journal = banc.dossier / os.path.basename(banc.journal.name)
     for _ in range(600):
-        if banc.harnais("etat", "GET")["temoins"].get(str(cible), 0) > 0 and "compte" in (banc.dossier / banc.journal.name.split("/")[-1]).read_text() + "compte":
+        # L'amorce écrit « compte_rendu » juste avant de l'envoyer : Litestream est arrêté, la lignée neuve est pleine.
+        if "amorce_compte_rendu" in journal.read_text():
             break
         time.sleep(0.05)
-    time.sleep(2.0)  # Litestream arrêté, l'amorce attend la réponse à son compte rendu
+    else:
+        raise AssertionError("le service n'est jamais arrivé à son compte rendu")
+    time.sleep(1.0)
     assert s.poll() is None, "le service doit être encore là, son compte rendu retenu"
+    assert banc.harnais("etat", "GET")["temoins"].get(str(cible), 0) > 0
     os.killpg(s.pid, signal.SIGKILL)
     s.wait(timeout=10)
     banc.harnais("retenir_rapport?ms=0")

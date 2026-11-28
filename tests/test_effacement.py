@@ -123,3 +123,39 @@ def test_le_rejeu_par_la_ligne_de_commande_lit_le_registre_sur_l_entree_standard
     sortie = json.loads(r.stdout.strip().splitlines()[-1])
     assert sortie["evt"] == "effacements_rejoues" and sortie["effacees"] == 1
     assert P1 not in r.stdout and P1 not in valeurs(url)
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_rejeu_date_garde_ce_qu_une_personne_effacee_ecrit_en_revenant(nouvelle, genre):
+    """Relecture de la phase 3 : le rejeu n'efface que les lignes d'avant la demande (plus 5 minutes) ; une personne effacée
+    qui revient plus tard garde ce qu'elle a écrit depuis, même après un redémarrage (le registre se rejoue à chacun)."""
+    import time
+
+    demande = time.time()  # l'effacement : toutes les lignes que remplit remplir() sont d'avant
+    entree = {"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}
+    revient = demande + 3600  # P1 revient une heure plus tard (au-delà de la marge de 5 minutes)
+
+    def revenir(url):
+        stockage.Fil(url).noter(P1, "recu", "texte", "je reviens", quand=revient)
+        stockage.base_agno(url).upsert_session(AgentSession(session_id=f"{P1}:{int(revient)}", agent_id="agent", user_id=P1, created_at=int(revient)))
+
+    url = nouvelle(genre)
+    remplir(url, atelier=False)
+    effacement.effacer(url, P1)
+    revenir(url)
+    # Un redémarrage : le registre rejoué ne touche pas ce qu'elle a écrit en revenant.
+    assert effacement.rejouer(url, CLE, [entree])["lignes"] == 0
+    assert [m["texte"] for m in stockage.Fil(url).messages(P1)] == ["je reviens"] and compter(url)["agno_sessions"] == 1
+    # Une base restaurée d'un instant d'avant l'effacement (ses anciennes lignes revenues) : le rejeu daté efface
+    # celles-là, et elles seules.
+    url2 = nouvelle(genre)
+    remplir(url2, atelier=False)
+    revenir(url2)
+    r = effacement.rejouer(url2, CLE, [entree])
+    assert r["effacees"] == 1 and r["lignes"] > 0
+    assert [m["texte"] for m in stockage.Fil(url2).messages(P1)] == ["je reviens"]
+    e = stockage.moteur(url2)
+    with e.connect() as c:
+        t = {tb.name: tb for tb in stockage._tables(e, c).sorted_tables}
+        assert {l.session_id for l in c.execute(select(t["agno_sessions"].c.session_id).where(t["agno_sessions"].c.user_id == P1))} == {f"{P1}:{int(revient)}"}
+        assert c.execute(select(func.count()).select_from(t["agno_memories"]).where(t["agno_memories"].c.user_id == P1)).scalar() == 0

@@ -375,7 +375,10 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       const json = (e) => Response.json(e, { headers: { "cache-control": "no-store" } });
       if (op.nom === "_bail") return (reponse = json(await appeler(() => objet.reserveBail({ bail: props.bail }))));
       if (op.nom === "_etat") {
-        const e = await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true }));
+        // Les versions de l'échange que l'amorce sait lire (une amorce d'avant la phase 3 n'en annonce aucune : version 1).
+        const protocoles = (requete.headers.get("x-megga-protocoles") ?? "").split(",").map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 8);
+        const e = await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true, protocoles }));
+        if (!e.ok && e.code === "version") throw new ErreurS3(403, "AccessDenied", "MEGGA-VERSION : image trop ancienne pour ce service");
         if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
         return (reponse = json(e));
       }
@@ -383,7 +386,7 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       if (op.nom === "_effacements") {
         const e = await appeler(() => objet.reserveEffacements({ bail: props.bail }));
         if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
-        return (reponse = json({ cle: e.cle, empreintes: e.empreintes }));
+        return (reponse = json({ cle: e.cle, entrees: e.entrees }));
       }
       // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}).
       const corps = await lireCorps(requete, 4096, memoire);

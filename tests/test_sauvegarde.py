@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -18,6 +19,9 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from noyau import effacement, sauvegarde, stockage
 from test_portabilite import P1, P2, remplir
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parents[1]
 
 CLE_REGISTRE = "cd" * 32
 
@@ -164,6 +168,29 @@ def entree(monkeypatch):
     serveur.shutdown()
 
 
+def sceau_de_la_porte(publique: bytes, texte: str) -> dict:
+    """Le sceau que pose la porte (porte/src/effacements.js, sceller), par Node : le même format des deux côtés."""
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("Node absent")
+    programme = ("import('./src/effacements.js').then(async (m) => console.log(JSON.stringify(await m.sceller(process.argv[1], process.argv[2]))))")
+    r = subprocess.run(["node", "-e", programme, sauvegarde._b64(publique), texte], cwd=RACINE / "porte", capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def aucune_donnee(url: str) -> bool:
+    import sqlite3
+
+    chemin = url[len("sqlite:///"):]
+    if not os.path.exists(chemin):
+        return True
+    with sqlite3.connect(chemin) as c:
+        tables = [t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'megga_fil'")]
+        return not tables or c.execute("SELECT count(*) FROM megga_fil").fetchone()[0] == 0
+
+
 @pytest.mark.parametrize("en_parties", [False, True])
 def test_une_sauvegarde_chiffree_se_restaure_dans_une_base_vide_avec_son_registre(tmp_path, entree, monkeypatch, en_parties):
     if en_parties:  # de petites parties : l'envoi en plusieurs parties sans fabriquer 32 Mio
@@ -173,7 +200,8 @@ def test_une_sauvegarde_chiffree_se_restaure_dans_une_base_vide_avec_son_registr
     source = f"sqlite:///{tmp_path}/source.db"
     remplir(source, atelier=False)
     stockage.poser_proprietaire(source, "exemple")
-    registre = {"cle": CLE_REGISTRE, "empreintes": [effacement.empreinte(CLE_REGISTRE, P2)]}
+    # Le registre joint comme la porte le donne au noyau : les entrées, la clé scellée pour la clé publique, jamais en clair.
+    registre = {"entrees": [{"e": effacement.empreinte(CLE_REGISTRE, P2), "quand": int(time.time() * 1000)}], "cle_scellee": sceau_de_la_porte(publique, CLE_REGISTRE)}
     resume = sauvegarde.sauvegarder(source, "quotidien", sauvegarde._b64(publique), registre, proprietaire="exemple")
     assert resume["cle"].startswith("quotidien/") and resume["lignes"] > 0 and resume["octets"] > 0
     if en_parties:
@@ -181,23 +209,31 @@ def test_une_sauvegarde_chiffree_se_restaure_dans_une_base_vide_avec_son_registr
     # Rien en clair n'est resté à côté de la base, et l'objet envoyé ne contient rien de lisible.
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".sauvegarde")) == []
     chiffre = entree.objets[resume["cle"]]
-    assert P1.encode() not in chiffre and b"Toujours vouvoyer" not in chiffre
-    # La clé de données, ouverte sur le poste qui garde la clé privée, puis la restauration dans une base vide.
+    assert P1.encode() not in chiffre and b"Toujours vouvoyer" not in chiffre and CLE_REGISTRE.encode() not in chiffre
+    # La clé de données, ouverte sur le poste qui garde la clé privée, puis la restauration au fil dans une base vide.
     donnees = sauvegarde.ouvrir_enveloppe(sauvegarde.lire_entete(io.BytesIO(chiffre))[0], privee)
     cible = f"sqlite:///{tmp_path}/cible.db"
     r = sauvegarde.restaurer(cible, resume["cle"], donnees.hex(), "exemple")
-    assert r["lignes"] == resume["lignes"] and r["effacees"] == 1
-    attendu = stockage.empreintes(source)
-    obtenu = stockage.empreintes(cible)
-    differentes = stockage.comparer(attendu, obtenu)
-    # Seules diffèrent les tables où P2, inscrit au registre joint, a été effacé par le rejeu.
-    assert differentes and P2 not in effacement.personnes(cible) and P1 in effacement.personnes(cible)
-    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".sauvegarde")) == []
-    # Une mauvaise clé de données, ou l'export d'un autre propriétaire : refusés, la base vide n'est pas remplie.
-    with pytest.raises(sauvegarde.ErreurSauvegarde):
-        sauvegarde.restaurer(f"sqlite:///{tmp_path}/c2.db", resume["cle"], os.urandom(32).hex(), "exemple")
-    with pytest.raises(ValueError, match="autre propriétaire"):
-        sauvegarde.restaurer(f"sqlite:///{tmp_path}/c3.db", resume["cle"], donnees.hex(), "autre-client")
+    assert r["lignes"] == resume["lignes"]
+    assert stockage.comparer(stockage.empreintes(source), stockage.empreintes(cible)) == [], "la base restaurée est la source"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".sauvegarde")) == [], "aucune copie claire, aucun reste"
+    assert not os.path.exists(f"{tmp_path}/cible.db-wal") or os.path.getsize(f"{tmp_path}/cible.db-wal") == 0, "le WAL replié avant Litestream"
+    # Sur le poste de la clé privée, après la perte de l'objet : le registre joint s'ouvre (sa clé scellée aussi) et se rejoue.
+    fichier = tmp_path / "export.chiffre"
+    fichier.write_bytes(chiffre)
+    cle_privee = tmp_path / "cle"
+    cle_privee.write_text(f"# essai\n{sauvegarde._b64(privee)}\n")
+    rr = subprocess.run([sys.executable, "-m", "noyau.sauvegarde", "registre", str(fichier), str(cle_privee)], capture_output=True, text=True, timeout=60)
+    assert rr.returncode == 0, rr.stderr
+    joint = json.loads(rr.stdout)
+    assert joint["cle"] == CLE_REGISTRE and len(joint["entrees"]) == 1
+    assert effacement.rejouer(cible, joint["cle"], joint["entrees"])["effacees"] == 1
+    assert P2 not in effacement.personnes(cible) and P1 in effacement.personnes(cible)
+    # Une mauvaise clé de données, ou l'export d'un autre propriétaire : refusés, et la base cible reste sans données.
+    for nom, cle_d, prop, erreur in (("c2", os.urandom(32).hex(), "exemple", sauvegarde.ErreurSauvegarde), ("c3", donnees.hex(), "autre-client", ValueError)):
+        with pytest.raises(erreur):
+            sauvegarde.restaurer(f"sqlite:///{tmp_path}/{nom}.db", resume["cle"], cle_d, prop)
+        assert aucune_donnee(f"sqlite:///{tmp_path}/{nom}.db"), nom
 
 
 def test_sans_cle_publique_aucune_sauvegarde(tmp_path, entree):

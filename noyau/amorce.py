@@ -130,7 +130,8 @@ class Sante:
 
 
 def lire_json(chemin: str, delai: float = 5.0, secret: str | None = None, corps: dict | None = None) -> dict:
-    entetes = {"accept": "application/json"}
+    # Les versions de l'échange que cette amorce lit : la réserve répond dans la plus haute des deux côtés.
+    entetes = {"accept": "application/json", "x-megga-protocoles": ",".join(map(str, PROTOCOLES))}
     if secret:
         entetes["x-megga-secret"] = secret
     donnees = None
@@ -152,6 +153,9 @@ def etat_reserve() -> dict:
             break
         except urllib.error.HTTPError as err:
             if err.code == 403:
+                corps = err.read(2048).decode(errors="replace")
+                if "MEGGA-VERSION" in corps:
+                    raise Refus("la réserve refuse cette image : trop ancienne pour ce service") from None
                 raise Refus("la réserve refuse ce conteneur (bail retiré)") from None
             derniere = f"réserve {err.code}"
         except (OSError, ValueError) as err:
@@ -188,19 +192,25 @@ def lire_effacements(secret: str) -> dict:
         r = lire_json("/_effacements", delai=10.0, secret=secret)
     except (OSError, ValueError) as err:
         raise Refus(f"registre d'effacements illisible ({type(err).__name__})") from None
-    if not isinstance(r.get("empreintes"), list) or (r["empreintes"] and not re.fullmatch(r"[0-9a-f]{64}", str(r.get("cle") or ""))):
+    if not isinstance(r.get("entrees"), list) or (r["entrees"] and not re.fullmatch(r"[0-9a-f]{64}", str(r.get("cle") or ""))):
         raise Refus("registre d'effacements invalide")
-    return r
+    return {"cle": r.get("cle"), "entrees": r["entrees"]}
+
+
+def _sans_recopie() -> dict:
+    """L'environnement des travaux de l'amorce sur la base avant Litestream (le rejeu, l'import) : sans MEGGA_RECOPIE,
+    SQLite garde ses points de contrôle (wal_autocheckpoint), Litestream ne tournant pas encore."""
+    return {k: v for k, v in os.environ.items() if k != "MEGGA_RECOPIE"}
 
 
 def rejouer_effacements(base: str, registre: dict) -> dict:
     """Le registre rejoué sur la base restaurée, par le noyau (python -m noyau.effacement), avant Litestream : ses
     écritures entrent dans le premier fichier recopié. Le registre passe par l'entrée standard."""
-    if not registre.get("empreintes"):
+    if not registre.get("entrees"):
         return {"effacees": 0, "duree_s": 0.0}
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", f"sqlite:///{base}"], input=json.dumps(registre),
-                       capture_output=True, text=True, timeout=600)
+                       capture_output=True, text=True, timeout=600, env=_sans_recopie())
     if p.returncode != 0:
         journal("effacements_echec", code=p.returncode)
         raise Refus("le registre d'effacements n'a pas pu être rejoué")
@@ -327,7 +337,7 @@ def importer_export(base: str, r: dict) -> dict:
     clé de données (par l'entrée standard, jamais en argument ni dans un environnement) et l'importe dans la base vide."""
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.sauvegarde", "restaurer", f"sqlite:///{base}", str(r["export"]), str(r.get("proprietaire") or "")],
-                       input=str(r["cle_donnees"]) + "\n", capture_output=True, text=True, timeout=3600)
+                       input=str(r["cle_donnees"]) + "\n", capture_output=True, text=True, timeout=3600, env=_sans_recopie())
     if p.returncode != 0:
         raison = "?"
         for ligne in reversed(p.stderr.strip().splitlines()):
@@ -430,6 +440,7 @@ def service_restauration(base: str, etat: dict, arret: threading.Event) -> int:
         txid = recopier_et_finir(base, etat, arret)
         compte_rendu = {"ok": True, "txid": txid, "duree_s": round(time.monotonic() - debut, 2), "effacees": rejeu["effacees"],
                         "txid_source": resume.get("txid"), "lignes": resume.get("lignes")}
+        journal("compte_rendu", txid=txid)
         rapporter(etat["secret"], compte_rendu)
         journal("restauration_finie", **compte_rendu)
         return 0

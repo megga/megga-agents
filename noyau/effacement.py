@@ -8,7 +8,9 @@ son numéro dans la ligne d'un autre (`par`, `gestionnaire`) est vidé, la ligne
 La porte garde la demande dans le registre d'effacements de l'objet, sous une empreinte HMAC à clé, jamais sous le
 numéro (porte/src/effacements.js). Après toute restauration (au démarrage d'une cellule de l'option B, après une
 restauration à un instant donné, depuis un export, après un retour arrière), le registre est rejoué : chaque personne
-de la base dont l'empreinte est au registre est effacée de nouveau (rejouer).
+de la base dont l'empreinte est au registre est effacée de nouveau (rejouer), mais seulement dans ses lignes d'avant la
+demande (plus une marge de 5 minutes) : une personne effacée qui revient plus tard garde ce qu'elle a écrit depuis
+(relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée.
 
 Limite écrite : une mention de la personne dans le texte d'un autre (un gestionnaire qui cite son numéro dans un
 message) n'est pas cherchée ; seules les colonnes qui la désignent le sont.
@@ -56,6 +58,14 @@ A_VIDER: dict[str, tuple[str, ...]] = {
     "megga_releves": ("par",),
 }
 CLE = re.compile(r"^[0-9a-f]{64}$")
+# L'heure de chaque ligne, en secondes depuis 1970 : le rejeu daté n'efface que les lignes d'avant la demande.
+HEURES: dict[str, str] = {
+    "megga_contacts": "dernier_entrant", "megga_bloques": "quand", "megga_partenaires": "ajoute", "megga_differes": "quand",
+    "megga_etats": "quand", "megga_fil": "quand", "megga_medias": "quand", "megga_rappels": "cree", "megga_regles": "cree",
+    "megga_veilles": "cree", "megga_demandes": "cree", "megga_recherches": "cree", "megga_questions": "cree", "megga_releves": "date",
+}
+# Les lignes écrites juste après la demande (un tour en route, un message regroupé) comptent encore comme d'avant.
+MARGE_S = 300.0
 
 
 def empreinte(cle: str, personne: str) -> str:
@@ -72,9 +82,19 @@ def _valide(personne: str) -> str:
     return personne
 
 
-def effacer(url: str, personne: str) -> dict[str, int]:
+def _avant(t, avant: float | None):
+    """La condition « ligne d'avant la demande » d'une table, ou None (pas de limite, ou une table sans heure)."""
+    if avant is None:
+        return None
+    col = HEURES.get(t.name) or ("created_at" if t.name.startswith("agno_") else None)
+    if col is None or col not in t.c:
+        return None
+    return or_(t.c[col].is_(None), t.c[col] <= avant)
+
+
+def effacer(url: str, personne: str, avant: float | None = None) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées ou
-    vidées (des comptes, jamais une valeur)."""
+    vidées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure (le rejeu)."""
     personne = _valide(personne)
     e = stockage.moteur(url)
     comptes: dict[str, int] = {}
@@ -89,7 +109,10 @@ def effacer(url: str, personne: str) -> dict[str, int]:
         # Les propositions des demandes de la personne (sans clé étrangère) partent avec elles.
         if "megga_demandes" in tables and "megga_propositions" in tables:
             d, p = tables["megga_demandes"], tables["megga_propositions"]
-            compter(p.name, c.execute(delete(p).where(p.c.demande.in_(select(d.c.id).where(d.c.partenaire == personne)))).rowcount)
+            q = select(d.c.id).where(d.c.partenaire == personne)
+            if (borne := _avant(d, avant)) is not None:
+                q = q.where(borne)
+            compter(p.name, c.execute(delete(p).where(p.c.demande.in_(q))).rowcount)
         # Dans l'ordre des clés étrangères (agno_runs avant agno_sessions) : les tables qui en référencent d'autres d'abord.
         for t in reversed(meta.sorted_tables):
             conditions = [t.c[col] == personne for col in A_EFFACER.get(t.name, ()) if col in t.c]
@@ -102,14 +125,20 @@ def effacer(url: str, personne: str) -> dict[str, int]:
                     prefixe = personne + ":"
                     conditions.append(or_(t.c.session_id == personne, func.substr(t.c.session_id, 1, len(prefixe)) == prefixe))
             if conditions:
-                compter(t.name, c.execute(delete(t).where(or_(*conditions))).rowcount)
+                q = delete(t).where(or_(*conditions))
+                if (borne := _avant(t, avant)) is not None:
+                    q = q.where(borne)
+                compter(t.name, c.execute(q).rowcount)
         for nom, colonnes in A_VIDER.items():
             t = tables.get(nom)
             if t is None:
                 continue
             for col in colonnes:
                 if col in t.c:
-                    compter(nom, c.execute(update(t).where(t.c[col] == personne).values({col: ""})).rowcount)
+                    q = update(t).where(t.c[col] == personne)
+                    if (borne := _avant(t, avant)) is not None:
+                        q = q.where(borne)
+                    compter(nom, c.execute(q.values({col: ""})).rowcount)
     return comptes
 
 
@@ -129,16 +158,24 @@ def personnes(url: str) -> set[str]:
     return vues
 
 
-def rejouer(url: str, cle: str, empreintes) -> dict:
-    """Le registre rejoué sur une base restaurée : chaque personne dont l'empreinte est au registre est effacée.
+def rejouer(url: str, cle: str, entrees) -> dict:
+    """Le registre rejoué sur une base restaurée : chaque personne dont l'empreinte est au registre est effacée, dans ses
+    lignes d'avant la demande (plus MARGE_S). `entrees` : [{e, quand (ms)}] ; une empreinte seule (sans heure) efface tout.
     Rend {personnes: combien de la base, effacees: combien au registre, lignes: le total des lignes touchées}."""
-    registre = {x for x in empreintes if isinstance(x, str) and CLE.match(x)}
+    registre: dict[str, float | None] = {}
+    for x in entrees or []:
+        e, quand = (x.get("e"), x.get("quand")) if isinstance(x, dict) else (x, None)
+        if isinstance(e, str) and CLE.match(e):
+            avant = float(quand) / 1000 + MARGE_S if isinstance(quand, (int, float)) and quand > 0 else None
+            registre[e] = avant if e not in registre or registre[e] is None or avant is None else max(registre[e], avant)
     toutes = personnes(url) if registre else set()
     effacees, lignes = 0, 0
     for p in sorted(toutes):
-        if empreinte(cle, p) in registre:
-            effacees += 1
-            lignes += sum(effacer(url, p).values())
+        e = empreinte(cle, p)
+        if e in registre:
+            n = sum(effacer(url, p, registre[e]).values())
+            effacees += 1 if n else 0
+            lignes += n
     return {"personnes": len(toutes), "effacees": effacees, "lignes": lignes}
 
 
@@ -148,7 +185,7 @@ def principal(argv: list[str]) -> int:
         return 2
     registre = json.loads(sys.stdin.read() or "{}")
     stockage.preparer(argv[2])
-    resume = rejouer(argv[2], str(registre.get("cle") or ""), registre.get("empreintes") or [])
+    resume = rejouer(argv[2], str(registre.get("cle") or ""), registre.get("entrees") or registre.get("empreintes") or [])
     print(json.dumps({"evt": "effacements_rejoues", **resume}), flush=True)
     return 0
 

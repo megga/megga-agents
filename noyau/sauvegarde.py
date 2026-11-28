@@ -14,13 +14,16 @@ export, HKDF-SHA256, AES-256-GCM). Le conteneur n'a que la clé publique ; la cl
 (`cle-donnees`) et donne cette clé de données à la route de restauration ; le service « restauration » ne déchiffre que
 cet export-là. La clé privée ne touche jamais la plateforme.
 
-Le contenu chiffré : une première ligne {"sauvegarde": 1, "effacements": {cle, empreintes}} (le registre d'effacements
-de la cellule, joint à l'export, plan 5.9), puis l'export au format 2.
+Le contenu chiffré : une première ligne {"sauvegarde": 1, "effacements": {entrees, cle_scellee}} (le registre
+d'effacements de la cellule, joint à l'export, plan 5.9 : ses entrées, et sa clé scellée par la porte pour la clé
+publique, jamais en clair dans le conteneur), puis l'export au format 2. Une restauration dans la cellule rejoue le
+registre de l'objet (l'amorce) ; celui de l'export sert quand l'objet est perdu (`registre`, sur le poste de la clé).
 
 Ligne de commande (sur le poste qui garde la clé privée, sauf « restaurer », que lance l'amorce) :
   python -m noyau.sauvegarde cles <dossier>                       une paire de clés ; la privée dans <dossier>, en 0600
   python -m noyau.sauvegarde cle-donnees <export ou entête> <clé privée>   la clé de données d'un export, en hexadécimal
   python -m noyau.sauvegarde dechiffrer <export> <clé privée> <sortie>      l'export en clair (portabilité, contrôle)
+  python -m noyau.sauvegarde registre <export> <clé privée>      le registre joint ({cle, entrees}), pour noyau.effacement
   python -m noyau.sauvegarde restaurer <DATABASE_URL> <clé de l'export> <propriétaire>
                                                                    (la clé de données sur l'entrée standard)
 """
@@ -331,29 +334,63 @@ def dechiffrer(source, donnees: bytes, sortie) -> dict:
     return premiere
 
 
+class _SansPremiereLigne(io.TextIOBase):
+    """Le contenu clair d'un export, déchiffré au fil, après sa première ligne : ce que lit l'import."""
+
+    def __init__(self, texte):
+        self._t = texte
+        self.premiere = json.loads(texte.readline() or "{}")
+        if self.premiere.get("sauvegarde") != 1:
+            raise ErreurSauvegarde("contenu de sauvegarde inconnu")
+
+    def readline(self, *a):
+        return self._t.readline(*a)
+
+    def __iter__(self):
+        return iter(self._t)
+
+
 def restaurer(url: str, cle: str, donnees_hex: str, proprietaire: str | None) -> dict:
     """La restauration depuis un export (le service « restauration », lancé par l'amorce avant Litestream) : l'export lu
-    par l'entrée des exports, déchiffré avec sa clé de données, importé dans la base (vide), puis le registre d'effacements
-    joint à l'export rejoué. Rend {lignes, effacees, duree_s}."""
-    from noyau import effacement, stockage
+    par l'entrée des exports, déchiffré au fil avec sa clé de données et importé dans la base (vide) dans le même flux :
+    rien de clair n'est écrit à part la base (relecture de la phase 3 : une copie claire doublait la place prise). Le WAL
+    est replié dans la base avant Litestream. Le registre d'effacements est rejoué ensuite par l'amorce (celui de l'objet).
+    Rend {lignes, octets, duree_s}."""
+    from noyau import stockage
 
     if not HEX64.match(donnees_hex or ""):
         raise ErreurSauvegarde("clé de données attendue : 32 octets en hexadécimal")
     debut = time.monotonic()
-    dossier = _dossier(url)
-    chiffre, clair = _fichier_prive(dossier, ".chiffree"), _fichier_prive(dossier, ".jsonl")
+    chiffre = _fichier_prive(_dossier(url), ".chiffree")
     try:
         octets = _telecharger(cle, chiffre)
-        with open(chiffre, "rb") as source, open(clair, "w", encoding="utf-8") as sortie:
-            premiere = dechiffrer(source, bytes.fromhex(donnees_hex), sortie)
-        chiffre.unlink(missing_ok=True)
-        lignes = stockage.importer(clair, url, proprietaire=proprietaire)
-        registre = premiere.get("effacements") or {}
-        rejoue = effacement.rejouer(url, registre["cle"], registre.get("empreintes") or []) if registre.get("cle") else {"effacees": 0}
+        with open(chiffre, "rb") as source:
+            _, aad = lire_entete(source)
+            with gzip.GzipFile(fileobj=io.BufferedReader(Dechiffrement(source, bytes.fromhex(donnees_hex), aad)), mode="rb") as gz, \
+                    io.TextIOWrapper(gz, encoding="utf-8") as texte:
+                lignes = stockage.importer(_SansPremiereLigne(texte), url, proprietaire=proprietaire)
+        if url.startswith("sqlite:///"):
+            with stockage.moteur(url).connect() as c:
+                c.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         chiffre.unlink(missing_ok=True)
-        clair.unlink(missing_ok=True)
-    return {"lignes": lignes, "octets": octets, "effacees": rejoue["effacees"], "duree_s": round(time.monotonic() - debut, 2)}
+    return {"lignes": lignes, "octets": octets, "duree_s": round(time.monotonic() - debut, 2)}
+
+
+def ouvrir_sceau(sceau: dict, privee: bytes) -> str:
+    """Un texte scellé par la porte pour la clé publique des sauvegardes (porte/src/effacements.js, sceller), ouvert avec
+    la clé privée : la clé du registre d'effacements joint à un export."""
+    cle = X25519PrivateKey.from_private_bytes(privee)
+    publique = cle.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    if sceau.get("cle") != identifiant(publique) or sceau.get("alg") != ALG:
+        raise ErreurSauvegarde("sceau pour une autre clé, ou d'un autre algorithme")
+    eph = _de_b64(sceau.get("ephemere", ""), 32)
+    info = b"megga sceau 1"
+    k = HKDF(algorithm=hashes.SHA256(), length=32, salt=eph + publique, info=info).derive(cle.exchange(X25519PublicKey.from_public_bytes(eph)))
+    try:
+        return AESGCM(k).decrypt(_de_b64(sceau.get("nonce", ""), 12), _de_b64(sceau.get("chiffre", "")), info).decode()
+    except Exception:
+        raise ErreurSauvegarde("sceau refusé") from None
 
 
 def _lire_privee(chemin: str) -> bytes:
@@ -389,6 +426,16 @@ def principal(argv: list[str]) -> int:
             with open(argv[2], "rb") as f, os.fdopen(fd, "w", encoding="utf-8") as sortie:
                 premiere = dechiffrer(f, donnees, sortie)
             print(json.dumps({"effacements": len((premiere.get("effacements") or {}).get("empreintes") or [])}))
+            return 0
+        if action == "registre" and len(argv) == 4:
+            with open(argv[2], "rb") as f:
+                entete, _ = lire_entete(f)
+            privee = _lire_privee(argv[3])
+            with open(argv[2], "rb") as f, open(os.devnull, "w") as rien:
+                premiere = dechiffrer(f, ouvrir_enveloppe(entete, privee), rien)
+            r = premiere.get("effacements") or {}
+            cle = ouvrir_sceau(r["cle_scellee"], privee) if r.get("cle_scellee") else None
+            print(json.dumps({"cle": cle, "entrees": r.get("entrees") or []}))
             return 0
         if action == "restaurer" and len(argv) == 5:
             from noyau import stockage

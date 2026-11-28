@@ -113,7 +113,7 @@ Ce que fait la porte, sans autre intervention :
 4. le conteneur arrêté, elle bascule sur la lignée neuve, seulement si le compte rendu est là et que le témoin le confirme ; l'ancienne lignée est gardée 192 heures, puis supprimée ;
 5. elle lève le gel (si c'est elle qui l'avait posé) : le service repart sur la lignée neuve et les webhooks gardés sont rejoués.
 
-Suivre : `GET /admin/clients/<id>/base`, champs `recopie.restauration` (l'étape) et `restaurations` (l'historique, avec la durée). Un échec laisse la cellule **gelée sur sa lignée d'avant**, avec l'alerte `recopie_restauration` à acquitter ; relancer la restauration (une lignée neuve est prise à chaque fois), ou dégeler pour repartir sans restaurer :
+Suivre : `GET /admin/clients/<id>/base`, champs `recopie.restauration` (l'étape) et `restaurations` (l'historique, avec la durée). Pendant la restauration, le dégel est refusé (409) et un gel n'arrête pas le service « restauration » : attendre sa fin (deux heures au plus). Un échec laisse la cellule **gelée sur sa lignée d'avant**, avec l'alerte `recopie_restauration` à acquitter ; relancer la restauration (une lignée neuve est prise à chaque fois ; si elle réussit, elle lève le gel laissé par la précédente), ou dégeler pour repartir sans restaurer :
 
 ```bash
 curl -s -X POST -H "authorization: Bearer $ADMIN" "$PORTE/admin/clients/<id>/base/degeler"
@@ -165,11 +165,17 @@ La sortie est en clair : la garder sur un disque chiffré, l'effacer après usag
 curl -s -X POST -H "authorization: Bearer $ADMIN" -H "content-type: application/json" -d '{"personne":"+41790000000"}' "$PORTE/admin/clients/<id>/base/effacer"
 ```
 
-1. La porte inscrit d'abord la personne au registre d'effacements de la cellule, sous une empreinte HMAC à clé, jamais sous son numéro.
-2. Le noyau l'efface de toutes les tables, en une transaction (ses lignes, ses sessions et sa mémoire chez Agno ; son numéro vidé dans la ligne d'un autre), après la fin d'un tour en cours pour elle, puis attend la recopie confirmée dans R2.
+1. La porte inscrit d'abord la personne au registre d'effacements de la cellule, sous une empreinte HMAC à clé, jamais sous son numéro, avec l'heure de la demande ; elle retire ses webhooks gardés (un webhook mêlé à d'autres personnes reste : elle est effacée de nouveau juste après son rejeu).
+2. Le noyau l'efface de toutes les tables, en une transaction (ses lignes, ses sessions et sa mémoire chez Agno ; son numéro vidé dans la ligne d'un autre), après la fin d'un tour en cours pour elle, puis attend la recopie confirmée dans R2 ; il repasse une minute plus tard.
 3. Réponse : `inscrite`, `faite`, `lignes` (un compte), `confirme`. Une cellule gelée ou injoignable répond `faite: false` : sous l'option B, le registre sera rejoué au prochain démarrage ; sur Neon, redemander l'effacement une fois la cellule revenue.
 
-Le registre est rejoué après toute restauration (au démarrage, à un instant donné, depuis un export) et joint à chaque export. Les copies plus anciennes disparaissent à leur terme : la recopie dans les 192 heures, les lignées abandonnées 192 heures après leur abandon, les exports à la fin de leur verrou (35 jours, 12 mois), les copies Neon au retrait de Neon (plan, 5.9). Limite écrite : une mention de la personne dans le texte d'un autre n'est pas cherchée.
+Le registre est rejoué après toute restauration (au démarrage, à un instant donné, depuis un export), daté : seules les lignes d'avant la demande (plus 5 minutes) sont effacées ; une personne qui revient plus tard garde ce qu'elle écrit depuis. Il est joint à chaque export, sa clé scellée pour la clé publique : après la perte d'un objet, sur le poste de la clé privée,
+
+```bash
+.venv/bin/python -m noyau.sauvegarde registre <export> <clé privée> | .venv/bin/python -m noyau.effacement rejouer <base restaurée>
+```
+
+ Les copies plus anciennes disparaissent à leur terme : la recopie dans les 192 heures, les lignées abandonnées 192 heures après leur abandon, les exports à la fin de leur verrou (35 jours, 12 mois), les copies Neon au retrait de Neon (plan, 5.9). Limite écrite : une mention de la personne dans le texte d'un autre n'est pas cherchée.
 
 ## 7. Disque plein, ou base trop grosse
 

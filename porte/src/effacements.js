@@ -6,8 +6,12 @@
 // l'amorce après chaque restauration (au démarrage, à un instant donné, depuis un export) et après un retour arrière, et
 // joint à chaque export, chiffré avec lui : une personne effacée ne revient jamais par une copie.
 //
-// Une entrée par clé du stockage (« effacement:<empreinte> ») : le registre grandit sans peser sur l'état de la recopie,
-// relu à chaque écriture de la réserve.
+// Une entrée par clé du stockage (« effacement:<empreinte> »), avec l'heure de la demande : le rejeu n'efface que les
+// lignes d'avant cette heure (plus une marge), jamais ce qu'une personne effacée a écrit en revenant plus tard
+// (relecture de la phase 3). Le registre grandit sans peser sur l'état de la recopie, relu à chaque écriture de la réserve.
+//
+// Joint à un export, le registre part sans sa clé en clair : la clé est scellée pour la clé publique des sauvegardes
+// (X25519, HKDF-SHA256, AES-256-GCM, comme noyau/sauvegarde.py), que seule la clé privée, hors de la plateforme, ouvre.
 
 const PREFIXE = "effacement:";
 const CLE = "effacements_cle";
@@ -48,14 +52,51 @@ export class Registre {
     return { empreinte: e, nouvelle: !deja };
   }
 
-  /** Tout le registre, pour l'amorce et les exports : { cle, empreintes }. Sans entrée, la clé n'est pas tirée. */
+  /** Les entrées du registre : [{ e (l'empreinte), quand (ms) }]. */
+  async entrees() {
+    const lues = await this.stockage.list({ prefix: PREFIXE });
+    return [...lues].map(([k, v]) => ({ e: k.slice(PREFIXE.length), quand: Number(v?.quand) || 0 }));
+  }
+
+  /** Tout le registre, pour l'amorce (GET /_effacements) : { cle, entrees }. Sans entrée, la clé n'est pas tirée. */
   async tout() {
-    const entrees = await this.stockage.list({ prefix: PREFIXE });
-    const empreintes = [...entrees.keys()].map((k) => k.slice(PREFIXE.length));
-    return { cle: empreintes.length ? await this.cle() : null, empreintes };
+    const entrees = await this.entrees();
+    return { cle: entrees.length ? await this.cle() : null, entrees };
+  }
+
+  /** Le registre joint à un export : les entrées, et la clé scellée pour la clé publique des sauvegardes (jamais en clair). */
+  async pourExport(publique) {
+    const entrees = await this.entrees();
+    if (!entrees.length) return { entrees: [] };
+    return { entrees, cle_scellee: await sceller(publique, await this.cle()) };
   }
 
   async nombre() {
     return (await this.stockage.list({ prefix: PREFIXE })).size;
   }
+}
+
+const b64 = (o) => btoa(String.fromCharCode(...new Uint8Array(o)));
+const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const INFO_SCEAU = new TextEncoder().encode("megga sceau 1");
+
+/**
+ * Scelle un court texte pour la clé publique des sauvegardes (32 octets X25519 en base64) : une clé éphémère, l'échange
+ * X25519, HKDF-SHA256 (sel : la clé éphémère puis la publique), AES-256-GCM. Rend { alg, cle, ephemere, nonce, chiffre } ;
+ * noyau/sauvegarde.py (ouvrir_sceau) l'ouvre avec la clé privée.
+ */
+export async function sceller(publique, texte) {
+  const pub = deB64(String(publique ?? ""));
+  if (pub.length !== 32) throw new Error("clé publique des sauvegardes absente ou invalide");
+  const destinataire = await crypto.subtle.importKey("raw", pub, { name: "X25519" }, false, []);
+  const eph = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const ephPub = new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey));
+  const partage = await crypto.subtle.deriveBits({ name: "X25519", public: destinataire }, eph.privateKey, 256);
+  const hkdf = await crypto.subtle.importKey("raw", partage, "HKDF", false, ["deriveKey"]);
+  const sel = new Uint8Array([...ephPub, ...pub]);
+  const cle = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: sel, info: INFO_SCEAU }, hkdf, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const chiffre = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: INFO_SCEAU }, cle, new TextEncoder().encode(texte));
+  const id = hexa(await crypto.subtle.digest("SHA-256", pub)).slice(0, 16);
+  return { alg: "X25519-HKDF-SHA256-AES256GCM", cle: id, ephemere: b64(ephPub), nonce: b64(nonce), chiffre: b64(chiffre) };
 }
