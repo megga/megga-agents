@@ -38,6 +38,9 @@ export const TICKET_MS = 120_000;
 // Les plafonds d'écriture par propriétaire (débit et volume), comptés par l'objet.
 export const ECRITURES_PAR_MINUTE = 1200;
 export const OCTETS_PAR_JOUR = 20 * 1024 ** 3;
+// Les exports d'un propriétaire par jour (src/exports.js) : un quotidien, et un par heure pendant les 24 heures de
+// surveillance d'une bascule (plan, 6.2), avec de la marge.
+export const EXPORTS_PAR_JOUR = 32;
 const RETIRES_MAX = 8;
 
 const IDENTIFIANT = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -66,7 +69,10 @@ export class RefusRecopie extends Error {
 }
 
 function etatNeuf() {
-  return { v: PROTOCOLE, active: false, incarnation: null, lignee: 1, source: null, temoins: { 1: 0 }, bail: null, retires: [], tickets: {}, compteur: { minute: 0, n: 0, jour: "", octets: 0 } };
+  return {
+    v: PROTOCOLE, active: false, incarnation: null, inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, bail: null, retires: [], tickets: {},
+    compteur: { minute: 0, n: 0, jour: "", octets: 0, exports: 0 },
+  };
 }
 
 /**
@@ -295,10 +301,12 @@ export class EtatRecopie {
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const c = e.compteur;
     if (c.minute !== minute) Object.assign(c, { minute, n: 0 });
-    if (c.jour !== jour) Object.assign(c, { jour, octets: 0 });
+    if (c.jour !== jour) Object.assign(c, { jour, octets: 0, exports: 0 });
     if (c.n + 1 > ECRITURES_PAR_MINUTE || c.octets + octets > OCTETS_PAR_JOUR) return { ok: false, code: "debit" };
+    if (operation === "export" && (c.exports ?? 0) + 1 > EXPORTS_PAR_JOUR) return { ok: false, code: "debit" };
     c.n += 1;
     c.octets += octets;
+    if (operation === "export") c.exports = (c.exports ?? 0) + 1;
     const ticket = aleatoire(8);
     e.tickets[ticket] = { bail, depuis: maintenant, operation, niveau, max, lignee };
     await this.enregistrer();

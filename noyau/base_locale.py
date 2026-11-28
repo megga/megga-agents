@@ -11,6 +11,7 @@ import datetime as dt
 import http.client
 import json
 import os
+import shutil
 import socket
 
 
@@ -49,7 +50,8 @@ def etat(url: str, socket_chemin: str | None) -> dict:
             continue
         tailles += s.st_size
         heures.append(s.st_mtime)
-    d: dict = {"octets": tailles}
+    # La place libre du disque du conteneur (éphémère : 4 Go en « basic ») : la base ne doit jamais le remplir.
+    d: dict = {"octets": tailles, "disque_libre_octets": shutil.disk_usage(os.path.dirname(chemin) or ".").free}
     if heures:
         d["dernier_commit"] = dt.datetime.fromtimestamp(max(heures), dt.timezone.utc).isoformat(timespec="seconds")
     if socket_chemin:

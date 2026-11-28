@@ -23,7 +23,9 @@ import { servirReserve } from "../../src/reserve.js";
 import { R2Simule } from "./r2.js";
 
 const portHarnais = Number(process.argv[2] ?? 9010);
-const fichierCapture = process.argv[3] ?? null;
+const fichierCapture = process.argv[3] || null;
+// 127.0.0.1 par défaut ; RESERVE_ADRESSE=0.0.0.0 pour un conteneur Docker du poste (essai de l'image, données fabriquées).
+const ADRESSE = process.env.RESERVE_ADRESSE ?? "127.0.0.1";
 
 const stockage = new Map();
 const etat = new EtatRecopie(
@@ -98,7 +100,7 @@ async function demarrer(service) {
       res.end();
     }),
   );
-  await new Promise((r) => serveur.listen(0, "127.0.0.1", r));
+  await new Promise((r) => serveur.listen(0, ADRESSE, r));
   return { port: serveur.address().port, ...b };
 }
 
@@ -142,4 +144,4 @@ createServer(async (req, res) => {
     res.writeHead(500, { "content-type": "application/json" });
     res.end(JSON.stringify({ erreur: String(e?.message ?? e) }));
   }
-}).listen(portHarnais, "127.0.0.1", () => console.log(`harnais de la réserve locale sur http://127.0.0.1:${portHarnais}`));
+}).listen(portHarnais, ADRESSE, () => console.log(`harnais de la réserve locale sur http://${ADRESSE}:${portHarnais}`));

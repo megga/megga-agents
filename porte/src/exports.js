@@ -1,0 +1,208 @@
+// L'entrée des exports (option B ; plan, docs/base-cloudflare/README.md, section 5.4) : http://exports.megga.internal.
+//
+// Une interception sortante servie à côté du conteneur, avec les props de son objet, sur le seau des exports de sa
+// juridiction (EXPORTS_EU, EXPORTS_US : créés en phase 3, avec leurs verrous et leurs règles de cycle de vie).
+// - Elle n'accepte que l'écriture d'un export, dont elle choisit elle-même la clé :
+//   <genre>/<famille>/<identifiant>/<incarnation>/<horodatage>-<aléa>.export, genre quotidien ou mensuel ;
+//   en création seule, avec un plafond de taille et un nombre d'exports par jour, comptés par l'objet.
+// - Un export plus gros qu'une requête part en plusieurs parties : l'envoi est un jeton scellé (la clé et l'envoi R2),
+//   que seul ce conteneur, pendant ce bail, peut compléter.
+// - Elle ne rend un export en lecture qu'au service « restauration », désigné par l'objet dans les props.
+// - Les exports sont chiffrés dans le conteneur (phase 3) : l'entrée ne voit que des octets, vérifiés par leur SHA-256.
+
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { egalConstant, objetDe, seauDe } from "./reserve.js";
+
+export const PARTIE_MAX = 32 * 1024 * 1024;
+export const EXPORT_MAX = 4 * 1024 ** 3;
+const GENRES = new Set(["quotidien", "mensuel"]);
+const SHA256 = /^[0-9a-f]{64}$/;
+const NOM = /^(quotidien|mensuel)\/([0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export)$/;
+
+const json = (v, status = 200) => Response.json(v, { status, headers: { "cache-control": "no-store" } });
+const refus = (status, erreur) => json({ erreur }, status);
+
+const hexa = (tampon) => [...new Uint8Array(tampon)].map((o) => o.toString(16).padStart(2, "0")).join("");
+const b64url = (o) => btoa(String.fromCharCode(...o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64url = (s) => {
+  const b = s.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
+};
+
+async function sceau(secret, texte) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(`exports:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texte)))).slice(0, 32);
+}
+
+/** Le jeton d'un envoi en plusieurs parties : la clé et l'envoi R2, scellés avec le secret du bail. */
+async function jetonEnvoi(secret, cle, uploadId) {
+  const corps = b64url(new TextEncoder().encode(JSON.stringify([cle, uploadId])));
+  return `${corps}.${await sceau(secret, corps)}`;
+}
+
+async function lireJeton(secret, jeton) {
+  const m = /^([A-Za-z0-9_-]{1,4096})\.([A-Za-z0-9_-]{32})$/.exec(jeton ?? "");
+  if (!m || !egalConstant(m[2], await sceau(secret, m[1]))) return null;
+  try {
+    const [cle, uploadId] = JSON.parse(new TextDecoder().decode(deB64url(m[1])));
+    return typeof cle === "string" && typeof uploadId === "string" ? { cle, uploadId } : null;
+  } catch {
+    return null;
+  }
+}
+
+function horodatage(t = new Date()) {
+  return t.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function alea() {
+  return hexa(crypto.getRandomValues(new Uint8Array(8)));
+}
+
+/** Le corps lu en flux, de longueur annoncée et plafonnée, vérifié par sa somme SHA-256 (x-megga-sha256). */
+async function corpsVerifie(requete, plafond) {
+  const annoncee = requete.headers.get("content-length");
+  if (!/^[0-9]{1,12}$/.test(annoncee ?? "")) return { erreur: [411, "longueur annoncée exigée"] };
+  if (Number(annoncee) > plafond) return { erreur: [413, "trop gros"] };
+  const somme = requete.headers.get("x-megga-sha256") ?? "";
+  if (!SHA256.test(somme)) return { erreur: [400, "somme SHA-256 exigée (x-megga-sha256)"] };
+  const corps = new Uint8Array(await requete.arrayBuffer());
+  if (corps.byteLength !== Number(annoncee)) return { erreur: [400, "longueur fausse"] };
+  if (hexa(await crypto.subtle.digest("SHA-256", corps)) !== somme) return { erreur: [400, "somme SHA-256 fausse"] };
+  return { corps, somme };
+}
+
+/**
+ * Sert une requête du noyau. `ctx` : { props, r2 (le seau des exports de la juridiction), objet (reserveBail,
+ * reserveDebut, reserveFin), journal }.
+ */
+export async function servirExports(requete, { props, r2, objet, journal = () => {} }) {
+  const debut = Date.now();
+  const url = new URL(requete.url);
+  const morceaux = url.pathname.split("/").filter(Boolean);
+  let op = "?";
+  let octets = 0;
+  let reponse;
+  try {
+    if (!props?.dossier || !props?.bail || !props?.secret) return (reponse = refus(403, "props incomplètes"));
+    const methode = requete.method;
+    // La lecture : le service restauration seul.
+    if (methode === "GET") {
+      op = "lire";
+      if (props.service !== "restauration") return (reponse = refus(403, "lecture réservée au service restauration"));
+      if (morceaux.length === 0) {
+        const liste = [];
+        for (const genre of GENRES) {
+          let curseur;
+          do {
+            const l = await r2.list({ prefix: `${genre}/${props.dossier}/`, cursor: curseur, limit: 1000 });
+            for (const o of l.objects) liste.push({ cle: `${genre}/${o.key.split("/").at(-1)}`, octets: o.size, quand: o.uploaded.toISOString() });
+            curseur = l.truncated ? l.cursor : undefined;
+          } while (curseur);
+        }
+        return (reponse = json({ exports: liste }));
+      }
+      const m = NOM.exec(morceaux.join("/"));
+      if (!m) return (reponse = refus(404, "export inconnu"));
+      const o = await r2.get(`${m[1]}/${props.dossier}/${m[2]}`);
+      if (!o) return (reponse = refus(404, "export inconnu"));
+      octets = o.size;
+      return (reponse = new Response(o.body, { headers: { "content-length": String(o.size), "content-type": "application/octet-stream" } }));
+    }
+    // Toute écriture : un bail valide.
+    const bail = await objet.reserveBail({ bail: props.bail });
+    if (!bail.valide) return (reponse = refus(403, "bail retiré"));
+    if (methode === "PUT" && morceaux.length === 1 && GENRES.has(morceaux[0])) {
+      op = "export";
+      const { corps, somme, erreur } = await corpsVerifie(requete, PARTIE_MAX);
+      if (erreur) return (reponse = refus(...erreur));
+      octets = corps.byteLength;
+      const d = await objet.reserveDebut({ bail: props.bail, operation: "export", octets });
+      if (!d.ok) return (reponse = refus(d.code === "debit" ? 429 : 403, d.code === "debit" ? "plafond d'exports atteint" : "refusé"));
+      const cle = `${morceaux[0]}/${props.dossier}/${horodatage()}-${alea()}.export`;
+      let o = null;
+      try {
+        o = await r2.put(cle, corps, { sha256: somme, onlyIf: new Headers({ "if-none-match": "*" }) });
+      } finally {
+        await objet.reserveFin({ ticket: d.ticket, succes: Boolean(o), operation: "export", lignee: d.lignee }).catch(() => {});
+      }
+      if (!o) return (reponse = refus(409, "clé déjà prise"));
+      return (reponse = json({ cle: `${morceaux[0]}/${cle.split("/").at(-1)}`, octets }, 201));
+    }
+    if (methode === "POST" && morceaux.length === 2 && GENRES.has(morceaux[0]) && morceaux[1] === "envois") {
+      op = "envoi";
+      const cle = `${morceaux[0]}/${props.dossier}/${horodatage()}-${alea()}.export`;
+      const envoi = await r2.createMultipartUpload(cle);
+      return (reponse = json({ envoi: await jetonEnvoi(props.secret, cle, envoi.uploadId) }, 201));
+    }
+    if (morceaux[0] === "envois" && morceaux.length >= 2) {
+      const e = await lireJeton(props.secret, morceaux[1]);
+      if (!e || !e.cle.includes(`/${props.dossier}/`)) return (reponse = refus(403, "envoi refusé"));
+      const envoi = r2.resumeMultipartUpload(e.cle, e.uploadId);
+      if (methode === "PUT" && morceaux.length === 3 && /^[1-9][0-9]{0,4}$/.test(morceaux[2])) {
+        op = "partie";
+        const { corps, erreur } = await corpsVerifie(requete, PARTIE_MAX);
+        if (erreur) return (reponse = refus(...erreur));
+        octets = corps.byteLength;
+        // Chaque partie compte dans le volume du jour du propriétaire : un export ne grossit pas sans limite.
+        const d = await objet.reserveDebut({ bail: props.bail, operation: "partie_export", octets });
+        if (!d.ok) return (reponse = refus(d.code === "debit" ? 429 : 403, d.code === "debit" ? "plafond d'exports atteint" : "refusé"));
+        let partie = null;
+        try {
+          partie = await envoi.uploadPart(Number(morceaux[2]), corps);
+        } finally {
+          await objet.reserveFin({ ticket: d.ticket, succes: Boolean(partie), operation: "partie_export", lignee: d.lignee }).catch(() => {});
+        }
+        return (reponse = json({ etag: partie.etag }));
+      }
+      if (methode === "POST" && morceaux.length === 3 && morceaux[2] === "fin") {
+        op = "fin";
+        let parties;
+        try {
+          parties = (await requete.json())?.parties;
+        } catch {
+          parties = null;
+        }
+        if (!Array.isArray(parties) || !parties.length || parties.length > 10000 || !parties.every((p) => Number.isInteger(p?.n) && typeof p?.etag === "string"))
+          return (reponse = refus(400, "parties : [{n, etag}]"));
+        const d = await objet.reserveDebut({ bail: props.bail, operation: "export", octets: 0 });
+        if (!d.ok) return (reponse = refus(d.code === "debit" ? 429 : 403, d.code === "debit" ? "plafond d'exports atteint" : "refusé"));
+        let o = null;
+        try {
+          if (!(await r2.head(e.cle))) o = await envoi.complete(parties.map((p) => ({ partNumber: p.n, etag: p.etag })));
+        } finally {
+          await objet.reserveFin({ ticket: d.ticket, succes: Boolean(o), operation: "export", lignee: d.lignee }).catch(() => {});
+        }
+        if (!o) return (reponse = refus(409, "clé déjà prise"));
+        if (o.size > EXPORT_MAX) journal({ evt: "exports_anomalie", quoi: "export_tres_gros" });
+        octets = o.size;
+        return (reponse = json({ cle: `${e.cle.split("/")[0]}/${e.cle.split("/").at(-1)}`, octets: o.size }, 201));
+      }
+      if (methode === "DELETE" && morceaux.length === 2) {
+        op = "abandon";
+        await envoi.abort().catch(() => {});
+        return (reponse = new Response(null, { status: 204 }));
+      }
+    }
+    return (reponse = refus(405, "seule l'écriture d'un export est permise"));
+  } catch {
+    return (reponse = refus(503, "erreur passagère"));
+  } finally {
+    journal({ evt: "exports", op, statut: reponse?.status ?? 0, octets, ms: Date.now() - debut, famille: props?.famille ?? null, identifiant: props?.identifiant ?? null });
+  }
+}
+
+export class Exports extends WorkerEntrypoint {
+  async fetch(requete) {
+    const props = this.ctx.props ?? {};
+    let r2;
+    let objet;
+    try {
+      r2 = seauDe(this.env, props, "exports");
+      objet = objetDe(this.env, props);
+    } catch {
+      return refus(503, "entrée des exports mal configurée");
+    }
+    return servirExports(requete, { props, r2, objet, journal: (e) => console.log(JSON.stringify(e)) });
+  }
+}
