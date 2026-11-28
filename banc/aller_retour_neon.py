@@ -43,7 +43,8 @@ def adresse(fichier: str) -> str:
 def sur_la_branche(production: str, hote: str, base: str) -> str:
     """L'adresse de la production, son hôte remplacé par celui de la branche et sa base choisie ; jamais affichée."""
     u = make_url(production.replace("postgres://", "postgresql://", 1))
-    if not hote or hote == u.host or hote.split(".")[0] == (u.host or "").split(".")[0]:
+    point = lambda h: (h or "").split(".")[0].removesuffix("-pooler")  # noqa: E731 (le point d'accès, groupé ou non)
+    if not hote or point(hote) == point(u.host):
         raise SystemExit("refus : l'hôte donné est celui de la production")
     return u.set(drivername="postgresql+psycopg", host=hote, database=base).render_as_string(hide_password=False)
 

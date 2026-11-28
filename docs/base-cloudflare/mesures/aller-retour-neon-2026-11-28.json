@@ -1,0 +1,308 @@
+{
+ "date": "2026-11-28",
+ "branche": {
+  "nom": "base-phase-2-megga-estates",
+  "id": "br-rapid-frost-ba5osx5k",
+  "parent": "br-wandering-waterfall-ban2k5t0 (MEGGA Agents, par défaut)",
+  "expiration": "aucune",
+  "region": "aws-eu-central-1"
+ },
+ "commande": ".venv/bin/python -I banc/aller_retour_neon.py /Users/megga/megga-agents/.env.local <hôte de la branche> megga_estates <dossier> <sortie.json>",
+ "passages": [
+  {
+   "base": "megga_estates",
+   "durees_s": {
+    "empreintes_branche": 5.593,
+    "export_branche": 5.275,
+    "import_sqlite": 0.255,
+    "empreintes_sqlite": 0.03,
+    "export_sqlite": 0.038,
+    "import_branche": 47.027,
+    "empreintes_branche_apres": 9.143
+   },
+   "tables": {
+    "agno_memories": {
+     "lignes": 1
+    },
+    "agno_runs": {
+     "lignes": 6
+    },
+    "agno_schema_versions": {
+     "lignes": 3
+    },
+    "agno_sessions": {
+     "lignes": 1
+    },
+    "megga_bloques": {
+     "lignes": 0
+    },
+    "megga_cles_api": {
+     "lignes": 0
+    },
+    "megga_contacts": {
+     "lignes": 2
+    },
+    "megga_demandes": {
+     "lignes": 0
+    },
+    "megga_differes": {
+     "lignes": 0
+    },
+    "megga_etats": {
+     "lignes": 5
+    },
+    "megga_fil": {
+     "lignes": 10
+    },
+    "megga_journal": {
+     "lignes": 0
+    },
+    "megga_medias": {
+     "lignes": 0
+    },
+    "megga_partenaires": {
+     "lignes": 0
+    },
+    "megga_propositions": {
+     "lignes": 0
+    },
+    "megga_questions": {
+     "lignes": 0
+    },
+    "megga_rappels": {
+     "lignes": 0
+    },
+    "megga_recherches": {
+     "lignes": 0
+    },
+    "megga_regles": {
+     "lignes": 0
+    },
+    "megga_releves": {
+     "lignes": 0
+    },
+    "megga_schema": {
+     "lignes": 1
+    },
+    "megga_veilles": {
+     "lignes": 0
+    },
+    "megga_vus": {
+     "lignes": 6
+    }
+   },
+   "lignes_exportees": 35,
+   "tables_laissees": [],
+   "ecarts_neon_sqlite": [],
+   "lignes_reexportees": 35,
+   "ecarts_neon_neon": [],
+   "insertions": {
+    "megga_releves": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_regles": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_recharges": "table absente de cette base"
+   },
+   "copies_locales_effacees": true,
+   "note": "la base de la branche telle quelle"
+  },
+  {
+   "base": "megga_estates",
+   "durees_s": {
+    "empreintes_branche": 9.506,
+    "export_branche": 9.182,
+    "import_sqlite": 0.287,
+    "empreintes_sqlite": 0.033,
+    "export_sqlite": 0.041,
+    "import_branche": 35.257,
+    "empreintes_branche_apres": 9.405
+   },
+   "tables": {
+    "agno_aggregate_metrics": {
+     "lignes": 0
+    },
+    "agno_approvals": {
+     "lignes": 0
+    },
+    "agno_component_configs": {
+     "lignes": 0
+    },
+    "agno_component_links": {
+     "lignes": 0
+    },
+    "agno_component_metrics": {
+     "lignes": 0
+    },
+    "agno_components": {
+     "lignes": 0
+    },
+    "agno_eval_runs": {
+     "lignes": 0
+    },
+    "agno_knowledge": {
+     "lignes": 0
+    },
+    "agno_learnings": {
+     "lignes": 0
+    },
+    "agno_memories": {
+     "lignes": 1
+    },
+    "agno_metrics_refreshes": {
+     "lignes": 0
+    },
+    "agno_runs": {
+     "lignes": 6
+    },
+    "agno_schedule_runs": {
+     "lignes": 0
+    },
+    "agno_schedules": {
+     "lignes": 0
+    },
+    "agno_schema_versions": {
+     "lignes": 3
+    },
+    "agno_service_accounts": {
+     "lignes": 0
+    },
+    "agno_sessions": {
+     "lignes": 1
+    },
+    "agno_tool_results": {
+     "lignes": 0
+    },
+    "megga_bloques": {
+     "lignes": 0
+    },
+    "megga_cles_api": {
+     "lignes": 0
+    },
+    "megga_contacts": {
+     "lignes": 2
+    },
+    "megga_demandes": {
+     "lignes": 0
+    },
+    "megga_differes": {
+     "lignes": 0
+    },
+    "megga_etats": {
+     "lignes": 5
+    },
+    "megga_fil": {
+     "lignes": 10
+    },
+    "megga_installations": {
+     "lignes": 0
+    },
+    "megga_jetons": {
+     "lignes": 0
+    },
+    "megga_journal": {
+     "lignes": 0
+    },
+    "megga_medias": {
+     "lignes": 0
+    },
+    "megga_nonces": {
+     "lignes": 0
+    },
+    "megga_ordres": {
+     "lignes": 0
+    },
+    "megga_partenaires": {
+     "lignes": 0
+    },
+    "megga_pilotage": {
+     "lignes": 0
+    },
+    "megga_propositions": {
+     "lignes": 0
+    },
+    "megga_questions": {
+     "lignes": 0
+    },
+    "megga_rappels": {
+     "lignes": 0
+    },
+    "megga_recherches": {
+     "lignes": 0
+    },
+    "megga_reglages": {
+     "lignes": 0
+    },
+    "megga_regles": {
+     "lignes": 2
+    },
+    "megga_releves": {
+     "lignes": 3
+    },
+    "megga_schema": {
+     "lignes": 1
+    },
+    "megga_veilles": {
+     "lignes": 0
+    },
+    "megga_vus": {
+     "lignes": 6
+    }
+   },
+   "lignes_exportees": 40,
+   "tables_laissees": [],
+   "ecarts_neon_sqlite": [],
+   "lignes_reexportees": 40,
+   "ecarts_neon_neon": [],
+   "insertions": {
+    "megga_releves": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_regles": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_recharges": "table absente de cette base"
+   },
+   "copies_locales_effacees": true,
+   "note": "après 3 relevés et 2 règles fabriqués ajoutés à la branche (retirés ensuite), pour des séquences au-dessus d'un vrai maximum"
+  }
+ ],
+ "migration_3_sur_la_branche": {
+  "commande": "stockage.migrer(<adresse de la branche, base megga_estates>)",
+  "version_avant": 2,
+  "version_apres": 3,
+  "duree_s": 1.09,
+  "index_avant": {
+   "megga_fil": [
+    "ix_ai_megga_fil_personne",
+    "ix_ai_megga_fil_quand"
+   ],
+   "megga_rappels": [
+    "ix_ai_megga_rappels_personne",
+    "ix_ai_megga_rappels_quand"
+   ],
+   "megga_journal": [
+    "ix_ai_megga_journal_quand"
+   ]
+  },
+  "index_apres": {
+   "megga_fil": [
+    "ix_megga_fil_personne_quand"
+   ],
+   "megga_rappels": [
+    "ix_ai_megga_rappels_personne",
+    "ix_megga_rappels_attente"
+   ],
+   "megga_journal": [
+    "ix_megga_journal_quand_genre"
+   ]
+  },
+  "rejouee": "sans effet (version 3)"
+ },
+ "lignes_fabriquees": "3 relevés et 2 règles ajoutés avant le second passage, retirés après : la branche n'a plus que les lignes de megga_estates"
+}
