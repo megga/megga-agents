@@ -179,5 +179,5 @@ Alix FSP tourne sans interruption pendant toute la construction. Elle ne bascule
   - nos tables sont décrites et versionnées dans le dépôt ;
   - un outil exporte et importe un client entier (il sert aussi au changement de zone et au mode 2) ;
   - les tests tournent aussi sur SQLite, le moteur de la base Cloudflare, pour qu'aucune particularité de Postgres ne s'installe dans le code.
-  - Le plan de construction et de migration (Thomas, 27.11.2026, pour Julien) : une base SQLite dans l'objet de chaque client, atteinte par une passerelle SQL, migration client par client ; `docs/base-cloudflare/`, avec le prompt d'exécution.
+  - Le plan de construction et de migration (Thomas, 27.11.2026 ; réécrit le 28.11.2026 pour l'option B, choisie par Julien sur la mesure de la phase 0) : la base SQLite dans le conteneur de chaque client, recopiée en continu vers R2 par Litestream, migration client par client ; `docs/base-cloudflare/`, avec le prompt d'exécution et le compte rendu de la phase 0.
 
