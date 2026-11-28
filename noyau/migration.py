@@ -84,8 +84,13 @@ def adresse_neon() -> str:
 
 def en_lecture_seule(url: str) -> str:
     """La même adresse, en session de lecture seule ; une option déjà présente (celle de Neon pour un point d'accès)
-    est gardée."""
+    est gardée. Une adresse groupée de Neon (un hôte en « -pooler ») passe par le point d'accès direct de la même base :
+    le regroupement (PgBouncer) peut refuser une option de session, et une session de lecture n'a rien à regrouper."""
     u = make_url(_postgres(url))
+    hote = u.host or ""
+    premier, _, reste = hote.partition(".")
+    if premier.endswith("-pooler") and reste.endswith("neon.tech"):
+        u = u.set(host=f"{premier.removesuffix('-pooler')}.{reste}")
     avant = u.query.get("options")
     if isinstance(avant, tuple):
         avant = " ".join(avant)

@@ -34,6 +34,9 @@ from noyau import effacement, migration, stockage
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADMIN = os.environ.get("TEST_POSTGRES_URL")
 SORTIE = os.environ.get("MEGGA_MIGRATION_SORTIE")
+# Une mesure à une taille de client (phase-4.md, 2) : MEGGA_MIGRATION_VOLUME tours de plus avant la migration, de 4 000
+# caractères chacun (la limite de l'API), 15 par personne (la limite de noyau/garde.py est de 20 en 10 minutes).
+VOLUME = int(os.environ.get("MEGGA_MIGRATION_VOLUME", "0"))
 pytestmark = pytest.mark.skipif(not ADMIN, reason="TEST_POSTGRES_URL absent (un Postgres local, jamais Neon)")
 
 
@@ -217,6 +220,9 @@ def test_l_adresse_de_lecture_garde_l_option_de_neon():
     u = migration.en_lecture_seule("postgresql://r:p@h/b?sslmode=require&options=endpoint%3Dep-x")
     q = make_url(u).query
     assert q["sslmode"] == "require" and q["options"] == "endpoint=ep-x -c default_transaction_read_only=on"
+    # Une adresse groupée de Neon : le point d'accès direct de la même base ; une autre adresse ne change pas d'hôte.
+    assert make_url(migration.en_lecture_seule("postgresql://r:p@ep-a-b-123-pooler.eu-central-1.aws.neon.tech/b")).host == "ep-a-b-123.eu-central-1.aws.neon.tech"
+    assert make_url(migration.en_lecture_seule("postgresql://r:p@base-pooler.exemple.ch/b")).host == "base-pooler.exemple.ch"
 
 
 # De bout en bout, avec le vrai Litestream.
@@ -273,6 +279,8 @@ def personnes_sqlite(banc) -> set[str]:
 def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, monkeypatch):
     b = banc_migration
     mesures: dict = {}
+    if VOLUME:
+        b.par_minute = 600  # le débit de la clé d'essai, pour écrire le volume vite
     # 1. La cellule sur « Neon » : le vrai noyau écrit (une clé d'API, deux conversations, la mémoire d'Agno).
     p = b.demarrer_neon(neon.url)
     assert b.message("Bonjour, je m'appelle Jeanne.") == (200, {"reponse": "Reçu 1 message(s) de vous."})
@@ -280,6 +288,15 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     assert b.message("Bonjour", personne="patient-efface")[0] == 200
     assert b.message("Bonjour, je partirai", personne="patient-3")[0] == 200
     stockage.Regles(neon.url).apprendre("api:essai:patient-1", "toujours vouvoyer", "personne")
+    t_volume = time.monotonic()
+    for i in range(VOLUME):
+        time.sleep(max(0.0, i / 9 - (time.monotonic() - t_volume)))  # sous le débit de la clé d'essai (600 par minute)
+        assert b.message(f"{i} " + ("Un long message du client, avec des détails. " * 90)[:3990], personne=f"volume-{i // 15}")[0] == 200
+    if VOLUME:
+        mesures["volume"] = {"tours": VOLUME, "ecriture_s": round(time.monotonic() - t_volume, 1)}
+        with stockage.moteur(neon.url).connect() as c:
+            mesures["volume"]["octets_postgres"] = c.execute(text("SELECT pg_database_size(current_database())")).scalar()
+            mesures["volume"]["octets_agno_runs"] = c.execute(text(f"SELECT pg_total_relation_size('\"{stockage.SCHEMA}\".agno_runs')")).scalar()
     assert b.arreter(p)[0] in SORTIES_NEON
     # Une personne effacée pendant le gel (au registre, pas encore dans Neon) : la copie l'efface avant la recopie.
     b.harnais("effacer?personne=api:essai:patient-efface")
@@ -307,6 +324,7 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     fin = b.harnais("terminer_migration")
     assert fin == {"bascule": True, "lignee": 2}, fin
     bascule_s = time.monotonic() - t0
+    mesures["octets_sqlite"] = (b.donnees / "base.db").stat().st_size
     verification = b.harnais("migration", "GET")["verification"]
     assert verification["ecarts"] == [] and verification["comparees"] > 0, verification
     assert stockage.empreintes(neon.url) == avant, "Neon n'a pas changé"
