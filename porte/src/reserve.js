@@ -23,6 +23,10 @@ export const SEAU = "recopie";
 // Une requête porte au plus une partie (part-size de Litestream, 16 Mio dans noyau/amorce.py) ou un envoi simple.
 export const CORPS_MAX = 32 * 1024 * 1024;
 const XML_MAX = 1024 * 1024;
+// Le compte rendu du service « migration » : les empreintes de deux fois une centaine de tables au plus.
+const COMPTE_RENDU_MIGRATION_MAX = 64 * 1024;
+// Les opérations de lecture, seules permises à un bail en lecture seule (la vérification et le retour d'une migration).
+const LECTURES = new Set(["ListObjectsV2", "GetObject", "HeadObject"]);
 const LISTE_MAX = 1000;
 const LIGNEE = /^[1-9][0-9]{0,8}$/;
 const NIVEAU = /^000([0-9])$/;
@@ -361,10 +365,11 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
   try {
     if (!props?.dossier || !props?.bail || !props?.secret || !LIGNEE.test(String(props.lignee ?? ""))) throw new ErreurS3(403, "AccessDenied", "props incomplètes");
     // Les routes de l'amorce : avant toute autre chose, sans identifiant de clé. /_etat et /_bail sans secret (l'amorce
-    // le reçoit de /_etat) ; /_effacements et /_restauration avec le secret du bail (x-megga-secret), que seule l'amorce a.
-    if (["/_etat", "/_bail", "/_effacements", "/_restauration"].includes(url.pathname)) {
+    // le reçoit de /_etat) ; /_effacements, /_restauration et /_migration avec le secret du bail (x-megga-secret), que
+    // seule l'amorce a.
+    if (["/_etat", "/_bail", "/_effacements", "/_restauration", "/_migration"].includes(url.pathname)) {
       op = { nom: url.pathname.slice(1) };
-      const methode = op.nom === "_restauration" ? "POST" : "GET";
+      const methode = ["_restauration", "_migration"].includes(op.nom) ? "POST" : "GET";
       if (requete.method !== methode || url.search) throw new ErreurS3(405, "MethodNotAllowed", `${methode} seul`);
       const fenetre = Math.floor(Date.now() / FENETRE_ETAT_MS);
       const compte = appelsEtat.get(props.bail);
@@ -388,16 +393,18 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
         if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
         return (reponse = json({ cle: e.cle, entrees: e.entrees }));
       }
-      // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}).
-      const corps = await lireCorps(requete, 4096, memoire);
+      // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}) ; celui du
+      // service « migration » porte en plus les empreintes des tables (phase 4), d'où un plafond plus haut.
+      const corps = await lireCorps(requete, op.nom === "_migration" ? COMPTE_RENDU_MIGRATION_MAX : 4096, memoire);
       let compte_rendu;
       try {
         compte_rendu = JSON.parse(new TextDecoder().decode(corps));
       } catch {
         throw new ErreurS3(400, "MalformedJSON", "compte rendu illisible");
       }
-      const e = await appeler(() => objet.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu }));
-      if (!e.ok) throw new ErreurS3(403, "AccessDenied", "compte rendu refusé : aucune restauration servie par ce bail");
+      const a = { bail: props.bail, secret: props.secret, compte_rendu };
+      const e = await appeler(() => (op.nom === "_migration" ? objet.reserveMigration(a) : objet.reserveRestauration(a)));
+      if (!e.ok) throw new ErreurS3(e.code === "forme" ? 400 : 403, "AccessDenied", `compte rendu refusé (${e.code ?? "?"}) : aucun service de ce genre servi par ce bail`);
       return (reponse = json({ ok: true }));
     }
     // Litestream seul : son identifiant de clé est le secret du bail.
@@ -408,6 +415,8 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     const cle = morceaux.map((m) => decodeURIComponent(m)).join("/");
     op = operationDe(requete.method, cle ? "objet" : "seau", url.searchParams);
     verifierEntetes(requete, op);
+    // La vérification et le retour arrière d'une migration (phase 4) ne font que lire la recopie : toute écriture refusée.
+    if (props.lecture && !LECTURES.has(op.nom)) throw new ErreurS3(403, "AccessDenied", "MEGGA-LECTURE : ce service ne fait que lire la recopie");
     // La lignée courante, et sa source quand elle est en préparation (posée par l'objet : une lignée neuve après une
     // attente expirée, ou une restauration) : la source en lecture seule, pour la restaurer.
     const lisibles = new Set([props.lignee, ...(props.source ? [props.source] : [])]);

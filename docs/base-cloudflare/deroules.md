@@ -1,6 +1,6 @@
 # Déroulés de la base de MEGGA Agents chez Cloudflare (option B)
 
-Écrits en phase 3, le 28.11.2026 ; repris après la troisième relecture, le même jour. Plan : [README.md](README.md) (5.9 à 5.12). Compte rendu : [phase-3.md](phase-3.md).
+Écrits en phase 3, le 28.11.2026 ; repris après la troisième relecture, le même jour ; la migration depuis Neon ajoutée en phase 4 (déroulé 11). Plan : [README.md](README.md) (5.9 à 5.12). Compte rendu : [phase-3.md](phase-3.md).
 
 Ces déroulés s'appliquent aux cellules passées à l'option B. Chaque action passe par une route d'administration de la porte, avec le jeton `ADMIN_TOKEN`. Entrent au journal de la cellule (`GET /admin/clients/:id/base`, champ `audit` ; et les journaux du Worker, `evt: "admin_base"`) : l'activation, le gel, le dégel, l'acquittement, la restauration (demandée, puis finie), l'effacement, l'export à la demande, un exercice et la suppression des lignées. Le journal dit quoi et quand, pas qui : le jeton d'administration est partagé. Aucune route ne rend un contenu, un numéro ou un secret.
 
@@ -271,7 +271,7 @@ Si des alertes `recopie_temoin` se répètent sans conteneur périmé connu : ge
 
 **D'une restauration** (la restauration était une erreur) : pendant 192 heures, l'ancienne lignée garde tout. Restaurer à un instant juste avant la restauration ratée (déroulé 4) : la porte choisit l'ancienne lignée, qui contenait cet instant.
 
-**D'une bascule depuis Neon** (plan, 6.2, étape 8 ; outillé en phase 4) : geler ; rendre le droit d'écriture au rôle Neon (Julien) ; prendre le dernier état (un export à la demande, `POST …/base/exporter`, ou la base locale) ; l'importer dans Neon dans des tables vidées (`stockage.importer`, ADR-010) ; rejouer le registre d'effacements sur Neon (le service `migration` de la phase 4 le lit par la réserve) ; comparer les empreintes ; remettre l'adresse Neon ; relancer. L'accord de Julien pour une bascule vaut accord pour ce retour pendant les 24 heures de surveillance.
+**D'une bascule depuis Neon** (plan, 6.2, étape 8) : le déroulé 11, étape 8. L'accord de Julien pour une bascule vaut accord pour ce retour pendant les 24 heures de surveillance ; au-delà, sur son ordre.
 
 ## 10. Les exercices
 
@@ -284,3 +284,115 @@ porte -X POST -H "content-type: application/json" -d '{"action":"panne"}' "$PORT
 `panne` : une machine qui s'éteint (`destroy()`, sans arrêt doux ni dernière recopie), pendant que deux écrivains envoient des messages, chacun quelques-uns par seconde et en changeant de personne avant 20 messages ; on compte ensuite les messages acquittés et ceux que la base a gardés. `perdre_rapport` : le prochain compte rendu du service « restauration » est perdu (la bascule interrompue) ; lancer ensuite une restauration : elle doit échouer sans bascule, la cellule gelée sur sa lignée entière, puis une restauration rejouée doit réussir.
 
 Les durées entrent dans `docs/base-cloudflare/mesures/`, et la dernière se lit dans `GET …/base` (`restaurations`). Une sauvegarde jamais restaurée ne compte pas.
+
+## 11. Migrer une cellule de Neon vers l'option B, et le retour arrière
+
+Plan, 6.2 et 6.3 ; [phase-4.md](phase-4.md) ; ADR-017. Une seule bascule par jour, jamais un vendredi. Le canari d'abord (ci-dessous), puis `megga-estates`, puis Four Seasons Properties, seulement après sa répétition et sur l'accord de Julien. Chaque étape entre au journal de la cellule (`audit`) ; le journal de pilotage du client (ci-dessous, étape 3) est son compte rendu de réconciliation, rangé dans `docs/base-cloudflare/mesures/`.
+
+**Ce qui est fait ou ordonné par Julien seul** : la branche Neon de l'instant, le retrait et le retour du droit d'écriture du rôle Neon du client (les seules écritures chez Neon en production, avec le retour arrière), et pour Four Seasons Properties toute action qui le touche (annoncée d'abord, faite sur son accord).
+
+**Préalables, une fois** : les phases 1 à 3 fusionnées et déployées (« Fusionne et déploie »), les seaux et leurs verrous posés, la clé des sauvegardes, le client des exercices et ses exercices réussis (phase-3.md, 6). La nouvelle image servie : une amorce qui ne sait pas servir la migration (une image d'avant, servie un moment après un déploiement) est refusée tout de suite, la migration en échec sans rien toucher ; une image sans amorce est arrêtée après 6 minutes.
+
+### 1. Préparer
+
+- La branche Neon de l'instant, sans date d'expiration, sur l'accord de Julien (console de Neon, projet `calm-king-39242423` : « Branches », « Create branch », nommée `avant-cloudflare-<client>`, sans « Expiration »). Elle se garde jusqu'au retrait de Neon (plan, 6.6).
+- Le créneau : un moment creux du client ; les clients branchés par API reçoivent 503 pendant le gel (question 3 du plan).
+- L'état de la cellule et les versions :
+
+```bash
+porte "$PORTE/admin/clients/<id>/base"
+```
+
+`versions.porte` doit être celui du déploiement (sinon les routes répondent 409 : réessayer une à deux minutes plus tard). La cellule doit avoir démarré sur la nouvelle image depuis le déploiement : la copie refuse une base Neon dont la version des tables n'est pas celle de l'image (la migration 3 se joue au premier démarrage, R26).
+
+### 2. Geler, puis retirer le droit d'écriture
+
+```bash
+porte -X POST -H "content-type: application/json" -d '{"raison":"migration vers l option B"}' "$PORTE/admin/clients/<id>/base/geler"
+```
+
+Le gel arrête le conteneur en douceur (`conteneur: false` dans `GET …/base`) ; les webhooks sont gardés. Puis Julien retire le droit d'écriture du rôle Neon du client, depuis la racine du dépôt principal (son fichier `.env.local` ; « - » pour taper l'adresse de la cellule en masqué si son rôle n'est pas celui du fichier) :
+
+```bash
+.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> retirer
+```
+
+La réponse doit dire `"fait": true` et `"inscriptibles": 0`. Le droit de lire reste (la copie lit aussi la prochaine clé de chaque séquence). Le service vérifie de lui-même, avec l'adresse de la cellule, que ce rôle ne peut plus écrire : sinon, la copie est refusée.
+
+### 3. Migrer, et suivre
+
+```bash
+porte -X POST "$PORTE/admin/clients/<id>/base/migrer"
+```
+
+La route rend tout de suite. L'alarme de l'objet lance le service « migration » (un conteneur avec la réserve et l'adresse Neon de la cellule, sans aucun secret de MEGGA) : la copie (Neon en lecture seule, les empreintes, une base neuve, le registre d'effacements rejoué, la recopie dans une lignée neuve), puis la vérification (une vraie restauration depuis R2, les empreintes comparées à Neon et 100 lignes tirées au hasard par table), puis la bascule si aucun écart. Le journal de pilotage suit l'avancement et écrit le compte rendu de réconciliation :
+
+```bash
+printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py "$PORTE" <id> docs/base-cloudflare/mesures/migration-<id>-<date>.json
+```
+
+Il sort 0 quand la cellule est basculée, 1 en échec. Le compte rendu donne, pour la copie et la vérification : les lignes, les tables, les tables touchées par le rejeu du registre, les lignes comparées, les écarts (des noms de tables, jamais une valeur), les durées.
+
+**En échec** (avant la bascule) : rien n'a changé chez Neon (lecture seule), la cellule reste gelée sur Neon, avec l'alerte `recopie_migration`. Julien rend le droit d'écriture (`droits_neon.py … rendre`), puis :
+
+```bash
+porte -X POST "$PORTE/admin/clients/<id>/base/acquitter"
+```
+
+```bash
+porte -X POST "$PORTE/admin/clients/<id>/base/degeler"
+```
+
+Le client repart sur Neon, ses webhooks gardés rejoués. Une analyse écrite avant de reprendre. Une nouvelle migration écrit une lignée neuve (la lignée d'une copie ratée est supprimée à la fin de la fenêtre, 192 heures).
+
+### 4 à 6. Basculer, relancer, vérifier
+
+La bascule est faite par l'objet : la cellule passe à l'option B sur la lignée de la copie, l'adresse Neon est gardée à part (`DATABASE_URL_NEON`, jamais remise au service normal). **La cellule reste gelée** : lire le compte rendu (aucun écart, des lignes comparées), puis lever le gel :
+
+```bash
+porte -X POST "$PORTE/admin/clients/<id>/base/degeler"
+```
+
+Le service normal démarre sur la base locale (l'amorce la restaure, vérifiée contre le témoin, et rejoue le registre), puis rejoue les webhooks gardés. Vérifier dans `GET …/base` : `recopie.active: true`, `conteneur: true`, `amorce.protocoles` qui contient 3, le témoin qui avance ; puis `GET /admin/clients/<id>/suivi` répond, et un message d'essai de bout en bout si le client a un numéro d'essai (le canari).
+
+### 7. Surveiller 24 heures
+
+`GET …/base`, champ `surveillance` : jusqu'à quand, et les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). Suivre l'écart de recopie, les erreurs, la taille, les tours sans réponse (le suivi du client).
+
+**Un incident** (une alerte de la base, un tour sans réponse, une écriture perdue) : geler tout de suite, alerter Julien, faire le retour arrière (étape 8), puis une analyse écrite avant de reprendre.
+
+### 8. Le retour arrière
+
+Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà, sur l'ordre de Julien.
+
+1. Geler (comme à l'étape 2) : l'arrêt doux fait la dernière recopie.
+2. Julien rend le droit d'écriture du rôle Neon :
+
+```bash
+.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> rendre
+```
+
+3. Le retour :
+
+```bash
+porte -X POST "$PORTE/admin/clients/<id>/base/revenir"
+```
+
+Le service « migration » restaure la lignée courante (vérifiée contre le témoin ; il ne fait que lire la recopie), rejoue le registre d'effacements, vide les tables Neon et y importe la base en une transaction (les séquences remises au-dessus de toute clé donnée), rejoue le registre sur Neon, puis compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sur l'option B sont gardées. Suivre avec `scripts/suivre_migration.py` (même commande, une autre sortie).
+
+4. Sans écart, la cellule repart sur Neon : l'adresse est remise, la lignée de l'option B gardée 192 heures puis supprimée. Lever le gel (`…/base/degeler`) : le service normal démarre sur Neon et rejoue les webhooks gardés.
+
+**Si la recopie ne se restaure plus** (un refus de l'amorce) : restaurer d'abord depuis le dernier export (déroulé 5 ; le gel posé par une personne reste), puis le retour. **Un retour en échec** laisse la cellule gelée sur l'option B, sa lignée entière, avec l'alerte `recopie_migration` ; Neon peut avoir reçu une partie (l'import est une transaction : tout ou rien ; le rejeu du registre, après) : le relancer après analyse, ou dégeler pour rester sur l'option B.
+
+### Le canari
+
+Sur l'accord de Julien (plan, 6.3 ; question 9) : une cellule de `megga-agents` sans aucune donnée réelle, née sur Neon pour être basculée, avec un numéro WhatsApp d'essai.
+
+1. Julien crée sa base Neon (`canari`, dans le projet `calm-king-39242423`, le même rôle que les autres clients), l'inscrit dans l'annuaire par l'atelier (identifiant `canari`, zone `europe`, le numéro d'essai), et pose son adresse (`scripts/secrets_client.sh canari "$PORTE" <fichier>`).
+2. Quelques messages fabriqués par le numéro d'essai (et une clé d'API d'essai) : la cellule démarre sur la nouvelle image, crée ses tables à la version de l'image et les remplit.
+3. Le déroulé entier : étapes 1 à 7, puis, pendant la surveillance, un effacement (déroulé 6) d'une personne fabriquée ; puis le retour arrière complet (étape 8) : la personne effacée ne revient pas dans Neon, les messages écrits sur l'option B y sont ; puis une nouvelle migration. Chaque passage chronométré (le compte rendu de `suivre_migration.py`).
+4. Sept jours sans incident sur le canari avant la vague 1.
+
+### Four Seasons Properties : la répétition
+
+Avant la vague 2, annoncée à Julien (quoi, quand, l'effet pour le client) et faite sur son accord : une branche Neon de sa base, une cellule d'essai qui pointe sur cette branche (où elle vit : question 15 du plan), la migration et le retour arrière chronométrés. La répétition donne la durée réelle du gel ; le créneau se convient avec le client.

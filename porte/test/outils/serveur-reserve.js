@@ -23,6 +23,11 @@
 //   POST /_harnais/retirer                   retire le bail courant (un conteneur arrêté)
 //   POST /_harnais/effacer?personne=…        inscrit une personne au registre d'effacements
 //   GET  /_harnais/exports                   les clés du seau des exports simulé
+// Et pour la phase 4 (la migration depuis Neon et son retour ; docs/base-cloudflare/phase-4.md) :
+//   POST /_harnais/migrer?genre=aller|retour ouvre une migration (la copie) ou un retour arrière
+//   POST /_harnais/demarrer?service=migration le bail du service « migration » pour l'étape en cours
+//   POST /_harnais/terminer_migration         le service arrêté : son bail retiré, l'étape conclue
+//   GET  /_harnais/migration                  l'état de la migration (sans empreinte)
 // Chaque démarrage a aussi son entrée des exports (src/exports.js) sur un second port : { port_exports }.
 import { createServer } from "node:http";
 import { appendFileSync } from "node:fs";
@@ -42,6 +47,7 @@ const stockage = new Map();
 const stock = {
   get: async (k) => structuredClone(stockage.get(k)),
   put: async (k, v) => void stockage.set(k, structuredClone(v)),
+  delete: async (k) => stockage.delete(k),
   list: async ({ prefix = "" } = {}) => new Map([...stockage].filter(([k]) => k.startsWith(prefix))),
 };
 const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`) });
@@ -67,6 +73,7 @@ const objet = {
     return etat.bailValide(bail) ? { ok: true, ...(await registre.tout()) } : { ok: false };
   },
   reserveRestauration: (a) => etat.compteRenduRestauration(a),
+  reserveMigration: (a) => etat.compteRenduMigration(a),
 };
 const IDENTITE = { famille: "clients", identifiant: "essai-local", juridiction: "eu", objet: "0".repeat(64) };
 
@@ -185,6 +192,21 @@ async function harnais(url, methode) {
     return etat.terminerRestauration();
   }
   if (action === "retirer" && methode === "POST") return { retire: await etat.retirerBail() };
+  if (action === "migrer" && methode === "POST") {
+    await etat.incarnation(undefined);
+    return url.searchParams.get("genre") === "retour" ? etat.ouvrirRetour({ proprietaire: "essai-recopie" }) : etat.ouvrirMigration({ proprietaire: "essai-recopie" });
+  }
+  if (action === "terminer_migration" && methode === "POST") {
+    await etat.retirerBail();
+    const fin = await etat.terminerMigration();
+    // L'objet conclut ensuite (les secrets, l'historique : finirMigration) ; le harnais n'a que l'état de la recopie.
+    if (etat.migrationAFinir()) {
+      etat.etat.migration.historise = true;
+      await etat.enregistrer();
+    }
+    return fin;
+  }
+  if (action === "migration") return (await etat.resume()).migration;
   if (action === "effacer" && methode === "POST") {
     const r = await registre.inscrire(url.searchParams.get("personne") ?? "");
     return { nouvelle: r.nouvelle };

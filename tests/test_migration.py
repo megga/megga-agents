@@ -1,0 +1,429 @@
+"""La migration d'une cellule de Neon vers l'option B, et son retour arrière (docs/base-cloudflare/README.md, 6.2 ; phase 4).
+
+Deux familles d'essais, sur un Postgres local (TEST_POSTGRES_URL, jamais Neon) qui joue Neon :
+- noyau/migration.py seul : la copie refusée tant que le rôle peut écrire, la version des tables, un autre propriétaire ;
+  la vérification qui voit Neon changé ou une copie retouchée (par les empreintes, et par les lignes tirées au hasard) ;
+  le retour arrière refusé sans le droit d'écriture, puis fait, séquences comprises ; aucune adresse dans une raison ;
+- de bout en bout, avec le vrai Litestream (MEGGA_LITESTREAM_ESSAI), la vraie amorce, le vrai noyau et la vraie réserve
+  (porte/test/outils/serveur-reserve.js, R2 simulé) : une cellule sur « Neon », écrite par le vrai noyau ; le droit
+  d'écriture retiré ; la copie, la vérification après une vraie restauration, la bascule ; la conversation continue sur
+  SQLite ; puis le retour arrière, et la conversation continue sur Postgres avec tout ce qui a été écrit sur SQLite.
+
+Chaque base Postgres de ces essais est neuve, à un rôle neuf qui n'est pas superutilisateur (un superutilisateur passe
+outre les droits) ; elle est effacée à la fin. MEGGA_MIGRATION_SORTIE=<fichier.json> garde les durées du bout en bout.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from noyau import effacement, migration, stockage
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ADMIN = os.environ.get("TEST_POSTGRES_URL")
+SORTIE = os.environ.get("MEGGA_MIGRATION_SORTIE")
+pytestmark = pytest.mark.skipif(not ADMIN, reason="TEST_POSTGRES_URL absent (un Postgres local, jamais Neon)")
+
+
+def _admin_url(base: str | None = None) -> str:
+    u = make_url(migration._postgres(ADMIN))
+    return u.set(database=base or u.database).render_as_string(hide_password=False)
+
+
+class BaseNeon:
+    """Une base neuve et un rôle neuf qui la possède, comme une base de client chez Neon (son rôle crée ses tables)."""
+
+    def __init__(self):
+        jeton = secrets.token_hex(4)
+        self.role, self.base, mot = f"essai_migr_{jeton}", f"essai_migr_{jeton}", secrets.token_hex(12)
+        self.admin = create_engine(_admin_url(), isolation_level="AUTOCOMMIT")
+        with self.admin.connect() as c:
+            c.execute(text(f'CREATE ROLE "{self.role}" LOGIN PASSWORD \'{mot}\''))
+            c.execute(text(f'CREATE DATABASE "{self.base}" OWNER "{self.role}"'))
+        self.url = make_url(_admin_url()).set(username=self.role, password=mot, database=self.base).render_as_string(hide_password=False)
+
+    def droit_ecriture(self, rendre: bool) -> None:
+        """Retire ou rend le droit d'écriture du rôle sur nos tables, par le rôle lui-même (il en est le propriétaire) :
+        comme le fera Julien chez Neon (scripts/droits_neon.py)."""
+        quoi = "GRANT" if rendre else "REVOKE"
+        vers = "TO" if rendre else "FROM"
+        e = create_engine(migration._postgres(self.url), isolation_level="AUTOCOMMIT")
+        with e.connect() as c:
+            c.execute(text(f'{quoi} INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA "{stockage.SCHEMA}" {vers} "{self.role}"'))
+        e.dispose()
+
+    def fermer(self):
+        for k in [k for k in stockage._MOTEURS if self.base in k]:
+            stockage._MOTEURS.pop(k).dispose()
+        with self.admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{self.base}" WITH (FORCE)'))
+            c.execute(text(f'DROP ROLE IF EXISTS "{self.role}"'))
+        self.admin.dispose()
+
+
+@pytest.fixture
+def neon(monkeypatch):
+    b = BaseNeon()
+    monkeypatch.setenv("DATABASE_URL_NEON", b.url)
+    yield b
+    b.fermer()
+
+
+def remplir(url: str, proprietaire: str = "essai-recopie") -> None:
+    """Une base de client, sans le noyau : ses tables, quelques lignes dans plusieurs tables (une clé auto-incrémentée
+    dont la dernière ligne est effacée : la séquence est au-dessus du maximum), une session d'Agno."""
+    stockage.preparer(url)
+    stockage.migrer(url)
+    stockage.poser_proprietaire(url, proprietaire)
+    regles = stockage.Regles(url)
+    for i in range(3):
+        regles.apprendre("+41790000001", f"règle {i}", "personne")
+    regles.oublier("+41790000001", regles.de("+41790000001")[-1]["id"])
+    stockage.Contacts(url).noter("+41790000002", time.time(), "Jeanne")
+    fil = stockage.Fil(url)
+    for i, p in enumerate(["+41790000002", "+41790000002", "+41790000003"]):
+        fil.noter(p, "recu", "texte", f"message {i} « accentué » ✓", quand=time.time() + i / 10)
+
+
+def _lignes(url: str) -> int:
+    return sum(x["lignes"] for x in stockage.empreintes(url).values())
+
+
+# noyau/migration.py seul.
+
+def test_la_copie_refusee_tant_que_le_role_peut_ecrire_puis_faite(neon, tmp_path):
+    remplir(neon.url)
+    local = f"sqlite:///{tmp_path}/base.db"
+    with pytest.raises(migration.Refus, match="peut encore écrire"):
+        migration.copier(local, "essai-recopie", {})
+    assert not (tmp_path / "base.db").exists(), "rien n'est copié avant la vérification des droits"
+    neon.droit_ecriture(False)
+    r = migration.copier(local, "essai-recopie", {})
+    assert r["ecarts"] == [] and r["touchees"] == [] and r["neon"] == r["attendu"]
+    assert stockage.comparer(stockage.empreintes(neon.url), stockage.empreintes(local)) == []
+    # La session de lecture refuse toute écriture, même si le rôle en avait le droit.
+    neon.droit_ecriture(True)
+    with stockage.moteur(migration.en_lecture_seule(neon.url)).connect() as c, pytest.raises(Exception, match="read-only"):
+        c.execute(text(f'DELETE FROM "{stockage.SCHEMA}".megga_regles'))
+
+
+def test_la_copie_refuse_une_autre_version_des_tables_ou_un_autre_proprietaire(neon, tmp_path):
+    remplir(neon.url, proprietaire="un-autre-client")
+    e = stockage.moteur(neon.url)
+    with e.begin() as c:
+        c.execute(text(f'UPDATE "{stockage.SCHEMA}".megga_schema SET version = version - 1'))
+    neon.droit_ecriture(False)
+    with pytest.raises(migration.Refus, match="version"):
+        migration.copier(f"sqlite:///{tmp_path}/a.db", "essai-recopie", {})
+    neon.droit_ecriture(True)
+    with e.begin() as c:
+        c.execute(text(f'UPDATE "{stockage.SCHEMA}".megga_schema SET version = version + 1'))
+    neon.droit_ecriture(False)
+    with pytest.raises(ValueError, match="autre propriétaire"):
+        migration.copier(f"sqlite:///{tmp_path}/b.db", "essai-recopie", {})
+
+
+def test_le_registre_rejoue_sur_la_copie_avant_la_recopie(neon, tmp_path):
+    remplir(neon.url)
+    effacement_au_registre = {"cle": "c" * 64, "entrees": [{"e": effacement.empreinte("c" * 64, "+41790000001"), "quand": int(time.time() * 1000)}]}
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    r = migration.copier(local, "essai-recopie", effacement_au_registre)
+    assert "megga_regles" in r["touchees"] and r["effacees"] == 1
+    assert r["neon"] != r["attendu"]
+    with sqlite3.connect(tmp_path / "base.db") as c:
+        assert c.execute("SELECT count(*) FROM megga_regles").fetchone()[0] == 0, "la personne effacée n'entre pas dans la copie"
+    # La vérification compare les tables touchées par leurs empreintes seules, et toutes les autres ligne à ligne.
+    v = migration.verifier(local, r["neon"], r["attendu"], r["touchees"])
+    assert v["ecarts"] == [], v
+
+
+def test_la_verification_voit_neon_change_et_une_copie_retouchee(neon, tmp_path):
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    r = migration.copier(local, "essai-recopie", {})
+    assert migration.verifier(local, r["neon"], r["attendu"], [])["ecarts"] == []
+    # Une ligne retouchée dans la copie : vue par les empreintes, et par les lignes tirées au hasard.
+    with sqlite3.connect(tmp_path / "base.db") as c:
+        c.execute("UPDATE megga_regles SET texte = 'retouchée' WHERE id = (SELECT min(id) FROM megga_regles)")
+    v = migration.verifier(local, r["neon"], r["attendu"], [])
+    assert v["ecarts_recopie"] == ["megga_regles"] and v["ecarts_hasard"] == ["megga_regles"], v
+    # Le droit d'écriture rendu pendant la migration : rien ne bascule.
+    neon.droit_ecriture(True)
+    with pytest.raises(migration.Refus, match="rendu pendant la migration"):
+        migration.verifier(local, r["neon"], r["attendu"], [])
+    # Neon changé après la copie : vu.
+    stockage.Regles(neon.url).apprendre("+41790000009", "écrite après la copie", "personne")
+    neon.droit_ecriture(False)
+    assert migration.verifier(local, r["neon"], r["attendu"], [])["ecarts_neon"] == ["megga_regles"]
+
+
+def test_les_lignes_au_hasard_voient_ce_que_l_empreinte_normalise(neon, tmp_path):
+    """Un autre chemin que l'empreinte : deux lignes égales pour Python le sont aussi pour elle ; une valeur JSON changée
+    de type (un texte « 5 » au lieu du nombre 5) diffère pour les deux."""
+    assert migration.egales({"a": 1, "b": None, "c": {"x": 5}}, {"a": True, "c": {"x": 5.0}})
+    assert not migration.egales({"c": {"x": 5}}, {"c": {"x": "5"}})
+    assert not migration.egales({"c": stockage.JSON_NUL}, {"c": {}})
+    assert migration.egales({"c": stockage.JSON_NUL}, {"c": stockage.JSON_NUL})
+    import decimal
+
+    assert migration.egales({"p": decimal.Decimal("0.1")}, {"p": 0.1})
+
+
+def test_le_retour_arriere_refuse_sans_le_droit_d_ecriture_puis_ramene_tout(neon, tmp_path):
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    migration.copier(local, "essai-recopie", {})
+    # Sur l'option B, la cellule écrit : une règle de plus, une de moins.
+    regles = stockage.Regles(local)
+    regles.apprendre("+41790000001", "écrite sur Cloudflare", "personne")
+    with pytest.raises(migration.Refus, match="rendre son droit"):
+        migration.revenir(local, "essai-recopie", {})
+    neon.droit_ecriture(True)
+    r = migration.revenir(local, "essai-recopie", {})
+    assert r["ecarts"] == [] and r["comparees"] > 0, r
+    assert stockage.comparer(stockage.empreintes(local), stockage.empreintes(neon.url)) == []
+    # La séquence remise au-dessus de tout ce qui a été donné, des deux côtés.
+    plus_grande = max(x["id"] for x in stockage.Regles(neon.url).de("+41790000001"))
+    nouvelle = stockage.Regles(neon.url).apprendre("+41790000001", "écrite sur Neon après le retour", "personne")["id"]
+    assert nouvelle > plus_grande
+
+
+def test_une_raison_ne_cite_jamais_l_adresse(monkeypatch, tmp_path):
+    secret = "motdepasse-qui-ne-doit-pas-sortir"
+    monkeypatch.setenv("DATABASE_URL_NEON", f"postgresql://role:{secret}@127.0.0.1:1/base_inconnue")
+    p = subprocess.run([sys.executable, "-m", "noyau.migration", "copier", f"sqlite:///{tmp_path}/b.db", "essai"], input="{}", capture_output=True,
+                       text=True, cwd=RACINE, env={**os.environ}, timeout=60)
+    assert p.returncode == 1
+    assert secret not in p.stderr + p.stdout and "127.0.0.1" not in p.stderr + p.stdout
+    assert json.loads(p.stderr.strip().splitlines()[-1])["raison"].startswith("OperationalError")
+
+
+def test_l_adresse_de_lecture_garde_l_option_de_neon():
+    u = migration.en_lecture_seule("postgresql://r:p@h/b?sslmode=require&options=endpoint%3Dep-x")
+    q = make_url(u).query
+    assert q["sslmode"] == "require" and q["options"] == "endpoint=ep-x -c default_transaction_read_only=on"
+
+
+# De bout en bout, avec le vrai Litestream.
+
+from test_amorce import Banc, LITESTREAM, lire  # noqa: E402
+
+
+# Le noyau sur Postgres, sans amorce ni Litestream, sort sous SIGTERM avec le code du signal.
+SORTIES_NEON = (0, -signal.SIGTERM)
+
+
+class BancMigration(Banc):
+    """Le harnais de test_amorce.py, plus un noyau sur Postgres (une cellule sur « Neon »)."""
+
+    def demarrer_neon(self, url: str):
+        self.port = __import__("test_amorce").port_libre()
+        env = {**os.environ, "DATABASE_URL": url, "PORT": str(self.port), "CLIENT_CONFIG": self.conf, "ANTHROPIC_API_KEY": "essai",
+               "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.claude.server_address[1]}", "AGNO_TELEMETRY": "false", "INTERNE_TOKEN": "interne"}
+        env.pop("MEGGA_RECOPIE", None)
+        env.pop("DATABASE_URL_NEON", None)
+        self.journal = open(self.dossier / f"neon-{self.port}.log", "w")
+        p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT, start_new_session=True)
+        self.processus.append(p)
+        for _ in range(150):
+            if self.sonder()[0] == 200:
+                return p
+            assert p.poll() is None, (self.dossier / f"neon-{self.port}.log").read_text()[-3000:]
+            time.sleep(0.2)
+        raise AssertionError("le noyau sur Postgres ne répond pas")
+
+    def service_migration(self, neon_url: str, delai: float = 180.0) -> tuple[int, float]:
+        t0 = time.monotonic()
+        p = self.demarrer(attendre_sante=False, service="migration", DATABASE_URL_NEON=neon_url)
+        code = p.wait(timeout=delai)
+        return code, time.monotonic() - t0
+
+
+@pytest.fixture
+def banc_migration(tmp_path):
+    import shutil
+
+    if not LITESTREAM or not shutil.which("node"):
+        pytest.skip("Litestream (MEGGA_LITESTREAM_ESSAI) ou Node absent")
+    b = BancMigration(tmp_path)
+    yield b
+    b.fermer()
+
+
+def personnes_sqlite(banc) -> set[str]:
+    with sqlite3.connect(f"file:{banc.donnees}/base.db?mode=ro", uri=True) as c:
+        return {r[0] for r in c.execute("SELECT DISTINCT personne FROM megga_fil")}
+
+
+def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, monkeypatch):
+    b = banc_migration
+    mesures: dict = {}
+    # 1. La cellule sur « Neon » : le vrai noyau écrit (une clé d'API, deux conversations, la mémoire d'Agno).
+    p = b.demarrer_neon(neon.url)
+    assert b.message("Bonjour, je m'appelle Jeanne.") == (200, {"reponse": "Reçu 1 message(s) de vous."})
+    assert b.message("Vous vous souvenez de moi ?")[0] == 200
+    assert b.message("Bonjour", personne="patient-efface")[0] == 200
+    assert b.message("Bonjour, je partirai", personne="patient-3")[0] == 200
+    stockage.Regles(neon.url).apprendre("api:essai:patient-1", "toujours vouvoyer", "personne")
+    assert b.arreter(p)[0] in SORTIES_NEON
+    # Une personne effacée pendant le gel (au registre, pas encore dans Neon) : la copie l'efface avant la recopie.
+    b.harnais("effacer?personne=api:essai:patient-efface")
+    avant = stockage.empreintes(neon.url)
+    # 2. Le gel posé (rien ne tourne), puis le droit d'écriture du rôle retiré. Sans lui, la copie est refusée.
+    ouverte = b.harnais("migrer?genre=aller")
+    assert ouverte["lignee"] == 1, ouverte
+    code, _ = b.service_migration(neon.url)
+    assert code == 3, "le rôle peut encore écrire : refus"
+    fin = b.harnais("terminer_migration")
+    assert "peut encore écrire" in fin["raison"], fin
+    neon.droit_ecriture(False)
+    # 3. La copie, sur une lignée neuve (jamais celle d'une copie ratée).
+    t0 = time.monotonic()
+    ouverte = b.harnais("migrer?genre=aller")
+    assert ouverte["lignee"] == 2, ouverte
+    code, copie_s = b.service_migration(neon.url)
+    assert code == 0, (b.dossier / "amorce.log")
+    assert b.harnais("terminer_migration") == {"suite": "verification"}
+    copie = b.harnais("migration", "GET")["copie"]
+    assert copie["effacees"] == 1 and copie["touchees"] and copie["ecarts"] == [], copie
+    # 4. La vérification, après une vraie restauration depuis R2 ; puis la bascule.
+    code, verification_s = b.service_migration(neon.url)
+    assert code == 0
+    fin = b.harnais("terminer_migration")
+    assert fin == {"bascule": True, "lignee": 2}, fin
+    bascule_s = time.monotonic() - t0
+    verification = b.harnais("migration", "GET")["verification"]
+    assert verification["ecarts"] == [] and verification["comparees"] > 0, verification
+    assert stockage.empreintes(neon.url) == avant, "Neon n'a pas changé"
+    # 5. Le service normal sur SQLite : la conversation continue (la mémoire d'Agno est venue), la personne effacée n'y est pas.
+    p = b.demarrer()
+    assert b.message("Et maintenant, sur Cloudflare ?") == (200, {"reponse": "Reçu 3 message(s) de vous."})
+    assert "api:essai:patient-efface" not in personnes_sqlite(b)
+    assert b.message("Encore un", personne="patient-2")[0] == 200
+    # Une suppression faite sur l'option B (l'effacement d'une personne venue de Neon) : le retour ne doit pas la défaire.
+    b.harnais("effacer?personne=api:essai:patient-3")
+    statut, effacement_b = lire(f"http://127.0.0.1:{b.port}/interne/effacer", "POST", {"personne": "api:essai:patient-3"}, {"x-megga-interne": "interne"})
+    assert statut == 200 and effacement_b["confirme"] is True, effacement_b
+    assert "api:essai:patient-3" not in personnes_sqlite(b)
+    assert b.arreter(p)[0] == 0
+    # 6. Le retour arrière : refusé tant que le droit d'écriture n'est pas rendu ; la cellule reste sur l'option B.
+    b.harnais("migrer?genre=retour")
+    code, _ = b.service_migration(neon.url)
+    assert code == 3
+    fin = b.harnais("terminer_migration")
+    assert "rendre son droit" in fin["raison"], fin
+    assert b.harnais("etat", "GET")["active"] is True
+    neon.droit_ecriture(True)
+    t0 = time.monotonic()
+    b.harnais("migrer?genre=retour")
+    code, retour_s = b.service_migration(neon.url)
+    assert code == 0
+    fin = b.harnais("terminer_migration")
+    assert fin == {"retour": True, "lignee": 2}, fin
+    retour = b.harnais("migration", "GET")["retour"]
+    assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
+    etat = b.harnais("etat", "GET")
+    assert etat["active"] is False and 2 in [a["lignee"] for a in etat["abandonnees"]]
+    # 7. La cellule sur Neon de nouveau : tout ce qui a été écrit sur Cloudflare y est.
+    p = b.demarrer_neon(neon.url)
+    assert b.message("Et de retour sur Neon ?") == (200, {"reponse": "Reçu 4 message(s) de vous."})
+    assert b.message("Encore moi", personne="patient-2")[0] == 200
+    assert b.arreter(p)[0] in SORTIES_NEON
+    with stockage.moteur(neon.url).connect() as c:
+        personnes = {r[0] for r in c.execute(text(f'SELECT DISTINCT personne FROM "{stockage.SCHEMA}".megga_fil'))}
+    assert "api:essai:patient-2" in personnes and "api:essai:patient-efface" not in personnes
+    assert "api:essai:patient-3" not in personnes, "les suppressions faites sur l'option B sont gardées par le retour"
+    with stockage.moteur(neon.url).connect() as c:
+        sessions = {r[0] for r in c.execute(text(f'SELECT DISTINCT user_id FROM "{stockage.SCHEMA}".agno_sessions'))}
+    assert "api:essai:patient-3" not in sessions and "api:essai:patient-1" in sessions
+    nouvelle = stockage.Regles(neon.url).apprendre("api:essai:patient-1", "une règle après le retour", "personne")
+    assert nouvelle["id"] > 0
+    mesures.update(copie_s=round(copie_s, 2), verification_s=round(verification_s, 2), bascule_s=round(bascule_s, 2), retour_s=round(retour_s, 2),
+                   lignes=copie["lignes"], tables=copie["tables"], comparees=verification["comparees"], ecarts=0)
+    if SORTIE:
+        with open(SORTIE, "w") as f:
+            json.dump({"quand": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **mesures}, f, ensure_ascii=False, indent=2)
+
+
+# Les outils de Julien : scripts/droits_neon.py et scripts/suivre_migration.py.
+
+def test_l_outil_des_droits_retire_et_rend_le_droit_d_ecriture(neon, tmp_path):
+    remplir(neon.url)
+    fichier = tmp_path / "env"
+    # Le fichier porte l'adresse d'une autre base : l'outil la remplace par celle qu'on lui nomme.
+    fichier.write_text(f"DATABASE_URL={make_url(neon.url).set(database='postgres').render_as_string(hide_password=False)}\n")
+    fichier.chmod(0o600)
+
+    def outil(action):
+        p = subprocess.run([sys.executable, "-I", "scripts/droits_neon.py", str(fichier), neon.base, action], capture_output=True, text=True, cwd=RACINE, timeout=60)
+        assert neon.url.split("@")[0].split(":")[-1] not in p.stdout + p.stderr, "jamais le mot de passe"
+        return p.returncode, json.loads(p.stdout)
+
+    code, r = outil("lire")
+    assert code == 0 and r["tables"] > 0 and r["inscriptibles"] == r["tables"]
+    code, r = outil("retirer")
+    assert code == 0 and r["inscriptibles"] == 0 and r["fait"]
+    migration.copier(f"sqlite:///{tmp_path}/b.db", "essai-recopie", {})  # la copie l'accepte
+    code, r = outil("rendre")
+    assert code == 0 and r["sans_droit"] == 0 and r["fait"]
+
+
+def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_path, monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    etats = [
+        {"etape": "copie", "lance": None, "rapport": None, "historise": False},
+        {"etape": "copie", "lance": 1, "rapport": None, "historise": False},
+        {"etape": "verification", "lance": None, "rapport": None, "historise": False, "copie": {"lignes": 19, "ecarts": []}},
+        {"etape": "basculee", "lance": 2, "rapport": None, "historise": True, "copie": {"lignes": 19, "ecarts": []}, "verification": {"ecarts": [], "comparees": 6}},
+    ]
+    vus = []
+
+    class Porte(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            vus.append(self.headers.get("authorization"))
+            m = etats[min(len(vus) - 1, len(etats) - 1)]
+            corps = json.dumps({"recopie": {"migration": m}, "gel": {"depuis": 1}, "conteneur": False, "migrations": [{"id": "x", "ok": m["etape"] == "basculee"}]}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+
+        def log_message(self, *_):
+            pass
+
+    serveur = ThreadingHTTPServer(("127.0.0.1", 0), Porte)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    try:
+        sortie = tmp_path / "cr.json"
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("suivre", os.path.join(RACINE, "scripts", "suivre_migration.py"))
+        suivre = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(suivre)
+        monkeypatch.setattr(suivre.time, "sleep", lambda s: None)
+        monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("jeton-essai\n"))
+        code = suivre.principal(["x", f"http://127.0.0.1:{serveur.server_address[1]}", "canari", str(sortie), "60"])
+    finally:
+        serveur.shutdown()
+    assert code == 0
+    cr = json.loads(sortie.read_text())
+    assert [j["etape"] for j in cr["journal"]] == ["copie", "copie", "verification", "basculee"]
+    assert cr["verification"]["comparees"] == 6 and cr["historique"]["ok"] is True
+    assert set(vus) == {"Bearer jeton-essai"} and "jeton-essai" not in sortie.read_text()

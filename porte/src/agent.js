@@ -12,7 +12,7 @@ import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
 import { ALERTES_BASE, alertesDeLaBase } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
-import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
+import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { releverSiDu } from "./releves.js";
 
 const PORT = 8080;
@@ -31,7 +31,15 @@ const GARDES_ALERTE = 100;
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
-  "recopie_restauration", "base_effacements", "base_purge"]);
+  "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
+// La surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : 24 heures, un export juste après la bascule puis
+// chaque heure ; un export en échec se réessaie 5 minutes plus tard.
+const SURVEILLANCE_MS = 24 * 3_600_000;
+const EXPORT_SURVEILLANCE_MS = 3_600_000;
+const EXPORT_SURVEILLANCE_REESSAI_MS = 5 * 60_000;
+// Le service « migration » doit appeler la réserve (/_etat) dans ce délai après son lancement (un démarrage à froid en
+// prend une à deux minutes).
+const MIGRATION_MUETTE_MS = 6 * 60_000;
 // Le service « restauration » est suivi par l'alarme, toutes les quelques secondes, jusqu'à l'arrêt de son conteneur.
 const SUIVI_RESTAURATION_MS = 5_000;
 // Sans compte rendu, l'arrêt du service ne se constate pas avant ce délai après son lancement.
@@ -154,6 +162,11 @@ class Conteneur extends DurableObject {
     return this.recopie().compteRenduRestauration(a);
   }
 
+  /** POST /_migration de la réserve : le compte rendu du service « migration » (phase 4). */
+  reserveMigration(a) {
+    return this.recopie().compteRenduMigration(a);
+  }
+
   // Les appels de la réserve (src/reserve.js), par RPC : l'objet décide de chaque écriture.
   /**
    * GET /_etat de la réserve, et le témoin avant un DeleteObjects. Une amorce d'avant la phase 3 (échange en version 1)
@@ -199,9 +212,10 @@ class Conteneur extends DurableObject {
     await this.ctx.storage.put("gel", gel);
     // Pendant une restauration, le conteneur qui tourne est le service « restauration » : le gel ne l'arrête pas (il
     // serait abandonné sans compte rendu) ; l'alarme le suit jusqu'au bout, reposée ici au cas où elle se serait perdue.
-    if (await this.restaurationEnCours()) {
+    // De même pour le service « migration » (phase 4).
+    if ((await this.restaurationEnCours()) || (await this.migrationEnCours())) {
       await this.ctx.storage.setAlarm(Date.now());
-      return { gel, arret: null, restauration: true };
+      return { gel, arret: null, ...((await this.restaurationEnCours()) ? { restauration: true } : { migration: true }) };
     }
     // Un démarrage en cours (il a passé le test du gel avant qu'il soit posé) va au bout ou échoue, puis l'arrêt doux
     // arrête ce qu'il a démarré : le gel ne rend jamais « fait » avec un conteneur qui démarre (constat 2).
@@ -224,9 +238,19 @@ class Conteneur extends DurableObject {
     return (await this.recopie().charger()).restauration?.etape === "service";
   }
 
+  /** Une migration en cours (copie, vérification, retour), ou finie mais pas encore conclue (phase 4). */
+  async migrationEnCours() {
+    const r = this.recopie();
+    await r.charger();
+    return r.migrationEnCours() || r.migrationAFinir();
+  }
+
   async degeler() {
     // Dégeler pendant une restauration la laisserait sans suite (l'alarme ne la mène que sous le gel) : refusé.
     if (await this.restaurationEnCours()) throw new Error("une restauration est en cours : attendre sa fin (GET …/base)");
+    // Pendant une migration, le service normal ne doit pas repartir : ni sur Neon pendant la copie, ni sur la base de
+    // l'option B pendant un retour arrière (phase 4).
+    if (await this.migrationEnCours()) throw new Error("une migration est en cours : attendre sa fin (GET …/base)");
     const etait = await this.gel();
     await this.ctx.storage.delete("gel");
     // Le service repart à l'alarme, qui rejoue aussi les webhooks gardés pendant le gel.
@@ -242,10 +266,18 @@ class Conteneur extends DurableObject {
   /** L'état de la base d'une cellule, pour l'administration : sans secret ni contenu. */
   async base() {
     const lire = (k) => this.ctx.storage.get(k);
+    const recopie = await this.recopie().resume();
+    const m = recopie.migration;
+    // La surveillance d'une bascule (plan, 6.2, étape 7) : jusqu'à quand, et les alertes notées depuis la bascule.
+    const surveillance = m?.etape === "basculee" ? {
+      jusqua: m.basculee + SURVEILLANCE_MS, en_cours: Date.now() < m.basculee + SURVEILLANCE_MS,
+      alertes: ((await lire("alertes")) ?? []).filter((a) => a.quand >= m.basculee).map((a) => ({ quand: a.quand, quoi: a.quoi, resolue: a.resolue })),
+    } : null;
     return {
-      gel: await this.gel(), recopie: await this.recopie().resume(), conteneur: Boolean(this.ctx.container?.running), versions: this.versions(),
+      gel: await this.gel(), recopie, conteneur: Boolean(this.ctx.container?.running), versions: this.versions(),
       restaurations: (await lire("restaurations")) ?? [], exports: (await lire("exports")) ?? null, sli: (await lire("base_sli")) ?? null,
       effacements: await this.registre().nombre(), audit: ((await lire("audit")) ?? []).slice(-HISTORIQUE_MAX), amorce: (await lire("amorce")) ?? null,
+      migrations: (await lire("migrations")) ?? [], surveillance,
     };
   }
 
@@ -464,7 +496,11 @@ class Conteneur extends DurableObject {
    * l'attente des écritures de l'ancien titulaire), la base locale, et l'interception de la réserve, dont l'objet seul
    * fixe les props. L'adresse Neon n'est jamais remise au service normal.
    */
-  async demarrerRecopie(c, env) {
+  /**
+   * L'incarnation de la cellule, tirée au besoin et inscrite dans l'annuaire avant tout bail (au premier démarrage de
+   * l'option B, ou à l'ouverture d'une migration depuis Neon).
+   */
+  async assurerIncarnation() {
     const r = this.recopie();
     const { famille, juridiction } = this.constructor;
     if (!(await r.charger()).incarnation) {
@@ -483,6 +519,13 @@ class Conteneur extends DurableObject {
       await this.inscrireIncarnation(incarnation);
       await r.incarnationInscrite(incarnation);
     }
+    return incarnation;
+  }
+
+  async demarrerRecopie(c, env) {
+    const r = this.recopie();
+    const { famille, juridiction } = this.constructor;
+    await this.assurerIncarnation();
     const bail = await r.nouveauBail("normal");
     if (await this.gel()) {
       // Le gel est arrivé pendant l'attente des écritures : rien ne démarre.
@@ -661,6 +704,168 @@ class AgentClient extends Conteneur {
     else await this.ctx.storage.setAlarm(maintenant + VEILLE_MS);
   }
 
+  // La migration d'une cellule de Neon vers l'option B, et son retour arrière (phase 4 ; plan, 6.2).
+
+  /** Le gel posé par une personne (pas celui d'une restauration) : la migration et le retour arrière l'exigent. */
+  async gelDUnePersonne() {
+    const gel = await this.gel();
+    return Boolean(gel) && gel.restauration !== true;
+  }
+
+  /**
+   * Migrer la cellule de Neon vers l'option B (plan, 6.2, étapes 3 à 5). La cellule doit être gelée par une personne
+   * (étape 2) et le droit d'écriture du rôle Neon retiré (le service le vérifie). Rend tout de suite ; l'alarme lance la
+   * copie, puis la vérification, puis bascule sans aucun écart. La cellule reste gelée : une personne lève le gel après
+   * avoir lu le compte rendu (étape 6).
+   */
+  async migrer() {
+    const r = this.recopie();
+    if (await r.active()) throw new Error("la cellule est déjà sur l'option B");
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (!secrets.DATABASE_URL) throw new Error("aucune base Neon pour cette cellule");
+    if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler), puis retirer le droit d'écriture du rôle Neon");
+    if (!this.env[LIAISONS[this.constructor.juridiction].recopies]) throw new Error("seau des recopies absent");
+    await this.assurerIncarnation();
+    const o = await r.ouvrirMigration({ proprietaire: this.ctx.id.name });
+    await this.ctx.storage.setAlarm(Date.now());
+    await this.auditer("migrer", `copie depuis Neon vers la lignée ${o.lignee}`);
+    return { ...o, etape: "copie" };
+  }
+
+  /**
+   * Le retour arrière d'une cellule basculée vers Neon (plan, 6.2, étape 8). La cellule doit être gelée par une personne
+   * et le droit d'écriture du rôle Neon rendu (le service le vérifie). L'alarme lance le service, qui ramène la base de
+   * l'option B dans Neon ; sans aucun écart, la cellule repart sur Neon (gelée jusqu'à ce qu'une personne lève le gel).
+   */
+  async revenir() {
+    const r = this.recopie();
+    if (!(await r.active())) throw new Error("la cellule n'est pas sur l'option B");
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (!secrets.DATABASE_URL_NEON) throw new Error("aucune adresse Neon gardée pour cette cellule : pas de retour arrière");
+    if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler), puis rendre le droit d'écriture du rôle Neon");
+    const o = await r.ouvrirRetour({ proprietaire: this.ctx.id.name });
+    await this.ctx.storage.setAlarm(Date.now());
+    await this.auditer("revenir", `retour arrière depuis la lignée ${o.lignee}`);
+    return { ...o, etape: "retour" };
+  }
+
+  /**
+   * Le service « migration » : un conteneur sans configuration ni secret de MEGGA, avec la réserve et l'adresse Neon de la
+   * cellule (la copie la lit en lecture seule ; le retour y écrit). Jamais l'entrée des exports.
+   */
+  async demarrerMigration(c) {
+    const r = this.recopie();
+    const m = (await r.charger()).migration;
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    const neon = m.genre === "retour" ? secrets.DATABASE_URL_NEON : secrets.DATABASE_URL;
+    if (!neon) throw new Error("adresse Neon absente des secrets de la cellule");
+    const { famille, juridiction } = this.constructor;
+    await r.nouveauBail("migration");
+    const props = await r.props({ famille, identifiant: this.ctx.id.name, juridiction, objet: this.ctx.id.toString() });
+    const env = { MEGGA_RECOPIE: "1", DATABASE_URL: `sqlite:///${CHEMIN_BASE}`, DATABASE_URL_NEON: neon };
+    if (this.env.VERSION_PORTE?.tag) env.MEGGA_REVISION = this.env.VERSION_PORTE.tag;
+    c.start({ enableInternet: true, env });
+    await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.Reserve({ props }));
+  }
+
+  /**
+   * Fait avancer une migration, à l'alarme (sous le gel) : lancer le service pour l'étape (copie, vérification, retour),
+   * attendre l'arrêt de son conteneur, puis conclure l'étape (src/recopie.js, terminerMigration). Rend vrai si une
+   * migration est en cours (l'alarme est alors reposée ici).
+   */
+  async avancerMigration(maintenant = Date.now()) {
+    const r = this.recopie();
+    await r.charger();
+    if (r.migrationAFinir()) {
+      await this.finirMigration(maintenant);
+      return true;
+    }
+    if (!r.migrationEnCours()) return false;
+    const m = r.etat.migration;
+    // Le gel tient pendant toute la migration (posé par une personne ; reposé ici s'il manque).
+    if (!(await this.gel())) await this.ctx.storage.put("gel", { depuis: maintenant, raison: "migration", restauration: false });
+    const c = this.ctx.container;
+    if (!m.lance) {
+      try {
+        if (c.running) await this.arreterEnDouceur("migration");
+        await this.demarrerMigration(c);
+        m.lance = maintenant;
+        await r.enregistrer();
+      } catch (err) {
+        await r.echouerMigration(`service de migration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
+        await this.finirMigration(maintenant);
+        return true;
+      }
+      await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
+      return true;
+    }
+    // Comme pour la restauration : jamais conclure à l'arrêt d'un service lancé depuis moins de 30 s sans compte rendu.
+    const jeune = !m.rapport && maintenant - m.lance < DEMARRAGE_RESTAURATION_MS;
+    // Un service qui n'a jamais appelé la réserve après quelques minutes : une image sans amorce (servie un moment après un
+    // déploiement) qui ne rendra jamais compte ; il est arrêté sans attendre le délai de deux heures.
+    const muet = !m.rapport && !r.etat.bail?.remis && maintenant - m.lance >= MIGRATION_MUETTE_MS;
+    if (!m.rapport && !muet && (c.running || jeune) && maintenant - m.lance < MIGRATION_MAX_MS) {
+      await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
+      return true;
+    }
+    if (muet) {
+      m.rapport = { ok: false, raison: "le service n'a jamais appelé la réserve (une image sans amorce ?)", quand: maintenant };
+      await r.enregistrer();
+    }
+    if (c.running) await arreterEnDouceur(c, { alerter: (quoi, msg) => this.noterAlerte(quoi, m.rapport ? `après la migration : ${msg}` : `migration trop longue : ${msg}`) });
+    await r.retirerBail();
+    const etape = m.etape;
+    const fin = await r.terminerMigration();
+    await this.auditer(`migration, ${etape}`, fin.suite ? "copie faite, vérification à suivre" : fin.bascule ? `basculée sur la lignée ${fin.lignee}` : fin.retour ? "revenue sur Neon" : `échec : ${fin.raison}`);
+    if (fin.suite) {
+      await this.ctx.storage.setAlarm(maintenant);
+      return true;
+    }
+    await this.finirMigration(maintenant);
+    return true;
+  }
+
+  /**
+   * La fin d'une migration (basculée, revenue ou en échec) : les secrets (l'adresse Neon gardée à part après la bascule,
+   * remise après le retour), l'historique, l'alerte d'un échec. La cellule reste gelée : une personne lève le gel.
+   * Rejouable sans doublon (un objet redémarré au milieu la reprend à l'alarme).
+   */
+  async finirMigration(maintenant = Date.now()) {
+    this.cacheSuivi?.clear();
+    const r = this.recopie();
+    const m = (await r.charger()).migration;
+    if (!m || m.historise !== false) return;
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (m.etape === "basculee" && secrets.DATABASE_URL) {
+      // L'adresse Neon n'est plus jamais remise au service normal : gardée pour le retour arrière (5.6).
+      const { DATABASE_URL, ...reste } = secrets;
+      await this.ctx.storage.put("secrets", { ...reste, DATABASE_URL_NEON: DATABASE_URL });
+    }
+    if (m.etape === "revenue" && secrets.DATABASE_URL_NEON) {
+      const { DATABASE_URL_NEON, ...reste } = secrets;
+      await this.ctx.storage.put("secrets", { ...reste, DATABASE_URL: DATABASE_URL_NEON });
+    }
+    if (m.etape === "basculee") {
+      const exports = (await this.ctx.storage.get("exports")) ?? {};
+      await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? maintenant });
+    }
+    const historique = (await this.ctx.storage.get("migrations")) ?? [];
+    if (!historique.some((h) => h.id === m.id)) {
+      if (m.etape === "echec") await this.noterAlerte("recopie_migration", `${m.genre === "retour" ? "retour arrière" : "migration"} en échec (${m.echouee_a}) : ${m.raison}`);
+      const fin = m.finie ?? maintenant;
+      const resume = (x) => (x ? { duree_s: x.duree_s, lignes: x.lignes, tables: x.tables, effacees: x.effacees, touchees: x.touchees, ecarts: x.ecarts, comparees: x.comparees ?? null } : null);
+      historique.push({
+        id: m.id, genre: m.genre, demandee: m.demandee, finie: fin, duree_s: Math.round((fin - m.demandee) / 100) / 10, etape: m.etape, ok: m.etape !== "echec",
+        lignee: m.lignee, raison: m.etape === "echec" ? m.raison : null, copie: resume(m.copie), verification: resume(m.verification), retour: resume(m.retour),
+      });
+      await this.ctx.storage.put("migrations", historique.slice(-HISTORIQUE_MAX));
+      await this.auditer("migration finie", m.etape === "basculee" ? `basculée sur la lignée ${m.lignee}, gel à lever` : m.etape === "revenue" ? "revenue sur Neon, gel à lever" : `échec : ${m.raison}`);
+    }
+    m.historise = true;
+    await r.enregistrer();
+    await this.ctx.storage.setAlarm(maintenant + VEILLE_MS);
+  }
+
   /**
    * Effacer une personne (plan, 5.9) : d'abord le registre (son empreinte, jamais son numéro), puis la base, par le
    * conteneur, avec la recopie confirmée. Une cellule gelée ou injoignable : l'effacement se fera au prochain démarrage,
@@ -799,6 +1004,26 @@ class AgentClient extends Conteneur {
     const juridiction = this.constructor.juridiction;
     if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
     const exports = (await this.ctx.storage.get("exports")) ?? {};
+    // Pendant les 24 heures de surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : un export juste après la
+    // bascule (au premier passage après le dégel), puis chaque heure ; un échec se réessaie 5 minutes plus tard.
+    const m = (await this.recopie().charger()).migration;
+    if (m?.etape === "basculee" && maintenant < m.basculee + SURVEILLANCE_MS) {
+      const dernier = exports.dernier?.quand ?? 0;
+      const du = dernier < m.basculee || maintenant - dernier >= EXPORT_SURVEILLANCE_MS;
+      const reessai = exports.essai_surveillance && maintenant - exports.essai_surveillance < EXPORT_SURVEILLANCE_REESSAI_MS;
+      if (du && !reessai) {
+        await this.ctx.storage.put("exports", { ...exports, essai_surveillance: maintenant });
+        try {
+          // Le mensuel du mois aussi, s'il manque : les exports de la surveillance passent pour le quotidien du jour.
+          if (exports.mois !== new Date(maintenant).toISOString().slice(0, 7)) await this.exporter("mensuel", maintenant);
+          return await this.exporter("quotidien", maintenant);
+        } catch (e) {
+          const apres = (await this.ctx.storage.get("exports")) ?? {};
+          await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
+          return null;
+        }
+      }
+    }
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     // Le jour se juge sur le dernier quotidien réussi, pas sur le dernier export : un mensuel réussi suivi d'un quotidien
     // en échec laisse le quotidien à réessayer (troisième relecture).
@@ -1132,6 +1357,16 @@ class AgentClient extends Conteneur {
         return;
       }
     }
+    // De même pour une migration (phase 4) : l'alarme la mène, gel ou pas, et pose elle-même l'alarme suivante.
+    try {
+      if (await this.avancerMigration()) return;
+    } catch (e) {
+      await this.noterAlerte("recopie_migration", e);
+      if (await this.migrationEnCours()) {
+        await this.ctx.storage.setAlarm(Date.now() + SUIVI_RESTAURATION_MS);
+        return;
+      }
+    }
     if (await this.gel()) {
       await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
       return;
@@ -1147,8 +1382,9 @@ class AgentClient extends Conteneur {
       const a = await this.ctx.storage.getAlarm().catch(() => null);
       if (!a || a <= Date.now() || a > t) await this.ctx.storage.setAlarm(t).catch(() => {});
     }
-    // Une restauration demandée pendant ce passage : l'alarme qu'il vient de reposer (la veille, 4 minutes) ne la retarde pas.
-    if (await this.restaurationEnCours().catch(() => false)) await this.ctx.storage.setAlarm(Date.now() + 1000);
+    // Une restauration ou une migration demandée pendant ce passage : l'alarme qu'il vient de reposer (la veille, 4 minutes)
+    // ne la retarde pas.
+    if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
   async traiterAlarme() {
@@ -1181,6 +1417,10 @@ class AgentClient extends Conteneur {
       await this.exporterSiDu().catch(() => null);
       await this.purgerLignees().catch(() => null);
       await this.evaluerBase().catch(() => null);
+    } else if ((await this.recopie().charger()).abandonnees?.length) {
+      // Une cellule sur Neon après une copie en échec ou un retour arrière : ses lignées abandonnées (des copies de sa
+      // base) sont supprimées de même, à la fin de la fenêtre (phase 4).
+      await this.purgerLignees().catch(() => null);
     }
     if (rejeu) throw rejeu;
   }

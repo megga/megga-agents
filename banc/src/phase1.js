@@ -67,6 +67,7 @@ export class Reserve extends WorkerEntrypoint {
           reserveBail: (a) => objet.reserveBail(a),
           reserveEffacements: (a) => objet.reserveEffacements(a),
           reserveRestauration: (a) => objet.reserveRestauration(a),
+          reserveMigration: (a) => objet.reserveMigration(a),
           reserveFin: (a) => objet.reserveFin(a),
           reserveDebut: async (a) => {
             const d = await objet.reserveDebut(a);
@@ -119,6 +120,10 @@ export class CelluleB1 extends AgentEurope {
   // Un banc sans client : la configuration fabriquée, sans annuaire ni secret de MEGGA.
   async environnement() {
     const env = { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: this.ctx.id.name }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
+    // La phase 4 : une cellule du banc sur « Neon » (une branche Neon d'essai, jamais une base de production), avant sa
+    // migration ou après son retour arrière ; sur l'option B, demarrerRecopie remplace l'adresse par la base locale.
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (secrets.DATABASE_URL && !(await this.recopie().active())) env.DATABASE_URL = secrets.DATABASE_URL;
     // Le banc local seulement (phase 3) : sous l'émulation amd64 d'un Mac, la préemption asynchrone de Go fait planter
     // Litestream (« fatal error: fault ») ; la couper départage l'émulation d'un défaut du code.
     const { godebug } = await this.optionsBanc();
@@ -157,6 +162,24 @@ export class CelluleB1 extends AgentEurope {
   async demarrerRecopie(c, env) {
     await super.demarrerRecopie(c, env);
     await c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
+  }
+
+  /** La phase 4 : le démarrage d'une cellule sur « Neon » a aussi le faux Claude (l'option B l'a par demarrerRecopie). */
+  async demarrer() {
+    const c = this.ctx.container;
+    if (c.running || (await this.recopie().active())) return super.demarrer();
+    const depart = c.start.bind(c);
+    let interception = null;
+    c.start = (o) => {
+      depart(o);
+      interception = c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
+    };
+    try {
+      return await super.demarrer();
+    } finally {
+      c.start = depart;
+      await interception;
+    }
   }
 
   async optionsBanc() {

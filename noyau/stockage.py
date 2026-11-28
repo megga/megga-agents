@@ -134,7 +134,12 @@ def moteur(url: str) -> Engine:
     with _VERROU:
         if url not in _MOTEURS:
             # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
-            e = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+            # Une session en lecture seule (la copie depuis Neon, noyau/migration.py) n'a jamais de pool : SQLAlchemy remet
+            # read_only à False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly),
+            # et la transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai
+            # de la phase 4 ; tests/test_migration.py).
+            seule = {"poolclass": NullPool} if "default_transaction_read_only" in url else {}
+            e = create_engine(url, pool_pre_ping=True, hide_parameters=True, **seule)
             if e.dialect.name == "sqlite":
                 _regler_sqlite(e)
             _MOTEURS[url] = e

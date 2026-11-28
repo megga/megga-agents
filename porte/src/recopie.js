@@ -19,11 +19,20 @@
 //   et l'objet ne bascule dessus qu'avec le compte rendu du service « restauration », vérifié contre le témoin. Une
 //   lignée abandonnée se garde le temps de la fenêtre de restauration, puis la porte la supprime.
 //
+// - La migration (phase 4 ; plan, 6.2) : une cellule sur Neon, gelée, passe à l'option B par le service « migration »,
+//   en deux passages : la copie (Neon en lecture seule vers une lignée neuve, puis la recopie), puis la vérification
+//   (une vraie restauration depuis R2, les empreintes et des lignes tirées au hasard comparées à Neon). L'objet ne
+//   bascule qu'après les deux comptes rendus, vérifiés contre le témoin et sans aucun écart. Le retour arrière ramène la
+//   base de l'option B dans Neon par le même service, puis la cellule repart sur Neon.
+//
 // Rien ici n'écrit dans R2 : la réserve le fait, après avoir demandé à l'objet (debut) et avant de lui rendre compte (fin).
 
 // 2 (phase 3) : /_etat rend la restauration demandée au service « restauration », et la réserve sert le registre
 // d'effacements (/_effacements) et le compte rendu de restauration (/_restauration). L'amorce lit les deux versions.
 export const PROTOCOLE = 2;
+// L'amorce qui sait servir la migration (phase 4) l'annonce en plus ; l'objet refuse le service « migration » à une autre
+// (une image d'avant, servie un moment après un déploiement), tout de suite, avec la raison.
+export const PROTOCOLE_MIGRATION = 3;
 export const HOTE_RESERVE = "r2.megga.internal";
 export const HOTE_EXPORTS = "exports.megga.internal";
 export const CHEMIN_BASE = "/data/base.db";
@@ -66,6 +75,18 @@ export const FENETRE_RESTAURATION_MS = 168 * 3_600_000;
 // Le service « restauration » : au-delà, il est arrêté et la restauration est un échec (la lignée reste abandonnée).
 // Une base de 1 Go : l'import (jusqu'à une heure) puis la recopie (15 minutes au plus) ; avec de la marge.
 export const RESTAURATION_MAX_MS = 2 * 60 * 60_000;
+// Le service « migration » (phase 4) : la copie d'une base de 1 Go (export, import, recopie), avec de la marge ; au-delà,
+// il est arrêté et l'étape est un échec.
+export const MIGRATION_MAX_MS = 2 * 60 * 60_000;
+// Les étapes d'une migration en cours : le service « migration » tourne ou va tourner, la cellule reste gelée.
+export const MIGRATION_EN_COURS = new Set(["copie", "verification", "retour"]);
+// Les étapes finales : basculée (sur l'option B), revenue (sur Neon, après un retour arrière), échec.
+const MIGRATION_FINIE = new Set(["basculee", "revenue", "echec"]);
+// La clé du stockage qui garde les empreintes de la copie (le contenu des tables, haché), à part de l'état de la recopie
+// que la réserve relit à chaque écriture ; jamais rendue par une route d'administration.
+export const CLE_EMPREINTES = "migration_empreintes";
+const NOM_TABLE = /^(megga|agno)_[a-z0-9_]{1,60}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CLE_DONNEES = /^[0-9a-f]{64}$/;
 const CLE_EXPORT = /^(quotidien|mensuel)\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export$/;
 // Les opérations qui rendent un fichier visible dans la recopie : elles seules retiennent un successeur.
@@ -103,8 +124,25 @@ function etatNeuf() {
   return {
     v: PROTOCOLE, active: false, incarnation: null, inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, niveaux: {}, bail: null, retires: [],
     tickets: {}, compteur: { minute: 0, n: 0, jour: "", octets: 0 }, compteur_exports: { minute: 0, n: 0, jour: "", octets: 0, exports: 0, envois: 0 },
-    alertees: {}, lignees: {}, abandonnees: [], restauration: null,
+    alertees: {}, lignees: {}, abandonnees: [], restauration: null, migration: null,
   };
+}
+
+/** Des empreintes de tables bien formées ({table: {lignes, sha256}}), ou null. */
+function empreintesValides(x) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const sortie = {};
+  for (const [nom, v] of Object.entries(x)) {
+    if (!NOM_TABLE.test(nom) || !Number.isSafeInteger(v?.lignes) || v.lignes < 0 || !SHA256_HEX.test(String(v?.sha256))) return null;
+    sortie[nom] = { lignes: v.lignes, sha256: v.sha256 };
+  }
+  return Object.keys(sortie).length ? sortie : null;
+}
+
+/** Une liste de noms de tables (bornée), ou null si elle est mal formée. */
+function nomsDeTables(x, max = 200) {
+  if (!Array.isArray(x) || x.length > max || !x.every((n) => NOM_TABLE.test(String(n)))) return null;
+  return [...new Set(x.map(String))].sort();
 }
 
 /**
@@ -242,6 +280,11 @@ export class EtatRecopie {
     const r = e.restauration;
     if (service === "restauration" && r?.etape !== "service") throw new RefusRecopie("restauration", "aucune restauration à servir");
     if (service !== "restauration" && r && !["finie", "echec"].includes(r.etape)) throw new RefusRecopie("restauration", "une restauration est en cours");
+    // Une migration en cours (phase 4) : seul le service « migration » prend un bail, et aucun autre service ne démarre.
+    const m = e.migration;
+    const migrer = service === "migration";
+    if (migrer && !this.migrationEnCours()) throw new RefusRecopie("migration", "aucune migration à servir");
+    if (!migrer && this.migrationEnCours()) throw new RefusRecopie("migration", "une migration est en cours");
     const debut = this.maintenant();
     if (e.bail) {
       e.retires = [...e.retires, { id: e.bail.id, retire: debut }].slice(-RETIRES_MAX);
@@ -260,6 +303,10 @@ export class EtatRecopie {
     if (this.attendu(r, service) || e.bail) {
       throw new RefusRecopie("restauration", e.bail ? "un autre bail a été tiré pendant l'attente" : "la restauration a changé pendant l'attente");
     }
+    // De même pour une migration : ouverte, finie ou remplacée pendant l'attente.
+    if (migrer ? this.etat.migration !== m || !this.migrationEnCours() : this.migrationEnCours()) {
+      throw new RefusRecopie("migration", "la migration a changé pendant l'attente");
+    }
     const encore = this.ticketsDe(retires).length;
     const attente_ms = this.maintenant() - debut;
     let lignee_neuve = false;
@@ -273,6 +320,12 @@ export class EtatRecopie {
         await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : restauration abandonnée`);
         throw new RefusRecopie("restauration", "attente des écritures expirée");
       }
+      if (migrer) {
+        // De même pour la migration : l'étape échoue, une personne la relance (une copie neuve, sur une lignée neuve).
+        await this.echouerMigration("attente des écritures expirée avant le service de migration");
+        await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : migration arrêtée`);
+        throw new RefusRecopie("migration", "attente des écritures expirée");
+      }
       const ancienne = e.lignee;
       if ((e.temoins[ancienne] ?? 0) > 0) e.source = ancienne;
       e.lignee = this.ligneeSuivante();
@@ -283,8 +336,10 @@ export class EtatRecopie {
       await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : lignée ${e.lignee} ouverte`);
     }
     const restaurer = service === "restauration";
-    const lignee = restaurer ? r.cible : e.lignee;
-    e.bail = { id: aleatoire(), secret: aleatoire(), remis: false, depuis: this.maintenant(), service, lignee, source: restaurer ? r.source : e.source };
+    const lignee = restaurer ? r.cible : migrer ? m.lignee : e.lignee;
+    // La vérification et le retour arrière ne font que lire la recopie : la réserve leur refuse toute écriture.
+    const lecture = migrer && m.etape !== "copie";
+    e.bail = { id: aleatoire(), secret: aleatoire(), remis: false, depuis: this.maintenant(), service, lignee, source: restaurer ? r.source : migrer ? null : e.source, lecture };
     await this.enregistrer();
     return { bail: e.bail.id, lignee, source: e.bail.source, attente_ms, lignee_neuve };
   }
@@ -324,6 +379,7 @@ export class EtatRecopie {
       service: e.bail.service,
       lignee: e.bail.lignee,
       source: e.bail.source ?? null,
+      lecture: Boolean(e.bail.lecture),
     };
   }
 
@@ -353,6 +409,14 @@ export class EtatRecopie {
       }
       return { ok: false, code: "version" };
     }
+    if (Array.isArray(protocoles) && e.bail.service === "migration" && !protocoles.includes(PROTOCOLE_MIGRATION)) {
+      const m = e.migration;
+      if (this.migrationEnCours() && !m.rapport) {
+        m.rapport = { ok: false, raison: "image trop ancienne pour le service de migration", quand: this.maintenant() };
+        await this.enregistrer();
+      }
+      return { ok: false, code: "version" };
+    }
     let secret = null;
     if (remettre && !e.bail.remis) {
       secret = e.bail.secret;
@@ -377,7 +441,188 @@ export class EtatRecopie {
       sortie.restauration = { quand: r.quand ? new Date(r.quand).toISOString().replace(/\.\d{3}Z$/, "Z") : null, export: r.export ?? null, proprietaire: r.proprietaire ?? null };
       if (secret && r.cle_donnees) sortie.restauration.cle_donnees = r.cle_donnees;
     }
+    // Le service « migration » reçoit son étape ; la vérification, avec le secret (une seule fois), les empreintes que la
+    // copie a relevées : celles de Neon et celles attendues de la recopie.
+    const m = e.migration;
+    if (e.bail.service === "migration" && m) {
+      sortie.migration = { id: m.id, etape: m.etape, proprietaire: m.proprietaire ?? null };
+      if (secret && m.etape === "verification") {
+        const empreintes = await this.stockage.get(CLE_EMPREINTES);
+        if (empreintes?.id === m.id) Object.assign(sortie.migration, { neon: empreintes.neon, attendu: empreintes.attendu, touchees: empreintes.touchees });
+      }
+    }
     return sortie;
+  }
+
+  // La migration d'une cellule de Neon (phase 4 ; plan, 6.2).
+
+  migrationEnCours() {
+    const m = this.etat?.migration;
+    return Boolean(m) && MIGRATION_EN_COURS.has(m.etape);
+  }
+
+  /** Une migration finie dont la fin (l'historique, les secrets, l'alerte) n'est pas encore faite. */
+  migrationAFinir() {
+    const m = this.etat?.migration;
+    return Boolean(m) && MIGRATION_FINIE.has(m.etape) && m.historise === false;
+  }
+
+  /** Une lignée neuve et vide devient la courante (une cellule hors service : personne d'autre ne l'écrit). */
+  ligneeNeuveCourante() {
+    const e = this.etat;
+    const n = this.ligneeSuivante();
+    e.lignee = n;
+    e.source = null;
+    e.temoins[n] = 0;
+    e.lignees ??= {};
+    e.lignees[n] = { ouverte: null, fermee: null };
+    return n;
+  }
+
+  /**
+   * Ouvre la migration d'une cellule sur Neon (sous le gel, le conteneur arrêté) : la copie écrira une lignée jamais
+   * écrite ni donnée à une autre copie, que seul le service « migration » écrit. Rend { id, lignee }.
+   */
+  async ouvrirMigration({ proprietaire = null } = {}) {
+    const e = await this.charger();
+    if (!e.incarnation) throw new RefusRecopie("incarnation", "incarnation absente");
+    if (e.active) throw new RefusRecopie("migration", "la cellule est déjà sur l'option B");
+    if (this.migrationEnCours() || this.migrationAFinir()) throw new RefusRecopie("migration", "une migration est déjà en cours");
+    if (e.restauration && !["finie", "echec"].includes(e.restauration.etape)) throw new RefusRecopie("migration", "une restauration est en cours");
+    const l = e.lignee;
+    const ecrite = (e.temoins[l] ?? 0) > 0 || Object.keys(e.niveaux?.[l] ?? {}).length > 0 || e.lignees?.[l]?.migration;
+    if (ecrite) {
+      this.abandonner(l);
+      this.ligneeNeuveCourante();
+    }
+    e.lignees ??= {};
+    // Une lignée de copie n'est la courante qu'à la bascule : un instant d'avant n'y sera jamais cherché.
+    e.lignees[e.lignee] = { ouverte: null, fermee: null, migration: true };
+    e.migration = {
+      id: aleatoire(8), genre: "aller", etape: "copie", lignee: e.lignee, proprietaire, demandee: this.maintenant(), lance: null, rapport: null,
+      copie: null, verification: null, historise: false,
+    };
+    await this.enregistrer();
+    return { id: e.migration.id, lignee: e.lignee };
+  }
+
+  /**
+   * Ouvre le retour arrière d'une cellule basculée (sous le gel, le conteneur arrêté) : le service « migration » restaure
+   * la lignée courante, en lecture seule, et la ramène dans Neon. Rend { id, lignee }.
+   */
+  async ouvrirRetour({ proprietaire = null } = {}) {
+    const e = await this.charger();
+    if (!e.active) throw new RefusRecopie("migration", "la cellule n'est pas sur l'option B");
+    if (this.migrationEnCours() || this.migrationAFinir()) throw new RefusRecopie("migration", "une migration est déjà en cours");
+    if (e.restauration && !["finie", "echec"].includes(e.restauration.etape)) throw new RefusRecopie("migration", "une restauration est en cours");
+    if (e.source || !((e.temoins[e.lignee] ?? 0) > 0)) throw new RefusRecopie("migration", "la lignée courante n'est pas complète : rien à ramener");
+    e.migration = { id: aleatoire(8), genre: "retour", etape: "retour", lignee: e.lignee, proprietaire, demandee: this.maintenant(), lance: null, rapport: null, historise: false };
+    await this.enregistrer();
+    return { id: e.migration.id, lignee: e.lignee };
+  }
+
+  /** Le compte rendu du service « migration » (POST /_migration, réserve), avec le secret de son bail. */
+  async compteRenduMigration({ bail, secret, compte_rendu }) {
+    const e = await this.charger();
+    const m = e.migration;
+    if (!this.bailValide(bail) || e.bail.service !== "migration" || !this.migrationEnCours()) return { ok: false, code: "bail" };
+    if (!secret || secret !== e.bail.secret) return { ok: false, code: "secret" };
+    const c = compte_rendu ?? {};
+    if (c.etape !== m.etape) return { ok: false, code: "etape" };
+    const quand = this.maintenant();
+    const nombre = (x) => (Number.isSafeInteger(x) && x >= 0 ? x : null);
+    const duree = (x) => (Number.isFinite(Number(x)) && Number(x) >= 0 ? Math.round(Number(x) * 100) / 100 : null);
+    if (c.ok !== true) {
+      m.rapport = { ok: false, raison: String(c.raison ?? "échec").slice(0, 200), quand };
+      await this.enregistrer();
+      return { ok: true };
+    }
+    const ecarts = nomsDeTables(c.ecarts ?? []);
+    const touchees = nomsDeTables(c.touchees ?? []);
+    if (ecarts === null || touchees === null) return { ok: false, code: "forme" };
+    const rapport = { ok: true, duree_s: duree(c.duree_s), lignes: nombre(c.lignes), tables: nombre(c.tables), ecarts, touchees, effacees: nombre(c.effacees) ?? 0,
+      comparees: nombre(c.comparees), quand };
+    if (m.etape === "copie") {
+      const neon = empreintesValides(c.neon);
+      const attendu = empreintesValides(c.attendu);
+      if (!Number.isSafeInteger(c.txid) || c.txid < 1 || !neon || !attendu) return { ok: false, code: "forme" };
+      rapport.txid = c.txid;
+      // Les empreintes (des hachés du contenu) à part, pour la vérification ; l'état de la recopie n'en garde que le compte.
+      await this.stockage.put(CLE_EMPREINTES, { id: m.id, neon, attendu, touchees });
+    }
+    m.rapport = rapport;
+    await this.enregistrer();
+    return { ok: true };
+  }
+
+  /**
+   * Une étape de la migration qui échoue : à l'aller, la lignée de la copie est abandonnée (supprimée à la fin de la
+   * fenêtre) et une lignée neuve attend la prochaine copie ; au retour, la cellule reste sur l'option B, sa lignée entière.
+   */
+  async echouerMigration(raison) {
+    const e = await this.charger();
+    const m = e.migration;
+    if (!m || !MIGRATION_EN_COURS.has(m.etape)) return false;
+    if (m.genre === "aller") {
+      this.abandonner(m.lignee);
+      if (e.lignee === m.lignee) this.ligneeNeuveCourante();
+    }
+    Object.assign(m, { etape: "echec", echouee_a: m.etape, finie: this.maintenant(), raison: String(raison ?? "").slice(0, 200) });
+    await this.stockage.delete?.(CLE_EMPREINTES);
+    await this.enregistrer();
+    return true;
+  }
+
+  /**
+   * La fin d'un passage du service « migration » (son conteneur arrêté, son bail retiré) :
+   * - la copie : la vérification suit, si le compte rendu est là et que le témoin le confirme ;
+   * - la vérification : la bascule (la cellule passe à l'option B sur la lignée de la copie), seulement sans aucun écart ;
+   * - le retour : la cellule repart sur Neon, seulement sans aucun écart ; sa lignée de l'option B est abandonnée.
+   * Sinon, l'étape échoue (echouerMigration). Rend { suite, bascule, retour, raison }.
+   */
+  async terminerMigration() {
+    const e = await this.charger();
+    const m = e.migration;
+    if (!m || !MIGRATION_EN_COURS.has(m.etape)) return { raison: "aucune migration en cours" };
+    const rapport = m.rapport;
+    const maintenant = this.maintenant();
+    const sansEcart = rapport?.ok === true && Array.isArray(rapport.ecarts) && rapport.ecarts.length === 0;
+    let raison = null;
+    if (!rapport) raison = "aucun compte rendu du service de migration";
+    else if (rapport.ok !== true) raison = rapport.raison;
+    else if (!sansEcart) raison = `écarts dans ${rapport.ecarts.length} table(s) : ${rapport.ecarts.slice(0, 5).join(", ")}`;
+    if (!raison && m.etape === "copie") {
+      const temoin = e.temoins[m.lignee] ?? 0;
+      const empreintes = await this.stockage.get(CLE_EMPREINTES);
+      if (!(temoin >= rapport.txid)) raison = `témoin ${temoin} sous le TXID annoncé ${rapport.txid}`;
+      else if (empreintes?.id !== m.id) raison = "empreintes de la copie absentes";
+      else {
+        Object.assign(m, { copie: rapport, etape: "verification", lance: null, rapport: null });
+        await this.enregistrer();
+        return { suite: "verification" };
+      }
+    }
+    if (raison) {
+      await this.echouerMigration(raison);
+      return { raison };
+    }
+    if (m.etape === "verification") {
+      e.active = true;
+      e.source = null;
+      e.lignees ??= {};
+      e.lignees[m.lignee] = { ouverte: maintenant, fermee: null };
+      Object.assign(m, { verification: rapport, etape: "basculee", basculee: maintenant, finie: maintenant, rapport: null });
+      await this.stockage.delete?.(CLE_EMPREINTES);
+      await this.enregistrer();
+      return { bascule: true, lignee: m.lignee };
+    }
+    // Le retour : la cellule quitte l'option B ; sa lignée est gardée le temps de la fenêtre, puis supprimée.
+    e.active = false;
+    this.abandonner(m.lignee);
+    if (e.lignee === m.lignee) this.ligneeNeuveCourante();
+    Object.assign(m, { retour: rapport, etape: "revenue", revenue: maintenant, finie: maintenant, rapport: null });
+    await this.enregistrer();
+    return { retour: true, lignee: m.lignee };
   }
 
   /** Le compte rendu du service « restauration » (POST /_restauration, réserve), avec le secret de son bail. */
@@ -583,7 +828,8 @@ export class EtatRecopie {
   async ligneesASupprimer() {
     const e = await this.charger();
     const m = this.maintenant();
-    const protegees = new Set([e.lignee, e.source, e.bail?.lignee, e.bail?.source, ...(e.restauration && !["finie", "echec"].includes(e.restauration.etape) ? [e.restauration.cible, e.restauration.source] : [])]);
+    const protegees = new Set([e.lignee, e.source, e.bail?.lignee, e.bail?.source, ...(e.restauration && !["finie", "echec"].includes(e.restauration.etape) ? [e.restauration.cible, e.restauration.source] : []),
+      ...(this.migrationEnCours() ? [e.migration.lignee] : [])]);
     return (e.abandonnees ?? []).filter((a) => !protegees.has(a.lignee) && a.fermee + RETENTION_LIGNEE_MS <= m).map((a) => a.lignee);
   }
 
@@ -609,8 +855,10 @@ export class EtatRecopie {
       lignees: e.lignees ?? {},
       abandonnees: e.abandonnees ?? [],
       restauration: r ? { id: r.id, cible: r.cible, source: r.source, quand: r.quand, export: r.export, etape: r.etape, demandee: r.demandee, finie: r.finie ?? null, raison: r.raison ?? null, rapport: r.rapport } : null,
-      bail: e.bail ? { depuis: e.bail.depuis, service: e.bail.service, remis: e.bail.remis } : null,
+      bail: e.bail ? { depuis: e.bail.depuis, service: e.bail.service, remis: e.bail.remis, lecture: Boolean(e.bail.lecture) } : null,
       ecritures_en_cours: Object.keys(e.tickets).length,
+      // La migration : l'étape et les comptes rendus (des comptes, des durées, des noms de tables), jamais une empreinte.
+      migration: e.migration ? { ...e.migration } : null,
     };
   }
 }

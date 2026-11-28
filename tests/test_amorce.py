@@ -237,9 +237,10 @@ class Banc:
                "MEGGA_DOSSIER_BASE": str(self.donnees), "DATABASE_URL": f"sqlite:///{self.donnees}/base.db", "PORT": str(self.port),
                "CLIENT_CONFIG": self.conf, "ANTHROPIC_API_KEY": "essai", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.claude.server_address[1]}",
                "AGNO_TELEMETRY": "false", "INTERNE_TOKEN": "interne", "MEGGA_VERIFICATION_BAIL_S": "1", **env_en_plus}
-        if service == "restauration":
+        if service != "normal":
             # Le service « restauration » reçoit de l'objet MEGGA_RECOPIE et DATABASE_URL seulement (porte/src/agent.js) :
             # ici de même, plus l'adresse locale de la réserve, de l'entrée des exports et du binaire (relecture de la phase 3).
+            # Le service « migration » (phase 4) reçoit en plus DATABASE_URL_NEON, passée ici dans env_en_plus.
             garder = ("PATH", "HOME", "MEGGA_RECOPIE", "MEGGA_RESERVE_URL", "MEGGA_EXPORTS_URL", "MEGGA_LITESTREAM", "MEGGA_DOSSIER_BASE",
                       "DATABASE_URL", "PORT", *env_en_plus)
             env = {k: v for k, v in env.items() if k in garder}
