@@ -215,6 +215,12 @@ def test_l_arret_laisse_la_veille_finir_sa_tournee():
             self.marques.append((ident, etat))
             return True
 
+        def reserver(self, ident, depuis):
+            return 1.0
+
+        def liberer(self, ident, marque):
+            self.marques.append((ident, "libere"))
+
         def prochain(self):
             return None
 
@@ -251,7 +257,7 @@ def test_l_arret_laisse_la_veille_finir_sa_tournee():
             t.portal.call(asyncio.sleep, 0.02)
         assert exp.commence and exp.envois == []  # l'envoi est en route quand l'arrêt arrive
     assert exp.envois == [("+41790000000", "Rappel : appeler l'agence")]
-    assert rappels.marques == [("r1", "envoi"), ("r1", "envoye")]  # réservé avant l'envoi, puis marqué
+    assert rappels.marques == [("r1", "envoye")]  # réservé avant l'envoi (reserver), puis marqué
 
 
 def test_une_licence_hors_delai_arrete_un_agent_deja_lance(monkeypatch):

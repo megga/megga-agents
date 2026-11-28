@@ -66,6 +66,7 @@ from collections import OrderedDict
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import api as entree_api
 from . import base_locale
 from . import config as configuration
@@ -269,6 +270,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not url:
             raise RuntimeError("DATABASE_URL manquante")
         version_base = stockage.migrer(url)  # avant toute table : une base neuve se reconnaît à ce qu'elle n'en a aucune
+        # La base garde son propriétaire (le premier client qui l'a servie) : l'export le porte, l'import le compare.
+        if (garde := stockage.poser_proprietaire(url, fichier.id)) not in (None, fichier.id):
+            log.error("la base garde un autre propriétaire que ce client : vérifier DATABASE_URL")
     # La dernière configuration poussée par MEGGA et acceptée, revérifiée ; sinon le fichier.
     ordres = stockage.Ordres(url) if pilotage_actif and url else None
     conf, pilotee, refus = fichier, None, None
@@ -288,11 +292,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return await c.contexte(personne) if c is not None else ""
 
     if construire_agents:
-        if rappels is None:
-            rappels = stockage.Rappels(env["DATABASE_URL"])
-            # Un rappel réservé par un conteneur arrêté en route (état « envoi ») repart : jamais perdu.
-            if (relaches := rappels.relacher()):
-                log.warning("%d rappel(s) réservé(s) avant l'arrêt, remis en attente", relaches)
+        rappels = rappels or stockage.Rappels(env["DATABASE_URL"])
         reecrire = reecrire or _reecriture(conf, cles)
     if env.get("DATABASE_URL"):
         journal = journal or stockage.Journal(env["DATABASE_URL"])
@@ -474,7 +474,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 try:
                     prochain = (await conversations.envoyer_rappels_echus(time.time())).get("prochain")
                 except Exception as e:
-                    log.error("rappels en échec : %s", str(e)[:200])
+                    log.error("rappels en échec : %s", _message(e))
             if ordres is not None and time.monotonic() >= verifier_le:
                 verifier_le = time.monotonic() + 30
                 try:
@@ -485,7 +485,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                         quitter()
                         return
                 except Exception as e:
-                    log.error("pilotage illisible : %s", str(e)[:200])
+                    log.error("pilotage illisible : %s", _message(e))
             attente = min(60.0, max(1.0, (prochain - time.time()) if prochain else 60.0))
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(arret.wait(), timeout=attente)

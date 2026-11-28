@@ -141,6 +141,16 @@ def moteur(url: str) -> Engine:
         return _MOTEURS[url]
 
 
+def message(e: BaseException, longueur: int = 200) -> str:
+    """Le texte d'une erreur pour un journal. Une erreur de la base ne dit que son type et sa contrainte : son texte cite
+    des valeurs (le DETAIL de Postgres, « Key (personne)=(+41...) already exists »), que hide_parameters ne couvre pas."""
+    if isinstance(e, DBAPIError):
+        orig = getattr(e, "orig", None)
+        contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
+        return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
+    return str(e)[:longueur]
+
+
 # Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.
 ATTENTES: list[float] | None = None
 # Au-delà, une attente du verrou se dit dans le journal (sans contenu) : un tour attend, et la boucle avec lui si
@@ -398,6 +408,53 @@ def _ouvrir(fichier: str | Path, mode: str, gz: bool):
     return gzip.open(fichier, mode + "t", encoding="utf-8") if gz else open(fichier, mode, encoding="utf-8")
 
 
+# Le propriétaire de la base (l'identifiant du client), gardé dans la base même (megga_reglages) au premier démarrage du
+# noyau : l'export le lit dans la base, l'import le compare à celui de la cible. Une étiquette donnée par l'appelant ne
+# suffit pas : elle ne dit rien de la base qu'une adresse mal tapée désigne.
+CLE_PROPRIETAIRE = "proprietaire"
+# Les tables et lignes qui ne sont pas des données : une base démarrée sans rien d'autre est une base vide.
+TABLES_DE_VERSION = ("megga_schema", "agno_schema_versions")
+
+
+def _proprietaire_lu(c, meta: MetaData) -> str | None:
+    t = next((x for x in meta.sorted_tables if x.name == "megga_reglages"), None)
+    if t is None:
+        return None
+    v = c.execute(select(t.c.valeur).where(t.c.cle == CLE_PROPRIETAIRE)).scalar()
+    try:
+        lu = json.loads(v) if v else None
+    except ValueError:
+        return None
+    return lu if isinstance(lu, str) else None
+
+
+def proprietaire(url: str) -> str | None:
+    """Le propriétaire gardé dans la base, ou None (une base d'avant, ou de l'atelier)."""
+    lu = Reglages(url).lire(CLE_PROPRIETAIRE)
+    return lu if isinstance(lu, str) else None
+
+
+def poser_proprietaire(url: str, ident: str) -> str | None:
+    """Au démarrage du noyau : garde le propriétaire dans la base s'il n'y est pas encore ; rend celui qui y est."""
+    r = Reglages(url)
+    r.changer(CLE_PROPRIETAIRE, None, ident)
+    lu = r.lire(CLE_PROPRIETAIRE)
+    return lu if isinstance(lu, str) else None
+
+
+def _lignes_de_donnees(c, meta: MetaData) -> int:
+    """Les lignes de la base, sans celles des versions (TABLES_DE_VERSION) ni la ligne du propriétaire."""
+    n = 0
+    for t in meta.sorted_tables:
+        if t.name in TABLES_DE_VERSION:
+            continue
+        q = select(func.count()).select_from(t)
+        if t.name == "megga_reglages":
+            q = q.where(t.c.cle != CLE_PROPRIETAIRE)
+        n += c.execute(q).scalar() or 0
+    return n
+
+
 def _cle_unique(table: Table) -> Column | None:
     """La clé auto-incrémentée d'une table : une seule colonne entière."""
     cle = list(table.primary_key.columns)
@@ -434,27 +491,41 @@ def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=Non
     prochaines clés des tables à clé auto-incrémentée), une ligne par ligne de table ({"table", "ligne"}), les tables dans
     l'ordre de leurs clés étrangères, puis une ligne de fin qui compte les lignes de chaque table ({"fin", "lignes"}).
     `retouche(table, ligne)` change une ligne avant de l'écrire, ou rend None pour la laisser.
+
+    Le propriétaire de l'en-tête est celui que la base garde (CLE_PROPRIETAIRE) ; à défaut (une base d'avant), celui que
+    donne l'appelant. Une base qui en garde un autre que celui donné est refusée.
     """
     e = moteur(url)
     n = 0
-    with _instantane(e) as (c, meta, ignorees), _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
-        noms = [t.name for t in meta.sorted_tables]
-        compte = dict.fromkeys(noms, 0)
-        f.write(json.dumps({"format": FORMAT, "moteur": e.dialect.name, "proprietaire": proprietaire, "tables": noms,
-                            "ignorees": ignorees, "sequences": _sequences(e if e.dialect.name == "postgresql" else c.engine, c, meta)},
-                           ensure_ascii=False) + "\n")
-        for table in meta.sorted_tables:
-            # Par paquets : une grosse table ne se charge pas entière en mémoire (relecture du 16.11.2026, I20).
-            for brute in _lire(c, table):
-                l = brute if retouche is None else retouche(table.name, brute)
-                if l is None:
-                    continue
-                f.write(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str) + "\n")
-                compte[table.name] += 1
-                n += 1
-        f.write(json.dumps({"fin": compte, "lignes": n}) + "\n")
+    with _instantane(e) as (c, meta, ignorees):
+        garde = _proprietaire_lu(c, meta)
+        if proprietaire is not None and garde is not None and garde != proprietaire:
+            raise ValueError("la base source appartient à un autre propriétaire que celui donné")
+        proprietaire = garde or proprietaire
+        with _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
+            n = _ecrire_export(f, e, c, meta, ignorees, proprietaire, retouche)
     if ignorees:
         log.info("export : tables hors de la liste laissées : %s", ", ".join(ignorees))
+    return n
+
+
+def _ecrire_export(f, e: Engine, c, meta: MetaData, ignorees: list[str], proprietaire: str | None, retouche) -> int:
+    n = 0
+    noms = [t.name for t in meta.sorted_tables]
+    compte = dict.fromkeys(noms, 0)
+    f.write(json.dumps({"format": FORMAT, "moteur": e.dialect.name, "proprietaire": proprietaire, "tables": noms,
+                        "ignorees": ignorees, "sequences": _sequences(e if e.dialect.name == "postgresql" else c.engine, c, meta)},
+                       ensure_ascii=False) + "\n")
+    for table in meta.sorted_tables:
+        # Par paquets : une grosse table ne se charge pas entière en mémoire (relecture du 16.11.2026, I20).
+        for brute in _lire(c, table):
+            l = brute if retouche is None else retouche(table.name, brute)
+            if l is None:
+                continue
+            f.write(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str) + "\n")
+            compte[table.name] += 1
+            n += 1
+    f.write(json.dumps({"fin": compte, "lignes": n}) + "\n")
     return n
 
 
@@ -488,12 +559,12 @@ def _canon(v: Any, racine: bool = True) -> Any:
     return v
 
 
-def _ligne_canon(ligne: dict) -> bytes:
+def _ligne_canon(ligne: dict, json_cols: frozenset = frozenset()) -> bytes:
     """Une ligne en octets : ses colonnes non NULL, triées par nom. Une colonne NULL vaut une colonne absente : la colonne
     deleted_at qu'Agno 3.2 donne à agno_component_configs sous Postgres seulement ne change pas l'empreinte. Un null JSON,
-    lui, compte (JSON_NUL)."""
-    return json.dumps({k: _canon(v) for k, v in ligne.items() if v is not None}, sort_keys=True, ensure_ascii=False,
-                      separators=(",", ":"), allow_nan=True).encode("utf-8") + b"\n"
+    lui, compte (JSON_NUL). Dans une colonne JSON (`json_cols`), même un booléen seul reste un booléen."""
+    return json.dumps({k: _canon(v, k not in json_cols) for k, v in ligne.items() if v is not None}, sort_keys=True,
+                      ensure_ascii=False, separators=(",", ":"), allow_nan=True).encode("utf-8") + b"\n"
 
 
 def _cle_tri(valeurs: tuple) -> tuple:
@@ -532,6 +603,7 @@ def empreintes(url: str) -> dict[str, dict]:
                 raise ValueError(f"{table.name} : sans clé primaire, pas d'empreinte")
             ordre = [col.collate("C") if pg and isinstance(col.type, String) else col for col in cle]
             h, n, avant = hashlib.sha256(), 0, None
+            json_cols = frozenset(col.name for col in _colonnes_json(table))
             for ligne in _lire(c, table, ordre):
                 k = _cle_tri(tuple(ligne[col.name] for col in cle))
                 try:
@@ -540,7 +612,7 @@ def empreintes(url: str) -> dict[str, dict]:
                 except TypeError:
                     raise ValueError(f"{table.name} : clés de types mêlés") from None
                 avant = k
-                h.update(_ligne_canon(ligne))
+                h.update(_ligne_canon(ligne, json_cols))
                 n += 1
             sortie[table.name] = {"lignes": n, "sha256": h.hexdigest()}
         if not pg:
@@ -665,10 +737,6 @@ def _remettre_sequences(c, meta: MetaData, prochaines: dict[str, int]) -> list[s
     return faites
 
 
-def _compte(c, meta: MetaData) -> int:
-    return sum(c.execute(select(func.count()).select_from(t)).scalar() or 0 for t in meta.sorted_tables)
-
-
 def importer(fichier: str | Path, url: str, proprietaire: str | None = None, forcer: bool = False,
              ancien_format: bool = False) -> int:
     """Charge un export dans une base (plan, 5.8 ; ADR-010) ; rend le nombre de lignes.
@@ -681,8 +749,10 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
     tables (ACCESS EXCLUSIVE) : aucune écriture ne passe pendant l'import.
 
     Les gardes, puisque l'import efface la cible :
-      - `proprietaire` : s'il est donné, l'export doit porter le même (un export d'un autre client est refusé) ;
-      - un export sans aucune ligne ne remplace pas une base qui en a (une adresse de source mal tapée), sauf `forcer` ;
+      - le propriétaire : celui de l'export (lu dans la base source) doit être celui que garde la cible, et celui que
+        donne l'appelant (`proprietaire`) ; un export d'un autre client est refusé ;
+      - un export sans aucune ligne de données (les versions des tables et le propriétaire n'en sont pas) ne remplace
+        pas une base qui en a (une source mal tapée, ou une base démarrée sans rien), sauf `forcer` ;
       - un export au format 1 (sans ligne de fin, sa complétude ne se vérifie pas) seulement avec `ancien_format`.
     """
     preparer(url)
@@ -708,12 +778,16 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
                     raise ValueError(f"table hors de la liste dans l'export : {nom}")
                 if nom not in tables:
                     raise ValueError(f"table absente de la base cible : {nom}")
-            if proprietaire is not None and entete.get("proprietaire") != proprietaire:
+            de_l_export, de_la_cible = entete.get("proprietaire"), _proprietaire_lu(c, meta)
+            if proprietaire is not None and de_l_export != proprietaire:
                 raise ValueError("export d'un autre propriétaire que la base cible")
-        if e.dialect.name == "postgresql":
+            if de_la_cible is not None and de_l_export != de_la_cible:
+                raise ValueError("export d'un autre propriétaire que celui de la base cible")
+        if e.dialect.name == "postgresql":  # aucune écriture pendant l'import ; une session oubliée ne le bloque pas sans fin
+            c.execute(text("SET LOCAL lock_timeout = '30s'"))
             noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
             c.execute(text(f"LOCK TABLE {noms} IN ACCESS EXCLUSIVE MODE"))
-        avant = _compte(c, meta)
+        avant = _lignes_de_donnees(c, meta)
         for t in reversed(meta.sorted_tables):  # les tables qui en référencent d'autres d'abord
             c.execute(delete(t))
         for t in meta.sorted_tables:  # None écrit un NULL SQL, JSON_NUL (JSON.NULL) le null JSON
@@ -756,8 +830,8 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
             attendu = {k: v for k, v in (fin.get("fin") or {}).items() if v}
             if attendu != compte or fin.get("lignes") != n:
                 raise ValueError("export incomplet : les lignes lues ne sont pas celles que compte sa ligne de fin")
-        if n == 0 and avant and not forcer:
-            raise ValueError(f"export vide pour une base qui a {avant} lignes : refusé sans forcer=True")
+        if avant and not forcer and _lignes_de_donnees(c, meta) == 0:
+            raise ValueError(f"export sans données pour une base qui en a ({avant} lignes) : refusé sans forcer=True")
         _remettre_sequences(c, meta, entete.get("sequences") or {})
     return n
 
@@ -809,9 +883,15 @@ class Rappels:
     """Les rappels demandés à l'agent (« rappelle-moi jeudi de… »), table megga_rappels.
 
     états : attente (à envoyer), differe (l'heure est passée hors des 24 heures sans
-    modèle Meta : part au prochain message de la personne), envoi (réservé par un envoi en cours : aucun autre passage,
-    d'aucun processus, ne le reprend), envoye, annule, echec.
+    modèle Meta : part au prochain message de la personne), envoye, annule, echec.
+
+    Un envoi réserve son rappel (reserver) : `reserve_le` reçoit l'heure de la réservation, sans changer l'état. Pendant
+    BAIL_RAPPEL, aucun autre passage, d'aucun processus, ne le reprend ; au-delà (un conteneur arrêté en route), il repart
+    de lui-même, une seconde fois au pire, jamais perdu. L'image précédente, qui ne lit pas la réservation, le voit
+    toujours dans son état (plan, 5.7).
     """
+
+    BAIL_RAPPEL = 600.0  # au-dessus du plus long envoi d'un rappel (un vocal compris)
 
     def __init__(self, url: str):
         self._e, self._t = _table(
@@ -823,6 +903,7 @@ class Rappels:
             Column("texte", String(500), nullable=False),
             Column("etat", String(10), nullable=False, default="attente"),
             Column("cree", Float, nullable=False),
+            Column("reserve_le", Float, nullable=True),  # l'heure de la réservation par un envoi en cours (reserver)
             # Les échus et le prochain : les seuls rappels en attente, pas tous ceux d'avant (5.8)
             Index("ix_megga_rappels_attente", "quand", sqlite_where=text("etat = 'attente'"), postgresql_where=text("etat = 'attente'")),
         )
@@ -847,33 +928,50 @@ class Rappels:
             r = c.execute(update(t).where(t.c.id == ident, t.c.personne == personne, t.c.etat.in_(("attente", "differe"))).values(etat="annule"))
             return r.rowcount > 0
 
+    def _libre(self, maintenant: float):
+        """Ni réservé, ni réservé depuis plus de BAIL_RAPPEL (un envoi arrêté en route)."""
+        t = self._t
+        return or_(t.c.reserve_le.is_(None), t.c.reserve_le < maintenant - self.BAIL_RAPPEL)
+
     def echus(self, maintenant: float) -> list[dict]:
         t = self._t
         with self._e.connect() as c:
-            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.etat == "attente", t.c.quand <= maintenant).order_by(t.c.quand))]
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.etat == "attente", t.c.quand <= maintenant,
+                                                                        self._libre(maintenant)).order_by(t.c.quand))]
 
-    def differes(self, personne: str) -> list[dict]:
+    def differes(self, personne: str, maintenant: float | None = None) -> list[dict]:
         t = self._t
+        maintenant = time.time() if maintenant is None else maintenant
         with self._e.connect() as c:
-            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.personne == personne, t.c.etat == "differe").order_by(t.c.quand))]
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.personne == personne, t.c.etat == "differe",
+                                                                        self._libre(maintenant)).order_by(t.c.quand))]
+
+    def reserver(self, ident: str, depuis: str, maintenant: float | None = None) -> float | None:
+        """Réserve un rappel encore dans l'état `depuis` (attente, differe) pour l'envoyer : une écriture conditionnelle,
+        qu'un seul passage gagne. Rend la marque de la réservation (à rendre à liberer), ou None s'il est déjà pris."""
+        t, maintenant = self._t, time.time() if maintenant is None else maintenant
+        with ecriture(self._e) as c:
+            pris = c.execute(update(t).where(t.c.id == ident, t.c.etat == depuis, self._libre(maintenant))
+                             .values(reserve_le=maintenant)).rowcount
+        return maintenant if pris else None
+
+    def liberer(self, ident: str, marque: float) -> None:
+        """L'envoi a échoué : la réservation est rendue (seulement la sienne), le rappel repart au passage suivant."""
+        t = self._t
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == ident, t.c.reserve_le == marque).values(reserve_le=None))
 
     def marquer(self, ident: str, etat: str, depuis: tuple[str, ...] | None = None) -> bool:
-        """Change l'état d'un rappel (seulement depuis ces états, si `depuis`) ; vrai s'il a changé."""
+        """Change l'état d'un rappel (seulement depuis ces états, si `depuis`), et rend sa réservation ; vrai s'il a changé."""
         q = update(self._t).where(self._t.c.id == ident)
         if depuis:
             q = q.where(self._t.c.etat.in_(depuis))
         with ecriture(self._e) as c:
-            return c.execute(q.values(etat=etat)).rowcount > 0
+            return c.execute(q.values(etat=etat, reserve_le=None)).rowcount > 0
 
     def etat(self, ident: str) -> str | None:
         with self._e.connect() as c:
             return c.execute(select(self._t.c.etat).where(self._t.c.id == ident)).scalar()
-
-    def relacher(self) -> int:
-        """Au démarrage : les rappels restés réservés (envoi) par un conteneur arrêté en route repassent en attente ; ils
-        partiront (peut-être une seconde fois, comme avant leur réservation : jamais perdus). Rend leur nombre."""
-        with ecriture(self._e) as c:
-            return c.execute(update(self._t).where(self._t.c.etat == "envoi").values(etat="attente")).rowcount
 
     def en_attente(self) -> int:
         from sqlalchemy import func
@@ -887,7 +985,7 @@ class Rappels:
 
         t = self._t
         with self._e.connect() as c:
-            return c.execute(select(func.min(t.c.quand)).where(t.c.etat == "attente")).scalar()
+            return c.execute(select(func.min(t.c.quand)).where(t.c.etat == "attente", self._libre(time.time()))).scalar()
 
 
 class Jetons:

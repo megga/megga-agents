@@ -431,6 +431,167 @@
    },
    "copies_locales_effacees": true,
    "note": "le code final, après les corrections de la relecture (propriétaire vérifié, null JSON distinct, prochaines clés dans l'en-tête) ; la branche porte alors 43 tables portables (celles qu'Agno crée, vides)"
+  },
+  {
+   "base": "megga_estates",
+   "durees_s": {
+    "empreintes_branche": 9.467,
+    "export_branche": 9.373,
+    "import_sqlite": 0.302,
+    "empreintes_sqlite": 0.032,
+    "export_sqlite": 0.039,
+    "import_branche": 38.617,
+    "empreintes_branche_apres": 9.242
+   },
+   "tables": {
+    "agno_aggregate_metrics": {
+     "lignes": 0
+    },
+    "agno_approvals": {
+     "lignes": 0
+    },
+    "agno_component_configs": {
+     "lignes": 0
+    },
+    "agno_component_links": {
+     "lignes": 0
+    },
+    "agno_component_metrics": {
+     "lignes": 0
+    },
+    "agno_components": {
+     "lignes": 0
+    },
+    "agno_eval_runs": {
+     "lignes": 0
+    },
+    "agno_knowledge": {
+     "lignes": 0
+    },
+    "agno_learnings": {
+     "lignes": 0
+    },
+    "agno_memories": {
+     "lignes": 1
+    },
+    "agno_metrics_refreshes": {
+     "lignes": 0
+    },
+    "agno_runs": {
+     "lignes": 6
+    },
+    "agno_schedule_runs": {
+     "lignes": 0
+    },
+    "agno_schedules": {
+     "lignes": 0
+    },
+    "agno_schema_versions": {
+     "lignes": 3
+    },
+    "agno_service_accounts": {
+     "lignes": 0
+    },
+    "agno_sessions": {
+     "lignes": 1
+    },
+    "agno_tool_results": {
+     "lignes": 0
+    },
+    "megga_bloques": {
+     "lignes": 0
+    },
+    "megga_cles_api": {
+     "lignes": 0
+    },
+    "megga_contacts": {
+     "lignes": 2
+    },
+    "megga_demandes": {
+     "lignes": 0
+    },
+    "megga_differes": {
+     "lignes": 0
+    },
+    "megga_etats": {
+     "lignes": 5
+    },
+    "megga_fil": {
+     "lignes": 10
+    },
+    "megga_installations": {
+     "lignes": 0
+    },
+    "megga_jetons": {
+     "lignes": 0
+    },
+    "megga_journal": {
+     "lignes": 0
+    },
+    "megga_medias": {
+     "lignes": 0
+    },
+    "megga_nonces": {
+     "lignes": 0
+    },
+    "megga_ordres": {
+     "lignes": 0
+    },
+    "megga_partenaires": {
+     "lignes": 0
+    },
+    "megga_pilotage": {
+     "lignes": 0
+    },
+    "megga_propositions": {
+     "lignes": 0
+    },
+    "megga_questions": {
+     "lignes": 0
+    },
+    "megga_rappels": {
+     "lignes": 0
+    },
+    "megga_recherches": {
+     "lignes": 0
+    },
+    "megga_reglages": {
+     "lignes": 0
+    },
+    "megga_regles": {
+     "lignes": 0
+    },
+    "megga_releves": {
+     "lignes": 0
+    },
+    "megga_schema": {
+     "lignes": 1
+    },
+    "megga_veilles": {
+     "lignes": 0
+    },
+    "megga_vus": {
+     "lignes": 6
+    }
+   },
+   "lignes_exportees": 35,
+   "tables_laissees": [],
+   "ecarts_neon_sqlite": [],
+   "lignes_reexportees": 35,
+   "ecarts_neon_neon": [],
+   "insertions": {
+    "megga_releves": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_regles": {
+     "reussie": true,
+     "au_dessus_du_maximum": true
+    },
+    "megga_recharges": "table absente de cette base"
+   },
+   "copies_locales_effacees": true,
+   "note": "après la seconde relecture (le propriétaire lu dans la base, la garde des seules données, lock_timeout, la colonne reserve_le des rappels ajoutée à la branche par l'import)"
   }
  ],
  "migration_3_sur_la_branche": {

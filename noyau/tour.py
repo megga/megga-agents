@@ -23,6 +23,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
+from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import phrases
 from .api import DELAI_TOUR
@@ -186,7 +187,7 @@ class Conversations(Envois, Autour):
         try:
             return await asyncio.to_thread(self.role_de, personne)
         except Exception as e:
-            log.warning("rôle illisible : %s", str(e)[:200])
+            log.warning("rôle illisible : %s", _message(e))
             return None
 
     def recevoir(self, m: Entrant, role: str = "public") -> None:
@@ -326,7 +327,7 @@ class Conversations(Envois, Autour):
         try:
             dernier = await asyncio.to_thread(self.contacts.dernier, personne)
         except Exception as e:
-            log.warning("contact illisible : %s", str(e)[:200])
+            log.warning("contact illisible : %s", _message(e))
             return False
         return dernier is None or time.time() - dernier > accueils.INACTIVITE
 
@@ -345,7 +346,7 @@ class Conversations(Envois, Autour):
         try:
             reponse = await traiter(personne, role, charge)
         except Exception as e:
-            log.error("choix en échec (%s) : %s", self.conf.id, str(e)[:200])
+            log.error("choix en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("choix_echec", detail=type(e).__name__)
             reponse = self.excuse(role)
         if reponse:
@@ -463,7 +464,7 @@ class Conversations(Envois, Autour):
         try:
             return await asyncio.to_thread(self.medias.noter, personne, media.genre, media.id, media.type, media.nom)
         except Exception as e:
-            log.warning("média non rangé : %s", str(e)[:200])
+            log.warning("média non rangé : %s", _message(e))
             return provisoire
 
     async def _regarder(self, media):
@@ -473,7 +474,7 @@ class Conversations(Envois, Autour):
 
             return Image(content=await self.exp.telecharger(media.id, IMAGE_MAX), mime_type=media.type or "image/jpeg")
         except Exception as e:
-            log.warning("photo illisible (%s) : %s", self.conf.id, str(e)[:200])
+            log.warning("photo illisible (%s) : %s", self.conf.id, _message(e))
             return None
 
     async def _executer(self, personne: str, entendu: str, role: str = "public", images: list | None = None,
@@ -515,7 +516,7 @@ class Conversations(Envois, Autour):
                 self._lancer(self._sans_echec(self.fil_tenu.apres(personne)))
             return str(reponse), False
         except Exception as e:
-            log.error("tour en échec (%s) : %s", self.conf.id, str(e)[:300])
+            log.error("tour en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("tour_echec", detail=type(e).__name__)
             return self.excuse(role), True
 
@@ -525,7 +526,7 @@ class Conversations(Envois, Autour):
             sortie = await agent.arun(consigne, user_id=personne, session_id=session)
             return "" if en_echec(sortie) else str(getattr(sortie, "content", None) or "").strip()
         except Exception as e:
-            log.warning("dernier appel en échec (%s) : %s", self.conf.id, str(e)[:200])
+            log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))
             return ""
 
     def noter_plafond(self, atteint: str) -> None:
@@ -595,7 +596,7 @@ class Conversations(Envois, Autour):
             await self.exp.texte(personne, envoye)
             self._noter_fil(personne, "envoye", "texte", envoye)
         except Exception as e:
-            log.error("envoi en échec (%s) : %s", self.conf.id, str(e)[:200])
+            log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
 
     def _plus_tard(self, f, *args) -> None:
@@ -636,4 +637,4 @@ class Conversations(Envois, Autour):
         try:
             await coro
         except Exception as e:
-            log.warning("accessoire en échec : %s", str(e)[:200])
+            log.warning("accessoire en échec : %s", _message(e))

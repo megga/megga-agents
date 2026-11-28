@@ -10,6 +10,7 @@ import logging
 import re
 import time
 
+from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import humeur as humeurs
 from .oral import pour_la_voix
@@ -43,7 +44,7 @@ class Autour:
             try:
                 emoji = await asyncio.wait_for(self.juger(texte, genre), humeurs.DELAI)
             except Exception as e:
-                log.warning("réaction d'humeur : %s", str(e)[:200])
+                log.warning("réaction d'humeur : %s", _message(e))
                 emoji = ""
             if emoji and not etat["fini"]:
                 etat["humeur"] = True
@@ -79,7 +80,7 @@ class Autour:
         try:
             lignes = await asyncio.wait_for(self.decrire(images[:len(photos)]), DECRIRE)
         except Exception as e:
-            log.warning("photos non décrites (%s) : %s", self.conf.id, str(e)[:200])
+            log.warning("photos non décrites (%s) : %s", self.conf.id, _message(e))
             return
         if not lignes or len(lignes) != len(photos):
             return
@@ -100,7 +101,7 @@ class Autour:
             try:
                 s = await asyncio.to_thread(self.etats.lire, personne, "session") or {}
             except Exception as e:
-                log.warning("session illisible : %s", str(e)[:200])
+                log.warning("session illisible : %s", _message(e))
                 return personne
         s = dict(s)
         if s.get("derniere") and maintenant - float(s["derniere"]) > heures * 3600:
@@ -149,7 +150,7 @@ class Autour:
             self.noter_journal("vocal_entendu")
             return texte
         except Exception as e:
-            log.error("vocal illisible (%s) : %s", self.conf.id, str(e)[:200])
+            log.error("vocal illisible (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("vocal_illisible", detail=type(e).__name__)
             return ""
 
@@ -172,6 +173,6 @@ class Autour:
             self._noter_fil(personne, "envoye", genre, dit)
             return True
         except Exception as e:
-            log.error("voix en échec (%s), réponse écrite : %s", self.conf.id, str(e)[:200])
+            log.error("voix en échec (%s), réponse écrite : %s", self.conf.id, _message(e))
             self.noter_journal("voix_echec", detail=type(e).__name__)
             return False

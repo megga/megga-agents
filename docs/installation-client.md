@@ -180,7 +180,7 @@ Avec `MISES_A_JOUR=oui`, chaque version suit le même chemin :
 
 Tout est inscrit au journal du pilote (`python -m pilote journal`) et chez MEGGA.
 
-**Le retour arrière ne touche pas à la base.** Les migrations sont additives et une image démarre sur une base migrée par la version suivante (deux versions soutenues) : l'image d'avant reprend la base telle quelle. MEGGA ne propose donc jamais une version qui saute une migration. La sauvegarde sert en dernier recours, à la main : `stockage.importer` la recharge dans une base neuve. Dans la sauvegarde, la mise à jour qui part compte déjà comme en échec : recharger cette base ne la relance pas.
+**Le retour arrière ne touche pas à la base.** Les migrations sont additives et une image démarre sur une base migrée par la version suivante (deux versions soutenues) : l'image d'avant reprend la base telle quelle. MEGGA ne propose donc jamais une version qui saute une migration. La sauvegarde sert en dernier recours, à la main : `stockage.importer` la recharge dans une base neuve (une sauvegarde faite par une image d'avant le format 2 des exports se recharge avec `ancien_format=True` : sans ligne de fin, sa complétude ne se vérifie pas). Dans la sauvegarde, la mise à jour qui part compte déjà comme en échec : recharger cette base ne la relance pas.
 
 **Sous Docker Compose**, le pilote n'a aucun accès à Docker. C'est `mettre_a_jour.sh`, sur le serveur, qui remplace l'image quand le pilote le demande, et rien d'autre : il ne prend qu'une image nommée par son empreinte, l'écrit dans `.env` (un `docker compose up` plus tard la garde) et relance l'agent seul. À lancer chaque minute, par cron :
 

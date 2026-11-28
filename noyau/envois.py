@@ -11,6 +11,7 @@ import asyncio
 import logging
 import time
 
+from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import phrases
 from .typographie import nettoyer
 from .whatsapp import fenetre_ouverte
@@ -59,7 +60,7 @@ class Envois:
             except Exception as e:
                 # Un modèle suspendu, reclassé ou refusé : le rappel attend le prochain message, sans boucler toutes les
                 # 5 minutes (relecture du 16.11.2026, I10).
-                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, str(e)[:200])
+                log.error("modèle « %s » refusé (%s) : %s", usage, self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Sans modèle de cet usage (ou refusé) : le modèle « message » annonce que quelque chose attend (le rappel part
         # au message suivant).
@@ -94,7 +95,7 @@ class Envois:
                 await self._retenir_envoi(personne, "modele", f"{usage} : {' | '.join(variables or [])}")
                 return "modele"
             except Exception as e:
-                log.error("modèle refusé (%s) : %s", self.conf.id, str(e)[:200])
+                log.error("modèle refusé (%s) : %s", self.conf.id, _message(e))
                 self.noter_journal("envoi_echec", detail="modele")
         # Le repli : le modèle « message » (« Vous avez un message de… ») annonce ce qui est gardé.
         if garder and self.differes is not None and await self._annoncer(personne, langue):
@@ -143,7 +144,7 @@ class Envois:
         try:
             gardes = await asyncio.to_thread(self.etats.lire, personne, "de_soi") or []
         except Exception as e:
-            log.warning("envois de soi-même illisibles : %s", str(e)[:200])
+            log.warning("envois de soi-même illisibles : %s", _message(e))
             return ""
         from .rappels import date_longue
 
@@ -182,7 +183,7 @@ class Envois:
             try:
                 deja = await asyncio.to_thread(self.etats.lire, personne, "annonce")
             except Exception as e:
-                log.warning("annonce illisible : %s", str(e)[:200])
+                log.warning("annonce illisible : %s", _message(e))
         dernier = await asyncio.to_thread(self.contacts.dernier, personne) if self.contacts else None
         if deja and time.time() - deja < ANNONCE_VALIDE and (dernier is None or deja > dernier):
             return True
@@ -197,7 +198,7 @@ class Envois:
                     del self._annonces[p]
             return True
         except Exception as e:
-            log.error("modèle « message » refusé (%s) : %s", self.conf.id, str(e)[:200])
+            log.error("modèle « message » refusé (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail="modele")
             return False
 
@@ -250,7 +251,7 @@ class Envois:
                         livres["n"] += 1
                     except Exception as e:
                         # Retenté au message suivant, sans rajeunir (effacé après un mois) ni retenir ceux qui suivent.
-                        log.error("message gardé non envoyé (%s) : %s", self.conf.id, str(e)[:200])
+                        log.error("message gardé non envoyé (%s) : %s", self.conf.id, _message(e))
                         self.noter_journal("envoi_echec", detail="differe")
                         rates.append(m)
                 if rates:
@@ -260,17 +261,19 @@ class Envois:
             return
         tutoie = self._tutoie(role if role is not None else await self._role_de(personne))
         for r in await asyncio.to_thread(self.rappels.differes, personne):
-            # Réservé dans la base avant l'envoi : un autre processus (un conteneur qui se chevauche avec son successeur)
-            # ne l'envoie pas une seconde fois ; rendu à « differe » si l'envoi échoue (plan, 5.7).
-            if not await asyncio.to_thread(self.rappels.marquer, r["id"], "envoi", ("differe",)):
-                continue
             texte = self.remplaceur.texte(nettoyer(phrases.rappel(r["texte"], tutoie)))
+            # Réservé dans la base avant l'envoi : un autre processus (un conteneur qui se chevauche avec son successeur)
+            # ne l'envoie pas une seconde fois ; la réservation est rendue si l'envoi échoue (plan, 5.7).
+            marque = await asyncio.to_thread(self.rappels.reserver, r["id"], "differe")
+            if marque is None:
+                continue
             try:
                 await self.exp.texte(personne, texte)
             except Exception:
-                await asyncio.to_thread(self.rappels.marquer, r["id"], "differe", ("envoi",))
+                await asyncio.to_thread(self.rappels.liberer, r["id"], marque)
                 raise
-            await asyncio.to_thread(self.rappels.marquer, r["id"], "envoye", ("envoi",))
+            if not await asyncio.to_thread(self.rappels.marquer, r["id"], "envoye", ("differe",)):
+                log.warning("rappel envoyé, mais changé entre-temps (%s)", self.conf.id)
             self._noter_fil(personne, "envoye", "rappel", texte)
             await self._retenir_envoi(personne, "rappel", texte)
             livres["n"] += 1
@@ -298,21 +301,23 @@ class Envois:
             try:
                 texte = phrases.rappel(r["texte"], self._tutoie(await self._role_de(r["personne"])))
                 async with self._a_son_tour(r["personne"]):  # jamais au milieu d'une réponse en route
-                    # Réservé dans la base avant l'envoi (attente vers envoi, une écriture conditionnelle) : un autre
+                    # Réservé dans la base avant l'envoi (une écriture conditionnelle, Rappels.reserver) : un autre
                     # passage, de ce processus (une seconde alarme, la veille) ou d'un autre (deux conteneurs qui se
-                    # chevauchent), ne l'envoie pas une seconde fois. Rendu à « attente » si l'envoi échoue ; un conteneur
-                    # arrêté en route le rend au démarrage suivant (Rappels.relacher). Plan, 5.7.
-                    if not await asyncio.to_thread(self.rappels.marquer, r["id"], "envoi", ("attente",)):
+                    # chevauchent), ne l'envoie pas une seconde fois. La réservation est rendue si l'envoi échoue ; un
+                    # conteneur arrêté en route la laisse expirer (BAIL_RAPPEL), et le rappel repart. Plan, 5.7.
+                    marque = await asyncio.to_thread(self.rappels.reserver, r["id"], "attente")
+                    if marque is None:
                         continue
                     try:
                         voie = await self.ecrire_de_soi_meme(r["personne"], texte, "rappel", str(r["texte"]).strip().rstrip("."))
                     except Exception:
-                        await asyncio.to_thread(self.rappels.marquer, r["id"], "attente", ("envoi",))
+                        await asyncio.to_thread(self.rappels.liberer, r["id"], marque)
                         raise
-                    await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye", ("envoi",))
+                    if not await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye", ("attente",)):
+                        log.warning("rappel envoyé, mais changé entre-temps (%s)", self.conf.id)
                 bilan[voie] += 1
             except Exception as e:
-                log.error("rappel en échec (%s) : %s", self.conf.id, str(e)[:200])
+                log.error("rappel en échec (%s) : %s", self.conf.id, _message(e))
                 if maintenant - float(r["quand"]) > ABANDON_RAPPEL:  # un jour d'échecs : abandonné, plus retenté
                     await asyncio.to_thread(self.rappels.marquer, r["id"], "echec", ("attente",))
                     self.noter_journal("rappel_echec", detail="abandonné après un jour")
@@ -336,7 +341,7 @@ class Envois:
             try:
                 p = await f(maintenant)
             except Exception as e:
-                log.error("échéance en échec (%s) : %s", self.conf.id, str(e)[:200])
+                log.error("échéance en échec (%s) : %s", self.conf.id, _message(e))
                 self.noter_journal("echeance_echec", detail=type(e).__name__)
                 p = maintenant + REESSAI_RAPPEL
             if p is not None:

@@ -110,6 +110,27 @@ def test_deux_demarrages_simultanes(tmp_path):
         assert c.execute(t.select()).all() == [("megga", stockage.SCHEMA_VERSION)]
 
 
+def test_une_etape_en_echec_n_ecrit_rien(tmp_path):
+    """Une migration est une transaction, sous SQLite aussi (le DDL compris) : une étape qui échoue après avoir créé un
+    index et une table ne laisse ni l'un ni l'autre, et la version reste où elle était (seconde relecture)."""
+    url = f"sqlite:///{tmp_path}/etape.db"
+    stockage.migrer(url)
+    stockage.Fil(url)
+    n = stockage.SCHEMA_VERSION
+
+    def etape(c, schema):
+        c.execute(stockage.text("CREATE INDEX ix_essai_rate ON megga_fil (texte)"))
+        c.execute(stockage.text("CREATE TABLE megga_essai_rate (id TEXT PRIMARY KEY)"))
+        raise RuntimeError("étape ratée")
+
+    with pytest.raises(RuntimeError):
+        stockage.migrer(url, version=n + 1, etapes={n + 1: etape})
+    e = stockage.moteur(url)
+    assert "megga_essai_rate" not in inspect(e).get_table_names()
+    assert "ix_essai_rate" not in {i["name"] for i in inspect(e).get_indexes("megga_fil")}
+    assert stockage.migrer(url) == n
+
+
 def test_l_export_garde_la_version_des_tables(tmp_path):
     source = f"sqlite:///{tmp_path}/s.db"
     stockage.migrer(source)

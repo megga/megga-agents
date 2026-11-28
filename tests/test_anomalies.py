@@ -202,17 +202,58 @@ def test_un_rappel_ne_part_qu_une_fois_d_un_processus_a_l_autre(nouvelle, genre)
 
 
 @pytest.mark.parametrize("genre", MOTEURS)
-def test_un_rappel_reserve_par_un_conteneur_arrete_repart(nouvelle, genre):
-    """Un conteneur arrêté entre la réservation et l'envoi : au démarrage suivant, le rappel repasse en attente et part."""
+def test_un_rappel_reserve_n_est_repris_par_personne_tant_que_dure_son_bail(nouvelle, genre):
+    """Le conteneur A réserve un rappel et l'envoie ; B démarre et passe à son tour : il ne le reprend pas (seconde
+    relecture : un démarrage relâchait la réservation de A, et le rappel partait deux fois). La réservation garde l'état
+    (attente) : l'image précédente le voit toujours."""
     url = nouvelle(genre)
     rappels = stockage.Rappels(url)
     ident = rappels.ajouter(P1, time.time() - 5, "rappeler le notaire")
-    assert rappels.marquer(ident, "envoi", ("attente",))
-    assert not rappels.marquer(ident, "envoi", ("attente",))  # déjà réservé : aucun autre ne le prend
-    assert rappels.echus(time.time()) == []
-    assert rappels.relacher() == 1
+    marque = rappels.reserver(ident, "attente")  # A, en route vers Meta
+    assert marque is not None and rappels.reserver(ident, "attente") is None
+    assert rappels.etat(ident) == "attente" and rappels.lister(P1)[0]["id"] == ident
+    exp = Exp()
+    b = Conversations(conf(whatsapp={"numero_id": "100000000000001"}), Agent(), exp, contacts=FauxContacts(time.time() - 60),
+                      rappels=stockage.Rappels(url), etats=stockage.Etats(url))
+    asyncio.run(b.envoyer_rappels_echus(time.time()))
+    assert exp.journal == [] and rappels.echus(time.time()) == []
+    assert rappels.marquer(ident, "envoye", ("attente",))  # A finit son envoi
+    assert rappels.etat(ident) == "envoye"
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_rappel_reserve_par_un_conteneur_arrete_repart_a_la_fin_du_bail(nouvelle, genre):
+    """Un conteneur arrêté entre la réservation et l'envoi (ou une tâche annulée) : passé BAIL_RAPPEL, le rappel repart ;
+    un rappel différé reste différé (il attend le prochain message de la personne)."""
+    url = nouvelle(genre)
+    rappels = stockage.Rappels(url)
+    ident = rappels.ajouter(P1, time.time() - 5, "rappeler le notaire")
+    ancienne = time.time() - stockage.Rappels.BAIL_RAPPEL - 1
+    assert rappels.reserver(ident, "attente", ancienne) is not None
+    assert [r["id"] for r in rappels.echus(time.time())] == [ident]
     exp = Exp()
     c = Conversations(conf(whatsapp={"numero_id": "100000000000001"}), Agent(), exp, contacts=FauxContacts(time.time() - 60),
                       rappels=rappels, etats=stockage.Etats(url))
     asyncio.run(c.envoyer_rappels_echus(time.time()))
     assert sum("rappeler le notaire" in str(j) for j in exp.journal) == 1 and rappels.etat(ident) == "envoye"
+    differe = rappels.ajouter(P1, time.time() - 5, "relancer la banque")
+    assert rappels.marquer(differe, "differe", ("attente",))
+    assert rappels.reserver(differe, "differe", ancienne) is not None
+    assert rappels.etat(differe) == "differe" and [r["id"] for r in rappels.differes(P1)] == [differe]
+    assert rappels.echus(time.time()) == []  # jamais repris comme un échu
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_envoi_en_echec_rend_sa_reservation(nouvelle, genre):
+    url = nouvelle(genre)
+    rappels = stockage.Rappels(url)
+    ident = rappels.ajouter(P1, time.time() - 5, "appeler le syndic")
+
+    class Panne(Exp):
+        async def texte(self, *a, **k):
+            raise RuntimeError("Meta ne répond pas")
+
+    c = Conversations(conf(whatsapp={"numero_id": "100000000000001"}), Agent(), Panne(), contacts=FauxContacts(time.time() - 60),
+                      rappels=rappels, etats=stockage.Etats(url))
+    asyncio.run(c.envoyer_rappels_echus(time.time()))
+    assert rappels.etat(ident) == "attente" and [r["id"] for r in rappels.echus(time.time())] == [ident]

@@ -404,7 +404,7 @@ def test_un_export_vide_mal_adresse_ou_d_un_autre_ne_vide_pas_la_cible(nouvelle,
     vide = f"sqlite:///{tmp_path}/vide.db"
     stockage.moteur(vide).connect().close()  # une base qui existe, sans rien
     stockage.exporter(vide, tmp_path / "vide.jsonl")
-    with pytest.raises(ValueError, match="export vide"):
+    with pytest.raises(ValueError, match="sans données"):
         stockage.importer(tmp_path / "vide.jsonl", b)
     assert stockage.comparer(avant, stockage.empreintes(b)) == []
     a = nouvelle("sqlite")
@@ -542,3 +542,74 @@ def test_la_copie_de_l_export_demande_la_place_et_ne_reste_pas(tmp_path, monkeyp
     (tmp_path / ".base.db.export-abc").write_bytes(b"une copie interrompue")
     amorce.effacer_local(str(tmp_path / "base.db"))
     assert list(tmp_path.glob(".base.db*")) == []
+
+
+# La seconde relecture (docs/base-cloudflare/phase-2.md, 5.1)
+
+
+@pytest.mark.parametrize("source,cible", list(itertools.product(MOTEURS, MOTEURS)))
+def test_une_source_erronee_mais_demarree_ne_vide_pas_la_cible(nouvelle, tmp_path, source, cible):
+    """Une adresse mal tapée qui vise une base démarrée (migrée, Agno préparé) mais sans données, ou la base d'un autre
+    client : son export ne remplace pas la cible. Le propriétaire est celui que la base garde, pas une étiquette."""
+    b = nouvelle(cible)
+    remplir(b, atelier=False)
+    stockage.poser_proprietaire(b, "megga-estates")
+    stockage.preparer(b)
+    avant = stockage.empreintes(b)
+    demarree = nouvelle(source)
+    stockage.migrer(demarree)
+    stockage.preparer(demarree)
+    stockage.poser_proprietaire(demarree, "megga-estates")
+    stockage.exporter(demarree, tmp_path / "demarree.jsonl", proprietaire="megga-estates")
+    with pytest.raises(ValueError, match="sans données"):
+        stockage.importer(tmp_path / "demarree.jsonl", b, proprietaire="megga-estates")
+    autre = nouvelle(source)
+    remplir(autre, atelier=False)
+    stockage.poser_proprietaire(autre, "autre-client")
+    with pytest.raises(ValueError, match="autre propriétaire"):  # l'étiquette donnée ne couvre pas la base lue
+        stockage.exporter(autre, tmp_path / "x.jsonl", proprietaire="megga-estates")
+    stockage.exporter(autre, tmp_path / "autre.jsonl")  # sans étiquette : le propriétaire de la base va dans l'en-tête
+    with pytest.raises(ValueError, match="autre propriétaire"):
+        stockage.importer(tmp_path / "autre.jsonl", b)  # la cible garde le sien
+    assert stockage.comparer(avant, stockage.empreintes(b)) == []
+
+
+def test_le_proprietaire_garde_dans_la_base_n_est_jamais_remplace(tmp_path):
+    """Posé au premier démarrage du noyau (noyau/app.py) ; un autre client sur la même base ne le remplace pas."""
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    assert stockage.proprietaire(url) is None
+    assert stockage.poser_proprietaire(url, "exemple") == "exemple"
+    assert stockage.poser_proprietaire(url, "autre") == "exemple"  # jamais remplacé
+    assert stockage.proprietaire(url) == "exemple"
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_booleen_seul_dans_une_colonne_json_n_est_pas_1(nouvelle, genre):
+    a, b = nouvelle(genre), nouvelle(genre)
+    for url, valeur in ((a, True), (b, 1)):
+        stockage.preparer(url)
+        e = stockage.moteur(url)
+        t = stockage._tables(e).tables[f"{stockage.SCHEMA}.agno_sessions" if genre == "postgres" else "agno_sessions"]
+        with stockage.ecriture(e) as x:
+            x.execute(insert(t).values(session_id="s", session_type="agent", created_at=1, summary=valeur))
+    assert stockage.empreintes(a)["agno_sessions"] != stockage.empreintes(b)["agno_sessions"]
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason="sans Postgres d'essai")
+def test_une_erreur_de_la_base_ne_cite_aucune_valeur(nouvelle):
+    """Le DETAIL de Postgres cite la clé en double ; le texte écrit au journal (stockage.message) n'en garde que le type
+    et la contrainte."""
+    url = nouvelle("postgres")
+    stockage.migrer(url)
+    t = stockage.Contacts(url)._t
+    stockage.Contacts(url).noter(P1, 1.0)
+    try:
+        with stockage.ecriture(stockage.moteur(url)) as c:
+            c.execute(t.insert().values(personne=P1, dernier_entrant=2.0))
+    except IntegrityError as e:
+        assert P1 in str(e)  # ce que le journal écrivait avant
+        texte = stockage.message(e)
+        assert P1 not in texte and "UniqueViolation" in texte and "megga_contacts_pkey" in texte
+    else:
+        raise AssertionError("doublon accepté")
