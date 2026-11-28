@@ -33,6 +33,8 @@ const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail
   "recopie_restauration", "base_effacements", "base_purge"]);
 // Le service « restauration » est suivi par l'alarme, toutes les quelques secondes, jusqu'à l'arrêt de son conteneur.
 const SUIVI_RESTAURATION_MS = 5_000;
+// Sans compte rendu, l'arrêt du service ne se constate pas avant ce délai après son lancement.
+const DEMARRAGE_RESTAURATION_MS = 30_000;
 // L'export quotidien (plan, 2.2 et 5.11) : après 1 h UTC, une fois par jour ; un échec se réessaie 30 minutes plus tard.
 const EXPORT_HEURE_UTC = 1;
 const EXPORT_REESSAI_MS = 30 * 60_000;
@@ -543,11 +545,17 @@ class AgentClient extends Conteneur {
       await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
       return true;
     }
-    if (c.running && maintenant - rest.lance < RESTAURATION_MAX_MS) {
+    // Le service tourne encore ; ou il vient d'être lancé, sans compte rendu : un conteneur qui démarre peut ne pas encore
+    // paraître allumé, et il ne faut jamais conclure à un arrêt qu'il n'a pas fait.
+    const jeune = !rest.rapport && maintenant - rest.lance < DEMARRAGE_RESTAURATION_MS;
+    // Le compte rendu arrivé, le service a fini (il ne l'envoie qu'après l'arrêt propre de Litestream) : on conclut.
+    if (!rest.rapport && (c.running || jeune) && maintenant - rest.lance < RESTAURATION_MAX_MS) {
       await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
       return true;
     }
-    if (c.running) await arreterEnDouceur(c, { alerter: (quoi, m) => this.noterAlerte(quoi, `restauration trop longue : ${m}`) });
+    // Encore allumé avec un compte rendu : un conteneur relancé par la plateforme après la fin du service (même bail, il
+    // refuse faute de secret ; vu sur le banc local) ; sans compte rendu : un service trop long. Arrêté dans les deux cas.
+    if (c.running) await arreterEnDouceur(c, { alerter: (quoi, m) => this.noterAlerte(quoi, rest.rapport ? `après la restauration : ${m}` : `restauration trop longue : ${m}`) });
     await r.retirerBail();
     await r.terminerRestauration();
     await this.finirRestauration(maintenant);
@@ -556,6 +564,7 @@ class AgentClient extends Conteneur {
 
   /** La fin d'une restauration : l'historique, l'alerte d'un échec, et le dégel si la restauration l'avait posé. */
   async finirRestauration(maintenant = Date.now()) {
+    this.cacheSuivi?.clear(); // le suivi gardé en mémoire date d'avant la restauration
     const rest = (await this.recopie().charger()).restauration;
     const ok = rest.etape === "finie";
     const historique = (await this.ctx.storage.get("restaurations")) ?? [];
@@ -583,6 +592,7 @@ class AgentClient extends Conteneur {
   async effacerPersonne(personne) {
     if (!PERSONNE_A_EFFACER.test(String(personne ?? ""))) throw new Error("personne : un numéro au format +41… ou un identifiant d'API");
     const { nouvelle } = await this.registre().inscrire(personne);
+    this.cacheSuivi?.clear(); // le suivi gardé en mémoire ne montre plus sa conversation
     const n = await this.registre().nombre();
     if (n >= EFFACEMENTS_ALERTE && n % 1000 === 0) await this.noterAlerte("base_effacements", `${n} personnes au registre d'effacements`);
     const optionB = await this.recopie().active();

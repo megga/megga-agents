@@ -128,7 +128,7 @@ La seule source des cibles du plan ; à valider par Julien.
 - `onlyIf` de R2 pour une écriture en création seule ;
 - l'arrêt d'un conteneur par la plateforme (déploiement, maintenance d'un hôte) : SIGTERM, et le délai réellement laissé ;
 - en phase 2 : l'effet de `BEGIN IMMEDIATE` sur la boucle asyncio, puisqu'Agno appelle sa base en synchrone (mesuré en phase 2 : négligeable à une charge plausible, des secondes à saturation ; ADR-009, R24) ;
-- en phase 3 : la fenêtre réelle de restauration à un instant donné avec la rétention de Litestream.
+- en phase 3 : la fenêtre réelle de restauration à un instant donné avec la rétention de Litestream (mesurée en accéléré en phase 3 : de la rétention des instantanés à maintenant, à la seconde dans la rétention du niveau 0, au pas du niveau 1 au-delà ; soit en production de 7 à 8 jours, à la seconde sur 5 minutes et à 30 secondes au-delà ; la durée réelle reste à voir par l'exercice mensuel, phase-3.md).
 
 ## 3. La charge
 
@@ -247,7 +247,7 @@ Les noms sont sous `.internal`, un domaine réservé à l'usage privé : sans in
 **L'entrée des exports** (`http://exports.megga.internal`) :
 - elle n'accepte que l'écriture d'un export, dont elle choisit elle-même la clé (`quotidien/<propriétaire>/<horodatage>-<aléa>`), en création seule, avec un plafond de taille et de nombre par jour ; un export plus gros qu'une requête part en plusieurs parties ;
 - elle ne rend un export en lecture qu'au service `restauration`, désigné par l'objet dans les props ;
-- les exports sont chiffrés dans le conteneur par enveloppe, avec la seule clé publique de MEGGA ; la clé privée reste hors de la plateforme (question 7).
+- les exports sont chiffrés dans le conteneur par enveloppe, avec la seule clé publique de MEGGA ; la clé privée reste hors de la plateforme (question 7). Pour une restauration, la personne qui garde la clé privée ouvre sur son poste la clé de données de cet export seul ; l'objet la remet une fois au service, puis l'oublie (fait en phase 3, ADR-013).
 
 ### 5.5 Le conteneur : l'amorce, Litestream et SQLite
 
@@ -267,9 +267,11 @@ Les noms sont sous `.internal`, un domaine réservé à l'usage privé : sans in
 
 **SQLite**, réglé dans `stockage.moteur` dès la création du moteur, sur chaque connexion, sous SQLite seulement : `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `secure_delete=ON` (fait en phase 1), et `wal_autocheckpoint=0` sous Litestream seulement (`MEGGA_RECOPIE=1`), puisqu'il mène alors les points de contrôle ; sans lui, le WAL grandirait sans fin. Les transactions d'écriture de nos tables passent par `stockage.ecriture`, qui commence par `BEGIN IMMEDIATE` (ADR-009 ; pas la recette entière de SQLAlchemy, qui romprait les transactions qu'Agno ouvre lui-même) ; les empreintes lisent dans une seule transaction `BEGIN DEFERRED`, qui ne bloque pas les écritures ; l'export lit une copie prise par `VACUUM INTO` (fait en phase 2 : 0,2 s pour une base de 96 Mio, contre 5,5 s pour l'export entier qu'elle ne retient plus).
 
-**Les écritures critiques** : l'atelier n'acquitte un événement de Stripe, et la console une écriture de sécurité (session révoquée, mot de passe, double authentification, clé d'accès), qu'après une recopie confirmée par la socket de contrôle. À défaut : 6.4 et 6.5.
+**Les écritures critiques** : l'atelier n'acquitte un événement de Stripe, et la console une écriture de sécurité (session révoquée, mot de passe, double authentification, clé d'accès), qu'après une recopie confirmée par la socket de contrôle. À défaut : 6.4 et 6.5. Fait en phase 3 pour Stripe et l'effacement d'une personne (`base_locale.confirmer`, ADR-015) ; la console suivra en phase 6.
 
-**La santé** (`/sante`) : 503 pendant la restauration ou en cas de refus, avec la raison ; sinon la version des tables, la révision de l'image, la taille de la base, l'heure du dernier commit, l'écart de recopie (en TXID) et la place libre du disque (fait en phase 1).
+**Le registre d'effacements et le service « restauration »** (phase 3) : après la restauration, avant Litestream, l'amorce rejoue le registre d'effacements de la cellule (`GET /_effacements` à la réserve, avec le secret du bail ; un rejeu en échec est un refus). Le service « restauration » restaure à un instant donné (`restore -timestamp`, l'état vérifié sous le témoin de la source) ou importe un export, rejoue le registre, recopie dans la lignée neuve, attend que tout soit dans R2 (la socket de contrôle), arrête Litestream en douceur, puis rend compte (`POST /_restauration`) ; ADR-012.
+
+**La santé** (`/sante`) : 503 pendant la restauration ou en cas de refus, avec la raison ; sinon la version des tables, la révision de l'image, la taille de la base, l'heure du dernier commit, l'écart de recopie (en TXID, et en secondes depuis la phase 3) et la place libre du disque (fait en phase 1).
 
 **Les tables de Litestream** (`_litestream_*`) ne sont jamais exportées, importées ni comptées : l'export, l'import et les empreintes suivent une liste explicite de tables (`megga_*`, `agno_*`).
 
@@ -324,10 +326,10 @@ Les attentes de verrou (`banc/mesure_verrous.py`) : à une charge plausible, sou
 
 ### 5.9 Cycle de vie et effacement
 
-- **La rétention chaude** (2.2) : au-delà, les tours et le fil sont versés dans l'export mensuel, puis supprimés. La mémoire d'Agno reste en base.
+- **La rétention chaude** (2.2) : au-delà, les tours et le fil sont versés dans l'export mensuel, puis supprimés. La mémoire d'Agno reste en base. Pas encore construite : elle attend la réponse de Julien à la question 2 (une purge de données de clients ne se construit pas sur une proposition).
 - **La taille** : seuils de 2.2 ; le plan d'action est une rétention plus courte, ou `standard-1`.
-- **L'effacement d'une personne** : une procédure unique, dans toutes les tables (`personne`, `user_id`, `session_id`) ; `secure_delete` efface aussi les pages libérées. La demande entre au registre d'effacements de l'objet, sous une empreinte HMAC à clé, jamais sous le numéro. Le registre est rejoué après toute restauration et tout retour arrière, et joint aux exports.
-- **Les copies plus anciennes** : la recopie dans sa fenêtre de rétention ; les lignées abandonnées, que la porte supprime à la fin de cette fenêtre ; les exports, effacés par les règles de cycle de vie à la fin de leur verrou ; les copies Neon, au retrait de Neon. Ces durées vont dans la politique de confidentialité.
+- **L'effacement d'une personne** : une procédure unique, dans toutes les tables (`personne`, `user_id`, `session_id`) ; `secure_delete` efface aussi les pages libérées. La demande entre au registre d'effacements de l'objet, sous une empreinte HMAC à clé, jamais sous le numéro. Le registre est rejoué après toute restauration et tout retour arrière, et joint aux exports. Fait en phase 3 (`noyau/effacement.py`, `porte/src/effacements.js`, ADR-014 ; le déroulé : [deroules.md](deroules.md), 6).
+- **Les copies plus anciennes** : la recopie dans sa fenêtre de rétention ; les lignées abandonnées, que la porte supprime à la fin de cette fenêtre (192 heures après leur abandon, un passage par jour : fait en phase 3) ; les exports, effacés par les règles de cycle de vie à la fin de leur verrou ; les copies Neon, au retrait de Neon. Ces durées vont dans la politique de confidentialité.
 
 ### 5.10 Sécurité
 
@@ -336,7 +338,7 @@ Les attentes de verrou (`banc/mesure_verrous.py`) : à une charge plausible, sou
 - **Un seul écrivain** : le bail (5.4).
 - **Ce qu'un processus du conteneur peut atteindre** : 5.4.
 - **La chaîne d'approvisionnement** : Litestream épinglé par version et par empreinte. L'image est encore construite par `wrangler deploy` ; elle sera signée et vérifiée quand la porte tirera l'image publiée (`scripts/vers_cloudflare.sh`).
-- **Les verrous** : le seau des exports porte deux règles de verrou (`quotidien/` et `mensuel/`, aux durées de 2.2) et les mêmes règles de cycle de vie, posées avant le premier export. Elles protègent d'une erreur ou d'un conteneur compromis, pas d'un administrateur du compte, qui peut les retirer (question 7). Le seau des recopies n'a pas de verrou : Litestream doit compacter et supprimer.
+- **Les verrous** : le seau des exports porte deux règles de verrou (`quotidien/` et `mensuel/`, aux durées de 2.2) et les mêmes règles de cycle de vie, posées avant le premier export. Elles protègent d'une erreur ou d'un conteneur compromis, pas d'un administrateur du compte, qui peut les retirer (question 7). Le seau des recopies n'a pas de verrou : Litestream doit compacter et supprimer. Les commandes, à jouer sur l'accord de Julien : [deroules.md](deroules.md), 1.
 - **L'audit** : chaque restauration, export à la demande, effacement et bascule passe par une route d'administration journalisée (qui, quand, quel propriétaire, sans contenu).
 
 ### 5.11 Fiabilité, sauvegarde et reprise
@@ -358,6 +360,8 @@ Leurs RPO et RTO sont en 2.2.
 5. Relancer le service normal, lever le gel, rejouer les webhooks gardés.
 
 **Restaurer depuis un export** : le même déroulé ; le service `restauration` lit l'export par l'entrée des exports et l'importe dans une base vide.
+
+**Fait en phase 3** (ADR-012) : la route rend tout de suite ; l'alarme de l'objet mène les étapes 2 à 5 (elle reprend où elle en était après un redémarrage de l'objet) ; la bascule exige le compte rendu du service et un témoin au moins égal à son TXID ; un instant se cherche dans la lignée qui était la courante à cet instant ; un échec laisse la cellule gelée sur sa lignée, avec l'alerte `recopie_restauration`. Les déroulés : [deroules.md](deroules.md), 4 et 5.
 
 **Les exercices** : chaque mois, sur le client des exercices (6.3), une restauration à un instant donné, une restauration depuis un export et une panne brutale sous écriture, chronométrées. Une sauvegarde jamais restaurée ne compte pas.
 
@@ -383,6 +387,7 @@ Leurs RPO et RTO sont en 2.2.
 - **Les SLI suivis** : l'écart de recopie (en TXID et en secondes), la durée de restauration au démarrage, la taille de chaque base, le temps de base par tour, les refus de bail, les refus de restauration, les attentes de bail, les webhooks gardés, l'âge du dernier export réussi, les opérations de R2 par propriétaire, la durée du dernier exercice.
 - **Les alertes**, dans `porte/src/alertes.js` : les seuils de 2.2 ; tout refus de bail ; tout refus de restauration ; toute attente de bail expirée ; tout `destroy()` de dernier recours ; un export manqué deux nuits de suite ; des opérations de R2 anormales.
 - **Le relevé chiffré** : `base_octets`, `restauration_s` et `ecart_recopie_s` rejoignent les chiffres du jour de chaque client, sans contenu.
+- **Fait en phase 3** (ADR-016) : les SLI de la base mesurés par le noyau (l'écart de recopie toutes les 5 secondes, en histogramme par jour ; le retard de la boucle asyncio ; les attentes du verrou d'écriture ; les écritures confirmées ; la restauration au démarrage), portés par le relevé, rangés dans les chiffres du jour, jugés par l'objet à chaque relevé (`alertesDeLaBase`) ; l'âge du dernier export ; la durée de chaque restauration dans `GET …/base` (`restaurations`). Pas encore : le temps de base par tour (à tirer du journal des tours) et les opérations de R2 par propriétaire au-delà des plafonds.
 
 ### 5.13 Coûts (estimé)
 
@@ -598,6 +603,79 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 - **Validation** : `tests/test_plans.py`, `tests/test_portabilite.py` ; la migration 3 jouée sur la branche Neon de `megga-estates`.
 - **Références** : SQLAlchemy 2.1.8 (`sqlite_strict`, `ddl_if`, `sqlite_where`, `postgresql_where`) ; SQLite 3.46, tables `STRICT`, index partiels, `EXPLAIN QUERY PLAN` ; lus le 28.11.2026.
 
+### ADR-012 : les lignées et la restauration
+
+- **Décision** : une restauration (à un instant donné, ou depuis un export) écrit toujours une lignée neuve, jamais une lignée déjà donnée, sous le gel. La porte l'ouvre (elle valide la demande avant tout arrêt), gèle et arrête la cellule en douceur, puis son alarme lance le service « restauration » (un conteneur sans secret ni configuration, avec la réserve et l'entrée des exports) et le suit jusqu'à son arrêt. Elle ne bascule sur la lignée neuve qu'avec le compte rendu du service (`POST /_restauration`, avec le secret du bail : le TXID recopié) et un témoin au moins égal à ce TXID ; sinon la lignée est abandonnée et la cellule reste gelée sur l'ancienne, avec une alerte. Chaque lignée garde l'heure où elle est devenue la courante et celle où elle a cessé de l'être ; un instant se cherche dans la lignée qui était la courante à cet instant, jamais dans une lignée qui ne l'a jamais été. Une lignée abandonnée se garde 192 heures (la rétention des instantanés), puis la porte la supprime (un passage par jour, 10 000 fichiers au plus).
+- **Contexte** : plan, 5.11 (le déroulé), R6 (une bascule mal faite), la fenêtre de 7 jours (2.2).
+- **Hypothèses** : une restauration est rare et décidée par une personne ; une demi-heure de gel est acceptable pour elle (les webhooks sont gardés).
+- **Alternatives** :
+  - restaurer dans la lignée courante (écraser) : écarté, la création seule et le témoin l'interdisent, et une restauration ratée détruirait la seule copie ;
+  - basculer au premier fichier de la lignée neuve (le critère des lignées neuves de la phase 1) : écarté, pour une restauration depuis un export le premier fichier peut précéder la fin de l'import ; le compte rendu dit que tout y est ;
+  - mener la restauration dans un appel d'administration qui attend : écarté, un appel coupé ou un objet redémarré la laisserait à moitié ; l'alarme reprend où elle en était ;
+  - garder les lignées abandonnées sans fin : écarté, elles portent des personnes effacées (5.9).
+- **Justification** : les cinq exercices locaux et le banc (phase-3.md, 2.2 et 2.5) ; l'exercice de la bascule interrompue a trouvé, et fait corriger, le choix d'une lignée de restauration abandonnée comme source d'un instant.
+- **Compromis** : une restauration gèle la cellule pendant toute sa durée ; le service normal ne repart qu'après la bascule ; la suppression automatique des lignées abandonnées efface des objets de R2 sans autre accord que celui du déploiement.
+- **Risques** : R6, R30, R31.
+- **Validation** : `porte/test/restauration.test.js`, `tests/test_exercices.py`, `banc/scenario_phase3.py`.
+- **Conséquences** : `PROTOCOLE` passe à 2 (l'amorce lit les deux) ; `/_etat` rend la demande au service « restauration », et la clé de données d'un export une seule fois, avec le secret ; l'atelier attend sa phase (5) pour ces routes.
+- **Références** : le code de Litestream 0.5.18 (`replica.go`, `CalcRestorePlan` ; `store.go` et `compactor.go`, la rétention), lu le 28.11.2026.
+
+### ADR-013 : le chiffrement des exports
+
+- **Décision** : un chiffrement par enveloppe dans le conteneur (`noyau/sauvegarde.py`). Une clé de données de 32 octets par export chiffre le contenu (l'export au format 2, compressé) en AES-256-GCM par morceaux de 1 Mio, le numéro du morceau et un drapeau « dernier » dans le nonce, l'empreinte de l'en-tête en données associées ; elle est enveloppée pour la clé publique de MEGGA (X25519, une clé éphémère par export, HKDF-SHA256, AES-256-GCM). Le conteneur n'a que la clé publique (`SAUVEGARDES_CLE_PUBLIQUE`, une variable du Worker) ; sans elle, aucun export. Pour restaurer depuis un export, la personne qui garde la clé privée ouvre sur son poste l'enveloppe de cet export seul, et donne sa clé de données à la route de restauration ; la porte la remet une fois au service, puis l'oublie.
+- **Contexte** : plan, 5.4, 5.10 (aucun secret dans un conteneur sauf la clé publique) et 5.11 (la restauration depuis un export se fait dans la plateforme).
+- **Hypothèses** : la clé privée vit hors de la plateforme (question 7) ; `cryptography` est déjà une dépendance du noyau.
+- **Alternatives** :
+  - le format d'`age` : interopérable, mais aucune bibliothèque Python dans nos dépendances, et un second format à suivre ; le nôtre est court, essayé, et se lit par `python -m noyau.sauvegarde dechiffrer` ;
+  - RSA-OAEP pour l'enveloppe : des clés plus lourdes pour la même garantie ;
+  - le chiffrement côté serveur de R2 : les clés restent chez Cloudflare, et ne protègent pas d'un compte compromis ;
+  - donner la clé privée au service « restauration » : écarté, elle ouvrirait tous les exports, et toucherait la plateforme ;
+  - aucun chiffrement : écarté par le plan.
+- **Justification** : `tests/test_sauvegarde.py` (aller et retour à toutes les tailles, chaque retouche refusée : un octet, un morceau enlevé, échangé ou ajouté, l'en-tête, une autre clé) ; les exercices « export » en local et sur le banc.
+- **Compromis** : la clé de données d'un export passe par la porte et le stockage de l'objet le temps d'une restauration ; une perte de la clé privée rend tous les exports illisibles ; l'export clair est réécrit sur le disque du service « restauration » le temps de l'import (le disque éphémère de ce seul conteneur).
+- **Risques** : R28, R29.
+- **Validation** : `tests/test_sauvegarde.py`, `tests/test_exercices.py`.
+- **Conséquences** : le registre d'effacements (ADR-014) voyage chiffré dans chaque export ; `GET /admin/clients/:id/base/exports/<clé>` ne rend que l'en-tête.
+- **Références** : `cryptography` 50.0.2 (X25519, HKDF, AESGCM) ; RFC 7748 (X25519), RFC 5869 (HKDF), NIST SP 800-38D (GCM), Hoang, Reyhanitabar, Rogaway, Vizár, « Online Authenticated-Encryption and its Nonce-Reuse Misuse-Resistance » (la construction STREAM) ; lus le 28.11.2026.
+
+### ADR-014 : le registre d'effacements
+
+- **Décision** : une demande d'effacement entre d'abord au registre de la cellule, dans le stockage de l'objet, sous une empreinte HMAC-SHA256 de l'identifiant de la personne ; la clé du registre, tirée au premier effacement, vit dans l'objet ; une entrée par clé du stockage (`effacement:<empreinte>`). Puis le noyau efface la personne dans toutes les tables, en une transaction (`noyau/effacement.py`), et attend la recopie confirmée. Le registre est rejoué par l'amorce à chaque démarrage d'une cellule de l'option B (avant Litestream : ses écritures entrent dans le premier fichier recopié) et par le service « restauration » ; il est joint, chiffré, à chaque export. Un rejeu en échec est un refus d'ouvrir la base.
+- **Contexte** : plan, 2.1 (4), 5.9, R15.
+- **Hypothèses** : les effacements sont rares (une alerte à 10 000) ; les personnes se désignent par des colonnes connues (`personne`, `partenaire`, `visiteur`, `qui`, `par`, `gestionnaire`, et chez Agno `user_id` et `session_id`).
+- **Alternatives** :
+  - garder le numéro : écarté (le registre serait lui-même une donnée à effacer) ;
+  - une empreinte sans clé : écarté, un numéro de téléphone se retrouve par force brute en quelques minutes ;
+  - une clé dérivée du jeton d'administration : écarté, changer le jeton rendrait le registre illisible ;
+  - rejouer seulement après une restauration à un instant donné : écarté, un effacement fait juste avant une panne brutale (dans le RPO) reviendrait au redémarrage ;
+  - tout le registre dans l'état de la recopie : écarté, cet état est relu deux fois par écriture de la réserve.
+- **Justification** : `tests/test_effacement.py` (les deux moteurs : toutes les tables, les sessions d'Agno, un identifiant d'API sans joker, le rejeu) ; l'exercice « effacement » (confirmé, puis rejoué après une restauration d'avant lui).
+- **Compromis** : une mention de la personne dans le texte d'un autre n'est pas cherchée ; un registre non vide ajoute au démarrage le lancement d'un processus Python (moins de 2 s) ; le registre ne se rejoue pas sur Neon avant le service `migration` de la phase 4.
+- **Risques** : R15, R32.
+- **Validation** : `tests/test_effacement.py`, `porte/test/restauration.test.js` (l'empreinte calculée par la porte est celle du noyau), `tests/test_exercices.py`.
+- **Références** : RFC 2104 (HMAC) ; RGPD, article 17 ; lus le 28.11.2026.
+
+### ADR-015 : les écritures critiques confirmées par la recopie
+
+- **Décision** : sous l'option B, une écriture critique n'est acquittée qu'après `POST /sync` avec `wait` sur la socket de contrôle de Litestream (la recopie locale du WAL, puis l'envoi dans R2), et un TXID recopié au moins égal au TXID local (`base_locale.confirmer`, 10 s au plus). Aujourd'hui : un événement de Stripe (l'atelier répond 503 sinon, et Stripe le renvoie : son traitement se rejoue sans doublon) et un effacement. Hors de l'option B (Postgres), le commit suffit.
+- **Contexte** : plan, 2.2 (RPO nul pour les écritures critiques), 5.5, R1, R18.
+- **Alternatives** : une recopie plus fréquente pour tous (`sync-interval` plus court : des écritures de R2 en plus pour chaque client, et toujours une perte possible) ; garder ces écritures dans D1 (un second magasin) ; ne rien confirmer (le RPO d'une seconde pour un paiement).
+- **Justification** : l'exercice « effacement » : confirmé en 40 ms en local ; mesuré sur le banc (phase-3.md).
+- **Compromis** : une écriture critique attend un aller et retour vers R2 ; une réserve ou un R2 indisponibles font refuser l'événement de Stripe (il revient).
+- **Validation** : `tests/test_exercices.py` (effacement confirmé, vrai Litestream) ; `tests/test_stripe.py` (hors option B, rien ne change).
+- **Conséquences** : la console (phase 6) suivra la même règle pour ses écritures de sécurité, ou les gardera dans D1 (question 4).
+- **Références** : le code de Litestream 0.5.18 (`server.go`, `handleSync` ; `store.go`, `SyncDB` ; `db.go`, `SyncAndWait`), lu le 28.11.2026.
+
+### ADR-016 : les SLI, les alertes et le relevé chiffré de la base
+
+- **Décision** : le noyau mesure en mémoire, sous l'option B, l'écart de recopie toutes les 5 secondes (en TXID, et en secondes : nul quand tout est recopié, sinon le temps depuis la dernière recopie réussie, que Litestream note), en histogramme par jour ; le retard de la boucle asyncio ; les attentes du verrou d'écriture de nos transactions ; les écritures confirmées ; la durée de la restauration au démarrage (mesurée par l'amorce). Le relevé chiffré les porte (`base`), avec la taille de la base et la place libre ; la porte les range dans les chiffres du jour (`base_octets`, `restauration_s`, `ecart_recopie_s`) et les juge à chaque relevé contre les seuils de 2.2, écrits dans `porte/src/alertes.js` : une alerte de la base devient une panne en cours de la cellule (la règle « Panne du conteneur » de la console l'envoie), levée d'elle-même quand la mesure redescend. S'y ajoutent l'âge du dernier export (deux nuits manquées), la taille du registre d'effacements, et les alertes de la phase 1 (refus, bail, témoin, plafonds, arrêt de dernier recours).
+- **Contexte** : plan, 5.12, R24.
+- **Alternatives** : des règles réglables dans la console (la console ne se touche pas avant sa phase) ; Workers Analytics Engine (un magasin de plus, sans mesure qui l'exige) ; un échantillonnage plus serré (le coût d'un appel à la socket par seconde, sans gain pour un seuil à 10 s).
+- **Justification** : les seuils sont ceux du plan ; les mesures sont essayées (`porte/test/restauration.test.js`) et relevées sur le banc.
+- **Compromis** : les SLI vivent en mémoire et repartent à zéro au redémarrage du conteneur (le relevé de la porte en garde l'état toutes les 15 minutes) ; le p95 est la borne haute d'une tranche (prudent).
+- **Risques** : R24, R33.
+- **Validation** : `porte/test/restauration.test.js` (les seuils, le relevé), `tests/test_exercices.py`.
+
 ## 9. Le registre des risques
 
 | N° | Risque | Probabilité | Impact | Parade | Responsable |
@@ -607,7 +685,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 | R3 | Deux écrivains, ou une écriture en cours au changement de bail | faible | fort | le bail, l'attente des écritures en cours, le témoin, la création seule (5.4) ; essayés en local en phase 1, sur le banc à faire | Julien |
 | R4 | Base plus grosse que le disque, ou restauration trop longue | faible | moyen | seuils, rétention, `standard-1` | Julien |
 | R5 | Écarts de sémantique entre SQLite et Postgres | moyenne | moyen | contraintes `CHECK`, tables `STRICT` ; essais sur les deux moteurs ; `LIKE`, `lower()` et le tri essayés et laissés hors du code (phase 2) ; deux écarts du schéma d'Agno connus (5.8) | Julien |
-| R6 | Bascule de lignée mal faite après une restauration | moyenne | moyen | lignée « en préparation », témoin, exercice d'interruption | Julien |
+| R6 | Bascule de lignée mal faite après une restauration | faible | moyen | lignée neuve à chaque restauration, bascule seulement avec le compte rendu du service et le témoin, jamais une lignée qui n'a pas été la courante comme source (ADR-012) ; exercice d'interruption joué en local (phase 3), à rejouer sur le banc | Julien |
 | R7 | Bascule pendant un appel par API | faible | faible | prévenir ; créneau creux | Julien |
 | R8 | Dépendance à une seule plateforme | certaine | moyen | format ouvert (SQLite, LTX), export JSONL, code bi-moteur ; zone suisse et installation chez le client sur Postgres | Thomas |
 | R9 | Un conteneur repart sur Neon pendant la copie | certaine sans parade | fort | gel testé en premier ; droit d'écriture Neon retiré dès le gel | Julien |
@@ -616,19 +694,26 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 | R12 | Base Neon de la console supprimée avant sa migration | faible | fort | console en phase 6, avant le retrait | Julien |
 | R13 | Dépendance à Litestream, ou écart entre la réserve et ses opérations après une mise à jour | certaine | moyen | version épinglée par son empreinte (image et intégration continue) ; liste blanche stricte tirée de la capture ; aller et retour réel en intégration continue (`tests/test_amorce.py`, `tests/recopie/essai_image.py`) ; exports indépendants | Julien |
 | R14 | Le mode de placement `default`, déprécié, sert la porte et la console | certaine | moyen | suivre les annonces de Cloudflare ; passage au mode `durable_object` dans un chantier à part | Julien |
-| R15 | Effacement d'une personne défait par une restauration ou un retour arrière | moyenne | fort | registre d'effacements rejoué | Julien |
+| R15 | Effacement d'une personne défait par une restauration ou un retour arrière | faible | fort | registre d'effacements rejoué à chaque démarrage et par le service « restauration », joint à chaque export (ADR-014 ; essayé en phase 3) ; sur Neon, par le service `migration` de la phase 4 | Julien |
 | R16 | Un processus du conteneur atteint la réserve | faible | fort | ADR-008 : noms internes refusés (barrière faible : aiguillage par `Host`), secret par bail remis une fois et passé par un tube, clés bornées, création seule, témoins ; reste ouvert à un code malveillant dans le noyau, qui peut lire la mémoire de Litestream (pas de restriction de ptrace sur la plateforme) ou employer sa socket de contrôle ; parade à trancher : Litestream sous un autre utilisateur | Julien |
 | R17 | Arrêt par la plateforme sans SIGTERM, ou trop court | faible | moyen | un déploiement du Worker n'arrête pas un conteneur (mesuré) ; les conteneurs pilotés par un objet ne participent pas aux déploiements progressifs (documentation), la porte les redémarre en douceur ; la maintenance d'un hôte n'est pas documentée : RPO de 2.2 dans le pire cas | Julien |
 | R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | recopie confirmée, ou D1 (question 4) | Julien |
 | R19 | Un conteneur périmé a répondu à un message dont l'écriture est ensuite refusée (la réponse est partie, la conversation ne la garde pas) | faible | faible | le successeur ne prend le bail que si l'objet croit l'ancien arrêté ; l'ancien s'arrête au premier refus ; la perte reste dans le RPO de 2.2 | Julien |
-| R20 | Un refus de l'amorce qui dure (recopie abîmée) : la cellule ne sert pas, avec une alerte à chaque nouvel essai | faible | fort | webhooks gardés 24 heures ; alerte « refus » ; déroulé de reprise (phase 3) ; restauration depuis un export | Julien |
+| R20 | Un refus de l'amorce qui dure (recopie abîmée) : la cellule ne sert pas, avec une alerte à chaque nouvel essai | faible | fort | webhooks gardés 24 heures ; alerte « refus » ; déroulés de reprise écrits (deroules.md) ; restauration à un instant donné ou depuis un export, essayées en phase 3 | Julien |
 | R21 | Un gel de plus de 24 heures perd les webhooks les plus vieux (la garde les tient 24 heures, 200 au plus) | faible | moyen | une bascule dure des minutes ; le dégel rejoue ; alerte à 100 gardés (2.2) | Julien |
 | R22 | Une cellule passée à l'option B avant la migration 0005 de l'annuaire, ou un déploiement sans les seaux des recopies | faible | moyen | la porte n'active aucune cellule en phase 1 ; sans les seaux, wrangler deploy échoue au lieu de servir à moitié ; ordre écrit dans phase-1.md | Julien |
 | R23 | L'alarme de veille relance le conteneur d'une cellule toutes les 4 minutes, même hors service voulu (vu sur le banc) | certaine | faible | voulu pour les clients (un client ne dort jamais) ; le gel l'arrête ; pour un banc ou une cellule d'exercice, geler à la fin | Julien |
-| R24 | La boucle asyncio bloquée par le verrou d'écriture de SQLite : Agno écrit en synchrone sur la boucle, et le gestionnaire d'attente de SQLite dort par paliers | faible à la charge d'un client, certaine à saturation | moyen (des réponses en retard de quelques secondes) | transactions courtes ; journal au-delà d'une seconde d'attente ; SLI en phase 3 ; au besoin, la base asynchrone d'Agno (ADR-009). Mesuré : 25 ms au plus à une charge plausible, 3,7 s à saturation avec Litestream | Julien |
+| R24 | La boucle asyncio bloquée par le verrou d'écriture de SQLite : Agno écrit en synchrone sur la boucle, et le gestionnaire d'attente de SQLite dort par paliers | faible à la charge d'un client, certaine à saturation | moyen (des réponses en retard de quelques secondes) | transactions courtes ; journal au-delà d'une seconde d'attente ; SLI et alerte `base_verrou` au-delà d'une seconde (attente du verrou ou boucle bloquée, ADR-016) ; au besoin, la base asynchrone d'Agno (ADR-009). Mesuré : 25 ms au plus à une charge plausible, 3,7 s à saturation avec Litestream | Julien |
 | R25 | Une sauvegarde au format 2 rechargée par l'image précédente, ou une sauvegarde au format 1 par celle-ci | faible | faible | refus bruyant (« format inconnu », ou le format 1 sans `ancien_format`), jamais un import à moitié | Julien |
 | R27 | Un import qui efface la bonne base avec un mauvais export (une source mal tapée, un autre client, un export vide) | faible | fort | refusé : base source absente, propriétaire gardé dans la base différent, export sans données pour une base pleine (une base démarrée sans rien comprise), export tronqué ; essayé en phase 2 (constats des deux relectures). Reste : une base d'avant le premier démarrage de cette image n'a pas encore de propriétaire gardé | Julien |
 | R26 | La migration 3 (les index de 5.8) change la base Postgres de chaque client au premier démarrage de la nouvelle image | certaine au déploiement | faible | `CREATE INDEX IF NOT EXISTS` et `DROP INDEX IF EXISTS` sur de petites tables, dans la transaction de la migration ; jouée sur la branche Neon de `megga-estates` (1,1 s) ; l'image précédente démarre sur une base à la version 3 | Julien |
+| R28 | La clé privée des sauvegardes perdue : tous les exports illisibles | faible | fort | deux exemplaires hors ligne (question 7) ; l'identifiant de la clé dans chaque en-tête ; la recopie de Litestream reste, indépendante | Julien |
+| R29 | La clé de données d'un export, donnée pour une restauration, lue hors du service | faible | moyen | elle n'ouvre que cet export ; remise une fois au service, effacée à la fin de la restauration ; jamais dans un journal ; l'accès à la route est celui de l'administration | Julien |
+| R30 | La suppression automatique des lignées abandonnées efface la mauvaise | faible | fort | jamais la courante, sa source, ni celles d'un bail ou d'une restauration en cours ; le préfixe tiré du dossier du propriétaire et du numéro ; seulement 192 heures après l'abandon ; essayé (`restauration.test.js`) ; journalisée | Julien |
+| R31 | Une restauration à un instant donné lit l'horodatage de chaque fichier de la lignée (un `HEAD` par fichier, 50 à la fois) : environ 26 000 fichiers sur 8 jours, à travers l'interception | moyenne | moyen (le RTO de 15 minutes) | à mesurer sur le banc (une lignée de 8 jours fabriquée, `restore -dry-run`) ; des instantanés plus fréquents n'y changent rien (tous les fichiers sont lus) ; au besoin, une fenêtre plus courte | Julien |
+| R32 | Le rejeu du registre à chaque démarrage : un registre long ralentit le démarrage, un rejeu en échec bloque la cellule (refus) | faible | moyen | rejeu seulement si le registre n'est pas vide ; alerte à 10 000 entrées ; un refus garde les webhooks et alerte | Julien |
+| R33 | Les seuils des alertes de la base, fixés dans la porte, ne se règlent pas dans la console | certaine | faible | les seuils du plan (2.2) ; une alerte devient une panne en cours, envoyée par la règle « Panne du conteneur » ; réglables quand la console sera migrée (phase 6) | Julien |
+| R34 | Le banc local (des images amd64 émulées sur un Mac) fait planter Litestream (« fatal error: fault ») et retarde sa recopie : ses mesures de recopie ne valent rien | certaine sur ce poste | faible (une mesure fausse, jamais une donnée) | les exercices de recopie se jugent en natif sur ce poste et sur la vraie plateforme (le banc déployé) ; vu en phase 3 | Julien |
 
 ## 10. Les questions pour Julien
 
@@ -638,9 +723,10 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ?
 5. La date de suppression du projet Neon et de la base de la console.
 6. La création des seaux de production (`megga-recopies-eu`, `megga-recopies-us`, `megga-exports-eu`, `megga-exports-us`), de leurs verrous et de leurs règles de cycle de vie.
-7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ?
+7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ? (Proposition de la phase 3 : tirée sur le poste de Julien par `python -m noyau.sauvegarde cles`, gardée dans son gestionnaire de mots de passe et sur un support hors ligne ; la clé publique dans `porte/wrangler.jsonc`.)
 8. Le banc sert aux mesures de la phase 1 : le supprimer à la fin de celle-ci ?
 9. La création du client des exercices et du canari, deux cellules de `megga-agents` sans donnée réelle.
+10. La suppression automatique des lignées abandonnées par la porte, 192 heures après leur abandon (ADR-012, R30) : l'accepter, ou la garder manuelle ?
 
 ## 11. Références
 
@@ -665,4 +751,5 @@ Consultées les 27 et 28.11.2026.
 - **28.11.2026, phase 0** : l'option A écartée sur la mesure ; Julien choisit l'option B. **Phase 0 bis** : l'option B prouvée sur le banc ; le plan est réécrit pour elle.
 - **28.11.2026, relecture en trois parties** (sûreté des données, sécurité, cohérence) : le mandat devient le bail, avec l'attente des écritures en cours et le témoin ; la restauration se vérifie contre le témoin ; l'arrêt doux passe par `/interne/vider` et un délai d'arrêt réglé ; les noms des propriétaires prennent une famille et une incarnation ; la juridiction vient de la classe ; les exports sont rangés pour deux règles de verrou, avec des règles de cycle de vie ; le retour arrière importe dans des tables vidées ; les tables de Litestream sont écartées ; les écritures critiques sont confirmées ; la réserve devient une liste blanche stricte.
 - **28.11.2026, phase 1** : la capture des opérations de Litestream, la réserve durcie, le bail, le témoin, l'amorce, le gel, l'arrêt doux, Litestream dans l'image ; l'ADR-008 ; deux défauts corrigés grâce aux essais (la source d'une lignée en préparation illisible, un conteneur en refus jamais relancé) ; une revue de sécurité indépendante traitée ; les essais rejoués sur la vraie plateforme (le banc, deux déploiements sur l'accord de Julien). Compte rendu : [phase-1.md](phase-1.md).
+- **28.11.2026, phase 3** : les lignées et la restauration (à un instant donné, depuis un export) menées par l'alarme de l'objet, la bascule vérifiée par le compte rendu et le témoin ; les exports chiffrés par enveloppe et leurs seaux (verrous et cycle de vie écrits, à poser sur l'accord de Julien) ; le registre d'effacements et la suppression des lignées abandonnées ; les écritures critiques confirmées ; les SLI, les alertes et le relevé chiffré de la base ; les déroulés ([deroules.md](deroules.md)) ; les exercices joués en local avec le vrai Litestream ; les ADR-012 à 016. Compte rendu : [phase-3.md](phase-3.md).
 - **28.11.2026, phase 2** : l'import dans des tables vidées et le format 2 des exports, l'export par `VACUUM INTO`, les empreintes, `BEGIN IMMEDIATE` pour nos écritures, les tables strictes et leurs gardes, les index de 5.8 ; les anomalies de 5.7 essayées sur les deux moteurs (cinq corrigées) ; une relecture indépendante traitée (deux chemins de perte de données fermés) ; l'aller et retour Neon, SQLite, Neon sur une branche de `megga-estates` (créée sur l'accord de Julien) ; les ADR-009 à 011. Compte rendu : [phase-2.md](phase-2.md).

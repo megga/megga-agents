@@ -471,7 +471,9 @@ export class EtatRecopie {
     if (quand < m - RETENTION_LIGNEE_MS) throw new RefusRecopie("restauration", "instant hors de la fenêtre de restauration");
     const candidates = Object.entries(e.lignees ?? {})
       .map(([n, l]) => ({ n: Number(n), ...l }))
-      .filter((l) => !l.supprimee && (e.temoins[l.n] ?? 0) > 0 && (l.ouverte ?? 0) <= quand && (l.fermee === null || l.fermee === undefined || quand < l.fermee));
+      // Seule une lignée qui a été la courante (ouverte) : la lignée d'une restauration abandonnée n'a jamais servi, et ses
+      // fichiers, écrits pendant la restauration, sont tous datés d'après l'instant qu'elle restaurait (vu à l'exercice).
+      .filter((l) => !l.supprimee && Number.isFinite(l.ouverte) && (e.temoins[l.n] ?? 0) > 0 && l.ouverte <= quand && (l.fermee === null || l.fermee === undefined || quand < l.fermee));
     // Une cellule d'avant la phase 3 n'a pas d'historique : sa lignée courante l'est depuis toujours.
     if (!candidates.length && !e.lignees?.[e.lignee] && (e.temoins[e.lignee] ?? 0) > 0) return e.lignee;
     if (!candidates.length) throw new RefusRecopie("restauration", "aucune lignée ne contient cet instant");

@@ -115,6 +115,26 @@ test("une restauration sans compte rendu, ou au témoin trop bas, est abandonné
   }
 });
 
+test("un instant ne se cherche jamais dans la lignée d'une restauration abandonnée, même pleine (trouvé par l'exercice local)", async () => {
+  const { etat, h } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 4);
+  h.t += 10_000;
+  const quand = h.t;
+  h.t += 10_000;
+  await etat.retirerBail();
+  await etat.ouvrirRestauration({ quand });
+  await etat.nouveauBail("restauration");
+  await ecrire(etat, 1); // la lignée 2 reçoit tout l'état restauré, puis le service meurt sans compte rendu
+  await etat.retirerBail();
+  assert.equal((await etat.terminerRestauration()).bascule, false);
+  h.t += 10_000;
+  // La 2 a des fichiers et un témoin, mais n'a jamais été la courante : l'instant se cherche dans la 1.
+  assert.equal(etat.ligneeA(quand), 1);
+  assert.equal((await etat.ouvrirRestauration({ quand })).source, 1);
+});
+
 test("l'instant donné choisit la lignée qui le contient, courante ou abandonnée encore dans la fenêtre", async () => {
   const { etat, h } = etatRecopie();
   await etat.incarnation(undefined);
@@ -320,6 +340,8 @@ test("une restauration en échec laisse la cellule gelée sur sa lignée, avec u
   await o.a.alarm();
   o.c.running = false; // le service s'arrête sans compte rendu
   await o.a.alarm();
+  assert.equal((await o.a.recopie().charger()).restauration.etape, "service", "pas de conclusion dans les 30 s d'un lancement sans compte rendu");
+  await o.a.avancerRestauration(Date.now() + 31_000);
   const e = await o.a.recopie().charger();
   assert.equal(e.lignee, 1);
   assert.ok(await o.a.gel());

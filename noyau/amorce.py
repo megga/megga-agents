@@ -290,8 +290,11 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
     presente = os.path.exists(base)
     resume = {"lignee_lue": lecture, "temoin": temoin, "duree_s": duree, "code": proc.returncode, "octets": os.path.getsize(base) if presente else 0}
     if proc.returncode != 0:
-        derniere = (erreurs.strip().splitlines() or ["?"])[-1][-300:]
-        journal("restauration_echec", code=proc.returncode, erreur=derniere)
+        lignes = erreurs.strip().splitlines() or ["?"]
+        # Une panique de Go finit par sa pile : la ligne utile est celle qui commence par « panic: » (sans secret : le
+        # secret n'est que dans la configuration, passée par un tube).
+        panique = next((l for l in lignes if l.startswith(("panic:", "fatal error:"))), None)
+        journal("restauration_echec", code=proc.returncode, erreur=(panique or lignes[-1])[-300:])
         # Sans -if-replica-exists, Litestream sort en erreur quand la lignée est vide : une recopie vide, témoin non nul.
         if quand and "no matching backup" in erreurs:
             raise Refus("aucun état de la recopie à cet instant (hors de la fenêtre de restauration)")
@@ -361,8 +364,17 @@ def recopier_et_finir(base: str, etat: dict, arret: threading.Event) -> int:
     p = subprocess.Popen([LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}"], pass_fds=(fd,), cwd=dossier,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     os.close(fd)
-    threading.Thread(target=lambda: [sys.stdout.write(l) for l in p.stdout], daemon=True).start()
-    chemin_socket = socket if dossier is None else os.path.join(dossier, socket)
+    def relayer_journal():
+        for ligne in p.stdout:
+            sys.stdout.write(ligne)
+            sys.stdout.flush()
+
+    threading.Thread(target=relayer_journal, daemon=True).start()
+    if dossier is not None:
+        # Un chemin de socket trop long (un poste d'essai) : la socket est nommée depuis le dossier de la base, et l'amorce
+        # s'y place pour la joindre (elle n'a rien d'autre à faire ; ses sous-processus ont des chemins absolus).
+        os.chdir(dossier)
+    chemin_socket = socket
     fin = time.monotonic() + ATTENTE_RECOPIE_S
     txid = 0
     try:

@@ -48,12 +48,18 @@
   "r2_buckets": [
     { "binding": "RESERVE", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" },
     // La phase 1 : le même seau du banc, sous le nom de liaison de la porte (RECOPIES_EU).
-    { "binding": "RECOPIES_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }
+    { "binding": "RECOPIES_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" },
+    // La phase 3 : les exports chiffrés, dans le même seau du banc (sous quotidien/ et mensuel/), sans verrou ni règle de
+    // cycle de vie (ceux des seaux de production attendent l'accord de Julien).
+    { "binding": "EXPORTS_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }
   ],
   // Litestream, vérifié par son empreinte publiée par GitHub (release v0.5.18, linux-x86_64) avant d'être exécuté.
+  // SAUVEGARDES_CLE_PUBLIQUE (phase 3) : une clé d'essai du banc, tirée pour les exercices ; sa clé privée n'est que sur le
+  // poste qui joue les exercices, jamais dans le dépôt. Jamais celle de la production.
   "vars": {
     "LITESTREAM_VERSION": "0.5.18",
-    "LITESTREAM_SHA256": "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea"
+    "LITESTREAM_SHA256": "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea",
+    "SAUVEGARDES_CLE_PUBLIQUE": "gY2BCLNBmrr7VZaNi66Muf+Wdu0K9vnNeDfjCkd+7nc="
   }
   // Secrets : BANC_JETON (le jeton des commandes), NEON_HOTE (hôte et port de Neon, sans identifiant, pour la
   // comparaison de latence). Variable : BANC_REENREGISTRER=0 pour l'essai de l'interception après un déploiement.

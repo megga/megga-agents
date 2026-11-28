@@ -10,6 +10,7 @@ Deux familles d'essais :
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -218,19 +219,25 @@ class Banc:
         conf.update(id="essai-recopie", modeles={"principal": "claude-sonnet-5-5", "secours": None})
         self.conf = json.dumps(conf)
         self.cle = None
+        self.processus: list = []
 
     def harnais(self, action: str, methode: str = "POST"):
         return lire(f"http://127.0.0.1:{self.port_harnais}/_harnais/{action}", methode)[1]
 
-    def demarrer(self, attendre_sante: bool = True, **env_en_plus):
-        d = self.harnais("demarrer")
+    def demarrer(self, attendre_sante: bool = True, service: str = "normal", **env_en_plus):
+        d = self.harnais(f"demarrer?service={service}")
+        assert "port" in d, d
         self.port = port_libre()
+        self.port_exports = d["port_exports"]
         env = {**os.environ, "MEGGA_RECOPIE": "1", "MEGGA_RESERVE_URL": f"http://127.0.0.1:{d['port']}", "MEGGA_LITESTREAM": LITESTREAM,
+               "MEGGA_EXPORTS_URL": f"http://127.0.0.1:{d['port_exports']}",
                "MEGGA_DOSSIER_BASE": str(self.donnees), "DATABASE_URL": f"sqlite:///{self.donnees}/base.db", "PORT": str(self.port),
                "CLIENT_CONFIG": self.conf, "ANTHROPIC_API_KEY": "essai", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.claude.server_address[1]}",
                "AGNO_TELEMETRY": "false", "INTERNE_TOKEN": "interne", "MEGGA_VERIFICATION_BAIL_S": "1", **env_en_plus}
         self.journal = open(self.dossier / f"amorce-{d['port']}.log", "w")
-        p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT)
+        # Un groupe de processus à lui (l'amorce, Litestream, le noyau) : la panne brutale les tue tous d'un coup.
+        p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT, start_new_session=True)
+        self.processus.append(p)
         if attendre_sante:
             for _ in range(150):
                 statut, _ = self.sonder()
@@ -274,6 +281,11 @@ class Banc:
         return code, time.monotonic() - t0
 
     def fermer(self):
+        # Un essai en échec ne laisse rien tourner : chaque démarrage (l'amorce, Litestream, le noyau) est arrêté.
+        for p in self.processus:
+            if p.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
         self.reserve.terminate()
         self.claude.shutdown()
 
