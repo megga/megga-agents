@@ -156,8 +156,7 @@ def avec_litestream(dossier: Path, binaire: str, cadence: float = 0.0) -> dict:
 
 if __name__ == "__main__":
     dossier = Path(sys.argv[1])
-    shutil.rmtree(dossier, ignore_errors=True)  # un dossier de travail à lui : tout ce qu'il contient s'efface
-    dossier.mkdir(parents=True)
+    dossier.mkdir(parents=True, exist_ok=False)  # un dossier neuf : rien d'autre n'y est effacé
     litestream = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
     pg = sys.argv[3] if len(sys.argv) > 3 else None
     sortie = {"date": time.strftime("%Y-%m-%d"), "duree_s": DUREE, "fils": FILS}

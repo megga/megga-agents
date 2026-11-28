@@ -19,7 +19,8 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Column, Float, Integer, String, Text, delete, insert, inspect, select, text, update
+from sqlalchemy import Column, Float, Index, Integer, String, Text, delete, insert, inspect, select, text, update
+from sqlalchemy.exc import IntegrityError
 
 from noyau.stockage import SCHEMA, _table, ecriture
 
@@ -130,8 +131,12 @@ class Abonnements:
             Column("conversations", Integer, nullable=False),
             Column("prix", Float, nullable=False),
             Column("source", String(20), nullable=False),
-            # La facture Stripe d'une recharge prélevée : un événement rejoué ne la compte pas deux fois.
+            # La facture Stripe d'une recharge prélevée : un événement rejoué ne la compte pas deux fois. L'index unique
+            # (une base neuve seulement : une base qui aurait déjà un doublon le garde, et l'import vers SQLite le refusera).
             Column("reference", String(100), nullable=True),
+            Index("ux_megga_recharges_reference", "reference", unique=True, sqlite_where=text("reference IS NOT NULL"),
+                  postgresql_where=text("reference IS NOT NULL")),
+            sqlite_autoincrement=True,
         )
 
     def tous(self) -> dict[str, Abonnement]:
@@ -158,10 +163,15 @@ class Abonnements:
         (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
              "reference": reference}
-        with ecriture(self._e, verrou=f"recharge:{reference}" if reference else None) as c:
-            if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
+        try:
+            with ecriture(self._e, verrou=f"recharge:{reference}" if reference else None) as c:
+                if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
+                    return None
+                c.execute(insert(self._r).values(**r))
+        except IntegrityError:  # l'index unique : une autre image l'a comptée au même instant
+            if reference:
                 return None
-            c.execute(insert(self._r).values(**r))
+            raise
         return r
 
     def _elargir_stripe(self) -> None:
@@ -213,10 +223,17 @@ class Abonnements:
         return None
 
     def statut(self, client: str, statut: str) -> None:
-        """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié)."""
-        a = self.tous().get(client)
-        if a is not None and a.statut != statut:
-            self.regler(client, a.model_copy(update={"statut": statut}))
+        """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
+        la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7)."""
+        t = self._a
+        with ecriture(self._e) as c:
+            v = c.execute(select(t.c.valeur).where(t.c.client == client).with_for_update()).scalar()
+            if v is None:
+                return
+            a = Abonnement.model_validate(json.loads(v))
+            if a.statut != statut:
+                c.execute(update(t).where(t.c.client == client).values(
+                    valeur=json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False), maj_le=time.time()))
 
     def recharges(self, depuis: float) -> list[dict]:
         with self._e.connect() as c:

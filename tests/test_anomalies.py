@@ -1,12 +1,14 @@
 """Les anomalies de concurrence (plan de la base chez Cloudflare, 5.7), sur SQLite et sur Postgres : pour chaque opération
 critique, deux écritures au même instant, et la garantie qui empêche l'anomalie.
 
-  mise à jour perdue d'un abonnement    Postgres : la ligne verrouillée (FOR UPDATE) ; SQLite : BEGIN IMMEDIATE (ecriture)
+  mise à jour perdue d'un abonnement    Postgres : la ligne verrouillée (FOR UPDATE) ; SQLite : BEGIN IMMEDIATE (ecriture) ;
+                                        l'état Stripe (fusionner_stripe) comme le statut (statut, contre regler)
   double recharge d'une même facture    Postgres : un verrou consultatif sur la référence ; SQLite : BEGIN IMMEDIATE
   deux tours d'une session              Postgres : le verrou consultatif d'Agno ; SQLite : le numéro calculé dans l'INSERT
   double prise d'un différé             les deux : DELETE ... RETURNING, une seule instruction
   double réservation d'une proposition  les deux : un UPDATE conditionnel (choix IS NULL)
-  double envoi d'un rappel              les deux : l'état relu sous le verrou de la personne, marqué avant de le rendre
+  double envoi d'un rappel              les deux : réservé dans la base avant l'envoi (attente vers envoi, conditionnel),
+                                        d'un processus à l'autre
 
 Les durées d'attente des verrous sont relevées par banc/mesure_verrous.py (docs/base-cloudflare/phase-2.md)."""
 
@@ -74,6 +76,31 @@ def test_aucune_mise_a_jour_perdue_sur_un_abonnement(nouvelle, genre):
     premier.join()
     assert a.stripe("exemple") == {"client": "cus_1", "abonnement": "sub_1", "recharge_en_cours": True}
     assert attente >= 0.15  # elle a attendu, au lieu de lire l'état d'avant
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_forfait_change_pendant_un_statut_de_stripe_reste(nouvelle, genre, monkeypatch):
+    """Julien change le forfait pendant que le webhook de Stripe change le statut : le nouveau forfait reste. Avant, le
+    statut relisait l'abonnement sur une autre connexion, puis le réécrivait entier : l'ancien forfait revenait."""
+    from atelier import forfaits
+
+    a = Abonnements(nouvelle(genre))
+    a.regler("exemple", Abonnement(forfait="essentiel", statut="actif", debut="2026-11-01"))
+    dedans, vraie = threading.Event(), forfaits.Abonnement.model_copy
+
+    def lente(self, *k, **kw):
+        dedans.set()
+        time.sleep(0.3)  # le statut tient sa transaction ouverte entre sa lecture et son écriture
+        return vraie(self, *k, **kw)
+
+    monkeypatch.setattr(forfaits.Abonnement, "model_copy", lente)
+    webhook = threading.Thread(target=a.statut, args=("exemple", "retard"))
+    webhook.start()
+    assert dedans.wait(5)
+    monkeypatch.setattr(forfaits.Abonnement, "model_copy", vraie)
+    a.regler("exemple", Abonnement(forfait="pro", statut="retard", debut="2026-11-01"))
+    webhook.join()
+    assert a.tous()["exemple"].forfait == "pro"
 
 
 @pytest.mark.parametrize("genre", MOTEURS)
@@ -153,3 +180,39 @@ def test_un_rappel_echu_ne_part_qu_une_fois(nouvelle, genre):
     assert sum(b["libre"] for b in bilans) == 1
     assert sum("appeler M. Martin" in str(j) for j in exp.journal) == 1
     assert rappels.etat(ident) == "envoye"
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_rappel_ne_part_qu_une_fois_d_un_processus_a_l_autre(nouvelle, genre):
+    """Deux conteneurs qui se chevauchent (deux objets Conversations, chacun son verrou par personne) sur la même base :
+    le rappel est réservé dans la base avant l'envoi, il part une fois."""
+    url = nouvelle(genre)
+    rappels = stockage.Rappels(url)
+    exps = [Exp(), Exp()]
+    cs = [Conversations(conf(whatsapp={"numero_id": "100000000000001"}), Agent(), x, contacts=FauxContacts(time.time() - 60),
+                        rappels=stockage.Rappels(url), etats=stockage.Etats(url)) for x in exps]
+    ident = rappels.ajouter(P1, time.time() - 5, "appeler l'agence")
+
+    async def deux():
+        return await asyncio.gather(*(c.envoyer_rappels_echus(time.time()) for c in cs))
+
+    asyncio.run(deux())
+    assert sum("appeler l'agence" in str(j) for x in exps for j in x.journal) == 1
+    assert rappels.etat(ident) == "envoye"
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_rappel_reserve_par_un_conteneur_arrete_repart(nouvelle, genre):
+    """Un conteneur arrêté entre la réservation et l'envoi : au démarrage suivant, le rappel repasse en attente et part."""
+    url = nouvelle(genre)
+    rappels = stockage.Rappels(url)
+    ident = rappels.ajouter(P1, time.time() - 5, "rappeler le notaire")
+    assert rappels.marquer(ident, "envoi", ("attente",))
+    assert not rappels.marquer(ident, "envoi", ("attente",))  # déjà réservé : aucun autre ne le prend
+    assert rappels.echus(time.time()) == []
+    assert rappels.relacher() == 1
+    exp = Exp()
+    c = Conversations(conf(whatsapp={"numero_id": "100000000000001"}), Agent(), exp, contacts=FauxContacts(time.time() - 60),
+                      rappels=rappels, etats=stockage.Etats(url))
+    asyncio.run(c.envoyer_rappels_echus(time.time()))
+    assert sum("rappeler le notaire" in str(j) for j in exp.journal) == 1 and rappels.etat(ident) == "envoye"

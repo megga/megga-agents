@@ -187,7 +187,8 @@ def tube(texte: str) -> int:
 def effacer_local(base: str) -> None:
     dossier, nom = os.path.split(base)
     for f in os.listdir(dossier):
-        if f == nom or f.startswith(nom + "-"):
+        # La base, son WAL, et une copie d'export qu'un export interrompu aurait laissée (stockage.COPIE_EXPORT).
+        if f == nom or f.startswith(nom + "-") or f.startswith(f".{nom}.export-"):
             os.remove(os.path.join(dossier, f))
     shutil.rmtree(os.path.join(dossier, f".{nom}-litestream"), ignore_errors=True)
 

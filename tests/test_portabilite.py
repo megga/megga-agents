@@ -2,14 +2,16 @@
 l'export lu à un seul instant, l'import dans des tables vidées, les séquences, les empreintes identiques sur SQLite et sur
 Postgres, les gardes de SQLite et les écarts de sémantique entre les deux moteurs."""
 
+import datetime as dt
 import itertools
 import json
+import math
 import os
 import time
 import uuid
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import JSON, insert, null, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, StatementError
 
 from atelier.forfaits import Abonnement, Abonnements
@@ -202,7 +204,10 @@ def test_un_export_au_format_1_se_relit(tmp_path):
     lignes = [{"format": 1}, {"table": "megga_fil", "ligne": {"id": "a", "personne": P1, "quand": 1.5, "sens": "recu", "genre": "texte",
                                                              "texte": "ancien"}}]
     (tmp_path / "f1.jsonl").write_text("".join(json.dumps(l) + "\n" for l in lignes), encoding="utf-8")
-    assert stockage.importer(tmp_path / "f1.jsonl", url) == 1
+    # Sans ligne de fin, sa complétude ne se vérifie pas : jamais sans le demander, puisque l'import vide la base.
+    with pytest.raises(ValueError, match="format 1"):
+        stockage.importer(tmp_path / "f1.jsonl", url)
+    assert stockage.importer(tmp_path / "f1.jsonl", url, ancien_format=True) == 1
     assert stockage.Fil(url).messages(P1)[0]["texte"] == "ancien"
 
 
@@ -380,3 +385,160 @@ def test_like_et_tri_des_textes_different_entre_les_moteurs(nouvelle, genre):
     for numero, nom, famille in ((P1, "Zoé Zuber", "Zuber"), (P2, "Élodie Étienne", "Étienne"), ("+41790000003", "Éric Ebner", "ebner")):
         p.inscrire(numero, nom, famille=famille)
     assert [x["nom"] for x in p.lister()] == ["Éric Ebner", "Zoé Zuber", "Élodie Étienne"]  # ordre des points de code, en minuscules
+
+
+# Les constats de la relecture indépendante (docs/base-cloudflare/phase-2.md, 5.1)
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_export_vide_mal_adresse_ou_d_un_autre_ne_vide_pas_la_cible(nouvelle, tmp_path, genre):
+    """L'import efface la cible : une adresse de source mal tapée (une base absente), un export sans aucune ligne, un
+    export d'un autre propriétaire sont refusés, et la cible reste telle qu'elle était."""
+    b = nouvelle(genre)
+    remplir(b, atelier=False)
+    stockage.preparer(b)
+    avant = stockage.empreintes(b)
+    with pytest.raises(FileNotFoundError):
+        stockage.exporter(f"sqlite:///{tmp_path}/bsae.db", tmp_path / "rien.jsonl")
+    assert not (tmp_path / "bsae.db").exists()
+    vide = f"sqlite:///{tmp_path}/vide.db"
+    stockage.moteur(vide).connect().close()  # une base qui existe, sans rien
+    stockage.exporter(vide, tmp_path / "vide.jsonl")
+    with pytest.raises(ValueError, match="export vide"):
+        stockage.importer(tmp_path / "vide.jsonl", b)
+    assert stockage.comparer(avant, stockage.empreintes(b)) == []
+    a = nouvelle("sqlite")
+    stockage.migrer(a)
+    stockage.Fil(a).noter(P1, "recu", "texte", "chez un autre client")
+    stockage.exporter(a, tmp_path / "autre.jsonl", proprietaire="autre-client")
+    with pytest.raises(ValueError, match="autre propriétaire"):
+        stockage.importer(tmp_path / "autre.jsonl", b, proprietaire="megga-estates")
+    assert stockage.comparer(avant, stockage.empreintes(b)) == []
+    assert stockage.importer(tmp_path / "vide.jsonl", b, forcer=True) == 0  # voulu : seulement en le disant
+    assert all(e["lignes"] == 0 for e in stockage.empreintes(b).values())
+
+
+@pytest.mark.parametrize("source,cible", list(itertools.product(MOTEURS, MOTEURS)))
+def test_un_null_json_reste_distinct_d_un_null_sql(nouvelle, tmp_path, source, cible):
+    """Dans une colonne JSON d'Agno, le null JSON et le NULL SQL passent l'aller et retour tels quels, et l'empreinte
+    les distingue (Agno filtre parfois sur IS NULL)."""
+    a = nouvelle(source)
+    stockage.preparer(a)
+    e = stockage.moteur(a)
+    t = stockage._tables(e).tables[f"{stockage.SCHEMA}.agno_sessions" if source == "postgres" else "agno_sessions"]
+    with stockage.ecriture(e) as c:
+        c.execute(insert(t).values(session_id="sql", session_type="agent", created_at=1, summary=null()))
+        c.execute(insert(t).values(session_id="json", session_type="agent", created_at=1, summary=JSON.NULL))
+
+    def nuls(url):
+        t2 = stockage._tables(stockage.moteur(url)).tables[f"{stockage.SCHEMA}.agno_sessions" if "postgres" in url else "agno_sessions"]
+        with stockage.moteur(url).connect() as c:
+            return dict(c.execute(select(t2.c.session_id, t2.c.summary.is_(None))).all())
+
+    assert nuls(a) == {"sql": True, "json": False}
+    stockage.exporter(a, tmp_path / "e.jsonl")
+    b = nouvelle(cible)
+    stockage.importer(tmp_path / "e.jsonl", b)
+    assert nuls(b) == {"sql": True, "json": False}
+    assert stockage.comparer(stockage.empreintes(a), stockage.empreintes(b)) == []
+    eb = stockage.moteur(b)
+    tb = stockage._tables(eb).tables[f"{stockage.SCHEMA}.agno_sessions" if cible == "postgres" else "agno_sessions"]
+    with stockage.ecriture(eb) as c:
+        c.execute(tb.update().where(tb.c.session_id == "json").values(summary=null()))
+    assert stockage.comparer(stockage.empreintes(a), stockage.empreintes(b)) == ["agno_sessions"]
+
+
+def _ligne_type(table, **fixe) -> dict:
+    """Une ligne qui remplit chaque colonne obligatoire d'après son type."""
+    valeurs = {}
+    for col in table.columns:
+        if col.name in fixe or col.nullable:
+            continue
+        py = col.type.python_type
+        valeurs[col.name] = {int: 0, str: "x", bool: True, dict: {"a": 1}, dt.date: dt.date(2026, 11, 28)}.get(py, 0)
+    return {**valeurs, **fixe}
+
+
+@pytest.mark.parametrize("source,cible", list(itertools.product(MOTEURS, MOTEURS)))
+def test_les_empreintes_d_une_table_dont_la_cle_porte_une_date(nouvelle, tmp_path, source, cible):
+    """Les métriques d'Agno ont une date dans leur clé, et un booléen : l'empreinte trie ces clés et passe d'un moteur à
+    l'autre."""
+    a = nouvelle(source)
+    stockage.preparer(a)
+    e = stockage.moteur(a)
+    t = stockage._tables(e).tables[f"{stockage.SCHEMA}.agno_aggregate_metrics" if source == "postgres" else "agno_aggregate_metrics"]
+    with stockage.ecriture(e) as c:
+        for jour in (28, 3, 15):
+            c.execute(insert(t).values(**_ligne_type(t, aggregation_period="daily", date=dt.date(2026, 11, jour), user_id="",
+                                                     completed=jour != 3)))
+    ea = stockage.empreintes(a)
+    assert ea["agno_aggregate_metrics"]["lignes"] == 3
+    stockage.exporter(a, tmp_path / "e.jsonl")
+    b = nouvelle(cible)
+    stockage.importer(tmp_path / "e.jsonl", b)
+    assert stockage.comparer(ea, stockage.empreintes(b)) == []
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_true_et_1_dans_un_json_ne_se_confondent_pas(nouvelle, genre):
+    a, b, c = nouvelle(genre), nouvelle(genre), nouvelle(genre)
+    for url, valeur in ((a, True), (b, 1), (c, True)):
+        stockage.preparer(url)
+        e = stockage.moteur(url)
+        t = stockage._tables(e).tables[f"{stockage.SCHEMA}.agno_sessions" if genre == "postgres" else "agno_sessions"]
+        with stockage.ecriture(e) as x:
+            x.execute(insert(t).values(session_id="s", session_type="agent", created_at=1, session_data={"drapeau": valeur}))
+    # (agno_schema_versions porte l'heure de création des tables : seule la table des sessions se compare ici)
+    ea, eb, ec = (stockage.empreintes(u)["agno_sessions"] for u in (a, b, c))
+    assert ea == ec and ea != eb
+
+
+@pytest.mark.parametrize("source,cible", list(itertools.product(MOTEURS, MOTEURS)))
+def test_une_cle_effacee_n_est_jamais_redonnee(nouvelle, tmp_path, source, cible):
+    """« Oublie la règle 3 » ne vise jamais une règle venue après : la règle 3 oubliée, la suivante prend le 4, sur les
+    deux moteurs (AUTOINCREMENT sous SQLite, la séquence sous Postgres) et après un passage de l'un à l'autre (la
+    prochaine clé dans l'en-tête de l'export)."""
+    a = nouvelle(source)
+    stockage.migrer(a)
+    r = stockage.Regles(a)
+    for i in range(3):
+        r.apprendre(P1, f"règle {i}", "partout")
+    assert r.oublier(P1, 3)
+    stockage.exporter(a, tmp_path / "e.jsonl")
+    assert json.loads(_lignes(tmp_path / "e.jsonl")[0])["sequences"]["megga_regles"] == 4
+    b = nouvelle(cible)
+    stockage.importer(tmp_path / "e.jsonl", b)
+    assert stockage.Regles(b).apprendre(P1, "règle d'après l'import", "partout")["id"] == 4
+    assert r.apprendre(P1, "règle d'après l'oubli", "partout")["id"] == 4
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_reel_non_fini_s_ecrit_null_sur_les_deux_moteurs(nouvelle, tmp_path, genre):
+    """NaN n'est pas du JSON : SQLite le refuserait (json_valid) quand Postgres le garderait, et la base ne passerait
+    plus d'un moteur à l'autre. Il s'écrit null, partout."""
+    url = nouvelle(genre)
+    stockage.migrer(url)
+    stockage.Etats(url).ecrire(P1, "calcul", {"prix_m2": math.nan, "surface": math.inf, "ok": 1.5})
+    stockage.Reglages(url).ecrire("releve", {"charge": math.nan})
+    assert stockage.Etats(url).lire(P1, "calcul") == {"prix_m2": None, "surface": None, "ok": 1.5}
+    assert stockage.Reglages(url).lire("releve") == {"charge": None}
+    stockage.exporter(url, tmp_path / "e.jsonl")
+    stockage.importer(tmp_path / "e.jsonl", nouvelle("sqlite"))
+
+
+def test_la_copie_de_l_export_demande_la_place_et_ne_reste_pas(tmp_path, monkeypatch):
+    """Sans la place de la base (et une marge), l'export est refusé avant toute copie : le disque des écritures du service
+    ne se remplit jamais. Une copie laissée par un export interrompu est effacée par l'amorce au démarrage."""
+    import shutil
+
+    from noyau import amorce
+
+    url = f"sqlite:///{tmp_path}/base.db"
+    stockage.migrer(url)
+    monkeypatch.setattr(stockage.shutil, "disk_usage", lambda d: shutil._ntuple_diskusage(10**9, 10**9 - 1024, 1024))
+    with pytest.raises(OSError, match="place insuffisante"):
+        stockage.exporter(url, tmp_path / "e.jsonl")
+    assert list(tmp_path.glob(".base.db.export-*")) == []
+    (tmp_path / ".base.db.export-abc").write_bytes(b"une copie interrompue")
+    amorce.effacer_local(str(tmp_path / "base.db"))
+    assert list(tmp_path.glob(".base.db*")) == []

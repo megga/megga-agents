@@ -24,6 +24,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import tempfile
 import threading
 import time
@@ -31,10 +32,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from sqlalchemy import (REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
+from sqlalchemy import (JSON, REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
                         create_engine, delete, event, func, insert, inspect, or_, select, text, update)
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.pool import NullPool
 
 log = logging.getLogger("megga.stockage")
@@ -132,7 +133,8 @@ def moteur(url: str) -> Engine:
         raise ValueError("DATABASE_URL : Postgres ou SQLite seulement")
     with _VERROU:
         if url not in _MOTEURS:
-            e = create_engine(url, pool_pre_ping=True)
+            # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
+            e = create_engine(url, pool_pre_ping=True, hide_parameters=True)
             if e.dialect.name == "sqlite":
                 _regler_sqlite(e)
             _MOTEURS[url] = e
@@ -227,19 +229,25 @@ def _gardes_sqlite(nom: str, colonnes: tuple) -> list:
     return gardes
 
 
-def _table(url: str, nom: str, *colonnes: Column) -> tuple[Engine, Table]:
+def _table(url: str, nom: str, *colonnes: Column, **options) -> tuple[Engine, Table]:
     """Une de nos tables (préfixe megga_), créée au besoin, dans le schéma d'Agno sous Postgres, et complétée des
-    colonnes qui lui manquent. Sous SQLite, une table stricte (STRICT), avec les gardes de _gardes_sqlite."""
+    colonnes qui lui manquent. Sous SQLite, une table stricte (STRICT), avec les gardes de _gardes_sqlite. `options` :
+    celles de la table (sqlite_autoincrement=True : une clé effacée n'est jamais redonnée, comme une séquence de Postgres)."""
     e = moteur(url)
     pg = e.dialect.name == "postgresql"
     meta = MetaData(schema=SCHEMA if pg else None)
-    t = Table(nom, meta, *colonnes, *_gardes_sqlite(nom, colonnes), sqlite_strict=True)
+    t = Table(nom, meta, *colonnes, *_gardes_sqlite(nom, colonnes), sqlite_strict=True, **options)
     cle = (e.url.render_as_string(hide_password=True), nom)
     if cle not in _PRETES:
         if pg:
             with e.begin() as c:
                 c.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}"'))
-        meta.create_all(e)
+        try:
+            meta.create_all(e)
+        except DBAPIError:
+            # Un autre démarrage l'a créée entre la vérification et la création (« already exists ») : la vérification de
+            # create_all la voit maintenant. Une autre erreur retombe ici une seconde fois.
+            meta.create_all(e)
         _completer(e, t)
         _PRETES.add(cle)
     return e, t
@@ -258,6 +266,8 @@ def base_agno(url: str):
 
 
 def _en_json(v: Any) -> Any:
+    if v is JSON_NUL:
+        return {"$t": "jnull", "v": None}
     if isinstance(v, (dt.datetime, dt.date, dt.time)):
         return {"$t": "date", "v": v.isoformat()}
     if isinstance(v, decimal.Decimal):
@@ -277,7 +287,14 @@ def _depuis_json(v: Any) -> Any:
             return decimal.Decimal(v["v"])
         if v["$t"] == "octets":
             return base64.b64decode(v["v"])
+        if v["$t"] == "jnull":
+            return JSON.NULL
     return v
+
+
+# Un null JSON (la valeur JSON « null ») dans une colonne JSON ou JSONB, qu'un NULL SQL ne doit pas remplacer : à la lecture,
+# les deux rendent None. L'export et les empreintes les distinguent (col IS NULL), l'import les remet tels quels.
+JSON_NUL = object()
 
 
 # Les tables d'un propriétaire, et elles seules, s'exportent, s'importent et se comptent (plan, 5.5) : les nôtres (megga_)
@@ -301,9 +318,43 @@ def _ignorees(e: Engine, c) -> list[str]:
     return sorted(n for n in inspect(c).get_table_names(schema=SCHEMA if e.dialect.name == "postgresql" else None) if not portable(n))
 
 
+def _colonnes_json(table: Table) -> list[Column]:
+    return [col for col in table.columns if isinstance(col.type, JSON)]
+
+
+def _lire(c, table: Table, ordre=None) -> Iterator[dict]:
+    """Les lignes d'une table, par paquets ; un null JSON rendu JSON_NUL, un NULL SQL None."""
+    json_cols = _colonnes_json(table)
+    q = select(table, *[col.is_(None).label(f"__nul_{col.name}") for col in json_cols])
+    if ordre is not None:
+        q = q.order_by(*ordre)
+    for ligne in c.execute(q.execution_options(yield_per=1000)).mappings():
+        l = {col.name: ligne[col.name] for col in table.columns}
+        for col in json_cols:
+            if l[col.name] is None and not ligne[f"__nul_{col.name}"]:
+                l[col.name] = JSON_NUL
+        yield l
+
+
+def _base_sqlite(e: Engine) -> Path | None:
+    """Le fichier d'une base SQLite, qui doit exister : une adresse mal tapée créerait une base vide (et son export,
+    vide, effacerait la cible de l'import). None pour une base en mémoire."""
+    base = e.url.database
+    if not base or base == ":memory:":
+        return None
+    chemin = Path(base).resolve()
+    if not chemin.is_file():
+        raise FileNotFoundError(f"base SQLite absente : {chemin.name}")
+    return chemin
+
+
 def _effacer_copie(copie: Path) -> None:
     for f in (copie, *(copie.with_name(copie.name + s) for s in ("-wal", "-shm", "-journal"))):
         f.unlink(missing_ok=True)
+
+
+# Le nom des copies d'export, à côté de la base : l'amorce efface celles qu'un export interrompu aurait laissées.
+COPIE_EXPORT = ".{base}.export-"
 
 
 @contextlib.contextmanager
@@ -312,15 +363,20 @@ def _instantane(e: Engine) -> Iterator:
 
     Sous Postgres, une transaction REPEATABLE READ en lecture seule. Sous SQLite, une copie prise par VACUUM INTO, à côté
     de la base (lisible du seul processus, effacée à la fin) : la copie est rapide et ne retient le WAL que pendant elle ;
-    la lecture, longue, se fait sur la copie (plan, 5.5). Elle double la place de la base sur le disque le temps de l'export.
+    la lecture, longue, se fait sur la copie (plan, 5.5). Elle demande la place de la base sur le disque : sans elle (plus
+    une marge), l'export est refusé avant de rien copier, pour ne jamais remplir le disque des écritures du service.
     """
     if e.dialect.name == "postgresql":
         with e.connect().execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True) as c, c.begin():
             yield c, _tables(e, c), _ignorees(e, c)
         return
-    base = e.url.database
-    dossier = Path(base).resolve().parent if base and base != ":memory:" else Path(tempfile.gettempdir())
-    copie = dossier / f".{Path(base or 'memoire').name}.export-{secrets.token_hex(6)}"
+    chemin = _base_sqlite(e)
+    dossier = chemin.parent if chemin else Path(tempfile.gettempdir())
+    if chemin:
+        taille = sum(f.stat().st_size for f in (chemin, chemin.with_name(chemin.name + "-wal")) if f.exists())
+        if shutil.disk_usage(dossier).free < taille * 1.2 + 64 * 2**20:
+            raise OSError(f"place insuffisante pour la copie de l'export ({taille // 2**20} Mio)")
+    copie = dossier / (COPIE_EXPORT.format(base=chemin.name if chemin else "memoire") + secrets.token_hex(6))
     os.close(os.open(copie, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))  # VACUUM INTO accepte un fichier vide
     lecteur = None
     try:
@@ -329,7 +385,7 @@ def _instantane(e: Engine) -> Iterator:
             brute.driver_connection.execute("VACUUM INTO ?", (str(copie),))
         finally:
             brute.close()
-        lecteur = create_engine(f"sqlite:///{copie}", poolclass=NullPool)
+        lecteur = create_engine(f"sqlite:///{copie}", poolclass=NullPool, hide_parameters=True)
         with lecteur.connect() as c:
             yield c, _tables(lecteur, c), _ignorees(lecteur, c)
     finally:
@@ -342,24 +398,55 @@ def _ouvrir(fichier: str | Path, mode: str, gz: bool):
     return gzip.open(fichier, mode + "t", encoding="utf-8") if gz else open(fichier, mode, encoding="utf-8")
 
 
-def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=None) -> int:
+def _cle_unique(table: Table) -> Column | None:
+    """La clé auto-incrémentée d'une table : une seule colonne entière."""
+    cle = list(table.primary_key.columns)
+    return cle[0] if len(cle) == 1 and isinstance(cle[0].type, Integer) else None
+
+
+def _sequences(e: Engine, c, meta: MetaData) -> dict[str, int]:
+    """Pour chaque table à clé auto-incrémentée, la prochaine clé que la base donnerait : celle de la séquence sous
+    Postgres, celle de sqlite_sequence (AUTOINCREMENT) sous SQLite. Une clé effacée n'est ainsi jamais redonnée, même
+    après un passage d'un moteur à l'autre."""
+    sortie = {}
+    for t in meta.sorted_tables:
+        col = _cle_unique(t)
+        if col is None:
+            continue
+        if e.dialect.name == "postgresql":
+            nom = f'"{t.schema}"."{t.name}"'
+            seq = c.execute(text("SELECT pg_get_serial_sequence(:t, :c)"), {"t": nom, "c": col.name}).scalar()
+            if seq:
+                dernier, appele = c.execute(text(f"SELECT last_value, is_called FROM {seq}")).one()
+                sortie[t.name] = int(dernier) + 1 if appele else int(dernier)
+        elif inspect(c).has_table("sqlite_sequence"):
+            n = c.execute(text("SELECT seq FROM sqlite_sequence WHERE name = :t"), {"t": t.name}).scalar()
+            if n is not None:
+                sortie[t.name] = int(n) + 1
+    return sortie
+
+
+def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=None, proprietaire: str | None = None) -> int:
     """Les lignes des tables portables de la base, lues à un seul instant (_instantane), dans un fichier JSON Lines
     (compressé si `gz`, ou si le nom finit par .gz) ; rend leur nombre.
 
-    Format 2 : un en-tête (le format, le moteur, les tables exportées, celles laissées), une ligne par ligne de table
-    ({"table", "ligne"}), les tables dans l'ordre de leurs clés étrangères, puis une ligne de fin qui compte les lignes de
-    chaque table ({"fin", "lignes"}). `retouche(table, ligne)` change une ligne avant de l'écrire, ou rend None pour la laisser.
+    Format 2 : un en-tête (le format, le moteur, le propriétaire s'il est donné, les tables exportées, celles laissées, les
+    prochaines clés des tables à clé auto-incrémentée), une ligne par ligne de table ({"table", "ligne"}), les tables dans
+    l'ordre de leurs clés étrangères, puis une ligne de fin qui compte les lignes de chaque table ({"fin", "lignes"}).
+    `retouche(table, ligne)` change une ligne avant de l'écrire, ou rend None pour la laisser.
     """
     e = moteur(url)
     n = 0
     with _instantane(e) as (c, meta, ignorees), _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
         noms = [t.name for t in meta.sorted_tables]
         compte = dict.fromkeys(noms, 0)
-        f.write(json.dumps({"format": FORMAT, "moteur": e.dialect.name, "tables": noms, "ignorees": ignorees}) + "\n")
+        f.write(json.dumps({"format": FORMAT, "moteur": e.dialect.name, "proprietaire": proprietaire, "tables": noms,
+                            "ignorees": ignorees, "sequences": _sequences(e if e.dialect.name == "postgresql" else c.engine, c, meta)},
+                           ensure_ascii=False) + "\n")
         for table in meta.sorted_tables:
             # Par paquets : une grosse table ne se charge pas entière en mémoire (relecture du 16.11.2026, I20).
-            for ligne in c.execute(select(table).execution_options(yield_per=1000)).mappings():
-                l = dict(ligne) if retouche is None else retouche(table.name, dict(ligne))
+            for brute in _lire(c, table):
+                l = brute if retouche is None else retouche(table.name, brute)
                 if l is None:
                     continue
                 f.write(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str) + "\n")
@@ -374,12 +461,16 @@ def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=Non
 # Les empreintes des tables (plan, 6.2, étape 4) : identiques sur SQLite et sur Postgres pour les mêmes données.
 
 
-def _canon(v: Any) -> Any:
-    """Une valeur sous une forme qui ne dépend pas du moteur : un booléen en 0 ou 1, un nombre entier en entier (5.0 et 5
-    se valent), un JSON lu par le moteur (JSONB, JSON) parcouru pour ses nombres (l'ordre de ses clés se fixe à l'écriture),
-    une date en ISO, des octets en hexadécimal. Le texte reste tel quel, en UTF-8."""
+def _canon(v: Any, racine: bool = True) -> Any:
+    """Une valeur sous une forme qui ne dépend pas du moteur : un booléen de colonne en 0 ou 1 (BOOLEAN sous Postgres,
+    INTEGER sous SQLite), mais un booléen dans un JSON reste un booléen (true n'est pas 1) ; un nombre entier en entier
+    (5.0 et 5 se valent) ; un JSON lu par le moteur (JSONB, JSON) parcouru pour ses nombres (l'ordre de ses clés se fixe à
+    l'écriture) ; un null JSON marqué, distinct d'un NULL SQL ; une date en ISO ; des octets en hexadécimal. Le texte
+    reste tel quel, en UTF-8."""
+    if v is JSON_NUL:
+        return {"$j": None}
     if isinstance(v, bool):
-        return int(v)
+        return int(v) if racine else v
     if isinstance(v, float):
         return int(v) if math.isfinite(v) and v.is_integer() and abs(v) < 2**53 else v
     if isinstance(v, decimal.Decimal):
@@ -387,9 +478,9 @@ def _canon(v: Any) -> Any:
             return int(v)
         return _canon(float(v)) if decimal.Decimal(repr(float(v))) == v else {"$d": str(v)}
     if isinstance(v, dict):
-        return {str(k): _canon(x) for k, x in v.items()}
+        return {str(k): _canon(x, False) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
-        return [_canon(x) for x in v]
+        return [_canon(x, False) for x in v]
     if isinstance(v, (dt.datetime, dt.date, dt.time)):
         return {"$t": v.isoformat()}
     if isinstance(v, (bytes, bytearray, memoryview)):
@@ -399,15 +490,27 @@ def _canon(v: Any) -> Any:
 
 def _ligne_canon(ligne: dict) -> bytes:
     """Une ligne en octets : ses colonnes non NULL, triées par nom. Une colonne NULL vaut une colonne absente : la colonne
-    deleted_at qu'Agno 3.2 donne à agno_component_configs sous Postgres seulement ne change pas l'empreinte."""
+    deleted_at qu'Agno 3.2 donne à agno_component_configs sous Postgres seulement ne change pas l'empreinte. Un null JSON,
+    lui, compte (JSON_NUL)."""
     return json.dumps({k: _canon(v) for k, v in ligne.items() if v is not None}, sort_keys=True, ensure_ascii=False,
                       separators=(",", ":"), allow_nan=True).encode("utf-8") + b"\n"
 
 
 def _cle_tri(valeurs: tuple) -> tuple:
-    if any(v is None for v in valeurs):
-        raise ValueError("clé primaire NULL")
-    return tuple(_canon(v) for v in valeurs)
+    """La clé de tri d'une ligne, comparable d'une ligne à l'autre dans l'ordre du moteur : une date en ISO, des octets
+    en hexadécimal (deux formes qui gardent l'ordre), un booléen en 0 ou 1, un nombre entier en entier."""
+    sortie = []
+    for v in valeurs:
+        if v is None:
+            raise ValueError("clé primaire NULL")
+        if isinstance(v, (dt.datetime, dt.date, dt.time)):
+            v = v.isoformat()
+        elif isinstance(v, (bytes, bytearray, memoryview)):
+            v = bytes(v).hex()
+        else:
+            v = _canon(v)
+        sortie.append(v)
+    return tuple(sortie)
 
 
 def empreintes(url: str) -> dict[str, dict]:
@@ -416,6 +519,8 @@ def empreintes(url: str) -> dict[str, dict]:
     se vérifie ligne à ligne : un ordre différent est une erreur, jamais une empreinte fausse. Aucun contenu ne sort."""
     e = moteur(url)
     pg = e.dialect.name == "postgresql"
+    if not pg:
+        _base_sqlite(e)  # une base absente n'est pas une base vide
     sortie: dict[str, dict] = {}
     options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True} if pg else {}
     with e.connect().execution_options(**options) as c:
@@ -427,7 +532,7 @@ def empreintes(url: str) -> dict[str, dict]:
                 raise ValueError(f"{table.name} : sans clé primaire, pas d'empreinte")
             ordre = [col.collate("C") if pg and isinstance(col.type, String) else col for col in cle]
             h, n, avant = hashlib.sha256(), 0, None
-            for ligne in c.execute(select(table).order_by(*ordre).execution_options(yield_per=1000)).mappings():
+            for ligne in _lire(c, table, ordre):
                 k = _cle_tri(tuple(ligne[col.name] for col in cle))
                 try:
                     if avant is not None and not avant < k:
@@ -435,7 +540,7 @@ def empreintes(url: str) -> dict[str, dict]:
                 except TypeError:
                     raise ValueError(f"{table.name} : clés de types mêlés") from None
                 avant = k
-                h.update(_ligne_canon(dict(ligne)))
+                h.update(_ligne_canon(ligne))
                 n += 1
             sortie[table.name] = {"lignes": n, "sha256": h.hexdigest()}
         if not pg:
@@ -482,10 +587,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
     e, t = _table_schema(url)
     schema = SCHEMA if e.dialect.name == "postgresql" else None
     try:
-        # Deux conteneurs qui démarrent ensemble ne migrent pas deux fois : le verrou consultatif sous Postgres ; sous
-        # SQLite, l'IntegrityError plus bas. Pas de verrou d'écriture pris dès le début (ecriture) : une étape peut ouvrir
-        # sa propre connexion (un essai le fait), qui l'attendrait sans fin.
-        with e.begin() as c:
+        # Une transaction sur les deux moteurs, verrou d'écriture pris dès le début sous SQLite (ecriture : sans lui,
+        # pysqlite y jouerait le DDL hors de toute transaction) ; deux conteneurs qui démarrent ensemble ne migrent pas
+        # deux fois (le verrou consultatif sous Postgres). Une étape ne travaille que sur la connexion qu'on lui donne :
+        # une autre attendrait le verrou d'écriture jusqu'à busy_timeout, puis échouerait.
+        with ecriture(e) as c:
             if e.dialect.name == "postgresql":
                 c.execute(text("SELECT pg_advisory_xact_lock(4242)"))
             actuelle = c.execute(select(t.c.version).where(t.c.cle == "megga")).scalar()
@@ -504,8 +610,7 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
                 c.execute(update(t).where(t.c.cle == "megga").values(version=cible))
             return max(actuelle, cible)
     except IntegrityError:
-        # Deux démarrages simultanés sur une base neuve (SQLite, sans verrou) : l'autre a écrit la
-        # version entre-temps ; on relit, une fois.
+        # Deux démarrages simultanés sur une base neuve : l'autre a écrit la version entre-temps ; on relit, une fois.
         if _relu:
             raise
         return migrer(url, version, etapes, _relu=True)
@@ -534,31 +639,51 @@ def _vers_colonnes(table: Table, valeurs: dict) -> dict:
     return valeurs
 
 
-def _remettre_sequences(c, meta: MetaData) -> list[str]:
-    """Sous Postgres, chaque séquence d'une clé auto-incrémentée remise au-dessus de la plus grande clé (megga_releves,
-    megga_regles, megga_recharges) : sans elle, la prochaine insertion reprendrait une clé déjà prise. Rend les tables."""
+def _remettre_sequences(c, meta: MetaData, prochaines: dict[str, int]) -> list[str]:
+    """Chaque clé auto-incrémentée (megga_releves, megga_regles, megga_recharges) reprend au-dessus de la plus grande clé
+    et de la prochaine clé de la base d'origine (l'en-tête de l'export) : jamais une clé déjà prise ou déjà donnée. Sous
+    Postgres, setval sur la séquence ; sous SQLite, sqlite_sequence pour une table en AUTOINCREMENT. Rend les tables."""
+    pg = c.dialect.name == "postgresql"
     faites = []
     for t in meta.sorted_tables:
-        cle = list(t.primary_key.columns)
-        if len(cle) != 1 or not isinstance(cle[0].type, Integer):
+        col = _cle_unique(t)
+        if col is None:
             continue
         nom = f'"{t.schema}"."{t.name}"' if t.schema else f'"{t.name}"'
-        sequence = c.execute(text("SELECT pg_get_serial_sequence(:t, :c)"), {"t": nom, "c": cle[0].name}).scalar()
-        if sequence:
-            c.execute(text(f'SELECT setval(CAST(:s AS regclass), COALESCE((SELECT max("{cle[0].name}") FROM {nom}), 0) + 1, false)'),
-                      {"s": sequence})
+        plus_grande = c.execute(text(f'SELECT max("{col.name}") FROM {nom}')).scalar() or 0
+        prochaine = max(int(plus_grande) + 1, int(prochaines.get(t.name) or 0))
+        if pg:
+            sequence = c.execute(text("SELECT pg_get_serial_sequence(:t, :c)"), {"t": nom, "c": col.name}).scalar()
+            if sequence:
+                c.execute(text("SELECT setval(CAST(:s AS regclass), :n, false)"), {"s": sequence, "n": prochaine})
+                faites.append(t.name)
+        elif "AUTOINCREMENT" in (c.execute(text("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = :t"),
+                                           {"t": t.name}).scalar() or "").upper():
+            if c.execute(text("UPDATE sqlite_sequence SET seq = :n WHERE name = :t"), {"n": prochaine - 1, "t": t.name}).rowcount == 0:
+                c.execute(text("INSERT INTO sqlite_sequence (name, seq) VALUES (:t, :n)"), {"t": t.name, "n": prochaine - 1})
             faites.append(t.name)
     return faites
 
 
-def importer(fichier: str | Path, url: str) -> int:
+def _compte(c, meta: MetaData) -> int:
+    return sum(c.execute(select(func.count()).select_from(t)).scalar() or 0 for t in meta.sorted_tables)
+
+
+def importer(fichier: str | Path, url: str, proprietaire: str | None = None, forcer: bool = False,
+             ancien_format: bool = False) -> int:
     """Charge un export dans une base (plan, 5.8 ; ADR-010) ; rend le nombre de lignes.
 
     Dans une seule transaction : les tables portables de la base (celles de l'export et les autres) vidées, puis remplies
-    des lignes de l'export, puis, sous Postgres, les séquences remises. La base finit égale à l'export, ni plus (aucune
-    ligne d'avant ne reste, ni dans une table absente de l'export) ni moins (un export tronqué ou incomplet est refusé, et
-    rien n'est changé). Les tables sont créées au besoin. Sous SQLite, la transaction prend le verrou d'écriture dès son
-    début (ecriture) ; les clés étrangères restent actives (agno_runs en ON DELETE CASCADE).
+    des lignes de l'export, puis les clés auto-incrémentées remises au-dessus de la plus grande et de celle de la base
+    d'origine. La base finit égale à l'export, ni plus (aucune ligne d'avant ne reste, ni dans une table absente de
+    l'export) ni moins (un export tronqué ou incomplet est refusé, et rien n'est changé). Les tables sont créées au besoin.
+    Sous SQLite, la transaction prend le verrou d'écriture dès son début (ecriture) ; sous Postgres, elle verrouille les
+    tables (ACCESS EXCLUSIVE) : aucune écriture ne passe pendant l'import.
+
+    Les gardes, puisque l'import efface la cible :
+      - `proprietaire` : s'il est donné, l'export doit porter le même (un export d'un autre client est refusé) ;
+      - un export sans aucune ligne ne remplace pas une base qui en a (une adresse de source mal tapée), sauf `forcer` ;
+      - un export au format 1 (sans ligne de fin, sa complétude ne se vérifie pas) seulement avec `ancien_format`.
     """
     preparer(url)
     e = moteur(url)
@@ -572,6 +697,8 @@ def importer(fichier: str | Path, url: str) -> int:
         format_ = entete.get("format")
         if format_ not in FORMATS_LUS:
             raise ValueError("export d'un format inconnu")
+        if format_ == 1 and not ancien_format:
+            raise ValueError("export au format 1 : sa complétude ne se vérifie pas (ancien_format=True pour le recharger)")
         if format_ >= 2:
             annoncees = entete.get("tables")
             if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
@@ -581,10 +708,17 @@ def importer(fichier: str | Path, url: str) -> int:
                     raise ValueError(f"table hors de la liste dans l'export : {nom}")
                 if nom not in tables:
                     raise ValueError(f"table absente de la base cible : {nom}")
-        else:
-            log.warning("import d'un export au format 1 : sans ligne de fin, sa complétude ne se vérifie pas")
+            if proprietaire is not None and entete.get("proprietaire") != proprietaire:
+                raise ValueError("export d'un autre propriétaire que la base cible")
+        if e.dialect.name == "postgresql":
+            noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
+            c.execute(text(f"LOCK TABLE {noms} IN ACCESS EXCLUSIVE MODE"))
+        avant = _compte(c, meta)
         for t in reversed(meta.sorted_tables):  # les tables qui en référencent d'autres d'abord
             c.execute(delete(t))
+        for t in meta.sorted_tables:  # None écrit un NULL SQL, JSON_NUL (JSON.NULL) le null JSON
+            for col in _colonnes_json(t):
+                col.type.none_as_null = True
         compte: dict[str, int] = {}
         lot: list[dict] = []
         lot_table: Table | None = None
@@ -622,8 +756,9 @@ def importer(fichier: str | Path, url: str) -> int:
             attendu = {k: v for k, v in (fin.get("fin") or {}).items() if v}
             if attendu != compte or fin.get("lignes") != n:
                 raise ValueError("export incomplet : les lignes lues ne sont pas celles que compte sa ligne de fin")
-        if e.dialect.name == "postgresql":
-            _remettre_sequences(c, meta)
+        if n == 0 and avant and not forcer:
+            raise ValueError(f"export vide pour une base qui a {avant} lignes : refusé sans forcer=True")
+        _remettre_sequences(c, meta, entete.get("sequences") or {})
     return n
 
 
@@ -674,7 +809,8 @@ class Rappels:
     """Les rappels demandés à l'agent (« rappelle-moi jeudi de… »), table megga_rappels.
 
     états : attente (à envoyer), differe (l'heure est passée hors des 24 heures sans
-    modèle Meta : part au prochain message de la personne), envoye, annule.
+    modèle Meta : part au prochain message de la personne), envoi (réservé par un envoi en cours : aucun autre passage,
+    d'aucun processus, ne le reprend), envoye, annule, echec.
     """
 
     def __init__(self, url: str):
@@ -732,6 +868,12 @@ class Rappels:
     def etat(self, ident: str) -> str | None:
         with self._e.connect() as c:
             return c.execute(select(self._t.c.etat).where(self._t.c.id == ident)).scalar()
+
+    def relacher(self) -> int:
+        """Au démarrage : les rappels restés réservés (envoi) par un conteneur arrêté en route repassent en attente ; ils
+        partiront (peut-être une seconde fois, comme avant leur réservation : jamais perdus). Rend leur nombre."""
+        with ecriture(self._e) as c:
+            return c.execute(update(self._t).where(self._t.c.etat == "envoi").values(etat="attente")).rowcount
 
     def en_attente(self) -> int:
         from sqlalchemy import func
@@ -1307,6 +1449,7 @@ class Carnet:
             Column("date", Float, nullable=False),
             Column("note", Float, nullable=False),
             Column("par", String(PERSONNE), nullable=True),
+            sqlite_autoincrement=True,
         )
 
     CHAMPS = ("nature", "lieu", "quartier", "famille", "devise", "prix", "surface", "prix_m2", "bas", "haut", "texte", "lien", "date", "note")
@@ -1435,6 +1578,7 @@ class Regles:
             Column("portee", String(40), nullable=False),
             Column("qui", String(80), nullable=True),
             Column("cree", Float, nullable=False),
+            sqlite_autoincrement=True,  # « oublie la règle 3 » ne vise jamais une règle venue après
         )
 
     def de(self, personne: str) -> list[dict]:
@@ -1790,7 +1934,7 @@ class Reglages:
         return json.loads(v) if v is not None else None
 
     def ecrire(self, cle: str, valeur: Any) -> None:
-        donnees = json.dumps(valeur, ensure_ascii=False)
+        donnees = json.dumps(_fini(valeur), ensure_ascii=False, allow_nan=False)
         with ecriture(self._e) as c:
             c.execute(delete(self._t).where(self._t.c.cle == cle))
             c.execute(insert(self._t).values(cle=cle, valeur=donnees))
@@ -1798,7 +1942,7 @@ class Reglages:
     def changer(self, cle: str, attendu: Any, valeur: Any) -> bool:
         """Écrit `valeur` seulement si la clé vaut encore `attendu` (lu juste avant) ; faux sinon : un autre
         processus l'a changée entre-temps (le pilote et la commande du script de l'hôte, par exemple)."""
-        t, avant, apres = self._t, json.dumps(attendu, ensure_ascii=False), json.dumps(valeur, ensure_ascii=False)
+        t, avant, apres = self._t, json.dumps(_fini(attendu), ensure_ascii=False), json.dumps(_fini(valeur), ensure_ascii=False, allow_nan=False)
         try:
             with ecriture(self._e) as c:
                 if attendu is None and c.execute(select(t.c.valeur).where(t.c.cle == cle)).scalar() is None:
@@ -1812,8 +1956,20 @@ class Reglages:
 # Le pilotage des installations hors Cloudflare (noyau/pilotage.py, pilote/, atelier/pilotage.py)
 
 
+def _fini(v: Any) -> Any:
+    """Un réel non fini (NaN, l'infini) en null : le JSON n'en a pas, SQLite le refuse (json_valid) quand Postgres le
+    garderait dans un texte. Pareil sur les deux moteurs."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        return {k: _fini(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_fini(x) for x in v]
+    return v
+
+
 def _json(v: Any) -> str | None:
-    return None if v is None else json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+    return None if v is None else json.dumps(_fini(v), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def _de_json(v: Any) -> Any:

@@ -288,7 +288,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         return await c.contexte(personne) if c is not None else ""
 
     if construire_agents:
-        rappels = rappels or stockage.Rappels(env["DATABASE_URL"])
+        if rappels is None:
+            rappels = stockage.Rappels(env["DATABASE_URL"])
+            # Un rappel réservé par un conteneur arrêté en route (état « envoi ») repart : jamais perdu.
+            if (relaches := rappels.relacher()):
+                log.warning("%d rappel(s) réservé(s) avant l'arrêt, remis en attente", relaches)
         reecrire = reecrire or _reecriture(conf, cles)
     if env.get("DATABASE_URL"):
         journal = journal or stockage.Journal(env["DATABASE_URL"])

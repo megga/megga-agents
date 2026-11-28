@@ -43,7 +43,7 @@ def adresse(fichier: str) -> str:
 def sur_la_branche(production: str, hote: str, base: str) -> str:
     """L'adresse de la production, son hôte remplacé par celui de la branche et sa base choisie ; jamais affichée."""
     u = make_url(production.replace("postgres://", "postgresql://", 1))
-    point = lambda h: (h or "").split(".")[0].removesuffix("-pooler")  # noqa: E731 (le point d'accès, groupé ou non)
+    point = lambda h: (h or "").lower().split(".")[0].removesuffix("-pooler")  # noqa: E731 (le point d'accès, groupé ou non)
     if not hote or point(hote) == point(u.host):
         raise SystemExit("refus : l'hôte donné est celui de la production")
     return u.set(drivername="postgresql+psycopg", host=hote, database=base).render_as_string(hide_password=False)
@@ -101,12 +101,12 @@ def principal(fichier_env: str, hote: str, base: str, dossier: Path) -> dict:
             debut = stockage.empreintes(lecture)
         r["tables"] = {t: {"lignes": e["lignes"]} for t, e in sorted(debut.items())}
         with chronometre(r, "export_branche"):
-            r["lignes_exportees"] = stockage.exporter(lecture, dossier / "aller.jsonl")
+            r["lignes_exportees"] = stockage.exporter(lecture, dossier / "aller.jsonl", proprietaire=base)
         entete = json.loads(open(dossier / "aller.jsonl", encoding="utf-8").readline())
         r["tables_laissees"] = entete.get("ignorees", [])
         preparer_atelier(sqlite, entete.get("tables", []))
         with chronometre(r, "import_sqlite"):
-            stockage.importer(dossier / "aller.jsonl", sqlite)
+            stockage.importer(dossier / "aller.jsonl", sqlite, proprietaire=base)
         with chronometre(r, "empreintes_sqlite"):
             ecarts = stockage.comparer(debut, stockage.empreintes(sqlite))
         r["ecarts_neon_sqlite"] = ecarts
@@ -114,9 +114,9 @@ def principal(fichier_env: str, hote: str, base: str, dossier: Path) -> dict:
             r["arret"] = "empreintes différentes entre la branche et SQLite : rien n'est réimporté dans la branche"
             return r
         with chronometre(r, "export_sqlite"):
-            r["lignes_reexportees"] = stockage.exporter(sqlite, dossier / "retour.jsonl")
+            r["lignes_reexportees"] = stockage.exporter(sqlite, dossier / "retour.jsonl", proprietaire=base)
         with chronometre(r, "import_branche"):
-            stockage.importer(dossier / "retour.jsonl", branche)
+            stockage.importer(dossier / "retour.jsonl", branche, proprietaire=base)
         with chronometre(r, "empreintes_branche_apres"):
             r["ecarts_neon_neon"] = stockage.comparer(debut, stockage.empreintes(lecture))
         # Une insertion dans chaque table à clé auto-incrémentée, puis annulée : elle doit réussir, au-dessus du maximum.

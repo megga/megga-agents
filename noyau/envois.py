@@ -260,11 +260,19 @@ class Envois:
             return
         tutoie = self._tutoie(role if role is not None else await self._role_de(personne))
         for r in await asyncio.to_thread(self.rappels.differes, personne):
+            # Réservé dans la base avant l'envoi : un autre processus (un conteneur qui se chevauche avec son successeur)
+            # ne l'envoie pas une seconde fois ; rendu à « differe » si l'envoi échoue (plan, 5.7).
+            if not await asyncio.to_thread(self.rappels.marquer, r["id"], "envoi", ("differe",)):
+                continue
             texte = self.remplaceur.texte(nettoyer(phrases.rappel(r["texte"], tutoie)))
-            await self.exp.texte(personne, texte)
+            try:
+                await self.exp.texte(personne, texte)
+            except Exception:
+                await asyncio.to_thread(self.rappels.marquer, r["id"], "differe", ("envoi",))
+                raise
+            await asyncio.to_thread(self.rappels.marquer, r["id"], "envoye", ("envoi",))
             self._noter_fil(personne, "envoye", "rappel", texte)
             await self._retenir_envoi(personne, "rappel", texte)
-            await asyncio.to_thread(self.rappels.marquer, r["id"], "envoye")
             livres["n"] += 1
 
     async def envoyer_rappels_echus(self, maintenant: float) -> dict:
@@ -290,17 +298,23 @@ class Envois:
             try:
                 texte = phrases.rappel(r["texte"], self._tutoie(await self._role_de(r["personne"])))
                 async with self._a_son_tour(r["personne"]):  # jamais au milieu d'une réponse en route
-                    # Relu sous le verrou de la personne : un autre passage (une seconde alarme, la veille) a pu l'envoyer
-                    # depuis la lecture des échus ; il est marqué avant que le verrou ne passe au suivant (plan, 5.7).
-                    if await asyncio.to_thread(self.rappels.etat, r["id"]) != "attente":
+                    # Réservé dans la base avant l'envoi (attente vers envoi, une écriture conditionnelle) : un autre
+                    # passage, de ce processus (une seconde alarme, la veille) ou d'un autre (deux conteneurs qui se
+                    # chevauchent), ne l'envoie pas une seconde fois. Rendu à « attente » si l'envoi échoue ; un conteneur
+                    # arrêté en route le rend au démarrage suivant (Rappels.relacher). Plan, 5.7.
+                    if not await asyncio.to_thread(self.rappels.marquer, r["id"], "envoi", ("attente",)):
                         continue
-                    voie = await self.ecrire_de_soi_meme(r["personne"], texte, "rappel", str(r["texte"]).strip().rstrip("."))
-                    await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye", ("attente",))
+                    try:
+                        voie = await self.ecrire_de_soi_meme(r["personne"], texte, "rappel", str(r["texte"]).strip().rstrip("."))
+                    except Exception:
+                        await asyncio.to_thread(self.rappels.marquer, r["id"], "attente", ("envoi",))
+                        raise
+                    await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye", ("envoi",))
                 bilan[voie] += 1
             except Exception as e:
                 log.error("rappel en échec (%s) : %s", self.conf.id, str(e)[:200])
                 if maintenant - float(r["quand"]) > ABANDON_RAPPEL:  # un jour d'échecs : abandonné, plus retenté
-                    await asyncio.to_thread(self.rappels.marquer, r["id"], "echec")
+                    await asyncio.to_thread(self.rappels.marquer, r["id"], "echec", ("attente",))
                     self.noter_journal("rappel_echec", detail="abandonné après un jour")
                     continue
                 self.noter_journal("rappel_echec", detail=type(e).__name__)
