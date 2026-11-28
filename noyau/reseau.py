@@ -14,6 +14,7 @@ import socket
 
 PERMIS = frozenset({"exports.megga.internal"})
 _ORIGINAL = socket.getaddrinfo
+_ORIGINAUX_NOM = (socket.gethostbyname, socket.gethostbyname_ex)
 
 
 def nom_interdit(hote) -> bool:
@@ -31,6 +32,23 @@ def _getaddrinfo(hote, *args, **kwargs):
     return _ORIGINAL(hote, *args, **kwargs)
 
 
+def _gethostbyname(hote):
+    if nom_interdit(hote):
+        raise socket.gaierror(socket.EAI_NONAME, "nom interne refusé par le noyau")
+    return _ORIGINAUX_NOM[0](hote)
+
+
+def _gethostbyname_ex(hote):
+    if nom_interdit(hote):
+        raise socket.gaierror(socket.EAI_NONAME, "nom interne refusé par le noyau")
+    return _ORIGINAUX_NOM[1](hote)
+
+
 def interdire_noms_internes() -> None:
-    """Pose la garde sur la résolution des noms du processus (urllib, httpx, asyncio, et tout ce qui résout par socket)."""
+    """Pose la garde sur la résolution des noms du processus (urllib, httpx, asyncio, et tout ce qui résout par socket).
+
+    Une barrière parmi d'autres (ADR-008) : un code qui appelle _socket directement, ou qui vise une adresse IP avec
+    un en-tête Host, la contourne ; le secret de Litestream reste la vraie garde."""
     socket.getaddrinfo = _getaddrinfo
+    socket.gethostbyname = _gethostbyname
+    socket.gethostbyname_ex = _gethostbyname_ex

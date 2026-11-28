@@ -61,6 +61,33 @@ def taille_max():
     return essais
 
 
+def plateforme():
+    """Ce que voit un processus du conteneur (ADR-008) : le réglage ptrace du noyau Linux, la résolution des noms
+    interceptés, et si une requête vers l'adresse d'une interception avec un autre en-tête Host atteint l'autre."""
+    d = {}
+    try:
+        d["ptrace_scope"] = open("/proc/sys/kernel/yama/ptrace_scope").read().strip()
+    except OSError as e:
+        d["ptrace_scope"] = f"illisible : {type(e).__name__}"
+    import socket
+    for nom in ("r2.megga.internal", "mesure.banc", "inconnu.megga.internal"):
+        try:
+            d[f"dns_{nom}"] = sorted({a[4][0] for a in socket.getaddrinfo(nom, 80)})
+        except OSError as e:
+            d[f"dns_{nom}"] = f"{type(e).__name__}"
+    # Une requête à l'adresse de mesure.banc, avec Host: r2.megga.internal : qui répond ?
+    try:
+        ip = socket.getaddrinfo("mesure.banc", 80)[0][4][0]
+        import http.client
+        c = http.client.HTTPConnection(ip, 80, timeout=10)
+        c.request("GET", "/_bail", headers={"Host": "r2.megga.internal"})
+        r = c.getresponse()
+        d["host_croise"] = {"ip": ip, "statut": r.status, "corps": r.read()[:200].decode("utf-8", "replace")}
+    except Exception as e:  # noqa: BLE001
+        d["host_croise"] = f"{type(e).__name__} : {str(e)[:120]}"
+    return d
+
+
 def multipart():
     etat = amorce.etat_reserve()
     base = "/data/gros.db"
@@ -101,6 +128,7 @@ def multipart():
 def principal():
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Gestion).serve_forever, daemon=True).start()
     R["place_avant"] = place()
+    R["plateforme"] = plateforme()
     R["taille_max"] = taille_max()
     try:
         R["multipart"] = multipart()

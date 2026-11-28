@@ -79,8 +79,9 @@ test("un gros export part en plusieurs parties, par un envoi scellé ; la restau
   // Un jeton falsifié : refusé.
   const faux = envoi.replace(/^./, (x) => (x === "A" ? "B" : "A"));
   assert.equal((await c.envoyer(`/envois/${faux}/3`, { methode: "PUT", corps: "x" })).status, 403);
+  const corpsFin = JSON.stringify({ parties: [{ n: 1, etag: e1 }, { n: 2, etag: e2 }] });
   const fin = await servirExports(
-    new Request(`http://exports.megga.internal/envois/${envoi}/fin`, { method: "POST", body: JSON.stringify({ parties: [{ n: 1, etag: e1 }, { n: 2, etag: e2 }] }) }),
+    new Request(`http://exports.megga.internal/envois/${envoi}/fin`, { method: "POST", body: corpsFin, headers: { "content-length": String(Buffer.byteLength(corpsFin)) } }),
     { props: c.props, r2: c.r2, objet: { reserveBail: (a) => c.etat.bail(a), reserveDebut: (a) => c.etat.debut(a), reserveFin: (a) => c.etat.fin(a) } },
   );
   assert.equal(fin.status, 201);
@@ -103,4 +104,18 @@ test("les journaux de l'entrée : jamais un contenu", async () => {
   await c.envoyer("/quotidien", { methode: "PUT", corps: "contenu privé" });
   assert.ok(!JSON.stringify(c.journal).includes("contenu privé"));
   assert.ok(!JSON.stringify(c.journal).includes(c.props.secret));
+});
+
+test("les budgets des exports sont à part : un abus d'exports ne bloque jamais la recopie (revue, constat 1)", async () => {
+  const c = await cellule();
+  for (let i = 0; i < 64; i++) assert.equal((await c.envoyer("/quotidien/envois", { methode: "POST" })).status, 201);
+  assert.equal((await c.envoyer("/quotidien/envois", { methode: "POST" })).status, 429, "les envois ouverts sont comptés");
+  const d = await c.etat.debut({ bail: c.props.bail, operation: "put", niveau: 0, max: 1 });
+  assert.equal(d.ok, true, "la recopie écrit toujours");
+  // Les écritures d'exports en cours ne retiennent pas un successeur.
+  await c.etat.debut({ bail: c.props.bail, operation: "export", octets: 1 });
+  const suivant = await c.etat.nouveauBail();
+  assert.equal(suivant.lignee_neuve, true, "le put de la recopie, lui, est encore en cours");
+  const e = await c.etat.charger();
+  assert.ok(Object.values(e.tickets).every((t) => t.operation === "export"), "le ticket d'export reste, sans retenir");
 });

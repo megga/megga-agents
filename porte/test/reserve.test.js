@@ -133,11 +133,23 @@ test("PutObject : écrit sous le dossier du propriétaire, en création seule, l
   assert.equal(autre.status, 409);
   assert.match(await autre.text(), /MEGGA-TEMOIN/);
   assert.equal(new TextDecoder().decode(c.r2.objets.get(`${c.props.dossier}/${cleLtx(1, 0, 1)}`).donnees), corps);
-  // Un compactage qui viserait une clé existante avec un autre contenu : création seule.
+  // Un compactage qui viserait une clé déjà écrite avec un autre contenu : refusé (le témoin de son niveau), et la
+  // création seule tient même si le témoin du niveau était perdu.
   assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 1, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "a" })).status, 200);
   const doublon = await c.envoyer(`/recopie/${cleLtx(1, 1, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "b" });
-  assert.equal(doublon.status, 412);
-  assert.match(await doublon.text(), /MEGGA-CREATION-SEULE/);
+  assert.equal(doublon.status, 409);
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 1, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "a" })).status, 200, "rejouée à l'identique");
+  delete (await c.etat.charger()).niveaux[1];
+  const sansTemoin = await c.envoyer(`/recopie/${cleLtx(1, 1, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "b" });
+  assert.equal(sansTemoin.status, 412);
+  assert.match(await sansTemoin.text(), /MEGGA-CREATION-SEULE/);
+  // Effacer un instantané puis le recréer avec un autre contenu : refusé par le témoin de son niveau (constat 5).
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 9, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "instantané" })).status, 200);
+  await c.r2.delete(`${c.props.dossier}/${cleLtx(1, 9, 1, 1)}`);
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 9, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "faux" })).status, 409);
+  // Un saut du TXID de niveau 0 au-delà de la fenêtre : refusé, le témoin ne s'empoisonne pas.
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 0, 0x1fffffffffffff)}?x-id=PutObject`, { methode: "PUT", corps: "x" })).status, 409);
+  assert.equal((await c.etat.pourReserve({ bail: c.props.bail })).temoin, 1);
 });
 
 test("PutObject : somme fausse, longueur absente ou fausse, aws-chunked, corps trop gros : refusés, rien d'écrit", async () => {
@@ -298,4 +310,41 @@ test("les journaux : l'opération, la taille, la durée, le résultat ; jamais u
   assert.ok(!texte.includes(c.props.secret));
   assert.ok(!texte.includes("Credential"));
   assert.deepEqual(Object.keys(c.journal[0]).sort(), ["evt", "famille", "identifiant", "ms", "niveau", "octets", "op", "statut"]);
+});
+
+test("une fin d'envoi rejouée (réponse perdue) est acceptée ; une partie ou un abandon d'un bail retiré est refusé (revue, constats 6 et 9)", async () => {
+  const c = await cellule();
+  const k = cleLtx(1, 0, 1);
+  const init = await corpsXml(await c.envoyer(`/recopie/${k}?uploads`, { methode: "POST", corps: "" }));
+  const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(init)[1];
+  assert.match(uploadId, /~[0-9a-f]{32}$/);
+  const e1 = (await c.envoyer(`/recopie/${k}?partNumber=1&uploadId=${encodeURIComponent(uploadId)}&x-id=UploadPart`, { methode: "PUT", corps: "petite" })).headers.get("etag");
+  const fin = `<CompleteMultipartUpload><Part><ETag>${e1.replace(/"/g, "&#34;")}</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>`;
+  assert.equal((await c.envoyer(`/recopie/${k}?uploadId=${encodeURIComponent(uploadId)}`, { methode: "POST", corps: fin })).status, 200);
+  const rejouee = await c.envoyer(`/recopie/${k}?uploadId=${encodeURIComponent(uploadId)}`, { methode: "POST", corps: fin });
+  assert.equal(rejouee.status, 200, "le même envoi : accepté sans rien changer");
+  // Un autre envoi vers la même clé : refusé (le témoin), le contenu gardé.
+  const init2 = await corpsXml(await c.envoyer(`/recopie/${k}?uploads`, { methode: "POST", corps: "" }));
+  const id2 = /<UploadId>([^<]+)<\/UploadId>/.exec(init2)[1];
+  const e2 = (await c.envoyer(`/recopie/${k}?partNumber=1&uploadId=${encodeURIComponent(id2)}&x-id=UploadPart`, { methode: "PUT", corps: "autre" })).headers.get("etag");
+  const fin2 = `<CompleteMultipartUpload><Part><ETag>${e2}</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>`;
+  assert.equal((await c.envoyer(`/recopie/${k}?uploadId=${encodeURIComponent(id2)}`, { methode: "POST", corps: fin2 })).status, 409);
+  assert.equal(new TextDecoder().decode(c.r2.objets.get(`${c.props.dossier}/${k}`).donnees), "petite");
+  // Un identifiant d'envoi sans jeton : inconnu.
+  assert.equal((await c.envoyer(`/recopie/${k}?partNumber=1&uploadId=abc&x-id=UploadPart`, { methode: "PUT", corps: "x" })).status, 404);
+  // Un bail retiré : ni partie, ni abandon.
+  const init3 = await corpsXml(await c.envoyer(`/recopie/${cleLtx(1, 0, 2)}?uploads`, { methode: "POST", corps: "" }));
+  const id3 = /<UploadId>([^<]+)<\/UploadId>/.exec(init3)[1];
+  await c.etat.retirerBail();
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 0, 2)}?partNumber=1&uploadId=${encodeURIComponent(id3)}&x-id=UploadPart`, { methode: "PUT", corps: "x" })).status, 403);
+  assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 0, 2)}?uploadId=${encodeURIComponent(id3)}`, { methode: "DELETE" })).status, 403);
+});
+
+test("le XML d'une suppression se lit en temps linéaire (revue, constat 14)", async () => {
+  const c = await cellule();
+  const gros = `<Delete>${"<Object>".repeat(1)}${"<".repeat(1024 * 1024 - 100)}</Delete>`;
+  const debut = Date.now();
+  const r = await c.envoyer("/recopie?delete", { methode: "POST", corps: gros, entetes: { "content-md5": md5(gros), "x-amz-checksum-crc32": crc32Base64(Buffer.from(gros)) } });
+  assert.equal(r.status, 400);
+  assert.ok(Date.now() - debut < 1000, `${Date.now() - debut} ms`);
 });

@@ -44,11 +44,12 @@ DOSSIER = os.environ.get("MEGGA_DOSSIER_BASE", "/data").rstrip("/")
 LITESTREAM = os.environ.get("MEGGA_LITESTREAM", "/usr/local/bin/litestream")
 ATTENTE_RESERVE_S = float(os.environ.get("MEGGA_ATTENTE_RESERVE_S", "30"))
 VERIFICATION_BAIL_S = float(os.environ.get("MEGGA_VERIFICATION_BAIL_S", "10"))
-# Une partie de 16 Mio : une requête à la réserve en porte au plus 32 Mio (porte/src/reserve.js, CORPS_MAX).
+# Une partie de 16 Mio, deux à la fois : une requête à la réserve en porte au plus 32 Mio (porte/src/reserve.js,
+# CORPS_MAX), et un conteneur n'y tient pas plus de 32 Mio en mémoire à la fois (revue de sécurité, constat 7).
 PARTIE = 16 * 1024 * 1024
-# L'arrêt : le noyau borne son attente sous SIGTERM à 20 s (noyau/app.py, DELAI_ARRET_RECOPIE), puisque la porte a déjà
-# vidé les tours par /interne/vider ; Litestream garde 15 s pour la dernière recopie. 45 s couvrent les deux, et la
-# porte attend au-dessus (porte/src/agent.js, ARRET_DOUX_MS).
+# L'arrêt : le noyau s'arrête en 20 s au plus sous SIGTERM (5 s pour uvicorn, 15 s pour la veille et les tours :
+# noyau/app.py, DELAI_ARRET_RECOPIE), puisque la porte a déjà vidé les tours par /interne/vider ; puis Litestream fait sa
+# dernière recopie (15 s au plus). shutdown-timeout borne le tout à 45 s ; la porte attend 60 s (porte/src/arret.js).
 SHUTDOWN_TIMEOUT = "45s"
 SHUTDOWN_SYNC_TIMEOUT = "15s"
 SECRET = re.compile(r"^[0-9a-f]{32}$")
@@ -161,6 +162,7 @@ def configuration(base: str, lignee: int, secret: str, socket: str | None = None
       secret-access-key: {secret}
       sync-interval: 1s
       part-size: {PARTIE}
+      concurrency: 2
 snapshot:
   interval: 24h
   retention: 192h
@@ -241,6 +243,14 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
     return resume
 
 
+def bail_valide() -> bool | None:
+    """Le bail de ce conteneur est-il encore le bon ? None si la réserve ne répond pas."""
+    try:
+        return lire_json("/_bail").get("valide") is not False
+    except (OSError, ValueError):
+        return None
+
+
 def servir(base: str, etat: dict) -> int:
     """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail."""
     socket = os.path.join(os.path.dirname(base), "litestream.sock")
@@ -249,45 +259,51 @@ def servir(base: str, etat: dict) -> int:
     dossier_travail = None
     if len(socket.encode()) > 100:
         socket, dossier_travail = "litestream.sock", os.path.dirname(base)
+    arrete = threading.Event()
+    proc: list = []
+
+    def relayer(signum, _frame):
+        # Un seul signal relayé : un second interromprait l'arrêt de Litestream avant sa dernière recopie. Posé avant le
+        # lancement : un SIGTERM qui arrive pendant le lancement n'est pas perdu (revue de sécurité, constat 13).
+        if not arrete.is_set():
+            arrete.set()
+            if proc:
+                proc[0].send_signal(signum)
+
+    signal.signal(signal.SIGTERM, relayer)
+    signal.signal(signal.SIGINT, relayer)
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     env = {**os.environ, "MEGGA_LITESTREAM_SOCKET": socket}
-    proc = subprocess.Popen(
+    proc.append(subprocess.Popen(
         [LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}", "-exec", f"{sys.executable} -m noyau"],
         pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, cwd=dossier_travail,
-    )
+    ))
     os.close(fd)
-    arrete = threading.Event()
+    p = proc[0]
+    if arrete.is_set():  # SIGTERM reçu pendant le lancement
+        p.send_signal(signal.SIGTERM)
 
     def arreter(raison: str) -> None:
         if not arrete.is_set():
             arrete.set()
             journal("arret", raison=raison)
-            proc.send_signal(signal.SIGTERM)
-
-    def relayer(signum, _frame):
-        # Un seul signal relayé : un second interromprait l'arrêt de Litestream avant sa dernière recopie.
-        if not arrete.is_set():
-            arrete.set()
-            proc.send_signal(signum)
-
-    signal.signal(signal.SIGTERM, relayer)
-    signal.signal(signal.SIGINT, relayer)
+            p.send_signal(signal.SIGTERM)
 
     def veiller_bail() -> None:
-        while proc.poll() is None and not arrete.wait(VERIFICATION_BAIL_S):
-            try:
-                if lire_json("/_bail").get("valide") is False:
-                    arreter("bail retiré : un autre conteneur a pris la base")
-            except (OSError, ValueError):
-                pass  # une réserve injoignable ne coupe pas le service : Litestream réessaie, l'écart de recopie alerte
+        while p.poll() is None and not arrete.wait(VERIFICATION_BAIL_S):
+            if bail_valide() is False:
+                arreter("bail retiré : un autre conteneur a pris la base")
+            # une réserve injoignable ne coupe pas le service : Litestream réessaie, l'écart de recopie alerte
 
     threading.Thread(target=veiller_bail, daemon=True).start()
-    for ligne in proc.stdout:
+    for ligne in p.stdout:
         sys.stdout.write(ligne)
         sys.stdout.flush()
-        if REFUS_BAIL in ligne:
+        # Une ligne qui parle d'un bail retiré ne décide de rien : le noyau aussi écrit ici, et un texte venu d'un
+        # message pourrait la contenir. Elle fait seulement vérifier le bail tout de suite (constat 10).
+        if REFUS_BAIL in ligne and not arrete.is_set() and bail_valide() is False:
             arreter("la réserve refuse le bail de ce conteneur")
-    return proc.wait()
+    return p.wait()
 
 
 def principal() -> None:

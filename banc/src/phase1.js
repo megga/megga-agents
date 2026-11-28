@@ -158,6 +158,7 @@ export class CelluleB1 extends AgentEurope {
   /** Démarre la cellule sur l'option B (la recopie activée), avec le vrai démarrage de la porte ; etat() le suit. */
   async lancer() {
     await this.recopie().activer();
+    await this.ctx.storage.delete("refus"); // un lancement décidé par une personne n'attend pas le délai d'après un refus
     const debut = Date.now();
     await this.regler({ lance: debut, demarre_ms: null });
     this.ctx.waitUntil(
@@ -169,7 +170,7 @@ export class CelluleB1 extends AgentEurope {
   }
 
   async etatB1() {
-    return { base: await this.base(), sante: await this.sante(), options: await this.optionsBanc(), alertes: (await this.ctx.storage.get("alertes")) ?? [], webhooks_gardes: ((await this.ctx.storage.get("webhooks")) ?? []).length };
+    return { base: await this.base(), sante: await this.sante(), options: await this.optionsBanc(), alertes: (await this.ctx.storage.get("alertes")) ?? [], webhooks_gardes: await this.webhooksGardes() };
   }
 
   async cle() {
@@ -213,7 +214,7 @@ export class CelluleB1 extends AgentEurope {
       const r = await this.fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": `sha256=${await hmac("essai", corps)}`, "content-type": "application/json" } }));
       sortie.push(r.status);
     }
-    return { statuts: sortie, gardes: ((await this.ctx.storage.get("webhooks")) ?? []).length };
+    return { statuts: sortie, gardes: await this.webhooksGardes() };
   }
 
   /**
@@ -286,6 +287,7 @@ export class CelluleB1 extends AgentEurope {
    */
   async demarrerRefus({ attendre_ms = 80_000 } = {}) {
     await this.recopie().activer();
+    await this.ctx.storage.delete("refus");
     const debut = Date.now();
     let issue = null;
     this.ctx.waitUntil(

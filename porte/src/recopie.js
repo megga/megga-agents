@@ -39,8 +39,19 @@ export const TICKET_MS = 120_000;
 export const ECRITURES_PAR_MINUTE = 1200;
 export const OCTETS_PAR_JOUR = 20 * 1024 ** 3;
 // Les exports d'un propriétaire par jour (src/exports.js) : un quotidien, et un par heure pendant les 24 heures de
-// surveillance d'une bascule (plan, 6.2), avec de la marge.
+// surveillance d'une bascule (plan, 6.2), avec de la marge. Leurs budgets sont à part : un export, ou un processus qui
+// en abuserait, ne bloque jamais la recopie (revue de sécurité de la phase 1, constat 1).
 export const EXPORTS_PAR_JOUR = 32;
+export const ENVOIS_EXPORT_PAR_JOUR = 64;
+export const EXPORTS_ECRITURES_PAR_MINUTE = 120;
+export const EXPORTS_OCTETS_PAR_JOUR = 20 * 1024 ** 3;
+// Un fichier de niveau 0 ne saute jamais plus loin que cette fenêtre au-dessus du témoin : les TXID de Litestream se
+// suivent, et le témoin ne retarde que d'une fin d'écriture perdue. Un saut empoisonnerait le témoin (constat 5).
+export const FENETRE_TXID = 100;
+// Les opérations qui rendent un fichier visible dans la recopie : elles seules retiennent un successeur.
+const VISIBLES = new Set(["put", "complete", "delete"]);
+const ECRIT = new Set(["put", "complete"]);
+const EXPORT = new Set(["export", "partie_export", "envoi_export"]);
 const RETIRES_MAX = 8;
 
 const IDENTIFIANT = /^[a-z0-9][a-z0-9-]{1,62}$/;
@@ -70,8 +81,9 @@ export class RefusRecopie extends Error {
 
 function etatNeuf() {
   return {
-    v: PROTOCOLE, active: false, incarnation: null, inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, bail: null, retires: [], tickets: {},
-    compteur: { minute: 0, n: 0, jour: "", octets: 0, exports: 0 },
+    v: PROTOCOLE, active: false, incarnation: null, inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, niveaux: {}, bail: null, retires: [],
+    tickets: {}, compteur: { minute: 0, n: 0, jour: "", octets: 0 }, compteur_exports: { minute: 0, n: 0, jour: "", octets: 0, exports: 0, envois: 0 },
+    alertees: {},
   };
 }
 
@@ -168,8 +180,18 @@ export class EtatRecopie {
     return { ancienne, incarnation: e.incarnation };
   }
 
+  /** Les écritures en cours de ces baux qui rendent un fichier visible dans la recopie (ni les parties, ni les exports). */
   ticketsDe(bails) {
-    return Object.entries(this.etat.tickets).filter(([, t]) => bails.has(t.bail));
+    return Object.entries(this.etat.tickets).filter(([, t]) => bails.has(t.bail) && VISIBLES.has(t.operation));
+  }
+
+  /** Une alerte par heure au plus pour un même motif : un abus ne noie pas les alertes. */
+  async alerterUneFois(quoi, message) {
+    const heure = Math.floor(this.maintenant() / 3_600_000);
+    this.etat.alertees ??= {};
+    if (this.etat.alertees[quoi] === heure) return;
+    this.etat.alertees[quoi] = heure;
+    await this.alerter(quoi, message);
   }
 
   /** Oublie les écritures déclarées depuis trop longtemps ; rend leur nombre. */
@@ -289,40 +311,66 @@ export class EtatRecopie {
     return { valide: this.bailValide(bail) };
   }
 
-  /** Une écriture va commencer : le bail, le témoin (niveau 0) et les plafonds. Rend un ticket. */
+  /**
+   * Une écriture va commencer : le bail, le témoin (niveau 0 : au-dessus du dernier accepté, dans la fenêtre ; niveaux
+   * suivants : au-dessus du dernier de son niveau, ce qui interdit de recréer un fichier effacé) et les plafonds, ceux
+   * de la recopie et ceux des exports à part. Rend un ticket.
+   */
   async debut({ bail, operation, niveau = null, max = null, octets = 0 }) {
     const e = await this.charger();
     if (!this.bailValide(bail)) return { ok: false, code: "bail" };
     const lignee = e.bail.lignee;
-    if (niveau === 0 && (operation === "put" || operation === "complete") && max <= (e.temoins[lignee] ?? 0))
-      return { ok: false, code: "temoin", temoin: e.temoins[lignee] ?? 0 };
+    if (ECRIT.has(operation) && Number.isInteger(niveau)) {
+      const temoin = niveau === 0 ? (e.temoins[lignee] ?? 0) : (e.niveaux?.[lignee]?.[niveau] ?? 0);
+      if (!Number.isSafeInteger(max) || max <= temoin) return { ok: false, code: "temoin", temoin };
+      if (niveau === 0 && max > temoin + FENETRE_TXID) {
+        await this.alerterUneFois("recopie_temoin", `niveau 0 : TXID ${max} bien au-dessus du témoin ${temoin}, refusé`);
+        await this.enregistrer();
+        return { ok: false, code: "temoin", temoin };
+      }
+    }
     const maintenant = this.maintenant();
     const minute = Math.floor(maintenant / 60_000);
     const jour = new Date(maintenant).toISOString().slice(0, 10);
-    const c = e.compteur;
+    const exp = EXPORT.has(operation);
+    const c = exp ? (e.compteur_exports ??= { minute: 0, n: 0, jour: "", octets: 0, exports: 0, envois: 0 }) : e.compteur;
     if (c.minute !== minute) Object.assign(c, { minute, n: 0 });
-    if (c.jour !== jour) Object.assign(c, { jour, octets: 0, exports: 0 });
-    if (c.n + 1 > ECRITURES_PAR_MINUTE || c.octets + octets > OCTETS_PAR_JOUR) return { ok: false, code: "debit" };
-    if (operation === "export" && (c.exports ?? 0) + 1 > EXPORTS_PAR_JOUR) return { ok: false, code: "debit" };
+    if (c.jour !== jour) Object.assign(c, { jour, octets: 0, exports: 0, envois: 0 });
+    const plafond = exp
+      ? c.n + 1 > EXPORTS_ECRITURES_PAR_MINUTE || c.octets + octets > EXPORTS_OCTETS_PAR_JOUR ||
+        (operation === "export" && (c.exports ?? 0) + 1 > EXPORTS_PAR_JOUR) || (operation === "envoi_export" && (c.envois ?? 0) + 1 > ENVOIS_EXPORT_PAR_JOUR)
+      : c.n + 1 > ECRITURES_PAR_MINUTE || c.octets + octets > OCTETS_PAR_JOUR;
+    if (plafond) {
+      await this.alerterUneFois(exp ? "exports_plafond" : "recopie_plafond", exp ? "plafond des exports atteint" : "plafond d'écriture de la recopie atteint");
+      await this.enregistrer();
+      return { ok: false, code: "debit" };
+    }
     c.n += 1;
     c.octets += octets;
     if (operation === "export") c.exports = (c.exports ?? 0) + 1;
+    if (operation === "envoi_export") c.envois = (c.envois ?? 0) + 1;
     const ticket = aleatoire(8);
     e.tickets[ticket] = { bail, depuis: maintenant, operation, niveau, max, lignee };
     await this.enregistrer();
     return { ok: true, ticket, lignee };
   }
 
-  /** Une écriture est finie. Le témoin avance même pour un ticket oublié : il doit suivre ce que R2 contient. */
+  /** Une écriture est finie. Les témoins avancent même pour un ticket oublié : ils doivent suivre ce que R2 contient. */
   async fin({ ticket, succes, operation, niveau = null, max = null, lignee }) {
     const e = await this.charger();
     const t = e.tickets[ticket];
     delete e.tickets[ticket];
     const l = t?.lignee ?? lignee;
-    if (succes && niveau === 0 && (operation === "put" || operation === "complete") && Number.isSafeInteger(max) && l !== undefined) {
-      if (max > (e.temoins[l] ?? 0)) e.temoins[l] = max;
-      // Une lignée en préparation est complète dès son premier fichier de niveau 0 (un instantané entier, TXID 1).
-      if (l === e.lignee && e.source && e.temoins[l] > 0) e.source = null;
+    if (succes && ECRIT.has(operation) && Number.isInteger(niveau) && Number.isSafeInteger(max) && l !== undefined) {
+      if (niveau === 0) {
+        if (max > (e.temoins[l] ?? 0)) e.temoins[l] = max;
+        // Une lignée en préparation est complète dès son premier fichier de niveau 0 (un instantané entier, TXID 1).
+        if (l === e.lignee && e.source && e.temoins[l] > 0) e.source = null;
+      } else {
+        e.niveaux ??= {};
+        e.niveaux[l] ??= {};
+        if (max > (e.niveaux[l][niveau] ?? 0)) e.niveaux[l][niveau] = max;
+      }
     }
     await this.enregistrer();
     return { ok: true, temoin: e.temoins[l] ?? 0 };
@@ -337,6 +385,7 @@ export class EtatRecopie {
       lignee: e.lignee,
       source: e.source,
       temoins: e.temoins,
+      niveaux: e.niveaux ?? {},
       bail: e.bail ? { depuis: e.bail.depuis, service: e.bail.service, remis: e.bail.remis } : null,
       ecritures_en_cours: Object.keys(e.tickets).length,
     };

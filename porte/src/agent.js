@@ -19,6 +19,15 @@ const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes
 const VERIFICATION_MS = 90 * 1000;
 // Pendant le gel (plan de la base chez Cloudflare, 5.6), les routes répondent 503 avec ce délai avant de réessayer.
 const GEL_REESSAI_S = 60;
+// Pendant le gel, chaque webhook est gardé sous sa propre clé, sans limite d'âge, jusqu'à ce nombre ; au-delà, 503, et
+// Meta le renvoie plus tard. Une alerte à 100 (plan, 2.2). Revue de sécurité de la phase 1, constat 3.
+const GEL_GARDES_MAX = 5000;
+const GARDES_ALERTE = 100;
+// Après un refus de l'amorce, le prochain démarrage attend, de plus en plus : une recopie abîmée ne fait pas restaurer
+// la base à chaque requête (constat 11).
+const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
+// Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
+const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation"]);
 // Le suivi : une lecture récente est rendue telle quelle (en mémoire seulement, jamais rangée).
 const CACHE_SUIVI_MS = 5 * 60 * 1000;
 const CACHE_CONVERSATIONS_MS = 60 * 1000;
@@ -127,8 +136,19 @@ class Conteneur extends DurableObject {
   async geler(raison = "") {
     const gel = (await this.gel()) ?? { depuis: Date.now(), raison: String(raison).slice(0, 200) };
     await this.ctx.storage.put("gel", gel);
+    // Un démarrage en cours (il a passé le test du gel avant qu'il soit posé) va au bout ou échoue, puis l'arrêt doux
+    // arrête ce qu'il a démarré : le gel ne rend jamais « fait » avec un conteneur qui démarre (constat 2).
+    if (this.demarrage) await this.demarrage.catch(() => {});
     const arret = await this.arreterEnDouceur("gel");
     return { gel, arret };
+  }
+
+  /** Les alertes de la base, acquittées par une personne (route d'administration). */
+  async acquitter() {
+    const alertes = (await this.ctx.storage.get("alertes")) ?? [];
+    const maintenant = Date.now();
+    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue ? a : { ...a, resolue: maintenant, acquittee: true })));
+    return { acquittees: alertes.filter((a) => !a.resolue).length };
   }
 
   async degeler() {
@@ -207,12 +227,12 @@ class Conteneur extends DurableObject {
     await this.ctx.storage.put("alertes", alertes.slice(-ALERTES_MAX)).catch(() => {});
   }
 
-  /** Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure. */
+  /** Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure, sauf celles qu'une personne doit acquitter. */
   async resoudreAlertes() {
     const alertes = (await this.ctx.storage.get("alertes")) ?? [];
-    if (!alertes.some((a) => !a.resolue)) return;
+    if (!alertes.some((a) => !a.resolue && !ALERTES_A_ACQUITTER.has(a.quoi))) return;
     const maintenant = Date.now();
-    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue ? a : { ...a, resolue: maintenant })));
+    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) ? a : { ...a, resolue: maintenant })));
   }
 
   async fetch(requete) {
@@ -248,12 +268,17 @@ class Conteneur extends DurableObject {
     if (await this.gel()) throw new Error("cellule gelée");
     const c = this.ctx.container;
     if (!c.running) {
+      const refus = await this.ctx.storage.get("refus");
+      if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
       const env = await this.environnement();
       // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
       const revision = this.env.VERSION_PORTE?.tag;
       if (revision) env.MEGGA_REVISION = revision;
       if (await this.recopie().active()) await this.demarrerRecopie(c, env);
-      else c.start({ enableInternet: true, env });
+      else {
+        if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
+        c.start({ enableInternet: true, env });
+      }
     }
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(PORT);
@@ -264,6 +289,7 @@ class Conteneur extends DurableObject {
         const r = await port.fetch("http://container/sante", { signal: AbortSignal.timeout(1000) });
         if (r.ok) {
           await r.body?.cancel();
+          if (await this.ctx.storage.get("refus")) await this.ctx.storage.delete("refus");
           await this.resoudreAlertes().catch(() => {});
           return;
         }
@@ -278,6 +304,9 @@ class Conteneur extends DurableObject {
         // conteneur est arrêté en douceur : le prochain démarrage (l'alarme, de plus en plus tard) tire un bail neuf, et
         // sa restauration est de nouveau vérifiée contre le témoin. Rien n'est jamais ouvert sans cette vérification.
         await this.noterAlerte("refus", refus);
+        const avant = (await this.ctx.storage.get("refus")) ?? { n: 0 };
+        const n = avant.n + 1;
+        await this.ctx.storage.put("refus", { n, raison: refus, jusqua: Date.now() + REESSAIS_REFUS_MS[Math.min(n, REESSAIS_REFUS_MS.length) - 1] });
         await this.arreterEnDouceur("refus de l'amorce");
         throw new Error(`refus de l'amorce : ${refus}`);
       }
@@ -300,13 +329,29 @@ class Conteneur extends DurableObject {
    */
   async demarrerRecopie(c, env) {
     const r = this.recopie();
+    const { famille, juridiction } = this.constructor;
+    if (!(await r.charger()).incarnation) {
+      // Avant de tirer une incarnation neuve : aucun dossier de ce propriétaire dans le seau. Sinon, le stockage de
+      // l'objet a été perdu (l'atelier n'a pas d'annuaire pour le dire) : refus, jamais une base vide (constat 4).
+      const seau = this.env[LIAISONS[juridiction].recopies];
+      if (!seau) throw new Error("seau des recopies absent");
+      const deja = await seau.list({ prefix: `${famille}/${this.ctx.id.name}/`, limit: 1 });
+      if (deja.objects.length) {
+        await this.noterAlerte("recopie_incarnation", "une recopie existe déjà pour ce propriétaire alors que l'objet n'a pas d'incarnation : intervention requise");
+        throw new Error("une recopie existe déjà pour ce propriétaire : intervention requise");
+      }
+    }
     const { incarnation, a_inscrire } = await r.incarnation(await this.incarnationAnnuaire());
     if (a_inscrire) {
       await this.inscrireIncarnation(incarnation);
       await r.incarnationInscrite(incarnation);
     }
     const bail = await r.nouveauBail("normal");
-    const { famille, juridiction } = this.constructor;
+    if (await this.gel()) {
+      // Le gel est arrivé pendant l'attente des écritures : rien ne démarre.
+      await r.retirerBail();
+      throw new Error("cellule gelée");
+    }
     const props = await r.props({ famille, identifiant: this.ctx.id.name, juridiction, objet: this.ctx.id.toString() });
     env.MEGGA_RECOPIE = "1";
     env.DATABASE_URL = `sqlite:///${CHEMIN_BASE}`;
@@ -353,7 +398,7 @@ class AgentClient extends Conteneur {
     // Pendant le gel, tout webhook est gardé, même si un conteneur (de migration, de restauration) tourne : il est
     // rejoué au dégel. Rien ne réveille le service normal.
     if (await this.gel()) {
-      await this.garderWebhook(corps, signature, Date.now() + VEILLE_MS);
+      if (!(await this.garderWebhookGel(corps, signature))) return new Response("gel : trop de webhooks gardés, renvoyer plus tard", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
       return new Response("gardé", { status: 202 });
     }
     await this.veiller();
@@ -375,13 +420,72 @@ class AgentClient extends Conteneur {
   async garderWebhook(corps, signature, t = Date.now() + REJOUER_MS) {
     const gardes = (await this.ctx.storage.get("webhooks").catch(() => null)) ?? [];
     gardes.push({ quand: Date.now(), corps, signature });
+    if (gardes.length > GARDES_MAX) await this.noterAlerte("webhooks", `plus de ${GARDES_MAX} webhooks gardés : les plus anciens sont perdus`);
+    else if (gardes.length === GARDES_ALERTE) await this.noterAlerte("webhooks", `${GARDES_ALERTE} webhooks gardés`);
     await this.ctx.storage.put("webhooks", gardes.slice(-GARDES_MAX));
     const a = await this.ctx.storage.getAlarm();
     if (!a || a > t) await this.ctx.storage.setAlarm(t);
   }
 
+  /**
+   * Un webhook reçu pendant le gel : sous sa propre clé, sans limite d'âge, rejoué au dégel avant les autres. Rend faux
+   * au plafond (le webhook n'est pas gardé : la porte répond 503 et Meta le renvoie).
+   */
+  async garderWebhookGel(corps, signature) {
+    const debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    if (n - debut >= GEL_GARDES_MAX) {
+      await this.noterAlerte("webhooks", `gel : ${GEL_GARDES_MAX} webhooks gardés, les suivants refusés (Meta les renvoie)`);
+      return false;
+    }
+    await this.ctx.storage.put(`gel_webhook_${n}`, { quand: Date.now(), corps, signature });
+    await this.ctx.storage.put("gel_webhooks_n", n + 1);
+    if (n + 1 - debut === GARDES_ALERTE) await this.noterAlerte("webhooks", `gel : ${GARDES_ALERTE} webhooks gardés`);
+    const a = await this.ctx.storage.getAlarm();
+    if (!a) await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    return true;
+  }
+
+  /** Le nombre de webhooks gardés (ceux du gel compris). */
+  async webhooksGardes() {
+    const debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    return ((await this.ctx.storage.get("webhooks")) ?? []).length + n - debut;
+  }
+
+  /** Les webhooks gardés pendant un gel, rejoués dans l'ordre ; le premier qui échoue arrête le rejeu (gardé avec les suivants). */
+  async rejouerWebhooksGel(jeton) {
+    let debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    for (; debut < n; debut++) {
+      const w = await this.ctx.storage.get(`gel_webhook_${debut}`);
+      if (w) {
+        let ok = false;
+        try {
+          const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
+            method: "POST",
+            body: w.corps,
+            headers: { "x-hub-signature-256": w.signature, "content-type": "application/json", "x-megga-interne": jeton, "x-megga-rejoue": "1" },
+          });
+          await r.body?.cancel();
+          ok = r.ok;
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          await this.ctx.storage.put("gel_webhooks_debut", debut);
+          throw new Error(`${n - debut} webhook(s) du gel pas encore rejoué(s)`);
+        }
+        await this.ctx.storage.delete(`gel_webhook_${debut}`);
+      }
+    }
+    await this.ctx.storage.delete("gel_webhooks_debut");
+    await this.ctx.storage.delete("gel_webhooks_n");
+  }
+
   /** Les webhooks gardés, rejoués au conteneur qui répond de nouveau (marqués : il les lit même plus vieux que 15 minutes). */
   async rejouerWebhooks(jeton) {
+    await this.rejouerWebhooksGel(jeton);
     const gardes = (await this.ctx.storage.get("webhooks")) ?? [];
     if (!gardes.length) return;
     const restants = [];

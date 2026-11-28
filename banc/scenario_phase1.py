@@ -88,9 +88,32 @@ e, s = attendre(lambda e: e.get("sante", {}).get("statut") == 200 and e.get("web
 verifier(s is not None, f"dégel : webhooks non rejoués ({e.get('webhooks_gardes')})")
 noter("5_degel", {"attente_s": s, "webhooks_gardes": e["webhooks_gardes"]})
 
-# 6. Une écriture en cours pendant un changement de bail : l'objet attend sa fin, la lignée ne change pas.
+# La conversation compte ses messages : chaque réponse dit combien le modèle en a vu (la mémoire, donc la base).
+N = {"vus": 3}
+
+
+def compte(m):
+    t = (m.get("corps") or {}).get("reponse", "")
+    return int(t.split()[1]) if t.startswith("Reçu ") else None
+
+
+def tour_suivant(texte, gardes_possibles=0, perdus_possibles=0):
+    """Un tour ; il voit tous les messages gardés. Aux seuls endroits où un titulaire est remplacé pendant qu'il sert,
+    un tour répondu peut avoir été gardé (`gardes_possibles`) ou perdu (`perdus_possibles`) selon le moment, dans le
+    RPO (R19). Jamais un trou au-delà. Rend sa réponse."""
+    m = p1("message", {"texte": texte})
+    c = compte(m)
+    bas, haut = N["vus"] + 1 - perdus_possibles, N["vus"] + 1 + gardes_possibles
+    verifier(c is not None and bas <= c <= haut, f"continuité : de {bas} à {haut} attendus, {m}")
+    N["vus"] = c
+    return m
+
+
+# 6. Une écriture en cours pendant un changement de bail : l'objet attend sa fin, la lignée ne change pas. Le tour de
+# l'essai répond depuis l'ancien titulaire : son écriture arrive après le changement de bail et est refusée (R19).
 b = p1("bail-ecriture", {"retenir_ms": 6000})
 verifier(b["ecritures_en_cours"] >= 1 and b["lignee_neuve"] is False, f"bail pendant une écriture : {b}")
+verifier(compte(b["tour"]) == N["vus"] + 1, f"tour de l'essai 6 : {b['tour']}")
 e, s = attendre(lambda e: e["options"].get("perime_arrete_ms") is not None, 120)
 noter("6_bail_pendant_ecriture", {**b, "perime_arrete_ms": e["options"].get("perime_arrete_ms")})
 
@@ -100,11 +123,16 @@ e, s = attendre(lambda e: e.get("sante", {}).get("statut") == 200, 400)
 p1("regler", {"perime_arrete_ms": None})
 b2 = p1("bail-ecriture", {"retenir_ms": 9000, "attente_ms": 2000})
 verifier(b2["lignee_neuve"] is True and b2["source"] is not None, f"attente expirée : {b2}")
+# Le tour de l'essai 6 a pu être gardé ou perdu ; celui de l'essai 7 voit l'un ou l'autre état, jamais un trou.
+c7 = compte(b2["tour"])
+verifier(c7 in (N["vus"] + 1, N["vus"] + 2), f"tour de l'essai 7 : {b2['tour']}")
+N["vus"] = c7 - 1
 e, s = attendre(lambda e: e["options"].get("perime_arrete_ms") is not None, 120)
 p1("lancer", {})
 e, s = attendre(lambda e: e.get("sante", {}).get("statut") == 200, 400)
 verifier(s is not None, "le successeur ne restaure pas depuis la source")
-m4 = p1("message", {"texte": "Après la lignée neuve ?"})
+# Les tours répondus par un titulaire périmé (essais 6 et 7) ne sont pas dans la base restaurée : c'est voulu (R19).
+m4 = tour_suivant("Après la lignée neuve ?", gardes_possibles=1)
 noter("7_lignee_neuve", {"bail": b2, "redemarrage_s": s, "recopie": e["base"]["recopie"], "tour": m4, "alertes": e["alertes"][-2:]})
 
 # 8. Un conteneur périmé : un successeur prend le bail ; l'ancien s'arrête de lui-même.
@@ -132,7 +160,8 @@ noter("9_refus", {"tronquee": r1, "vide": r2, "muette": r3})
 p1("lancer", {})
 e, s = attendre(lambda e: e.get("sante", {}).get("statut") == 200, 400)
 verifier(s is not None, "la cellule ne repart pas après les refus")
-m5 = p1("message", {"texte": "Tout est revenu ?"})
+# Le successeur de l'essai 8 a pris le bail juste après le tour précédent : celui-ci a pu ne pas être recopié.
+m5 = tour_suivant("Tout est revenu ?", perdus_possibles=1)
 noter("9_retour", {"attente_s": s, "tour": m5, "base": e["sante"]["corps"]["base"]})
 p1("arret", {})
 

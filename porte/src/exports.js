@@ -131,8 +131,16 @@ export async function servirExports(requete, { props, r2, objet, journal = () =>
     }
     if (methode === "POST" && morceaux.length === 2 && GENRES.has(morceaux[0]) && morceaux[1] === "envois") {
       op = "envoi";
+      // Chaque envoi ouvert est compté (64 par jour), dans le budget des exports, jamais dans celui de la recopie.
+      const d = await objet.reserveDebut({ bail: props.bail, operation: "envoi_export", octets: 0 });
+      if (!d.ok) return (reponse = refus(d.code === "debit" ? 429 : 403, d.code === "debit" ? "plafond d'exports atteint" : "refusé"));
       const cle = `${morceaux[0]}/${props.dossier}/${horodatage()}-${alea()}.export`;
-      const envoi = await r2.createMultipartUpload(cle);
+      let envoi = null;
+      try {
+        envoi = await r2.createMultipartUpload(cle);
+      } finally {
+        await objet.reserveFin({ ticket: d.ticket, succes: Boolean(envoi), operation: "envoi_export", lignee: d.lignee }).catch(() => {});
+      }
       return (reponse = json({ envoi: await jetonEnvoi(props.secret, cle, envoi.uploadId) }, 201));
     }
     if (morceaux[0] === "envois" && morceaux.length >= 2) {
@@ -157,9 +165,11 @@ export async function servirExports(requete, { props, r2, objet, journal = () =>
       }
       if (methode === "POST" && morceaux.length === 3 && morceaux[2] === "fin") {
         op = "fin";
+        // Le corps de la fin, lu avec un plafond (constat 7) : une liste de parties, rien de plus.
         let parties;
         try {
-          parties = (await requete.json())?.parties;
+          if (!/^[0-9]{1,7}$/.test(requete.headers.get("content-length") ?? "") || Number(requete.headers.get("content-length")) > 1024 * 1024) throw new Error("taille");
+          parties = JSON.parse(new TextDecoder().decode(await requete.arrayBuffer()))?.parties;
         } catch {
           parties = null;
         }

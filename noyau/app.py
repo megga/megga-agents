@@ -87,8 +87,10 @@ from .voix import Voie
 from .whatsapp import FENETRE_S, FRAICHEUR_S, Expediteur, SansWhatsApp, lire_echecs, lire_entrants, signature_valide
 
 log = logging.getLogger("megga")
-# L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours.
-DELAI_ARRET_RECOPIE = 20.0
+# L'attente du noyau sous SIGTERM quand Litestream recopie la base (option B) : la porte a déjà vidé les tours. Un seul
+# délai pour la veille et les tours ; avec les 5 s d'uvicorn, 20 s, plus les 15 s de la dernière recopie : sous les 45 s
+# de Litestream (noyau/amorce.py, SHUTDOWN_TIMEOUT).
+DELAI_ARRET_RECOPIE = 15.0
 CLES = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
 
@@ -446,9 +448,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # L'arrêt (SIGTERM : mise à jour, redémarrage) : ce qui est en route va au bout. La veille finit
         # sa tournée de rappels (un rappel envoyé est aussi marqué), puis les tours en cours se terminent.
         arret.set()
+        fin_arret = time.monotonic() + delai_arret
         if veille:
             await asyncio.wait({veille}, timeout=delai_arret)
-        restantes = await finir_les_tours(delai_arret)
+        # Sous Litestream, la veille et les tours partagent un seul délai ; sinon, chacun le sien, comme avant.
+        restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
 
@@ -892,6 +896,6 @@ def principal() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO)
-    # Sous Litestream, une requête qui traîne ne retient pas l'arrêt au-delà de 10 s (la dernière recopie attend).
-    fin = {"timeout_graceful_shutdown": 10} if os.environ.get("MEGGA_RECOPIE") == "1" else {}
+    # Sous Litestream, une requête qui traîne ne retient pas l'arrêt au-delà de 5 s (la dernière recopie attend).
+    fin = {"timeout_graceful_shutdown": 5} if os.environ.get("MEGGA_RECOPIE") == "1" else {}
     uvicorn.run(creer(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False, **fin)

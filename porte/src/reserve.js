@@ -31,6 +31,18 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const MD5_B64 = /^[A-Za-z0-9+/]{22}==$/;
 const HORODATAGE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const UPLOAD_ID = /^[A-Za-z0-9._~+/=-]{1,1024}$/;
+// L'identifiant d'envoi rendu à Litestream : celui de R2, un tilde, et un jeton gardé dans les métadonnées de l'objet,
+// qui fait reconnaître une fin d'envoi rejouée (constat 6 de la revue de sécurité).
+const JETON_ENVOI = /^[0-9a-f]{32}$/;
+// La mémoire d'un isolat pour les corps tenus en entier (parties, suppressions, fins d'envoi) : au-delà, 503 SlowDown,
+// que Litestream réessaie. Un envoi simple passe en flux, vérifié par R2 (constat 7).
+const MEMOIRE_MAX = 48 * 1024 * 1024;
+let enMemoire = 0;
+// /_bail et /_etat répondent sans identifiant de clé : au plus 20 appels par bail et par 10 s dans un isolat ; au-delà,
+// 503 sans appeler l'objet (constat 15). L'amorce en fait un toutes les 10 s.
+const APPELS_ETAT_MAX = 20;
+const FENETRE_ETAT_MS = 10_000;
+const appelsEtat = new Map();
 const META_TEMPS = "x-amz-meta-litestream-timestamp";
 // Les en-têtes x-amz-* acceptés. Tout autre (copie, chiffrement, sommes CRC, étiquettes, droits) répond 501.
 const AMZ_PERMIS = new Set(["x-amz-date", "x-amz-content-sha256", META_TEMPS, "x-amz-checksum-crc32"]);
@@ -106,12 +118,24 @@ export function identifiantDeCle(autorisation) {
   return m ? m[1] : null;
 }
 
-/** Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. */
-async function lireCorps(requete, plafond) {
+/** La longueur annoncée d'un corps, exigée et plafonnée. */
+function longueurDe(requete, plafond) {
   const annoncee = requete.headers.get("content-length");
   if (annoncee === null || !/^[0-9]{1,12}$/.test(annoncee)) throw new ErreurS3(411, "MissingContentLength", "longueur annoncée exigée");
   const longueur = Number(annoncee);
   if (longueur > plafond) throw new ErreurS3(400, "EntityTooLarge", `corps de ${longueur} octets au-delà de ${plafond}`);
+  return longueur;
+}
+
+/**
+ * Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. `memoire` : le compte des octets
+ * tenus par la requête, rendus à la fin (servirReserve).
+ */
+async function lireCorps(requete, plafond, memoire) {
+  const longueur = longueurDe(requete, plafond);
+  if (enMemoire + longueur > MEMOIRE_MAX) throw new ErreurS3(503, "SlowDown", "trop de corps en mémoire : réessayer");
+  enMemoire += longueur;
+  memoire.octets += longueur;
   const sortie = new Uint8Array(longueur);
   let position = 0;
   if (requete.body) {
@@ -266,13 +290,28 @@ function plageDe(requete) {
   return { offset, length: fin - offset + 1 };
 }
 
+/** Le contenu des éléments <nom>…</nom>, lu en un seul passage (aucune expression régulière quadratique : constat 14). */
+function elements(texte, nom, max = 10000) {
+  const ouvrant = `<${nom}>`;
+  const fermant = `</${nom}>`;
+  const sortie = [];
+  for (let i = texte.indexOf(ouvrant); i >= 0; i = texte.indexOf(ouvrant, i)) {
+    const j = texte.indexOf(fermant, i + ouvrant.length);
+    if (j < 0) throw new ErreurS3(400, "MalformedXML", `${nom} non fermé`);
+    sortie.push(texte.slice(i + ouvrant.length, j));
+    if (sortie.length > max) throw new ErreurS3(400, "MalformedXML", `trop de ${nom}`);
+    i = j + fermant.length;
+  }
+  return sortie;
+}
+
 function partiesDe(texte) {
   if (/<!DOCTYPE|<!ENTITY/i.test(texte)) throw new ErreurS3(400, "MalformedXML", "déclaration refusée");
-  const parties = [...texte.matchAll(/<Part>([\s\S]*?)<\/Part>/g)].map((m) => {
-    const numero = /<PartNumber>\s*([0-9]{1,5})\s*<\/PartNumber>/.exec(m[1]);
-    const etag = /<ETag>([\s\S]{1,200}?)<\/ETag>/.exec(m[1]);
-    if (!numero || !etag) throw new ErreurS3(400, "MalformedXML", "partie incomplète");
-    return { partNumber: Number(numero[1]), etag: xmlTexte(etag[1]).trim().replace(/^"|"$/g, "") };
+  const parties = elements(texte, "Part").map((m) => {
+    const [numero] = elements(m, "PartNumber", 1);
+    const [etag] = elements(m, "ETag", 1);
+    if (!/^\s*[0-9]{1,5}\s*$/.test(numero ?? "") || !etag || etag.length > 200) throw new ErreurS3(400, "MalformedXML", "partie incomplète");
+    return { partNumber: Number(numero.trim()), etag: xmlTexte(etag).trim().replace(/^"|"$/g, "") };
   });
   if (!parties.length || parties.length > 10000) throw new ErreurS3(400, "MalformedXML", "parties");
   for (let i = 1; i < parties.length; i++) if (parties[i].partNumber <= parties[i - 1].partNumber) throw new ErreurS3(400, "InvalidPartOrder", "parties dans le désordre");
@@ -281,9 +320,13 @@ function partiesDe(texte) {
 
 function clesDe(texte) {
   if (/<!DOCTYPE|<!ENTITY/i.test(texte)) throw new ErreurS3(400, "MalformedXML", "déclaration refusée");
-  const cles = [...texte.matchAll(/<Object>\s*<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Object>/g)].map((m) => xmlTexte(m[1]));
-  if (!cles.length || cles.length > LISTE_MAX) throw new ErreurS3(400, "MalformedXML", "clés à effacer");
-  return { cles, calme: /<Quiet>\s*true\s*<\/Quiet>/i.test(texte) };
+  const cles = elements(texte, "Object", LISTE_MAX).map((o) => {
+    const [k] = elements(o, "Key", 1);
+    if (k === undefined) throw new ErreurS3(400, "MalformedXML", "objet sans clé");
+    return xmlTexte(k);
+  });
+  if (!cles.length) throw new ErreurS3(400, "MalformedXML", "clés à effacer");
+  return { cles, calme: elements(texte, "Quiet", 1).some((q) => q.trim().toLowerCase() === "true") };
 }
 
 /** Un appel à l'objet : une panne (objet injoignable) devient une erreur passagère, que Litestream réessaie. */
@@ -314,20 +357,22 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
   let octets = 0;
   let niveau = null;
   let reponse;
+  const memoire = { octets: 0 };
   try {
     if (!props?.dossier || !props?.bail || !props?.secret || !LIGNEE.test(String(props.lignee ?? ""))) throw new ErreurS3(403, "AccessDenied", "props incomplètes");
     // L'état de la recopie, pour l'amorce : avant toute autre chose, sans identifiant de clé.
     if (url.pathname === "/_etat" || url.pathname === "/_bail") {
       op = { nom: url.pathname.slice(1) };
       if (requete.method !== "GET" || url.search) throw new ErreurS3(405, "MethodNotAllowed", "GET seul");
-      if (op.nom === "_bail") {
-        reponse = Response.json(await appeler(() => objet.reserveBail({ bail: props.bail })), { headers: { "cache-control": "no-store" } });
-      } else {
-        const e = await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true }));
-        if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
-        reponse = Response.json(e, { headers: { "cache-control": "no-store" } });
-      }
-      return reponse;
+      const fenetre = Math.floor(Date.now() / FENETRE_ETAT_MS);
+      const compte = appelsEtat.get(props.bail);
+      const n = compte?.fenetre === fenetre ? compte.n + 1 : 1;
+      if (appelsEtat.size > 1000) appelsEtat.clear();
+      appelsEtat.set(props.bail, { fenetre, n });
+      if (n > APPELS_ETAT_MAX) throw new ErreurS3(503, "SlowDown", "trop d'appels : réessayer");
+      const e = op.nom === "_bail" ? await appeler(() => objet.reserveBail({ bail: props.bail })) : await appeler(() => objet.reserveEtat({ bail: props.bail, remettre: true }));
+      if (op.nom === "_etat" && !e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
+      return (reponse = Response.json(e, { headers: { "cache-control": "no-store" } }));
     }
     // Litestream seul : son identifiant de clé est le secret du bail.
     if (!egalConstant(identifiantDeCle(requete.headers.get("authorization")), props.secret)) throw new ErreurS3(403, "InvalidAccessKeyId", "identifiant de clé refusé");
@@ -344,7 +389,7 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     if (op.cible === "seau") {
       if (op.nom === "ListObjectsV2") return (reponse = await lister(p, props, lisibles, r2, journal));
       // DeleteObjects
-      const corps = await lireCorps(requete, XML_MAX);
+      const corps = await lireCorps(requete, XML_MAX, memoire);
       octets = corps.byteLength;
       await verifierSha256(requete, corps);
       if (requete.headers.has("x-amz-checksum-crc32") && crc32Base64(corps) !== requete.headers.get("x-amz-checksum-crc32"))
@@ -403,45 +448,64 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       return (reponse = new Response(o.body, { status: 200, headers: { ...entetesObjet(o), "content-length": String(o.size) } }));
     }
     if (op.nom === "PutObject") {
-      const corps = await lireCorps(requete, CORPS_MAX);
-      octets = corps.byteLength;
-      const somme = await verifierSha256(requete, corps);
+      const somme = requete.headers.get("x-amz-content-sha256");
       const options = { sha256: somme, customMetadata: metadonnees(requete), onlyIf: new Headers({ "if-none-match": "*" }) };
-      if (requete.headers.has("content-md5")) options.md5 = Uint8Array.from(atob(requete.headers.get("content-md5")), (c) => c.charCodeAt(0)).buffer;
+      // Dans un Worker, le corps passe en flux, de longueur fixée, et R2 vérifie sa somme SHA-256 ; ailleurs (essais),
+      // il est lu en entier et vérifié ici.
+      let corps;
+      if (typeof FixedLengthStream === "function" && requete.body) {
+        octets = longueurDe(requete, CORPS_MAX);
+        corps = requete.body.pipeThrough(new FixedLengthStream(octets));
+      } else {
+        corps = await lireCorps(requete, CORPS_MAX, memoire);
+        octets = corps.byteLength;
+        await verifierSha256(requete, corps);
+      }
       return (reponse = await ecrire({ props, r2, objet, pleine, a, octets, somme, operation: "put", faire: () => r2.put(pleine, corps, options) }));
     }
     if (op.nom === "CreateMultipartUpload") {
       const b = await appeler(() => objet.reserveBail({ bail: props.bail }));
       if (!b.valide) throw refusDebut({ code: "bail" });
-      const envoi = await r2.createMultipartUpload(pleine, { customMetadata: metadonnees(requete) });
-      return (reponse = xml(`<InitiateMultipartUploadResult xmlns="${XMLNS}"><Bucket>${SEAU}</Bucket><Key>${xmlEchapper(cle)}</Key><UploadId>${xmlEchapper(envoi.uploadId)}</UploadId></InitiateMultipartUploadResult>`));
+      const jeton = hexa(crypto.getRandomValues(new Uint8Array(16)));
+      const envoi = await r2.createMultipartUpload(pleine, { customMetadata: { ...metadonnees(requete), "megga-envoi": jeton } });
+      return (reponse = xml(`<InitiateMultipartUploadResult xmlns="${XMLNS}"><Bucket>${SEAU}</Bucket><Key>${xmlEchapper(cle)}</Key><UploadId>${xmlEchapper(`${envoi.uploadId}~${jeton}`)}</UploadId></InitiateMultipartUploadResult>`));
     }
-    const uploadId = p.get("uploadId");
-    if (!UPLOAD_ID.test(uploadId ?? "")) throw new ErreurS3(400, "InvalidArgument", "uploadId");
+    const brut = p.get("uploadId") ?? "";
+    const tilde = brut.lastIndexOf("~");
+    const uploadId = brut.slice(0, tilde);
+    const jeton = brut.slice(tilde + 1);
+    if (tilde < 1 || !UPLOAD_ID.test(uploadId) || !JETON_ENVOI.test(jeton)) throw new ErreurS3(404, "NoSuchUpload", "envoi inconnu");
     if (op.nom === "UploadPart") {
       const numero = Number(p.get("partNumber"));
       if (!Number.isInteger(numero) || numero < 1 || numero > 10000) throw new ErreurS3(400, "InvalidArgument", "partNumber");
-      const corps = await lireCorps(requete, CORPS_MAX);
+      const corps = await lireCorps(requete, CORPS_MAX, memoire);
       octets = corps.byteLength;
       await verifierSha256(requete, corps);
-      let partie;
+      // Une partie est déclarée à l'objet : le bail vérifié, ses octets comptés (constat 9).
+      const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation: "partie", octets }));
+      if (!d.ok) throw refusDebut(d);
+      let partie = null;
       try {
         partie = await r2.resumeMultipartUpload(pleine, uploadId).uploadPart(numero, corps);
       } catch (e) {
         throw /10024|inconnu|NoSuchUpload|not found/i.test(String(e?.message)) ? new ErreurS3(404, "NoSuchUpload", "envoi inconnu") : new ErreurS3(503, "ServiceUnavailable", "R2 indisponible");
+      } finally {
+        await objet.reserveFin({ ticket: d.ticket, succes: Boolean(partie), operation: "partie", lignee: d.lignee }).catch(() => {});
       }
       return (reponse = new Response(null, { status: 200, headers: { etag: `"${partie.etag}"` } }));
     }
     if (op.nom === "AbortMultipartUpload") {
+      const b = await appeler(() => objet.reserveBail({ bail: props.bail }));
+      if (!b.valide) throw refusDebut({ code: "bail" });
       await r2.resumeMultipartUpload(pleine, uploadId).abort().catch(() => {});
       return (reponse = new Response(null, { status: 204 }));
     }
     // CompleteMultipartUpload
-    const corps = await lireCorps(requete, XML_MAX);
+    const corps = await lireCorps(requete, XML_MAX, memoire);
     await verifierSha256(requete, corps);
     const parties = partiesDe(new TextDecoder().decode(corps));
     reponse = await ecrire({
-      props, r2, objet, pleine, a, octets: 0, somme: null, operation: "complete",
+      props, r2, objet, pleine, a, octets: 0, somme: null, envoi: jeton, operation: "complete",
       faire: async () => {
         // La liaison n'offre pas de condition sur un envoi en plusieurs parties : la création seule se vérifie avant.
         if (await r2.head(pleine)) return null;
@@ -463,17 +527,18 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     reponse = reponseErreur(err, url.pathname, idRequete);
     return reponse;
   } finally {
+    enMemoire -= memoire.octets;
     journal({ evt: "reserve", op: op.nom, statut: reponse?.status ?? 0, octets, ms: Date.now() - debut, niveau, famille: props?.famille ?? null, identifiant: props?.identifiant ?? null });
   }
 }
 
 /** Une écriture (envoi simple ou fin d'un envoi en plusieurs parties) : déclarée avant et après, en création seule. */
-async function ecrire({ props, r2, objet, pleine, a, octets, somme, operation, faire, apresRefus = async () => {} }) {
+async function ecrire({ props, r2, objet, pleine, a, octets, somme, envoi = null, operation, faire, apresRefus = async () => {} }) {
   const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation, niveau: a.niveau, max: a.max, octets }));
   if (!d.ok) {
     // Une écriture déjà faite, rejouée à l'identique (réponse perdue, nouvel essai du SDK) : acceptée sans rien changer.
     if (d.code === "temoin") {
-      const rejouee = await identique(r2, pleine, somme);
+      const rejouee = await identique(r2, pleine, somme, envoi);
       if (rejouee) return new Response(null, { status: 200, headers: { etag: rejouee } });
       await apresRefus();
     }
@@ -492,7 +557,7 @@ async function ecrire({ props, r2, objet, pleine, a, octets, somme, operation, f
     await objet.reserveFin({ ticket: d.ticket, succes, operation, niveau: a.niveau, max: a.max, lignee: d.lignee }).catch(() => {});
   }
   if (!o) {
-    const rejouee = await identique(r2, pleine, somme);
+    const rejouee = await identique(r2, pleine, somme, envoi);
     if (rejouee) return new Response(null, { status: 200, headers: { etag: rejouee } });
     await apresRefus();
     throw new ErreurS3(412, "PreconditionFailed", "MEGGA-CREATION-SEULE : la clé existe avec un autre contenu");
@@ -500,11 +565,16 @@ async function ecrire({ props, r2, objet, pleine, a, octets, somme, operation, f
   return new Response(null, { status: 200, headers: { etag: o.httpEtag } });
 }
 
-/** L'ETag de l'objet s'il existe avec la même somme SHA-256 (un envoi rejoué), sinon null. */
-async function identique(r2, pleine, somme) {
-  if (!somme) return null;
+/**
+ * L'ETag de l'objet s'il est le même envoi, rejoué : la même somme SHA-256 (envoi simple), ou le même jeton d'envoi
+ * (envoi en plusieurs parties, dont R2 ne garde pas de somme entière). Sinon null.
+ */
+async function identique(r2, pleine, somme, envoi = null) {
+  if (!somme && !envoi) return null;
   const o = await r2.head(pleine).catch(() => null);
-  const gardee = o?.checksums?.sha256;
+  if (!o) return null;
+  if (envoi) return o.customMetadata?.["megga-envoi"] === envoi ? o.httpEtag : null;
+  const gardee = o.checksums?.sha256;
   return gardee && hexa(gardee) === somme ? o.httpEtag : null;
 }
 

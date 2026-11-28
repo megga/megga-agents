@@ -38,7 +38,10 @@
 //                                  code de ce déploiement
 //   POST /admin/clients/:id/base/degeler
 //                                  le gel levé : le service repart, les webhooks gardés sont rejoués
-//   GET|POST /admin/atelier/base[/geler|/degeler]   la même chose pour l'atelier
+//   POST /admin/clients/:id/base/acquitter
+//                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
+//                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter]   la même chose pour l'atelier
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
 //                                  puis repart sur la nouvelle image (jeton ADMIN_TOKEN)
 //   *    /atelier/…                l'API de l'atelier, transmise telle quelle à son conteneur,
@@ -113,7 +116,7 @@ export async function recevoir(requete, env, ctx) {
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler))?$/);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter))?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
@@ -446,6 +449,7 @@ async function baseCellule(requete, env, id, action) {
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
   if (action === "degeler") return json(await agent.degeler());
+  if (action === "acquitter") return json(await agent.acquitter());
   let raison = "";
   try {
     raison = String((await requete.json())?.raison ?? "").slice(0, 200);

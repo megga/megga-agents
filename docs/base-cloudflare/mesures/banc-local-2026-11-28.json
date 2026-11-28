@@ -1,28 +1,34 @@
 {
- "cellule": "b1-1795838078",
- "debut": "2026-11-28T03:54:38Z",
+ "cellule": "b1-1795840638",
+ "debut": "2026-11-28T04:37:18Z",
  "1_demarrage": {
-  "attente_s": 13.8,
-  "demarre_ms": 12812,
+  "attente_s": 12.4,
+  "demarre_ms": 11042,
   "base": {
    "version_tables": 2,
    "octets": 271928,
-   "disque_libre_octets": 38496792576,
-   "dernier_commit": "2026-11-28T03:54:50+00:00",
+   "disque_libre_octets": 37856145408,
+   "dernier_commit": "2026-11-28T04:37:29+00:00",
    "txid": 2,
    "txid_recopie": 2,
    "ecart_txid": 0
   },
   "recopie": {
    "active": true,
-   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "incarnation": "f9aeca4b598b3b6fab3628ce1d4235e3",
    "lignee": 1,
    "source": null,
    "temoins": {
     "1": 2
    },
+   "niveaux": {
+    "1": {
+     "1": 2,
+     "9": 1
+    }
+   },
    "bail": {
-    "depuis": 1795838078166,
+    "depuis": 1795840638604,
     "service": "normal",
     "remis": true
    },
@@ -34,7 +40,7 @@
   "corps": {
    "reponse": "Reçu 1 message(s) de vous."
   },
-  "ms": 467
+  "ms": 394
  },
  "3_arret_doux_tour_long": {
   "reponse": {
@@ -42,13 +48,13 @@
    "corps": {
     "reponse": "Reçu 2 message(s) de vous."
    },
-   "ms": 8097
+   "ms": 8080
   },
   "arret": {
    "tournait": true,
    "doux": true,
-   "vide_ms": 5608,
-   "arret_ms": 504
+   "vide_ms": 5591,
+   "arret_ms": 502
   },
   "temoins": {
    "1": 6
@@ -56,12 +62,12 @@
  },
  "4_redemarrage": {
   "attente_s": 12.3,
-  "demarre_ms": 10845,
+  "demarre_ms": 11063,
   "base": {
    "version_tables": 2,
    "octets": 245816,
-   "disque_libre_octets": 38496665600,
-   "dernier_commit": "2026-11-28T03:55:04+00:00",
+   "disque_libre_octets": 37855854592,
+   "dernier_commit": "2026-11-28T04:37:43+00:00",
    "txid": 7,
    "txid_recopie": 7,
    "ecart_txid": 0
@@ -72,19 +78,19 @@
    "corps": {
     "reponse": "Reçu 3 message(s) de vous."
    },
-   "ms": 405
+   "ms": 411
   }
  },
  "5_gel": {
   "gel": {
    "gel": {
-    "depuis": 1795838113780,
+    "depuis": 1795840672799,
     "raison": "essai du banc"
    },
    "arret": {
     "tournait": true,
     "doux": true,
-    "vide_ms": 3,
+    "vide_ms": 2,
     "arret_ms": 506
    }
   },
@@ -102,7 +108,7 @@
   }
  },
  "5_degel": {
-  "attente_s": 12.1,
+  "attente_s": 12.3,
   "webhooks_gardes": 0
  },
  "6_bail_pendant_ecriture": {
@@ -117,51 +123,67 @@
    "corps": {
     "reponse": "Reçu 4 message(s) de vous."
    },
-   "ms": 411
+   "ms": 490
   },
   "recopie": {
    "active": true,
-   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "incarnation": "f9aeca4b598b3b6fab3628ce1d4235e3",
    "lignee": 1,
    "source": null,
    "temoins": {
     "1": 10
    },
+   "niveaux": {
+    "1": {
+     "1": 9,
+     "2": 2,
+     "3": 2,
+     "9": 1
+    }
+   },
    "bail": {
-    "depuis": 1795838132655,
+    "depuis": 1795840692774,
     "service": "normal",
     "remis": false
    },
    "ecritures_en_cours": 0
   },
-  "perime_arrete_ms": 18704
+  "perime_arrete_ms": 9093
  },
  "7_lignee_neuve": {
   "bail": {
-   "ecritures_en_cours": 2,
-   "attente_ms": 2052,
-   "mesuree_ms": 2053,
+   "ecritures_en_cours": 1,
+   "attente_ms": 2051,
+   "mesuree_ms": 2052,
    "lignee_neuve": true,
    "lignee": 2,
    "source": 1,
    "tour": {
     "statut": 200,
     "corps": {
-     "reponse": "Reçu 4 message(s) de vous."
+     "reponse": "Reçu 5 message(s) de vous."
     },
-    "ms": 520
+    "ms": 404
    },
    "recopie": {
     "active": true,
-    "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+    "incarnation": "f9aeca4b598b3b6fab3628ce1d4235e3",
     "lignee": 2,
     "source": 1,
     "temoins": {
      "1": 11,
      "2": 0
     },
+    "niveaux": {
+     "1": {
+      "1": 9,
+      "2": 2,
+      "3": 2,
+      "9": 1
+     }
+    },
     "bail": {
-     "depuis": 1795838167285,
+     "depuis": 1795840711089,
      "service": "normal",
      "remis": false
     },
@@ -171,15 +193,26 @@
   "redemarrage_s": 12.3,
   "recopie": {
    "active": true,
-   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "incarnation": "f9aeca4b598b3b6fab3628ce1d4235e3",
    "lignee": 2,
    "source": null,
    "temoins": {
     "1": 12,
     "2": 1
    },
+   "niveaux": {
+    "1": {
+     "1": 9,
+     "2": 2,
+     "3": 2,
+     "9": 1
+    },
+    "2": {
+     "9": 1
+    }
+   },
    "bail": {
-    "depuis": 1795838176359,
+    "depuis": 1795840717133,
     "service": "normal",
     "remis": true
    },
@@ -188,22 +221,22 @@
   "tour": {
    "statut": 200,
    "corps": {
-    "reponse": "Reçu 5 message(s) de vous."
+    "reponse": "Reçu 6 message(s) de vous."
    },
-   "ms": 391
+   "ms": 423
   },
   "alertes": [
    {
-    "quand": 1795838114296,
+    "quand": 1795840673319,
     "quoi": "demarrage",
     "message": "cellule gelée",
-    "resolue": 1795838125324
+    "resolue": 1795840684380
    },
    {
-    "quand": 1795838167285,
+    "quand": 1795840711089,
     "quoi": "recopie_bail",
-    "message": "attente des écritures expirée (2 en cours) : lignée 2 ouverte",
-    "resolue": 1795838186995
+    "message": "attente des écritures expirée (1 en cours) : lignée 2 ouverte",
+    "resolue": null
    }
   ]
  },
@@ -213,7 +246,7 @@
   "lignee_neuve": false,
   "lignee": 2,
   "txid_avant": 2,
-  "perime_arrete_ms": 15414
+  "perime_arrete_ms": 15411
  },
  "9_refus": {
   "tronquee": {
@@ -221,21 +254,21 @@
    "erreur": "refus de l'amorce : restauration en retard sur le témoin (1 < 10000)",
    "raison": "restauration en retard sur le témoin (1 < 10000)",
    "conteneur": false,
-   "ms": 2515
+   "ms": 2514
   },
   "vide": {
    "refus": true,
    "erreur": "refus de l'amorce : rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
    "raison": "rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
    "conteneur": false,
-   "ms": 2508
+   "ms": 2512
   },
   "muette": {
    "refus": true,
    "erreur": "refus de l'amorce : réserve muette (réserve 503)",
    "raison": "réserve muette (réserve 503)",
    "conteneur": false,
-   "ms": 32166
+   "ms": 32171
   }
  },
  "9_retour": {
@@ -243,15 +276,15 @@
   "tour": {
    "statut": 200,
    "corps": {
-    "reponse": "Reçu 5 message(s) de vous."
+    "reponse": "Reçu 6 message(s) de vous."
    },
-   "ms": 508
+   "ms": 427
   },
   "base": {
    "version_tables": 2,
-   "octets": 254008,
-   "disque_libre_octets": 38496661504,
-   "dernier_commit": "2026-11-28T03:57:27+00:00",
+   "octets": 258104,
+   "disque_libre_octets": 37853581312,
+   "dernier_commit": "2026-11-28T04:39:48+00:00",
    "txid": 2,
    "txid_recopie": 2,
    "ecart_txid": 0
@@ -266,7 +299,7 @@
    "transfert": null
   },
   "GET /<seau> ?list-type=2&prefix [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,host,user-agent,x-amz-content-sha256,x-amz-date] 200": {
-   "n": 435,
+   "n": 403,
    "octets_max": 0,
    "somme": "sha256",
    "encodage": null,
@@ -280,35 +313,35 @@
    "transfert": null
   },
   "PUT /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=PutObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,content-length,content-type,host,user-agent,x-amz-content-sha256,x-amz-date,x-amz-meta-litestream-timestamp] 200": {
-   "n": 25,
-   "octets_max": 18036,
+   "n": 22,
+   "octets_max": 20586,
    "somme": "sha256",
    "encodage": null,
    "transfert": null
   },
   "GET /_bail ? [accept,accept-encoding,connection,host,user-agent] 200": {
-   "n": 7,
+   "n": 9,
    "octets_max": 0,
    "somme": null,
    "encodage": null,
    "transfert": null
   },
   "GET /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=GetObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,host,range,user-agent,x-amz-content-sha256,x-amz-date] 206": {
-   "n": 35,
-   "octets_max": 18036,
+   "n": 37,
+   "octets_max": 20586,
    "somme": "sha256",
    "encodage": null,
    "transfert": null
   },
   "PUT /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=PutObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,content-length,content-type,host,user-agent,x-amz-content-sha256,x-amz-date,x-amz-meta-litestream-timestamp] 403": {
-   "n": 68,
-   "octets_max": 15263,
+   "n": 42,
+   "octets_max": 17925,
    "somme": "sha256",
    "encodage": null,
    "transfert": null
   },
   "GET /_etat ? [accept,accept-encoding,connection,host,user-agent] 403": {
-   "n": 2,
+   "n": 1,
    "octets_max": 0,
    "somme": null,
    "encodage": null,
@@ -316,23 +349,23 @@
   }
  },
  "10_inventaire": {
-  "fichiers": 25,
+  "fichiers": 22,
   "par_niveau": {
    "1/0000": {
     "fichiers": 12,
-    "octets": 76767
+    "octets": 83596
    },
    "1/0001": {
-    "fichiers": 3,
-    "octets": 40849
+    "fichiers": 2,
+    "octets": 19789
    },
    "1/0002": {
     "fichiers": 1,
-    "octets": 10011
+    "octets": 4525
    },
    "1/0003": {
     "fichiers": 1,
-    "octets": 10011
+    "octets": 4525
    },
    "1/0009": {
     "fichiers": 1,
@@ -340,53 +373,49 @@
    },
    "2/0000": {
     "fichiers": 3,
-    "octets": 41989
+    "octets": 47283
    },
    "2/0001": {
-    "fichiers": 2,
-    "octets": 36072
-   },
-   "2/0002": {
     "fichiers": 1,
-    "octets": 18036
+    "octets": 20586
    },
    "2/0009": {
     "fichiers": 1,
-    "octets": 18036
+    "octets": 20586
    }
   }
  },
  "10_alertes": [
   {
-   "quand": 1795838114296,
+   "quand": 1795840673319,
    "quoi": "demarrage",
    "message": "cellule gelée",
-   "resolue": 1795838125324
+   "resolue": 1795840684380
   },
   {
-   "quand": 1795838167285,
+   "quand": 1795840711089,
    "quoi": "recopie_bail",
-   "message": "attente des écritures expirée (2 en cours) : lignée 2 ouverte",
-   "resolue": 1795838186995
+   "message": "attente des écritures expirée (1 en cours) : lignée 2 ouverte",
+   "resolue": null
   },
   {
-   "quand": 1795838209043,
+   "quand": 1795840749900,
    "quoi": "refus",
    "message": "restauration en retard sur le témoin (1 < 10000)",
-   "resolue": 1795838254870
+   "resolue": null
   },
   {
-   "quand": 1795838211546,
+   "quand": 1795840752417,
    "quoi": "refus",
    "message": "rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
-   "resolue": 1795838254870
+   "resolue": null
   },
   {
-   "quand": 1795838243954,
+   "quand": 1795840784623,
    "quoi": "refus",
    "message": "réserve muette (réserve 503)",
-   "resolue": 1795838254870
+   "resolue": null
   }
  ],
- "fin": "2026-11-28T03:57:37Z"
+ "fin": "2026-11-28T04:39:58Z"
 }

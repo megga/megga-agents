@@ -54,10 +54,11 @@ Proposé le 27.11.2026 par Thomas, réécrit le 28.11.2026 pour l'option B, puis
 **Les conteneurs**
 - Un disque éphémère, neuf à chaque démarrage : 2 Go en `lite`, 4 Go en `basic`, 8 Go en `standard-1`.
 - Placés dans la juridiction de leur objet, jamais garantis à côté de lui.
-- Les interceptions sortantes : HTTP et HTTPS vers un nom d'hôte choisi, servies par un `WorkerEntrypoint` sur la machine du conteneur, avec les liaisons du Worker et des props fixées par l'objet. Une interception dure jusqu'à l'arrêt du conteneur, se repose à chaque démarrage et survit au redémarrage de l'objet (mesuré). 128 entrées au plus. Une requête interceptée est limitée à 100 Mio (à vérifier).
+- Les interceptions sortantes : HTTP et HTTPS vers un nom d'hôte choisi, servies par un `WorkerEntrypoint` sur la machine du conteneur, avec les liaisons du Worker et des props fixées par l'objet. Une interception dure jusqu'à l'arrêt du conteneur, se repose à chaque démarrage et survit au redémarrage de l'objet (mesuré). 128 entrées au plus. Le corps d'une requête interceptée est limité à 100 Mio (documentation lue le 28.11.2026 ; la mesure : [phase-1.md](phase-1.md)).
 - Depuis l'objet : `start()`, `signal()`, `monitor()`, `destroy()`, `setInactivityTimeout()`.
 - Le mode de placement `default` est déprécié ; `durable_object` est en bêta.
-- Un déploiement laisse jusqu'à 15 minutes à un conteneur après SIGTERM (à vérifier).
+- Un déploiement progressif laisse jusqu'à 15 minutes à un conteneur après SIGTERM ; mais les conteneurs pilotés par un objet, les nôtres, ne participent pas à ces déploiements : ils gardent leur image jusqu'à leur redémarrage (documentation lue le 28.11.2026, et mesuré en phase 0). L'arrêt par une maintenance d'hôte n'est pas documenté.
+- `destroy()` arrête sans délai de grâce ; `signal()` envoie un signal POSIX ; `monitor()` se résout à la sortie du conteneur.
 
 **Les Durable Objects**
 - Une seule alarme par objet, 15 minutes par passage. Juridictions `eu`, `us` et `fedramp`.
@@ -65,16 +66,18 @@ Proposé le 27.11.2026 par Thomas, réécrit le 28.11.2026 pour l'option B, puis
 
 **R2**
 - Les juridictions `eu` et `us` (et `fedramp` pour les comptes Enterprise) garantissent le lieu de stockage.
-- La liaison Workers : écriture vérifiée par MD5 ou SHA, conditions (`onlyIf`), liste par préfixe et curseur (1 000 au plus par page ; `startAfter` n'est pas documenté), envoi en plusieurs parties.
+- La liaison Workers : écriture vérifiée par MD5 ou SHA-256, conditions (`onlyIf`, dont les en-têtes conditionnels), liste par préfixe et curseur (1 000 au plus par page ; `startAfter` n'est pas documenté), envoi en plusieurs parties, sans condition ni somme de contrôle sur les parties (documentation lue le 28.11.2026).
 - Les verrous de seau se posent par préfixe (1 000 règles au plus) ; un administrateur du compte peut les retirer. Un verrou empêche d'effacer mais n'efface rien : ce sont les règles de cycle de vie qui effacent.
 
 **Litestream 0.5.18**
 - La recopie par fichiers LTX numérotés par TXID, chaque seconde par défaut (`sync-interval`) ; compactage à 30 s, 5 min et 1 h ; un instantané quotidien ; une rétention réglable.
-- `restore` avec `-if-db-not-exists`, `-if-replica-exists` (qui rend 0 s'il ne trouve rien), `-timestamp`, `-integrity-check` et `-dry-run`.
-- `replicate -exec` lance le programme et s'arrête avec lui. À l'arrêt, un délai global (`shutdown-timeout`, 30 s) couvre l'attente du programme, puis la dernière recopie (`shutdown-sync-timeout`).
+- `restore` avec `-if-db-not-exists`, `-if-replica-exists` (qui rend 0 s'il ne trouve rien ; sans lui, une lignée vide sort en erreur), `-timestamp`, `-integrity-check`, `-dry-run`, et `-json`, qui rend le TXID restauré (mesuré en phase 1). La restauration ne laisse aucun état local de Litestream.
+- `replicate -exec` lance le programme et s'arrête avec lui. À l'arrêt, un délai global (`shutdown-timeout`, 30 s) couvre l'attente du programme, puis la dernière recopie (`shutdown-sync-timeout`) ; un second signal interrompt l'arrêt avant la dernière recopie (code lu en phase 1).
+- Un fichier de niveau 0 porte un seul TXID, et les TXID de niveau 0 se suivent ; le dernier fichier de niveau 0 n'est jamais effacé ; après un redémarrage, le premier fichier est un instantané entier de la base (code lu et mesuré en phase 1).
 - Sa position se lit sur le plus grand TXID présent dans la recopie : deux processus qui recopient au même endroit la rendent irrécupérable, et la protection est à la charge de l'utilisateur.
 - Il crée ses tables `_litestream_seq` et `_litestream_lock` dans la base.
-- Une socket de contrôle permet de demander une recopie et de lire le TXID recopié (à vérifier en 0.5.18).
+- Une socket de contrôle (HTTP sur une socket Unix) : `POST /sync` avec `wait` rend le TXID local et le TXID recopié (mesuré en phase 1).
+- Le client S3 : charge utile signée (`x-amz-content-sha256` : la somme SHA-256 de chaque corps), aucun `aws-chunked` ni somme CRC sur une écriture vers un point d'accès choisi ; CRC32 et Content-MD5 sur `DeleteObjects` seulement ; l'horodatage de chaque fichier en métadonnée (`x-amz-meta-litestream-timestamp`), relu par `HEAD` pour une restauration à un instant donné (capture de la phase 1).
 - L'empreinte SHA-256 de chaque binaire est publiée par GitHub.
 
 **D1** : inchangé, les annuaires.
@@ -221,22 +224,24 @@ Les noms sont sous `.internal`, un domaine réservé à l'usage privé : sans in
 **Le bail.**
 - À chaque démarrage, l'objet tire un bail neuf et le met dans les props. Le conteneur ne peut ni le changer, ni en demander un autre.
 - La réserve déclare chaque écriture à l'objet, avant et après : l'objet refuse un bail retiré, compte les écritures en cours et tient le témoin.
-- Avant de démarrer un successeur, l'objet retire le bail courant, puis attend la fin des écritures en cours de l'ancien titulaire (délai borné, à mesurer en phase 1). Au-delà, il alerte et donne au successeur une lignée neuve : une écriture tardive de l'ancien ne peut plus se mêler à la sienne.
+- Avant de démarrer un successeur, l'objet retire le bail courant, puis attend la fin des écritures en cours de l'ancien titulaire (30 s au plus ; une écriture déclarée depuis plus de 2 minutes ne compte plus). Au-delà, il alerte et donne au successeur une lignée neuve, en préparation depuis la courante : une écriture tardive de l'ancien ne peut plus se mêler à la sienne, et le successeur restaure la source avant d'écrire la lignée neuve.
 - **Le témoin** : pour un fichier de niveau 0, l'objet refuse un TXID qui ne dépasse pas le dernier accepté dans la lignée, et note le nouveau après l'écriture. Il sert aussi à vérifier chaque restauration (5.5).
-- Les fichiers LTX s'écrivent en création seule (`onlyIf`, à vérifier) : deux écrivains qui visent la même clé échouent au lieu de s'écraser.
-- Un conteneur dont le bail est retiré cesse de servir : au premier refus, l'amorce arrête le noyau, et `/sante` répond 503.
+- Les fichiers LTX s'écrivent en création seule (`If-None-Match: *` pour un envoi simple ; la clé vérifiée absente avant la fin d'un envoi en plusieurs parties, que la liaison ne conditionne pas) : deux écrivains qui visent la même clé échouent au lieu de s'écraser. Un envoi rejoué à l'identique (même somme SHA-256 : une réponse perdue, un nouvel essai du SDK) est accepté sans rien changer.
+- Un conteneur dont le bail est retiré cesse de servir : au premier refus de la réserve, ou à la vérification du bail toutes les 10 secondes, l'amorce arrête le noyau.
+- Un refus de l'amorce (restauration refusée, réserve muette, secret déjà remis) est alerté par l'objet, qui arrête le conteneur en douceur : le démarrage suivant, à l'alarme et de plus en plus tard, tire un bail neuf, et sa restauration est de nouveau vérifiée contre le témoin.
 - Sur le banc, une époque posée par l'objet a été essayée ([phase-0.md](phase-0.md), section 8). Le bail y ajoute l'attente des écritures en cours, le témoin et l'arrêt du conteneur périmé.
 
 **La réserve** (`http://r2.megga.internal`) sert à Litestream, sur le seau des recopies, le sous-ensemble exact de S3 qu'il emploie, relevé en phase 1 par une capture :
 - une liste blanche d'opérations, de sous-ressources et d'en-têtes ; tout le reste répond 501 ;
-- des clés limitées à la forme de celles de Litestream, sous `<propriétaire>/<lignée courante>/` ; les anciennes lignées en lecture seule, pour le seul service `restauration` ;
+- des clés limitées à la forme de celles de Litestream, sous `<propriétaire>/<lignée courante>/` ; la source d'une lignée en préparation en lecture seule, pour la restaurer ; jamais le dernier fichier de niveau 0 effacé ;
+- Litestream reconnu par son identifiant de clé, le secret du bail (ADR-008) ;
 - en sortie de liste, toute clé hors du dossier écartée et signalée ; des curseurs scellés par un HMAC ;
-- des corps lus en flux, de longueur connue et plafonnée ; `aws-chunked` refusé, puisque Litestream ne l'emploie plus ; une somme de contrôle exigée et vérifiée par R2, parties comprises ;
+- des corps lus en flux, de longueur connue et plafonnée à 32 Mio ; `aws-chunked` refusé, puisque Litestream ne l'emploie plus ; la somme SHA-256 de chaque corps exigée, vérifiée par R2 pour un envoi simple et par la réserve pour une partie, une suppression ou une fin d'envoi ;
 - des erreurs au format S3, avec les bons codes (503 pour une erreur passagère de R2) ;
 - un débit et un volume plafonnés par propriétaire ;
 - des journaux qui gardent la méthode, la taille, la durée et le résultat, jamais un contenu ni l'en-tête `authorization`.
 
-**Ce que peut un processus du conteneur.** L'interception autorise le conteneur, pas Litestream seul. Un processus du noyau ou d'un outil pourrait lire ou effacer la recopie courante. Les parades : les clients HTTP du noyau refusent les noms en `.internal` ; la forme des clés et la lignée courante bornent ce qui est atteignable ; les exports, ailleurs et verrouillés, restent. La phase 1 décide en ADR s'il faut aller plus loin : Litestream sous un utilisateur à lui, un secret par démarrage, et la signature des requêtes vérifiée.
+**Ce que peut un processus du conteneur.** L'interception autorise le conteneur, pas Litestream seul. Les parades, décidées en phase 1 (ADR-008) : les clients HTTP du noyau refusent les noms en `.internal` ; Litestream s'annonce avec un secret par bail, remis une seule fois à l'amorce et passé à Litestream par un tube ; la forme des clés, la lignée courante, la création seule et le témoin bornent ce qui est atteignable ; les exports, ailleurs et verrouillés, restent.
 
 **L'entrée des exports** (`http://exports.megga.internal`) :
 - elle n'accepte que l'écriture d'un export, dont elle choisit elle-même la clé (`quotidien/<propriétaire>/<horodatage>-<aléa>`), en création seule, avec un plafond de taille et de nombre par jour ; un export plus gros qu'une requête part en plusieurs parties ;
@@ -257,13 +262,13 @@ Les noms sont sous `.internal`, un domaine réservé à l'usage privé : sans in
 5. Un refus n'ouvre pas la base : `/sante` répond 503 avec la raison, l'objet garde les webhooks et alerte. Repartir d'une base vide ferait d'elle la recopie la plus récente.
 6. Elle lance `litestream replicate -exec "python -m noyau"`, relaie SIGTERM à Litestream, et arrête le noyau au premier refus de la réserve.
 
-**La configuration de Litestream** : `sync-interval` et `monitor-interval` d'une seconde ; un instantané quotidien ; une rétention réglée sur la fenêtre de restauration (2.2) ; `path` égal à la lignée ; `shutdown-timeout` au-dessus de l'attente du noyau à l'arrêt plus `shutdown-sync-timeout` ; la socket de contrôle ouverte pour les écritures critiques.
+**La configuration de Litestream** (`noyau/amorce.py`, passée par un tube, `-no-expand-env`) : `sync-interval` et `monitor-interval` d'une seconde ; des parties de 16 Mio ; un instantané quotidien, gardé 8 jours (la fenêtre de 7 jours de 2.2, mesurée en phase 3) ; `path` égal à la lignée ; `shutdown-timeout` de 45 s, au-dessus de l'attente du noyau sous SIGTERM (20 s) plus `shutdown-sync-timeout` (15 s) ; la porte attend 60 s ; la socket de contrôle ouverte (`/data/litestream.sock`) pour les écritures critiques et l'écart de recopie de `/sante`.
 
-**SQLite**, réglé dans `stockage.moteur` dès la création du moteur, sous SQLite seulement : `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `secure_delete=ON` et `wal_autocheckpoint=0`, puisque Litestream mène les points de contrôle. Les transactions d'écriture commencent par `BEGIN IMMEDIATE` (la recette de SQLAlchemy pour pysqlite) ; les lectures longues par `BEGIN DEFERRED`, qui ne bloque pas les écritures. L'export se fait depuis une copie prise par `VACUUM INTO`.
+**SQLite**, réglé dans `stockage.moteur` dès la création du moteur, sur chaque connexion, sous SQLite seulement : `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `secure_delete=ON` (fait en phase 1), et `wal_autocheckpoint=0` sous Litestream seulement (`MEGGA_RECOPIE=1`), puisqu'il mène alors les points de contrôle ; sans lui, le WAL grandirait sans fin. Les transactions d'écriture commencent par `BEGIN IMMEDIATE` (la recette de SQLAlchemy pour pysqlite) ; les lectures longues par `BEGIN DEFERRED`, qui ne bloque pas les écritures : en phase 2, avec la mesure de son effet sur la boucle asyncio (2.3). L'export se fait depuis une copie prise par `VACUUM INTO` (phase 2).
 
 **Les écritures critiques** : l'atelier n'acquitte un événement de Stripe, et la console une écriture de sécurité (session révoquée, mot de passe, double authentification, clé d'accès), qu'après une recopie confirmée par la socket de contrôle. À défaut : 6.4 et 6.5.
 
-**La santé** (`/sante`) : 503 pendant la restauration ou en cas de refus ; sinon la version des tables, la révision de l'image, la taille de la base, l'heure du dernier commit et l'écart de recopie.
+**La santé** (`/sante`) : 503 pendant la restauration ou en cas de refus, avec la raison ; sinon la version des tables, la révision de l'image, la taille de la base, l'heure du dernier commit, l'écart de recopie (en TXID) et la place libre du disque (fait en phase 1).
 
 **Les tables de Litestream** (`_litestream_*`) ne sont jamais exportées, importées ni comptées : l'export, l'import et les empreintes suivent une liste explicite de tables (`megga_*`, `agno_*`).
 
@@ -519,12 +524,12 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 ### ADR-008 : Litestream et les autres processus du conteneur
 
 - **Décision** : quatre barrières, sans changer d'utilisateur Unix.
-  1. Les clients HTTP du noyau refusent les noms en `.internal` à la résolution (`noyau/reseau.py`, posé par `python -m noyau`), sauf l'entrée des exports.
+  1. Les clients HTTP du noyau refusent les noms en `.internal` à la résolution (`noyau/reseau.py`, posé par `python -m noyau`), sauf l'entrée des exports. Une barrière faible : en local, les noms interceptés pointent tous vers une même adresse et l'aiguillage se fait sur l'en-tête `Host` (mesuré le 28.11.2026, à confirmer sur la plateforme) ; un code qui vise cette adresse avec un autre `Host` la contourne.
   2. Litestream s'annonce à la réserve avec un secret tiré par l'objet avec chaque bail, comme identifiant de clé ; la réserve refuse tout autre identifiant. La réserve ne remet ce secret qu'une fois par bail (`GET /_etat`), au premier appelant : l'amorce, avant qu'aucun autre processus n'existe. Un second appel le rend vide, et l'amorce refuse alors d'ouvrir la base.
   3. Le secret ne touche jamais le disque ni un environnement : la configuration de Litestream passe par un tube (`-config /dev/fd/N`, avec `-no-expand-env`).
-  4. Ce qu'atteint quand même un processus qui saurait lire la mémoire de Litestream reste borné : clés de la forme de Litestream, lignée courante seule, création seule, témoin, jamais le dernier fichier de niveau 0 effacé ; les exports, ailleurs et verrouillés (phase 3).
+  4. Ce qu'atteint quand même un processus qui saurait lire la mémoire de Litestream reste borné : clés de la forme de Litestream, lignée courante seule, création seule, un témoin par niveau (aucun fichier effacé ne se recrée), une fenêtre de 100 TXID au niveau 0 (le témoin ne s'empoisonne pas), jamais le dernier fichier de niveau 0 effacé ; les exports, ailleurs et verrouillés (phase 3). Reste possible : un faux fichier au TXID suivant, qu'on ne peut refuser sans en vérifier le contenu.
 - **Contexte** : l'interception autorise le conteneur, pas Litestream seul (5.4). Le noyau fait tourner des agents qui appellent des outils et des dépendances tierces.
-- **Hypothèses** : le noyau ne lit pas la mémoire d'un autre processus. Sous Linux, lire la mémoire de Litestream (`/proc/<pid>/mem`) demande le droit de le tracer ; le réglage du noyau Linux de la plateforme (`ptrace_scope`) est à vérifier sur le banc.
+- **Hypothèses** : le noyau ne lit pas la mémoire d'un autre processus. Sous Linux, lire la mémoire de Litestream (`/proc/<pid>/mem`) demande le droit de le tracer ; avec `ptrace_scope` à 1 (mesuré dans la machine virtuelle locale, à vérifier sur la plateforme), le noyau, enfant de Litestream, ne peut pas tracer son parent.
 - **Alternatives** :
   - un utilisateur Unix à part pour Litestream : écarté pour l'instant. L'image doit démarrer sous l'utilisateur 10001, non privilégié, pour le chart Helm (`runAsNonRoot`) et Compose (`read_only`) ; une amorce qui démarre en root pour changer d'utilisateur changerait l'installation chez tous les clients ;
   - la vérification complète de la signature AWS v4 par la réserve : écartée pour l'instant. Elle dépend des en-têtes signés (`accept-encoding`, `amz-sdk-request`), que l'interception pourrait réécrire ; l'identifiant de clé secret donne déjà l'authentification voulue. À reprendre si la capture sur le banc montre des en-têtes intacts ;
@@ -542,7 +547,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 |---|---|---|---|---|---|
 | R1 | Panne brutale : une perte dans le RPO de 2.2 | certaine à long terme | faible à moyen | RPO accepté ; arrêt doux en routine ; écritures critiques confirmées | Julien |
 | R2 | Restauration refusée au démarrage, donc conteneur indisponible | faible | fort | alerte, webhooks gardés, déroulé de reprise, exercices | Julien |
-| R3 | Deux écrivains, ou une écriture en cours au changement de bail | faible | fort | le bail (5.4) et ses essais | Julien |
+| R3 | Deux écrivains, ou une écriture en cours au changement de bail | faible | fort | le bail, l'attente des écritures en cours, le témoin, la création seule (5.4) ; essayés en local en phase 1, sur le banc à faire | Julien |
 | R4 | Base plus grosse que le disque, ou restauration trop longue | faible | moyen | seuils, rétention, `standard-1` | Julien |
 | R5 | Écarts de sémantique entre SQLite et Postgres | moyenne | moyen | contraintes `CHECK` ; essais sur les deux moteurs | Julien |
 | R6 | Bascule de lignée mal faite après une restauration | moyenne | moyen | lignée « en préparation », témoin, exercice d'interruption | Julien |
@@ -552,12 +557,16 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 | R10 | Retour arrière qui fait revenir des lignes supprimées, ou qui casse une séquence | certaine sans parade | fort | import dans des tables vidées, séquences, registre d'effacements ; joué sur le canari | Julien |
 | R11 | Versions différentes de l'objet, de la réserve et de l'image | certaine | moyen | vérification des versions ; échange compatible sur une version d'écart | Julien |
 | R12 | Base Neon de la console supprimée avant sa migration | faible | fort | console en phase 6, avant le retrait | Julien |
-| R13 | Dépendance à Litestream, ou écart entre la réserve et ses opérations après une mise à jour | certaine | moyen | version épinglée ; capture et aller et retour en intégration continue ; exports indépendants | Julien |
+| R13 | Dépendance à Litestream, ou écart entre la réserve et ses opérations après une mise à jour | certaine | moyen | version épinglée par son empreinte (image et intégration continue) ; liste blanche stricte tirée de la capture ; aller et retour réel en intégration continue (`tests/test_amorce.py`, `tests/recopie/essai_image.py`) ; exports indépendants | Julien |
 | R14 | Le mode de placement `default`, déprécié, sert la porte et la console | certaine | moyen | suivre les annonces de Cloudflare ; passage au mode `durable_object` dans un chantier à part | Julien |
 | R15 | Effacement d'une personne défait par une restauration ou un retour arrière | moyenne | fort | registre d'effacements rejoué | Julien |
-| R16 | Un processus du conteneur atteint la réserve | faible | moyen | refus des noms internes, clés bornées, exports verrouillés ; ADR de phase 1 | Julien |
-| R17 | Arrêt par la plateforme sans SIGTERM, ou trop court | faible | moyen | mesure en phase 1 ; RPO de 2.2 dans le pire cas | Julien |
+| R16 | Un processus du conteneur atteint la réserve | faible | moyen | ADR-008 : noms internes refusés, secret par bail remis une fois et passé par un tube, clés bornées, création seule, témoin ; reste ouvert à un processus qui lirait la mémoire de Litestream, ou qui emploierait sa socket de contrôle | Julien |
+| R17 | Arrêt par la plateforme sans SIGTERM, ou trop court | faible | moyen | les conteneurs pilotés par un objet ne participent pas aux déploiements progressifs (documentation) ; la maintenance d'un hôte n'est pas documentée : RPO de 2.2 dans le pire cas ; la mesure sur le banc d'un déploiement pendant qu'un conteneur tourne | Julien |
 | R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | recopie confirmée, ou D1 (question 4) | Julien |
+| R19 | Un conteneur périmé a répondu à un message dont l'écriture est ensuite refusée (la réponse est partie, la conversation ne la garde pas) | faible | faible | le successeur ne prend le bail que si l'objet croit l'ancien arrêté ; l'ancien s'arrête au premier refus ; la perte reste dans le RPO de 2.2 | Julien |
+| R20 | Un refus de l'amorce qui dure (recopie abîmée) : la cellule ne sert pas, avec une alerte à chaque nouvel essai | faible | fort | webhooks gardés 24 heures ; alerte « refus » ; déroulé de reprise (phase 3) ; restauration depuis un export | Julien |
+| R21 | Un gel de plus de 24 heures perd les webhooks les plus vieux (la garde les tient 24 heures, 200 au plus) | faible | moyen | une bascule dure des minutes ; le dégel rejoue ; alerte à 100 gardés (2.2) | Julien |
+| R22 | Une cellule passée à l'option B avant la migration 0005 de l'annuaire, ou un déploiement sans les seaux des recopies | faible | moyen | la porte n'active aucune cellule en phase 1 ; sans les seaux, wrangler deploy échoue au lieu de servir à moitié ; ordre écrit dans phase-1.md | Julien |
 
 ## 10. Les questions pour Julien
 
@@ -593,3 +602,4 @@ Consultées les 27 et 28.11.2026.
 - **28.11.2026, première relecture** : banc séparé de la production, gel étanche, retour arrière, console comprise, Four Seasons sur l'accord de Julien.
 - **28.11.2026, phase 0** : l'option A écartée sur la mesure ; Julien choisit l'option B. **Phase 0 bis** : l'option B prouvée sur le banc ; le plan est réécrit pour elle.
 - **28.11.2026, relecture en trois parties** (sûreté des données, sécurité, cohérence) : le mandat devient le bail, avec l'attente des écritures en cours et le témoin ; la restauration se vérifie contre le témoin ; l'arrêt doux passe par `/interne/vider` et un délai d'arrêt réglé ; les noms des propriétaires prennent une famille et une incarnation ; la juridiction vient de la classe ; les exports sont rangés pour deux règles de verrou, avec des règles de cycle de vie ; le retour arrière importe dans des tables vidées ; les tables de Litestream sont écartées ; les écritures critiques sont confirmées ; la réserve devient une liste blanche stricte.
+- **28.11.2026, phase 1** : la capture des opérations de Litestream, la réserve durcie, le bail, le témoin, l'amorce, le gel, l'arrêt doux, Litestream dans l'image ; l'ADR-008 ; deux défauts corrigés grâce aux essais (la source d'une lignée en préparation illisible, un conteneur en refus jamais relancé). Compte rendu : [phase-1.md](phase-1.md).

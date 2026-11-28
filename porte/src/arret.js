@@ -5,7 +5,8 @@
 
 // Avant SIGTERM, le conteneur a ce temps pour finir les tours en cours (/interne/vider).
 export const VIDER_MS = 120_000;
-// Après SIGTERM : le noyau s'arrête (20 s au plus sous Litestream), puis Litestream fait sa dernière recopie (15 s).
+// Après SIGTERM : le noyau s'arrête (20 s au plus sous Litestream), puis Litestream fait sa dernière recopie (15 s au
+// plus), le tout borné à 45 s par son shutdown-timeout : 15 s de marge.
 export const ARRET_DOUX_MS = 60_000;
 
 /**

@@ -58,8 +58,10 @@ function objet({ classe = AgentEurope, nom = "essai", env = {}, ...options } = {
     container: c,
     exports: { Reserve: ({ props }) => ({ reserve: props }) },
   };
-  const a = new classe(ctx, { ADMIN_TOKEN: "admin", ...env });
-  return { a, c, journal, stock, alarme: () => alarme, attentes };
+  // Le seau des recopies, vide : aucun dossier d'un propriétaire avant sa première incarnation.
+  const seau = { cles: [], list: async ({ prefix }) => ({ objects: seau.cles.filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  const a = new classe(ctx, { ADMIN_TOKEN: "admin", RECOPIES_EU: seau, ...env });
+  return { a, c, journal, stock, alarme: () => alarme, attentes, seau };
 }
 
 const horloge = () => {
@@ -119,7 +121,8 @@ test("le gel : webhooks gardés même conteneur allumé, autres routes en 503, a
   const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"x":1}', headers: { "x-hub-signature-256": "sha256=ab" } }));
   assert.equal(r.status, 202);
   assert.equal(o.journal.length, n, "rien n'est transmis au conteneur");
-  assert.equal(o.stock.get("webhooks").length, 1);
+  assert.equal(await o.a.webhooksGardes(), 1);
+  assert.equal(o.stock.get("gel_webhook_0").corps, '{"x":1}');
   // Les autres routes : 503 avec un délai.
   const api = await o.a.fetch(new Request("http://agent/api/messages", { method: "POST", body: "{}" }));
   assert.equal(api.status, 503);
@@ -134,7 +137,8 @@ test("le gel : webhooks gardés même conteneur allumé, autres routes en 503, a
   assert.ok(o.alarme() <= Date.now());
   await o.a.alarm();
   assert.ok(o.journal.some((j) => j[0] === "conteneur" && j[1] === "/whatsapp"));
-  assert.equal(o.stock.get("webhooks"), undefined);
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.equal(o.stock.has("gel_webhook_0"), false);
 });
 
 test("une cellule sur Neon démarre comme avant ; passée à l'option B, avec sa base locale et la réserve", async () => {
@@ -264,6 +268,9 @@ test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail 
   });
   await assert.rejects(() => o.a.demarrer(), /refus de l'amorce : réserve muette/);
   assert.equal(o.c.running, false, "aucune base ouverte : le conteneur est arrêté");
+  // Le prochain essai attend (une minute après le premier refus) : pas de restauration à chaque requête.
+  await assert.rejects(() => o.a.demarrer(), /nouvel essai après/);
+  o.stock.set("refus", { ...o.stock.get("refus"), jusqua: 0 });
   assert.ok(o.journal.some((j) => j[0] === "signal"));
   const alertes = o.stock.get("alertes");
   assert.equal(alertes.at(-1).quoi, "refus");
@@ -272,4 +279,56 @@ test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail 
   await o.a.demarrer();
   const second = o.journal.filter((j) => j[0] === "interception").at(-1)[2].reserve.bail;
   assert.notEqual(second, premier, "un bail neuf, donc un secret neuf");
+});
+
+test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, constat 2)", async () => {
+  const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  let lacher;
+  const retenue = new Promise((r) => (lacher = r));
+  const environnement = o.a.environnement.bind(o.a);
+  o.a.environnement = async () => {
+    await retenue; // le démarrage attend l'annuaire quand le gel arrive
+    return environnement();
+  };
+  const demarrage = o.a.pret().catch((e) => e);
+  await new Promise((r) => setTimeout(r, 0));
+  const gel = o.a.geler("bascule");
+  lacher();
+  const { arret } = await gel;
+  const issue = await demarrage;
+  assert.match(String(issue?.message ?? issue), /gelée/);
+  assert.equal(o.c.running, false, "rien n'a démarré");
+  assert.equal(arret.tournait, false);
+});
+
+test("le gel au plafond : 503, et Meta renvoie ; une alerte à 100 gardés", async () => {
+  const o = objet();
+  await o.a.geler("bascule");
+  for (let i = 0; i < 100; i++) await o.a.garderWebhookGel(`{"n":${i}}`, "s");
+  assert.equal((o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks").length, 1);
+  o.stock.set("gel_webhooks_n", 5000);
+  const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: "{}" }));
+  assert.equal(r.status, 503);
+});
+
+test("une recopie existe déjà alors que l'objet n'a pas d'incarnation : refus, jamais une base vide (revue, constat 4)", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  o.seau.cles.push(`atelier/megga/${"a".repeat(32)}/1/0000/${"0".repeat(15)}1-${"0".repeat(15)}1.ltx`);
+  await o.a.recopie().activer();
+  await assert.rejects(() => o.a.demarrer(), /intervention requise/);
+  assert.equal(o.c.running, false);
+  assert.equal(o.stock.get("alertes").at(-1).quoi, "recopie_incarnation");
+});
+
+test("les alertes de la base ne se résolvent pas seules : une personne les acquitte (revue, constat 8)", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" } });
+  await o.a.noterAlerte("arret", "destroy() de dernier recours");
+  await o.a.noterAlerte("transmission", "passagère");
+  await o.a.resoudreAlertes();
+  const [arret, transmission] = o.stock.get("alertes");
+  assert.equal(arret.resolue, null);
+  assert.ok(transmission.resolue);
+  assert.deepEqual(await o.a.acquitter(), { acquittees: 1 });
+  assert.ok(o.stock.get("alertes")[0].acquittee);
 });
