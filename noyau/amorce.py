@@ -186,8 +186,8 @@ def etat_reserve() -> dict:
 
 
 def lire_effacements(secret: str) -> dict:
-    """Le registre d'effacements de la cellule (GET /_effacements) : {cle, empreintes}. Une réserve qui ne le rend pas
-    vaut refus : une base restaurée ne s'ouvre jamais sans que le registre y soit rejoué."""
+    """Le registre d'effacements de la cellule (GET /_effacements) : {cle, entrees : [{e, quand}]}. Une réserve qui ne le
+    rend pas vaut refus : une base restaurée ne s'ouvre jamais sans que le registre y soit rejoué."""
     try:
         r = lire_json("/_effacements", delai=10.0, secret=secret)
     except (OSError, ValueError) as err:

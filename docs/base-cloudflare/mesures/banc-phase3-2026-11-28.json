@@ -1,0 +1,252 @@
+{
+  "quand": "2026-11-28",
+  "lieu": "le banc megga-agents-banc sur la plateforme (Cloudflare, juridiction UE, conteneurs basic, amd64 natif), le vrai code de la porte (CelluleB1 hérite d'AgentEurope), l'image de production de la phase 3 ; déployé sur l'accord de Julien du 28.11.2026 (version ac10d2fc, image sha256:2fc7aef3)",
+  "commande": ".venv/bin/python banc/scenario_phase3.py https://megga-agents-banc.api-963.workers.dev <jeton> <clé privée d'essai> <sortie.json> <cellule>",
+  "deploiement_progressif": {
+    "deploiement": "13 h 24 UTC environ",
+    "application": "provisioning puis ready à 13 h 30 ; version 2 (la nouvelle image) à 13 h 32",
+    "constat": "p3-banc-1 (13 h 29) et p3-banc-2 (13 h 31) : le service « restauration » lancé sur l'ancienne image, refusé tout de suite par la négociation des versions (« image trop ancienne pour le service de restauration ») ; p3-banc-3 (13 h 33) : la restauration réussie sur la nouvelle image, puis le redémarrage suivant de la même cellule sur l'ancienne (/_etat sans annonce de version dans la capture), l'export en 404",
+    "p3_banc_1": {
+      "cellule": "p3-banc-1",
+      "debut": "2026-11-28T13:28:24Z",
+      "0_demarrage": {
+        "attente_s": 13.4,
+        "demarre_ms": 11227
+      },
+      "echec": "restauration : {'id': '3ed6a030d4c5498f', 'genre': 'instant', 'demandee': 1795872531176, 'finie': 1795872541447, 'duree_s': 10.3, 'service_s': None, 'ok': False, 'lignee': None, 'raison': 'image trop ancienne pour le service de restauration (échange en version 1)'}"
+    },
+    "p3_banc_2": {
+      "cellule": "p3-banc-2",
+      "debut": "2026-11-28T13:31:17Z",
+      "0_demarrage": {
+        "attente_s": 13.3,
+        "demarre_ms": 10466
+      },
+      "echec": "restauration : {'id': '650f2b43ff91f42b', 'genre': 'instant', 'demandee': 1795872704010, 'finie': 1795872714284, 'duree_s': 10.3, 'service_s': None, 'ok': False, 'lignee': None, 'raison': 'image trop ancienne pour le service de restauration (échange en version 1)'}"
+    },
+    "p3_banc_3": {
+      "cellule": "p3-banc-3",
+      "debut": "2026-11-28T13:32:34Z",
+      "0_demarrage": {
+        "attente_s": 10.2,
+        "demarre_ms": 9278
+      },
+      "1_instant_donne": {
+        "restauration": {
+          "id": "c3a6a61a201c46e6",
+          "genre": "instant",
+          "demandee": 1795872778656,
+          "finie": 1795872793677,
+          "duree_s": 15,
+          "service_s": 5.28,
+          "ok": true,
+          "lignee": 2,
+          "raison": null
+        },
+        "fini_s": 16.2,
+        "rto_s": 70.4,
+        "recus": 3,
+        "recopie": 2
+      },
+      "echec": "export : {'http': 500, 'erreur': '{\"ok\":false,\"erreur\":\"export quotidien refusé (404) : \"}'}"
+    }
+  },
+  "exercices": {
+    "cellule": "p3-banc-4",
+    "debut": "2026-11-28T13:34:53Z",
+    "0_demarrage": {
+      "attente_s": 10.0,
+      "demarre_ms": 9138,
+      "image_neuve": true,
+      "redemarrages_pour_l_image": 0
+    },
+    "1_instant_donne": {
+      "restauration": {
+        "id": "a86bee0f1fab04ea",
+        "genre": "instant",
+        "demandee": 1795872918484,
+        "finie": 1795872933523,
+        "duree_s": 15,
+        "service_s": 6.13,
+        "ok": true,
+        "lignee": 2,
+        "raison": null
+      },
+      "fini_s": 16.3,
+      "rto_s": 29.4,
+      "recus": 3,
+      "recopie": 2
+    },
+    "redemarrages_pour_l_image": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "2_export": {
+      "export": {
+        "octets": 3819,
+        "lignes": 22,
+        "duree_s": 0.43
+      },
+      "export_appel_s": 0.7,
+      "restauration": {
+        "id": "3d93cce30b73609b",
+        "genre": "export",
+        "demandee": 1795872951839,
+        "finie": 1795872966877,
+        "duree_s": 15,
+        "service_s": 3.82,
+        "ok": true,
+        "lignee": 3,
+        "raison": null
+      },
+      "fini_s": 16.2,
+      "rto_s": 29.3,
+      "recus": 5
+    },
+    "3_panne_brutale": {
+      "acquittes": 40,
+      "gardes": {
+        "a": 20,
+        "b": 20
+      },
+      "perdus": 0,
+      "perte_s": 0.0,
+      "redemarrage_s": 168.3,
+      "ecart_avant": {
+        "txid": 70,
+        "txid_recopie": 48,
+        "ecart_txid": 22,
+        "ecart_s": 1.3
+      }
+    },
+    "4_bascule_interrompue": {
+      "echec": {
+        "id": "299b9307a1921d3e",
+        "genre": "instant",
+        "demandee": 1795873231273,
+        "finie": 1795873261313,
+        "duree_s": 30,
+        "service_s": null,
+        "ok": false,
+        "lignee": null,
+        "raison": "aucun compte rendu du service de restauration"
+      },
+      "fini_s": 31.8,
+      "abandonnees": [
+        {
+          "lignee": 1,
+          "fermee": 1795872933523
+        },
+        {
+          "lignee": 2,
+          "fermee": 1795872966877
+        },
+        {
+          "lignee": 4,
+          "fermee": 1795873261313
+        }
+      ],
+      "reprise": {
+        "id": "4a44e8125ad5ae18",
+        "genre": "instant",
+        "demandee": 1795873284230,
+        "finie": 1795873304267,
+        "duree_s": 20,
+        "service_s": 10.11,
+        "ok": true,
+        "lignee": 5,
+        "raison": null
+      },
+      "reprise_rto_s": 45.3,
+      "lignee": 5
+    },
+    "5_effacement": {
+      "lignes": 5,
+      "appel_s": 1.66,
+      "registre": 1
+    },
+    "inventaire": {
+      "recopie": {
+        "fichiers": 85,
+        "par_niveau": {
+          "1/0000": {
+            "fichiers": 11,
+            "octets": 44377
+          },
+          "1/0009": {
+            "fichiers": 1,
+            "octets": 1668
+          },
+          "2/0000": {
+            "fichiers": 5,
+            "octets": 49298
+          },
+          "2/0001": {
+            "fichiers": 1,
+            "octets": 16313
+          },
+          "2/0009": {
+            "fichiers": 1,
+            "octets": 16313
+          },
+          "3/0000": {
+            "fichiers": 51,
+            "octets": 779335
+          },
+          "3/0001": {
+            "fichiers": 4,
+            "octets": 382756
+          },
+          "3/0002": {
+            "fichiers": 1,
+            "octets": 89961
+          },
+          "3/0003": {
+            "fichiers": 1,
+            "octets": 89961
+          },
+          "3/0009": {
+            "fichiers": 1,
+            "octets": 40427
+          },
+          "4/0000": {
+            "fichiers": 1,
+            "octets": 144601
+          },
+          "5/0000": {
+            "fichiers": 5,
+            "octets": 331067
+          },
+          "5/0001": {
+            "fichiers": 1,
+            "octets": 144601
+          },
+          "5/0009": {
+            "fichiers": 1,
+            "octets": 144601
+          }
+        }
+      },
+      "exports": {
+        "exports": [
+          {
+            "cle": "quotidien/20261128T133547Z-ee654edba10f0f27.export",
+            "octets": 3226
+          },
+          {
+            "cle": "quotidien/20261128T133550Z-9c313e7bddeca295.export",
+            "octets": 3819
+          },
+          {
+            "cle": "mensuel/20261128T133546Z-01ba900c275c0b9f.export",
+            "octets": 3226
+          }
+        ]
+      },
+      "sli": null
+    },
+    "fin": "2026-11-28T13:42:15Z"
+  }
+}

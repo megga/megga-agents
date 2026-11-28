@@ -54,6 +54,8 @@ function objet({ classe = AgentEurope, nom = "essai", env = {}, ...options } = {
       get: async (k) => structuredClone(stock.get(k)),
       put: async (k, v) => void stock.set(k, structuredClone(v)),
       delete: async (k) => stock.delete(k),
+      // Comme le stockage d'un objet : lister par préfixe (le registre d'effacements, phase 3).
+      list: async ({ prefix = "" } = {}) => new Map([...stock].filter(([k]) => k.startsWith(prefix))),
     },
     container: c,
     exports: { Reserve: ({ props }) => ({ reserve: props }) },

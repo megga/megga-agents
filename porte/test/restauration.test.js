@@ -599,25 +599,71 @@ test("relecture de la phase 3 : les webhooks gardés d'une personne effacée ne 
   await o.a.recopie().activer();
   const corps = (...de) => JSON.stringify({ entry: [{ changes: [{ value: { messages: de.map((f) => ({ from: f })) } }] }] });
   const t = Date.now(); // des webhooks de moins de 24 heures (au-delà, le rejeu les laisse)
-  await o.stock.put("webhooks", [{ quand: t + 1, corps: corps("41790000001"), signature: "s" }, { quand: t + 2, corps: corps("41790000001", "41790000002"), signature: "s" }, { quand: t + 3, corps: corps("41790000002"), signature: "s" }]);
+  await o.stock.put("webhooks", [{ quand: t - 3, corps: corps("41790000001"), signature: "s" }, { quand: t - 2, corps: corps("41790000001", "41790000002"), signature: "s" }, { quand: t - 1, corps: corps("41790000002"), signature: "s" }]);
   await o.stock.put("gel_webhooks_n", 2);
-  await o.stock.put("gel_webhook_0", { quand: 4, corps: corps("41790000001"), signature: "s" });
-  await o.stock.put("gel_webhook_1", { quand: 5, corps: corps("41790000003"), signature: "s" });
+  await o.stock.put("gel_webhook_0", { quand: t - 4, corps: corps("41790000001"), signature: "s" });
+  await o.stock.put("gel_webhook_1", { quand: t - 5, corps: corps("41790000003"), signature: "s" });
   await o.a.geler("essai");
   const r = await o.a.effacerPersonne("+41790000001");
   assert.equal(r.webhooks_retires, 2);
-  const gardes = o.stock.m.get("webhooks");
-  assert.deepEqual(gardes.map((w) => w.quand), [t + 2, t + 3]);
-  assert.deepEqual(gardes[0].effacer_apres, ["+41790000001"], "le webhook mêlé reste, marqué");
+  assert.deepEqual(o.stock.m.get("webhooks").map((w) => w.quand), [t - 2, t - 1], "le webhook mêlé reste");
   assert.equal(o.stock.m.has("gel_webhook_0"), false);
   assert.ok(o.stock.m.has("gel_webhook_1"));
-  // Au rejeu, le webhook mêlé passe, puis la personne est effacée de nouveau.
+  // Au rejeu, le webhook mêlé passe avec l'en-tête qui dit au noyau de ne pas lire ses messages à elle ; les autres sans.
   await o.stock.delete("gel");
   o.c.running = true;
+  const vus = [];
+  const port = o.c.getTcpPort();
+  o.c.getTcpPort = () => ({ fetch: async (u, opts = {}) => (vus.push(opts.headers ?? {}), port.fetch(u, opts)) });
   await o.a.rejouerWebhooks("jeton");
-  const appels = o.journal.filter((j) => j[0] === "conteneur").map((j) => j[1]);
-  const i = appels.indexOf("/interne/effacer");
-  assert.ok(i > 0 && appels.slice(0, i).includes("/whatsapp"));
+  assert.deepEqual(vus.map((h) => h["x-megga-effaces"] ?? null), [null, "+41790000001", null]);
+  // Une personne effacée avant d'écrire (elle est revenue) : ses messages gardés après l'effacement se lisent.
+  const w = { quand: Date.now() + 60_000, corps: corps("41790000001"), signature: "s" };
+  assert.equal((await o.a.entetesDeRejeu(w, "jeton"))["x-megga-effaces"], undefined);
+});
+
+test("seconde relecture de la phase 3 : l'heure du registre, le gel d'une personne, la version 1, les alertes, la clé de l'export", async () => {
+  // Une nouvelle demande d'effacement remplace l'heure de la première.
+  const h = { t: 1_000 };
+  const reg = new Registre(stockageMemoire(), { maintenant: () => h.t });
+  await reg.inscrire("+41790000001");
+  h.t = 9_000;
+  assert.equal((await reg.inscrire("+41790000001")).nouvelle, false);
+  assert.deepEqual((await reg.entrees()).map((e) => e.quand), [9_000]);
+  // Un gel posé par une personne pendant une restauration n'est pas levé par sa fin, même écrit « restauration ».
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await ecrire(o.a.recopie(), 1);
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  await o.a.ctx.storage.setAlarm(null);
+  await o.a.geler("restauration");
+  assert.ok(o.alarme() <= Date.now(), "le gel repose l'alarme d'une restauration en cours");
+  const props = o.journal.filter((j) => j[0] === "interception").at(-1)[2].exports;
+  await ecrire(o.a.recopie(), 1);
+  await o.a.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu: { ok: true, txid: 1 } });
+  o.c.running = false;
+  await o.a.alarm();
+  assert.equal((await o.a.recopie().charger()).lignee, 2);
+  assert.ok(await o.a.gel(), "le gel de la personne reste");
+  // Une amorce d'avant la phase 3 (version 1) est refusée tant que le registre n'est pas vide.
+  const p = cellule();
+  await p.a.recopie().incarnation(undefined);
+  const b = await p.a.recopie().nouveauBail("normal");
+  assert.equal((await p.a.reserveEtat({ bail: b.bail, remettre: true })).v, 1);
+  await p.a.registre().inscrire("+41790000001");
+  assert.deepEqual(await p.a.reserveEtat({ bail: b.bail }), { ok: false, code: "version" });
+  assert.equal((await p.a.reserveEtat({ bail: b.bail, protocoles: [1, 2] })).v, 2);
+  // La même alerte qui se répète ne se double pas.
+  for (let i = 0; i < 5; i++) await p.a.noterAlerte("recopie_restauration", "la même");
+  assert.deepEqual(p.stock.m.get("alertes").filter((a) => a.quoi === "recopie_restauration").map((a) => a.fois), [5]);
+  // La clé publique part avec la demande d'export : l'enveloppe et le sceau suivent la même.
+  const q = cellule();
+  await q.a.recopie().activer();
+  await q.a.exporter("quotidien");
+  const demande = JSON.parse(q.journal.filter((j) => j[1] === "/interne/exporter").at(-1)[2]);
+  assert.equal(demande.cle_publique, "gY2BCLNBmrr7VZaNi66Muf+Wdu0K9vnNeDfjCkd+7nc=");
 });
 
 test("relecture de la phase 3 : les alertes à acquitter restent, les SLI périmés ne lèvent rien, une cellule Neon ne s'active pas", async () => {

@@ -178,3 +178,23 @@ def test_les_echecs_de_meta_et_les_messages_rejoues():
         t.portal.call(attendre(app))
     assert ("envoi_refuse", "131026 Message undeliverable to …") in journal
     assert [g for g, _ in journal].count("message_ancien") == 2 and len(agent.appels) == 1
+
+
+def test_au_rejeu_les_messages_d_une_personne_effacee_depuis_ne_sont_ni_lus_ni_repondus():
+    """Phase 3 de la base (seconde relecture) : la porte rejoue un webhook gardé en nommant les personnes effacées depuis
+    (x-megga-effaces) ; le noyau ne lit pas leurs messages. L'en-tête ne compte qu'au rejeu (jeton interne)."""
+    agent = FauxAgent()
+    app = creer({"CLIENT_CONFIG": CONF, "META_APP_SECRET": SECRET, "INTERNE_TOKEN": "interne"}, agent=agent,
+                expediteur=FauxExpediteur(), attente=0.01, seuil_regard=30)
+    with TestClient(app) as t:
+        c = corps(ident="wamid.efface")
+        rejeu = {**signe(c), "x-megga-rejoue": "1", "x-megga-interne": "interne"}
+        assert t.post("/whatsapp", content=c, headers={**rejeu, "x-megga-effaces": "+41790000000"}).text == "reçu 0"
+        # Sans rejeu, l'en-tête ne vaut rien ; une autre personne effacée ne change rien à celle-ci.
+        c = corps(ident="wamid.direct")
+        assert t.post("/whatsapp", content=c, headers={**signe(c), "x-megga-effaces": "+41790000000"}).text == "reçu 1"
+        c = corps(ident="wamid.autre")
+        rejeu = {**signe(c), "x-megga-rejoue": "1", "x-megga-interne": "interne"}
+        assert t.post("/whatsapp", content=c, headers={**rejeu, "x-megga-effaces": "+41799999999"}).text == "reçu 1"
+        t.portal.call(attendre(app))
+    assert len(agent.appels) >= 1

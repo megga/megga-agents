@@ -148,9 +148,13 @@ def test_exercice_panne_brutale_sous_ecriture(banc):
             try:
                 if banc.message(f"tour {i}", personne=f"panne-{qui}")[0] == 200:
                     acquittes[qui].append((i, time.time()))
+                    i += 1
+                else:
+                    # La clé d'essai est limitée à 30 messages par minute : au-delà, une pause, sinon la boucle ouvre des
+                    # milliers de connexions refusées et épuise les ports du poste.
+                    arret.wait(0.5)
             except OSError:
                 return
-            i += 1
 
     fils = [threading.Thread(target=ecrire, args=(q,)) for q in acquittes]  # deux personnes à la fois, comme sur le banc
     for f in fils:

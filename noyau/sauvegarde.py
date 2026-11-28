@@ -425,7 +425,7 @@ def principal(argv: list[str]) -> int:
             fd = os.open(argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with open(argv[2], "rb") as f, os.fdopen(fd, "w", encoding="utf-8") as sortie:
                 premiere = dechiffrer(f, donnees, sortie)
-            print(json.dumps({"effacements": len((premiere.get("effacements") or {}).get("empreintes") or [])}))
+            print(json.dumps({"effacements": len((premiere.get("effacements") or {}).get("entrees") or [])}))
             return 0
         if action == "registre" and len(argv) == 4:
             with open(argv[2], "rb") as f:

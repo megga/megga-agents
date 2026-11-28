@@ -96,6 +96,24 @@ def restaurer(corps, attendu_ok=True):
     return h, fini, round(time.time() - t0, 1)
 
 
+def image_neuve(e):
+    """L'image de la phase 3 se reconnaît à son /sante : l'écart de recopie y est aussi en secondes (ecart_s)."""
+    return "ecart_s" in (((e.get("sante") or {}).get("corps") or {}).get("base") or {})
+
+
+def s_assurer_de_l_image(essais=8):
+    """Après un déploiement qui change l'image, la plateforme sert un moment l'ancienne ou la nouvelle, d'un démarrage à
+    l'autre (vu le 28.11.2026) : on redémarre en douceur jusqu'à tomber sur la nouvelle. Rend le nombre de redémarrages."""
+    for n in range(essais):
+        e, s = attendre(en_service, 400)
+        verifier(s is not None, "la cellule ne revient pas en service")
+        if image_neuve(e):
+            return n
+        p1("arret", {})
+        p1("lancer", {})
+    verifier(False, "la plateforme sert encore l'ancienne image")
+
+
 def recus(personne="patient-banc"):
     return p1("compter", {"personne": personne}).get("recus")
 
@@ -106,7 +124,7 @@ if os.environ.get("GODEBUG_BANC"):
 p1("lancer", {})
 e, s = attendre(en_service, 400)
 verifier(s is not None, "la cellule ne démarre pas")
-noter("0_demarrage", {"attente_s": s, "demarre_ms": e["options"].get("demarre_ms")})
+noter("0_demarrage", {"attente_s": s, "demarre_ms": e["options"].get("demarre_ms"), "image_neuve": image_neuve(e), "redemarrages_pour_l_image": s_assurer_de_l_image()})
 
 # 1. Une restauration à un instant donné.
 if "1" in ETAPES:
@@ -124,6 +142,7 @@ if "1" in ETAPES:
 
 # 2. Une restauration depuis un export chiffré.
 if "2" in ETAPES:
+    R.setdefault("redemarrages_pour_l_image", []).append(s_assurer_de_l_image())
     for i in range(2):
         verifier(p1("message", {"texte": f"export {i}"}).get("statut") == 200, "tour avant l'export")
     t0 = time.time()
@@ -142,6 +161,7 @@ if "2" in ETAPES:
 
 # 3. Une panne brutale sous écriture : deux écrivains, puis destroy().
 if "3" in ETAPES:
+    R.setdefault("redemarrages_pour_l_image", []).append(s_assurer_de_l_image())
     acquittes = []
     arret = threading.Event()
 
@@ -177,6 +197,7 @@ if "3" in ETAPES:
 
 # 4. Une bascule de lignée interrompue : le compte rendu du service perdu, la lignée neuve abandonnée.
 if "4" in ETAPES:
+    R.setdefault("redemarrages_pour_l_image", []).append(s_assurer_de_l_image())
     avant = recus()
     lignee = p1("base")["recopie"]["lignee"]
     p1("regler", {"perdre_rapport": True})
@@ -194,6 +215,7 @@ if "4" in ETAPES:
 
 # 5. L'effacement d'une personne, confirmé dans la recopie.
 if "5" in ETAPES:
+    R.setdefault("redemarrages_pour_l_image", []).append(s_assurer_de_l_image())
     verifier(p1("message", {"texte": "bonjour", "personne": "a-effacer"}).get("statut") == 200, "tour de la personne à effacer")
     t0 = time.time()
     r = p1("effacer", {"personne": "api:banc:a-effacer"})

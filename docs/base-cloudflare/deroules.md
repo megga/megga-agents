@@ -20,6 +20,8 @@ read -rs ADMIN && export ADMIN
 curl -s -H "authorization: Bearer $ADMIN" "$PORTE/admin/clients/<id>/base"
 ```
 
+**Après un déploiement qui change l'image** : la plateforme sert un moment l'ancienne ou la nouvelle image, d'un démarrage à l'autre (plus de 10 minutes sur le banc, le 28.11.2026). Avant une restauration ou une bascule, vérifier que le conteneur de la cellule tourne la nouvelle image (son `/sante` par le suivi : la base y porte `ecart_s` depuis la phase 3) ; une restauration lancée sur l'ancienne échoue tout de suite, avec la raison (« image trop ancienne »), sans rien changer : la relancer plus tard.
+
 ## 1. Les seaux des exports, leurs verrous et leurs règles de cycle de vie
 
 Sur l'accord de Julien, une fois, avant le déploiement qui les lie (sans eux, `wrangler deploy` échoue). Depuis `porte/`.
@@ -165,7 +167,7 @@ La sortie est en clair : la garder sur un disque chiffré, l'effacer après usag
 curl -s -X POST -H "authorization: Bearer $ADMIN" -H "content-type: application/json" -d '{"personne":"+41790000000"}' "$PORTE/admin/clients/<id>/base/effacer"
 ```
 
-1. La porte inscrit d'abord la personne au registre d'effacements de la cellule, sous une empreinte HMAC à clé, jamais sous son numéro, avec l'heure de la demande ; elle retire ses webhooks gardés (un webhook mêlé à d'autres personnes reste : elle est effacée de nouveau juste après son rejeu).
+1. La porte inscrit d'abord la personne au registre d'effacements de la cellule, sous une empreinte HMAC à clé, jamais sous son numéro, avec l'heure de la demande (une nouvelle demande la remplace) ; elle retire ses webhooks gardés (un webhook mêlé à d'autres personnes reste : au rejeu, le noyau ne lit pas ses messages à elle).
 2. Le noyau l'efface de toutes les tables, en une transaction (ses lignes, ses sessions et sa mémoire chez Agno ; son numéro vidé dans la ligne d'un autre), après la fin d'un tour en cours pour elle, puis attend la recopie confirmée dans R2 ; il repasse une minute plus tard.
 3. Réponse : `inscrite`, `faite`, `lignes` (un compte), `confirme`. Une cellule gelée ou injoignable répond `faite: false` : sous l'option B, le registre sera rejoué au prochain démarrage ; sur Neon, redemander l'effacement une fois la cellule revenue.
 

@@ -28,7 +28,7 @@ import json
 import re
 import sys
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import Float, Integer, Numeric, delete, func, or_, select, update
 
 from noyau import stockage
 
@@ -62,7 +62,7 @@ CLE = re.compile(r"^[0-9a-f]{64}$")
 HEURES: dict[str, str] = {
     "megga_contacts": "dernier_entrant", "megga_bloques": "quand", "megga_partenaires": "ajoute", "megga_differes": "quand",
     "megga_etats": "quand", "megga_fil": "quand", "megga_medias": "quand", "megga_rappels": "cree", "megga_regles": "cree",
-    "megga_veilles": "cree", "megga_demandes": "cree", "megga_recherches": "cree", "megga_questions": "cree", "megga_releves": "date",
+    "megga_veilles": "cree", "megga_demandes": "cree", "megga_recherches": "cree", "megga_questions": "cree", "megga_releves": "note",
 }
 # Les lignes écrites juste après la demande (un tour en route, un message regroupé) comptent encore comme d'avant.
 MARGE_S = 300.0
@@ -88,6 +88,10 @@ def _avant(t, avant: float | None):
         return None
     col = HEURES.get(t.name) or ("created_at" if t.name.startswith("agno_") else None)
     if col is None or col not in t.c:
+        return None
+    # Une heure qui n'est pas un nombre de secondes (agno_traces la garde en texte) ne se compare pas : la ligne est
+    # effacée sans limite, le choix prudent (seconde relecture de la phase 3).
+    if not isinstance(t.c[col].type, (Integer, Float, Numeric)):
         return None
     return or_(t.c[col].is_(None), t.c[col] <= avant)
 

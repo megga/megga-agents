@@ -44,12 +44,32 @@ export class Registre {
     return cle;
   }
 
-  /** Inscrit une personne ; rend { empreinte, nouvelle } (jamais le numéro). */
+  /**
+   * Inscrit une personne ; rend { empreinte, nouvelle } (jamais le numéro). L'heure est celle de la dernière demande :
+   * une personne effacée, revenue, puis effacée de nouveau, l'est jusqu'à cette dernière demande (seconde relecture de la
+   * phase 3 : garder la première heure laissait revenir ce qu'elle avait écrit entre les deux).
+   */
   async inscrire(personne) {
     const e = await empreinte(await this.cle(), personne);
     const deja = await this.stockage.get(PREFIXE + e);
-    if (!deja) await this.stockage.put(PREFIXE + e, { quand: this.maintenant() });
+    await this.stockage.put(PREFIXE + e, { quand: this.maintenant() });
     return { empreinte: e, nouvelle: !deja };
+  }
+
+  /**
+   * Parmi ces personnes (des numéros « +41… »), celles inscrites au registre après `quandMs` (l'heure où un webhook a été
+   * gardé) : leurs messages de ce webhook ne doivent plus être lus au rejeu.
+   */
+  async effacesApres(personnes, quandMs) {
+    const lues = await this.stockage.list({ prefix: PREFIXE });
+    if (!lues.size) return [];
+    const cle = await this.cle();
+    const sortie = [];
+    for (const p of new Set(personnes)) {
+      const v = lues.get(PREFIXE + (await empreinte(cle, p)));
+      if (v && Number(v.quand) >= quandMs) sortie.push(p);
+    }
+    return sortie;
   }
 
   /** Les entrées du registre : [{ e (l'empreinte), quand (ms) }]. */

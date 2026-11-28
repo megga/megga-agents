@@ -575,11 +575,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return Response("corps", status_code=400)
         # Rejoué par la porte (un webhook qu'elle a gardé pendant une panne du conteneur) : lu jusqu'à 24 heures après.
         rejoue = requete.headers.get("x-megga-rejoue") == "1" and interne(requete)
+        # Au rejeu, les personnes effacées depuis que la porte a gardé ce webhook : leurs messages ne sont ni lus ni répondus
+        # (plan de la base chez Cloudflare, 5.9 ; seconde relecture de la phase 3).
+        effaces = {p for p in (requete.headers.get("x-megga-effaces") or "").split(",") if p} if rejoue else set()
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
             log.warning("envoi refusé par Meta : %s", echec)
             conversations.noter_journal("envoi_refuse", detail=echec)
         lus = 0
         for m in lire_entrants(evenement, conf.whatsapp.numero_id):
+            if m.de in effaces:
+                continue
             if not m.frais(limite=FENETRE_S if rejoue else FRAICHEUR_S):
                 log.warning("message ancien, sans réponse")
                 conversations.noter_journal("message_ancien", detail="rejoué" if rejoue else "")
@@ -825,8 +830,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         from . import sauvegarde
 
         try:
-            return await asyncio.to_thread(sauvegarde.sauvegarder, url, str(corps.get("genre") or ""), env.get("MEGGA_SAUVEGARDES_CLE", ""),
-                                           corps.get("effacements") or {}, conf.id)
+            # La clé publique de la demande (celle de la porte au moment de l'export), sinon celle du démarrage.
+            cle = str(corps.get("cle_publique") or env.get("MEGGA_SAUVEGARDES_CLE", ""))
+            return await asyncio.to_thread(sauvegarde.sauvegarder, url, str(corps.get("genre") or ""), cle, corps.get("effacements") or {}, conf.id)
         except (sauvegarde.ErreurSauvegarde, ValueError, OSError) as e:
             log.error("export en échec : %s", _message(e))
             return erreur(503, f"export en échec : {_message(e)[:120]}")

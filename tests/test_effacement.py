@@ -159,3 +159,31 @@ def test_le_rejeu_date_garde_ce_qu_une_personne_effacee_ecrit_en_revenant(nouvel
         t = {tb.name: tb for tb in stockage._tables(e, c).sorted_tables}
         assert {l.session_id for l in c.execute(select(t["agno_sessions"].c.session_id).where(t["agno_sessions"].c.user_id == P1))} == {f"{P1}:{int(revient)}"}
         assert c.execute(select(func.count()).select_from(t["agno_memories"]).where(t["agno_memories"].c.user_id == P1)).scalar() == 0
+
+
+def test_l_heure_d_une_nouvelle_demande_et_les_colonnes_d_heure(tmp_path):
+    """Seconde relecture de la phase 3 : le rejeu suit l'heure de la dernière demande (ce qu'une personne a écrit entre deux
+    demandes part) ; le carnet se date par « note » (l'heure du relevé), pas par la date de l'annonce ; une heure qui n'est
+    pas un nombre (agno_traces) ne se compare pas : la ligne est effacée."""
+    import sqlite3
+    import time
+
+    url = f"sqlite:///{tmp_path}/b.db"
+    stockage.preparer(url)
+    t0 = time.time()
+    stockage.Fil(url).noter(P1, "recu", "texte", "entre deux demandes", quand=t0 + 3600)
+    premiere, seconde = {"e": effacement.empreinte(CLE, P1), "quand": int(t0 * 1000)}, {"e": effacement.empreinte(CLE, P1), "quand": int((t0 + 7200) * 1000)}
+    assert effacement.rejouer(url, CLE, [premiere])["lignes"] == 0
+    assert effacement.rejouer(url, CLE, [seconde])["lignes"] == 1
+    # Le carnet : noté avant la demande, une annonce datée d'après ; noté après, une annonce ancienne.
+    carnet = stockage.Carnet(url)
+    commun = {"nature": "annonce", "lieu": "Genève", "famille": "villa", "devise": "CHF", "prix_m2": 1.0}
+    carnet.noter({**commun, "lien": "https://x/1", "date": t0 + 86400, "note": t0 - 60}, par=P2)
+    carnet.noter({**commun, "lien": "https://x/2", "date": t0 - 86400 * 30, "note": t0 + 3600}, par=P2)
+    effacement.effacer(url, P2, avant=t0 + effacement.MARGE_S)
+    with sqlite3.connect(f"{tmp_path}/b.db") as c:
+        assert dict(c.execute("SELECT lien, par FROM megga_releves")) == {"https://x/1": "", "https://x/2": P2}
+        # Une table d'Agno dont l'heure est un texte : effacée sans limite.
+        c.execute("CREATE TABLE agno_traces (trace_id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)")
+        c.execute("INSERT INTO agno_traces VALUES ('t1', ?, '2099-01-01T00:00:00Z')", (P1,))
+    assert effacement.effacer(url, P1, avant=t0).get("agno_traces") == 1
