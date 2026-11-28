@@ -13,16 +13,17 @@ JSON sur la sortie standard, lue par l'amorce ; un refus sort sur la sortie d'er
 ne puisse journaliser : des noms de tables, des comptes, des durées, jamais une adresse, une valeur ou une ligne (les
 empreintes ne vont qu'à l'amorce, qui les remet à l'objet).
 
-- copier : Neon en session `default_transaction_read_only` (vérifiée), le rôle sans aucun droit d'écriture (vérifié : le
-  plan, 6.2, étape 2, le fait retirer au gel), la version des tables égale à celle de l'image ; les empreintes de Neon,
+- copier : la base Neon en lecture seule par défaut et aucune autre session de son rôle ouverte sur elle (vérifié : le
+  plan, 6.2, étape 2, fait retirer le droit d'écriture au gel ; ADR-018), Neon lu en session `default_transaction_read_only`
+  (vérifiée), la version des tables égale à celle de l'image ; les empreintes de Neon,
   puis l'export de Neon (un instantané REPEATABLE READ) importé au fil dans une base SQLite vide, sans rien en clair sur
   le disque ; les empreintes de la copie, identiques à celles de Neon sur toutes les tables, et 100 lignes tirées au
   hasard par table, égales ; puis le registre d'effacements rejoué (avant Litestream : une personne effacée n'entre jamais dans la recopie), et les empreintes
   attendues de la recopie.
-- verifier : après une vraie restauration depuis R2 (l'amorce) : les empreintes de Neon, inchangées depuis la copie (le
-  droit d'écriture toujours retiré) ; celles de la base restaurée, égales aux attendues ; et 100 lignes tirées au hasard
+- verifier : après une vraie restauration depuis R2 (l'amorce) : les empreintes de Neon, inchangées depuis la copie (la
+  base toujours en lecture seule par défaut) ; celles de la base restaurée, égales aux attendues ; et 100 lignes tirées au hasard
   par table, comparées valeur à valeur entre Neon et la base restaurée, par un autre chemin que les empreintes.
-- revenir : le rôle Neon avec son droit d'écriture rendu (vérifié) ; les empreintes de la base de l'option B (restaurée
+- revenir : la base Neon rendue à l'écriture (vérifié) ; les empreintes de la base de l'option B (restaurée
   et son registre rejoué par l'amorce), puis son export importé au fil dans Neon (tables vidées, une transaction,
   séquences remises : ADR-010), le registre rejoué sur Neon, et les empreintes de Neon, égales, plus 100 lignes au hasard.
 """
@@ -38,18 +39,15 @@ import sys
 import threading
 import time
 
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import and_, create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.pool import NullPool
 
 from noyau import effacement, stockage
 
 # Une session Neon de lecture : le serveur refuse toute écriture, même une erreur de notre code.
 LECTURE_SEULE = "-c default_transaction_read_only=on"
-# Les droits d'écriture d'un rôle sur une table : retirés pendant la copie, rendus avant le retour arrière.
-ECRITURE = ("INSERT", "UPDATE", "DELETE", "TRUNCATE")
-# Ceux qu'exige le retour arrière (vider, remplir, verrouiller les tables) ; TRUNCATE n'y sert pas.
-ECRITURE_RETOUR = {"INSERT", "UPDATE", "DELETE"}
 LIGNES_AU_HASARD = 100
 
 
@@ -82,15 +80,21 @@ def adresse_neon() -> str:
     return url
 
 
-def en_lecture_seule(url: str) -> str:
-    """La même adresse, en session de lecture seule ; une option déjà présente (celle de Neon pour un point d'accès)
-    est gardée. Une adresse groupée de Neon (un hôte en « -pooler ») passe par le point d'accès direct de la même base :
-    le regroupement (PgBouncer) peut refuser une option de session, et une session de lecture n'a rien à regrouper."""
+def _directe(url: str):
+    """L'adresse, par le point d'accès direct de la base pour une adresse groupée de Neon (un hôte en « -pooler ») : le
+    regroupement (PgBouncer) peut refuser une option de session, et garde des connexions ouvertes avant un changement."""
     u = make_url(_postgres(url))
     hote = u.host or ""
     premier, _, reste = hote.partition(".")
     if premier.endswith("-pooler") and reste.endswith("neon.tech"):
         u = u.set(host=f"{premier.removesuffix('-pooler')}.{reste}")
+    return u
+
+
+def en_lecture_seule(url: str) -> str:
+    """La même adresse, en session de lecture seule, par le point d'accès direct (_directe) ; une option déjà présente
+    (celle de Neon pour un point d'accès) est gardée."""
+    u = _directe(url)
     avant = u.query.get("options")
     if isinstance(avant, tuple):
         avant = " ".join(avant)
@@ -106,13 +110,30 @@ def verifier_lecture_seule(url: str) -> None:
             raise Refus("la session de lecture de Neon n'est pas en lecture seule")
 
 
-def droits(url: str) -> dict[str, set[str]]:
-    """Pour chaque table portable du schéma de nos tables : les droits d'écriture qu'y a le rôle de la session."""
-    privileges = ", ".join(f"has_table_privilege(c.oid, '{d}')" for d in ECRITURE)
-    with stockage.moteur(url).connect() as c:
-        lignes = c.execute(text(f"SELECT c.relname, {privileges} FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                                "WHERE n.nspname = :s AND c.relkind IN ('r', 'p')"), {"s": stockage.SCHEMA}).all()
-    return {nom: {d for d, oui in zip(ECRITURE, oui_non) if oui} for nom, *oui_non in lignes if stockage.portable(nom)}
+def lecture_seule_par_defaut(url: str) -> bool:
+    """La base est-elle en lecture seule pour une session neuve de ce rôle, sans option (ce qu'aurait un conteneur de la
+    cellule) ? C'est ainsi que le droit d'écriture se retire chez Neon (ADR-018) : le rôle de Neon est membre de
+    `neon_superuser`, qui tient `pg_write_all_data`, et un REVOKE n'y retirerait rien (mesuré le 28.11.2026)."""
+    e = create_engine(_directe(url).render_as_string(hide_password=False), poolclass=NullPool, hide_parameters=True)
+    try:
+        with e.connect() as c:
+            return c.execute(text("SHOW default_transaction_read_only")).scalar() == "on"
+    finally:
+        e.dispose()
+
+
+def autres_sessions(url: str, attente_s: float = 3.0) -> int:
+    """Les autres sessions de ce rôle ouvertes sur cette base (un conteneur qui tournerait encore, une connexion gardée
+    par le regroupement d'avant le retrait du droit d'écriture). Une session qui vient de se fermer (ou d'être fermée)
+    reste listée un instant : on revoit jusqu'à `attente_s` avant de conclure."""
+    fin = time.monotonic() + attente_s
+    while True:
+        with stockage.moteur(en_lecture_seule(url)).connect() as c:
+            n = int(c.execute(text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user "
+                                   "AND pid <> pg_backend_pid() AND backend_type = 'client backend'")).scalar() or 0)
+        if not n or time.monotonic() >= fin:
+            return n
+        time.sleep(0.5)
 
 
 def version_des_tables(url: str) -> int | None:
@@ -254,14 +275,14 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
     durees: dict = {}
     if os.path.exists(_chemin_sqlite(local)):
         raise Refus("la base locale existe déjà : la copie part d'une base vide")
-    source = en_lecture_seule(adresse_neon())
+    neon = adresse_neon()
+    if not lecture_seule_par_defaut(neon):
+        raise Refus("la base Neon n'est pas en lecture seule : retirer son droit d'écriture (scripts/droits_neon.py retirer) avant la copie")
+    autres = autres_sessions(neon)
+    if autres:
+        raise Refus(f"{autres} autre(s) session(s) du rôle ouverte(s) sur la base Neon : un conteneur tourne encore ? (droits_neon.py retirer les ferme)")
+    source = en_lecture_seule(neon)
     verifier_lecture_seule(source)
-    d = droits(source)
-    if not d:
-        raise Refus("aucune de nos tables dans la base Neon")
-    ecrivables = sorted(n for n, x in d.items() if x)
-    if ecrivables:
-        raise Refus(f"le rôle Neon peut encore écrire dans {len(ecrivables)} table(s) : retirer son droit d'écriture avant la copie")
     version = version_des_tables(source)
     if version != stockage.SCHEMA_VERSION:
         raise Refus(f"base Neon à la version {version} des tables, image à la {stockage.SCHEMA_VERSION} : la laisser démarrer sur cette image avant la copie")
@@ -295,10 +316,10 @@ def verifier(local: str, neon_attendu: dict, attendu: dict, touchees: list[str])
     changé depuis la copie, où la base restaurée diffère de l'attendu, ou dont une ligne tirée au hasard diffère."""
     durees: dict = {}
     _chemin_sqlite(local)
+    if not lecture_seule_par_defaut(adresse_neon()):
+        raise Refus("le droit d'écriture de la base Neon a été rendu pendant la migration : rien ne bascule")
     source = en_lecture_seule(adresse_neon())
     verifier_lecture_seule(source)
-    if any(droits(source).values()):
-        raise Refus("le droit d'écriture du rôle Neon a été rendu pendant la migration : rien ne bascule")
     with chrono(durees, "empreintes_neon"):
         neon = stockage.empreintes(source)
     with chrono(durees, "empreintes_recopie"):
@@ -323,12 +344,10 @@ def revenir(local: str, proprietaire: str, registre: dict) -> dict:
     if not os.path.exists(_chemin_sqlite(local)):
         raise Refus("base locale absente : rien à ramener")
     cible = adresse_neon()
-    d = droits(cible)
-    if not d:
+    if lecture_seule_par_defaut(cible):
+        raise Refus("la base Neon est encore en lecture seule : lui rendre son droit d'écriture (scripts/droits_neon.py rendre) avant le retour")
+    if version_des_tables(en_lecture_seule(cible)) is None:
         raise Refus("aucune de nos tables dans la base Neon")
-    manquent = sorted(n for n, x in d.items() if not ECRITURE_RETOUR <= x)
-    if manquent:
-        raise Refus(f"le rôle Neon ne peut pas encore écrire dans {len(manquent)} table(s) : lui rendre son droit d'écriture avant le retour")
     with chrono(durees, "empreintes_locale"):
         source = stockage.empreintes(local)
     with chrono(durees, "copie"):

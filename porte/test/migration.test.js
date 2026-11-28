@@ -256,6 +256,7 @@ function cellule({ secrets = { DATABASE_URL: NEON }, env = {} } = {}) {
           return Response.json({ cle: `${genre}/20261128T020000Z-0123456789abcdef.export`, octets: 1234, lignes: 56, duree_s: 0.5 });
         }
         if (chemin === "/interne/rappels") return Response.json({ prochain: null });
+        if (chemin === "/sante" && c.sante) return c.sante();
         if (chemin === "/sante" && c.santeRefus) return Response.json({ ok: false, etat: "refus", raison: c.santeRefus }, { status: 503 });
         return Response.json({ ok: true });
       },
@@ -465,7 +466,7 @@ test("pendant une migration, aucune restauration ne s'ouvre (elle arrêterait le
   assert.equal(o.c.running, true, "le service « migration » tourne");
   const depuis = o.journal.length;
   // Une restauration depuis un export (un instant ici serait refusé pour une autre raison : aucune lignée ne le contient).
-  await o.a.restaurer({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "a".repeat(64) }).catch(() => null);
+  await assert.rejects(o.a.restaurer({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "a".repeat(64) }), /migration est en cours/);
   await o.a.alarm();
   assert.equal(o.c.running, true, "le service « migration » tourne toujours");
   assert.ok(!o.journal.slice(depuis).some((j) => j[0] === "signal"), "jamais arrêté");
@@ -577,4 +578,62 @@ test("relecture 1 : un dégel qui passe pendant l'ouverture d'une migration la f
   };
   await assert.rejects(o.a.migrer(), /geler d'abord/);
   assert.equal((await o.a.recopie().charger()).migration, null);
+});
+
+// La seconde relecture de la phase 4.
+
+test("relecture 2 : un /sante 503 « restauration » (le service qui travaille) ne conclut rien", async () => {
+  const o = cellule();
+  o.c.sante = () => Response.json({ ok: false, etat: "restauration" }, { status: 503 });
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  await o.a.avancerMigration(lance + 60_000);
+  const m = (await o.a.recopie().charger()).migration;
+  assert.deepEqual([m.etape, m.rapport], ["copie", null]);
+});
+
+test("relecture 2 : le vrai compte rendu arrivé pendant la lecture de /sante garde sa raison", async () => {
+  const o = cellule();
+  o.c.sante = async () => {
+    // Le service rend compte de son échec (la vraie raison) pendant que l'alarme attend /sante, puis passe en refus.
+    const { props } = dernierService(o);
+    const e = await o.a.recopie().pourReserve({ bail: props.bail, remettre: true, protocoles: [1, 2, 3] });
+    await o.a.reserveMigration({ bail: props.bail, secret: e.secret, compte_rendu: { ok: false, etape: "copie", raison: "la base Neon n'est pas en lecture seule" } });
+    return Response.json({ ok: false, etat: "refus", raison: "migration en échec" }, { status: 503 });
+  };
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  await o.a.avancerMigration(lance + 10_000);
+  assert.match((await o.a.recopie().charger()).migration.raison, /pas en lecture seule/, "la vraie raison reste");
+});
+
+test("relecture 2 : un secret déjà remis au service se dit comme un redémarrage probable, pas comme une intrusion", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  o.c.santeRefus = "le secret de la recopie a déjà été remis : un autre processus l'a demandé";
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  await o.a.avancerMigration(lance + 10_000);
+  assert.match((await o.a.recopie().charger()).migration.raison, /relancé par la plateforme/);
+});
+
+test("relecture 2 : les alertes en cours se lisent dans GET …/base avant d'acquitter ; un refus de migrer entre au journal", async () => {
+  const o = cellule();
+  await o.a.noterAlerte("base_effacements", "1 effacement(s) demandé(s) pendant la migration : à redemander");
+  const base = await o.a.base();
+  assert.deepEqual(base.alertes.map((a) => a.quoi), ["base_effacements"]);
+  // Le refus d'une route de la base entre au journal de la cellule (comme celui du dégel).
+  const env = {
+    ADMIN_TOKEN: "admin",
+    ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "canari", zone: "europe", config: "{}" }) }) }) },
+    AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => o.a }) },
+  };
+  const r = await recevoir(new Request("https://porte/admin/clients/canari/base/migrer", { method: "POST", headers: { authorization: "Bearer admin" } }), env);
+  assert.equal(r.status, 409);
+  assert.ok((await o.a.base()).audit.some((x) => x.action === "migrer" && /refusé/.test(x.resultat)));
 });

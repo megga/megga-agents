@@ -278,6 +278,8 @@ class Conteneur extends DurableObject {
       restaurations: (await lire("restaurations")) ?? [], exports: (await lire("exports")) ?? null, sli: (await lire("base_sli")) ?? null,
       effacements: await this.registre().nombre(), audit: ((await lire("audit")) ?? []).slice(-HISTORIQUE_MAX), amorce: (await lire("amorce")) ?? null,
       migrations: (await lire("migrations")) ?? [], surveillance,
+      // Les alertes en cours, à lire avant de les acquitter (un rappel d'effacement à redemander en est une).
+      alertes: ((await lire("alertes")) ?? []).filter((a) => !a.resolue).map((a) => ({ quand: a.quand, quoi: a.quoi, message: a.message })),
     };
   }
 
@@ -664,7 +666,8 @@ class AgentClient extends Conteneur {
     // d'attendre deux heures (première relecture de la phase 4).
     if (!rest.rapport && c.running) {
       const refus = await this.refusDuService(c);
-      if (refus) {
+      // Le compte rendu a pu arriver pendant la lecture de /sante : sa raison, la vraie, reste (seconde relecture).
+      if (refus && !rest.rapport) {
         rest.rapport = { ok: false, raison: `refus de l'amorce : ${refus}`, quand: maintenant };
         await r.enregistrer();
       }
@@ -698,7 +701,11 @@ class AgentClient extends Conteneur {
         return null;
       }
       const corps = await r.json().catch(() => null);
-      return corps?.etat === "refus" ? String(corps.raison ?? "refus").slice(0, 160) : null;
+      if (corps?.etat !== "refus") return null;
+      const raison = String(corps.raison ?? "refus").slice(0, 160);
+      // Un service relancé par la plateforme après sa fin (le même bail) trouve le secret déjà remis : ce n'est pas, le plus
+      // souvent, un autre processus qui l'a pris (seconde relecture).
+      return /déjà été remis/.test(raison) ? `${raison} (le plus souvent un conteneur relancé par la plateforme, le même bail)` : raison;
     } catch {
       return null;
     }
@@ -831,7 +838,7 @@ class AgentClient extends Conteneur {
     // Une amorce qui refuse sans rendre compte (comme pour la restauration) : l'étape échoue tout de suite.
     if (!m.rapport && c.running) {
       const refus = await this.refusDuService(c);
-      if (refus) {
+      if (refus && !m.rapport) {
         m.rapport = { ok: false, raison: `refus de l'amorce : ${refus}`, quand: maintenant };
         await r.enregistrer();
       }

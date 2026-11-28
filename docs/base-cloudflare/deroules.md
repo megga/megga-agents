@@ -303,7 +303,7 @@ Plan, 6.2 et 6.3 ; [phase-4.md](phase-4.md) ; ADR-017. Une seule bascule par jou
 porte "$PORTE/admin/clients/<id>/base"
 ```
 
-`versions.porte` doit être celui du déploiement (sinon les routes répondent 409 : réessayer une à deux minutes plus tard). La cellule doit avoir démarré sur la nouvelle image depuis le déploiement : la copie refuse une base Neon dont la version des tables n'est pas celle de l'image (la migration 3 se joue au premier démarrage, R26).
+`versions.porte` doit être celui du déploiement (sinon les routes répondent 409 : réessayer une à deux minutes plus tard). Puis, avant le gel, l'outil du droit d'écriture en lecture (rien ne change) : `.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> lire` doit dire `"proprietaire_conforme": true` et `"lecture_seule": false` (le bon rôle, la bonne base). La cellule doit avoir démarré sur la nouvelle image depuis le déploiement : la copie refuse une base Neon dont la version des tables n'est pas celle de l'image (la migration 3 se joue au premier démarrage, R26).
 
 ### 2. Geler, puis retirer le droit d'écriture
 
@@ -311,13 +311,13 @@ porte "$PORTE/admin/clients/<id>/base"
 porte -X POST -H "content-type: application/json" -d '{"raison":"migration vers l option B"}' "$PORTE/admin/clients/<id>/base/geler"
 ```
 
-Le gel arrête le conteneur en douceur (`conteneur: false` dans `GET …/base`) ; les webhooks sont gardés. Puis Julien retire le droit d'écriture du rôle Neon du client, depuis la racine du dépôt principal (son fichier `.env.local` ; « - » pour taper l'adresse de la cellule en masqué si son rôle n'est pas celui du fichier) :
+Le gel arrête le conteneur en douceur (`conteneur: false` dans `GET …/base`) ; les webhooks sont gardés. Puis Julien retire le droit d'écriture sur la base Neon du client, depuis la racine du dépôt principal (son fichier `.env.local` ; « - » pour taper l'adresse de la cellule en masqué si son rôle n'est pas celui du fichier) :
 
 ```bash
-.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> retirer
+.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> retirer
 ```
 
-La réponse doit dire `"fait": true` et `"inscriptibles": 0`. Le droit de lire reste (la copie lit aussi la prochaine clé de chaque séquence). Le service vérifie de lui-même, avec l'adresse de la cellule, que ce rôle ne peut plus écrire : sinon, la copie est refusée.
+La base passe en lecture seule par défaut et les autres sessions du rôle sur elle sont fermées (ADR-018 : le rôle de Neon tient `pg_write_all_data`, un retrait des droits sur les tables n'y ferait rien). La réponse doit dire `"fait": true`, `"lecture_seule": true` et `"autres_sessions": 0`. `<client>` est l'identifiant du client : l'outil refuse une base qui ne le garde pas pour propriétaire (une faute de frappe ne touche jamais la base d'un autre client). Le service vérifie de lui-même, avec l'adresse de la cellule, que la base est en lecture seule et qu'aucune autre session n'y est ouverte : sinon, la copie est refusée.
 
 ### 3. Migrer, et suivre
 
@@ -331,9 +331,9 @@ La route rend tout de suite, avec l'identifiant de la migration (`id`). L'alarme
 printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py "$PORTE" <client> <id de la migration> docs/base-cloudflare/mesures/migration-<client>-<date>.json
 ```
 
-Il sort 0 quand la cellule est basculée, 1 en échec. Le compte rendu donne, pour la copie et la vérification : les lignes, les tables, les tables touchées par le rejeu du registre, les lignes comparées, les écarts (des noms de tables, jamais une valeur), les durées.
+Il sort 0 quand la cellule est basculée, 1 en échec, 2 au délai (5 heures) ou si l'identifiant n'apparaît pas dans les 10 premières minutes. Le compte rendu donne, pour la copie et la vérification : les lignes, les tables, les tables touchées par le rejeu du registre, les lignes comparées, les écarts (des noms de tables, jamais une valeur), les durées.
 
-**En échec** (avant la bascule) : rien n'a changé chez Neon (lecture seule), la cellule reste gelée sur Neon, avec l'alerte `recopie_migration`. Julien rend le droit d'écriture (`droits_neon.py … rendre`), puis :
+**En échec** (avant la bascule) : rien n'a changé chez Neon (lecture seule), la cellule reste gelée sur Neon, avec l'alerte `recopie_migration`. Lire d'abord les alertes en cours (`GET …/base`, champ `alertes`) : une alerte `base_effacements` dit combien d'effacements, demandés pendant la migration, sont à redemander (le registre ne garde que des empreintes : la personne qui les a demandés sait lesquels). Julien rend le droit d'écriture (`droits_neon.py … <client> rendre`), puis :
 
 ```bash
 porte -X POST "$PORTE/admin/clients/<id>/base/acquitter"
@@ -343,7 +343,7 @@ porte -X POST "$PORTE/admin/clients/<id>/base/acquitter"
 porte -X POST "$PORTE/admin/clients/<id>/base/degeler"
 ```
 
-Le client repart sur Neon, ses webhooks gardés rejoués. Une analyse écrite avant de reprendre. Une nouvelle migration écrit une lignée neuve (la lignée d'une copie ratée est supprimée à la fin de la fenêtre, 192 heures).
+Le client repart sur Neon, ses webhooks gardés rejoués. Les effacements à redemander se refont maintenant (déroulé 6). Une analyse écrite avant de reprendre. Une nouvelle migration écrit une lignée neuve (la lignée d'une copie ratée est supprimée à la fin de la fenêtre, 192 heures).
 
 ### 4 à 6. Basculer, relancer, vérifier
 
@@ -369,7 +369,7 @@ Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà
 2. Julien rend le droit d'écriture du rôle Neon :
 
 ```bash
-.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> rendre
+.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> rendre
 ```
 
 3. Le retour :
@@ -380,7 +380,7 @@ porte -X POST "$PORTE/admin/clients/<id>/base/revenir"
 
 Le service « migration » restaure la lignée courante (vérifiée contre le témoin ; il ne fait que lire la recopie), rejoue le registre d'effacements, vide les tables Neon et y importe la base en une transaction (les séquences remises au-dessus de toute clé donnée), rejoue le registre sur Neon, puis compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sur l'option B sont gardées. Suivre avec `scripts/suivre_migration.py` (même commande, avec l'`id` que `…/base/revenir` a rendu, une autre sortie).
 
-4. Sans écart, la cellule repart sur Neon : l'adresse est remise, la lignée de l'option B gardée 192 heures puis supprimée. Lever le gel (`…/base/degeler`) : le service normal démarre sur Neon et rejoue les webhooks gardés.
+4. Sans écart, la cellule repart sur Neon : l'adresse est remise, la lignée de l'option B gardée 192 heures puis supprimée, les alertes de la base levées. Lire les alertes en cours (`GET …/base`, champ `alertes`), puis lever le gel (`…/base/degeler`) : le service normal démarre sur Neon et rejoue les webhooks gardés. Si une alerte `base_effacements` le demande, refaire les effacements demandés pendant le retour (déroulé 6) : sur Neon, rien ne rejoue le registre.
 
 **Si la recopie ne se restaure plus** (un refus de l'amorce) : restaurer d'abord depuis le dernier export (déroulé 5 ; le gel posé par une personne reste), puis le retour. **Un retour en échec** laisse la cellule gelée sur l'option B, sa lignée entière, avec l'alerte `recopie_migration` ; Neon peut avoir reçu une partie (l'import est une transaction : tout ou rien ; le rejeu du registre, après) : le relancer après analyse, ou dégeler pour rester sur l'option B.
 

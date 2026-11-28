@@ -515,9 +515,18 @@ async function baseCellule(requete, env, id, action, suite = "") {
     }
   };
   if (action === "activer") return essayer(() => agent.activerOptionB());
-  // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne.
-  if (action === "migrer") return essayer(() => agent.migrer());
-  if (action === "revenir") return essayer(() => agent.revenir());
+  // La migration depuis Neon et son retour arrière (phase 4 ; plan, 6.2) : la cellule gelée d'abord, par une personne. Un
+  // refus entre aussi au journal de la cellule (seconde relecture de la phase 4).
+  if (action === "migrer" || action === "revenir") {
+    return essayer(async () => {
+      try {
+        return await (action === "migrer" ? agent.migrer() : agent.revenir());
+      } catch (e) {
+        await auditer(action, `refusé : ${String(e?.message ?? e)}`);
+        throw e;
+      }
+    });
+  }
   if (action === "restaurer") {
     if (corps.quand !== undefined) {
       const quand = typeof corps.quand === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(corps.quand) ? Date.parse(corps.quand) : NaN;

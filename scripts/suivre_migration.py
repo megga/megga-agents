@@ -12,8 +12,11 @@ compte rendu ne porte que ce que la route rend : des étapes, des heures, des co
 tables, des durées, des raisons ; jamais une empreinte, une adresse ou un contenu. Il se range dans
 docs/base-cloudflare/mesures/ (migration-<client>-<date>.json).
 
-Sort 0 quand la migration est basculée ou le retour fait, sans écart ; 1 en échec ; 2 au délai.
+Sort 0 quand la migration est basculée ou le retour fait, sans écart ; 1 en échec ; 2 au délai (5 heures par défaut :
+une copie puis une vérification de deux heures chacune au plus), ou quand cet identifiant n'apparaît pas dans les 10
+premières minutes (un identifiant mal tapé).
 """
+
 
 from __future__ import annotations
 
@@ -23,6 +26,10 @@ import time
 import urllib.request
 
 FINIES = {"basculee", "revenue", "echec"}
+# Le pire cas d'une migration : la copie, puis la vérification, deux heures chacune au plus (MIGRATION_MAX_MS), avec de
+# la marge ; un identifiant qui n'apparaît pas dans ce délai est mal tapé.
+DELAI_S = 5 * 3600.0
+INCONNU_S = 600.0
 
 
 def lire_base(porte: str, client: str, jeton: str) -> dict:
@@ -36,7 +43,7 @@ def principal(argv: list[str]) -> int:
         print(__doc__.split("Le jeton")[0], file=sys.stderr)
         return 2
     porte, client, ident, sortie = argv[1], argv[2], argv[3], argv[4]
-    delai = float(argv[5]) if len(argv) == 6 else 7200.0
+    delai = float(argv[5]) if len(argv) == 6 else DELAI_S
     jeton = sys.stdin.readline().strip()
     if not jeton:
         raise SystemExit("le jeton d'administration est attendu sur l'entrée standard")
@@ -55,6 +62,9 @@ def principal(argv: list[str]) -> int:
         if m.get("id") != ident:
             # Une autre migration (la précédente, avant que la route ne réponde) : rien à noter.
             m = {}
+            if time.time() - debut >= INCONNU_S:
+                print(json.dumps({"erreur": "cet identifiant de migration n'apparaît pas : mal tapé ?"}, ensure_ascii=False), file=sys.stderr)
+                break
         etat = (m.get("id"), m.get("etape"), bool(m.get("lance")), bool(m.get("rapport")))
         if etat != vu:
             vu = etat
