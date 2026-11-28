@@ -158,7 +158,7 @@ def test_la_base_est_sauvegardee_et_se_recharge(url, tmp_path):
     assert list(dossier.glob(".*")) == []  # aucune sauvegarde à moitié écrite
     assert fichiers[-1].name == "megga-exemple-19700101-001644-avant-0.2.0.jsonl.gz"
     with gzip.open(fichiers[-1], "rt") as f:
-        assert json.loads(f.readline()) == {"format": stockage.FORMAT}
+        assert json.loads(f.readline())["format"] == stockage.FORMAT
     cible = f"sqlite:///{tmp_path}/restauree.db"
     assert stockage.importer(fichiers[-1], cible) > 0
     assert any(e["evenement"] == "essai" for e in stockage.JournalPilotage(cible).lire("exemple"))

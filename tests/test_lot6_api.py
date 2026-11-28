@@ -398,7 +398,7 @@ def test_l_image_precedente_ne_recoit_pas_de_configuration_sans_whatsapp():
     from atelier.app import trop_ancienne
 
     minimum = configuration.SANS_WHATSAPP_SCHEMA
-    assert minimum == stockage.SCHEMA_VERSION  # l'image de ce code sert une configuration sans WhatsApp
+    assert minimum <= stockage.SCHEMA_VERSION  # l'image de ce code sert une configuration sans WhatsApp (depuis la version 2)
     assert trop_ancienne({"version": "0.2.0", "schema": 1}, minimum)
     assert not trop_ancienne({"version": "0.2.0", "schema": 2}, minimum)  # le numéro de version n'y fait rien
     assert not trop_ancienne({"version": "0.4.0", "schema": 3}, minimum)
@@ -452,7 +452,7 @@ def test_migration_elargit_la_personne(base_neuve):
         c.execute(t.delete())
         c.execute(t.insert().values(cle="megga", version=1))
     stockage.Contacts(base).noter("41790000000", 2.0)  # une personne d'avant, gardée
-    assert stockage.migrer(base) == 2
+    assert stockage.migrer(base) == stockage.SCHEMA_VERSION  # les étapes 2 et 3
     if pg:
         for table in ("megga_contacts", "megga_rappels", "megga_fil"):
             col = next(c for c in inspect(e).get_columns(table, schema=schema) if c["name"] == "personne")
@@ -461,8 +461,8 @@ def test_migration_elargit_la_personne(base_neuve):
     stockage.Contacts(base).noter(longue, 1.0)
     assert stockage.Contacts(base).dernier(longue) == 1.0
     assert stockage.Contacts(base).dernier("41790000000") == 2.0
-    # L'image précédente (version 1) démarre encore sur cette base
-    assert stockage.migrer(base, version=1) == 2
+    # L'image précédente démarre encore sur cette base
+    assert stockage.migrer(base, version=stockage.SCHEMA_VERSION - 1) == stockage.SCHEMA_VERSION
 
 
 @pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason="Postgres d'essai absent")

@@ -13,28 +13,39 @@ les tables de la base, ligne à ligne, en JSON.
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime as dt
 import decimal
 import gzip
+import hashlib
 import json
+import logging
+import math
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from sqlalchemy import (Column, Float, Integer, MetaData, String, Table, Text, UniqueConstraint, and_, create_engine, delete, event, func,
-                        insert, or_, select, text, update)
+from sqlalchemy import (REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
+                        create_engine, delete, event, func, insert, inspect, or_, select, text, update)
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.pool import NullPool
 
-FORMAT = 1
+log = logging.getLogger("megga.stockage")
+
+# Le format des exports. 2 (phase 2 de la base chez Cloudflare) : l'en-tête nomme les tables exportées, et une ligne de
+# fin les compte ; l'import refuse un export tronqué. Le format 1 (sans fin) se relit encore.
+FORMAT = 2
+FORMATS_LUS = (1, 2)
 # La version de nos tables (préfixe megga_). Chaque migration est additive : une image démarre
 # aussi sur une base migrée par la version suivante (retour arrière), pas au-delà.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # La longueur d'une personne : un numéro WhatsApp, ou « api:<logiciel>:<identifiant> » (noyau/api.py).
 PERSONNE = 80
 
@@ -48,8 +59,37 @@ def _elargir_personnes(c, schema) -> None:
         c.execute(text(f'ALTER TABLE IF EXISTS "{schema}"."{table}" ALTER COLUMN personne TYPE VARCHAR({PERSONNE})'))
 
 
-# Les étapes de migration, de la version n-1 à n : {n: fonction(connexion, schéma)}.
-ETAPES: dict = {2: _elargir_personnes}
+# Les index des requêtes d'un tour (plan de la base chez Cloudflare, 5.8, mesurés en phase 2 : docs/base-cloudflare/phase-2.md),
+# à la place de ceux que posait index=True : {table: (index neufs, colonnes des index remplacés)}. Les mêmes noms sur les
+# deux moteurs ; le WHERE d'un index partiel s'écrit pareil sous SQLite et sous Postgres.
+INDEX_DES_TOURS = {
+    "megga_fil": (('CREATE INDEX IF NOT EXISTS ix_megga_fil_personne_quand ON {t} (personne, quand)',), ("personne", "quand")),
+    "megga_rappels": (("CREATE INDEX IF NOT EXISTS ix_megga_rappels_attente ON {t} (quand) WHERE etat = 'attente'",), ("quand",)),
+    "megga_journal": (('CREATE INDEX IF NOT EXISTS ix_megga_journal_quand_genre ON {t} (quand, genre)',), ("quand",)),
+}
+
+
+def _index_des_tours(c, schema) -> None:
+    """Version 3 : les index de 5.8 dans une base qui a déjà ces tables ; les index d'une seule colonne qu'ils remplacent
+    (ix_<table>_<colonne> sous SQLite, ix_ai_<table>_<colonne> sous Postgres) s'en vont. Rien ne change pour l'image
+    précédente, qui ne lit pas les index. Sous SQLite, PRAGMA optimize ensuite."""
+    existantes = set(inspect(c).get_table_names(schema=schema))
+    for table, (creer, remplaces) in INDEX_DES_TOURS.items():
+        if table not in existantes:
+            continue
+        nom = f'"{schema}"."{table}"' if schema else f'"{table}"'
+        for ordre in creer:
+            c.execute(text(ordre.format(t=nom)))
+        for col in remplaces:
+            ancien = f'"{schema}"."ix_{schema}_{table}_{col}"' if schema else f'"ix_{table}_{col}"'
+            c.execute(text(f"DROP INDEX IF EXISTS {ancien}"))
+    if c.dialect.name == "sqlite":
+        c.exec_driver_sql("PRAGMA optimize")
+
+
+# Les étapes de migration, de la version n-1 à n : {n: fonction(connexion, schéma)}. Une étape travaille sur la connexion
+# qu'on lui donne, jamais sur une autre (elle attendrait la transaction de la migration).
+ETAPES: dict = {2: _elargir_personnes, 3: _index_des_tours}
 # Le schéma Postgres des tables d'Agno (SQLite n'a pas de schéma).
 SCHEMA = "ai"  # celui d'Agno par défaut, qu'il emploie dans tous les cas
 
@@ -99,6 +139,40 @@ def moteur(url: str) -> Engine:
         return _MOTEURS[url]
 
 
+# Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.
+ATTENTES: list[float] | None = None
+# Au-delà, une attente du verrou se dit dans le journal (sans contenu) : un tour attend, et la boucle avec lui si
+# l'appel est synchrone (ADR-009).
+ATTENTE_LENTE = 1.0
+
+
+@contextlib.contextmanager
+def ecriture(e: Engine, verrou: str | None = None) -> Iterator:
+    """Une transaction d'écriture (ADR-009).
+
+    Sous SQLite, elle prend le verrou d'écriture dès son début (BEGIN IMMEDIATE, la recette de SQLAlchemy pour pysqlite) :
+    ce qu'elle lit et ce qu'elle écrit viennent de la même base, sans écriture d'un autre entre les deux. Sans lui, pysqlite
+    n'ouvre la transaction qu'à la première écriture : une lecture faite avant échappe à la transaction (une mise à jour
+    perdue). L'attente du verrou est bornée par busy_timeout.
+
+    Sous Postgres, une transaction ordinaire (READ COMMITTED) ; `verrou` y prend un verrou consultatif de transaction sur
+    ce nom, pour sérialiser les écritures d'une même chose (une facture, par exemple) que rien d'autre ne garde. Sous
+    SQLite, le verrou de la base suffit.
+    """
+    with e.begin() as c:
+        if e.dialect.name == "sqlite":
+            debut = time.perf_counter()
+            c.exec_driver_sql("BEGIN IMMEDIATE")
+            attente = time.perf_counter() - debut
+            if ATTENTES is not None:
+                ATTENTES.append(attente)
+            if attente >= ATTENTE_LENTE:
+                log.warning("verrou d'écriture attendu %.2f s", attente)
+        elif verrou:
+            c.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:v, 0))"), {"v": verrou})
+        yield c
+
+
 # Les tables déjà créées (et complétées) par ce processus : une seule fois chacune, pas à chaque objet.
 _PRETES: set[tuple[str, str]] = set()
 
@@ -134,13 +208,32 @@ def _completer(e: Engine, t: Table) -> None:
             c.execute(text(sql))
 
 
+def _gardes_sqlite(nom: str, colonnes: tuple) -> list:
+    """Ce que SQLite ne vérifie pas de lui-même et que Postgres vérifie (plan, 5.8) : la longueur d'un texte borné
+    (VARCHAR(n)) et un JSON valide (colonnes marquées info={"json": True}). Des CHECK posés sous SQLite seulement ; et
+    les types de la table stricte (STRICT n'admet que INTEGER, REAL, TEXT, BLOB, ANY), sans rien changer sous Postgres."""
+    gardes = []
+    for col in colonnes:
+        if not isinstance(col, Column):
+            continue
+        if isinstance(col.type, String) and not isinstance(col.type, Text) and col.type.length:
+            gardes.append(CheckConstraint(f'length("{col.name}") <= {col.type.length}', name=f"ck_{nom}_{col.name}_longueur")
+                          .ddl_if(dialect="sqlite"))
+            col.type = col.type.with_variant(TEXT(), "sqlite")
+        elif isinstance(col.type, Float):
+            col.type = col.type.with_variant(REAL(), "sqlite")
+        if col.info.get("json"):
+            gardes.append(CheckConstraint(f'json_valid("{col.name}")', name=f"ck_{nom}_{col.name}_json").ddl_if(dialect="sqlite"))
+    return gardes
+
+
 def _table(url: str, nom: str, *colonnes: Column) -> tuple[Engine, Table]:
     """Une de nos tables (préfixe megga_), créée au besoin, dans le schéma d'Agno sous Postgres, et complétée des
-    colonnes qui lui manquent."""
+    colonnes qui lui manquent. Sous SQLite, une table stricte (STRICT), avec les gardes de _gardes_sqlite."""
     e = moteur(url)
     pg = e.dialect.name == "postgresql"
     meta = MetaData(schema=SCHEMA if pg else None)
-    t = Table(nom, meta, *colonnes)
+    t = Table(nom, meta, *colonnes, *_gardes_sqlite(nom, colonnes), sqlite_strict=True)
     cle = (e.url.render_as_string(hide_password=True), nom)
     if cle not in _PRETES:
         if pg:
@@ -187,24 +280,62 @@ def _depuis_json(v: Any) -> Any:
     return v
 
 
-def _tables(e: Engine) -> MetaData:
-    """Les tables d'Agno : le schéma SCHEMA sous Postgres, toute la base sous SQLite."""
+# Les tables d'un propriétaire, et elles seules, s'exportent, s'importent et se comptent (plan, 5.5) : les nôtres (megga_)
+# et celles d'Agno (agno_). Jamais celles de Litestream (_litestream_seq, _litestream_lock), ni aucune autre.
+PREFIXES = ("megga_", "agno_")
+
+
+def portable(nom: str) -> bool:
+    return nom.startswith(PREFIXES)
+
+
+def _tables(e: Engine, c=None) -> MetaData:
+    """Les tables portables de la base : dans le schéma SCHEMA sous Postgres, toute la base sous SQLite."""
     meta = MetaData(schema=SCHEMA if e.dialect.name == "postgresql" else None)
-    meta.reflect(bind=e)
+    meta.reflect(bind=c if c is not None else e, only=lambda nom, _: portable(nom))
     return meta
 
 
-def _lignes(e: Engine, retouche=None) -> Iterator[dict]:
-    meta = _tables(e)
-    # Sous Postgres, toutes les tables lues au même instant, même si l'agent écrit pendant l'export.
-    options = {"isolation_level": "REPEATABLE READ"} if e.dialect.name == "postgresql" else {}
-    with e.connect().execution_options(**options) as c, c.begin():
-        for table in meta.sorted_tables:
-            # Par paquets : une grosse table ne se charge pas entière en mémoire (relecture du 16.11.2026, I20).
-            for ligne in c.execute(select(table).execution_options(yield_per=1000)).mappings():
-                l = dict(ligne) if retouche is None else retouche(table.name, dict(ligne))
-                if l is not None:
-                    yield {"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}
+def _ignorees(e: Engine, c) -> list[str]:
+    """Les tables de la base hors de la liste : laissées, nommées (jamais leur contenu)."""
+    return sorted(n for n in inspect(c).get_table_names(schema=SCHEMA if e.dialect.name == "postgresql" else None) if not portable(n))
+
+
+def _effacer_copie(copie: Path) -> None:
+    for f in (copie, *(copie.with_name(copie.name + s) for s in ("-wal", "-shm", "-journal"))):
+        f.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def _instantane(e: Engine) -> Iterator:
+    """Une lecture de toute la base à un seul instant, même si l'agent écrit pendant ce temps : (connexion, tables).
+
+    Sous Postgres, une transaction REPEATABLE READ en lecture seule. Sous SQLite, une copie prise par VACUUM INTO, à côté
+    de la base (lisible du seul processus, effacée à la fin) : la copie est rapide et ne retient le WAL que pendant elle ;
+    la lecture, longue, se fait sur la copie (plan, 5.5). Elle double la place de la base sur le disque le temps de l'export.
+    """
+    if e.dialect.name == "postgresql":
+        with e.connect().execution_options(isolation_level="REPEATABLE READ", postgresql_readonly=True) as c, c.begin():
+            yield c, _tables(e, c), _ignorees(e, c)
+        return
+    base = e.url.database
+    dossier = Path(base).resolve().parent if base and base != ":memory:" else Path(tempfile.gettempdir())
+    copie = dossier / f".{Path(base or 'memoire').name}.export-{secrets.token_hex(6)}"
+    os.close(os.open(copie, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))  # VACUUM INTO accepte un fichier vide
+    lecteur = None
+    try:
+        brute = e.raw_connection()
+        try:
+            brute.driver_connection.execute("VACUUM INTO ?", (str(copie),))
+        finally:
+            brute.close()
+        lecteur = create_engine(f"sqlite:///{copie}", poolclass=NullPool)
+        with lecteur.connect() as c:
+            yield c, _tables(lecteur, c), _ignorees(lecteur, c)
+    finally:
+        if lecteur is not None:
+            lecteur.dispose()
+        _effacer_copie(copie)
 
 
 def _ouvrir(fichier: str | Path, mode: str, gz: bool):
@@ -212,15 +343,110 @@ def _ouvrir(fichier: str | Path, mode: str, gz: bool):
 
 
 def exporter(url: str, fichier: str | Path, gz: bool | None = None, retouche=None) -> int:
-    """Toutes les lignes de la base du client dans un fichier JSON Lines (compressé si `gz`, ou si le nom finit
-    par .gz) ; rend leur nombre. `retouche(table, ligne)` change une ligne avant de l'écrire, ou rend None pour la laisser."""
+    """Les lignes des tables portables de la base, lues à un seul instant (_instantane), dans un fichier JSON Lines
+    (compressé si `gz`, ou si le nom finit par .gz) ; rend leur nombre.
+
+    Format 2 : un en-tête (le format, le moteur, les tables exportées, celles laissées), une ligne par ligne de table
+    ({"table", "ligne"}), les tables dans l'ordre de leurs clés étrangères, puis une ligne de fin qui compte les lignes de
+    chaque table ({"fin", "lignes"}). `retouche(table, ligne)` change une ligne avant de l'écrire, ou rend None pour la laisser.
+    """
+    e = moteur(url)
     n = 0
-    with _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
-        f.write(json.dumps({"format": FORMAT}) + "\n")
-        for l in _lignes(moteur(url), retouche):
-            f.write(json.dumps(l, ensure_ascii=False, default=str) + "\n")
-            n += 1
+    with _instantane(e) as (c, meta, ignorees), _ouvrir(fichier, "w", str(fichier).endswith(".gz") if gz is None else gz) as f:
+        noms = [t.name for t in meta.sorted_tables]
+        compte = dict.fromkeys(noms, 0)
+        f.write(json.dumps({"format": FORMAT, "moteur": e.dialect.name, "tables": noms, "ignorees": ignorees}) + "\n")
+        for table in meta.sorted_tables:
+            # Par paquets : une grosse table ne se charge pas entière en mémoire (relecture du 16.11.2026, I20).
+            for ligne in c.execute(select(table).execution_options(yield_per=1000)).mappings():
+                l = dict(ligne) if retouche is None else retouche(table.name, dict(ligne))
+                if l is None:
+                    continue
+                f.write(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str) + "\n")
+                compte[table.name] += 1
+                n += 1
+        f.write(json.dumps({"fin": compte, "lignes": n}) + "\n")
+    if ignorees:
+        log.info("export : tables hors de la liste laissées : %s", ", ".join(ignorees))
     return n
+
+
+# Les empreintes des tables (plan, 6.2, étape 4) : identiques sur SQLite et sur Postgres pour les mêmes données.
+
+
+def _canon(v: Any) -> Any:
+    """Une valeur sous une forme qui ne dépend pas du moteur : un booléen en 0 ou 1, un nombre entier en entier (5.0 et 5
+    se valent), un JSON lu par le moteur (JSONB, JSON) parcouru pour ses nombres (l'ordre de ses clés se fixe à l'écriture),
+    une date en ISO, des octets en hexadécimal. Le texte reste tel quel, en UTF-8."""
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, float):
+        return int(v) if math.isfinite(v) and v.is_integer() and abs(v) < 2**53 else v
+    if isinstance(v, decimal.Decimal):
+        if v == v.to_integral_value():
+            return int(v)
+        return _canon(float(v)) if decimal.Decimal(repr(float(v))) == v else {"$d": str(v)}
+    if isinstance(v, dict):
+        return {str(k): _canon(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_canon(x) for x in v]
+    if isinstance(v, (dt.datetime, dt.date, dt.time)):
+        return {"$t": v.isoformat()}
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return {"$o": bytes(v).hex()}
+    return v
+
+
+def _ligne_canon(ligne: dict) -> bytes:
+    """Une ligne en octets : ses colonnes non NULL, triées par nom. Une colonne NULL vaut une colonne absente : la colonne
+    deleted_at qu'Agno 3.2 donne à agno_component_configs sous Postgres seulement ne change pas l'empreinte."""
+    return json.dumps({k: _canon(v) for k, v in ligne.items() if v is not None}, sort_keys=True, ensure_ascii=False,
+                      separators=(",", ":"), allow_nan=True).encode("utf-8") + b"\n"
+
+
+def _cle_tri(valeurs: tuple) -> tuple:
+    if any(v is None for v in valeurs):
+        raise ValueError("clé primaire NULL")
+    return tuple(_canon(v) for v in valeurs)
+
+
+def empreintes(url: str) -> dict[str, dict]:
+    """Pour chaque table portable : {"lignes": nombre, "sha256": empreinte des lignes triées par clé primaire}, lues à un
+    seul instant. Le tri se fait par l'ordre des points de code (COLLATE "C" sous Postgres, l'ordre binaire de SQLite), et
+    se vérifie ligne à ligne : un ordre différent est une erreur, jamais une empreinte fausse. Aucun contenu ne sort."""
+    e = moteur(url)
+    pg = e.dialect.name == "postgresql"
+    sortie: dict[str, dict] = {}
+    options = {"isolation_level": "REPEATABLE READ", "postgresql_readonly": True} if pg else {}
+    with e.connect().execution_options(**options) as c:
+        if not pg:  # pysqlite n'ouvre pas de transaction pour une lecture : toutes les tables au même instant
+            c.exec_driver_sql("BEGIN")
+        for table in sorted(_tables(e, c).sorted_tables, key=lambda t: t.name):
+            cle = list(table.primary_key.columns)
+            if not cle:
+                raise ValueError(f"{table.name} : sans clé primaire, pas d'empreinte")
+            ordre = [col.collate("C") if pg and isinstance(col.type, String) else col for col in cle]
+            h, n, avant = hashlib.sha256(), 0, None
+            for ligne in c.execute(select(table).order_by(*ordre).execution_options(yield_per=1000)).mappings():
+                k = _cle_tri(tuple(ligne[col.name] for col in cle))
+                try:
+                    if avant is not None and not avant < k:
+                        raise ValueError(f"{table.name} : lignes mal triées par le moteur")
+                except TypeError:
+                    raise ValueError(f"{table.name} : clés de types mêlés") from None
+                avant = k
+                h.update(_ligne_canon(dict(ligne)))
+                n += 1
+            sortie[table.name] = {"lignes": n, "sha256": h.hexdigest()}
+        if not pg:
+            c.rollback()
+    return sortie
+
+
+def comparer(a: dict, b: dict) -> list[str]:
+    """Les tables dont les empreintes diffèrent ; une table absente vaut une table vide."""
+    vide = {"lignes": 0, "sha256": hashlib.sha256().hexdigest()}
+    return sorted(n for n in set(a) | set(b) if a.get(n, vide) != b.get(n, vide))
 
 
 class BaseTropRecente(RuntimeError):
@@ -256,8 +482,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
     e, t = _table_schema(url)
     schema = SCHEMA if e.dialect.name == "postgresql" else None
     try:
+        # Deux conteneurs qui démarrent ensemble ne migrent pas deux fois : le verrou consultatif sous Postgres ; sous
+        # SQLite, l'IntegrityError plus bas. Pas de verrou d'écriture pris dès le début (ecriture) : une étape peut ouvrir
+        # sa propre connexion (un essai le fait), qui l'attendrait sans fin.
         with e.begin() as c:
-            if e.dialect.name == "postgresql":  # deux conteneurs qui démarrent ensemble ne migrent pas deux fois
+            if e.dialect.name == "postgresql":
                 c.execute(text("SELECT pg_advisory_xact_lock(4242)"))
             actuelle = c.execute(select(t.c.version).where(t.c.cle == "megga")).scalar()
             if actuelle is None:
@@ -295,32 +524,106 @@ def preparer(url: str) -> None:
     _table_schema(url)
 
 
-def importer(fichier: str | Path, url: str) -> int:
-    """Recharge un export dans une base, neuve ou non (les tables sont créées au besoin).
+def _vers_colonnes(table: Table, valeurs: dict) -> dict:
+    """Une colonne de l'export que la table cible n'a pas : laissée si elle est NULL (la colonne deleted_at qu'Agno 3.2
+    donne à agno_component_configs sous Postgres seulement, qu'il n'écrit jamais), refusée sinon : rien ne se perd sans bruit."""
+    for k in [k for k in valeurs if k not in table.c]:
+        if valeurs[k] is not None:
+            raise ValueError(f"{table.name}.{k} : colonne absente de la base cible, et remplie dans l'export")
+        del valeurs[k]
+    return valeurs
 
-    Une ligne de même clé est remplacée : l'import peut être rejoué sans doublon.
+
+def _remettre_sequences(c, meta: MetaData) -> list[str]:
+    """Sous Postgres, chaque séquence d'une clé auto-incrémentée remise au-dessus de la plus grande clé (megga_releves,
+    megga_regles, megga_recharges) : sans elle, la prochaine insertion reprendrait une clé déjà prise. Rend les tables."""
+    faites = []
+    for t in meta.sorted_tables:
+        cle = list(t.primary_key.columns)
+        if len(cle) != 1 or not isinstance(cle[0].type, Integer):
+            continue
+        nom = f'"{t.schema}"."{t.name}"' if t.schema else f'"{t.name}"'
+        sequence = c.execute(text("SELECT pg_get_serial_sequence(:t, :c)"), {"t": nom, "c": cle[0].name}).scalar()
+        if sequence:
+            c.execute(text(f'SELECT setval(CAST(:s AS regclass), COALESCE((SELECT max("{cle[0].name}") FROM {nom}), 0) + 1, false)'),
+                      {"s": sequence})
+            faites.append(t.name)
+    return faites
+
+
+def importer(fichier: str | Path, url: str) -> int:
+    """Charge un export dans une base (plan, 5.8 ; ADR-010) ; rend le nombre de lignes.
+
+    Dans une seule transaction : les tables portables de la base (celles de l'export et les autres) vidées, puis remplies
+    des lignes de l'export, puis, sous Postgres, les séquences remises. La base finit égale à l'export, ni plus (aucune
+    ligne d'avant ne reste, ni dans une table absente de l'export) ni moins (un export tronqué ou incomplet est refusé, et
+    rien n'est changé). Les tables sont créées au besoin. Sous SQLite, la transaction prend le verrou d'écriture dès son
+    début (ecriture) ; les clés étrangères restent actives (agno_runs en ON DELETE CASCADE).
     """
     preparer(url)
     e = moteur(url)
-    tables = {t.name: t for t in _tables(e).sorted_tables}
     n = 0
     with open(fichier, "rb") as f:
         gz = f.read(2) == b"\x1f\x8b"  # un export compressé (les sauvegardes du pilote)
-    with _ouvrir(fichier, "r", gz) as f, e.begin() as c:
+    with _ouvrir(fichier, "r", gz) as f, ecriture(e) as c:
+        meta = _tables(e, c)
+        tables = {t.name: t for t in meta.sorted_tables}
         entete = json.loads(f.readline() or "{}")
-        if entete.get("format") != FORMAT:
+        format_ = entete.get("format")
+        if format_ not in FORMATS_LUS:
             raise ValueError("export d'un format inconnu")
+        if format_ >= 2:
+            annoncees = entete.get("tables")
+            if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
+                raise ValueError("export sans la liste de ses tables")
+            for nom in annoncees:
+                if not portable(nom):
+                    raise ValueError(f"table hors de la liste dans l'export : {nom}")
+                if nom not in tables:
+                    raise ValueError(f"table absente de la base cible : {nom}")
+        else:
+            log.warning("import d'un export au format 1 : sans ligne de fin, sa complétude ne se vérifie pas")
+        for t in reversed(meta.sorted_tables):  # les tables qui en référencent d'autres d'abord
+            c.execute(delete(t))
+        compte: dict[str, int] = {}
+        lot: list[dict] = []
+        lot_table: Table | None = None
+
+        def vider_lot():
+            if lot:
+                c.execute(insert(lot_table), lot)
+                lot.clear()
+
+        fin = None
         for brut in f:
             l = json.loads(brut)
-            table = tables.get(l["table"])
+            if "fin" in l:
+                fin = l
+                break
+            nom = l.get("table")
+            if not isinstance(nom, str) or not portable(nom):
+                raise ValueError(f"table hors de la liste dans l'export : {nom}")
+            table = tables.get(nom)
             if table is None:
-                raise ValueError(f"table absente de la base cible : {l['table']}")
-            valeurs = {k: _depuis_json(v) for k, v in l["ligne"].items()}
-            cle = [col for col in table.primary_key.columns if col.name in valeurs]
-            if cle:  # la ligne de l'export remplace celle qui existe déjà
-                c.execute(delete(table).where(and_(*(col == valeurs[col.name] for col in cle))))
-            c.execute(insert(table).values(valeurs))
+                raise ValueError(f"table absente de la base cible : {nom}")
+            valeurs = _vers_colonnes(table, {k: _depuis_json(v) for k, v in l["ligne"].items()})
+            if table is not lot_table or len(lot) >= 500 or (lot and lot[0].keys() != valeurs.keys()):
+                vider_lot()
+                lot_table = table
+            lot.append(valeurs)
+            compte[nom] = compte.get(nom, 0) + 1
             n += 1
+        vider_lot()
+        if format_ >= 2:
+            if fin is None:
+                raise ValueError("export tronqué : la ligne de fin manque")
+            if f.readline().strip():
+                raise ValueError("export abîmé : des lignes après la ligne de fin")
+            attendu = {k: v for k, v in (fin.get("fin") or {}).items() if v}
+            if attendu != compte or fin.get("lignes") != n:
+                raise ValueError("export incomplet : les lignes lues ne sont pas celles que compte sa ligne de fin")
+        if e.dialect.name == "postgresql":
+            _remettre_sequences(c, meta)
     return n
 
 
@@ -344,7 +647,7 @@ class Contacts:
     def noter(self, personne: str, quand: float, nom: str = "") -> None:
         """Retient le message le plus récent de la personne, et son nom WhatsApp s'il est donné."""
         nom = " ".join(str(nom or "").split())[:80]
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             t = self._t
             r = c.execute(update(t).where(t.c.personne == personne, t.c.dernier_entrant < quand)
                           .values(dernier_entrant=quand, **({"nom": nom} if nom else {})))
@@ -380,17 +683,19 @@ class Rappels:
             "megga_rappels",
             Column("id", String(36), primary_key=True),
             Column("personne", String(PERSONNE), nullable=False, index=True),
-            Column("quand", Float, nullable=False, index=True),
+            Column("quand", Float, nullable=False),
             Column("texte", String(500), nullable=False),
             Column("etat", String(10), nullable=False, default="attente"),
             Column("cree", Float, nullable=False),
+            # Les échus et le prochain : les seuls rappels en attente, pas tous ceux d'avant (5.8)
+            Index("ix_megga_rappels_attente", "quand", sqlite_where=text("etat = 'attente'"), postgresql_where=text("etat = 'attente'")),
         )
 
     def ajouter(self, personne: str, quand: float, texte: str) -> str:
         import time as _t
 
         ident = uuid.uuid4().hex[:12]
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=ident, personne=personne, quand=quand, texte=texte, etat="attente", cree=_t.time()))
         return ident
 
@@ -402,7 +707,7 @@ class Rappels:
 
     def annuler(self, personne: str, ident: str) -> bool:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             r = c.execute(update(t).where(t.c.id == ident, t.c.personne == personne, t.c.etat.in_(("attente", "differe"))).values(etat="annule"))
             return r.rowcount > 0
 
@@ -416,9 +721,17 @@ class Rappels:
         with self._e.connect() as c:
             return [dict(l._mapping) for l in c.execute(select(t).where(t.c.personne == personne, t.c.etat == "differe").order_by(t.c.quand))]
 
-    def marquer(self, ident: str, etat: str) -> None:
-        with self._e.begin() as c:
-            c.execute(update(self._t).where(self._t.c.id == ident).values(etat=etat))
+    def marquer(self, ident: str, etat: str, depuis: tuple[str, ...] | None = None) -> bool:
+        """Change l'état d'un rappel (seulement depuis ces états, si `depuis`) ; vrai s'il a changé."""
+        q = update(self._t).where(self._t.c.id == ident)
+        if depuis:
+            q = q.where(self._t.c.etat.in_(depuis))
+        with ecriture(self._e) as c:
+            return c.execute(q.values(etat=etat)).rowcount > 0
+
+    def etat(self, ident: str) -> str | None:
+        with self._e.connect() as c:
+            return c.execute(select(self._t.c.etat).where(self._t.c.id == ident)).scalar()
 
     def en_attente(self) -> int:
         from sqlalchemy import func
@@ -461,7 +774,7 @@ class Jetons:
         import time as _t
 
         jeton = "mgc_" + secrets.token_urlsafe(32)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(empreinte=self._empreinte(jeton), client=client, cree=_t.time()))
         return jeton
 
@@ -473,7 +786,7 @@ class Jetons:
             return c.execute(select(self._t.c.client).where(self._t.c.empreinte == self._empreinte(jeton))).scalar()
 
     def revoquer(self, client: str) -> int:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._t).where(self._t.c.client == client)).rowcount
 
 
@@ -499,7 +812,7 @@ class ClesApi:
     def ajouter(self, ident: str, logiciel: str, empreinte: str, par_minute: int, quand: float | None = None) -> bool:
         """Faux si cet identifiant ou cette empreinte existent déjà."""
         try:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 c.execute(insert(self._t).values(id=ident, empreinte=empreinte, logiciel=logiciel, par_minute=par_minute,
                                                  cree=quand or time.time(), retiree=None))
             return True
@@ -521,7 +834,7 @@ class ClesApi:
 
     def retirer(self, ident: str, quand: float | None = None) -> bool:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(update(t).where(t.c.id == ident, t.c.retiree.is_(None)).values(retiree=quand or time.time())).rowcount > 0
 
 
@@ -541,7 +854,7 @@ class Bloques:
     def bloquer(self, personne: str, par: str = "", quand: float | None = None, nom: str = "") -> bool:
         """Faux s'il l'était déjà (son nom est alors mis à jour, s'il en est donné un)."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
                 if nom:
                     c.execute(update(t).where(t.c.personne == personne).values(nom=nom[:120]))
@@ -550,7 +863,7 @@ class Bloques:
             return True
 
     def debloquer(self, personne: str) -> bool:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._t).where(self._t.c.personne == personne)).rowcount > 0
 
     def bloque(self, personne: str) -> bool:
@@ -589,7 +902,7 @@ class Partenaires:
     def inscrire(self, personne: str, nom: str = "", par: str = "", quand: float | None = None, famille: str = "", agence: str = "") -> bool:
         """Faux s'il l'était déjà (son nom, sa famille et son agence sont alors mis à jour)."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
                 champs = {k: v for k, v in {"nom": nom[:120], "famille": famille[:60], "agence": agence[:120]}.items() if v}
                 if champs:
@@ -600,7 +913,7 @@ class Partenaires:
             return True
 
     def retirer(self, personne: str) -> bool:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._t).where(self._t.c.personne == personne)).rowcount > 0
 
     def inscrit(self, personne: str) -> bool:
@@ -616,7 +929,7 @@ class Partenaires:
         """La règle d'un partenaire (REGLES_PARTENAIRE), ou « » pour l'effacer ; faux s'il n'est pas inscrit."""
         if regle and regle not in REGLES_PARTENAIRE:
             raise ValueError(f"règle inconnue : {regle}")
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(update(self._t).where(self._t.c.personne == personne).values(regle=regle)).rowcount > 0
 
     def lister(self) -> list[dict]:
@@ -667,7 +980,7 @@ class Reseau:
             Column("demande", String(16), primary_key=True),
             Column("rang", Integer, primary_key=True, autoincrement=False),
             Column("reference", String(40), nullable=False),
-            Column("bien", Text, nullable=False, default="{}"),
+            Column("bien", Text, nullable=False, default="{}", info={"json": True}),
             Column("choix", String(12), nullable=True),
             Column("etat", String(12), nullable=True),
             Column("decide", Float, nullable=True),
@@ -677,7 +990,7 @@ class Reseau:
             "megga_recherches",
             Column("id", String(16), primary_key=True),
             Column("partenaire", String(PERSONNE), nullable=False, index=True),
-            Column("criteres", Text, nullable=False),
+            Column("criteres", Text, nullable=False, info={"json": True}),
             Column("resume", String(400), nullable=False),
             Column("cree", Float, nullable=False),
             Column("derniere", Float, nullable=False),
@@ -690,7 +1003,7 @@ class Reseau:
         maintenant = maintenant or time.time()
         d, p = self._d, self._p
         ident = _ident()
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             vieilles = select(d.c.id).where(d.c.cree < maintenant - GARDE_DEMANDE)
             c.execute(delete(p).where(p.c.demande.in_(vieilles)))
             c.execute(delete(d).where(d.c.cree < maintenant - GARDE_DEMANDE))
@@ -714,14 +1027,14 @@ class Reseau:
         return {**dict(l._mapping), "propositions": props}
 
     def marquer(self, ident: str, statut: str) -> None:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(self._d).where(self._d.c.id == str(ident)).values(statut=statut))
 
     def reserver(self, ident: str, rang: int, choix: str) -> dict:
         """Retient le choix d'une proposition s'il n'y en a pas déjà un : {ok: True}, ou {ok: False, choix, etat}.
         En une écriture conditionnelle : deux choix simultanés ne passent pas tous les deux."""
         p = self._p
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             n = c.execute(update(p).where(p.c.demande == str(ident), p.c.rang == int(rang), p.c.choix.is_(None))
                           .values(choix=choix, etat="en cours", decide=time.time())).rowcount
             if n:
@@ -733,7 +1046,7 @@ class Reseau:
         """Ce qu'il est advenu du choix ; « liberer » l'efface (un envoi qui a échoué se retente)."""
         p = self._p
         valeurs = {"choix": None, "etat": None, "decide": None} if etat == "liberer" else {"etat": etat}
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(p).where(p.c.demande == str(ident), p.c.rang == int(rang)).values(**valeurs))
 
     def _demandes(self, condition, limite: int) -> list[dict]:
@@ -763,7 +1076,7 @@ class Reseau:
         """Garde la recherche du client d'un partenaire ; la même, refaite, est seulement rafraîchie."""
         maintenant = maintenant or time.time()
         r = self._r
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             deja = c.execute(select(r.c.id).where(r.c.partenaire == partenaire, r.c.resume == resume[:400], r.c.close.is_(None))).first()
             if deja:
                 c.execute(update(r).where(r.c.id == deja[0]).values(derniere=maintenant, criteres=_json(criteres)))
@@ -789,7 +1102,7 @@ class Reseau:
     def clore(self, ident: str) -> dict | None:
         """Clôt une recherche gardée ; rend la recherche, ou None."""
         r = self._r
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             l = c.execute(select(r).where(r.c.id == str(ident), r.c.close.is_(None))).first()
             if l is None:
                 return None
@@ -799,7 +1112,7 @@ class Reseau:
     def reprendre_demande(self, d: dict, propositions: list[dict], suite: dict | None = None) -> bool:
         """Une demande reprise d'un autre agent (packs/immobilier/reprise.py), avec son identifiant et ses choix ;
         faux si elle existe déjà."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(self._d.c.id).where(self._d.c.id == d["id"])).first() is not None:
                 return False
             c.execute(insert(self._d).values(id=d["id"], partenaire=d["partenaire"], nom=d.get("nom", "")[:200], gestionnaire=d["gestionnaire"],
@@ -812,7 +1125,7 @@ class Reseau:
 
     def reprendre_recherche(self, r: dict) -> bool:
         """Une recherche gardée reprise d'un autre agent, avec son identifiant ; faux si elle existe déjà."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(self._r.c.id).where(self._r.c.id == r["id"])).first() is not None:
                 return False
             c.execute(insert(self._r).values(id=r["id"][:16], partenaire=r["partenaire"], criteres=_json(r["criteres"]), resume=r["resume"][:400],
@@ -821,7 +1134,7 @@ class Reseau:
 
     def oublier_partenaire(self, partenaire: str) -> None:
         """Un partenaire retiré : ses recherches ne sont plus suivies."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(self._r).where(self._r.c.partenaire == partenaire, self._r.c.close.is_(None)).values(close=time.time()))
 
 
@@ -851,12 +1164,12 @@ class Questions:
               nom: str = "", maintenant: float | None = None) -> str:
         t = self._t
         maintenant = maintenant or time.time()
-        with self._e.begin() as c:  # les questions de plus d'un mois s'effacent : leurs identifiants courts se libèrent
+        with ecriture(self._e) as c:  # les questions de plus d'un mois s'effacent : leurs identifiants courts se libèrent
             c.execute(delete(t).where(t.c.cree < maintenant - GARDE_QUESTION))
         for _ in range(8):
             ident = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(3))
             try:
-                with self._e.begin() as c:
+                with ecriture(self._e) as c:
                     c.execute(insert(t).values(id=ident, visiteur=visiteur, gestionnaire=gestionnaire, nom=nom[:120], question=question[:600],
                                                sujet=sujet[:160], langue=langue[:8], cree=maintenant, prevenir=prevenir))
                 return ident
@@ -880,7 +1193,7 @@ class Questions:
             valeurs["prise"] = time.time()
         if reponse:
             valeurs["reponse"] = f"{q['reponse']}\n{reponse}" if q["reponse"] else reponse
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(t).where(t.c.id == q["id"]).values(**valeurs))
 
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
@@ -900,7 +1213,7 @@ class Questions:
 
     def prevenu(self, ident: str, quand: float | None) -> None:
         """Le suivi est fait (`quand`), ou abandonné (None) : il ne se refait pas."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(self._t).where(self._t.c.id == ident).values(prevenir=None, prevenu=quand))
 
     def prochain(self) -> float | None:
@@ -920,7 +1233,7 @@ class Differes:
             "megga_differes",
             Column("id", String(32), primary_key=True),
             Column("personne", String(PERSONNE), nullable=False, index=True),
-            Column("contenu", Text, nullable=False),
+            Column("contenu", Text, nullable=False, info={"json": True}),
             Column("quand", Float, nullable=False),
         )
 
@@ -928,7 +1241,7 @@ class Differes:
         """`quand` : l'heure où il a été gardé la première fois (un message remis en file ne rajeunit pas)."""
         ident = uuid.uuid4().hex
         contenu = [{k: v for k, v in m.items() if k != "_quand"} for m in contenu]
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=ident, personne=personne, contenu=_json(contenu), quand=quand or time.time()))
         return ident
 
@@ -938,10 +1251,11 @@ class Differes:
         déposé chez Meta n'y vit pas plus longtemps, et ce qui a tant attendu n'a plus de sens."""
         t = self._t
         limite = (maintenant or time.time()) - GARDE_DIFFERE
-        with self._e.begin() as c:
-            lignes = list(c.execute(select(t).where(t.c.personne == personne).order_by(t.c.quand)))
-            if lignes:
-                c.execute(delete(t).where(t.c.id.in_([l.id for l in lignes])))
+        # Lus et retirés par une même instruction (DELETE ... RETURNING) : deux prises au même instant ne rendent jamais
+        # le même message (plan, 5.7). Lire puis effacer en deux temps le rendait aux deux sous Postgres (READ COMMITTED).
+        with ecriture(self._e) as c:
+            lignes = sorted(c.execute(delete(t).where(t.c.personne == personne).returning(t.c.id, t.c.contenu, t.c.quand)),
+                            key=lambda l: (l.quand, l.id))
         return [{**m, "_quand": l.quand} for l in lignes if l.quand >= limite for m in (_de_json(l.contenu) or [])]
 
     def a_envoyer(self, personne: str, maintenant: float | None = None) -> list[dict]:
@@ -950,18 +1264,18 @@ class Differes:
         GARDE_DIFFERE sont effacés sans partir."""
         t = self._t
         limite = (maintenant or time.time()) - GARDE_DIFFERE
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(t).where(t.c.personne == personne, t.c.quand < limite))
             lignes = list(c.execute(select(t).where(t.c.personne == personne).order_by(t.c.quand)))
         return [{"ligne": l.id, "quand": l.quand, "messages": _de_json(l.contenu) or []} for l in lignes]
 
     def retirer(self, ligne: str) -> None:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(self._t).where(self._t.c.id == ligne))
 
     def effacer(self, personne: str) -> int:
         """Ce qui attendait cette personne ne lui partira pas (un partenaire retiré, un numéro bloqué)."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._t).where(self._t.c.personne == personne)).rowcount
 
 
@@ -1001,7 +1315,7 @@ class Carnet:
         """(numéro du relevé, nouveau ?)."""
         t = self._t
         valeurs = {k: r.get(k) for k in self.CHAMPS}
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if r.get("lien"):  # la même annonce, relevée de nouveau ; une vente au même lien est un autre relevé
                 deja = c.execute(select(t.c.id).where(t.c.lien == r["lien"], t.c.nature == r.get("nature"))).scalar()
                 if deja is not None:
@@ -1022,7 +1336,7 @@ class Carnet:
 
     def retirer(self, ident: int) -> dict | None:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             l = c.execute(select(t).where(t.c.id == int(ident))).first()
             if l is None:
                 return None
@@ -1042,7 +1356,7 @@ class Veilles:
             Column("id", String(16), primary_key=True),
             Column("personne", String(PERSONNE), nullable=False, index=True),
             Column("genre", String(8), nullable=False),  # veille, zone
-            Column("donnees", Text, nullable=False),
+            Column("donnees", Text, nullable=False, info={"json": True}),
             Column("prochaine", Float, nullable=False, index=True),
             Column("cree", Float, nullable=False),
         )
@@ -1050,7 +1364,7 @@ class Veilles:
     def ajouter(self, personne: str, genre: str, donnees: dict, prochaine: float, ident: str | None = None) -> str:
         """`ident` : un identifiant donné (une reprise, packs/immobilier/reprise.py) ; sinon tiré au hasard."""
         ident = ident or f"{genre[0]}{_ident(6)}"
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=ident, personne=personne, genre=genre, donnees=_json(donnees), prochaine=prochaine,
                                              cree=time.time()))
         return ident
@@ -1077,11 +1391,11 @@ class Veilles:
     def reserver(self, ident: str, avant: float, prochaine: float) -> bool:
         """Repousse le passage à `prochaine` s'il était encore à `avant` : faux si un autre réveil l'a déjà pris."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(update(t).where(t.c.id == ident, t.c.prochaine == avant).values(prochaine=prochaine)).rowcount > 0
 
     def mettre(self, ident: str, donnees: dict) -> None:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(self._t).where(self._t.c.id == ident).values(donnees=_json(donnees)))
 
     def retirer(self, ident: str, personne: str | None = None, genre: str | None = None) -> dict | None:
@@ -1095,7 +1409,7 @@ class Veilles:
         lignes = self._lignes(condition)
         if not lignes:
             return None
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(t).where(t.c.id == ident))
         return lignes[0]
 
@@ -1131,10 +1445,12 @@ class Regles:
     def apprendre(self, personne: str, texte: str, portee: str, qui: str | None = None, remplace: int | None = None) -> dict:
         """{id, deja, ancienne} ; une ValueError s'il y en a déjà REGLES_MAX ou si la règle à remplacer n'existe pas."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             ancienne = None
-            # La même règle déjà là : rien n'est remplacé (ni effacé), on le dit.
-            pareille = c.execute(select(t.c.id).where(t.c.personne == personne, func.lower(t.c.texte) == texte.lower())).scalar()
+            # La même règle déjà là : rien n'est remplacé (ni effacé), on le dit. Comparée ici, sans la casse : lower() de
+            # SQLite ne connaît que l'ASCII (« É » y reste « É »), celui de Postgres tout Unicode (plan, 5.8).
+            pareille = next((l.id for l in c.execute(select(t.c.id, t.c.texte).where(t.c.personne == personne))
+                             if l.texte.casefold() == texte[:240].casefold()), None)
             if pareille is not None:
                 return {"id": int(pareille), "deja": True, "ancienne": None}
             if remplace:
@@ -1150,7 +1466,7 @@ class Regles:
 
     def oublier(self, personne: str, ident: int) -> dict | None:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             l = c.execute(select(t).where(t.c.id == int(ident), t.c.personne == personne)).first()
             if l is None:
                 return None
@@ -1182,7 +1498,7 @@ class Medias:
         """Range un média et rend son numéro pour cette personne (1, 2, 3…)."""
         t = self._t
         for _ in range(3):
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 n = (c.execute(select(func.max(t.c.n)).where(t.c.personne == personne)).scalar() or 0) + 1
                 try:
                     c.execute(insert(t).values(id=uuid.uuid4().hex, personne=personne, n=n, genre=genre[:12], media_id=media_id[:80],
@@ -1215,7 +1531,7 @@ class Etats:
             "megga_etats",
             Column("personne", String(PERSONNE), primary_key=True),
             Column("cle", String(40), primary_key=True),
-            Column("valeur", Text, nullable=False),
+            Column("valeur", Text, nullable=False, info={"json": True}),
             Column("quand", Float, nullable=False),
         )
 
@@ -1227,7 +1543,7 @@ class Etats:
 
     def ecrire(self, personne: str, cle: str, valeur: Any) -> None:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
             if valeur is not None:
                 c.execute(insert(t).values(personne=personne, cle=cle, valeur=_json(valeur), quand=time.time()))
@@ -1251,16 +1567,17 @@ class Journal:
             url,
             "megga_journal",
             Column("id", String(32), primary_key=True),
-            Column("quand", Float, nullable=False, index=True),
+            Column("quand", Float, nullable=False),
             Column("genre", String(30), nullable=False),
             Column("quantite", Float, nullable=False, default=1),
             Column("detail", String(200), nullable=False, default=""),
+            Index("ix_megga_journal_quand_genre", "quand", "genre"),  # une période, puis un genre (5.8)
         )
 
     def noter(self, genre: str, quantite: float = 1, detail: str = "", quand: float | None = None) -> None:
         import time as _t
 
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=uuid.uuid4().hex, quand=quand or _t.time(), genre=genre[:30],
                                              quantite=quantite, detail=detail[:200]))
 
@@ -1283,7 +1600,7 @@ class Journal:
 
     def purger(self, avant: float) -> int:
         """Le journal ne grossit pas sans fin : ce qui précède `avant` s'efface."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._t).where(self._t.c.quand < avant)).rowcount
 
     def alertes(self, depuis: float, limite: int = 100) -> list[dict]:
@@ -1307,17 +1624,18 @@ class Fil:
             url,
             "megga_fil",
             Column("id", String(32), primary_key=True),
-            Column("personne", String(PERSONNE), nullable=False, index=True),
-            Column("quand", Float, nullable=False, index=True),
+            Column("personne", String(PERSONNE), nullable=False),
+            Column("quand", Float, nullable=False),
             Column("sens", String(8), nullable=False),  # recu, envoye
             Column("genre", String(12), nullable=False),  # texte, vocal, rappel, modele
             Column("texte", Text, nullable=False, default=""),
+            Index("ix_megga_fil_personne_quand", "personne", "quand"),  # le fil d'une personne, le plus récent d'abord (5.8)
         )
 
     def noter(self, personne: str, sens: str, genre: str, texte: str, quand: float | None = None) -> None:
         import time as _t
 
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
                                              sens=sens, genre=genre, texte=texte or ""))
 
@@ -1463,7 +1781,7 @@ class Reglages:
             url,
             "megga_reglages",
             Column("cle", String(40), primary_key=True),
-            Column("valeur", String(20000), nullable=False),
+            Column("valeur", String(20000), nullable=False, info={"json": True}),
         )
 
     def lire(self, cle: str) -> Any:
@@ -1473,7 +1791,7 @@ class Reglages:
 
     def ecrire(self, cle: str, valeur: Any) -> None:
         donnees = json.dumps(valeur, ensure_ascii=False)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(self._t).where(self._t.c.cle == cle))
             c.execute(insert(self._t).values(cle=cle, valeur=donnees))
 
@@ -1482,7 +1800,7 @@ class Reglages:
         processus l'a changée entre-temps (le pilote et la commande du script de l'hôte, par exemple)."""
         t, avant, apres = self._t, json.dumps(attendu, ensure_ascii=False), json.dumps(valeur, ensure_ascii=False)
         try:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 if attendu is None and c.execute(select(t.c.valeur).where(t.c.cle == cle)).scalar() is None:
                     c.execute(insert(t).values(cle=cle, valeur=apres))
                     return True
@@ -1541,7 +1859,7 @@ class Ordres:
         """
         t = self._t
         quand = time.time() if maintenant is None else maintenant
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             numero = max(c.execute(select(func.max(t.c.numero)).where(t.c.client == client)).scalar() or 0, minimum) + 1
             remplaces = self._remplacer(c, client, genre, ("en_attente",), numero, quand)
             c.execute(insert(t).values(client=client, numero=numero, genre=genre, jeton=signer(numero, quand), etat="en_attente",
@@ -1552,7 +1870,7 @@ class Ordres:
                 maintenant: float | None = None) -> bool:
         """Un ordre reçu (chez le client) ; faux s'il est déjà là."""
         try:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 c.execute(insert(self._t).values(client=client, numero=numero, genre=genre, jeton=jeton, etat=etat,
                                                  detail=detail[:200], cree=cree, expire=expire,
                                                  maj=time.time() if maintenant is None else maintenant))
@@ -1587,7 +1905,7 @@ class Ordres:
         q = update(t).where(t.c.client == client, t.c.numero == numero)
         if depuis:
             q = q.where(t.c.etat.in_(depuis))
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             r = c.execute(q.values(etat=etat, detail=detail[:200], maj=time.time() if maintenant is None else maintenant))
             return r.rowcount > 0
 
@@ -1606,7 +1924,7 @@ class Ordres:
 
     def remplacer(self, client: str, genre: str, depuis: tuple[str, ...], par: int, maintenant: float | None = None) -> list[int]:
         """Les ordres plus anciens de ce genre, dans ces états, remplacés par l'ordre `par` ; rend leurs numéros."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return self._remplacer(c, client, genre, depuis, par, time.time() if maintenant is None else maintenant)
 
     def a_servir(self, client: str) -> dict | None:
@@ -1622,7 +1940,7 @@ class Ordres:
         expirent ; rend leurs numéros."""
         t = self._t
         vivants = ("en_attente", "remis", "attente_accord")  # une fois acceptée, la suite est rapportée par l'installation
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             expires = [n for (n,) in c.execute(select(t.c.numero).where(t.c.client == client, t.c.etat.in_(vivants),
                                                                        t.c.expire < maintenant)).all()]
             for n in expires:
@@ -1636,7 +1954,7 @@ class Ordres:
         t = self._t
         attente = ("en_attente", "remis")
         valable = (t.c.client == client, t.c.numero > apres, t.c.expire >= maintenant)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             # Marqués d'abord, sous condition ; puis relus : un ordre remplacé entre-temps n'est jamais remis.
             nouveaux = [n for (n,) in c.execute(select(t.c.numero).where(*valable, t.c.etat == "en_attente")).all()]
             nouveaux = [n for n in nouveaux if c.execute(update(t).where(t.c.client == client, t.c.numero == n,
@@ -1662,7 +1980,7 @@ class Ordres:
             if isinstance(numero, int) and not isinstance(numero, bool) and etat in self.REPORTES:
                 derniers[numero] = (etat, str(e.get("detail") or "")[:200])
         changes = []
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             for numero, (etat, detail) in derniers.items():
                 r = c.execute(update(t).where(t.c.client == client, t.c.numero == numero,
                                               or_(t.c.etat != etat, and_(t.c.etat == "a_appliquer", t.c.detail != detail)),
@@ -1690,7 +2008,7 @@ class JournalPilotage:
         )
 
     def noter(self, client: str, evenement: str, numero: int | None = None, detail: str = "", quand: float | None = None) -> None:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(insert(self._t).values(id=uuid.uuid4().hex, quand=time.time() if quand is None else quand, client=client,
                                              numero=numero, evenement=evenement[:30], detail=str(detail)[:300]))
 
@@ -1716,14 +2034,14 @@ class Installations:
             Column("enregistree", Float, nullable=False),
             Column("revoquee", Float, nullable=True),
             Column("releve", Float, nullable=True),
-            Column("etat", Text, nullable=True),
-            Column("suivi", Text, nullable=True),
+            Column("etat", Text, nullable=True, info={"json": True}),
+            Column("suivi", Text, nullable=True, info={"json": True}),
         )
 
     def enregistrer(self, client: str, cle: str, quand: float) -> None:
         """La clé d'une installation (une nouvelle remplace l'ancienne, et lève une révocation)."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             r = c.execute(update(t).where(t.c.client == client).values(cle=cle, enregistree=quand, revoquee=None))
             if r.rowcount == 0:
                 c.execute(insert(t).values(client=client, cle=cle, enregistree=quand))
@@ -1736,7 +2054,7 @@ class Installations:
 
     def revoquer(self, client: str, quand: float) -> bool:
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(update(t).where(t.c.client == client, t.c.revoquee.is_(None)).values(revoquee=quand)).rowcount > 0
 
     def cle(self, client: str) -> str | None:
@@ -1750,7 +2068,7 @@ class Installations:
         valeurs = {"releve": quand, "etat": _json(etat)}
         if suivi is not None:
             valeurs["suivi"] = _json(suivi)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(self._t).where(self._t.c.client == client).values(**valeurs))
 
     def lire(self, client: str) -> dict | None:
@@ -1785,7 +2103,7 @@ class Vus:
         maintenant = time.time() if maintenant is None else maintenant
         self._n += 1
         try:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 if self._n % 200 == 1:
                     c.execute(delete(self._t).where(self._t.c.quand < maintenant - self.GARDE))
                 c.execute(insert(self._t).values(id=ident[:100], quand=maintenant))
@@ -1809,7 +2127,7 @@ class Nonces:
     def nouveau(self, client: str, nonce: str, quand: float, garde: float = 900) -> bool:
         """Vrai la première fois ; les nonces plus vieux que `garde` (au-delà de la fenêtre des requêtes) sont oubliés."""
         try:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 c.execute(delete(self._t).where(self._t.c.quand < quand - garde))
                 c.execute(insert(self._t).values(nonce=nonce, client=client, quand=quand))
             return True

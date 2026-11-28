@@ -290,8 +290,12 @@ class Envois:
             try:
                 texte = phrases.rappel(r["texte"], self._tutoie(await self._role_de(r["personne"])))
                 async with self._a_son_tour(r["personne"]):  # jamais au milieu d'une réponse en route
+                    # Relu sous le verrou de la personne : un autre passage (une seconde alarme, la veille) a pu l'envoyer
+                    # depuis la lecture des échus ; il est marqué avant que le verrou ne passe au suivant (plan, 5.7).
+                    if await asyncio.to_thread(self.rappels.etat, r["id"]) != "attente":
+                        continue
                     voie = await self.ecrire_de_soi_meme(r["personne"], texte, "rappel", str(r["texte"]).strip().rstrip("."))
-                await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye")
+                    await asyncio.to_thread(self.rappels.marquer, r["id"], "differe" if voie == "attente" else "envoye", ("attente",))
                 bilan[voie] += 1
             except Exception as e:
                 log.error("rappel en échec (%s) : %s", self.conf.id, str(e)[:200])

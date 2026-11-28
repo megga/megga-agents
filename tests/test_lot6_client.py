@@ -211,8 +211,12 @@ def test_l_arret_laisse_la_veille_finir_sa_tournee():
             self.rendu = True
             return [{"id": "r1", "personne": "+41790000000", "texte": "appeler l'agence", "quand": 0}]
 
-        def marquer(self, ident, etat):
+        def marquer(self, ident, etat, depuis=None):
             self.marques.append((ident, etat))
+            return True
+
+        def etat(self, ident):
+            return None if self.marques else "attente"
 
         def prochain(self):
             return None

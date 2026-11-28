@@ -21,7 +21,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Column, Float, Integer, String, Text, delete, insert, inspect, select, text, update
 
-from noyau.stockage import SCHEMA, _table
+from noyau.stockage import SCHEMA, _table, ecriture
 
 CLE = "forfaits"
 STATUTS = ("essai", "actif", "retard", "parti")
@@ -115,9 +115,9 @@ class Abonnements:
             url,
             "megga_abonnements",
             Column("client", String(63), primary_key=True),
-            Column("valeur", String(2000), nullable=False),
+            Column("valeur", String(2000), nullable=False, info={"json": True}),
             # Les identifiants Stripe du client et l'état de ses paiements (session, recharges, abonnements résiliés) : sans borne.
-            Column("stripe", Text, nullable=True),
+            Column("stripe", Text, nullable=True, info={"json": True}),
             Column("maj_le", Float, nullable=False),
         )
         self._elargir_stripe()
@@ -141,14 +141,14 @@ class Abonnements:
 
     def regler(self, client: str, a: Abonnement) -> None:
         t, v = self._a, json.dumps(a.model_dump(), ensure_ascii=False)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(t.c.client).where(t.c.client == client)).first():
                 c.execute(update(t).where(t.c.client == client).values(valeur=v, maj_le=time.time()))
             else:
                 c.execute(insert(t).values(client=client, valeur=v, maj_le=time.time()))
 
     def retirer(self, client: str) -> bool:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._a).where(self._a.c.client == client)).rowcount > 0
 
     def recharger(self, client: str, conversations: int, prix: float, source: str, quand: float | None = None,
@@ -156,7 +156,7 @@ class Abonnements:
         """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
              "reference": reference}
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
                 return None
             c.execute(insert(self._r).values(**r))
@@ -169,7 +169,7 @@ class Abonnements:
             return
         cols = {c["name"]: c["type"] for c in inspect(self._e).get_columns("megga_abonnements", schema=SCHEMA)}
         if "stripe" in cols and getattr(cols["stripe"], "length", None) is not None:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 c.execute(text(f'ALTER TABLE "{SCHEMA}".megga_abonnements ALTER COLUMN stripe TYPE text'))
 
     def stripe(self, client: str) -> dict:
@@ -185,7 +185,7 @@ class Abonnements:
 
     def ecrire_stripe(self, client: str, valeur: dict) -> None:
         t = self._a
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(valeur), maj_le=time.time()))
 
     def fusionner_stripe(self, client: str, champs, garde=None) -> dict | None:
@@ -193,7 +193,7 @@ class Abonnements:
         concurrente (le webhook pendant un lien) n'est jamais effacée. garde(actuel) faux : rien n'est écrit, None.
         champs : un dict, ou une fonction de l'état actuel qui le rend (une liste à compléter)."""
         t = self._a
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             v = c.execute(select(t.c.stripe).where(t.c.client == client).with_for_update()).scalar()
             actuel = json.loads(v) if v else {}
             if garde is not None and not garde(actuel):
