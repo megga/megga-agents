@@ -516,6 +516,26 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 - **Alternatives** : un mandat demandé par l'amorce et porté dans l'identifiant de clé (écarté à la relecture : tout processus du conteneur peut le demander ou le falsifier) ; une époque seule, comme sur le banc (une écriture en cours au moment du changement passe encore) ; compter sur un conteneur par objet (aucune garantie écrite de la plateforme) ; un fichier de verrou dans R2 (des écritures conditionnelles à gérer, alors que la réserve passe déjà par l'objet).
 - **Validation** : les essais du bail en phase 1.
 
+### ADR-008 : Litestream et les autres processus du conteneur
+
+- **Décision** : quatre barrières, sans changer d'utilisateur Unix.
+  1. Les clients HTTP du noyau refusent les noms en `.internal` à la résolution (`noyau/reseau.py`, posé par `python -m noyau`), sauf l'entrée des exports.
+  2. Litestream s'annonce à la réserve avec un secret tiré par l'objet avec chaque bail, comme identifiant de clé ; la réserve refuse tout autre identifiant. La réserve ne remet ce secret qu'une fois par bail (`GET /_etat`), au premier appelant : l'amorce, avant qu'aucun autre processus n'existe. Un second appel le rend vide, et l'amorce refuse alors d'ouvrir la base.
+  3. Le secret ne touche jamais le disque ni un environnement : la configuration de Litestream passe par un tube (`-config /dev/fd/N`, avec `-no-expand-env`).
+  4. Ce qu'atteint quand même un processus qui saurait lire la mémoire de Litestream reste borné : clés de la forme de Litestream, lignée courante seule, création seule, témoin, jamais le dernier fichier de niveau 0 effacé ; les exports, ailleurs et verrouillés (phase 3).
+- **Contexte** : l'interception autorise le conteneur, pas Litestream seul (5.4). Le noyau fait tourner des agents qui appellent des outils et des dépendances tierces.
+- **Hypothèses** : le noyau ne lit pas la mémoire d'un autre processus. Sous Linux, lire la mémoire de Litestream (`/proc/<pid>/mem`) demande le droit de le tracer ; le réglage du noyau Linux de la plateforme (`ptrace_scope`) est à vérifier sur le banc.
+- **Alternatives** :
+  - un utilisateur Unix à part pour Litestream : écarté pour l'instant. L'image doit démarrer sous l'utilisateur 10001, non privilégié, pour le chart Helm (`runAsNonRoot`) et Compose (`read_only`) ; une amorce qui démarre en root pour changer d'utilisateur changerait l'installation chez tous les clients ;
+  - la vérification complète de la signature AWS v4 par la réserve : écartée pour l'instant. Elle dépend des en-têtes signés (`accept-encoding`, `amz-sdk-request`), que l'interception pourrait réécrire ; l'identifiant de clé secret donne déjà l'authentification voulue. À reprendre si la capture sur le banc montre des en-têtes intacts ;
+  - aucune barrière au-delà de la première : écarté, une dépendance compromise ou un outil mal borné atteindrait la recopie.
+- **Justification** : le secret par bail et sa remise unique ferment la porte à tout processus qui ne lit pas la mémoire de Litestream, pour un coût de quelques lignes, sans changer l'image pour les installations des clients.
+- **Compromis** : la socket de contrôle de Litestream (`/data/litestream.sock`, droits 0600) reste ouverte au même utilisateur : un processus du noyau peut demander une recopie (voulu, pour les écritures critiques) ou arrêter la recopie (`/stop`). L'écart de recopie l'alerte (5.12).
+- **Risques** : R16.
+- **Validation** : `porte/test/reserve.test.js` (identifiant refusé, secret remis une fois), `tests/test_amorce.py` (configuration par un tube, refus sans secret), l'essai de l'image (`tests/recopie/essai_image.py`) ; sur le banc, la capture des en-têtes à travers l'interception.
+- **Conséquences** : `litestream replicate -exec` garde le noyau pour enfant ; l'amorce relaie un seul SIGTERM (un second interromprait la dernière recopie) et arrête Litestream au premier refus de bail.
+- **Références** : le code source de Litestream 0.5.18 (`s3/replica_client.go`, `cmd/litestream/replicate.go`, `cmd/litestream/main.go`, `server.go`), lu le 28.11.2026.
+
 ## 9. Le registre des risques
 
 | N° | Risque | Probabilité | Impact | Parade | Responsable |

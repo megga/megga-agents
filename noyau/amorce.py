@@ -218,7 +218,11 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
     presente = os.path.exists(base)
     resume = {"lignee_lue": lecture, "temoin": temoin, "duree_s": duree, "code": proc.returncode, "octets": os.path.getsize(base) if presente else 0}
     if proc.returncode != 0:
-        journal("restauration_echec", code=proc.returncode, erreur=(erreurs.strip().splitlines() or ["?"])[-1][-300:])
+        derniere = (erreurs.strip().splitlines() or ["?"])[-1][-300:]
+        journal("restauration_echec", code=proc.returncode, erreur=derniere)
+        # Sans -if-replica-exists, Litestream sort en erreur quand la lignée est vide : une recopie vide, témoin non nul.
+        if temoin and "no matching backup" in erreurs:
+            raise Refus("rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide")
         raise Refus(f"restauration en échec (code {proc.returncode})")
     if temoin == 0:
         if presente:

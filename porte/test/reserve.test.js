@@ -167,15 +167,15 @@ test("un bail retiré : plus aucune écriture, et la lecture reste possible", as
   assert.equal(c.r2.objets.size, 1);
 });
 
-test("les lignées : la courante seule en écriture ; la source lisible pour la restauration seulement", async () => {
+test("les lignées : la courante seule en écriture ; la source d'une lignée en préparation en lecture seule", async () => {
   const c = await cellule();
   assert.equal((await c.envoyer(`/recopie/${cleLtx(2, 0, 1)}?x-id=PutObject`, { methode: "PUT", corps: "a" })).status, 403);
   assert.equal((await c.envoyer("/recopie?list-type=2&prefix=2/0000/")).status, 403);
   assert.equal((await c.envoyer("/recopie?list-type=2&prefix=")).status, 403);
   assert.equal((await c.envoyer("/recopie?list-type=2&prefix=1/")).status, 200);
   assert.equal((await c.envoyer("/recopie?list-type=2&prefix=1/generations/&delimiter=/")).status, 200);
-  // Une restauration : écrit dans la lignée 2, lit la 1.
-  const r = await cellule({ service: "restauration" });
+  // Une lignée en préparation (lignée neuve après une attente expirée, ou une restauration) : écrit la 2, lit la 1.
+  const r = await cellule();
   r.props.lignee = 2;
   r.props.source = 1;
   r.etat.etat.bail.lignee = 2;

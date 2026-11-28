@@ -124,6 +124,8 @@ config = open(sys.argv[sys.argv.index("-config") + 1]).read()
 assert "access-key-id: " + "a" * 32 in config and "/dev/fd/" in sys.argv[sys.argv.index("-config") + 1]
 if issue == "echec":
     sys.stderr.write("erreur de restauration\\n"); sys.exit(1)
+if issue == "vide":
+    sys.stderr.write("Error: no matching backup files available\\n"); sys.exit(1)
 if issue in ("ecrit", "en_retard", "juste"):
     open(base, "wb").write(b"SQLite format 3\\0")
 txid = {{"ecrit": 5, "en_retard": 3, "juste": 7}}.get(issue, 0)
@@ -138,6 +140,7 @@ if issue != "rien":
     (7, "rien", "rien n'a été restauré"),
     (7, "en_retard", "en retard sur le témoin"),
     (7, "echec", "en échec"),
+    (7, "vide", "la recopie est vide"),
     (7, "juste", None),
 ])
 def test_la_restauration_verifiee_contre_le_temoin(tmp_path, monkeypatch, temoin, issue, refus):

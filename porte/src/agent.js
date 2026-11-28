@@ -259,16 +259,27 @@ class Conteneur extends DurableObject {
     const port = c.getTcpPort(PORT);
     let derniere;
     for (const fin = Date.now() + DEMARRAGE_MS; Date.now() < fin; ) {
+      let refus = null;
       try {
         const r = await port.fetch("http://container/sante", { signal: AbortSignal.timeout(1000) });
-        await r.body?.cancel();
         if (r.ok) {
+          await r.body?.cancel();
           await this.resoudreAlertes().catch(() => {});
           return;
         }
+        const corps = r.status === 503 ? await r.json().catch(() => null) : (await r.body?.cancel(), null);
+        if (corps?.etat === "refus") refus = String(corps.raison ?? "refus").slice(0, 200);
         derniere = new Error(`santé ${r.status}`);
       } catch (e) {
         derniere = e;
+      }
+      if (refus) {
+        // L'amorce n'a pas ouvert la base (option B : restauration refusée, réserve muette, secret déjà remis). Le
+        // conteneur est arrêté en douceur : le prochain démarrage (l'alarme, de plus en plus tard) tire un bail neuf, et
+        // sa restauration est de nouveau vérifiée contre le témoin. Rien n'est jamais ouvert sans cette vérification.
+        await this.noterAlerte("refus", refus);
+        await this.arreterEnDouceur("refus de l'amorce");
+        throw new Error(`refus de l'amorce : ${refus}`);
       }
       await scheduler.wait(200);
     }

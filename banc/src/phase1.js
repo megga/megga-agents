@@ -1,0 +1,371 @@
+// Le banc de la phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte sur la vraie plateforme.
+//
+// Une cellule du banc est un objet de la classe CelluleB1, qui hérite d'AgentEurope (porte/src/agent.js) : la même
+// recopie, le même bail, le même témoin, le même gel, le même arrêt doux, la même réserve (porte/src/reserve.js), et
+// l'image de production (socle/Dockerfile : l'amorce, Litestream, le noyau). Seuls changent, pour un banc sans client :
+// la configuration (un client fabriqué), le jeton interne (dérivé de BANC_JETON), l'absence d'annuaire et de veille,
+// et un faux Claude servi par interception (http://faux-claude.banc). La recopie va dans le seau du banc
+// (megga-agents-banc, juridiction UE), sous clients/<cellule>/<incarnation>/.
+//
+// Des crochets d'essai, ici seulement : la capture de la forme des requêtes (sans contenu ni secret), une écriture
+// retenue (une écriture en cours pendant un changement de bail), une réserve muette.
+
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { AgentEurope, jetonInterne } from "../../porte/src/agent.js";
+import { servirReserve } from "../../porte/src/reserve.js";
+import CLIENT from "../conteneur/client-banc.json";
+import MESURES from "../conteneur/mesures.py";
+
+const PORT = 8080;
+const CAPTURE_MAX = 400;
+
+/** L'espace des cellules, en juridiction UE ; en local (wrangler dev, BANC_LOCAL=1), workerd n'a pas les juridictions. */
+export function espaceB1(env) {
+  return env.BANC_LOCAL === "1" ? env.AGENTS_EUROPE : env.AGENTS_EUROPE.jurisdiction("eu");
+}
+
+const hexa = (o) => [...new Uint8Array(o)].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function sha256(texte) {
+  return hexa(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texte)));
+}
+async function hmac(cle, texte) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(cle), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hexa(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texte)));
+}
+
+/** La forme d'une requête de Litestream (comme porte/test/outils/serveur-reserve.js) : jamais un contenu ni un secret. */
+function forme(requete, statut) {
+  const url = new URL(requete.url);
+  const chemin = url.pathname
+    .replace(/\/[0-9]+\/000[0-9]\/[0-9a-f]{16}-[0-9a-f]{16}\.ltx$/, "/<lignee>/<niveau>/<min>-<max>.ltx")
+    .replace(/^\/recopie\/?$/, "/<seau>")
+    .replace(/^\/recopie\//, "/<seau>/");
+  const parametres = [...url.searchParams.keys()].sort().map((k) => (["x-id", "list-type", "delimiter"].includes(k) ? `${k}=${url.searchParams.get(k)}` : k));
+  const entetes = [...requete.headers.keys()].filter((k) => k !== "authorization").sort();
+  const somme = requete.headers.get("x-amz-content-sha256");
+  return { cle: `${requete.method} ${chemin} ?${parametres.join("&")} [${entetes.join(",")}] ${statut}`, somme: somme ? (/^[0-9a-f]{64}$/.test(somme) ? "sha256" : somme) : null, encodage: requete.headers.get("content-encoding"), transfert: requete.headers.get("transfer-encoding") };
+}
+
+/** La réserve du banc : la vraie (servirReserve), plus la capture et les crochets d'essai. */
+export class Reserve extends WorkerEntrypoint {
+  async fetch(requete) {
+    const props = this.ctx.props ?? {};
+    const espace = espaceB1(this.env);
+    const objet = espace.get(espace.idFromString(props.objet));
+    const options = await objet.optionsBanc();
+    const url = new URL(requete.url);
+    if (options.muette && url.pathname === "/_etat") return new Response(null, { status: 503 });
+    const retenue = options.retenir_ms
+      ? {
+          reserveEtat: (a) => objet.reserveEtat(a),
+          reserveBail: (a) => objet.reserveBail(a),
+          reserveFin: (a) => objet.reserveFin(a),
+          reserveDebut: async (a) => {
+            const d = await objet.reserveDebut(a);
+            if (d.ok) await scheduler.wait(options.retenir_ms);
+            return d;
+          },
+        }
+      : objet;
+    let octets = 0;
+    const reponse = await servirReserve(requete, { props, r2: this.env.RECOPIES_EU, objet: retenue, journal: (e) => (octets = e.octets ?? 0) });
+    // La forme se lit sur la méthode, l'adresse et les en-têtes : jamais sur le corps, déjà lu.
+    this.ctx.waitUntil(objet.capter({ ...forme(requete, reponse.status), octets }).catch(() => {}));
+    return reponse;
+  }
+}
+
+/** Un faux Claude : la réponse compte les messages reçus ; l'attente vient de l'objet (un tour long). */
+export class FauxClaude extends WorkerEntrypoint {
+  async fetch(requete) {
+    const espace = espaceB1(this.env);
+    const objet = espace.get(espace.idFromString(this.ctx.props.objet));
+    const { attente_claude_ms = 0 } = await objet.optionsBanc();
+    const d = await requete.json();
+    const tours = (d.messages ?? []).filter((m) => m.role === "user");
+    if (attente_claude_ms) await scheduler.wait(attente_claude_ms);
+    return Response.json({ id: "msg", type: "message", role: "assistant", model: d.model, content: [{ type: "text", text: `Reçu ${tours.length} message(s) de vous.` }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+  }
+}
+
+/** L'interception de mesure : compte les octets d'un corps reçu (la taille maximale d'une requête interceptée). */
+export class Mesure extends WorkerEntrypoint {
+  async fetch(requete) {
+    let octets = 0;
+    if (requete.body) for await (const m of requete.body) octets += m.byteLength;
+    return Response.json({ octets });
+  }
+}
+
+export class CelluleB1 extends AgentEurope {
+  // Un banc sans client : la configuration fabriquée, sans annuaire ni secret de MEGGA.
+  async environnement() {
+    return { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: this.ctx.id.name }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
+  }
+
+  jeton() {
+    return jetonInterne(this.env.BANC_JETON, this.ctx.id.name ?? "");
+  }
+
+  incarnationAnnuaire() {
+    return undefined;
+  }
+
+  async inscrireIncarnation() {}
+
+  // Pas de veille sur le banc : le conteneur s'endort après 15 minutes sans requête.
+  async veiller() {}
+
+  async verifierBientot() {}
+
+  async demarrerRecopie(c, env) {
+    await super.demarrerRecopie(c, env);
+    await c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
+  }
+
+  async optionsBanc() {
+    return (await this.ctx.storage.get("banc")) ?? {};
+  }
+
+  async regler(options) {
+    const o = { ...(await this.optionsBanc()), ...options };
+    await this.ctx.storage.put("banc", o);
+    return o;
+  }
+
+  async capter(f) {
+    const c = (await this.ctx.storage.get("capture")) ?? {};
+    const e = (c[f.cle] ??= { n: 0, octets_max: 0, somme: f.somme, encodage: f.encodage, transfert: f.transfert });
+    e.n += 1;
+    e.octets_max = Math.max(e.octets_max, f.octets ?? 0);
+    if (Object.keys(c).length <= CAPTURE_MAX) await this.ctx.storage.put("capture", c);
+  }
+
+  async capture() {
+    return (await this.ctx.storage.get("capture")) ?? {};
+  }
+
+  async sante() {
+    if (!this.ctx.container?.running) return { statut: 0 };
+    try {
+      const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/sante", { signal: AbortSignal.timeout(5000) });
+      return { statut: r.status, corps: await r.json().catch(() => null) };
+    } catch (e) {
+      return { statut: 0, erreur: String(e?.message ?? e).slice(0, 200) };
+    }
+  }
+
+  /** Démarre la cellule sur l'option B (la recopie activée), avec le vrai démarrage de la porte ; etat() le suit. */
+  async lancer() {
+    await this.recopie().activer();
+    const debut = Date.now();
+    await this.regler({ lance: debut, demarre_ms: null });
+    this.ctx.waitUntil(
+      this.pret()
+        .then(() => this.regler({ demarre_ms: Date.now() - debut }))
+        .catch((e) => this.regler({ demarre_ms: -1, erreur: String(e?.message ?? e).slice(0, 200) })),
+    );
+    return { lance: true };
+  }
+
+  async etatB1() {
+    return { base: await this.base(), sante: await this.sante(), options: await this.optionsBanc(), alertes: (await this.ctx.storage.get("alertes")) ?? [], webhooks_gardes: ((await this.ctx.storage.get("webhooks")) ?? []).length };
+  }
+
+  async cle() {
+    let cle = await this.ctx.storage.get("banc_cle");
+    if (!cle) {
+      const ident = hexa(crypto.getRandomValues(new Uint8Array(6)));
+      const valeur = "mga_" + btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      cle = { ident, valeur };
+      await this.ctx.storage.put("banc_cle", cle);
+    }
+    // La clé est (re)posée dans la base à chaque fois : une base neuve ne l'a pas.
+    await this.cles("POST", "", { id: cle.ident, logiciel: "banc", empreinte: await sha256(cle.valeur), par_minute: 60 });
+    return cle.valeur;
+  }
+
+  /** Un tour par l'entrée par API, le vrai chemin de la porte vers le noyau. */
+  async message(texte, personne = "patient-banc") {
+    const cle = await this.cle();
+    const debut = Date.now();
+    const r = await this.fetch(new Request("http://agent/api/messages", { method: "POST", headers: { authorization: `Bearer ${cle}`, "content-type": "application/json" }, body: JSON.stringify({ personne, texte }) }));
+    return { statut: r.status, corps: await r.json().catch(() => null), ms: Date.now() - debut };
+  }
+
+  /** L'arrêt doux pendant un tour long : le tour part, l'arrêt arrive au milieu ; rien ne doit se perdre. */
+  async tourLong({ attente_ms = 8000, arret_apres_ms = 2000 } = {}) {
+    await this.cle();
+    await this.regler({ attente_claude_ms: attente_ms });
+    const tour = this.message("Comment je m'appelle ?");
+    await scheduler.wait(arret_apres_ms);
+    const arret = await this.arreterEnDouceur("banc : tour long");
+    const reponse = await tour;
+    await this.regler({ attente_claude_ms: 0 });
+    return { reponse, arret, temoins: (await this.recopie().resume()).temoins };
+  }
+
+  /** Des webhooks (pour un autre numéro : le noyau les ignore, sans appeler Meta). Pendant le gel, ils sont gardés. */
+  async webhooks(n = 1) {
+    const sortie = [];
+    for (let i = 0; i < n; i++) {
+      const corps = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "199999999999999" }, messages: [] } }] }] });
+      const r = await this.fetch(new Request("http://agent/whatsapp", { method: "POST", body: corps, headers: { "x-hub-signature-256": `sha256=${await hmac("essai", corps)}`, "content-type": "application/json" } }));
+      sortie.push(r.status);
+    }
+    return { statuts: sortie, gardes: ((await this.ctx.storage.get("webhooks")) ?? []).length };
+  }
+
+  /**
+   * Un successeur prend le bail alors que le conteneur tourne : le conteneur, périmé, doit s'arrêter de lui-même.
+   * Rend tout de suite ; etat() montre l'arrêt (conteneur: false) et sa date (options.perime_arrete_ms).
+   */
+  async successeur({ attendre_ms = 90_000 } = {}) {
+    const avant = (await this.sante()).corps?.base?.txid ?? null;
+    const debut = Date.now();
+    const bail = await this.recopie().nouveauBail("normal");
+    const pris = Date.now() - debut;
+    this.ctx.waitUntil(
+      (async () => {
+        while (this.ctx.container?.running && Date.now() - debut < attendre_ms) await scheduler.wait(250);
+        await this.regler({ perime_arrete_ms: this.ctx.container?.running ? null : Date.now() - debut });
+      })(),
+    );
+    return { bail_pris_ms: pris, attente_ecritures_ms: bail.attente_ms, lignee_neuve: bail.lignee_neuve, lignee: bail.lignee, txid_avant: avant };
+  }
+
+  /** Une écriture en cours pendant un changement de bail : la réserve retient ses écritures, un tour en provoque. */
+  async bailPendantEcriture({ retenir_ms = 6000, attente_ms } = {}) {
+    await this.regler({ retenir_ms });
+    const tour = this.message("Une écriture pendant le changement de bail.");
+    const debut = Date.now();
+    let enCours = 0;
+    while (Date.now() - debut < 20_000) {
+      enCours = Object.keys((await this.recopie().charger()).tickets).length;
+      if (enCours) break;
+      await scheduler.wait(100);
+    }
+    const t = Date.now();
+    const bail = await this.recopie().nouveauBail("normal", attente_ms ? { attenteMs: attente_ms } : undefined);
+    const resultat = { ecritures_en_cours: enCours, attente_ms: bail.attente_ms, mesuree_ms: Date.now() - t, lignee_neuve: bail.lignee_neuve, lignee: bail.lignee, source: bail.source };
+    await this.regler({ retenir_ms: 0 });
+    resultat.tour = await tour;
+    resultat.recopie = await this.recopie().resume();
+    this.ctx.waitUntil(
+      (async () => {
+        while (this.ctx.container?.running && Date.now() - t < 90_000) await scheduler.wait(250);
+        await this.regler({ perime_arrete_ms: this.ctx.container?.running ? null : Date.now() - t });
+      })(),
+    );
+    return resultat;
+  }
+
+  /** Force l'état pour les essais de refus : témoin au-dessus de la recopie, lignée vide au témoin non nul. */
+  async forcer({ temoin, lignee_vide, retablir } = {}) {
+    const e = await this.recopie().charger();
+    if (retablir) {
+      Object.assign(e, retablir);
+    } else {
+      const avant = { lignee: e.lignee, source: e.source, temoins: { ...e.temoins } };
+      if (temoin !== undefined) e.temoins[e.lignee] = temoin;
+      if (lignee_vide) {
+        e.lignee += 1;
+        e.source = null;
+        e.temoins[e.lignee] = 5;
+      }
+      await this.recopie().enregistrer();
+      return { avant, apres: { lignee: e.lignee, source: e.source, temoins: e.temoins } };
+    }
+    await this.recopie().enregistrer();
+    return { lignee: e.lignee, source: e.source, temoins: e.temoins };
+  }
+
+  /**
+   * Démarre et attend l'issue, sans lever : un refus de l'amorce (l'objet l'alerte et arrête le conteneur, porte/src/agent.js)
+   * ou un service. 80 s au plus.
+   */
+  async demarrerRefus({ attendre_ms = 80_000 } = {}) {
+    await this.recopie().activer();
+    const debut = Date.now();
+    let issue = null;
+    this.ctx.waitUntil(
+      this.pret()
+        .then(() => (issue = { refus: false }))
+        .catch((e) => (issue = { refus: true, erreur: String(e?.message ?? e).slice(0, 300) })),
+    );
+    while (!issue && Date.now() - debut < attendre_ms) await scheduler.wait(500);
+    const alertes = ((await this.ctx.storage.get("alertes")) ?? []).filter((a) => a.quand >= debut && a.quoi === "refus");
+    return { ...(issue ?? { refus: null }), raison: alertes.at(-1)?.message ?? null, conteneur: Boolean(this.ctx.container?.running), ms: Date.now() - debut };
+  }
+
+  /** La cellule « mesures » : l'image de production avec le programme de mesure à la place de l'amorce ; relue ensuite. */
+  async mesures() {
+    const c = this.ctx.container;
+    if (!c.running) {
+      await this.recopie().activer();
+      const r = this.recopie();
+      await r.incarnation(undefined);
+      await r.nouveauBail("normal");
+      const props = await r.props({ famille: "clients", identifiant: this.ctx.id.name, juridiction: "eu", objet: this.ctx.id.toString() });
+      c.start({ entrypoint: ["python", "-u", "-c", "import os;exec(compile(os.environ['BANC_MESURES'],'mesures.py','exec'))"], env: { BANC_MESURES: MESURES, PORT: String(PORT) }, enableInternet: true });
+      await c.interceptOutboundHttp("r2.megga.internal", this.ctx.exports.Reserve({ props }));
+      await c.interceptOutboundHttp("mesure.banc", this.ctx.exports.Mesure({ props: {} }));
+      await c.setInactivityTimeout(15 * 60 * 1000);
+      return { lance: true };
+    }
+    try {
+      return await (await c.getTcpPort(PORT).fetch("http://container/resultat", { signal: AbortSignal.timeout(5000) })).json();
+    } catch (e) {
+      return { etat: "démarrage", erreur: String(e?.message ?? e).slice(0, 120) };
+    }
+  }
+
+  async eteindre() {
+    return this.arreterEnDouceur("banc");
+  }
+}
+
+/** Le vrai R2 du banc, à travers la vraie réserve : la pagination au-delà de 1 000 fichiers et la création seule. */
+export async function essaisR2(env) {
+  const r2 = env.RECOPIES_EU;
+  const props = { dossier: `clients/essai-pagination/${"0".repeat(31)}1`, bail: "b", secret: "s".repeat(32), lignee: 1, famille: "clients", identifiant: "essai-pagination" };
+  const objet = { reserveEtat: async () => ({ ok: true, temoin: 0 }), reserveBail: async () => ({ valide: true }), reserveDebut: async () => ({ ok: true, ticket: "t", lignee: 1 }), reserveFin: async () => ({ ok: true }) };
+  const resultat = {};
+  // 1. Création seule sur le vrai R2 : If-None-Match: *.
+  const cle = `essais-phase-1/creation-seule-${Date.now()}`;
+  const premier = await r2.put(cle, "un", { onlyIf: new Headers({ "if-none-match": "*" }) });
+  const second = await r2.put(cle, "deux", { onlyIf: new Headers({ "if-none-match": "*" }) });
+  const lu = await (await r2.get(cle))?.text();
+  resultat.creation_seule = { premier: Boolean(premier), second_null: second === null, contenu_garde: lu === "un" };
+  // La somme SHA-256 refusée par R2.
+  try {
+    await r2.put(`essais-phase-1/somme-${Date.now()}`, "abc", { sha256: "0".repeat(64) });
+    resultat.sha256_faux = "accepté";
+  } catch (e) {
+    resultat.sha256_faux = `refusé : ${String(e?.message ?? e).slice(0, 120)}`;
+  }
+  // 2. La pagination : 1 205 fichiers d'un niveau, listés à travers la réserve, curseurs scellés.
+  const deja = await r2.list({ prefix: `${props.dossier}/1/0001/`, limit: 1 });
+  if (!deja.objects.length) {
+    for (let i = 0; i < 1205; i += 50) {
+      await Promise.all(Array.from({ length: Math.min(50, 1205 - i) }, (_, k) => r2.put(`${props.dossier}/1/0001/${(i + k + 1).toString(16).padStart(16, "0")}-${(i + k + 1).toString(16).padStart(16, "0")}.ltx`, "x")));
+    }
+  }
+  const vues = new Set();
+  let jeton = null;
+  let pages = 0;
+  do {
+    const u = new URL("http://r2.megga.internal/recopie");
+    u.searchParams.set("list-type", "2");
+    u.searchParams.set("prefix", "1/0001/");
+    if (jeton) u.searchParams.set("continuation-token", jeton);
+    const r = await servirReserve(new Request(u, { headers: { authorization: `AWS4-HMAC-SHA256 Credential=${props.secret}/x/auto/s3/aws4_request` } }), { props, r2, objet });
+    const xml = await r.text();
+    pages += 1;
+    for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) vues.add(m[1]);
+    jeton = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
+    if (jeton) jeton = jeton.replace(/&amp;/g, "&");
+  } while (jeton && pages < 10);
+  resultat.pagination = { pages, cles_distinctes: vues.size, attendu: 1205 };
+  return resultat;
+}

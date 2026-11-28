@@ -7,7 +7,7 @@
 // - Le conteneur n'a aucune clé R2. Litestream s'annonce avec le secret de son bail comme identifiant de clé : l'amorce
 //   l'a reçu une seule fois (GET /_etat) et ne le donne qu'à Litestream.
 // - Les clés ont la forme de celles de Litestream (<lignée>/<niveau>/<min>-<max>.ltx), sous le dossier du propriétaire
-//   (<famille>/<identifiant>/<incarnation>/) ; la lignée courante seule en écriture.
+//   (<famille>/<identifiant>/<incarnation>/) ; la lignée courante seule en écriture, sa source en lecture seule.
 // - Chaque écriture est déclarée à l'objet avant (bail, témoin, plafonds) et après (témoin) ; elle se fait en création
 //   seule, et une écriture rejouée à l'identique (même SHA-256) est acceptée.
 // - Chaque corps est lu en flux, de longueur annoncée et plafonnée ; sa somme SHA-256 (x-amz-content-sha256) est
@@ -337,7 +337,9 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     const cle = morceaux.map((m) => decodeURIComponent(m)).join("/");
     op = operationDe(requete.method, cle ? "objet" : "seau", url.searchParams);
     verifierEntetes(requete, op);
-    const lisibles = new Set([props.lignee, ...(props.service === "restauration" && props.source ? [props.source] : [])]);
+    // La lignée courante, et sa source quand elle est en préparation (posée par l'objet : une lignée neuve après une
+    // attente expirée, ou une restauration) : la source en lecture seule, pour la restaurer.
+    const lisibles = new Set([props.lignee, ...(props.source ? [props.source] : [])]);
     const p = url.searchParams;
     if (op.cible === "seau") {
       if (op.nom === "ListObjectsV2") return (reponse = await lister(p, props, lisibles, r2, journal));

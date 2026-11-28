@@ -14,6 +14,10 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import PROGRAMME from "../conteneur/banc.py";
 import AMORCE from "../conteneur/amorce.py";
 import PROGRAMME_B from "../conteneur/b.py";
+import { espaceB1, essaisR2 } from "./phase1.js";
+
+// La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
+export { CelluleB1, FauxClaude, Mesure, Reserve } from "./phase1.js";
 
 const HOTE_BASE = "base.megga";
 // Option B : la recopie de la base du conteneur vers R2 passe par cette adresse, interceptée (aucune clé dans le conteneur).
@@ -314,7 +318,7 @@ export class Cellule extends DurableObject {
       enableInternet: true,
     });
     const client = this.ctx.id.name ?? this.ctx.id.toString();
-    await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.Reserve({ props: { client, epoque, objet: this.ctx.id.toString(), juridiction: "eu" } }));
+    await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.ReservePrototype({ props: { client, epoque, objet: this.ctx.id.toString(), juridiction: "eu" } }));
     await c.setInactivityTimeout(INACTIVITE_MS);
     return { demarre: true, epoque, attente_ms: await this.attendre(debut) };
   }
@@ -435,7 +439,8 @@ async function corpsS3(requete) {
   return sortie;
 }
 
-export class Reserve extends WorkerEntrypoint {
+// La réserve du prototype de la phase 0 bis, gardée comme trace ; celle de la phase 1 est porte/src/reserve.js.
+export class ReservePrototype extends WorkerEntrypoint {
   async fetch(requete) {
     const { client, epoque, objet, juridiction } = this.ctx.props ?? {};
     if (!client || !objet) return erreurS3(403, "AccessDenied", "props manquantes");
@@ -584,6 +589,7 @@ export default {
       return servirSql(requete, env.CELLULES.getByName(objet));
     }
     if (!(await autorise(requete, env))) return new Response("refusé", { status: 401 });
+    if (url.pathname.startsWith("/p1/")) return phase1(url, requete, env);
     // Une indication de lieu (weur, eeur) ne vaut qu'à la création de l'objet : une cellule neuve par essai.
     const espace = env.CELLULES.jurisdiction("eu");
     const indice = url.searchParams.get("indice");
@@ -614,3 +620,58 @@ export default {
     return new Response("route inconnue", { status: 404 });
   },
 };
+
+/** Les commandes du banc de la phase 1 : /p1/<action>?cellule=<nom>, derrière le jeton du banc. */
+async function phase1(url, requete, env) {
+  const action = url.pathname.slice(4);
+  const nom = url.searchParams.get("cellule") || (action === "mesures" ? "mesures" : "b1");
+  if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(nom)) return new Response("cellule", { status: 400 });
+  const espace = espaceB1(env);
+  const c = espace.get(espace.idFromName(nom));
+  const corps = requete.method === "POST" ? await requete.json().catch(() => ({})) : {};
+  try {
+    const actions = {
+      lancer: () => c.lancer(),
+      etat: () => c.etatB1(),
+      message: () => c.message(corps.texte ?? "Bonjour", corps.personne),
+      "tour-long": () => c.tourLong(corps),
+      arret: () => c.eteindre(),
+      geler: () => c.geler(corps.raison ?? "banc"),
+      degeler: () => c.degeler(),
+      webhooks: () => c.webhooks(corps.n ?? 1),
+      successeur: () => c.successeur(corps),
+      "bail-ecriture": () => c.bailPendantEcriture(corps),
+      forcer: () => c.forcer(corps),
+      refus: () => c.demarrerRefus(corps),
+      regler: () => c.regler(corps),
+      capture: () => c.capture(),
+      mesures: () => c.mesures(),
+      r2: () => essaisR2(env),
+      inventaire: () => inventaireB1(env, nom),
+    };
+    if (!actions[action]) return new Response("action inconnue", { status: 404 });
+    return Response.json(await actions[action]());
+  } catch (e) {
+    return Response.json({ ok: false, erreur: String(e?.message ?? e).slice(0, 300) }, { status: 500 });
+  }
+}
+
+/** Ce que la recopie d'une cellule de la phase 1 contient dans R2 : par lignée et par niveau. */
+async function inventaireB1(env, nom) {
+  const parNiveau = {};
+  let curseur;
+  let n = 0;
+  do {
+    const l = await env.RECOPIES_EU.list({ prefix: `clients/${nom}/`, cursor: curseur, limit: 1000 });
+    for (const o of l.objects) {
+      const m = /\/([0-9]+)\/(000[0-9])\//.exec(o.key);
+      const k = m ? `${m[1]}/${m[2]}` : "autre";
+      parNiveau[k] = parNiveau[k] ?? { fichiers: 0, octets: 0 };
+      parNiveau[k].fichiers += 1;
+      parNiveau[k].octets += o.size;
+      n += 1;
+    }
+    curseur = l.truncated ? l.cursor : undefined;
+  } while (curseur);
+  return { fichiers: n, par_niveau: parNiveau };
+}

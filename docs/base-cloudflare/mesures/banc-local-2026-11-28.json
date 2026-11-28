@@ -1,0 +1,392 @@
+{
+ "cellule": "b1-1795838078",
+ "debut": "2026-11-28T03:54:38Z",
+ "1_demarrage": {
+  "attente_s": 13.8,
+  "demarre_ms": 12812,
+  "base": {
+   "version_tables": 2,
+   "octets": 271928,
+   "disque_libre_octets": 38496792576,
+   "dernier_commit": "2026-11-28T03:54:50+00:00",
+   "txid": 2,
+   "txid_recopie": 2,
+   "ecart_txid": 0
+  },
+  "recopie": {
+   "active": true,
+   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "lignee": 1,
+   "source": null,
+   "temoins": {
+    "1": 2
+   },
+   "bail": {
+    "depuis": 1795838078166,
+    "service": "normal",
+    "remis": true
+   },
+   "ecritures_en_cours": 0
+  }
+ },
+ "2_tour": {
+  "statut": 200,
+  "corps": {
+   "reponse": "Reçu 1 message(s) de vous."
+  },
+  "ms": 467
+ },
+ "3_arret_doux_tour_long": {
+  "reponse": {
+   "statut": 200,
+   "corps": {
+    "reponse": "Reçu 2 message(s) de vous."
+   },
+   "ms": 8097
+  },
+  "arret": {
+   "tournait": true,
+   "doux": true,
+   "vide_ms": 5608,
+   "arret_ms": 504
+  },
+  "temoins": {
+   "1": 6
+  }
+ },
+ "4_redemarrage": {
+  "attente_s": 12.3,
+  "demarre_ms": 10845,
+  "base": {
+   "version_tables": 2,
+   "octets": 245816,
+   "disque_libre_octets": 38496665600,
+   "dernier_commit": "2026-11-28T03:55:04+00:00",
+   "txid": 7,
+   "txid_recopie": 7,
+   "ecart_txid": 0
+  },
+  "temoin_avant": 6,
+  "tour": {
+   "statut": 200,
+   "corps": {
+    "reponse": "Reçu 3 message(s) de vous."
+   },
+   "ms": 405
+  }
+ },
+ "5_gel": {
+  "gel": {
+   "gel": {
+    "depuis": 1795838113780,
+    "raison": "essai du banc"
+   },
+   "arret": {
+    "tournait": true,
+    "doux": true,
+    "vide_ms": 3,
+    "arret_ms": 506
+   }
+  },
+  "webhooks": {
+   "statuts": [
+    202,
+    202,
+    202
+   ],
+   "gardes": 3
+  },
+  "api_pendant_gel": {
+   "http": 500,
+   "erreur": "{\"ok\":false,\"erreur\":\"cellule gelée\"}"
+  }
+ },
+ "5_degel": {
+  "attente_s": 12.1,
+  "webhooks_gardes": 0
+ },
+ "6_bail_pendant_ecriture": {
+  "ecritures_en_cours": 1,
+  "attente_ms": 6059,
+  "mesuree_ms": 6059,
+  "lignee_neuve": false,
+  "lignee": 1,
+  "source": null,
+  "tour": {
+   "statut": 200,
+   "corps": {
+    "reponse": "Reçu 4 message(s) de vous."
+   },
+   "ms": 411
+  },
+  "recopie": {
+   "active": true,
+   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "lignee": 1,
+   "source": null,
+   "temoins": {
+    "1": 10
+   },
+   "bail": {
+    "depuis": 1795838132655,
+    "service": "normal",
+    "remis": false
+   },
+   "ecritures_en_cours": 0
+  },
+  "perime_arrete_ms": 18704
+ },
+ "7_lignee_neuve": {
+  "bail": {
+   "ecritures_en_cours": 2,
+   "attente_ms": 2052,
+   "mesuree_ms": 2053,
+   "lignee_neuve": true,
+   "lignee": 2,
+   "source": 1,
+   "tour": {
+    "statut": 200,
+    "corps": {
+     "reponse": "Reçu 4 message(s) de vous."
+    },
+    "ms": 520
+   },
+   "recopie": {
+    "active": true,
+    "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+    "lignee": 2,
+    "source": 1,
+    "temoins": {
+     "1": 11,
+     "2": 0
+    },
+    "bail": {
+     "depuis": 1795838167285,
+     "service": "normal",
+     "remis": false
+    },
+    "ecritures_en_cours": 0
+   }
+  },
+  "redemarrage_s": 12.3,
+  "recopie": {
+   "active": true,
+   "incarnation": "8bd378e490f87bf63d90bf8d0715e1c5",
+   "lignee": 2,
+   "source": null,
+   "temoins": {
+    "1": 12,
+    "2": 1
+   },
+   "bail": {
+    "depuis": 1795838176359,
+    "service": "normal",
+    "remis": true
+   },
+   "ecritures_en_cours": 0
+  },
+  "tour": {
+   "statut": 200,
+   "corps": {
+    "reponse": "Reçu 5 message(s) de vous."
+   },
+   "ms": 391
+  },
+  "alertes": [
+   {
+    "quand": 1795838114296,
+    "quoi": "demarrage",
+    "message": "cellule gelée",
+    "resolue": 1795838125324
+   },
+   {
+    "quand": 1795838167285,
+    "quoi": "recopie_bail",
+    "message": "attente des écritures expirée (2 en cours) : lignée 2 ouverte",
+    "resolue": 1795838186995
+   }
+  ]
+ },
+ "8_conteneur_perime": {
+  "bail_pris_ms": 0,
+  "attente_ecritures_ms": 0,
+  "lignee_neuve": false,
+  "lignee": 2,
+  "txid_avant": 2,
+  "perime_arrete_ms": 15414
+ },
+ "9_refus": {
+  "tronquee": {
+   "refus": true,
+   "erreur": "refus de l'amorce : restauration en retard sur le témoin (1 < 10000)",
+   "raison": "restauration en retard sur le témoin (1 < 10000)",
+   "conteneur": false,
+   "ms": 2515
+  },
+  "vide": {
+   "refus": true,
+   "erreur": "refus de l'amorce : rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
+   "raison": "rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
+   "conteneur": false,
+   "ms": 2508
+  },
+  "muette": {
+   "refus": true,
+   "erreur": "refus de l'amorce : réserve muette (réserve 503)",
+   "raison": "réserve muette (réserve 503)",
+   "conteneur": false,
+   "ms": 32166
+  }
+ },
+ "9_retour": {
+  "attente_s": 12.3,
+  "tour": {
+   "statut": 200,
+   "corps": {
+    "reponse": "Reçu 5 message(s) de vous."
+   },
+   "ms": 508
+  },
+  "base": {
+   "version_tables": 2,
+   "octets": 254008,
+   "disque_libre_octets": 38496661504,
+   "dernier_commit": "2026-11-28T03:57:27+00:00",
+   "txid": 2,
+   "txid_recopie": 2,
+   "ecart_txid": 0
+  }
+ },
+ "10_capture": {
+  "GET /_etat ? [accept,accept-encoding,connection,host,user-agent] 200": {
+   "n": 8,
+   "octets_max": 0,
+   "somme": null,
+   "encodage": null,
+   "transfert": null
+  },
+  "GET /<seau> ?list-type=2&prefix [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,host,user-agent,x-amz-content-sha256,x-amz-date] 200": {
+   "n": 435,
+   "octets_max": 0,
+   "somme": "sha256",
+   "encodage": null,
+   "transfert": null
+  },
+  "GET /<seau> ?delimiter=/&list-type=2&prefix [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,host,user-agent,x-amz-content-sha256,x-amz-date] 200": {
+   "n": 8,
+   "octets_max": 0,
+   "somme": "sha256",
+   "encodage": null,
+   "transfert": null
+  },
+  "PUT /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=PutObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,content-length,content-type,host,user-agent,x-amz-content-sha256,x-amz-date,x-amz-meta-litestream-timestamp] 200": {
+   "n": 25,
+   "octets_max": 18036,
+   "somme": "sha256",
+   "encodage": null,
+   "transfert": null
+  },
+  "GET /_bail ? [accept,accept-encoding,connection,host,user-agent] 200": {
+   "n": 7,
+   "octets_max": 0,
+   "somme": null,
+   "encodage": null,
+   "transfert": null
+  },
+  "GET /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=GetObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,host,range,user-agent,x-amz-content-sha256,x-amz-date] 206": {
+   "n": 35,
+   "octets_max": 18036,
+   "somme": "sha256",
+   "encodage": null,
+   "transfert": null
+  },
+  "PUT /<seau>/<lignee>/<niveau>/<min>-<max>.ltx ?x-id=PutObject [accept-encoding,amz-sdk-invocation-id,amz-sdk-request,content-length,content-type,host,user-agent,x-amz-content-sha256,x-amz-date,x-amz-meta-litestream-timestamp] 403": {
+   "n": 68,
+   "octets_max": 15263,
+   "somme": "sha256",
+   "encodage": null,
+   "transfert": null
+  },
+  "GET /_etat ? [accept,accept-encoding,connection,host,user-agent] 403": {
+   "n": 2,
+   "octets_max": 0,
+   "somme": null,
+   "encodage": null,
+   "transfert": null
+  }
+ },
+ "10_inventaire": {
+  "fichiers": 25,
+  "par_niveau": {
+   "1/0000": {
+    "fichiers": 12,
+    "octets": 76767
+   },
+   "1/0001": {
+    "fichiers": 3,
+    "octets": 40849
+   },
+   "1/0002": {
+    "fichiers": 1,
+    "octets": 10011
+   },
+   "1/0003": {
+    "fichiers": 1,
+    "octets": 10011
+   },
+   "1/0009": {
+    "fichiers": 1,
+    "octets": 1226
+   },
+   "2/0000": {
+    "fichiers": 3,
+    "octets": 41989
+   },
+   "2/0001": {
+    "fichiers": 2,
+    "octets": 36072
+   },
+   "2/0002": {
+    "fichiers": 1,
+    "octets": 18036
+   },
+   "2/0009": {
+    "fichiers": 1,
+    "octets": 18036
+   }
+  }
+ },
+ "10_alertes": [
+  {
+   "quand": 1795838114296,
+   "quoi": "demarrage",
+   "message": "cellule gelée",
+   "resolue": 1795838125324
+  },
+  {
+   "quand": 1795838167285,
+   "quoi": "recopie_bail",
+   "message": "attente des écritures expirée (2 en cours) : lignée 2 ouverte",
+   "resolue": 1795838186995
+  },
+  {
+   "quand": 1795838209043,
+   "quoi": "refus",
+   "message": "restauration en retard sur le témoin (1 < 10000)",
+   "resolue": 1795838254870
+  },
+  {
+   "quand": 1795838211546,
+   "quoi": "refus",
+   "message": "rien n'a été restauré alors que le témoin n'est pas nul : la recopie est vide",
+   "resolue": 1795838254870
+  },
+  {
+   "quand": 1795838243954,
+   "quoi": "refus",
+   "message": "réserve muette (réserve 503)",
+   "resolue": 1795838254870
+  }
+ ],
+ "fin": "2026-11-28T03:57:37Z"
+}

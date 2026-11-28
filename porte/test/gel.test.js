@@ -249,3 +249,27 @@ test("le jeton interne de l'arrêt doux est celui du client", async () => {
   await o.a.vider();
   assert.deepEqual(vus, [await jetonInterne("admin", "essai")]);
 });
+
+test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail neuf au démarrage suivant", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  await o.a.recopie().activer();
+  let sante = { status: 503, corps: { ok: false, etat: "refus", raison: "réserve muette (aucune réponse)" } };
+  o.c.getTcpPort = () => ({
+    fetch: async (u) => {
+      const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
+      o.journal.push(["conteneur", chemin]);
+      if (chemin === "/sante") return Response.json(sante.corps, { status: sante.status });
+      return new Response("ok");
+    },
+  });
+  await assert.rejects(() => o.a.demarrer(), /refus de l'amorce : réserve muette/);
+  assert.equal(o.c.running, false, "aucune base ouverte : le conteneur est arrêté");
+  assert.ok(o.journal.some((j) => j[0] === "signal"));
+  const alertes = o.stock.get("alertes");
+  assert.equal(alertes.at(-1).quoi, "refus");
+  const premier = o.journal.filter((j) => j[0] === "interception").at(-1)[2].reserve.bail;
+  sante = { status: 200, corps: { ok: true } };
+  await o.a.demarrer();
+  const second = o.journal.filter((j) => j[0] === "interception").at(-1)[2].reserve.bail;
+  assert.notEqual(second, premier, "un bail neuf, donc un secret neuf");
+});
