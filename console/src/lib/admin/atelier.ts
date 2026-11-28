@@ -283,7 +283,8 @@ export const atelier = {
   enregistrerInstallation: (id: string, corps: Corps) => ecrire<{ client: string; cle: string }>(`${c(id)}/installation`, "PUT", corps),
   revoquerInstallation: (id: string) => ecrire<{ client: string; revoquee: boolean }>(`${c(id)}/installation`, "DELETE"),
   proposerImage: (id: string, corps: Corps) => ecrire<Corps>(`${c(id)}/installation/image`, "POST", corps),
-  releves: (jours: Jours) => lire<Releves>(`/releves?jours=${jours}`),
+  /** Le relevé chiffré des `jours` derniers jours : 1, 7 ou 30 pour les périodes de l'écran ; 31 pour un mois civil entier. */
+  releves: (jours: Jours | 31) => lire<Releves>(`/releves?jours=${jours}`),
   tarifs: () => lire<Tarifs>("/tarifs"),
   reglerTarifs: (corps: Corps) => ecrire<Tarifs>("/tarifs", "PUT", corps),
   alertesEnvoyees: () => lire<AlertesEnvoyees>("/alertes"),

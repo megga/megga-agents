@@ -22,7 +22,7 @@ import { preparer } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { T } from "@/lib/textes";
 import { baseVide, moteurParDefaut } from "../moteurs";
-import { baseEssai, colonnes, compte, membre, refusAsync, T0 } from "./aides";
+import { acces, baseEssai, colonnes, compte, membre, refusAsync, T0 } from "./aides";
 
 // Les comptes de la console et leur suspension : la liste, la fiche, les totaux de la vue d'ensemble ; suspendre, réactiver,
 // déconnecter partout, par l'adaptateur interne de Better Auth (ses routes HTTP de l'extension admin restent fermées).
@@ -380,7 +380,8 @@ describe("le dernier superadmin", () => {
     await db.ecrire("UPDATE \"user\" SET banned = ? WHERE id = 'lecteur'", true);
     // modifierMembre refuse de nommer superadmin un compte suspendu (equipe.test.ts) : une ligne d'avant, écrite à la main.
     await db.ecrire("UPDATE admin_membre SET role = 'superadmin' WHERE utilisateur = 'lecteur'");
-    const e = await refusAsync(() => retirerMembre(db, chef, "chef", T0));
+    // Retiré par un autre compte qui a le rôle (personne ne touche à sa propre ligne) : il reste le seul qui se connecte.
+    const e = await refusAsync(() => retirerMembre(db, acces({ utilisateur: "autre", superadmin: true }), "chef", T0));
     expect([e.statut, e.message]).toEqual([409, TA.dernierSuperadmin]);
     // Le superadmin suspendu, lui, peut perdre ce rôle : il en reste un qui se connecte.
     await modifierMembre(db, chef, "lecteur", { role: "lecture" }, T0);

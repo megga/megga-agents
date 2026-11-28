@@ -1,6 +1,7 @@
 import { Refus } from "@/lib/agents";
 import { DROITS, DROITS_EXTERNE, estDroit, SUPERADMIN, type Droit } from "./droits";
 import { TA } from "./textes";
+import type { EntreeSection, Section } from "./sections";
 
 // L'accès d'un membre : ses droits, son périmètre, et ce qu'il peut faire à l'équipe sans escalade.
 // Fonctions pures : la garde (garde.ts) les applique à chaque requête, l'écran ne fait que les suivre.
@@ -116,10 +117,14 @@ export function peutEcrireRole(a: Acces, droits: readonly Droit[], roleId: strin
   return peut(a, "equipe.gerer") && droitsTenus(a, droits);
 }
 
-/** Sans être superadmin, on ne touche ni à sa propre ligne ni à un superadmin. */
+/**
+ * Personne ne touche à sa propre ligne, pas même un superadmin (comme l'écran ; choix de Julien du 28.11.2026) ; sans être
+ * superadmin, on ne touche pas non plus à un superadmin.
+ */
 export function peutToucherMembre(a: Acces, cible: { utilisateur: string; role: string }): boolean {
+  if (cible.utilisateur === a.utilisateur) return false;
   if (a.superadmin) return true;
-  return peut(a, "equipe.gerer") && cible.utilisateur !== a.utilisateur && cible.role !== SUPERADMIN;
+  return peut(a, "equipe.gerer") && cible.role !== SUPERADMIN;
 }
 
 /** Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. */
@@ -177,6 +182,46 @@ export function entreesRail(a: Acces): { href: string; texte: string }[] {
 }
 
 /**
+ * Le rail « Dossiers » (toile Console MEGGA, choix de Julien du 27.11.2026) : cinq sections et les Réglages en bas. Chaque
+ * section regroupe des pages de l'admin d'avant, qui y restent atteignables par ses onglets tant qu'elles n'y sont pas fondues.
+ */
+// autres : les adresses d'avant que la section range (elles mènent à sa page), sans onglet à elles.
+const SECTIONS: readonly { section: Section; texte: string; pages: readonly { href: string; texte: string; droit: Droit | null }[]; autres?: string[] }[] = [
+  // Comptes et Installations fondus dans le dossier du client (lot D5) : leurs adresses d'avant mènent aux Clients.
+  { section: "clients", texte: TA.clients, pages: [{ href: "/admin/clients", texte: TA.clients, droit: "clients.voir" }],
+    autres: ["/admin/installations", "/admin/comptes"] },
+  { section: "vue", texte: TA.vueEnsemble, pages: [
+    { href: "/admin", texte: TA.vueEnsemble, droit: null },
+  ] },
+  // Argent en Dossiers (lot D3) : le mois en cours, Forfaits et Tarifs dans une liste ; les adresses d'avant (clients
+  // payants, coûts, tarifs, et ce qui vit encore sous /admin/payants) y restent rangées.
+  { section: "argent", texte: TA.argent, pages: [{ href: "/admin/argent", texte: TA.argent, droit: "couts.voir" }],
+    autres: ["/admin/payants", "/admin/couts", "/admin/tarifs"] },
+  { section: "journal", texte: TA.journal, pages: [{ href: "/admin/journal", texte: TA.journal, droit: "journal.voir" }] },
+  { section: "equipe", texte: TA.equipe, pages: [{ href: "/admin/equipe", texte: TA.equipe, droit: "equipe.gerer" }] },
+  // Les Réglages en Dossiers (lot D5) : Mon compte, ouvert à tout membre, Apparence, Alertes et Destinations ; Mon compte et les
+  // alertes d'avant y mènent.
+  { section: "reglages", texte: TA.reglages, pages: [{ href: "/admin/reglages", texte: TA.reglages, droit: null }], autres: ["/admin/compte", "/admin/alertes"] },
+];
+
+/** Les sections du rail que les droits du membre ouvrent, chacune vers sa première page ouverte ; une section sans page n'y est pas. */
+export function sectionsRail(a: Acces): EntreeSection[] {
+  return SECTIONS.flatMap((s) => {
+    const pages = s.pages.filter((p) => p.droit === null || peut(a, p.droit)).map(({ href, texte }) => ({ href, texte }));
+    if (!pages.length) return [];
+    return [{ section: s.section, href: pages[0].href, texte: s.texte, pages, ...(s.autres ? { autres: [...s.autres] } : {}) }];
+  });
+}
+
+/**
+ * L'onglet Accès d'un client (lot D5), dans son dossier que clients.voir ouvre (clients/[id]/layout.tsx) : ses comptes
+ * (comptes.voir), ses jetons et ses clés (acces.gerer), son pays (clients.creer).
+ */
+export function voitAccesClient(a: Acces): boolean {
+  return peut(a, "clients.voir") && (peut(a, "comptes.voir") || peut(a, "acces.gerer") || peut(a, "clients.creer"));
+}
+
+/**
  * Les onglets de la fiche d'un client que les droits du membre ouvrent. Installation : seulement hors Cloudflare (la zone
  * de sa configuration n'est pas servie par la porte). periode : l'onglet garde la période de l'adresse (avecPeriode).
  */
@@ -186,7 +231,7 @@ export function ongletsClient(a: Acces, id: string, horsCloudflare: boolean): { 
     { href: fiche, texte: TA.suivi, periode: true, ouvert: peut(a, "clients.voir") },
     { href: `${fiche}/alertes`, texte: TA.alertes, periode: true, ouvert: peut(a, "clients.voir") },
     { href: `${fiche}/versions`, texte: TA.versions, periode: false, ouvert: peut(a, "clients.voir") },
-    { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: peut(a, "acces.gerer") || peut(a, "clients.piloter") },
+    { href: `${fiche}/acces`, texte: TA.acces, periode: false, ouvert: voitAccesClient(a) },
     { href: `${fiche}/installation`, texte: TA.installation, periode: false, ouvert: horsCloudflare && peut(a, "clients.voir") },
   ];
   return onglets.filter((o) => o.ouvert).map(({ href, texte, periode }) => ({ href, texte, periode }));

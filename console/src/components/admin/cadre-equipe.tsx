@@ -3,10 +3,12 @@ import { LogoMegga } from "@/components/admin/logo-megga";
 import brio from "@/components/admin/mascottes/brio-jumelles.webp";
 import niloAgrippe from "@/components/admin/mascottes/nilo-agrippe.webp";
 import niloOuma from "@/components/admin/mascottes/nilo-ouma-accueil.webp";
+import { ActiverDossiers } from "@/components/admin/rail-dossiers";
 
 // Les écrans d'entrée de l'équipe de MEGGA (sa connexion, son code, l'invitation d'un membre), hors de la coquille de l'admin,
 // comme les écrans hors de l'app dans la maquette du logiciel : le logo MEGGA en haut à gauche, une fenêtre blanche au milieu,
-// le titre centré, des champs plats, les boutons à droite. Les couleurs et Poppins : .dossiers (globals.css). La tête GG
+// le titre centré, des champs plats, les boutons à droite. Les couleurs et Poppins : .dossiers (globals.css), et ActiverDossiers
+// pour ce qui s'ouvre en portail et le fond de la page, comme dans la coquille. La tête GG
 // (l'ancienne DA) n'y est plus.
 // Les mascottes (toile Console MEGGA, page Entrée, 27.11.2026) : sur grand écran, Brio à ses jumelles à gauche de la fenêtre,
 // Nilo et Ouma à droite, posés sur la même ligne ; plus étroit, Nilo seul, agrippé au haut de la fenêtre, qui descend pour lui
@@ -16,6 +18,7 @@ import niloOuma from "@/components/admin/mascottes/nilo-ouma-accueil.webp";
 export function CadreEquipe({ children }: { children: React.ReactNode }) {
   return (
     <div className={`dossiers ${poppins.variable} flex min-h-dvh flex-col overflow-x-clip bg-bg text-ink`}>
+      <ActiverDossiers classes={poppins.variable} />
       <header className="flex h-[78px] flex-none items-center px-8 max-[700px]:h-16 max-[700px]:px-5">
         <LogoMegga className="h-5 w-auto text-ink" />
       </header>

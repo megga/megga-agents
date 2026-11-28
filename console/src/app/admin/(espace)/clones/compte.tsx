@@ -11,9 +11,9 @@ import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 
-// Les gestes sur un compte de la console, chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou
-// réactiver ; déconnecter partout, s'il a des sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La page
-// ne les montre qu'au membre qui en a la main.
+// Les gestes sur le compte d'un titulaire de clone, dans sa fiche de l'écran Clones (lot D5, depuis l'écran Comptes fondu),
+// chacun derrière une confirmation qui dit son effet : suspendre (avec un motif) ou réactiver ; déconnecter partout, s'il a des
+// sessions ouvertes ; retirer sa double authentification, s'il l'a posée. La fiche ne les montre qu'au membre qui en a la main.
 
 const adresse = (id: string) => `/api/admin/comptes/${encodeURIComponent(id)}`;
 
@@ -59,7 +59,6 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {!main ? null : suspendu ? (
           <Confirmation
             titre={TA.reactiverTitre(nom)}
-            effet={TA.effetReactiver}
             bouton={TA.reactiver}
             onConfirmer={() => agir(`${adresse(id)}/suspension`, "DELETE", undefined, TA.compteReactive)}
           >
@@ -68,8 +67,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         ) : (
           <Confirmation
             titre={TA.suspendreTitre(nom)}
-            effet={TA.effetSuspendre}
             bouton={TA.suspendre}
+            rouge
             desactive={!motif.trim()}
             onConfirmer={async () => {
               await agir(`${adresse(id)}/suspension`, "POST", { motif: motif.trim() }, TA.compteSuspenduFait);
@@ -82,8 +81,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {main && sessions > 0 && (
           <Confirmation
             titre={TA.deconnecterTitre(nom)}
-            effet={TA.effetDeconnecter}
             bouton={TA.deconnecterPartout}
+            rouge
             onConfirmer={() => agir(`${adresse(id)}/sessions`, "DELETE", undefined, TA.sessionsFermees)}
           >
             {TA.deconnecterPartout}
@@ -92,8 +91,8 @@ export function GestesCompte({ id, nom, suspendu, sessions, deuxFacteurs, main =
         {deuxFacteurs && (
           <Confirmation
             titre={TS.retirerPour(nom)}
-            effet={TS.effetRetirerPour}
             bouton={TS.retirer}
+            rouge
             onConfirmer={() => agir(`${adresse(id)}/double-authentification`, "DELETE", undefined, TS.retiree)}
           >
             {TS.retirerDoubleAuthentification}

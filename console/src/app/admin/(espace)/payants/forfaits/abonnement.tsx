@@ -7,6 +7,7 @@ import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { Liste } from "@/components/admin/liste";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Abonnement, Forfait } from "@/lib/admin/atelier";
@@ -14,9 +15,10 @@ import type { ChampErreur } from "@/lib/admin/champs";
 import { TA } from "@/lib/admin/textes";
 
 // L'abonnement d'un client (tarifs.regler) et ses recharges achetées hors Stripe. Choisir un client déjà abonné reprend son
-// abonnement ; chaque envoi se confirme, l'atelier valide.
+// abonnement ; chaque envoi se confirme, l'atelier valide. Les choix se font dans nos listes dessinées (lot D6).
 
-type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null };
+/** Un client à choisir ; relié à Stripe, ses recharges passent par sa carte, jamais par une recharge ajoutée à la main. */
+type ClientChoix = { id: string; nom: string; abonnement: Abonnement | null; stripeRelie: boolean };
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const vide = (forfait: string): Abonnement => ({ forfait, rythme: "mensuel", statut: "essai", debut: aujourdhui(), seuil_recharge: null });
@@ -31,8 +33,11 @@ function Champ({ id, titre, children }: { id: string; titre: string; children: R
   );
 }
 
-/** Le lien de paiement Stripe et le portail du client abonné : chaque lien se confirme, puis se montre pour être envoyé. */
-function Paiement({ id }: { id: string }) {
+/**
+ * Le lien de paiement Stripe (un abonné pas encore relié) ou son portail (relié) : le lien se confirme, puis se montre pour
+ * être envoyé. L'atelier refuserait l'autre.
+ */
+function Paiement({ id, relie }: { id: string; relie: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [copie, setCopie] = useState(false);
   const geste = (quoi: "lien" | "portail") => async () => {
@@ -44,12 +49,15 @@ function Paiement({ id }: { id: string }) {
     <div className="flex flex-col gap-2">
       <span className={etiquette}>{TA.paiement}</span>
       <div className="flex flex-wrap gap-2">
-        <Confirmation titre={TA.lienPaiementTitre} effet={TA.lienPaiementEffet} bouton={TA.lienPaiement} onConfirmer={geste("lien")}>
-          {TA.lienPaiement}
-        </Confirmation>
-        <Confirmation titre={TA.portailPaiementTitre} effet={TA.portailPaiementEffet} bouton={TA.portailPaiement} onConfirmer={geste("portail")}>
-          {TA.portailPaiement}
-        </Confirmation>
+        {relie ? (
+          <Confirmation titre={TA.portailPaiementTitre} bouton={TA.portailPaiement} onConfirmer={geste("portail")}>
+            {TA.portailPaiement}
+          </Confirmation>
+        ) : (
+          <Confirmation titre={TA.lienPaiementTitre} bouton={TA.lienPaiement} onConfirmer={geste("lien")}>
+            {TA.lienPaiement}
+          </Confirmation>
+        )}
       </div>
       {url && (
         <div className="flex min-w-0 flex-col gap-2">
@@ -104,25 +112,21 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
       <form onSubmit={avant(TA.abonnementQuestion, TA.enregistrer, enregistrer)} className="flex flex-col gap-3">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
           <Champ id="abonnement-client" titre={TA.client}>
-            <select id="abonnement-client" required value={client} onChange={(e) => choisir(e.target.value)} className={"trait " + champ}>
-              <option value="" disabled>{TA.choisirClient}</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-            </select>
+            <Liste id="abonnement-client" bouton={"trait " + champ} placeholder={TA.choisirClient} valeur={client || null}
+              choix={clients.map((c) => ({ valeur: c.id, nom: c.nom }))} onChoix={(v) => v && choisir(v)} />
           </Champ>
           <Champ id="abonnement-forfait" titre={TA.forfait}>
-            <select id="abonnement-forfait" value={a.forfait} onChange={(e) => setA({ ...a, forfait: e.target.value })} className={"trait " + champ}>
-              {forfaits.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
-            </select>
+            <Liste id="abonnement-forfait" bouton={"trait " + champ} valeur={a.forfait}
+              choix={forfaits.map((f) => ({ valeur: f.id, nom: f.nom }))} onChoix={(v) => setA({ ...a, forfait: v })} />
           </Champ>
           <Champ id="abonnement-rythme" titre={TA.rythme}>
-            <select id="abonnement-rythme" value={a.rythme} onChange={(e) => setA({ ...a, rythme: e.target.value as Abonnement["rythme"] })} className={"trait " + champ}>
-              {(["mensuel", "annuel"] as const).map((r) => <option key={r} value={r}>{TA.rythmes[r]}</option>)}
-            </select>
+            <Liste id="abonnement-rythme" bouton={"trait " + champ} valeur={a.rythme}
+              choix={(["mensuel", "annuel"] as const).map((r) => ({ valeur: r, nom: TA.rythmes[r] }))} onChoix={(v) => setA({ ...a, rythme: v })} />
           </Champ>
           <Champ id="abonnement-statut" titre={TA.statut}>
-            <select id="abonnement-statut" value={a.statut} onChange={(e) => setA({ ...a, statut: e.target.value as Abonnement["statut"] })} className={"trait " + champ}>
-              {(["essai", "actif", "retard", "parti"] as const).map((s) => <option key={s} value={s}>{TA.statutsAbonnement[s]}</option>)}
-            </select>
+            <Liste id="abonnement-statut" bouton={"trait " + champ} valeur={a.statut}
+              choix={(["essai", "actif", "retard", "parti"] as const).map((s) => ({ valeur: s, nom: TA.statutsAbonnement[s] }))}
+              onChoix={(v) => setA({ ...a, statut: v })} />
           </Champ>
           <Champ id="abonnement-debut" titre={TA.debutAbonnement}>
             <Input id="abonnement-debut" type="date" value={a.debut} onChange={(e) => setA({ ...a, debut: e.target.value })} className={champ} />
@@ -140,8 +144,8 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
           {choisi?.abonnement && (
             <Confirmation
               titre={TA.retirerAbonnementTitre}
-              effet={TA.retirerAbonnementEffet}
               bouton={TA.retirer}
+              rouge
               onConfirmer={async () => {
                 await envoyer(adresse(client, "abonnement"), "DELETE");
                 setFait(TA.abonnementRetire);
@@ -153,7 +157,7 @@ export function FormAbonnement({ clients, forfaits }: { clients: ClientChoix[]; 
           )}
         </div>
       </form>
-      {choisi?.abonnement && <Paiement key={client} id={client} />}
+      {choisi?.abonnement && <Paiement key={client} id={client} relie={choisi.stripeRelie} />}
       {fenetre}
     </section>
   );
@@ -188,10 +192,8 @@ export function FormRecharge({ clients }: { clients: ClientChoix[] }) {
       <form onSubmit={avant(TA.rechargeQuestion, TA.ajouterRecharge, ajouter)} className="flex flex-col gap-3">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
           <Champ id="recharge-client" titre={TA.client}>
-            <select id="recharge-client" required value={client} onChange={(e) => setClient(e.target.value)} className={"trait " + champ}>
-              <option value="" disabled>{TA.choisirClient}</option>
-              {clients.filter((c) => c.abonnement).map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-            </select>
+            <Liste id="recharge-client" bouton={"trait " + champ} placeholder={TA.choisirClient} valeur={client || null}
+              choix={clients.filter((c) => c.abonnement && !c.stripeRelie).map((c) => ({ valeur: c.id, nom: c.nom }))} onChoix={(v) => v && setClient(v)} />
           </Champ>
           <Champ id="recharge-conversations" titre={TA.conversations}>
             <Input id="recharge-conversations" type="number" inputMode="numeric" min={1} required value={conversations}
