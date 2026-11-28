@@ -8,6 +8,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import time
 import uuid
 
@@ -466,8 +467,12 @@ def test_le_suivi_ne_porte_jamais_une_conversation(canal):
     p.transport = Espionne()
     c.tour(p)
     envoye = vus[0]
+    # Les heures du relevé (time.time(), six décimales) contiennent parfois « 4321 » par hasard : une valeur privée ne
+    # compte que si elle n'est pas noyée dans un nombre plus long.
     for prive in ("4321", "rappelez-moi", "41790000000", "79 123 45 67", "secret"):
-        assert prive not in envoye
+        assert not re.search(rf"(?<![\d.]){re.escape(prive)}(?![\d.])", envoye), prive
+    assert re.search(r"(?<![\d.])4321(?![\d.])", '{"t": 1795874321.73, "u": 17958.4321}') is None
+    assert re.search(r"(?<![\d.])4321(?![\d.])", '{"texte": "code 4321, merci"}')
     s = c.t.get("/atelier/clients/exemple/suivi?jours=7", headers=MEGGA).json()
     assert s["activite"]["journal"]["voix_caracteres"]["quantite"] == 120 and s["periode_jours"] == 7
     assert "couts" in s and s["installation"]["pilotage"] == "suivi"
