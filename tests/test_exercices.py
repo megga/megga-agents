@@ -138,25 +138,29 @@ def test_exercice_restauration_depuis_un_export(banc, tmp_path):
 
 
 def test_exercice_panne_brutale_sous_ecriture(banc):
+    # L'exercice vérifie qu'une écriture était acquittée juste avant le coup (troisième relecture : la clé d'essai, à 30
+    # messages par minute, et la limite de 20 messages par personne arrêtaient les écrivains bien avant la panne, et
+    # « 0 perdu » était acquis d'avance). La clé au débit le plus haut (600 par minute) ; chaque écrivain change de personne
+    # tous les 15 messages et écrit 4 tours par seconde, sous ces deux limites (noyau/api.py).
+    banc.par_minute = 600
     p = banc.demarrer()
-    acquittes: dict[str, list[tuple[int, float]]] = {"a": [], "b": []}
+    acquittes: dict[str, list[tuple[int, float]]] = {}
     arret = threading.Event()
 
     def ecrire(qui):
         i = 0
         while not arret.is_set():
+            personne = f"panne-{qui}-{i // 15}"
             try:
-                if banc.message(f"tour {i}", personne=f"panne-{qui}")[0] == 200:
-                    acquittes[qui].append((i, time.time()))
-                    i += 1
-                else:
-                    # La clé d'essai est limitée à 30 messages par minute : au-delà, une pause, sinon la boucle ouvre des
-                    # milliers de connexions refusées et épuise les ports du poste.
-                    arret.wait(0.5)
+                statut = banc.message(f"tour {i}", personne=personne)[0]
             except OSError:
                 return
+            if statut == 200:
+                acquittes.setdefault(personne, []).append((i % 15, time.time()))
+                i += 1
+            arret.wait(0.25)
 
-    fils = [threading.Thread(target=ecrire, args=(q,)) for q in acquittes]  # deux personnes à la fois, comme sur le banc
+    fils = [threading.Thread(target=ecrire, args=(q,)) for q in ("a", "b")]  # deux écrivains à la fois, comme sur le banc
     for f in fils:
         f.start()
     time.sleep(12.0)
@@ -171,15 +175,18 @@ def test_exercice_panne_brutale_sous_ecriture(banc):
     t0 = time.monotonic()
     p = banc.demarrer()
     redemarrage_s = time.monotonic() - t0
-    gardes = {q: recus(banc, f"api:essai:panne-{q}") for q in acquittes}
-    perdus = [a for q in acquittes for a in acquittes[q] if a[0] >= gardes[q]]
+    gardes = {x: recus(banc, f"api:essai:{x}") for x in acquittes}
+    perdus = [a for x, v in acquittes.items() for a in v if a[0] >= gardes[x]]
     perte_s = round(tue - min((a[1] for a in perdus), default=tue), 2)
+    dernier_s = round(tue - max(a[1] for v in acquittes.values() for a in v if a[1] <= tue), 2)
+    assert dernier_s <= 1.0, f"aucune écriture acquittée dans la seconde d'avant la panne ({dernier_s} s) : l'exercice ne prouve rien"
     # La base restaurée est un préfixe exact de ce qui a été écrit : rien d'acquitté avant la perte ne manque.
-    assert all(gardes[q] <= len(acquittes[q]) + 1 for q in acquittes)
+    assert all(gardes[x] <= len(acquittes[x]) + 1 for x in acquittes)
     assert perte_s <= 2.0, (perte_s, len(perdus), ecart)
     assert banc.arreter(p)[0] == 0
     noter("panne_brutale", tours_acquittes=sum(len(v) for v in acquittes.values()), tours_gardes=sum(gardes.values()), tours_perdus=len(perdus),
-          perte_s=perte_s, redemarrage_s=round(redemarrage_s, 2), ecart_avant={k: ecart.get(k) for k in ("ecart_txid", "ecart_s")})
+          perte_s=perte_s, dernier_acquitte_avant_panne_s=dernier_s, redemarrage_s=round(redemarrage_s, 2),
+          ecart_avant={k: ecart.get(k) for k in ("ecart_txid", "ecart_s")})
 
 
 def test_exercice_bascule_de_lignee_interrompue(banc):

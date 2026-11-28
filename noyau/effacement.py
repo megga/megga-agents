@@ -12,8 +12,12 @@ de la base dont l'empreinte est au registre est effacée de nouveau (rejouer), m
 demande (plus une marge de 5 minutes) : une personne effacée qui revient plus tard garde ce qu'elle a écrit depuis
 (relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée.
 
+Une règle apprise « pour une personne » la nomme (packs/immobilier/travail.py) : elle part quand ce nom est l'un de
+ceux que la base lui donne (contact, partenaire), sans tenir compte de la casse ni des espaces.
+
 Limite écrite : une mention de la personne dans le texte d'un autre (un gestionnaire qui cite son numéro dans un
-message) n'est pas cherchée ; seules les colonnes qui la désignent le sont.
+message), ou une règle qui la nomme autrement (un surnom), n'est pas cherchée ; seules les colonnes qui la désignent
+le sont.
 
 Ligne de commande (l'amorce, avant le lancement de Litestream ; le registre arrive sur l'entrée standard, jamais sur le
 disque ni dans un environnement) :
@@ -96,6 +100,21 @@ def _avant(t, avant: float | None):
     return or_(t.c[col].is_(None), t.c[col] <= avant)
 
 
+def _nom(x) -> str:
+    """Un nom comparable : espaces resserrés, casse repliée."""
+    return " ".join(str(x or "").split()).casefold()
+
+
+def _noms(c, tables: dict, personne: str) -> set[str]:
+    """Les noms que la base donne à la personne (contact, partenaire) : ceux qu'une règle peut employer pour la viser."""
+    noms: set[str] = set()
+    for table in ("megga_contacts", "megga_partenaires"):
+        t = tables.get(table)
+        if t is not None and "nom" in t.c and "personne" in t.c:
+            noms.update(_nom(v) for (v,) in c.execute(select(t.c.nom).where(t.c.personne == personne)))
+    return {n for n in noms if len(n) >= 2}
+
+
 def effacer(url: str, personne: str, avant: float | None = None) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées ou
     vidées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure (le rejeu)."""
@@ -110,6 +129,19 @@ def effacer(url: str, personne: str, avant: float | None = None) -> dict[str, in
             if n:
                 comptes[nom] = comptes.get(nom, 0) + n
 
+        # Une règle « pour une personne » la désigne par le nom que lui donne le gestionnaire (packs/immobilier/travail.py),
+        # jamais par son numéro : elle part avec la personne quand ce nom est l'un des siens (son nom de contact, son nom de
+        # partenaire), lus avant que leurs lignes partent. La comparaison (casse, espaces) se fait ici, pareille sur les deux
+        # moteurs (troisième relecture de la phase 3).
+        noms = _noms(c, tables, personne)
+        if noms and "megga_regles" in tables:
+            r = tables["megga_regles"]
+            q = select(r.c.id, r.c.qui).where(r.c.portee == "personne", r.c.qui.is_not(None))
+            if (borne := _avant(r, avant)) is not None:
+                q = q.where(borne)
+            ids = [i for i, qui in c.execute(q) if _nom(qui) in noms]
+            if ids:
+                compter(r.name, c.execute(delete(r).where(r.c.id.in_(ids))).rowcount)
         # Les propositions des demandes de la personne (sans clé étrangère) partent avec elles.
         if "megga_demandes" in tables and "megga_propositions" in tables:
             d, p = tables["megga_demandes"], tables["megga_propositions"]

@@ -65,7 +65,7 @@
   // (wrangler email sending enable notifications.megga.ai) : le courrier de megga.ai n'est pas touché.
   // SAUVEGARDES_CLE_PUBLIQUE : la clé publique des exports chiffrés (X25519, base64 ; noyau/sauvegarde.py cles), jamais la
   // privée, qui vit hors de la plateforme (question 7 du plan). Vide : aucun export (jamais un export en clair).
-  "vars": { "PORTE_URL": "https://megga-agents.api-963.workers.dev", "API_HOTE": "api.megga.ai", "COURRIEL_DE": "alertes@notifications.megga.ai", "SAUVEGARDES_CLE_PUBLIQUE": "" },
+  "vars": { "PORTE_URL": "https://megga-agents.api-963.workers.dev", "API_HOTE": "api.megga.ai", "COURRIEL_DE": "alertes@notifications.megga.ai", "SAUVEGARDES_CLE_PUBLIQUE": "", "CLIENT_EXERCICES": "" },
   // Les alertes envoyées (20.11.2026) : l'évaluation toutes les 5 minutes, et les courriels par Email Service.
   "triggers": { "crons": ["*/5 * * * *"] },
   "send_email": [{ "name": "COURRIEL" }],

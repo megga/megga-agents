@@ -1,0 +1,44 @@
+{
+  "quand": "2026-11-28",
+  "lieu": "le banc megga-agents-banc déployé (version ac10d2fc, code de 6cb25e3, image de production de la phase 3), conteneurs basic en juridiction UE, amd64 natif ; aucun redéploiement",
+  "commande": "ETAPES=3 .venv/bin/python banc/scenario_phase3.py https://megga-agents-banc.api-963.workers.dev <fichier du jeton> <clé privée d'essai> <sortie> <cellule>",
+  "ecriture": "deux écrivains, un tour par seconde chacun (la clé du banc : 60 par minute), une personne neuve tous les 15 messages (20 au plus par personne en 10 minutes) ; destroy() après 20 s",
+  "passages": {
+    "p3-banc-5": {
+      "resultat": "échec : le redémarrage après la panne n'a pas répondu dans le délai du banc (120 s) ; l'alarme de veille ne relance qu'au plus tard 4 minutes après ; le scénario attendait 400 s ; cellule gelée",
+      "debut": "2026-11-28T14:42:38Z",
+      "0_demarrage": {
+        "attente_s": 13.4,
+        "demarre_ms": 10883,
+        "image_neuve": true,
+        "redemarrages_pour_l_image": 0
+      }
+    },
+    "p3-banc-6": {
+      "debut": "2026-11-28T14:51:35Z",
+      "0_demarrage": {
+        "attente_s": 13.3,
+        "demarre_ms": 13268,
+        "image_neuve": true,
+        "redemarrages_pour_l_image": 0
+      },
+      "3_panne_brutale": {
+        "acquittes": 26,
+        "gardes": 26,
+        "perdus": 0,
+        "perte_s": 0.0,
+        "dernier_acquitte_avant_panne_s": 0.05,
+        "personnes": 2,
+        "redemarrage_s": 14.1,
+        "ecart_avant": {
+          "txid": 18,
+          "txid_recopie": 17,
+          "ecart_txid": 1,
+          "ecart_s": 0.4
+        }
+      },
+      "fin": "2026-11-28T14:52:25Z"
+    }
+  },
+  "fin": "les deux cellules gelées, sans conteneur (GET /p1/etat : conteneur false)"
+}

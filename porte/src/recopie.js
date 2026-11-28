@@ -59,6 +59,10 @@ export const FENETRE_TXID = 100;
 // soit 7 à 8 jours selon l'heure du dernier instantané). Une lignée abandonnée se garde jusqu'à ce que son dernier
 // point en sorte, puis la porte la supprime (plan, 5.9).
 export const RETENTION_LIGNEE_MS = 192 * 3_600_000;
+// La fenêtre garantie : un instantané par jour, gardé 192 heures, donne au moins 168 heures (phase-3.md, 2.3). Un instant
+// plus ancien est refusé avant tout gel (troisième relecture : accepté, il gelait la cellule pour un échec probable de
+// Litestream, « no matching backup files »). Au-delà, un export.
+export const FENETRE_RESTAURATION_MS = 168 * 3_600_000;
 // Le service « restauration » : au-delà, il est arrêté et la restauration est un échec (la lignée reste abandonnée).
 // Une base de 1 Go : l'import (jusqu'à une heure) puis la recopie (15 minutes au plus) ; avec de la marge.
 export const RESTAURATION_MAX_MS = 2 * 60 * 60_000;
@@ -251,6 +255,11 @@ export class EtatRecopie {
       await this.attendre(100);
       this.purgerTickets();
     }
+    // L'attente laisse passer d'autres événements : une restauration ouverte, ou un autre bail tiré pendant elle, se
+    // revérifie avant de tirer le bail (troisième relecture : le second bail écrasait le premier sans le retirer).
+    if (this.attendu(r, service) || e.bail) {
+      throw new RefusRecopie("restauration", e.bail ? "un autre bail a été tiré pendant l'attente" : "la restauration a changé pendant l'attente");
+    }
     const encore = this.ticketsDe(retires).length;
     const attente_ms = this.maintenant() - debut;
     let lignee_neuve = false;
@@ -278,6 +287,13 @@ export class EtatRecopie {
     e.bail = { id: aleatoire(), secret: aleatoire(), remis: false, depuis: this.maintenant(), service, lignee, source: restaurer ? r.source : e.source };
     await this.enregistrer();
     return { bail: e.bail.id, lignee, source: e.bail.source, attente_ms, lignee_neuve };
+  }
+
+  /** Vrai si l'état de la restauration ne permet plus de tirer ce bail (`r` : la restauration vue avant l'attente). */
+  attendu(r, service) {
+    const maintenant = this.etat.restauration;
+    if (service === "restauration") return maintenant !== r || maintenant?.etape !== "service";
+    return Boolean(maintenant) && !["finie", "echec"].includes(maintenant.etape);
   }
 
   /** Retire le bail courant (après l'arrêt du conteneur, ou pour couper un conteneur périmé). */
@@ -321,13 +337,15 @@ export class EtatRecopie {
    * GET /_etat : la lignée et les témoins ; le secret une seule fois par bail (au premier appel, celui de l'amorce).
    * `protocoles` : les versions que l'amorce annonce (x-megga-protocoles) ; sans annonce, une amorce d'avant la phase 3,
    * à qui l'échange répond en version 1. Le service « restauration » exige la version 2 : sur une image trop ancienne,
-   * la restauration échoue tout de suite (au lieu d'attendre son délai), avec la raison.
+   * la restauration échoue tout de suite (au lieu d'attendre son délai), avec la raison. La version ne se juge que pour
+   * l'amorce (/_etat passe toujours la liste, vide pour une ancienne) : le témoin lu avant un DeleteObjects de
+   * Litestream, qui n'annonce rien, ne fait jamais échouer une restauration (troisième relecture).
    */
   async pourReserve({ bail, remettre = false, protocoles = null }) {
     const e = await this.charger();
     if (!this.bailValide(bail)) return { ok: false, code: "bail" };
     const v = Array.isArray(protocoles) && protocoles.includes(PROTOCOLE) ? PROTOCOLE : 1;
-    if (v < 2 && e.bail.service === "restauration") {
+    if (Array.isArray(protocoles) && v < 2 && e.bail.service === "restauration") {
       const r = e.restauration;
       if (r?.etape === "service" && !r.rapport) {
         r.rapport = { ok: false, raison: "image trop ancienne pour le service de restauration (échange en version 1)", quand: this.maintenant() };
@@ -483,7 +501,7 @@ export class EtatRecopie {
     const e = this.etat;
     const m = this.maintenant();
     if (!Number.isFinite(quand) || quand > m) throw new RefusRecopie("restauration", "instant invalide ou dans le futur");
-    if (quand < m - RETENTION_LIGNEE_MS) throw new RefusRecopie("restauration", "instant hors de la fenêtre de restauration");
+    if (quand < m - FENETRE_RESTAURATION_MS) throw new RefusRecopie("restauration", "instant hors de la fenêtre de restauration (7 jours)");
     const candidates = Object.entries(e.lignees ?? {})
       .map(([n, l]) => ({ n: Number(n), ...l }))
       // Seule une lignée qui a été la courante (ouverte) : la lignée d'une restauration abandonnée n'a jamais servi, et ses

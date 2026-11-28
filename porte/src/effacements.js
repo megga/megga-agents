@@ -61,12 +61,13 @@ export class Registre {
    * gardé) : leurs messages de ce webhook ne doivent plus être lus au rejeu.
    */
   async effacesApres(personnes, quandMs) {
-    const lues = await this.stockage.list({ prefix: PREFIXE });
-    if (!lues.size) return [];
-    const cle = await this.cle();
+    // Une lecture par expéditeur, jamais tout le registre : un rejeu de milliers de webhooks sur un registre long reste
+    // court (troisième relecture). Sans clé, personne n'a jamais été effacée ici.
+    const cle = await this.stockage.get(CLE);
+    if (!cle) return [];
     const sortie = [];
     for (const p of new Set(personnes)) {
-      const v = lues.get(PREFIXE + (await empreinte(cle, p)));
+      const v = await this.stockage.get(PREFIXE + (await empreinte(cle, p)));
       if (v && Number(v.quand) >= quandMs) sortie.push(p);
     }
     return sortie;

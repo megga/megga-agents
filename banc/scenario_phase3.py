@@ -159,20 +159,25 @@ if "2" in ETAPES:
     noter("2_export", {"export": {k: x.get(k) for k in ("octets", "lignes", "duree_s")}, "export_appel_s": export_s, "restauration": h, "fini_s": fini, "rto_s": retour,
                        "recus": n})
 
-# 3. Une panne brutale sous écriture : deux écrivains, puis destroy().
+# 3. Une panne brutale sous écriture : deux écrivains, puis destroy(). Chaque écrivain change de personne tous les 15
+# messages (20 au plus par personne en 10 minutes, noyau/garde.py) et écrit un tour par seconde (la clé du banc : 60 par
+# minute) : il écrit encore au moment du coup (troisième relecture : un écrivain par personne s'arrêtait à 20 messages,
+# bien avant la panne, et « 0 perdu » était acquis d'avance).
 if "3" in ETAPES:
     R.setdefault("redemarrages_pour_l_image", []).append(s_assurer_de_l_image())
-    acquittes = []
+    acquittes = {}
     arret = threading.Event()
 
 
     def ecrire(qui):
         i = 0
         while not arret.is_set():
-            r = p1("message", {"texte": f"{qui} {i}", "personne": f"panne-{qui}"}, delai=60)
+            personne = f"panne-{qui}-{i // 15}"
+            r = p1("message", {"texte": f"{qui} {i}", "personne": personne}, delai=60)
             if r.get("statut") == 200:
-                acquittes.append((qui, i, time.time()))
-            i += 1
+                acquittes.setdefault(personne, []).append((i % 15, time.time()))
+                i += 1
+            arret.wait(1.0)
 
 
     fils = [threading.Thread(target=ecrire, args=(q,)) for q in ("a", "b")]
@@ -187,13 +192,20 @@ if "3" in ETAPES:
         f.join(timeout=90)
     t0 = time.time()
     p1("lancer", {})
-    _, s = attendre(en_service, 400)
+    # Après un destroy(), le premier démarrage peut ne pas répondre (vu sur p3-banc-5) : l'alarme de veille relance au
+    # plus tard 4 minutes après ; d'où une attente de 15 minutes, et le retour au service mesuré tel quel.
+    _, s = attendre(en_service, 900)
     verifier(s is not None, "la cellule ne revient pas après la panne")
-    gardes = {q: recus(f"panne-{q}") for q in ("a", "b")}
-    perdus = [a for a in acquittes if a[1] >= gardes[a[0]]]
-    perte_s = round(tue["tue"] / 1000 - min((a[2] for a in perdus), default=tue["tue"] / 1000), 2)
-    noter("3_panne_brutale", {"acquittes": len(acquittes), "gardes": gardes, "perdus": len(perdus), "perte_s": perte_s, "redemarrage_s": round(time.time() - t0, 1),
+    gardes = {x: recus(x) for x in acquittes}
+    perdus = [a for x, v in acquittes.items() for a in v if a[0] >= gardes[x]]
+    t_panne = tue["tue"] / 1000
+    perte_s = round(t_panne - min((a[1] for a in perdus), default=t_panne), 2)
+    avant = [a[1] for v in acquittes.values() for a in v if a[1] <= t_panne]
+    noter("3_panne_brutale", {"acquittes": sum(len(v) for v in acquittes.values()), "gardes": sum(gardes.values()), "perdus": len(perdus), "perte_s": perte_s,
+                              "dernier_acquitte_avant_panne_s": round(t_panne - max(avant), 2) if avant else None,
+                              "personnes": len(acquittes), "redemarrage_s": round(time.time() - t0, 1),
                               "ecart_avant": {k: ecart_avant.get(k) for k in ("txid", "txid_recopie", "ecart_txid", "ecart_s")}})
+    verifier(all(gardes[x] <= len(acquittes[x]) + 1 for x in acquittes), "la base gardée n'est pas un préfixe de ce qui a été écrit")
 
 # 4. Une bascule de lignée interrompue : le compte rendu du service perdu, la lignée neuve abandonnée.
 if "4" in ETAPES:

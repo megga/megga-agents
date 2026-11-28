@@ -204,6 +204,9 @@ class FauxClaude(BaseHTTPRequestHandler):
 class Banc:
     """La réserve locale (Node), un faux Claude, et une amorce par démarrage, comme un conteneur."""
 
+    # Le débit de la clé d'essai (noyau/api.py) : 30 par défaut ; la panne brutale en prend plus, pour écrire jusqu'au coup.
+    par_minute = 30
+
     def __init__(self, dossier: Path):
         self.dossier = dossier
         self.donnees = dossier / "data"
@@ -274,7 +277,7 @@ class Banc:
             from noyau.api import nouvelle_cle
 
             ident, self.cle, empreinte = nouvelle_cle()
-            statut, _ = lire(f"http://127.0.0.1:{self.port}/interne/cles", "POST", {"id": ident, "logiciel": "essai", "empreinte": empreinte, "par_minute": 30},
+            statut, _ = lire(f"http://127.0.0.1:{self.port}/interne/cles", "POST", {"id": ident, "logiciel": "essai", "empreinte": empreinte, "par_minute": self.par_minute},
                              {"x-megga-interne": "interne"})
             assert statut == 200
         return lire(f"http://127.0.0.1:{self.port}/api/messages", "POST", {"personne": personne, "texte": texte},

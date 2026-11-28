@@ -21,8 +21,9 @@ const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes
 const VERIFICATION_MS = 90 * 1000;
 // Pendant le gel (plan de la base chez Cloudflare, 5.6), les routes répondent 503 avec ce délai avant de réessayer.
 const GEL_REESSAI_S = 60;
-// Pendant le gel, chaque webhook est gardé sous sa propre clé, sans limite d'âge, jusqu'à ce nombre ; au-delà, 503, et
-// Meta le renvoie plus tard. Une alerte à 100 (plan, 2.2). Revue de sécurité de la phase 1, constat 3.
+// Pendant le gel, chaque webhook est gardé sous sa propre clé, sans limite d'âge, jusqu'à ce nombre ; au-delà, il est
+// perdu (la porte a déjà répondu à Meta : troisième relecture de la phase 3, R35). Une alerte à 100 et au plafond
+// (plan, 2.2). Revue de sécurité de la phase 1, constat 3.
 const GEL_GARDES_MAX = 5000;
 const GARDES_ALERTE = 100;
 // Après un refus de l'amorce, le prochain démarrage attend, de plus en plus : une recopie abîmée ne fait pas restaurer
@@ -144,19 +145,29 @@ class Conteneur extends DurableObject {
   }
 
   /** POST /_restauration de la réserve : le compte rendu du service « restauration ». */
-  reserveRestauration(a) {
+  async reserveRestauration(a) {
+    // L'exercice de la bascule interrompue (exercice("perdre_rapport")) : une fois, la réserve répond et rien n'est noté.
+    if (await this.ctx.storage.get("exercice_perdre_rapport")) {
+      await this.ctx.storage.delete("exercice_perdre_rapport");
+      return { ok: true };
+    }
     return this.recopie().compteRenduRestauration(a);
   }
 
   // Les appels de la réserve (src/reserve.js), par RPC : l'objet décide de chaque écriture.
   /**
-   * GET /_etat de la réserve. Une amorce d'avant la phase 3 (échange en version 1) ne rejoue pas le registre
-   * d'effacements : refusée tant que le registre n'est pas vide, avec une alerte (seconde relecture de la phase 3) ; la
-   * cellule repart quand la plateforme sert la nouvelle image.
+   * GET /_etat de la réserve, et le témoin avant un DeleteObjects. Une amorce d'avant la phase 3 (échange en version 1)
+   * ne rejoue pas le registre d'effacements : refusée tant que le registre n'est pas vide, avec une alerte (seconde
+   * relecture de la phase 3) ; la cellule repart quand la plateforme sert la nouvelle image. La version ne se négocie
+   * qu'avec l'amorce, sur /_etat, qui passe toujours `protocoles` (une liste vide pour une ancienne) : Litestream
+   * n'annonce rien, et ses suppressions ne se refusent jamais pour la version (troisième relecture).
    */
   async reserveEtat(a) {
     const v2 = Array.isArray(a?.protocoles) && a.protocoles.includes(PROTOCOLE);
-    if (!v2 && (await this.registre().nombre()) > 0) {
+    // Les versions annoncées par la dernière amorce : l'image du dernier démarrage, lisible dans GET …/base (troisième
+    // relecture : rien ne disait quelle image servait une cellule de megga-agents après un déploiement).
+    if (Array.isArray(a?.protocoles)) await this.ctx.storage.put("amorce", { protocoles: a.protocoles, quand: Date.now() });
+    if (Array.isArray(a?.protocoles) && !v2 && (await this.registre().nombre()) > 0) {
       await this.noterAlerte("refus", "image trop ancienne pour rejouer le registre d'effacements : nouvel essai plus tard");
       return { ok: false, code: "version" };
     }
@@ -234,7 +245,7 @@ class Conteneur extends DurableObject {
     return {
       gel: await this.gel(), recopie: await this.recopie().resume(), conteneur: Boolean(this.ctx.container?.running), versions: this.versions(),
       restaurations: (await lire("restaurations")) ?? [], exports: (await lire("exports")) ?? null, sli: (await lire("base_sli")) ?? null,
-      effacements: await this.registre().nombre(), audit: ((await lire("audit")) ?? []).slice(-HISTORIQUE_MAX),
+      effacements: await this.registre().nombre(), audit: ((await lire("audit")) ?? []).slice(-HISTORIQUE_MAX), amorce: (await lire("amorce")) ?? null,
     };
   }
 
@@ -738,6 +749,30 @@ class AgentClient extends Conteneur {
     return entetes;
   }
 
+  /**
+   * Les exercices de reprise du client des exercices (plan, 5.12 ; la route ne sert que CLIENT_EXERCICES) : `panne`, une
+   * machine qui s'éteint (destroy(), sans arrêt doux ni dernière recopie : jamais pour un arrêt de routine) ; ou
+   * `perdre_rapport`, le prochain compte rendu du service « restauration » perdu (la bascule interrompue : la réserve
+   * répond, l'objet n'apprend rien, la restauration est abandonnée).
+   */
+  async exercice(action) {
+    if (!(await this.recopie().active())) throw new Error("la cellule n'est pas sur l'option B");
+    if (action === "panne") {
+      if (!this.ctx.container?.running) throw new Error("aucun conteneur allumé");
+      const tue = Date.now();
+      await this.ctx.container.destroy();
+      await this.recopie().retirerBail();
+      await this.auditer("exercice", "panne brutale");
+      return { tue };
+    }
+    if (action === "perdre_rapport") {
+      await this.ctx.storage.put("exercice_perdre_rapport", true);
+      await this.auditer("exercice", "prochain compte rendu de restauration perdu");
+      return { perdre_rapport: true };
+    }
+    throw new Error("action : panne ou perdre_rapport");
+  }
+
   /** Un export chiffré, demandé au conteneur (le quotidien, le mensuel, ou à la demande) ; rend son résumé ou lève. */
   async exporter(genre = "quotidien", maintenant = Date.now()) {
     if (!["quotidien", "mensuel"].includes(genre)) throw new Error("genre : quotidien ou mensuel");
@@ -755,7 +790,7 @@ class AgentClient extends Conteneur {
     if (!r.ok || !d.cle) throw new Error(`export ${genre} refusé (${r.status}) : ${String(d.erreur ?? "").slice(0, 120)}`);
     const exports = (await this.ctx.storage.get("exports")) ?? {};
     const dernier = { quand: maintenant, genre, cle: d.cle, octets: d.octets ?? null, lignes: d.lignes ?? null, duree_s: d.duree_s ?? null };
-    await this.ctx.storage.put("exports", { ...exports, dernier, ...(genre === "mensuel" ? { mois: new Date(maintenant).toISOString().slice(0, 7) } : {}), echecs: 0, erreur: null });
+    await this.ctx.storage.put("exports", { ...exports, dernier, ...(genre === "mensuel" ? { mois: new Date(maintenant).toISOString().slice(0, 7) } : { quotidien: maintenant }), echecs: 0, erreur: null });
     return dernier;
   }
 
@@ -765,7 +800,10 @@ class AgentClient extends Conteneur {
     if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
     const exports = (await this.ctx.storage.get("exports")) ?? {};
     const jour = new Date(maintenant).toISOString().slice(0, 10);
-    if (new Date(maintenant).getUTCHours() < EXPORT_HEURE_UTC || exports.dernier?.quand && new Date(exports.dernier.quand).toISOString().slice(0, 10) === jour) return null;
+    // Le jour se juge sur le dernier quotidien réussi, pas sur le dernier export : un mensuel réussi suivi d'un quotidien
+    // en échec laisse le quotidien à réessayer (troisième relecture).
+    const quotidien = exports.quotidien ?? (exports.dernier?.genre === "quotidien" ? exports.dernier.quand : null);
+    if (new Date(maintenant).getUTCHours() < EXPORT_HEURE_UTC || (quotidien && new Date(quotidien).toISOString().slice(0, 10) === jour)) return null;
     if (exports.essai && maintenant - exports.essai < EXPORT_REESSAI_MS) return null;
     await this.ctx.storage.put("exports", { ...exports, essai: maintenant });
     try {
@@ -793,14 +831,20 @@ class AgentClient extends Conteneur {
     const dossier = dossierDe({ famille, identifiant: this.ctx.id.name, incarnation: e.incarnation });
     let fichiers = 0;
     const supprimees = [];
+    // Au plafond, la lignée commencée finit le lendemain ; le passage entre quand même au journal, avec les lignées
+    // supprimées entières avant le plafond (troisième relecture : il en sortait sans trace).
+    let entamee = null;
     try {
-      for (const n of await r.ligneesASupprimer()) {
+      parcours: for (const n of await r.ligneesASupprimer()) {
         for (;;) {
           const l = await seau.list({ prefix: `${dossier}/${n}/`, limit: 1000 });
           if (!l.objects.length) break;
           await seau.delete(l.objects.map((o) => o.key));
           fichiers += l.objects.length;
-          if (fichiers >= PURGE_FICHIERS_MAX) return { fichiers, supprimees };
+          if (fichiers >= PURGE_FICHIERS_MAX) {
+            entamee = n;
+            break parcours;
+          }
         }
         await r.ligneeSupprimee(n);
         supprimees.push(n);
@@ -808,7 +852,10 @@ class AgentClient extends Conteneur {
     } catch (err) {
       await this.noterAlerte("base_purge", `suppression des lignées abandonnées en échec : ${String(err?.message ?? err).slice(0, 120)}`);
     }
-    if (supprimees.length) await this.auditer("lignées supprimées", `${supprimees.join(", ")} (${fichiers} fichiers)`);
+    if (supprimees.length || entamee !== null) {
+      const quoi = [supprimees.length ? supprimees.join(", ") : null, entamee !== null ? `la ${entamee} en partie` : null].filter(Boolean).join(", ");
+      await this.auditer("lignées supprimées", `${quoi} (${fichiers} fichiers)`);
+    }
     return { fichiers, supprimees };
   }
 
@@ -851,13 +898,14 @@ class AgentClient extends Conteneur {
 
   /**
    * Un webhook reçu pendant le gel : sous sa propre clé, sans limite d'âge, rejoué au dégel avant les autres. Rend faux
-   * au plafond (le webhook n'est pas gardé : la porte répond 503 et Meta le renvoie).
+   * au plafond : le webhook n'est pas gardé, et il est perdu, car la porte a déjà répondu 200 à Meta (index.js, webhook ;
+   * troisième relecture : le 503 d'ici ne remonte pas jusqu'à Meta, qui ne le renvoie donc pas). D'où l'alerte.
    */
   async garderWebhookGel(corps, signature) {
     const debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
     const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
     if (n - debut >= GEL_GARDES_MAX) {
-      await this.noterAlerte("webhooks", `gel : ${GEL_GARDES_MAX} webhooks gardés, les suivants refusés (Meta les renvoie)`);
+      await this.noterAlerte("webhooks", `gel : ${GEL_GARDES_MAX} webhooks gardés, les suivants sont perdus`);
       return false;
     }
     await this.ctx.storage.put(`gel_webhook_${n}`, { quand: Date.now(), corps, signature });
@@ -910,9 +958,18 @@ class AgentClient extends Conteneur {
     await this.rejouerWebhooksGel(jeton);
     const gardes = (await this.ctx.storage.get("webhooks")) ?? [];
     if (!gardes.length) return;
-    const restants = [];
+    // Les webhooks traités (rejoués, ou trop vieux) sont retirés de la liste relue à la fin, pas remplacés par la liste
+    // du début : un webhook gardé pendant le rejeu (les appels au conteneur laissent passer d'autres requêtes) n'est
+    // jamais écrasé, ni un webhook retiré par un effacement remis (troisième relecture).
+    const id = (w) => `${w.quand}:${w.signature}:${w.corps.length}`;
+    const traites = new Set();
+    let restants = 0;
     for (const w of gardes) {
-      if (Date.now() - w.quand > GARDE_MS) continue;
+      if (Date.now() - w.quand > GARDE_MS) {
+        traites.add(id(w));
+        continue;
+      }
+      let ok = false;
       try {
         const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
           method: "POST",
@@ -920,14 +977,17 @@ class AgentClient extends Conteneur {
           headers: await this.entetesDeRejeu(w, jeton),
         });
         await r.body?.cancel();
-        if (!r.ok) restants.push(w);
+        ok = r.ok;
       } catch {
-        restants.push(w);
+        ok = false;
       }
+      if (ok) traites.add(id(w));
+      else restants++;
     }
-    if (restants.length) await this.ctx.storage.put("webhooks", restants);
+    const suite = ((await this.ctx.storage.get("webhooks")) ?? []).filter((w) => !traites.has(id(w)));
+    if (suite.length) await this.ctx.storage.put("webhooks", suite);
     else await this.ctx.storage.delete("webhooks");
-    if (restants.length) throw new Error(`${restants.length} webhook(s) gardé(s) pas encore rejoué(s)`);
+    if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 
   async apres(chemin) {

@@ -48,6 +48,9 @@
 //                                  une restauration à un instant donné (ISO 8601, UTC) ou depuis un export (sa clé de données,
 //                                  ouverte hors de la plateforme : noyau/sauvegarde.py cle-donnees), sur une lignée neuve,
 //                                  sous le gel ; rend tout de suite, GET …/base en montre l'avancement
+//   POST /admin/clients/:id/base/exercice {action: panne | perdre_rapport}
+//                                  un exercice de reprise, seulement sur le client des exercices (CLIENT_EXERCICES) :
+//                                  une panne brutale (destroy()), ou le prochain compte rendu de restauration perdu
 //   POST /admin/clients/:id/base/effacer {personne}
 //                                  l'effacement d'une personne : le registre d'effacements (une empreinte), puis la base
 //   POST /admin/clients/:id/base/exporter {genre}
@@ -66,7 +69,7 @@
 //
 // Elle ne garde aucun message et ne journalise ni texte ni numéro de personne.
 // Le routeur megga-whatsapp (megga-erp) et l'app « Alix FSP » ne passent pas ici.
-import { RefusAnnuaire, clientParId, clientParNumero, idValide, inscrire, lister } from "./annuaire.js";
+import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, inscrire, lister } from "./annuaire.js";
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
 import { envoyerCourriel, evaluerAlertes, evaluerRecharges } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
@@ -129,7 +132,7 @@ export async function recevoir(requete, env, ctx) {
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
-  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports)(\/.*)?)?$/);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice)(\/.*)?)?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
@@ -458,7 +461,7 @@ async function baseCellule(requete, env, id, action, suite = "") {
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
   // Les restaurations, l'effacement, les exports : les cellules des clients en phase 3 ; l'atelier en phase 5.
-  if (["activer", "restaurer", "effacer", "exporter", "exports"].includes(action) && id === null) return texte("pas pour l'atelier avant sa migration (phase 5)", 404);
+  if (["activer", "restaurer", "effacer", "exporter", "exports", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier avant sa migration (phase 5)", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
@@ -466,14 +469,30 @@ async function baseCellule(requete, env, id, action, suite = "") {
   const objet = await agent.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
   if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
+  // Chaque action d'administration sur la base entre au journal de la cellule (plan, 5.10 ; troisième relecture : le
+  // gel, le dégel, l'acquittement et l'export à la demande n'y entraient pas).
+  const auditer = async (quoi, resultat) => {
+    try {
+      await agent.auditer(quoi, resultat);
+    } catch {
+      // le journal ne bloque jamais l'action
+    }
+  };
   if (action === "degeler") {
     try {
-      return json(await agent.degeler());
+      const r = await agent.degeler();
+      await auditer("dégeler", r.degele ? "dégelée" : "pas gelée");
+      return json(r);
     } catch (e) {
+      await auditer("dégeler", `refusé : ${String(e?.message ?? e)}`);
       return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
     }
   }
-  if (action === "acquitter") return json(await agent.acquitter());
+  if (action === "acquitter") {
+    const r = await agent.acquitter();
+    await auditer("acquitter", `${r.acquittees} alerte(s)`);
+    return json(r);
+  }
   let corps = {};
   try {
     corps = (await requete.json()) ?? {};
@@ -498,8 +517,29 @@ async function baseCellule(requete, env, id, action, suite = "") {
     return essayer(() => agent.restaurer({ export: String(corps.export ?? ""), cle_donnees: String(corps.cle_donnees ?? "") }));
   }
   if (action === "effacer") return essayer(() => agent.effacerPersonne(String(corps.personne ?? "")));
-  if (action === "exporter") return essayer(() => agent.exporter(String(corps.genre ?? "quotidien")));
-  return json(await agent.geler(String(corps.raison ?? "").slice(0, 200)));
+  if (action === "exporter") {
+    const genre = String(corps.genre ?? "quotidien");
+    return essayer(async () => {
+      try {
+        const r = await agent.exporter(genre);
+        await auditer("exporter", `${genre}, ${r.octets ?? "?"} octets`);
+        return r;
+      } catch (e) {
+        await auditer("exporter", `${genre}, échec : ${String(e?.message ?? e)}`);
+        throw e;
+      }
+    });
+  }
+  // Les exercices de reprise (plan, 5.12) : seulement sur le client des exercices, une cellule sans donnée réelle
+  // (CLIENT_EXERCICES, vide par défaut : la route refuse tout).
+  if (action === "exercice") {
+    if (!env.CLIENT_EXERCICES || id !== env.CLIENT_EXERCICES) return texte("seulement pour le client des exercices", 403);
+    return essayer(() => agent.exercice(String(corps.action ?? "")));
+  }
+  const raison = String(corps.raison ?? "").slice(0, 200);
+  const r = await agent.geler(raison);
+  await auditer("geler", raison || "sans raison écrite");
+  return json(r);
 }
 
 /**
@@ -510,7 +550,8 @@ async function exportsCellule(env, client, agent, suite) {
   const z = ZONES[client.zone];
   const seau = z && env[LIAISONS[z.juridiction]?.exports];
   if (!seau) return json({ erreur: "seau des exports absent pour cette zone" }, 503);
-  const incarnation = (await agent.base()).recopie?.incarnation;
+  // L'incarnation de l'objet, sinon celle de l'annuaire (un objet perdu ne la connaît plus ; troisième relecture).
+  const incarnation = (await agent.base()).recopie?.incarnation ?? (await incarnationDe(env.ANNUAIRE, client.id));
   if (!incarnation) return json({ exports: [] });
   const dossier = dossierDe({ famille: "clients", identifiant: client.id, incarnation });
   if (!suite) {

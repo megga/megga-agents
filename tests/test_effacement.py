@@ -187,3 +187,28 @@ def test_l_heure_d_une_nouvelle_demande_et_les_colonnes_d_heure(tmp_path):
         c.execute("CREATE TABLE agno_traces (trace_id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT)")
         c.execute("INSERT INTO agno_traces VALUES ('t1', ?, '2099-01-01T00:00:00Z')", (P1,))
     assert effacement.effacer(url, P1, avant=t0).get("agno_traces") == 1
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_une_regle_qui_nomme_la_personne_part_avec_elle(nouvelle, genre):
+    """Troisième relecture de la phase 3 : une règle « pour une personne » la nomme (packs/immobilier/travail.py), jamais
+    par son numéro ; elle part quand ce nom est l'un des siens (casse et espaces ignorés), une règle pour un autre reste,
+    et le rejeu daté garde une règle apprise après la demande."""
+    import time
+
+    url = nouvelle(genre)
+    stockage.Contacts(url).noter(P1, 1700000000.0, "Jean Dupont")
+    regles = stockage.Regles(url)
+    regles.apprendre(P2, "Ne jamais lui proposer plus de deux millions", "personne", "jean  DUPONT")
+    regles.apprendre(P2, "Toujours la vouvoyer", "personne", "Marie Curie")
+    regles.apprendre(P2, "Écrire court", "partout")
+    assert effacement.effacer(url, P1).get("megga_regles") == 1
+    restes = valeurs(url)
+    assert "Jean Dupont" not in restes and "jean  DUPONT" not in restes and "Ne jamais lui proposer plus de deux millions" not in restes
+    assert "Marie Curie" in restes and "Écrire court" in restes
+    # Le rejeu daté : une règle apprise après la demande (la personne revenue) reste.
+    url2 = nouvelle(genre)
+    stockage.Contacts(url2).noter(P1, time.time(), "Jean Dupont")
+    stockage.Regles(url2).apprendre(P2, "Lui parler de la villa", "personne", "Jean Dupont")
+    assert effacement.effacer(url2, P1, avant=time.time() - 3600).get("megga_regles") is None
+    assert "Lui parler de la villa" in valeurs(url2)

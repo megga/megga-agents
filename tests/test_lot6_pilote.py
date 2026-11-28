@@ -467,12 +467,26 @@ def test_le_suivi_ne_porte_jamais_une_conversation(canal):
     p.transport = Espionne()
     c.tour(p)
     envoye = vus[0]
-    # Les heures du relevé (time.time(), six décimales) contiennent parfois « 4321 » par hasard : une valeur privée ne
-    # compte que si elle n'est pas noyée dans un nombre plus long.
+    # Un texte ne fuit que dans une chaîne du relevé (une clé ou une valeur) ; ses nombres (les heures, time.time() à six
+    # décimales) contiennent parfois « 4321 » par hasard. Un chiffre privé compte s'il n'est pas collé à un autre chiffre
+    # ou à une lettre ; « 4321. » ou « 4321, » comptent (troisième relecture).
+    def chaines(x):
+        if isinstance(x, str):
+            yield x
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                yield k
+                yield from chaines(v)
+        elif isinstance(x, list):
+            for v in x:
+                yield from chaines(v)
+
+    textes = "\n".join(chaines(json.loads(envoye)))
+    trouve = lambda prive, t: re.search(rf"(?<![0-9A-Za-z]){re.escape(prive)}(?![0-9A-Za-z])", t)  # noqa: E731
     for prive in ("4321", "rappelez-moi", "41790000000", "79 123 45 67", "secret"):
-        assert not re.search(rf"(?<![\d.]){re.escape(prive)}(?![\d.])", envoye), prive
-    assert re.search(r"(?<![\d.])4321(?![\d.])", '{"t": 1795874321.73, "u": 17958.4321}') is None
-    assert re.search(r"(?<![\d.])4321(?![\d.])", '{"texte": "code 4321, merci"}')
+        assert not trouve(prive, textes), prive
+    assert all(trouve("4321", t) for t in ("Mon code est 4321. Merci", "code 4321, merci", "+4321"))
+    assert not any(trouve("4321", t) for t in ("1795874321.73", "id ab4321cd"))
     s = c.t.get("/atelier/clients/exemple/suivi?jours=7", headers=MEGGA).json()
     assert s["activite"]["journal"]["voix_caracteres"]["quantite"] == 120 and s["periode_jours"] == 7
     assert "couts" in s and s["installation"]["pilotage"] == "suivi"
