@@ -767,6 +767,8 @@ export class EtatRecopie {
     const e = await this.charger();
     if (!e.incarnation) throw new RefusRecopie("incarnation", "incarnation absente");
     if (e.restauration && !["finie", "echec"].includes(e.restauration.etape)) throw new RefusRecopie("restauration", "une restauration est déjà en cours");
+    // Pendant une migration (phase 4), le conteneur qui tourne est le service « migration » : une restauration l'arrêterait.
+    if (this.migrationEnCours() || this.migrationAFinir()) throw new RefusRecopie("restauration", "une migration est en cours : attendre sa fin");
     if ((quand === null) === (cleExport === null)) throw new RefusRecopie("restauration", "un instant ou un export, l'un des deux");
     let source = null;
     if (quand !== null) source = this.ligneeA(quand);

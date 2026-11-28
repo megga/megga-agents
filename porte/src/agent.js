@@ -845,6 +845,12 @@ class AgentClient extends Conteneur {
       const { DATABASE_URL_NEON, ...reste } = secrets;
       await this.ctx.storage.put("secrets", { ...reste, DATABASE_URL: DATABASE_URL_NEON });
     }
+    if (m.etape === "revenue") {
+      // Un effacement demandé après le lancement du service de retour n'est peut-être pas dans le registre qu'il a lu :
+      // sur Neon, rien ne le rejoue. Une alerte, pour le redemander (déroulé 6).
+      const tard = (await this.registre().entrees()).filter((x) => x.quand >= (m.lance ?? m.demandee)).length;
+      if (tard) await this.noterAlerte("base_effacements", `${tard} effacement(s) demandé(s) pendant le retour arrière : à redemander maintenant que la cellule est sur Neon`);
+    }
     if (m.etape === "basculee") {
       const exports = (await this.ctx.storage.get("exports")) ?? {};
       await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? maintenant });
@@ -879,10 +885,13 @@ class AgentClient extends Conteneur {
     const gardes = await this.oublierWebhooksDe(personne);
     const n = await this.registre().nombre();
     if (n >= EFFACEMENTS_ALERTE && n % 1000 === 0) await this.noterAlerte("base_effacements", `${n} personnes au registre d'effacements`);
-    const optionB = await this.recopie().active();
+    // Pendant une migration (phase 4), personne ne peut dire de quel côté finira la cellule : un retour arrière vers Neon ne
+    // rejoue pas un effacement demandé après sa lecture du registre. L'effacement est à redemander après la migration.
+    const migration = await this.migrationEnCours();
+    const optionB = (await this.recopie().active()) && !migration;
     if (await this.gel()) {
-      await this.auditer("effacer", `inscrite, cellule gelée, ${gardes} webhook(s) gardé(s) retiré(s)`);
-      return { inscrite: true, nouvelle, faite: false, rejeu: optionB, webhooks_retires: gardes };
+      await this.auditer("effacer", `inscrite, cellule gelée${migration ? ", migration en cours : à redemander après elle" : ""}, ${gardes} webhook(s) gardé(s) retiré(s)`);
+      return { inscrite: true, nouvelle, faite: false, rejeu: optionB, ...(migration ? { migration: true } : {}), webhooks_retires: gardes };
     }
     await this.pret();
     const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/effacer", {

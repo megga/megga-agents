@@ -438,3 +438,36 @@ test("les refus de la migration : déjà sur l'option B, sans base Neon, un gel 
   assert.equal((await appel("/admin/atelier/base/migrer")).status, 404);
   assert.equal((await recevoir(new Request("https://porte/admin/clients/canari/base/migrer", { method: "POST" }), env)).status, 401);
 });
+
+test("pendant une migration, aucune restauration ne s'ouvre (elle arrêterait le service « migration »)", async () => {
+  const o = cellule({ secrets: { DATABASE_URL_NEON: NEON } });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.geler("retour arrière");
+  await o.a.revenir();
+  await o.a.alarm();
+  assert.equal(o.c.running, true, "le service « migration » tourne");
+  await assert.rejects(o.a.restaurer({ quand: Date.now() - 1000 }), /migration est en cours/);
+  await o.a.alarm();
+  assert.equal(o.c.running, true, "toujours là");
+  assert.equal((await r.charger()).migration.etape, "retour");
+});
+
+test("un effacement demandé pendant une migration est à redemander après elle ; pendant un retour, une alerte le rappelle", async () => {
+  const o = cellule({ secrets: { DATABASE_URL_NEON: NEON } });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.geler("retour arrière");
+  await o.a.revenir();
+  await o.a.alarm();
+  const reponse = await o.a.effacerPersonne("+41790000042");
+  assert.deepEqual([reponse.inscrite, reponse.faite, reponse.rejeu, reponse.migration], [true, false, false, true]);
+  await servirEtape(o, { ok: true, etape: "retour", lignes: 9, tables: 2, ecarts: [], comparees: 9 });
+  await o.a.alarm();
+  assert.equal((await r.charger()).migration.etape, "revenue");
+  assert.ok(o.stock.m.get("alertes").some((x) => x.quoi === "base_effacements" && /pendant le retour arrière/.test(x.message)));
+});

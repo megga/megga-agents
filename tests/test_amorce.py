@@ -416,7 +416,7 @@ def test_l_amorce_annonce_ses_versions_et_lit_une_reserve_de_la_version_1(monkey
         ReserveEnregistree.reponse = {"ok": True, "v": 1, "lignee": 1, "temoin": 0, "source": None, "temoin_source": None, "service": "normal", "secret": "a" * 32}
         e = amorce.etat_reserve()
         assert e["v"] == 1
-        assert ReserveEnregistree.vus[-1][1].get("x-megga-protocoles") == "1,2"
+        assert ReserveEnregistree.vus[-1][1].get("x-megga-protocoles") == "1,2,3"
         # Le service « restauration » face à une réserve en version 1 : refus, jamais une restauration à moitié comprise.
         ReserveEnregistree.reponse = {**ReserveEnregistree.reponse, "service": "restauration", "restauration": {"quand": "2026-11-28T10:00:00Z"}, "source": 1, "temoin_source": 3}
         with pytest.raises(amorce.Refus, match="trop ancienne"):

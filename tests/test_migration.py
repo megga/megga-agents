@@ -354,7 +354,9 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     nouvelle = stockage.Regles(neon.url).apprendre("api:essai:patient-1", "une règle après le retour", "personne")
     assert nouvelle["id"] > 0
     mesures.update(copie_s=round(copie_s, 2), verification_s=round(verification_s, 2), bascule_s=round(bascule_s, 2), retour_s=round(retour_s, 2),
-                   lignes=copie["lignes"], tables=copie["tables"], comparees=verification["comparees"], ecarts=0)
+                   lignes=copie["lignes"], tables=copie["tables"], effacees_a_la_copie=copie["effacees"], tables_touchees=len(copie["touchees"]),
+                   comparees_copie=copie["comparees"], comparees_verification=verification["comparees"], comparees_retour=retour["comparees"],
+                   ecarts=0)
     if SORTIE:
         with open(SORTIE, "w") as f:
             json.dump({"quand": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **mesures}, f, ensure_ascii=False, indent=2)
