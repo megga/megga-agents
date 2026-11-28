@@ -134,6 +134,19 @@ test("une vérification avec un écart, ou sans compte rendu : rien ne bascule, 
   assert.match(fin.raison, /écarts dans 1 table/);
   const e = await etat.charger();
   assert.deepEqual([e.active, e.migration.etape, e.migration.echouee_a, e.lignee], [false, "echec", "verification", 2]);
+  // Sans compte rendu de la vérification : de même.
+  e.migration.historise = true;
+  await etat.ouvrirMigration({ proprietaire: "essai" });
+  b = await etat.nouveauBail("migration");
+  p = await etat.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
+  await ecrire(etat, 1);
+  await etat.compteRenduMigration({ bail: b.bail, secret: p.secret, compte_rendu: copieReussie(1) });
+  await etat.retirerBail();
+  await etat.terminerMigration();
+  await etat.nouveauBail("migration");
+  await etat.retirerBail();
+  assert.match((await etat.terminerMigration()).raison, /aucun compte rendu/);
+  assert.equal((await etat.charger()).active, false);
 });
 
 test("le retour arrière : la lignée courante lue sans écrire, la cellule sur Neon après ; en échec, elle reste sur l'option B", async () => {
@@ -243,6 +256,7 @@ function cellule({ secrets = { DATABASE_URL: NEON }, env = {} } = {}) {
           return Response.json({ cle: `${genre}/20261128T020000Z-0123456789abcdef.export`, octets: 1234, lignes: 56, duree_s: 0.5 });
         }
         if (chemin === "/interne/rappels") return Response.json({ prochain: null });
+        if (chemin === "/sante" && c.santeRefus) return Response.json({ ok: false, etat: "refus", raison: c.santeRefus }, { status: 503 });
         return Response.json({ ok: true });
       },
     }),
@@ -449,9 +463,12 @@ test("pendant une migration, aucune restauration ne s'ouvre (elle arrêterait le
   await o.a.revenir();
   await o.a.alarm();
   assert.equal(o.c.running, true, "le service « migration » tourne");
-  await assert.rejects(o.a.restaurer({ quand: Date.now() - 1000 }), /migration est en cours/);
+  const depuis = o.journal.length;
+  // Une restauration depuis un export (un instant ici serait refusé pour une autre raison : aucune lignée ne le contient).
+  await o.a.restaurer({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "a".repeat(64) }).catch(() => null);
   await o.a.alarm();
-  assert.equal(o.c.running, true, "toujours là");
+  assert.equal(o.c.running, true, "le service « migration » tourne toujours");
+  assert.ok(!o.journal.slice(depuis).some((j) => j[0] === "signal"), "jamais arrêté");
   assert.equal((await r.charger()).migration.etape, "retour");
 });
 
@@ -469,5 +486,95 @@ test("un effacement demandé pendant une migration est à redemander après elle
   await servirEtape(o, { ok: true, etape: "retour", lignes: 9, tables: 2, ecarts: [], comparees: 9 });
   await o.a.alarm();
   assert.equal((await r.charger()).migration.etape, "revenue");
-  assert.ok(o.stock.m.get("alertes").some((x) => x.quoi === "base_effacements" && /pendant le retour arrière/.test(x.message)));
+  assert.ok(o.stock.m.get("alertes").some((x) => x.quoi === "base_effacements" && /à redemander/.test(x.message)));
+});
+
+// La première relecture de la phase 4.
+
+test("relecture 1 : une amorce qui refuse après avoir reçu le secret (ou relancée par la plateforme) fait échouer l'étape tout de suite", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const { props } = dernierService(o);
+  await o.a.recopie().pourReserve({ bail: props.bail, remettre: true, protocoles: [1, 2, 3] });
+  o.c.santeRefus = "migration : la lignée de la copie n'est pas neuve";
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  await o.a.avancerMigration(lance + 10_000);
+  const m = (await o.a.recopie().charger()).migration;
+  assert.equal(m.etape, "echec", "pas deux heures d'attente");
+  assert.match(m.raison, /refus de l'amorce : migration : la lignée de la copie n'est pas neuve/);
+  assert.equal(o.c.running, false, "arrêté en douceur");
+});
+
+test("relecture 1 : de même pour le service « restauration » (le même défaut depuis la phase 3)", async () => {
+  const o = cellule({ secrets: null });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.restaurer({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "a".repeat(64) });
+  await o.a.alarm();
+  o.c.santeRefus = "le secret de la recopie a déjà été remis : un autre processus l'a demandé";
+  const lance = (await r.charger()).restauration.lance;
+  await o.a.avancerRestauration(lance + 10_000);
+  const rest = (await r.charger()).restauration;
+  assert.equal(rest.etape, "echec");
+  assert.match(rest.raison, /refus de l'amorce/);
+});
+
+test("relecture 1 : une attente expirée avant un retour ou une restauration garde les écritures de l'ancien titulaire ; le successeur écrit ailleurs", async () => {
+  for (const genre of ["retour", "restauration"]) {
+    const { etat } = etatRecopie();
+    await etat.incarnation(undefined);
+    await etat.activer(true);
+    await etat.nouveauBail("normal");
+    await ecrire(etat, 1);
+    // Une écriture de l'ancien titulaire, déclarée et pas encore rendue.
+    const e = await etat.charger();
+    assert.equal((await etat.debut({ bail: e.bail.id, operation: "put", niveau: 0, max: 2 })).ok, true);
+    if (genre === "retour") await etat.ouvrirRetour({ proprietaire: "essai" });
+    else await etat.ouvrirRestauration({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "a".repeat(64) });
+    await assert.rejects(etat.nouveauBail(genre === "retour" ? "migration" : "restauration", { attenteMs: 1000 }), /attente des écritures expirée/);
+    if (genre === "retour") etat.etat.migration.historise = true;
+    const b = await etat.nouveauBail("normal", { attenteMs: 1000 });
+    assert.equal(b.lignee_neuve, true, `${genre} : l'écriture tardive ne peut plus tomber dans la lignée du successeur`);
+    assert.equal(b.lignee, genre === "retour" ? 2 : 3, "une lignée jamais donnée (la 2 l'a été à la restauration)");
+  }
+});
+
+test("relecture 1 : après un retour, les alertes de la base sont levées ; un aller en échec rappelle les effacements à redemander", async () => {
+  const o = cellule({ secrets: { DATABASE_URL_NEON: NEON } });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.noterAlerte("base_ecart", "écart de recopie de 30 s");
+  await o.a.geler("incident");
+  await o.a.revenir();
+  await o.a.alarm();
+  await servirEtape(o, { ok: true, etape: "retour", lignes: 9, tables: 2, ecarts: [], comparees: 9 });
+  await o.a.alarm();
+  assert.ok(o.stock.m.get("alertes").every((a) => a.quoi !== "base_ecart" || a.resolue), "levée : la cellule n'est plus sur l'option B");
+  // Un aller en échec, avec un effacement demandé pendant la migration.
+  const n = cellule();
+  await n.a.geler("migration");
+  await n.a.migrer();
+  await n.a.alarm();
+  await n.a.effacerPersonne("+41790000043");
+  await servirEtape(n, { ok: false, etape: "copie", raison: "essai" });
+  await n.a.alarm();
+  assert.ok(n.stock.m.get("alertes").some((a) => a.quoi === "base_effacements" && /redemander/.test(a.message)));
+});
+
+test("relecture 1 : un dégel qui passe pendant l'ouverture d'une migration la fait refuser", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  const lire = o.a.incarnationAnnuaire.bind(o.a);
+  o.a.incarnationAnnuaire = async () => {
+    await o.a.degeler(); // une autre personne lève le gel pendant l'appel à l'annuaire
+    return lire();
+  };
+  await assert.rejects(o.a.migrer(), /geler d'abord/);
+  assert.equal((await o.a.recopie().charger()).migration, null);
 });

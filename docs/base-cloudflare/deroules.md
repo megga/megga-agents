@@ -325,10 +325,10 @@ La réponse doit dire `"fait": true` et `"inscriptibles": 0`. Le droit de lire r
 porte -X POST "$PORTE/admin/clients/<id>/base/migrer"
 ```
 
-La route rend tout de suite. L'alarme de l'objet lance le service « migration » (un conteneur avec la réserve et l'adresse Neon de la cellule, sans aucun secret de MEGGA) : la copie (Neon en lecture seule, les empreintes, une base neuve, le registre d'effacements rejoué, la recopie dans une lignée neuve), puis la vérification (une vraie restauration depuis R2, les empreintes comparées à Neon et 100 lignes tirées au hasard par table), puis la bascule si aucun écart. Le journal de pilotage suit l'avancement et écrit le compte rendu de réconciliation :
+La route rend tout de suite, avec l'identifiant de la migration (`id`). L'alarme de l'objet lance le service « migration » (un conteneur avec la réserve et l'adresse Neon de la cellule, sans aucun secret de MEGGA) : la copie (Neon en lecture seule, les empreintes, une base neuve, le registre d'effacements rejoué, la recopie dans une lignée neuve), puis la vérification (une vraie restauration depuis R2, les empreintes comparées à Neon et 100 lignes tirées au hasard par table), puis la bascule si aucun écart. Le journal de pilotage suit l'avancement et écrit le compte rendu de réconciliation :
 
 ```bash
-printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py "$PORTE" <id> docs/base-cloudflare/mesures/migration-<id>-<date>.json
+printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py "$PORTE" <client> <id de la migration> docs/base-cloudflare/mesures/migration-<client>-<date>.json
 ```
 
 Il sort 0 quand la cellule est basculée, 1 en échec. Le compte rendu donne, pour la copie et la vérification : les lignes, les tables, les tables touchées par le rejeu du registre, les lignes comparées, les écarts (des noms de tables, jamais une valeur), les durées.
@@ -378,7 +378,7 @@ Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà
 porte -X POST "$PORTE/admin/clients/<id>/base/revenir"
 ```
 
-Le service « migration » restaure la lignée courante (vérifiée contre le témoin ; il ne fait que lire la recopie), rejoue le registre d'effacements, vide les tables Neon et y importe la base en une transaction (les séquences remises au-dessus de toute clé donnée), rejoue le registre sur Neon, puis compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sur l'option B sont gardées. Suivre avec `scripts/suivre_migration.py` (même commande, une autre sortie).
+Le service « migration » restaure la lignée courante (vérifiée contre le témoin ; il ne fait que lire la recopie), rejoue le registre d'effacements, vide les tables Neon et y importe la base en une transaction (les séquences remises au-dessus de toute clé donnée), rejoue le registre sur Neon, puis compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sur l'option B sont gardées. Suivre avec `scripts/suivre_migration.py` (même commande, avec l'`id` que `…/base/revenir` a rendu, une autre sortie).
 
 4. Sans écart, la cellule repart sur Neon : l'adresse est remise, la lignée de l'option B gardée 192 heures puis supprimée. Lever le gel (`…/base/degeler`) : le service normal démarre sur Neon et rejoue les webhooks gardés.
 

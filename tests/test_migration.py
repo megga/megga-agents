@@ -408,6 +408,8 @@ def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_p
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     etats = [
+        # La migration précédente, déjà basculée et historisée : le journal ne la prend pas pour celle qu'il suit.
+        {"id": "ancienne", "etape": "basculee", "lance": 1, "rapport": None, "historise": True},
         {"etape": "copie", "lance": None, "rapport": None, "historise": False},
         {"etape": "copie", "lance": 1, "rapport": None, "historise": False},
         {"etape": "verification", "lance": None, "rapport": None, "historise": False, "copie": {"lignes": 19, "ecarts": []}},
@@ -418,8 +420,9 @@ def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_p
     class Porte(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             vus.append(self.headers.get("authorization"))
-            m = etats[min(len(vus) - 1, len(etats) - 1)]
-            corps = json.dumps({"recopie": {"migration": m}, "gel": {"depuis": 1}, "conteneur": False, "migrations": [{"id": "x", "ok": m["etape"] == "basculee"}]}).encode()
+            m = {"id": "x", **etats[min(len(vus) - 1, len(etats) - 1)]}
+            corps = json.dumps({"recopie": {"migration": m}, "gel": {"depuis": 1}, "conteneur": False,
+                                "migrations": [{"id": "ancienne", "ok": True}, {"id": "x", "ok": m["etape"] == "basculee"}]}).encode()
             self.send_response(200)
             self.send_header("content-length", str(len(corps)))
             self.end_headers()
@@ -439,11 +442,25 @@ def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_p
         spec.loader.exec_module(suivre)
         monkeypatch.setattr(suivre.time, "sleep", lambda s: None)
         monkeypatch.setattr(sys, "stdin", __import__("io").StringIO("jeton-essai\n"))
-        code = suivre.principal(["x", f"http://127.0.0.1:{serveur.server_address[1]}", "canari", str(sortie), "60"])
+        code = suivre.principal(["x", f"http://127.0.0.1:{serveur.server_address[1]}", "canari", "x", str(sortie), "60"])
     finally:
         serveur.shutdown()
     assert code == 0
     cr = json.loads(sortie.read_text())
-    assert [j["etape"] for j in cr["journal"]] == ["copie", "copie", "verification", "basculee"]
-    assert cr["verification"]["comparees"] == 6 and cr["historique"]["ok"] is True
+    assert [j["etape"] for j in cr["journal"]] == [None, "copie", "copie", "verification", "basculee"]
+    assert cr["verification"]["comparees"] == 6 and cr["historique"] == {"id": "x", "ok": True}
     assert set(vus) == {"Bearer jeton-essai"} and "jeton-essai" not in sortie.read_text()
+
+
+def test_le_tirage_au_hasard_ne_garde_que_ce_qu_il_tire():
+    """Le réservoir : n clés distinctes, toutes de la table, chacune avec la même chance (en moyenne), en un passage."""
+    import random
+
+    tirees = migration.tirage(((i,) for i in range(10_000)), 100, random.Random(4))
+    assert len(tirees) == 100 and len(set(tirees)) == 100 and all(0 <= k[0] < 10_000 for k in tirees)
+    assert migration.tirage(((i,) for i in range(7)), 100, random.Random(4)) == [(i,) for i in range(7)]
+    comptes = [0] * 10
+    for graine in range(2000):
+        for (k,) in migration.tirage(((i,) for i in range(10)), 3, random.Random(graine)):
+            comptes[k] += 1
+    assert all(500 < c < 700 for c in comptes), comptes  # 600 attendus chacune

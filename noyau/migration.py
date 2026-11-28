@@ -204,6 +204,20 @@ def egales(a: dict, b: dict) -> bool:
     return a.keys() == b.keys() and all(_valeur_egale(a[k], b[k]) for k in a)
 
 
+def tirage(lignes, n: int, hasard: random.Random) -> list[tuple]:
+    """`n` clés tirées au hasard, uniformément, en un passage et sans les garder toutes en mémoire (l'échantillonnage par
+    réservoir) : une table de millions de lignes ne remplit pas la mémoire du conteneur (première relecture)."""
+    reservoir: list[tuple] = []
+    for i, ligne in enumerate(lignes):
+        if i < n:
+            reservoir.append(tuple(ligne))
+        else:
+            j = hasard.randint(0, i)
+            if j < n:
+                reservoir[j] = tuple(ligne)
+    return reservoir
+
+
 def lignes_au_hasard(url_a: str, url_b: str, nom: str, n: int = LIGNES_AU_HASARD, hasard: random.Random | None = None) -> dict:
     """`n` lignes de la table `nom` tirées au hasard dans `url_a`, cherchées par leur clé dans `url_b` et comparées.
     Rend {comparees, ecarts} ; une table absente de `url_b` compte ses lignes comme écarts."""
@@ -218,8 +232,7 @@ def lignes_au_hasard(url_a: str, url_b: str, nom: str, n: int = LIGNES_AU_HASARD
             n_a = ca.execute(select(func.count()).select_from(ta)).scalar() or 0
             return {"comparees": 0, "ecarts": int(n_a)}
         cle_b = [tb.c[col.name] for col in cle_a]
-        cles = [tuple(r) for r in ca.execute(select(*cle_a))]
-        tirees = hasard.sample(cles, min(n, len(cles)))
+        tirees = tirage(ca.execute(select(*cle_a).execution_options(yield_per=10_000)), n, hasard)
         ecarts = 0
         for k in tirees:
             la, lb = _ligne(ca, ta, cle_a, k), _ligne(cb, tb, cle_b, k)

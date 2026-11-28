@@ -2,7 +2,10 @@
 docs/base-cloudflare/deroules.md, 11) : suit une migration ou un retour arrière par GET /admin/clients/<id>/base, note
 chaque étape avec son heure, puis écrit le compte rendu de réconciliation du client.
 
-    printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py <porte> <client> <sortie.json> [délai en s]
+    printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py <porte> <client> <id> <sortie.json> [délai en s]
+
+<id> : l'identifiant que la route a rendu (`…/base/migrer` ou `…/base/revenir`, champ `id`) : le journal ne suit que cette
+migration, jamais la précédente.
 
 Le jeton d'administration arrive sur l'entrée standard (jamais en argument : il serait dans `ps` et l'historique). Le
 compte rendu ne porte que ce que la route rend : des étapes, des heures, des comptes de lignes et de tables, des noms de
@@ -29,11 +32,11 @@ def lire_base(porte: str, client: str, jeton: str) -> dict:
 
 
 def principal(argv: list[str]) -> int:
-    if len(argv) not in (4, 5):
+    if len(argv) not in (5, 6):
         print(__doc__.split("Le jeton")[0], file=sys.stderr)
         return 2
-    porte, client, sortie = argv[1], argv[2], argv[3]
-    delai = float(argv[4]) if len(argv) == 5 else 7200.0
+    porte, client, ident, sortie = argv[1], argv[2], argv[3], argv[4]
+    delai = float(argv[5]) if len(argv) == 6 else 7200.0
     jeton = sys.stdin.readline().strip()
     if not jeton:
         raise SystemExit("le jeton d'administration est attendu sur l'entrée standard")
@@ -49,6 +52,9 @@ def principal(argv: list[str]) -> int:
             time.sleep(10)
             continue
         m = (base.get("recopie") or {}).get("migration") or {}
+        if m.get("id") != ident:
+            # Une autre migration (la précédente, avant que la route ne réponde) : rien à noter.
+            m = {}
         etat = (m.get("id"), m.get("etape"), bool(m.get("lance")), bool(m.get("rapport")))
         if etat != vu:
             vu = etat
@@ -59,9 +65,11 @@ def principal(argv: list[str]) -> int:
             break
         time.sleep(5)
     m = (base.get("recopie") or {}).get("migration") or {}
-    derniere = (base.get("migrations") or [None])[-1]
+    if m.get("id") != ident:
+        m = {}
+    derniere = next((h for h in reversed(base.get("migrations") or []) if h.get("id") == ident), None)
     compte_rendu = {
-        "client": client, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "porte": base.get("versions"),
+        "client": client, "id": ident, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "porte": base.get("versions"),
         "amorce": base.get("amorce"), "etape": m.get("etape"), "genre": m.get("genre"), "lignee": m.get("lignee"),
         "copie": m.get("copie"), "verification": m.get("verification"), "retour": m.get("retour"), "raison": m.get("raison"),
         "historique": derniere, "gel": base.get("gel"), "journal": journal,

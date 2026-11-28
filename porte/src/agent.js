@@ -659,6 +659,16 @@ class AgentClient extends Conteneur {
       await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
       return true;
     }
+    // Une amorce qui refuse (le secret déjà remis : un conteneur relancé par la plateforme ; une demande qu'elle juge
+    // invalide) ne rend pas compte et attend SIGTERM : son /sante le dit, la restauration échoue tout de suite au lieu
+    // d'attendre deux heures (première relecture de la phase 4).
+    if (!rest.rapport && c.running) {
+      const refus = await this.refusDuService(c);
+      if (refus) {
+        rest.rapport = { ok: false, raison: `refus de l'amorce : ${refus}`, quand: maintenant };
+        await r.enregistrer();
+      }
+    }
     // Le service tourne encore ; ou il vient d'être lancé, sans compte rendu : un conteneur qui démarre peut ne pas encore
     // paraître allumé, et il ne faut jamais conclure à un arrêt qu'il n'a pas fait.
     const jeune = !rest.rapport && maintenant - rest.lance < DEMARRAGE_RESTAURATION_MS;
@@ -676,7 +686,24 @@ class AgentClient extends Conteneur {
     return true;
   }
 
-  /** La fin d'une restauration : l'historique, l'alerte d'un échec, et le dégel si la restauration l'avait posé. */
+  /**
+   * Le refus d'une amorce de service (restauration, migration), lu sur son /sante (503, état « refus ») : la raison, ou
+   * null (le service travaille, ou ne répond pas encore).
+   */
+  async refusDuService(c) {
+    try {
+      const r = await c.getTcpPort(PORT).fetch("http://container/sante", { signal: AbortSignal.timeout(2000) });
+      if (r.status !== 503) {
+        await r.body?.cancel();
+        return null;
+      }
+      const corps = await r.json().catch(() => null);
+      return corps?.etat === "refus" ? String(corps.raison ?? "refus").slice(0, 160) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * La fin d'une restauration : l'historique, l'alerte d'un échec, et le dégel si la restauration l'avait posé. Rejouable
    * sans doublon (un objet redémarré au milieu la reprend à l'alarme) : marquée « historisée » à la fin seulement.
@@ -726,6 +753,8 @@ class AgentClient extends Conteneur {
     if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler), puis retirer le droit d'écriture du rôle Neon");
     if (!this.env[LIAISONS[this.constructor.juridiction].recopies]) throw new Error("seau des recopies absent");
     await this.assurerIncarnation();
+    // L'annuaire (D1) laisse passer d'autres requêtes : un dégel a pu lever le gel pendant l'appel (première relecture).
+    if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler) : le gel a été levé pendant l'ouverture");
     const o = await r.ouvrirMigration({ proprietaire: this.ctx.id.name });
     await this.ctx.storage.setAlarm(Date.now());
     await this.auditer("migrer", `copie depuis Neon vers la lignée ${o.lignee}`);
@@ -799,6 +828,14 @@ class AgentClient extends Conteneur {
       await this.ctx.storage.setAlarm(maintenant + SUIVI_RESTAURATION_MS);
       return true;
     }
+    // Une amorce qui refuse sans rendre compte (comme pour la restauration) : l'étape échoue tout de suite.
+    if (!m.rapport && c.running) {
+      const refus = await this.refusDuService(c);
+      if (refus) {
+        m.rapport = { ok: false, raison: `refus de l'amorce : ${refus}`, quand: maintenant };
+        await r.enregistrer();
+      }
+    }
     // Comme pour la restauration : jamais conclure à l'arrêt d'un service lancé depuis moins de 30 s sans compte rendu.
     const jeune = !m.rapport && maintenant - m.lance < DEMARRAGE_RESTAURATION_MS;
     // Un service qui n'a jamais appelé la réserve après quelques minutes : une image sans amorce (servie un moment après un
@@ -845,11 +882,21 @@ class AgentClient extends Conteneur {
       const { DATABASE_URL_NEON, ...reste } = secrets;
       await this.ctx.storage.put("secrets", { ...reste, DATABASE_URL: DATABASE_URL_NEON });
     }
+    const surNeon = m.etape === "revenue" || (m.etape === "echec" && m.genre === "aller");
+    if (surNeon) {
+      // Un effacement demandé pendant la migration (ou, pour le retour, après le lancement du service, qui a lu le registre
+      // avant) : sur Neon, rien ne le rejoue. Une alerte, pour le redemander (déroulé 6).
+      const depuis = m.genre === "retour" ? (m.lance ?? m.demandee) : m.demandee;
+      const tard = (await this.registre().entrees()).filter((x) => x.quand >= depuis).length;
+      if (tard) await this.noterAlerte("base_effacements", `${tard} effacement(s) demandé(s) pendant la migration : à redemander maintenant que la cellule est sur Neon`);
+    }
     if (m.etape === "revenue") {
-      // Un effacement demandé après le lancement du service de retour n'est peut-être pas dans le registre qu'il a lu :
-      // sur Neon, rien ne le rejoue. Une alerte, pour le redemander (déroulé 6).
-      const tard = (await this.registre().entrees()).filter((x) => x.quand >= (m.lance ?? m.demandee)).length;
-      if (tard) await this.noterAlerte("base_effacements", `${tard} effacement(s) demandé(s) pendant le retour arrière : à redemander maintenant que la cellule est sur Neon`);
+      // Les alertes de la base (l'écart de recopie, la taille...) ne se jugent plus sur Neon : levées, sinon elles resteraient
+      // en cours pour toujours (première relecture).
+      const alertes = (await this.ctx.storage.get("alertes")) ?? [];
+      if (alertes.some((a) => !a.resolue && ALERTES_BASE.has(a.quoi))) {
+        await this.ctx.storage.put("alertes", alertes.map((a) => (!a.resolue && ALERTES_BASE.has(a.quoi) ? { ...a, resolue: maintenant } : a)));
+      }
     }
     if (m.etape === "basculee") {
       const exports = (await this.ctx.storage.get("exports")) ?? {};

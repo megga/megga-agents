@@ -311,8 +311,10 @@ export class EtatRecopie {
     const attente_ms = this.maintenant() - debut;
     let lignee_neuve = false;
     if (encore) {
-      // Une écriture de l'ancien titulaire peut encore arriver : le successeur écrit ailleurs.
-      for (const [id] of this.ticketsDe(retires)) delete e.tickets[id];
+      // Une écriture de l'ancien titulaire peut encore arriver : le successeur écrit ailleurs. Un service de restauration ou
+      // de migration échoue ici ; ses écritures en cours restent comptées, pour que le prochain bail les attende encore, et
+      // ouvre une lignée neuve s'il le faut (première relecture de la phase 4 : effacées, elles pouvaient tomber dans la
+      // lignée du successeur).
       if (service === "restauration") {
         // Une écriture tardive de l'ancien titulaire pourrait encore tomber dans la lignée de la restauration : elle est
         // abandonnée, et la restauration échoue (une personne la relance sur une lignée neuve).
@@ -326,6 +328,7 @@ export class EtatRecopie {
         await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : migration arrêtée`);
         throw new RefusRecopie("migration", "attente des écritures expirée");
       }
+      for (const [id] of this.ticketsDe(retires)) delete e.tickets[id];
       const ancienne = e.lignee;
       if ((e.temoins[ancienne] ?? 0) > 0) e.source = ancienne;
       e.lignee = this.ligneeSuivante();
