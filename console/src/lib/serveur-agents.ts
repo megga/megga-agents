@@ -7,8 +7,8 @@ import { T } from "./textes";
 // les routes des agents répondent 503 (nonBranches).
 
 /** L'adresse du serveur d'agents, ou null s'il n'est pas branché. Pas de valeur par défaut : le local la pose (.env.local). */
-export function serveurAgents(): string | null {
-  return process.env.AGENTS_URL?.replace(/\/+$/, "") || null;
+export function serveurAgents(env: Record<string, string | undefined> = process.env): string | null {
+  return env.AGENTS_URL?.replace(/\/+$/, "") || null;
 }
 
 /** La réponse des routes des agents quand le serveur n'est pas branché. */

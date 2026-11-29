@@ -1,9 +1,9 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GestesInstallation } from "@/app/admin/(espace)/clients/[id]/installation/installation";
+import { GesteCle, ProposerImage } from "@/app/admin/(espace)/clients/[id]/installation/installation";
 import PageInstallation from "@/app/admin/(espace)/clients/[id]/installation/page";
-import { Clients } from "@/app/admin/(espace)/clients/clients";
+import { NouveauClient } from "@/app/admin/(espace)/clients/clients";
 import PageClients from "@/app/admin/(espace)/clients/page";
 import PageInstallations from "@/app/admin/(espace)/installations/page";
 import { RefusChamps } from "@/lib/admin/atelier";
@@ -11,9 +11,9 @@ import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { baseEssai, membre } from "./aides";
 
-// Les écrans des installations et le nouveau client, appelés comme Next.js les rend (session, base et atelier simulés, un lien
-// est un simple <a>) : le périmètre borne la liste, les gestes suivent installations.gerer, « Nouveau client » suit
-// peutCreerClient.
+// L'onglet Installation (où l'écran Installations est fondu, lot D5) et le nouveau client, appelés comme Next.js les rend
+// (session, base et atelier simulés, un lien est un simple <a>) : le périmètre borne l'onglet, les gestes suivent
+// installations.gerer, « Nouveau client » suit peutCreerClient.
 
 const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, qui: null as string | null }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
@@ -91,40 +91,40 @@ beforeEach(async () => {
   etat.qui = "chef";
 });
 
-describe("l'écran Installations", () => {
-  it("les installations du périmètre, chacune liée à son onglet ; hors périmètre, aucune", async () => {
-    const h = html(await PageInstallations());
-    expect(h).toContain('href="/admin/clients/chalet-essai/installation"');
-    expect(h).toContain("Chalet des Essais");
-    expect(h).toContain(TA.modesPilotage.complet);
-    expect(h).not.toContain(enHtml(TA.sansClePilotage));
-    etat.qui = "limite";
-    const limite = html(await PageInstallations());
-    expect(limite).not.toContain("chalet-essai");
-    expect(limite).toContain(TA.videInstallations);
-  });
-
-  it("sans clé de pilotage, un bandeau le dit", async () => {
-    simule.installations = { installations: [], cle_pilotage: false };
-    expect(html(await PageInstallations())).toContain(enHtml(TA.sansClePilotage));
+describe("l'écran Installations d'avant", () => {
+  it("mène aux Clients : chaque installation est dans le dossier de son client", () => {
+    expect(() => PageInstallations()).toThrow("redirect:/admin/clients");
   });
 });
 
 describe("l'onglet Installation", () => {
-  it("le dernier relevé, les ordres et le journal du pilotage ; les gestes avec installations.gerer", async () => {
+  it("la clé, le dernier relevé et l'image en tête, puis l'état, les ordres et le journal ; les gestes avec installations.gerer", async () => {
     const arbre = await onglet();
     const h = html(arbre);
-    for (const t of [TA.agentRepond("0.2.0"), TA.versionNumero(2), TA.etatsPilotage.applique, "263dfa8b264b31a1", TA.licenceJusqua("Valide", "31.12.2027")]) {
+    for (const t of [TA.cleInstallation, TA.enregistreeLeJour(TA.moment(1_800_000_000).slice(0, 10)), TA.versionInstallee("0.2.0"), TA.repond, TA.versionNumero(2),
+      TA.modesPilotage.complet, TA.etatsPilotage.applique, "263dfa8b264b31a1", TA.licenceJusqua("Valide", "31.12.2027"), TA.ordreNumero("2")]) {
       expect(h, t).toContain(enHtml(t));
     }
-    expect(elements(arbre, GestesInstallation).map((e) => e.props)).toEqual([{ id: "chalet-essai", revocable: true }]);
+    // la version de l'image se dit une fois, sur sa ligne : l'agent dit seulement qu'il répond
+    expect(h).not.toContain(enHtml(TA.agentRepond("0.2.0")));
+    expect(h).not.toContain(enHtml(TA.sansClePilotage));
+    expect(elements(arbre, GesteCle).map((e) => e.props)).toEqual([{ id: "chalet-essai", revocable: true }]);
+    expect(elements(arbre, ProposerImage).map((e) => e.props)).toEqual([{ id: "chalet-essai" }]);
+  });
+
+  it("sans clé de pilotage à l'atelier, un bandeau le dit", async () => {
+    simule.installations = { installations: [], cle_pilotage: false };
+    expect(html(await onglet())).toContain(enHtml(TA.sansClePilotage));
   });
 
   it("une clé révoquée ne se révoque plus ; en lecture (clients.voir seul), aucun geste", async () => {
     simule.installation = { ...(simule.installation as object), installation: { ...BREF, revoquee: 1_800_000_200 } };
-    expect(elements(await onglet(), GestesInstallation)[0].props.revocable).toBe(false);
+    const arbre = await onglet();
+    expect(elements(arbre, GesteCle)[0].props.revocable).toBe(false);
+    expect(html(arbre)).toContain(TA.revoqueeLeJour(TA.moment(1_800_000_200).slice(0, 10)));
     etat.qui = "lecteur";
-    expect(elements(await onglet(), GestesInstallation)).toEqual([]);
+    const lecture = await onglet();
+    expect([elements(lecture, GesteCle).length, elements(lecture, ProposerImage).length]).toEqual([0, 0]);
   });
 
   it("un client servi par la porte : la phrase de l'atelier ; hors du périmètre : 404 sans appel", async () => {
@@ -139,24 +139,33 @@ describe("l'onglet Installation", () => {
 });
 
 describe("le nouveau client", () => {
+  // Il s'ouvre à la place du dossier, par le « + » de la liste (?nouveau=1) ; la liste elle-même est dans clients/layout.tsx.
+  const page = (nouveau?: string) => PageClients({ searchParams: Promise.resolve(nouveau ? { nouveau } : {}) } as never);
+
   it("proposé à qui peut créer (clients.creer et tous les clients), avec les modèles et les zones", async () => {
-    expect(elements(await PageClients(), Clients)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
+    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [{ id: "generaliste", titre: "Généraliste" }],
       zones: ["suisse", "europe", "client"], avertissement: null });
   });
 
   it("les modèles illisibles : toujours proposé, la configuration collée seule, avec l'avertissement qui dit pourquoi", async () => {
     simule.gabarits = new RefusChamps(502, TA.atelierInjoignable);
-    expect(elements(await PageClients(), Clients)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+    expect(elements(await page("1"), NouveauClient)[0].props.creation).toEqual({ gabarits: [], zones: [], avertissement: TA.modelesIllisibles });
+  });
+
+  it("sans ?nouveau=1, la place reste calme et rien n'est lu", async () => {
+    simule.appels = [];
+    expect(elements(await page(), NouveauClient)).toEqual([]);
+    expect(simule.appels).toEqual([]);
   });
 
   it("un membre limité à une liste, ou sans clients.creer : ni le formulaire, ni les modèles lus", async () => {
     for (const qui of ["limite", "lecteur"]) {
       etat.qui = qui;
       simule.appels = [];
-      const arbre = await PageClients();
-      expect(elements(arbre, Clients)[0].props.creation, qui).toBeNull();
+      const arbre = await page("1");
+      expect(elements(arbre, NouveauClient), qui).toEqual([]);
       expect(html(arbre)).not.toContain(TA.nouveauClient);
-      expect(simule.appels).toEqual(["clients"]);
+      expect(simule.appels).toEqual([]);
     }
   });
 });

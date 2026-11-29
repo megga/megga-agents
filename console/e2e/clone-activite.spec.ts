@@ -51,19 +51,21 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
 
   // L'inscription (le premier appareil), puis une connexion depuis lui.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
+  await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await page.context().clearCookies({ name: /session/ });
   await seConnecter(page);
   await expect(page).toHaveURL(`${APP}/clone`);
@@ -97,8 +99,8 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   // Un compte sans clé ni application : la preuve d'identité par un code reçu au courriel.
   const preuve = page.getByRole("dialog");
   await expect(preuve).toContainText("Confirmez votre identité");
-  await preuve.getByRole("button", { name: "Recevoir un code par courriel" }).click();
-  await preuve.getByLabel("Code reçu par courriel").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  await preuve.getByRole("button", { name: "Recevoir un code par e-mail" }).click();
+  await preuve.getByLabel("Code reçu par e-mail").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
   await preuve.getByRole("button", { name: "Confirmer" }).click();
   await expect(page.getByText("Mot de passe changé. Vos autres appareils sont déconnectés.")).toBeVisible();
   await expect(page.getByTestId("activite-recente").getByText("Mot de passe changé")).toBeVisible();

@@ -2,8 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
 // synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
-// reçus dans Mes sources, répond à une question du clone, garde et écarte des brouillons, puis joue une partie entière de
-// « Qui a écrit ça ? ». Chaque geste passe par sa confirmation. Le clone tourne en local avec un faux modèle (CLONE_DIR).
+// reçus dans Mes sources, répond à une question du clone, garde et écarte des brouillons. Chaque geste passe par sa
+// confirmation. « Qui a écrit ça ? » se joue dans Apprendre (e2e/clone-apprendre.spec.ts). Le clone tourne en local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -47,7 +47,7 @@ async function confirmer(page: Page, action: string) {
   await expect(d).toHaveCount(0);
 }
 
-test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique", async ({ page }) => {
+test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async ({ page }) => {
   test.setTimeout(10 * 60_000);
   // Le prochain branchement de Gmail ouvre la boîte synthétique « camille ».
   // (une seule fois : le faux Google l'oublie après ce branchement, les autres parcours retrouvent leur Gmail d'essai)
@@ -56,17 +56,19 @@ test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique"
 
   // L'inscription, comme le parcours de C2.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
@@ -144,26 +146,5 @@ test("Mes sources, Questions, Brouillons et le jeu, sur une boîte synthétique"
   await expect(cartes).toHaveCount(avant - 1);
   await expect(garde).toBeVisible();
   await capture(page, "c3-5-brouillons-gardes");
-
-  // Le jeu : une partie entière ; le titulaire reconnaît sa réponse à chaque tour.
-  await page.goto(`${APP}/clone/jeu`);
-  await capture(page, "c3-6-jeu");
-  await page.getByTestId("jeu-accueil").getByRole("button", { name: "Jouer" }).click();
-  await confirmer(page, "Jouer");
-  for (let n = 1; n <= 5; n++) {
-    const tour = page.getByTestId(`tour-${n}`);
-    await expect(tour).toBeVisible({ timeout: 60_000 });
-    await expect(tour.getByTestId("expediteur")).toHaveText(TIERS);
-    if (n === 1) await capture(page, "c3-7-jeu-tour");
-    // La réponse du clone (le faux modèle) dit « je vous réponds demain » ; l'autre est la sienne.
-    const sienne = (await page.getByTestId("reponse-a").textContent())?.includes("je vous réponds demain") ? "b" : "a";
-    await page.getByTestId(`reponse-${sienne}`).getByRole("button", { name: "C'est la mienne" }).click();
-    await confirmer(page, "C'est la mienne");
-    await expect(tour.getByText("Bien vu.")).toBeVisible();
-    if (n === 1) await capture(page, "c3-8-jeu-bien-vu");
-    await tour.getByRole("button", { name: n === 5 ? "Voir le résultat" : "Tour suivant" }).click();
-  }
-  // La partie finie, son score : les cinq réponses reconnues.
-  await expect(page.getByTestId("jeu-accueil")).toContainText("Vous avez reconnu vos 5 réponses.");
-  await capture(page, "c3-9-jeu-resultat");
+  // Le jeu « Qui a écrit ça ? » se joue maintenant dans Apprendre : son parcours est e2e/clone-apprendre.spec.ts.
 });
