@@ -67,6 +67,14 @@ const refuserCompte = () =>
 const comptes = async () => (await etat.db.tous<{ email: string }>('SELECT email FROM "user"')).map((u) => u.email);
 
 describe("l'inscription d'un clone", () => {
+  it("refuse une inscription venue d'un autre site, sans rien créer", async () => {
+    const c = await avecCode(CORPS);
+    const r = await inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "https://ailleurs.example" }, body: JSON.stringify(c) }));
+    expect(r.status).toBe(403);
+    expect(await comptes()).toEqual([]);
+    expect(porte.appels).toEqual([]);
+  });
+
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
     const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
@@ -200,8 +208,15 @@ describe("l'inscription d'un clone", () => {
 });
 
 describe("le code envoyé au courriel", () => {
-  const demander = (ip: string, courriel = "x@exemple.fr") =>
-    demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify({ courriel }) }));
+  const demander = (ip: string, courriel = "x@exemple.fr", origine = "http://localhost") =>
+    demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip, origin: origine }, body: JSON.stringify({ courriel }) }));
+
+  it("refuse une demande venue d'un autre site, ou sans origine, et n'envoie rien", async () => {
+    expect((await demander("203.0.113.20", "a@exemple.fr", "https://ailleurs.example")).status).toBe(403);
+    const sans = await demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": "203.0.113.21" }, body: JSON.stringify({ courriel: "a@exemple.fr" }) }));
+    expect(sans.status).toBe(403);
+    expect(await etat.db.un("SELECT courriel FROM clone_code WHERE courriel = 'a@exemple.fr'")).toBeUndefined();
+  });
 
   it("répond pareil pour tout courriel valable, et limite à 5 demandes par heure, par adresse comme par courriel", async () => {
     const statuts = [];

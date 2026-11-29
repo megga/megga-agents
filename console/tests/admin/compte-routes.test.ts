@@ -218,8 +218,14 @@ describe("le mot de passe de son compte", () => {
     expect(await reussit("chef@megga.test", "nouveau-mot-de-passe")).toBe(true);
     expect(await reussit("chef@megga.test", "ancien-mot-de-passe")).toBe(false);
     expect(await etat.auth.api.getSession({ headers: new Headers({ cookie: c.cookie }) })).not.toBeNull(); // la session reste
-    const [ligne] = await journal();
-    expect(ligne).toMatchObject({ qui: c.id, action: "compte.motDePasse", resultat: "ok", detail: null });
+    // Les deux essais de connexion sont notés aussi, du plus récent au plus ancien, après le changement.
+    const lignes = await journal();
+    expect(lignes.slice(0, 3).map((l) => [l.action, l.resultat])).toEqual([
+      ["compte.connexionRefusee", "refuse identifiants"],
+      ["compte.connexion", "ok"],
+      ["compte.motDePasse", "ok"],
+    ]);
+    expect(lignes[2]).toMatchObject({ qui: c.id, action: "compte.motDePasse", resultat: "ok", detail: null });
   });
 
   it("refuse un ancien mot de passe faux", async () => {
@@ -229,7 +235,7 @@ describe("le mot de passe de son compte", () => {
     expect(await r.json()).toEqual({ erreur: TA.ancienMotDePasseFaux });
     expect(await reussit("chef@megga.test", "ancien-mot-de-passe")).toBe(true);
     expect(await reussit("chef@megga.test", "nouveau-mot-de-passe")).toBe(false);
-    const [ligne] = await journal();
+    const ligne = (await journal()).find((l) => l.action === "compte.motDePasse");
     expect(ligne).toMatchObject({ qui: c.id, action: "compte.motDePasse", resultat: "refuse 400", detail: null });
     const tout = JSON.stringify(await etat.db.tous("SELECT * FROM admin_journal"));
     expect(tout).not.toContain("pas-le-bon-mot");

@@ -14,6 +14,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
 import { noter } from "./admin/journal";
+import { TA } from "./admin/textes";
 import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
@@ -305,6 +306,49 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
   }
 }
 
+/** Comment une connexion s'est faite, selon la route qui l'a finie. */
+const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
+  "/sign-in/email": "motDePasse",
+  [CONNEXION_CLE]: "cle",
+  [CODE_APPLI]: "code",
+  [CODE_SECOURS]: "secours",
+};
+
+/**
+ * Au journal de l'admin, pour un membre seulement : chaque connexion, avec son moyen et sa ville (qui entre encore avec un
+ * mot de passe seul se voit). Ne bloque jamais la connexion.
+ */
+async function noterConnexionMembre(b: Base, u: { id: string; email: string }, chemin: string, ville: string | undefined): Promise<void> {
+  const moyen = MOYENS_CONNEXION[chemin];
+  if (!moyen) return;
+  try {
+    if (!(await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", u.id))) return;
+    await noter(b, { qui: u.id, courriel: u.email, action: "compte.connexion", cible: null, resultat: "ok", detail: { moyen: TA.moyensConnexion[moyen], ...(ville ? { ville } : {}) } });
+  } catch (e) {
+    console.error("journal de l'admin :", e);
+  }
+}
+
+/**
+ * Au journal de l'admin : un mot de passe refusé pour l'adresse d'un membre (incorrect, ou compte suspendu). Une adresse qui
+ * n'est pas celle d'un membre ne laisse rien : le journal ne grossit pas des essais d'inconnus. Ne change jamais la réponse.
+ */
+async function noterConnexionRefusee(b: Base, ctx: CtxApres): Promise<void> {
+  if (ctx.path !== "/sign-in/email" || !(ctx.context.returned instanceof Error)) return;
+  const corps = ctx.body as { email?: unknown } | undefined;
+  const courriel = typeof corps?.email === "string" ? corps.email.trim().toLowerCase() : "";
+  if (!courriel) return;
+  try {
+    const m = await b.un<{ id: string; email: string }>('SELECT u.id, u.email FROM "user" u JOIN admin_membre m ON m.utilisateur = u.id WHERE lower(u.email) = ?', courriel);
+    if (!m) return;
+    const code = (ctx.context.returned as { body?: { code?: unknown } }).body?.code;
+    const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
+    await noter(b, { qui: m.id, courriel: m.email, action: "compte.connexionRefusee", cible: null, resultat: code === "BANNED_USER" ? "refuse suspendu" : "refuse identifiants", detail: ville ? { ville } : null });
+  } catch (e) {
+    console.error("journal de l'admin :", e);
+  }
+}
+
 /**
  * Les seuls chemins par lesquels un compte de clone (ou à double authentification) ouvre une session : son mot de passe puis
  * son code, sa clé d'accès (plus forte que les deux), ou Google, Microsoft, Apple, le code suivant s'il est posé
@@ -347,6 +391,7 @@ async function activiteApres(b: Base, ctx: CtxApres, env: Env = process.env): Pr
     if (ctx.path === "/sign-in/email" && nouvelle.user.twoFactorEnabled) return;
     const contexte = contexteDe(entetes);
     await noterActivite(b, nouvelle.user.id, "connexion", contexte, env);
+    await noterConnexionMembre(b, nouvelle.user, ctx.path, contexte.ville);
     const temoin = temoinDe(entetes);
     const r = await appareilALaConnexion(b, nouvelle.user, temoin, contexte, env);
     if (r.temoin !== temoin)
@@ -554,6 +599,7 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         // Au retour d'un fournisseur, un compte à double authentification passe d'abord par son code (la connexion se note là).
         await codeApresFournisseur(ctx);
         await activiteApres(b, ctx);
+        await noterConnexionRefusee(b, ctx);
         if (CHEMINS_CODE.includes(ctx.path)) {
           // Sans session ouverte (une connexion en cours), Better Auth compte lui-même les mauvais codes.
           const s = (await getSessionFromCtx(ctx).catch(() => null)) as { user: { id: string }; session: { token: string; echecsPreuve?: unknown } } | null;
