@@ -1,0 +1,795 @@
+"""L'atelier sur l'option B (phase 5 de la base chez Cloudflare ; docs/base-cloudflare/README.md, 6.4).
+
+Sur les deux moteurs (SQLite ; Postgres avec TEST_POSTGRES_URL, une base neuve par essai : l'atelier y pose son
+propriétaire, jamais dans la base partagée des essais) :
+- les tables de l'atelier créées par l'import quand un export les nomme ;
+- la base de l'atelier garde son propriétaire (« megga », le nom de son objet) ;
+- les événements de Stripe : un seul traitement par identifiant (le registre), jamais un statut plus ancien sur un plus
+  récent, les e-mails du parrainage seulement après la recopie confirmée, et le rattrapage au démarrage (GET /v1/events),
+  dans l'ordre, avant d'ouvrir la route ;
+- la demande d'export de la porte (/interne/exporter).
+"""
+
+from __future__ import annotations
+
+import os
+import secrets
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from atelier.app import creer as creer_atelier
+from noyau import stockage
+from test_alertes import PorteAlertes
+from test_forfaits import CATALOGUE
+from test_lot5 import ADMIN, MEGGA, nouveau_client
+from test_parrainage import abonner, code_de, creer_filleul, offertes, payer, sujets
+from test_releve import AUJOURDHUI
+from test_stripe import SECRET, FauxStripe, evenement
+from test_migration import neon  # noqa: F401 (la fixture : une base et un rôle neufs, comme une base de Neon)
+
+MOTEURS = ["sqlite"] + (["postgres"] if os.environ.get("TEST_POSTGRES_URL") else [])
+
+
+def _postgres(url: str) -> str:
+    return url.replace("postgresql://", "postgresql+psycopg://", 1) if url.startswith("postgresql://") else url
+
+
+class BaseNeuve:
+    """Une base Postgres neuve, effacée à la fin : l'atelier y pose son propriétaire."""
+
+    def __init__(self):
+        u = make_url(_postgres(os.environ["TEST_POSTGRES_URL"]))
+        self.nom = f"essai_atelier_{secrets.token_hex(4)}"
+        self.admin = create_engine(u, isolation_level="AUTOCOMMIT")
+        with self.admin.connect() as c:
+            c.execute(text(f'CREATE DATABASE "{self.nom}"'))
+        self.url = u.set(database=self.nom).render_as_string(hide_password=False)
+
+    def fermer(self):
+        for k in [k for k in stockage._MOTEURS if self.nom in k]:
+            stockage._MOTEURS.pop(k).dispose()
+        stockage._PRETES.difference_update({p for p in stockage._PRETES if self.nom in p[0]})
+        with self.admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{self.nom}" WITH (FORCE)'))
+        self.admin.dispose()
+
+
+@pytest.fixture(params=MOTEURS)
+def url(request, tmp_path):
+    if request.param == "sqlite":
+        yield f"sqlite:///{tmp_path}/atelier.db"
+        return
+    b = BaseNeuve()
+    yield b.url
+    b.fermer()
+
+
+def ouvrir(url: str, faux: FauxStripe | None = None, porte=None, **env) -> TestClient:
+    faux = faux or FauxStripe()
+    porte = porte or PorteAlertes()
+    t = TestClient(creer_atelier({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": url, "STRIPE_CLE": "sk_test_essai", "STRIPE_SIGNATURE": SECRET, **env},
+                                 porte=porte, transport_stripe=httpx.MockTransport(faux)))
+    t.stripe, t.porte, t.url = faux, porte, url
+    return t
+
+
+def preparer_client(t) -> None:
+    nouveau_client(t)
+    t.post("/atelier/clients/exemple/versions/1/activer", headers=MEGGA, json={"forcer": True})
+    t.put("/atelier/forfaits", headers=MEGGA, json=CATALOGUE)
+    r = t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "essai", "debut": AUJOURDHUI})
+    assert r.status_code == 200, r.text
+
+
+def statut(t, ident: str = "exemple") -> str:
+    return next(c for c in t.get("/atelier/abonnements", headers=MEGGA).json()["clients"] if c["client"] == ident)["abonnement"]["statut"]
+
+
+PAYE = {"mode": "subscription", "customer": "cus_1", "subscription": "sub_1", "payment_status": "paid",
+        "metadata": {"client": "exemple", "forfait": "essentiel"}}
+
+
+@pytest.fixture
+def atelier(url):
+    t = ouvrir(url)
+    preparer_client(t)
+    return t
+
+
+@pytest.fixture
+def parrainage(url):
+    """L'atelier du parrainage (comme tests/test_parrainage.py), sur les deux moteurs : le parrain a payé, avec son adresse."""
+    t = ouvrir(url)
+    nouveau_client(t)
+    t.put("/atelier/forfaits", headers=MEGGA, json=CATALOGUE)
+    abonner(t, "exemple")
+    payer(t, "exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch")
+    t.porte.courriels.clear()
+    return t
+
+
+# Les tables de l'atelier, créées par l'import (plan, 6.4 : « les tables de l'atelier se créent avant l'import »).
+
+def remplir_atelier(url: str) -> None:
+    """Une base d'atelier, faite par le code de l'atelier lui-même : ses tables propres, quelques lignes."""
+    from atelier.alertes import Etats
+    from atelier.forfaits import Abonnement, Abonnements
+    from atelier.parrainage import Parrainages
+
+    stockage.migrer(url)
+    stockage.poser_proprietaire(url, "megga")
+    reglages = stockage.Reglages(url)
+    a = Abonnements(url)
+    a.regler("exemple", Abonnement(forfait="essentiel", debut=AUJOURDHUI))
+    a.fusionner_stripe("exemple", {"client": "cus_1", "abonnement": "sub_1"})
+    a.recharger("exemple", 100, 5.0, "stripe", reference="in_1")
+    p = Parrainages(url, reglages, a)
+    p.rattacher("filleul", p.code("exemple")["code"])
+    Etats(url).ecrire("enveloppe", "exemple", {"etat": "alerte", "depuis": 1.0, "valeur": 0.5, "envoye_le": None, "en_attente": None}, False)
+
+
+def test_l_import_cree_les_tables_de_l_atelier(url, tmp_path):
+    """Avant : « table absente de la base cible : megga_abonnements » ; la copie d'un atelier, comme la restauration de son
+    export, échouait."""
+    remplir_atelier(url)
+    export = tmp_path / "atelier.jsonl"
+    stockage.exporter(url, export)
+    cible = f"sqlite:///{tmp_path}/copie.db"
+    stockage.importer(export, cible)
+    source = stockage.empreintes(url)
+    assert source["megga_abonnements"]["lignes"] == 1 and source["megga_parrainages"]["lignes"] == 1
+    assert stockage.comparer(source, stockage.empreintes(cible)) == []
+
+
+def test_l_import_connait_toutes_les_tables_de_l_atelier(tmp_path):
+    """Chaque table que le code de l'atelier crée est connue de l'import (stockage.TABLES_D_AILLEURS) : une table oubliée
+    ferait refuser la copie de l'atelier, ou la restauration d'un de ses exports."""
+    from sqlalchemy import inspect
+
+    from atelier import tables
+
+    client, atelier = f"sqlite:///{tmp_path}/client.db", f"sqlite:///{tmp_path}/atelier.db"
+    stockage.preparer(client)
+    stockage.preparer(atelier)
+    assert tables.preparer(atelier) == sorted(tables.NOMS)
+    propres = set(inspect(stockage.moteur(atelier)).get_table_names()) - set(inspect(stockage.moteur(client)).get_table_names())
+    assert propres == set(tables.NOMS) == set(stockage.TABLES_D_AILLEURS)
+
+
+def test_l_import_ne_cree_rien_dans_la_base_d_un_autre(tmp_path):
+    """Un export de l'atelier importé par erreur dans la base d'un client : refusé (le propriétaire), et aucune table de
+    l'atelier n'y naît."""
+    from sqlalchemy import inspect
+
+    source, cible = f"sqlite:///{tmp_path}/atelier.db", f"sqlite:///{tmp_path}/client.db"
+    remplir_atelier(source)
+    export = tmp_path / "atelier.jsonl"
+    stockage.exporter(source, export)
+    stockage.migrer(cible)
+    stockage.poser_proprietaire(cible, "un-client")
+    with pytest.raises(ValueError, match="propriétaire"):
+        stockage.importer(export, cible)
+    assert "megga_abonnements" not in inspect(stockage.moteur(cible)).get_table_names()
+
+
+# Le propriétaire de la base de l'atelier.
+
+def test_l_atelier_garde_son_proprietaire(url):
+    """Avant : aucun ; le retour arrière de l'atelier était refusé (« la base Neon ne garde aucun propriétaire »)."""
+    ouvrir(url)
+    assert stockage.proprietaire(url) == "megga"
+
+
+def test_l_atelier_refuse_la_base_d_un_client(url):
+    stockage.migrer(url)
+    stockage.poser_proprietaire(url, "un-client")
+    with pytest.raises(RuntimeError, match="propriétaire"):
+        ouvrir(url)
+
+
+# Les événements de Stripe.
+
+def test_un_evenement_relivre_n_est_traite_qu_une_fois(atelier):
+    """Sans heure de création (le garde du statut ne joue pas) : seul l'identifiant protège. Avant : l'échec relivré
+    (sa réponse perdue) remettait « en retard » un abonnement payé depuis."""
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}, ident="evt_echec")
+    assert statut(t) == "retard"
+    evenement(t, "invoice.paid", {"customer": "cus_1", "subscription": "sub_1", "amount_paid": 29000, "metadata": {}}, ident="evt_paye")
+    assert statut(t) == "actif"
+    r = evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}, ident="evt_echec")
+    assert r.status_code == 200 and r.json() == {"recu": True}
+    assert statut(t) == "actif"
+
+
+def test_un_statut_plus_ancien_n_ecrase_pas_un_plus_recent(atelier):
+    """Stripe ne garantit pas l'ordre de livraison : un paiement créé avant un échec, livré après lui, ne remet pas
+    l'abonnement « actif ». Avant : il le remettait."""
+    t = atelier
+    t0 = int(time.time()) - 3600
+    evenement(t, "checkout.session.completed", PAYE, cree=t0)
+    assert statut(t) == "actif"
+    evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}, cree=t0 + 200)
+    assert statut(t) == "retard"
+    evenement(t, "invoice.paid", {"customer": "cus_1", "subscription": "sub_1", "amount_paid": 29000, "metadata": {}}, cree=t0 + 100)
+    assert statut(t) == "retard"
+    evenement(t, "customer.subscription.updated", {"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {}}, cree=t0 + 150)
+    assert statut(t) == "retard"
+    # Plus récent : il passe ; à la même seconde aussi (Stripe ne dit pas lequel vient avant).
+    evenement(t, "invoice.paid", {"customer": "cus_1", "subscription": "sub_1", "amount_paid": 29000, "metadata": {}}, cree=t0 + 300)
+    assert statut(t) == "actif"
+    evenement(t, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}, cree=t0 + 300)
+    assert statut(t) == "retard"
+
+
+def test_un_statut_pose_par_megga_n_est_pas_ecrase_par_un_evenement_plus_ancien(atelier):
+    from atelier.forfaits import Abonnements
+
+    t = atelier
+    echec = {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}
+    t0 = int(time.time()) - 3600
+    evenement(t, "checkout.session.completed", PAYE, cree=t0)
+    evenement(t, "invoice.payment_failed", echec, cree=t0 + 10)
+    assert statut(t) == "retard"
+    # MEGGA règle la situation à la main (un virement reçu) : un échec plus ancien, livré ensuite, n'y revient pas.
+    abonnement = {"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI}
+    assert t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json=abonnement).status_code == 200
+    evenement(t, "invoice.payment_failed", echec, cree=t0 + 20)
+    assert statut(t) == "actif"
+    quand = Abonnements(t.url).stripe("exemple")["statut_quand"]
+    assert quand >= t0 + 3600 - 60, "l'heure du geste de MEGGA"
+    # Un changement du seuil seul ne touche pas à l'heure du statut.
+    assert t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={**abonnement, "seuil_recharge": 100}).status_code == 200
+    assert Abonnements(t.url).stripe("exemple")["statut_quand"] == quand
+    # Un échec plus récent que le geste passe.
+    evenement(t, "invoice.payment_failed", echec, cree=int(time.time()) + 5)
+    assert statut(t) == "retard"
+
+
+def test_un_second_abonnement_n_est_annule_qu_une_fois(atelier):
+    """Le second abonnement payé (deux sessions ouvertes) est annulé ; l'événement relivré ne l'annule pas de nouveau, sauf
+    si l'annulation avait échoué (Stripe indisponible). Avant : chaque livraison l'annulait."""
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    second = {**PAYE, "subscription": "sub_2"}
+    t.stripe.annuler = 503
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second").status_code == 503
+    t.stripe.annuler = 200
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second").status_code == 200
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second").status_code == 200
+    annulations = [p for m, p, _, _ in t.stripe.appels if m == "DELETE"]
+    assert annulations == ["/v1/subscriptions/sub_2", "/v1/subscriptions/sub_2"], "un échec, puis une seule annulation"
+
+
+def en_retard(*_a, **_k):
+    from noyau import base_locale
+
+    raise base_locale.RecopieNonConfirmee("recopie en retard")
+
+
+def test_les_courriels_du_parrainage_attendent_la_recopie_confirmee(parrainage, monkeypatch):
+    """La résolution f8e02bde (fusion de la phase 3) les envoyait avant la confirmation : un e-mail annonçait des crédits
+    qu'une panne pouvait effacer, et le rejeu les redonnait puis renvoyait l'e-mail. Désormais : aucun e-mail sans la
+    recopie confirmée ; le rejeu confirmé les envoie, une seule fois."""
+    from noyau import base_locale
+
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+    t.porte.courriels.clear()
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    paye = {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    assert evenement(t, "invoice.paid", paye, ident="evt_paye").status_code == 503
+    attendues = {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
+    assert offertes(t) == attendues, "les crédits sont dans la base locale"
+    assert t.porte.courriels == [], "aucun e-mail tant que la recopie n'est pas confirmée"
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+    r = evenement(t, "invoice.paid", paye, ident="evt_paye")
+    assert r.status_code == 200 and r.json() == {"recu": True}
+    prevenus = [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+                ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert offertes(t) == attendues and sujets(t) == prevenus
+    # La fin de session du même paiement, puis une autre facture : rien de plus.
+    payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
+    evenement(t, "invoice.paid", {"id": "in_2", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
+    assert sujets(t) == prevenus
+
+
+def test_une_remise_arretee_a_mi_chemin_previent_les_deux(parrainage, monkeypatch):
+    """Le crédit du parrain en panne après celui du filleul : Stripe relivre, le crédit du parrain est repris, et les deux
+    sont prévenus. Avant : l'e-mail du filleul était perdu (le rejeu ne le rendait plus)."""
+    from atelier.forfaits import Abonnements
+
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    t.porte.courriels.clear()
+    vrai, pannes = Abonnements.recharger, {"n": 1}
+
+    def recharger(self, client, conversations, prix, source, quand=None, reference=None, **k):
+        if reference == "parrainage:f1:parrain" and pannes["n"]:
+            pannes["n"] -= 1
+            raise RuntimeError("base injoignable")
+        return vrai(self, client, conversations, prix, source, quand, reference, **k)
+
+    monkeypatch.setattr(Abonnements, "recharger", recharger)
+    with pytest.raises(RuntimeError):
+        payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
+    assert offertes(t) == {"f1": ["parrainage:f1:filleul"]}
+    assert t.porte.courriels == []
+    payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
+    assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
+    assert sorted(sujets(t)) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+                                 ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+
+
+def test_une_autre_confirmation_n_envoie_pas_les_courriels_d_une_recompense_ecrite_apres_elle(parrainage, monkeypatch):
+    """Ma relecture : la confirmation d'un événement couvre ce qui est écrit avant elle. Une récompense écrite pendant
+    qu'elle tourne (un autre événement, au même instant) n'est pas encore recopiée : ses e-mails attendent leur propre
+    confirmation. Avant : la confirmation du premier les envoyait."""
+    from atelier.forfaits import Abonnements
+    from atelier.parrainage import Parrainages
+    from noyau import base_locale
+
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+    t.porte.courriels.clear()
+
+    def pendant(*_a, **_k):
+        # La récompense de f1 s'écrit pendant cette confirmation-ci, après son départ : elle n'est pas dans ce qu'elle couvre.
+        Parrainages(t.url, stockage.Reglages(t.url), Abonnements(t.url)).recompenser("f1")
+        monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+
+    monkeypatch.setattr(base_locale, "confirmer", pendant)
+    r = evenement(t, "invoice.payment_failed", {"customer": "cus_p", "subscription": "sub_p", "metadata": {}})
+    assert r.status_code == 200
+    assert t.porte.courriels == [], "pas avant la confirmation qui couvre la récompense"
+    evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
+    assert sujets(t) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+                         ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+
+
+# Le rattrapage au démarrage (GET /v1/events).
+
+def recharge_payee(ident: str, facture: str, cree: int) -> dict:
+    return {"id": ident, "object": "event", "type": "invoice.paid", "created": cree,
+            "data": {"object": {"id": facture, "customer": "cus_1", "currency": "usd", "amount_paid": 12000,
+                                "metadata": {"type": "recharge", "client": "exemple", "conversations": "100"}}}}
+
+
+def recharges(t) -> list[str]:
+    from atelier.forfaits import Abonnements
+
+    return sorted(r["reference"] for r in Abonnements(t.url).recharges(0) if r["source"] == "stripe")
+
+
+def relancer(t) -> TestClient:
+    """Le même atelier redémarré (le cycle de vie du serveur compris : TestClient en contexte), sur la même base."""
+    return ouvrir(t.url, faux=t.stripe, porte=t.porte)
+
+
+def test_le_rattrapage_au_demarrage_traite_les_evenements_manques(atelier):
+    """Des événements que l'atelier n'a jamais reçus (un gel : Stripe a reçu 503) sont traités au démarrage, dans l'ordre,
+    avant la route. Avant : rien, jusqu'à la relance de Stripe (des heures plus tard, et jamais après un 200)."""
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    maintenant = int(time.time())
+    t.stripe.evenements = [
+        recharge_payee("evt_r1", "in_r1", maintenant + 1),
+        {"id": "evt_e", "object": "event", "type": "invoice.payment_failed", "created": maintenant + 2,
+         "data": {"object": {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}}},
+    ]
+    with relancer(t) as t2:
+        # Un événement plus récent arrive : la route attend la fin du rattrapage.
+        r = evenement(t2, "customer.subscription.updated", {"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {}}, cree=maintenant + 3)
+        assert r.status_code == 200
+        assert recharges(t2) == ["in_r1"]
+        assert statut(t2) == "actif", "l'échec rattrapé (créé avant) n'écrase pas la mise à jour plus récente"
+        # Livré ensuite par Stripe (sa relance) : déjà traité, acquitté sans rien refaire.
+        assert t2.post("/stripe").status_code == 400
+        corps = recharge_payee("evt_r1", "in_r1", maintenant + 1)
+        r = evenement(t2, corps["type"], corps["data"]["object"], ident="evt_r1", cree=corps["created"])
+        assert r.status_code == 200 and recharges(t2) == ["in_r1"]
+
+
+def test_le_rattrapage_ne_remonte_pas_avant_le_premier_demarrage(url):
+    """Le premier démarrage de ce code pose un repère : rien d'avant n'est rejoué (l'ancien code l'a déjà traité, et MEGGA a
+    pu changer un statut depuis)."""
+    faux = FauxStripe()
+    faux.evenements = [recharge_payee("evt_vieux", "in_vieux", int(time.time()) - 10 * 86400)]
+    with ouvrir(url, faux=faux) as t:
+        preparer_client(t)
+        assert evenement(t, "checkout.session.completed", PAYE).status_code == 200
+        assert recharges(t) == []
+
+
+def test_le_rattrapage_apres_une_restauration(atelier, tmp_path):
+    """Une restauration (à un instant donné, ou depuis un export) ramène la base avant un événement que Stripe a déjà vu
+    acquitté : il ne le relivrera jamais. Le rattrapage le retrouve dans sa liste et le traite. Avant : perdu."""
+    t = atelier
+    # Le premier événement : le premier rattrapage pose le repère (rien d'avant lui n'est relu).
+    assert evenement(t, "checkout.session.completed", PAYE, ident="evt_lien").status_code == 200
+    maintenant = int(time.time())
+    lien = {"id": "evt_lien", "object": "event", "type": "checkout.session.completed", "created": maintenant, "data": {"object": PAYE}}
+    avant = tmp_path / "avant.jsonl"
+    stockage.exporter(t.url, avant)
+    r2 = recharge_payee("evt_r2", "in_r2", maintenant + 1)
+    assert evenement(t, "invoice.paid", r2["data"]["object"], ident="evt_r2", cree=r2["created"]).status_code == 200
+    assert recharges(t) == ["in_r2"]
+    t.stripe.evenements = [lien, r2]
+    stockage.importer(avant, t.url)  # la base d'avant l'événement, comme après une restauration
+    assert recharges(t) == []
+    with relancer(t) as t2:
+        assert evenement(t2, "customer.subscription.updated", {"id": "sub_1", "customer": "cus_1", "status": "active", "metadata": {}}).status_code == 200
+        assert recharges(t2) == ["in_r2"]
+
+
+def test_une_cle_sans_droit_sur_les_evenements_ne_ferme_pas_la_route(atelier):
+    """Ma relecture : une clé restreinte sans la lecture des événements (403), ou refusée (401), ne se réparera pas seule.
+    Le rattrapage est alors impossible : la route ouvre quand même (comme avant la phase 5), /sante le dit, sans rien de la
+    clé. Avant : 503 à chaque événement, pour toujours (Stripe abandonne après trois jours)."""
+    t = atelier
+    for statut_http in (403, 401):
+        t.stripe.lister = statut_http
+        with relancer(t) as t2:
+            assert evenement(t2, "checkout.session.completed", PAYE).status_code == 200, statut_http
+            etat = t2.get("/sante").json()["stripe"]
+            assert etat["rattrape"] is False and "droit" in etat["erreur"], etat
+            assert "sk_" not in etat["erreur"]
+    assert statut(t) == "actif"
+
+
+def test_la_liste_des_evenements_par_pages_du_plus_ancien_au_plus_recent():
+    """GET /v1/events rend les plus récents d'abord, par pages de 100 : le rattrapage les reprend toutes et les remet dans
+    l'ordre de création ; à la même seconde, l'ordre de Stripe est gardé."""
+    import asyncio
+
+    from atelier.stripe import Stripe
+
+    faux = FauxStripe()
+    faux.evenements = [recharge_payee(f"evt_{i:03d}", f"in_{i:03d}", 1_000 + i // 3) for i in range(250)]
+    liste = asyncio.run(Stripe("sk_test_essai", httpx.MockTransport(faux)).evenements(1_000, ("invoice.paid",)))
+    assert [e["id"] for e in liste] == [f"evt_{i:03d}" for i in range(250)]
+    pages = [c for m, p, c, _ in faux.appels if p == "/v1/events"]
+    assert len(pages) == 3
+
+
+def test_l_adresse_de_stripe_ne_sort_jamais_du_poste():
+    """MEGGA_STRIPE_API (les essais de bout en bout) : seulement vers ce poste ; la clé part avec chaque appel."""
+    from atelier.stripe import API, adresse_api
+
+    assert adresse_api({}) == API
+    assert adresse_api({"MEGGA_STRIPE_API": "http://127.0.0.1:9100/v1/"}) == "http://127.0.0.1:9100/v1"
+    for autre in ("https://exemple.com/v1", "http://127.0.0.1.exemple.com:80/v1", "http://localhost:80/v1/../x", "http://10.0.0.1:80/v1"):
+        assert adresse_api({"MEGGA_STRIPE_API": autre}) == API, autre
+
+
+def test_la_route_de_stripe_attend_le_rattrapage(atelier):
+    """Tant que le rattrapage n'a pas réussi (Stripe injoignable), la route répond 503 : Stripe relivrera."""
+    t = atelier
+    t.stripe.lister = 500
+    with relancer(t) as t2:
+        r = evenement(t2, "checkout.session.completed", PAYE)
+        assert r.status_code == 503, r.text
+        assert statut(t2) == "essai", "rien n'est traité avant le rattrapage"
+        t2.stripe.lister = 200
+        assert evenement(t2, "checkout.session.completed", PAYE).status_code == 200
+        assert statut(t2) == "actif"
+
+
+# La demande d'export de la porte.
+
+def test_l_export_de_l_atelier_par_la_porte(url):
+    """Avant : la route n'existait pas ; sur l'option B, les exports de l'atelier étaient refusés (phase-4.md, 5.7)."""
+    t = ouvrir(url, INTERNE_TOKEN="interne")
+    assert t.post("/interne/exporter", json={"genre": "quotidien"}).status_code == 401
+    assert t.post("/interne/exporter", json={"genre": "quotidien"}, headers={"x-megga-interne": "faux"}).status_code == 401
+    r = t.post("/interne/exporter", json={"genre": "quotidien"}, headers={"x-megga-interne": "interne"})
+    assert r.status_code == 409 and "option B" in r.json()["erreur"]
+
+
+# De bout en bout (Postgres local pour « Neon », le vrai Litestream, la vraie amorce, le vrai atelier, la vraie réserve) :
+# l'atelier écrit sur « Neon » ; sa migration (la copie refusée tant que la base peut écrire, puis la copie, la vérification
+# après une vraie restauration, la bascule) ; sur l'option B, le rattrapage au démarrage, un événement acquitté seulement
+# après sa recopie (une panne brutale juste après ne le perd pas), les e-mails du parrainage après la recopie, l'export
+# chiffré ; puis le retour arrière, et tout ce qui a été écrit sur l'option B est de nouveau sur « Neon ».
+
+class FauxStripeHttp(__import__("http.server").server.BaseHTTPRequestHandler):
+    """L'API de Stripe sur ce poste (MEGGA_STRIPE_API) : le FauxStripe des essais, derrière un vrai serveur HTTP."""
+
+    faux: FauxStripe | None = None
+
+    def _servir(self):
+        corps = self.rfile.read(int(self.headers.get("content-length") or 0))
+        r = self.faux(httpx.Request(self.command, f"http://stripe{self.path}", headers=dict(self.headers), content=corps))
+        self.send_response(r.status_code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(r.content)))
+        self.end_headers()
+        self.wfile.write(r.content)
+
+    do_GET = do_POST = do_DELETE = _servir
+
+    def log_message(self, *_):
+        pass
+
+
+class FaussePorteHttp(__import__("http.server").server.BaseHTTPRequestHandler):
+    """La porte, réduite à l'envoi d'un e-mail (POST /admin/courriel) : l'adresse et le sujet notés."""
+
+    courriels: list = []
+
+    def do_POST(self):  # noqa: N802
+        import json
+
+        corps = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+        if self.path != "/admin/courriel":
+            self.send_response(404)
+            self.end_headers()
+            return
+        FaussePorteHttp.courriels.append((corps.get("a"), corps.get("sujet")))
+        reponse = b'{"envoye": true}'
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(reponse)))
+        self.end_headers()
+        self.wfile.write(reponse)
+
+    def log_message(self, *_):
+        pass
+
+
+def certificat_d_essai(dossier) -> tuple[str, str]:
+    """Un certificat auto-signé pour 127.0.0.1 : la fausse porte parle https, comme la vraie (atelier/porte.py n'accepte
+    que https : le jeton d'administration y passe). L'atelier lui fait confiance par SSL_CERT_FILE (httpx)."""
+    import datetime
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    cle = ec.generate_private_key(ec.SECP256R1())
+    nom = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    maintenant = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(nom).issuer_name(nom).public_key(cle.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(maintenant - datetime.timedelta(minutes=5))
+            .not_valid_after(maintenant + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True, content_commitment=False, key_encipherment=False,
+                                         data_encipherment=False, key_agreement=False, encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(cle.public_key()), critical=False)
+            .sign(cle, hashes.SHA256()))
+    chemin_cert, chemin_cle = dossier / "porte.pem", dossier / "porte.cle"
+    chemin_cert.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    chemin_cle.write_bytes(cle.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return str(chemin_cert), str(chemin_cle)
+
+
+@pytest.fixture
+def banc_atelier(tmp_path, monkeypatch):
+    import shutil
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from test_amorce import LITESTREAM
+    from test_migration import BancMigration
+
+    if not os.environ.get("TEST_POSTGRES_URL") or not LITESTREAM or not shutil.which("node"):
+        pytest.skip("TEST_POSTGRES_URL, Litestream (MEGGA_LITESTREAM_ESSAI) ou Node absent")
+    # La réserve du poste sert l'atelier : sa famille, son nom d'objet, son propriétaire.
+    monkeypatch.setenv("RESERVE_FAMILLE", "atelier")
+    monkeypatch.setenv("RESERVE_IDENTIFIANT", "megga")
+    monkeypatch.setenv("RESERVE_PROPRIETAIRE", "megga")
+    b = BancMigration(tmp_path)
+    FauxStripeHttp.faux = b.stripe = FauxStripe()
+    FaussePorteHttp.courriels = []
+    import ssl
+
+    serveurs = [ThreadingHTTPServer(("127.0.0.1", 0), FauxStripeHttp), ThreadingHTTPServer(("127.0.0.1", 0), FaussePorteHttp)]
+    cert, cle = certificat_d_essai(tmp_path)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, cle)
+    serveurs[1].socket = tls.wrap_socket(serveurs[1].socket, server_side=True)
+    for s in serveurs:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    b.env_atelier = {"MEGGA_SERVICE": "atelier", "ADMIN_TOKEN": ADMIN, "STRIPE_CLE": "sk_test_essai", "STRIPE_SIGNATURE": SECRET,
+                     "MEGGA_STRIPE_API": f"http://127.0.0.1:{serveurs[0].server_address[1]}/v1",
+                     "PORTE_URL": f"https://127.0.0.1:{serveurs[1].server_address[1]}", "SSL_CERT_FILE": cert, "INTERNE_TOKEN": "interne"}
+    yield b
+    b.fermer()
+    for s in serveurs:
+        s.shutdown()
+
+
+def _atelier_neon(b, url: str):
+    """L'atelier sur « Neon » : l'amorce sans MEGGA_RECOPIE lance le noyau tel quel, en service « atelier »."""
+    import subprocess
+    import sys
+
+    from test_amorce import RACINE, port_libre
+
+    b.port = port_libre()
+    env = {**os.environ, **b.env_atelier, "DATABASE_URL": url, "PORT": str(b.port), "AGNO_TELEMETRY": "false"}
+    for k in ("MEGGA_RECOPIE", "DATABASE_URL_NEON", "RESERVE_FAMILLE", "RESERVE_IDENTIFIANT", "RESERVE_PROPRIETAIRE"):
+        env.pop(k, None)
+    b.journal = open(b.dossier / f"atelier-neon-{b.port}.log", "w")
+    p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=b.journal, stderr=subprocess.STDOUT, start_new_session=True)
+    b.processus.append(p)
+    for _ in range(150):
+        if b.sonder()[0] == 200:
+            return p
+        assert p.poll() is None, (b.dossier / f"atelier-neon-{b.port}.log").read_text()[-3000:]
+        time.sleep(0.2)
+    raise AssertionError("l'atelier sur Postgres ne répond pas")
+
+
+def _appel(b, chemin: str, methode: str = "GET", corps=None, entetes=None, delai: float = 30.0):
+    from test_amorce import lire
+
+    return lire(f"http://127.0.0.1:{b.port}{chemin}", methode, corps, {**MEGGA, **(entetes or {})}, delai=delai)
+
+
+def _stripe(b, genre: str, objet: dict, ident: str, cree: int | None = None, delai: float = 30.0):
+    """Un événement signé, envoyé à l'atelier qui tourne ; rend le statut HTTP."""
+    import json
+
+    from test_amorce import lire
+    from test_stripe import signer
+
+    e = {"id": ident, "object": "event", "type": genre, "data": {"object": objet}, **({"created": cree} if cree else {})}
+    return lire(f"http://127.0.0.1:{b.port}/stripe", "POST", e, {"stripe-signature": signer(json.dumps(e).encode())}, delai=delai)[0]
+
+
+def _statut(b, ident: str = "exemple") -> str:
+    return next(c for c in _appel(b, "/atelier/abonnements")[1]["clients"] if c["client"] == ident)["abonnement"]["statut"]
+
+
+def _local(b, sql: str) -> list:
+    import sqlite3
+
+    with sqlite3.connect(f"file:{b.donnees}/base.db?mode=ro", uri=True) as c:
+        return [tuple(x) for x in c.execute(sql)]
+
+
+def _neon(url: str, sql: str) -> list:
+    from sqlalchemy.pool import NullPool
+
+    e = create_engine(_postgres(url), poolclass=NullPool)
+    try:
+        with e.connect() as c:
+            return [tuple(x) for x in c.execute(text(sql))]
+    finally:
+        e.dispose()
+
+
+def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
+    import base64
+    import json
+
+    from test_migration import SORTIES_NEON
+    from test_sauvegarde import paire
+
+    b = banc_atelier
+    mesures: dict = {}
+    schema = stockage.SCHEMA
+
+    def paye(ident, cus, sub, statut="paid", courriel=None):
+        return {"mode": "subscription", "customer": cus, "subscription": sub, "payment_status": statut,
+                "metadata": {"client": ident, "forfait": "essentiel"}, **({"customer_details": {"email": courriel}} if courriel else {})}
+
+    # 1. Sur « Neon » : l'atelier écrit. Deux clients, un parrainage, des paiements, chacun traité une fois et noté.
+    p = _atelier_neon(b, neon.url)
+    assert _appel(b, "/atelier/clients", "POST", {"config": __import__("test_lot5").conf_exemple()})[0] == 201
+    assert _appel(b, "/atelier/forfaits", "PUT", CATALOGUE)[0] == 200
+    abonnement = {"forfait": "essentiel", "statut": "essai", "debut": AUJOURDHUI}
+    assert _appel(b, "/atelier/clients/exemple/abonnement", "PUT", abonnement)[0] == 200
+    assert _stripe(b, "checkout.session.completed", paye("exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch"), "evt_parrain") == 200
+    code = _appel(b, "/atelier/clients/exemple/parrainage", entetes={"x-megga-client": "exemple"})[1]["code"]
+    filleul = {"gabarit": "generaliste", "nom_agent": "Max", "parrain": code,
+               "client": {"id": "f1", "entreprise": "Entreprise f1", "zone": "europe", "numero_id": "100000000000011"}}
+    assert _appel(b, "/atelier/clients", "POST", filleul)[1].get("parrainage") == "rattache"
+    assert _appel(b, "/atelier/clients/f1/abonnement", "PUT", abonnement)[0] == 200
+    assert _stripe(b, "checkout.session.completed", paye("f1", "cus_1", "sub_1", "unpaid", "filleul@f1.ch"), "evt_f1") == 200
+    assert _statut(b) == "actif" and _statut(b, "f1") == "essai"
+    assert stockage.proprietaire(neon.url) == "megga"
+    assert {r[0] for r in _neon(neon.url, f'SELECT id FROM "{schema}".megga_stripe_evenements')} == {"evt_parrain", "evt_f1"}
+    assert b.arreter(p)[0] in SORTIES_NEON
+    FaussePorteHttp.courriels.clear()
+    # 2. Pendant le gel, Stripe crée un événement que l'atelier ne reçoit pas (la porte répond 503) : une recharge payée.
+    t0 = int(time.time())
+    b.stripe.evenements.append(recharge_payee("evt_r1", "in_r1", t0 + 1))
+    # 3. La migration : refusée tant que la base peut écrire ; puis la copie, la vérification après une vraie restauration.
+    assert b.harnais("migrer?genre=aller")["lignee"] == 1
+    neon.oublier()
+    code, _ = b.service_migration(neon.url)
+    assert code == 3
+    assert "pas en lecture seule" in b.harnais("terminer_migration")["raison"]
+    neon.droit_ecriture(False)
+    t = time.monotonic()
+    assert b.harnais("migrer?genre=aller")["lignee"] == 2
+    code, copie_s = b.service_migration(neon.url)
+    assert code == 0, (b.dossier / "amorce.log")
+    assert b.harnais("terminer_migration") == {"suite": "verification"}
+    code, verification_s = b.service_migration(neon.url)
+    assert code == 0
+    assert b.harnais("terminer_migration") == {"bascule": True, "lignee": 2}
+    mesures["bascule_s"] = round(time.monotonic() - t, 2)
+    migration = b.harnais("migration", "GET")
+    copie, verification = migration["copie"], migration["verification"]
+    assert copie["ecarts"] == [] and verification["ecarts"] == [] and verification["comparees"] > 0, migration
+    # 4. Sur l'option B : le rattrapage au démarrage traite la recharge manquée, avant la route.
+    t = time.monotonic()
+    p = b.demarrer(**b.env_atelier)
+    for _ in range(150):
+        sante = _appel(b, "/sante")[1]
+        if sante.get("stripe", {}).get("rattrape"):
+            break
+        time.sleep(0.2)
+    mesures["demarrage_et_rattrapage_s"] = round(time.monotonic() - t, 2)
+    assert sante["stripe"] == {"rattrape": True}, sante
+    assert _local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'") == [("in_r1",)]
+    # Un événement n'est acquitté qu'après sa recopie : R2 retenu au-delà du délai de la confirmation, 503 et aucun e-mail.
+    paiement_f1 = {"id": "in_f1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    b.harnais("retenir?ms=12000")
+    assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) == 503
+    assert FaussePorteHttp.courriels == [], "aucun e-mail du parrainage avant la recopie confirmée"
+    b.harnais("retenir?ms=0")
+    # Relivré par Stripe : acquitté, sans rien retraiter ; les e-mails partent après la recopie, une fois.
+    assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) == 200
+    assert sorted(FaussePorteHttp.courriels) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+                                                 ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    # Acquitté, puis une panne brutale tout de suite : rien de ce qui a été acquitté ne se perd (le RPO nul de 2.2).
+    assert _stripe(b, "invoice.payment_failed", {"customer": "cus_p", "subscription": "sub_p", "metadata": {}}, "evt_echec", cree=t0 + 2) == 200
+    b.tuer(p)
+    p = b.demarrer(**b.env_atelier)
+    assert _statut(b) == "retard"
+    assert {r[0] for r in _local(b, "SELECT id FROM megga_stripe_evenements")} >= {"evt_r1", "evt_paye_f1", "evt_echec"}
+    # L'export chiffré de l'atelier, par l'entrée des exports.
+    _, publique = paire()
+    statut_export, export = _appel(b, "/interne/exporter", "POST", {"genre": "quotidien", "cle_publique": base64.b64encode(publique).decode()},
+                                   {"x-megga-interne": "interne"}, delai=120)
+    assert statut_export == 200 and export["cle"].startswith("quotidien/") and export["lignes"] > 0, export
+    assert any(e["cle"].startswith("quotidien/atelier/megga/") for e in b.harnais("exports", "GET")), "rangé dans le dossier de l'atelier"
+    assert b.arreter(p)[0] == 0
+    # 5. Le retour arrière : refusé tant que la base est en lecture seule ; puis tout revient sur « Neon ».
+    b.harnais("migrer?genre=retour")
+    code, _ = b.service_migration(neon.url)
+    assert code == 3
+    assert "encore en lecture seule" in b.harnais("terminer_migration")["raison"]
+    neon.droit_ecriture(True)
+    b.harnais("migrer?genre=retour")
+    code, retour_s = b.service_migration(neon.url)
+    assert code == 0
+    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 2}
+    retour = b.harnais("migration", "GET")["retour"]
+    assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
+    # 6. De nouveau sur « Neon » : la recharge rattrapée, la récompense, l'échec, le registre ; un événement relivré n'est
+    # pas retraité.
+    p = _atelier_neon(b, neon.url)
+    assert _statut(b) == "retard"
+    assert sorted(r[0] for r in _neon(neon.url, f'SELECT reference FROM "{schema}".megga_recharges')) == [
+        "in_r1", "parrainage:f1:filleul", "parrainage:f1:parrain"]
+    FaussePorteHttp.courriels.clear()
+    assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1") == 200
+    assert FaussePorteHttp.courriels == []
+    assert b.arreter(p)[0] in SORTIES_NEON
+    # Aucun journal ne cite l'adresse, le rôle ou le mot de passe de « Neon », ni la clé de Stripe.
+    mot = make_url(neon.url).password
+    for journal in b.dossier.glob("*.log"):
+        contenu = journal.read_text(errors="replace")
+        assert "postgresql" not in contenu and neon.role not in contenu and mot not in contenu and "sk_test_essai" not in contenu, journal.name
+    mesures.update(copie_s=round(copie_s, 2), verification_s=round(verification_s, 2), retour_s=round(retour_s, 2), lignes=copie["lignes"],
+                   tables=copie["tables"], comparees=[copie["comparees"], verification["comparees"], retour["comparees"]],
+                   export_octets=export["octets"], ecarts=0)
+    if os.environ.get("MEGGA_ATELIER_SORTIE"):
+        with open(os.environ["MEGGA_ATELIER_SORTIE"], "w") as f:
+            json.dump({"quand": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **mesures}, f, ensure_ascii=False, indent=2)

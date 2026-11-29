@@ -415,6 +415,39 @@ def test_le_retour_refuse_une_base_neon_qui_ne_garde_pas_ce_client(neon, tmp_pat
     assert stockage.comparer(stockage.empreintes(neon.url), avant) == ["megga_reglages"], "seul le propriétaire posé par l'essai a changé"
 
 
+# L'atelier (phase 5 ; plan, 6.4) : les mêmes outils.
+
+def test_la_copie_d_un_atelier_cree_ses_tables(neon, tmp_path):
+    """Les tables de l'atelier (abonnements, recharges, parrainages, alertes) n'existent que par son code : la copie les crée
+    avant l'import. Avant : refusée (« table absente de la base cible : megga_abonnements »)."""
+    from test_atelier_base import remplir_atelier
+
+    remplir_atelier(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    r = migration.copier(local, "megga", {})
+    assert r["ecarts"] == [] and r["neon"]["megga_abonnements"]["lignes"] == 1 and r["neon"]["megga_parrainages"]["lignes"] == 1, r
+    assert stockage.comparer(r["neon"], stockage.empreintes(local)) == []
+
+
+def test_le_retour_d_un_atelier_cree_dans_neon_ses_tables_qui_y_manquent(neon, tmp_path):
+    """La base Neon de l'atelier n'a pas encore une table que l'option B a (une table venue avec une image plus récente) :
+    le retour la crée avant d'importer. Avant : refusé (« table absente de la base cible »)."""
+    from atelier.forfaits import Abonnement, Abonnements
+    from test_atelier_base import remplir_atelier
+
+    local = f"sqlite:///{tmp_path}/base.db"
+    remplir_atelier(local)
+    stockage.migrer(neon.url)
+    stockage.poser_proprietaire(neon.url, "megga")
+    Abonnements(neon.url).regler("ancien", Abonnement(forfait="essentiel", debut="2026-11-01"))
+    neon.oublier()
+    r = migration.revenir(local, "megga", {})
+    assert r["ecarts"] == [], r
+    apres = stockage.empreintes(neon.url)
+    assert apres["megga_parrainages"]["lignes"] == 1 and apres["megga_abonnements"]["lignes"] == 1
+
+
 def test_l_adresse_de_lecture_garde_l_option_de_neon():
     u = migration.en_lecture_seule("postgresql://r:p@h/b?sslmode=require&options=endpoint%3Dep-x")
     q = make_url(u).query

@@ -9,6 +9,8 @@ Variables d'environnement (jamais dans le dépôt) :
   PILOTAGE_CLE       la clé privée de pilotage : elle signe les ordres des installations hors Cloudflare
   STRIPE_CLE         la clé secrète de Stripe (forfaits, recharges) ; sans elle, les routes de Stripe répondent 503
   STRIPE_SIGNATURE   le secret qui signe les événements de Stripe (POST /stripe)
+  INTERNE_TOKEN      le jeton des routes internes, posé par la porte (/interne/exporter)
+  MEGGA_RECOPIE, MEGGA_SAUVEGARDES_CLE   posés par la porte pour une base sur l'option B (phase 5 de la base)
 
 Rôles, par le jeton (Authorization: Bearer …) :
   MEGGA   ADMIN_TOKEN : tous les clients, tous les réglages
@@ -83,12 +85,21 @@ Installations hors Cloudflare (chez le client, zone suisse), pilotées par un ca
 
 Le pilote d'une installation (requête signée de sa clé, transmise par la porte, sans jeton) :
   POST  /pilotage/releve                        son état et son suivi ; la réponse porte les ordres à remettre
+
+La porte seule (le jeton interne ; jamais transmis depuis l'extérieur) :
+  POST  /interne/exporter                       {genre, cle_publique, effacements} un export chiffré de la base vers le seau
+                                                des exports, sous l'option B seulement (plan de la base, 5.11 et 6.4)
+
+La base de l'atelier garde son propriétaire, « megga » (le nom de son objet dans la porte) : l'export le porte, l'import et
+le retour arrière le comparent ; une base qui en garde un autre n'est pas celle de l'atelier, il ne démarre pas.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -114,10 +125,11 @@ from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
 from .couts import Tarifs
 from .essai import essayer
+from .evenements import Evenements
 from .forfaits import Abonnements
 from .parrainage import Parrainages
 from .parrainage import envoyer as envoyer_parrainage
-from .stripe import Stripe
+from .stripe import Stripe, adresse_api
 from .pilotage import TAILLE as TAILLE_RELEVE
 from .pilotage import Pilotage
 from .porte import Porte, PorteErreur
@@ -128,6 +140,9 @@ from .versions import Versions
 log = logging.getLogger("megga.atelier")
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 ESSAIS_PAR_JOUR = 200  # essais (mode d'essai) par agent et par jour
+# Le propriétaire de la base de l'atelier : le nom de son objet dans la porte (porte/src/index.js, atelierDe), réservé dans
+# l'annuaire (aucun client ne peut s'appeler ainsi).
+PROPRIETAIRE = "megga"
 CONVERSATION = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -163,6 +178,10 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     if not env.get("DATABASE_URL"):
         raise RuntimeError("DATABASE_URL manquante")
     stockage.migrer(env["DATABASE_URL"])
+    # Comme le noyau : une base qui garde un autre propriétaire n'est pas celle de l'atelier (une adresse mal posée), il
+    # n'y écrit pas ; une base qui n'en garde aucun (celle d'avant la phase 5) reçoit le sien.
+    if stockage.poser_proprietaire(env["DATABASE_URL"], PROPRIETAIRE) not in (None, PROPRIETAIRE):
+        raise RuntimeError("la base garde un autre propriétaire que l'atelier : vérifier DATABASE_URL")
     versions = Versions(db if db is not None else stockage.base_agno(env["DATABASE_URL"]))
     jetons = stockage.Jetons(env["DATABASE_URL"])
     reglages = stockage.Reglages(env["DATABASE_URL"])
@@ -638,7 +657,17 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         reglages.ecrire("tarifs", t.model_dump())
         return t.model_dump()
 
-    app = FastAPI(title="megga-atelier", docs_url=None, redoc_url=None, openapi_url=None)
+    # Ce qui tourne pendant la vie du serveur : le rattrapage des événements de Stripe (routes_stripe), lancé au démarrage.
+    au_demarrage: list = []
+
+    @contextlib.asynccontextmanager
+    async def vie(_):
+        taches = [asyncio.create_task(f()) for f in au_demarrage]
+        yield
+        for t in taches:
+            t.cancel()
+
+    app = FastAPI(title="megga-atelier", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
     app.state.versions = versions
     app.state.jetons = jetons
 
@@ -653,7 +682,35 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     async def sante():
         from noyau.version import carte
 
-        return {"ok": True, "service": "atelier", **carte(), "pilotage": canal.cle is not None}
+        stripe_etat = {"rattrape": rattrapage.etat["rattrape"], **({"erreur": rattrapage.etat["erreur"]} if rattrapage.etat["erreur"] else {})}
+        return {"ok": True, "service": "atelier", **carte(), "pilotage": canal.cle is not None, "stripe": stripe_etat}
+
+    jeton_interne = env.get("INTERNE_TOKEN", "")
+
+    @app.post("/interne/exporter")
+    async def interne_exporter(requete: Request):
+        """Un export chiffré de la base de l'atelier vers le seau des exports (plan de la base, 5.11 et 6.4), demandé par la
+        porte (chaque nuit, pendant la surveillance d'une bascule, ou à la demande) : {genre, cle_publique, effacements} ;
+        rend {cle, octets, lignes, duree_s}. Sous l'option B seulement : la porte n'ouvre l'entrée des exports qu'alors."""
+        recu = requete.headers.get("x-megga-interne", "")
+        if not jeton_interne or not hmac.compare_digest(recu.encode(), jeton_interne.encode()):
+            return JSONResponse({"erreur": "refusé"}, status_code=401)
+        if env.get("MEGGA_RECOPIE") != "1":
+            return JSONResponse({"erreur": "export chiffré : sous l'option B seulement"}, status_code=409)
+        try:
+            corps = json.loads(await requete.body() or b"{}")
+        except ValueError:
+            return JSONResponse({"erreur": "corps : du JSON"}, status_code=400)
+        corps = corps if isinstance(corps, dict) else {}
+        from noyau import sauvegarde
+
+        try:
+            cle = str(corps.get("cle_publique") or env.get("MEGGA_SAUVEGARDES_CLE", ""))
+            return await asyncio.to_thread(sauvegarde.sauvegarder, env["DATABASE_URL"], str(corps.get("genre") or ""), cle,
+                                           corps.get("effacements") or {}, PROPRIETAIRE)
+        except (sauvegarde.ErreurSauvegarde, ValueError, OSError) as e:
+            log.error("export en échec : %s", type(e).__name__)
+            return JSONResponse({"erreur": f"export en échec : {str(e)[:120] if isinstance(e, sauvegarde.ErreurSauvegarde) else type(e).__name__}"}, status_code=503)
 
     @app.post("/pilotage/releve")
     async def releve(requete: Request):
@@ -675,10 +732,12 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             return JSONResponse({"erreur": dicible}, status_code=401)
 
     # Stripe (atelier/routes_stripe.py) : sa route d'événements est hors de /atelier, sans jeton mais signée.
-    stripe = Stripe(env["STRIPE_CLE"], transport_stripe) if env.get("STRIPE_CLE") else None
-    routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
-                         client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe, secret=env.get("STRIPE_SIGNATURE"),
-                         parrainages=parrainages, porte=porte)
+    stripe = Stripe(env["STRIPE_CLE"], transport_stripe, adresse_api(env)) if env.get("STRIPE_CLE") else None
+    rattrapage = routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
+                                      client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
+                                      secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
+                                      parrainages=parrainages, porte=porte)
+    au_demarrage.append(rattrapage.boucle)
     app.include_router(r)
     return app
 

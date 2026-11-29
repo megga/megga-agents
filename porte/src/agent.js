@@ -605,51 +605,18 @@ class Conteneur extends DurableObject {
     if (this.env[LIAISONS[juridiction].exports]) await c.interceptOutboundHttp(HOTE_EXPORTS, this.ctx.exports.Exports({ props }));
     if (bail.lignee_neuve) await this.noterAlerte("recopie_bail", `lignée ${bail.lignee} ouverte après ${bail.attente_ms} ms d'attente`);
   }
-}
 
-class AgentClient extends Conteneur {
+  // Les outils de la base d'une cellule de l'option B, communs aux clients et à l'atelier (phase 5 de la base chez
+  // Cloudflare ; plan, 6.4) : le jeton des routes internes, la restauration, la migration depuis Neon et son retour
+  // arrière, les exports, la suppression des lignées abandonnées.
+
   /**
-   * Le jeton des routes internes de ce client. Sans ADMIN_TOKEN, il ne se calculerait qu'à partir du nom du client,
-   * que tout le monde connaît : refusé (relecture du 16.11.2026).
+   * Le jeton des routes internes de cette cellule (un client, ou l'atelier : /interne/exporter). Sans ADMIN_TOKEN, il ne se
+   * calculerait qu'à partir du nom de l'objet, que tout le monde connaît : refusé (relecture du 16.11.2026).
    */
   async jeton() {
     if (!this.env.ADMIN_TOKEN) throw new Error("ADMIN_TOKEN manquant : pas de jeton interne");
     return jetonInterne(this.env.ADMIN_TOKEN, this.ctx.id.name ?? "");
-  }
-
-  /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
-  async vider() {
-    const r = await this.ctx.container
-      .getTcpPort(PORT)
-      .fetch("http://container/interne/vider", { method: "POST", headers: { "x-megga-interne": await this.jeton() }, signal: AbortSignal.timeout(VIDER_MS) });
-    await r.body?.cancel();
-  }
-
-  incarnationAnnuaire() {
-    return incarnationDe(this.env.ANNUAIRE, this.ctx.id.name);
-  }
-
-  inscrireIncarnation(incarnation) {
-    return inscrireIncarnation(this.env.ANNUAIRE, this.ctx.id.name, incarnation);
-  }
-
-  /**
-   * Passe une cellule à l'option B (phase 3 : le client des exercices, qui naît sur l'option B). Refusé pour une cellule
-   * qui a une base Neon : sa migration (phase 4) a sa propre route, avec la copie et la réconciliation.
-   */
-  async activerOptionB() {
-    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
-    if (secrets.DATABASE_URL || secrets.DATABASE_URL_NEON) throw new Error("cette cellule a une base Neon : la migrer (phase 4), pas l'activer");
-    if (!this.env[LIAISONS[this.constructor.juridiction].recopies]) throw new Error("seau des recopies absent");
-    const avant = await this.recopie().active();
-    await this.recopie().activer(true);
-    if (!avant) {
-      const exports = (await this.ctx.storage.get("exports")) ?? {};
-      await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? Date.now() });
-    }
-    await this.redemarrer();
-    await this.auditer("activer", avant ? "déjà active" : "activée");
-    return { active: true, deja: avant };
   }
 
   /**
@@ -998,6 +965,156 @@ class AgentClient extends Conteneur {
     await this.ctx.storage.setAlarm(maintenant + VEILLE_MS);
   }
 
+  /** Un export chiffré, demandé au conteneur (le quotidien, le mensuel, ou à la demande) ; rend son résumé ou lève. */
+  async exporter(genre = "quotidien", maintenant = Date.now()) {
+    if (!["quotidien", "mensuel"].includes(genre)) throw new Error("genre : quotidien ou mensuel");
+    if (!(await this.recopie().active())) throw new Error("la cellule n'est pas sur l'option B");
+    await this.pret();
+    const jeton = await this.jeton();
+    // Le registre joint à l'export sans sa clé en clair (le noyau, le processus le plus exposé, ne la voit pas) : la clé
+    // scellée pour la clé publique des sauvegardes, que seule la clé privée ouvre (relecture de la phase 3).
+    const effacements = await this.registre().pourExport(this.env.SAUVEGARDES_CLE_PUBLIQUE);
+    // La demande, notée juste avant de partir : l'entrée des exports n'ouvre qu'un envoi de ce genre (reserveDebut).
+    const demande = { genre, jusqua: Date.now() + EXPORT_DEMANDE_MS };
+    this.demandesEnAttente().push(demande);
+    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/exporter", {
+      method: "POST", headers: { "x-megga-interne": jeton, "content-type": "application/json" },
+      // La clé publique part avec la demande : l'enveloppe et le sceau suivent la même clé, même après un changement de
+      // clé, avant que le conteneur ne redémarre (seconde relecture de la phase 3).
+      body: JSON.stringify({ genre, cle_publique: this.env.SAUVEGARDES_CLE_PUBLIQUE, effacements }), signal: AbortSignal.timeout(EXPORT_MS),
+    });
+    // Le conteneur a répondu : sa demande est finie, servie ou non.
+    this.demandesExport = this.demandesExport.filter((x) => x !== demande);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.cle) throw new Error(`export ${genre} refusé (${r.status}) : ${String(d.erreur ?? "").slice(0, 120)}`);
+    const exports = (await this.ctx.storage.get("exports")) ?? {};
+    const dernier = { quand: maintenant, genre, cle: d.cle, octets: d.octets ?? null, lignes: d.lignes ?? null, duree_s: d.duree_s ?? null };
+    await this.ctx.storage.put("exports", { ...exports, dernier, ...(genre === "mensuel" ? { mois: new Date(maintenant).toISOString().slice(0, 7) } : { quotidien: maintenant }), echecs: 0, erreur: null });
+    return dernier;
+  }
+
+  /** L'export du jour (à l'alarme, après 1 h UTC) : le mensuel aussi au premier du mois. Ne lève rien. */
+  async exporterSiDu(maintenant = Date.now()) {
+    const juridiction = this.constructor.juridiction;
+    if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
+    const exports = (await this.ctx.storage.get("exports")) ?? {};
+    // Pendant les 24 heures de surveillance d'une bascule depuis Neon (plan, 6.2, étape 7), comptées depuis le dégel : un
+    // export juste après le dégel, puis chaque heure ; un échec se réessaie 5 minutes plus tard.
+    const m = (await this.recopie().charger()).migration;
+    if (m?.etape === "basculee" && m.degelee && maintenant < m.degelee + SURVEILLANCE_MS) {
+      const dernier = exports.dernier?.quand ?? 0;
+      const du = dernier < m.degelee || maintenant - dernier >= EXPORT_SURVEILLANCE_MS;
+      const reessai = exports.essai_surveillance && maintenant - exports.essai_surveillance < EXPORT_SURVEILLANCE_REESSAI_MS;
+      if (du && !reessai) {
+        await this.ctx.storage.put("exports", { ...exports, essai_surveillance: maintenant });
+        try {
+          // Le mensuel du mois aussi, s'il manque : les exports de la surveillance passent pour le quotidien du jour.
+          if (exports.mois !== new Date(maintenant).toISOString().slice(0, 7)) await this.exporter("mensuel", maintenant);
+          return await this.exporter("quotidien", maintenant);
+        } catch (e) {
+          const apres = (await this.ctx.storage.get("exports")) ?? {};
+          await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
+          return null;
+        }
+      }
+    }
+    const jour = new Date(maintenant).toISOString().slice(0, 10);
+    // Le jour se juge sur le dernier quotidien réussi, pas sur le dernier export : un mensuel réussi suivi d'un quotidien
+    // en échec laisse le quotidien à réessayer (troisième relecture).
+    const quotidien = exports.quotidien ?? (exports.dernier?.genre === "quotidien" ? exports.dernier.quand : null);
+    if (new Date(maintenant).getUTCHours() < EXPORT_HEURE_UTC || (quotidien && new Date(quotidien).toISOString().slice(0, 10) === jour)) return null;
+    if (exports.essai && maintenant - exports.essai < EXPORT_REESSAI_MS) return null;
+    await this.ctx.storage.put("exports", { ...exports, essai: maintenant });
+    try {
+      if (exports.mois !== jour.slice(0, 7)) await this.exporter("mensuel", maintenant);
+      return await this.exporter("quotidien", maintenant);
+    } catch (e) {
+      const apres = (await this.ctx.storage.get("exports")) ?? {};
+      await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
+      return null;
+    }
+  }
+
+  /**
+   * La suppression des lignées abandonnées sorties de la fenêtre de restauration (plan, 5.9), une fois par jour, par la
+   * liaison du seau, 10 000 fichiers au plus par passage. Jamais la lignée courante, sa source, ni une restauration en cours.
+   */
+  async purgerLignees(maintenant = Date.now()) {
+    if (maintenant - ((await this.ctx.storage.get("purge_le")) ?? 0) < PURGE_MS) return null;
+    await this.ctx.storage.put("purge_le", maintenant);
+    const r = this.recopie();
+    const e = await r.charger();
+    const { famille, juridiction } = this.constructor;
+    const seau = this.env[LIAISONS[juridiction].recopies];
+    if (!seau || !e.incarnation) return null;
+    const dossier = dossierDe({ famille, identifiant: this.ctx.id.name, incarnation: e.incarnation });
+    let fichiers = 0;
+    const supprimees = [];
+    // Au plafond, la lignée commencée finit le lendemain ; le passage entre quand même au journal, avec les lignées
+    // supprimées entières avant le plafond (troisième relecture : il en sortait sans trace).
+    let entamee = null;
+    try {
+      parcours: for (const n of await r.ligneesASupprimer()) {
+        for (;;) {
+          const l = await seau.list({ prefix: `${dossier}/${n}/`, limit: 1000 });
+          if (!l.objects.length) break;
+          await seau.delete(l.objects.map((o) => o.key));
+          fichiers += l.objects.length;
+          if (fichiers >= PURGE_FICHIERS_MAX) {
+            entamee = n;
+            break parcours;
+          }
+        }
+        await r.ligneeSupprimee(n);
+        supprimees.push(n);
+      }
+    } catch (err) {
+      await this.noterAlerte("base_purge", `suppression des lignées abandonnées en échec : ${String(err?.message ?? err).slice(0, 120)}`);
+    }
+    if (supprimees.length || entamee !== null) {
+      const quoi = [supprimees.length ? supprimees.join(", ") : null, entamee !== null ? `la ${entamee} en partie` : null].filter(Boolean).join(", ");
+      await this.auditer("lignées supprimées", `${quoi} (${fichiers} fichiers)`);
+    }
+    return { fichiers, supprimees };
+  }
+}
+
+class AgentClient extends Conteneur {
+  /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
+  async vider() {
+    const r = await this.ctx.container
+      .getTcpPort(PORT)
+      .fetch("http://container/interne/vider", { method: "POST", headers: { "x-megga-interne": await this.jeton() }, signal: AbortSignal.timeout(VIDER_MS) });
+    await r.body?.cancel();
+  }
+
+  incarnationAnnuaire() {
+    return incarnationDe(this.env.ANNUAIRE, this.ctx.id.name);
+  }
+
+  inscrireIncarnation(incarnation) {
+    return inscrireIncarnation(this.env.ANNUAIRE, this.ctx.id.name, incarnation);
+  }
+
+  /**
+   * Passe une cellule à l'option B (phase 3 : le client des exercices, qui naît sur l'option B). Refusé pour une cellule
+   * qui a une base Neon : sa migration (phase 4) a sa propre route, avec la copie et la réconciliation.
+   */
+  async activerOptionB() {
+    const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+    if (secrets.DATABASE_URL || secrets.DATABASE_URL_NEON) throw new Error("cette cellule a une base Neon : la migrer (phase 4), pas l'activer");
+    if (!this.env[LIAISONS[this.constructor.juridiction].recopies]) throw new Error("seau des recopies absent");
+    const avant = await this.recopie().active();
+    await this.recopie().activer(true);
+    if (!avant) {
+      const exports = (await this.ctx.storage.get("exports")) ?? {};
+      await this.ctx.storage.put("exports", { ...exports, depuis: exports.depuis ?? Date.now() });
+    }
+    await this.redemarrer();
+    await this.auditer("activer", avant ? "déjà active" : "activée");
+    return { active: true, deja: avant };
+  }
+
   /**
    * Effacer une personne (plan, 5.9) : d'abord le registre (son empreinte, jamais son numéro), puis la base, par le
    * conteneur, avec la recopie confirmée. Une cellule gelée ou injoignable : l'effacement se fera au prochain démarrage,
@@ -1111,119 +1228,6 @@ class AgentClient extends Conteneur {
       return { perdre_rapport: true };
     }
     throw new Error("action : panne ou perdre_rapport");
-  }
-
-  /** Un export chiffré, demandé au conteneur (le quotidien, le mensuel, ou à la demande) ; rend son résumé ou lève. */
-  async exporter(genre = "quotidien", maintenant = Date.now()) {
-    if (!["quotidien", "mensuel"].includes(genre)) throw new Error("genre : quotidien ou mensuel");
-    if (!(await this.recopie().active())) throw new Error("la cellule n'est pas sur l'option B");
-    await this.pret();
-    const jeton = await this.jeton();
-    // Le registre joint à l'export sans sa clé en clair (le noyau, le processus le plus exposé, ne la voit pas) : la clé
-    // scellée pour la clé publique des sauvegardes, que seule la clé privée ouvre (relecture de la phase 3).
-    const effacements = await this.registre().pourExport(this.env.SAUVEGARDES_CLE_PUBLIQUE);
-    // La demande, notée juste avant de partir : l'entrée des exports n'ouvre qu'un envoi de ce genre (reserveDebut).
-    const demande = { genre, jusqua: Date.now() + EXPORT_DEMANDE_MS };
-    this.demandesEnAttente().push(demande);
-    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/exporter", {
-      method: "POST", headers: { "x-megga-interne": jeton, "content-type": "application/json" },
-      // La clé publique part avec la demande : l'enveloppe et le sceau suivent la même clé, même après un changement de
-      // clé, avant que le conteneur ne redémarre (seconde relecture de la phase 3).
-      body: JSON.stringify({ genre, cle_publique: this.env.SAUVEGARDES_CLE_PUBLIQUE, effacements }), signal: AbortSignal.timeout(EXPORT_MS),
-    });
-    // Le conteneur a répondu : sa demande est finie, servie ou non.
-    this.demandesExport = this.demandesExport.filter((x) => x !== demande);
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.cle) throw new Error(`export ${genre} refusé (${r.status}) : ${String(d.erreur ?? "").slice(0, 120)}`);
-    const exports = (await this.ctx.storage.get("exports")) ?? {};
-    const dernier = { quand: maintenant, genre, cle: d.cle, octets: d.octets ?? null, lignes: d.lignes ?? null, duree_s: d.duree_s ?? null };
-    await this.ctx.storage.put("exports", { ...exports, dernier, ...(genre === "mensuel" ? { mois: new Date(maintenant).toISOString().slice(0, 7) } : { quotidien: maintenant }), echecs: 0, erreur: null });
-    return dernier;
-  }
-
-  /** L'export du jour (à l'alarme, après 1 h UTC) : le mensuel aussi au premier du mois. Ne lève rien. */
-  async exporterSiDu(maintenant = Date.now()) {
-    const juridiction = this.constructor.juridiction;
-    if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
-    const exports = (await this.ctx.storage.get("exports")) ?? {};
-    // Pendant les 24 heures de surveillance d'une bascule depuis Neon (plan, 6.2, étape 7), comptées depuis le dégel : un
-    // export juste après le dégel, puis chaque heure ; un échec se réessaie 5 minutes plus tard.
-    const m = (await this.recopie().charger()).migration;
-    if (m?.etape === "basculee" && m.degelee && maintenant < m.degelee + SURVEILLANCE_MS) {
-      const dernier = exports.dernier?.quand ?? 0;
-      const du = dernier < m.degelee || maintenant - dernier >= EXPORT_SURVEILLANCE_MS;
-      const reessai = exports.essai_surveillance && maintenant - exports.essai_surveillance < EXPORT_SURVEILLANCE_REESSAI_MS;
-      if (du && !reessai) {
-        await this.ctx.storage.put("exports", { ...exports, essai_surveillance: maintenant });
-        try {
-          // Le mensuel du mois aussi, s'il manque : les exports de la surveillance passent pour le quotidien du jour.
-          if (exports.mois !== new Date(maintenant).toISOString().slice(0, 7)) await this.exporter("mensuel", maintenant);
-          return await this.exporter("quotidien", maintenant);
-        } catch (e) {
-          const apres = (await this.ctx.storage.get("exports")) ?? {};
-          await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
-          return null;
-        }
-      }
-    }
-    const jour = new Date(maintenant).toISOString().slice(0, 10);
-    // Le jour se juge sur le dernier quotidien réussi, pas sur le dernier export : un mensuel réussi suivi d'un quotidien
-    // en échec laisse le quotidien à réessayer (troisième relecture).
-    const quotidien = exports.quotidien ?? (exports.dernier?.genre === "quotidien" ? exports.dernier.quand : null);
-    if (new Date(maintenant).getUTCHours() < EXPORT_HEURE_UTC || (quotidien && new Date(quotidien).toISOString().slice(0, 10) === jour)) return null;
-    if (exports.essai && maintenant - exports.essai < EXPORT_REESSAI_MS) return null;
-    await this.ctx.storage.put("exports", { ...exports, essai: maintenant });
-    try {
-      if (exports.mois !== jour.slice(0, 7)) await this.exporter("mensuel", maintenant);
-      return await this.exporter("quotidien", maintenant);
-    } catch (e) {
-      const apres = (await this.ctx.storage.get("exports")) ?? {};
-      await this.ctx.storage.put("exports", { ...apres, echecs: (apres.echecs ?? 0) + 1, erreur: String(e?.message ?? e).slice(0, 200) });
-      return null;
-    }
-  }
-
-  /**
-   * La suppression des lignées abandonnées sorties de la fenêtre de restauration (plan, 5.9), une fois par jour, par la
-   * liaison du seau, 10 000 fichiers au plus par passage. Jamais la lignée courante, sa source, ni une restauration en cours.
-   */
-  async purgerLignees(maintenant = Date.now()) {
-    if (maintenant - ((await this.ctx.storage.get("purge_le")) ?? 0) < PURGE_MS) return null;
-    await this.ctx.storage.put("purge_le", maintenant);
-    const r = this.recopie();
-    const e = await r.charger();
-    const { famille, juridiction } = this.constructor;
-    const seau = this.env[LIAISONS[juridiction].recopies];
-    if (!seau || !e.incarnation) return null;
-    const dossier = dossierDe({ famille, identifiant: this.ctx.id.name, incarnation: e.incarnation });
-    let fichiers = 0;
-    const supprimees = [];
-    // Au plafond, la lignée commencée finit le lendemain ; le passage entre quand même au journal, avec les lignées
-    // supprimées entières avant le plafond (troisième relecture : il en sortait sans trace).
-    let entamee = null;
-    try {
-      parcours: for (const n of await r.ligneesASupprimer()) {
-        for (;;) {
-          const l = await seau.list({ prefix: `${dossier}/${n}/`, limit: 1000 });
-          if (!l.objects.length) break;
-          await seau.delete(l.objects.map((o) => o.key));
-          fichiers += l.objects.length;
-          if (fichiers >= PURGE_FICHIERS_MAX) {
-            entamee = n;
-            break parcours;
-          }
-        }
-        await r.ligneeSupprimee(n);
-        supprimees.push(n);
-      }
-    } catch (err) {
-      await this.noterAlerte("base_purge", `suppression des lignées abandonnées en échec : ${String(err?.message ?? err).slice(0, 120)}`);
-    }
-    if (supprimees.length || entamee !== null) {
-      const quoi = [supprimees.length ? supprimees.join(", ") : null, entamee !== null ? `la ${entamee} en partie` : null].filter(Boolean).join(", ");
-      await this.auditer("lignées supprimées", `${quoi} (${fichiers} fichiers)`);
-    }
-    return { fichiers, supprimees };
   }
 
   /** Un webhook de Meta : s'il n'arrive pas au conteneur, il est gardé pour être rejoué, rien ne se perd. */
@@ -1755,6 +1759,10 @@ export class Atelier extends Conteneur {
 
   async redemarrer() {
     if (!this.ctx.container?.running) return false;
+    // Gelé, en restauration ou en migration (phase 5) : ce qui tourne est un service que l'alarme mène ; un redémarrage
+    // (après un déploiement, de nouveaux secrets) ne l'arrête pas. Le service normal reprend avec la nouvelle image et les
+    // secrets du moment à son prochain démarrage.
+    if ((await this.gel()) || (await this.restaurationEnCours()) || (await this.migrationEnCours())) return false;
     if (this.enCours) {
       this.aRedemarrer = true; // à la fin de la dernière requête en cours
       return true;
@@ -1762,11 +1770,56 @@ export class Atelier extends Conteneur {
     return super.redemarrer();
   }
 
+  /**
+   * L'alarme de l'atelier (phase 5 de la base ; plan, 6.4) : une restauration ou une migration en cours d'abord, comme pour
+   * une cellule ; sous le gel, rien d'autre. Sur l'option B : l'export du jour (et ceux de la surveillance d'une bascule),
+   * la suppression des lignées abandonnées, les alertes de la base (l'âge du dernier export) ; seul un export dû réveille
+   * le conteneur. Sur Neon, l'alarme ne suit que des lignées abandonnées (une copie ratée, un retour arrière) ; sans elles,
+   * aucune alarme, comme avant : l'atelier dort entre deux requêtes.
+   */
+  async alarm() {
+    try {
+      if (await this.avancerRestauration()) return;
+    } catch (e) {
+      await this.noterAlerte("recopie_restauration", e);
+      if (await this.restaurationEnCours()) {
+        await this.ctx.storage.setAlarm(Date.now() + SUIVI_RESTAURATION_MS);
+        return;
+      }
+    }
+    try {
+      if (await this.avancerMigration()) return;
+    } catch (e) {
+      await this.noterAlerte("recopie_migration", e);
+      if (await this.migrationEnCours()) {
+        await this.ctx.storage.setAlarm(Date.now() + SUIVI_RESTAURATION_MS);
+        return;
+      }
+    }
+    if (await this.gel()) {
+      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+      return;
+    }
+    const r = this.recopie();
+    if (await r.active()) {
+      await this.exporterSiDu().catch(() => null);
+      await this.purgerLignees().catch(() => null);
+      await this.evaluerBase().catch(() => null);
+      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    } else if ((await r.charger()).abandonnees?.length) {
+      await this.purgerLignees().catch(() => null);
+      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    }
+    // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
+    if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+
   async environnement() {
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
     if (!secrets.DATABASE_URL && !(await this.recopie().active())) throw new Error("secret de l'atelier manquant : DATABASE_URL");
     if (!this.env.ADMIN_TOKEN || !this.env.PORTE_URL) throw new Error("ADMIN_TOKEN et PORTE_URL attendus");
-    const env = { MEGGA_SERVICE: "atelier", DATABASE_URL: secrets.DATABASE_URL, ADMIN_TOKEN: this.env.ADMIN_TOKEN, PORTE_URL: this.env.PORTE_URL };
+    // Le jeton interne : la demande d'export de la porte (/interne/exporter, phase 5).
+    const env = { MEGGA_SERVICE: "atelier", DATABASE_URL: secrets.DATABASE_URL, ADMIN_TOKEN: this.env.ADMIN_TOKEN, PORTE_URL: this.env.PORTE_URL, INTERNE_TOKEN: await this.jeton() };
     // Sans elle, l'atelier sert tout, sauf les ordres de pilotage (scripts/pilotage.py poser).
     if (secrets.PILOTAGE_CLE) env.PILOTAGE_CLE = secrets.PILOTAGE_CLE;
     // Sans eux, l'atelier sert tout, sauf Stripe (ses routes répondent 503).

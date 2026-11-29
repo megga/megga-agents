@@ -820,6 +820,26 @@ def preparer(url: str) -> None:
     _table_schema(url)
 
 
+# Les tables d'un autre propriétaire que les clients, que preparer ne connaît pas : l'atelier (phase 5 de la base chez
+# Cloudflare ; plan, 6.4). Elles naissent de leur propre code (leurs gardes, leurs index, leurs clés), jamais d'une copie
+# de l'export. L'import les crée quand l'export les nomme : la copie depuis Neon, le retour arrière, la restauration d'un
+# export. Un essai vérifie qu'aucune table de l'atelier n'est oubliée ici (tests/test_atelier_base.py).
+TABLES_D_AILLEURS = {nom: "atelier.tables" for nom in (
+    "megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
+    "megga_stripe_evenements")}
+
+
+def preparer_d_ailleurs(url: str, noms) -> list[str]:
+    """Les tables d'un autre propriétaire nommées par un export, créées par le module qui les tient (son preparer(url)) ;
+    rend les modules appelés. Un nom inconnu ici ne crée rien : l'import le refusera (« table absente »)."""
+    import importlib
+
+    modules = sorted({TABLES_D_AILLEURS[n] for n in noms if isinstance(n, str) and n in TABLES_D_AILLEURS})
+    for m in modules:
+        importlib.import_module(m).preparer(url)
+    return modules
+
+
 def _vers_colonnes(table: Table, valeurs: dict) -> dict:
     """Une colonne de l'export que la table cible n'a pas : laissée si elle est NULL (la colonne deleted_at qu'Agno 3.2
     donne à agno_component_configs sous Postgres seulement, qu'il n'écrit jamais), refusée sinon : rien ne se perd sans bruit."""
@@ -910,105 +930,115 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
     if not flux:
         with open(fichier, "rb") as f:
             gz = f.read(2) == b"\x1f\x8b"  # un export compressé (les sauvegardes du pilote)
-    with (contextlib.nullcontext(fichier) if flux else _ouvrir(fichier, "r", gz)) as f, ecriture(e) as c:
-        meta = _tables(e, c)
-        tables = {t.name: t for t in meta.sorted_tables}
+    with (contextlib.nullcontext(fichier) if flux else _ouvrir(fichier, "r", gz)) as f:
         entete = json.loads(f.readline() or "{}")
-        format_ = entete.get("format")
-        if format_ not in FORMATS_LUS:
-            raise ValueError("export d'un format inconnu")
-        if format_ == 1 and not ancien_format:
-            raise ValueError("export au format 1 : sa complétude ne se vérifie pas (ancien_format=True pour le recharger)")
-        de_la_cible = _proprietaire_lu(c, meta)
-        if format_ >= 2:
-            annoncees = entete.get("tables")
-            if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
-                raise ValueError("export sans la liste de ses tables")
-            for nom in annoncees:
-                if not portable(nom):
+        # Les tables d'un autre propriétaire (l'atelier) que l'export nomme, créées avant la transaction : leur code ouvre
+        # ses propres connexions, que le verrou d'écriture de l'import bloquerait sous SQLite (phase 5 ; plan, 6.4). Pas
+        # pour un export que les gardes du propriétaire refuseront plus bas : rien ne naît dans la base d'un autre.
+        if isinstance(entete, dict) and isinstance(entete.get("tables"), list):
+            de_l_export, garde = entete.get("proprietaire"), Reglages(url).lire(CLE_PROPRIETAIRE)
+            if (proprietaire is None or de_l_export == proprietaire) and (garde is None or garde == de_l_export):
+                preparer_d_ailleurs(url, entete["tables"])
+        with ecriture(e) as c:
+            meta = _tables(e, c)
+            tables = {t.name: t for t in meta.sorted_tables}
+            format_ = entete.get("format")
+            if format_ not in FORMATS_LUS:
+                raise ValueError("export d'un format inconnu")
+            if format_ == 1 and not ancien_format:
+                raise ValueError("export au format 1 : sa complétude ne se vérifie pas (ancien_format=True pour le recharger)")
+            de_la_cible = _proprietaire_lu(c, meta)
+            if format_ >= 2:
+                annoncees = entete.get("tables")
+                if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
+                    raise ValueError("export sans la liste de ses tables")
+                # Le propriétaire d'abord : un export d'un autre se refuse pour cette raison, même quand la cible n'a pas
+                # ses tables (celles de l'atelier ne naissent que pour un export accepté ; phase 5).
+                de_l_export = entete.get("proprietaire")
+                if proprietaire is not None and de_l_export != proprietaire:
+                    raise ValueError("export d'un autre propriétaire que la base cible")
+                if de_la_cible is not None and de_l_export != de_la_cible:
+                    raise ValueError("export d'un autre propriétaire que celui de la base cible")
+                for nom in annoncees:
+                    if not portable(nom):
+                        raise ValueError(f"table hors de la liste dans l'export : {nom}")
+                    if nom not in tables:
+                        raise ValueError(f"table absente de la base cible : {nom}")
+            # La garde de la cible vaut pour tous les formats : un export au format 1 ne dit pas son propriétaire, mais la
+            # base qu'il viderait garde le sien, et l'appelant dit pour qui il importe.
+            if proprietaire is not None and de_la_cible is not None and de_la_cible != proprietaire:
+                raise ValueError("la base cible garde un autre propriétaire que celui donné")
+            if e.dialect.name == "postgresql":  # aucune écriture pendant l'import ; une session oubliée ne le bloque pas sans fin
+                c.execute(text("SET LOCAL lock_timeout = '30s'"))
+                noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
+                c.execute(text(f"LOCK TABLE {noms} IN ACCESS EXCLUSIVE MODE"))
+            avant = _lignes_de_donnees(c, meta)
+            for t in reversed(meta.sorted_tables):  # les tables qui en référencent d'autres d'abord
+                c.execute(delete(t))
+            for t in meta.sorted_tables:  # None écrit un NULL SQL, JSON_NUL (JSON.NULL) le null JSON
+                for col in _colonnes_json(t):
+                    col.type.none_as_null = True
+            compte: dict[str, int] = {}
+            lot: list[dict] = []
+            lot_table: Table | None = None
+
+            def vider_lot():
+                if lot:
+                    c.execute(insert(lot_table), lot)
+                    lot.clear()
+
+            def ajouter(table: Table, valeurs: dict) -> None:
+                nonlocal lot_table
+                if table is not lot_table or len(lot) >= 500 or (lot and lot[0].keys() != valeurs.keys()):
+                    vider_lot()
+                    lot_table = table
+                lot.append(valeurs)
+
+            colonnes_json = {t.name: frozenset(col.name for col in _colonnes_json(t)) for t in meta.sorted_tables}
+            changees: dict[str, int] = {}
+            a_retenir = _a_retenir(meta, entete.get("tables") if format_ >= 2 else None)
+            retenues: dict[str, list[dict]] = {}
+            retenu = 0
+            fin = None
+            for brut in f:
+                l = json.loads(brut)
+                if "fin" in l:
+                    fin = l
+                    break
+                nom = l.get("table")
+                if not isinstance(nom, str) or not portable(nom):
                     raise ValueError(f"table hors de la liste dans l'export : {nom}")
-                if nom not in tables:
+                table = tables.get(nom)
+                if table is None:
                     raise ValueError(f"table absente de la base cible : {nom}")
-            de_l_export = entete.get("proprietaire")
-            if proprietaire is not None and de_l_export != proprietaire:
-                raise ValueError("export d'un autre propriétaire que la base cible")
-            if de_la_cible is not None and de_l_export != de_la_cible:
-                raise ValueError("export d'un autre propriétaire que celui de la base cible")
-        # La garde de la cible vaut pour tous les formats : un export au format 1 ne dit pas son propriétaire, mais la
-        # base qu'il viderait garde le sien, et l'appelant dit pour qui il importe.
-        if proprietaire is not None and de_la_cible is not None and de_la_cible != proprietaire:
-            raise ValueError("la base cible garde un autre propriétaire que celui donné")
-        if e.dialect.name == "postgresql":  # aucune écriture pendant l'import ; une session oubliée ne le bloque pas sans fin
-            c.execute(text("SET LOCAL lock_timeout = '30s'"))
-            noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
-            c.execute(text(f"LOCK TABLE {noms} IN ACCESS EXCLUSIVE MODE"))
-        avant = _lignes_de_donnees(c, meta)
-        for t in reversed(meta.sorted_tables):  # les tables qui en référencent d'autres d'abord
-            c.execute(delete(t))
-        for t in meta.sorted_tables:  # None écrit un NULL SQL, JSON_NUL (JSON.NULL) le null JSON
-            for col in _colonnes_json(t):
-                col.type.none_as_null = True
-        compte: dict[str, int] = {}
-        lot: list[dict] = []
-        lot_table: Table | None = None
-
-        def vider_lot():
-            if lot:
-                c.execute(insert(lot_table), lot)
-                lot.clear()
-
-        def ajouter(table: Table, valeurs: dict) -> None:
-            nonlocal lot_table
-            if table is not lot_table or len(lot) >= 500 or (lot and lot[0].keys() != valeurs.keys()):
-                vider_lot()
-                lot_table = table
-            lot.append(valeurs)
-
-        colonnes_json = {t.name: frozenset(col.name for col in _colonnes_json(t)) for t in meta.sorted_tables}
-        changees: dict[str, int] = {}
-        a_retenir = _a_retenir(meta, entete.get("tables") if format_ >= 2 else None)
-        retenues: dict[str, list[dict]] = {}
-        retenu = 0
-        fin = None
-        for brut in f:
-            l = json.loads(brut)
-            if "fin" in l:
-                fin = l
-                break
-            nom = l.get("table")
-            if not isinstance(nom, str) or not portable(nom):
-                raise ValueError(f"table hors de la liste dans l'export : {nom}")
-            table = tables.get(nom)
-            if table is None:
-                raise ValueError(f"table absente de la base cible : {nom}")
-            valeurs = _vers_colonnes(table, {k: _depuis_json(v) for k, v in l["ligne"].items()})
-            valeurs, touchees = assainir_ligne(valeurs, colonnes_json[nom], JSON.NULL)
-            if touchees:
-                changees[nom] = changees.get(nom, 0) + touchees
-            if nom in a_retenir:
-                retenu += len(brut)
-                if retenu > RETENUE_MAX:
-                    raise ValueError(f"{nom} : trop de lignes à remettre dans l'ordre des clés étrangères de la base cible")
-                retenues.setdefault(nom, []).append(valeurs)
-            else:
-                ajouter(table, valeurs)
-            compte[nom] = compte.get(nom, 0) + 1
-            n += 1
-        for t in meta.sorted_tables:  # les tables retenues, dans l'ordre des clés étrangères de la cible
-            for valeurs in retenues.pop(t.name, ()):
-                ajouter(t, valeurs)
-        vider_lot()
-        if format_ >= 2:
-            if fin is None:
-                raise ValueError("export tronqué : la ligne de fin manque")
-            if f.readline().strip():
-                raise ValueError("export abîmé : des lignes après la ligne de fin")
-            attendu = {k: v for k, v in (fin.get("fin") or {}).items() if v}
-            if attendu != compte or fin.get("lignes") != n:
-                raise ValueError("export incomplet : les lignes lues ne sont pas celles que compte sa ligne de fin")
-        if avant and not forcer and _lignes_de_donnees(c, meta) == 0:
-            raise ValueError(f"export sans données pour une base qui en a ({avant} lignes) : refusé sans forcer=True")
-        _remettre_sequences(c, meta, entete.get("sequences") or {})
+                valeurs = _vers_colonnes(table, {k: _depuis_json(v) for k, v in l["ligne"].items()})
+                valeurs, touchees = assainir_ligne(valeurs, colonnes_json[nom], JSON.NULL)
+                if touchees:
+                    changees[nom] = changees.get(nom, 0) + touchees
+                if nom in a_retenir:
+                    retenu += len(brut)
+                    if retenu > RETENUE_MAX:
+                        raise ValueError(f"{nom} : trop de lignes à remettre dans l'ordre des clés étrangères de la base cible")
+                    retenues.setdefault(nom, []).append(valeurs)
+                else:
+                    ajouter(table, valeurs)
+                compte[nom] = compte.get(nom, 0) + 1
+                n += 1
+            for t in meta.sorted_tables:  # les tables retenues, dans l'ordre des clés étrangères de la cible
+                for valeurs in retenues.pop(t.name, ()):
+                    ajouter(t, valeurs)
+            vider_lot()
+            if format_ >= 2:
+                if fin is None:
+                    raise ValueError("export tronqué : la ligne de fin manque")
+                if f.readline().strip():
+                    raise ValueError("export abîmé : des lignes après la ligne de fin")
+                attendu = {k: v for k, v in (fin.get("fin") or {}).items() if v}
+                if attendu != compte or fin.get("lignes") != n:
+                    raise ValueError("export incomplet : les lignes lues ne sont pas celles que compte sa ligne de fin")
+            if avant and not forcer and _lignes_de_donnees(c, meta) == 0:
+                raise ValueError(f"export sans données pour une base qui en a ({avant} lignes) : refusé sans forcer=True")
+            _remettre_sequences(c, meta, entete.get("sequences") or {})
     if changees:
         log.warning("import : valeurs assainies (NUL, substitut seul, réel non fini dans un JSON) : %s",
                     ", ".join(f"{nom} {k}" for nom, k in sorted(changees.items())))

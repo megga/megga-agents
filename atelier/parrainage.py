@@ -8,6 +8,11 @@ une référence unique (`parrainage:<filleul>:parrain`, `parrainage:<filleul>:fi
 en double : un événement de Stripe relivré ne donne rien de plus, et reprend une remise arrêtée à mi-chemin.
 
 Les courriels partent par la porte, à l'adresse que l'entreprise a donnée à Stripe en payant ; jamais le nom d'un filleul.
+
+Ceux de la récompense ne partent qu'une fois les crédits recopiés (phase 5 de la base chez Cloudflare) : chaque crédit
+marque son e-mail dû (a_prevenir) dans la même transaction que lui, et la route des événements de Stripe les envoie après
+la recopie confirmée (a_envoyer), une seule fois. Un e-mail n'annonce jamais un crédit qu'une panne pourrait effacer, et
+un 503 (Stripe relivre) ou une remise arrêtée à mi-chemin ne le perd plus.
 """
 
 from __future__ import annotations
@@ -37,6 +42,9 @@ LONGUEUR = 8
 FORME = re.compile(f"^[{ALPHABET}]{{{LONGUEUR}}}$")
 ETATS = ("inscrit", "recompense", "plafond", "refuse")
 SOURCE = "parrainage"  # la source des recharges offertes
+# Les e-mails d'une récompense encore dus (colonne a_prevenir, des bits) : au filleul, au parrain récompensé, au parrain
+# arrivé à son plafond. Les deux premiers sont posés avec leur crédit, le troisième avec l'état.
+AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT = 1, 2, 4
 
 
 class Reglage(BaseModel):
@@ -91,6 +99,9 @@ class Parrainages:
             Column("motif", String(20), nullable=True),  # meme_client, megga
             Column("cree_le", Float, nullable=False),
             Column("paye_le", Float, nullable=True),
+            # Les e-mails de la récompense encore à envoyer (AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT) ; 0 pour une base
+            # d'avant (la colonne ajoutée à 0 : rien n'est renvoyé).
+            Column("a_prevenir", Integer, nullable=False, default=0),
         )
         # L'atelier est un seul processus : une écriture du parrainage à la fois. Le paiement arrive par deux événements
         # presque ensemble (fin du paiement, facture payée) ; la référence d'une recharge n'est vérifiée qu'avant l'écriture.
@@ -193,20 +204,23 @@ class Parrainages:
         return c.execute(select(func.count()).select_from(p).where(
             p.c.parrain == parrain, p.c.etat == "recompense", p.c.paye_le >= debut_de_l_annee(maintenant))).scalar() or 0
 
-    def recompenser(self, filleul: str) -> list[dict]:
+    def recompenser(self, filleul: str) -> str | None:
         """Le premier abonnement payé de ce client : son parrainage est récompensé, une seule fois. Rejouable : un événement
-        relivré reprend seulement les crédits qui manquent. Rend les courriels à envoyer ({a, sujet, texte})."""
+        relivré reprend seulement les crédits qui manquent. Rend l'état du parrainage (« recompense », « plafond »), ou None.
+
+        Chaque crédit donné marque son e-mail dû dans la même transaction (a_prevenir) ; le plafond atteint, avec l'état.
+        Rien ne part d'ici : a_envoyer les envoie, une fois la recopie des crédits confirmée (routes_stripe)."""
         p = self._p
         with self._e.connect() as c:
             ligne = c.execute(select(p).where(p.c.filleul == filleul)).mappings().first()
         if ligne is None or ligne["etat"] == "refuse":
-            return []  # le cas de presque tous les paiements : une lecture, rien d'autre
+            return None  # le cas de presque tous les paiements : une lecture, rien d'autre
         r = self.reglage()
         if ligne["etat"] == "inscrit" and not r.actif:
-            return []  # fermé : rien n'est donné, le parrainage reste inscrit
-        parrain, a_prevenir = ligne["parrain"], []
+            return None  # fermé : rien n'est donné, le parrainage reste inscrit
+        parrain = ligne["parrain"]
         with self._verrou:
-            etat, gagne = ligne["etat"], False
+            etat = ligne["etat"]
             if etat == "inscrit":
                 maintenant = time.time()
                 client_filleul = self._abonnements.stripe(filleul).get("client")
@@ -215,33 +229,67 @@ class Parrainages:
                         c.execute(update(p).where(p.c.filleul == filleul, p.c.etat == "inscrit")
                                   .values(etat="refuse", motif="meme_client", paye_le=maintenant))
                     log.warning("parrainage de %s refusé : même client Stripe que son parrain", filleul)
-                    return []
+                    return None
                 with self._e.begin() as c:
                     plein = parrain is not None and self._recompenses_de_l_annee(c, parrain, maintenant) >= r.plafond_annuel
                     nouvel = "plafond" if plein else "recompense"
-                    # Un seul gagnant, même si deux événements arrivent ensemble.
-                    gagne = c.execute(update(p).where(p.c.filleul == filleul, p.c.etat == "inscrit")
-                                      .values(etat=nouvel, paye_le=maintenant)).rowcount > 0
+                    # Un seul gagnant, même si deux événements arrivent ensemble ; l'e-mail du plafond dû avec l'état.
+                    valeurs = {"etat": nouvel, "paye_le": maintenant}
+                    if plein:
+                        valeurs["a_prevenir"] = p.c.a_prevenir.op("|")(PLAFOND_ATTEINT)
+                    gagne = c.execute(update(p).where(p.c.filleul == filleul, p.c.etat == "inscrit").values(**valeurs)).rowcount > 0
                     etat = nouvel if gagne else c.execute(select(p.c.etat).where(p.c.filleul == filleul)).scalar()
             if etat not in ("recompense", "plafond"):
-                return []
+                return None
             # Les crédits : chacun une seule fois (sa référence) ; ceux qui manquent après une panne sont repris ici.
-            pour_filleul = pour_parrain = None
             if r.conversations_filleul:
-                pour_filleul = self._abonnements.recharger(filleul, r.conversations_filleul, 0, SOURCE,
-                                                           reference=f"parrainage:{filleul}:filleul")
+                self._abonnements.recharger(filleul, r.conversations_filleul, 0, SOURCE, reference=f"parrainage:{filleul}:filleul",
+                                            avec=self._du(filleul, AU_FILLEUL))
             if etat == "recompense" and parrain and r.conversations_parrain:
-                pour_parrain = self._abonnements.recharger(parrain, r.conversations_parrain, 0, SOURCE,
-                                                           reference=f"parrainage:{filleul}:parrain")
-            if pour_filleul is not None:
-                a_prevenir.append((filleul, *texte_filleul(r, self.code(filleul)["code"])))
-            if pour_parrain is not None:
+                self._abonnements.recharger(parrain, r.conversations_parrain, 0, SOURCE, reference=f"parrainage:{filleul}:parrain",
+                                            avec=self._du(filleul, AU_PARRAIN))
+        return etat
+
+    def _du(self, filleul: str, bit: int):
+        """L'e-mail d'un crédit marqué dû, dans la transaction du crédit (Abonnements.recharger, avec)."""
+        p = self._p
+        return lambda c: c.execute(update(p).where(p.c.filleul == filleul).values(a_prevenir=p.c.a_prevenir.op("|")(bit)))
+
+    def dus(self) -> list[tuple[str, int]]:
+        """Les e-mails de récompense dus à cet instant : (filleul, bits). À relever AVANT la confirmation de la recopie :
+        elle ne couvre que ce qui était écrit avant elle, et une récompense écrite pendant qu'elle tourne (un autre événement,
+        au même instant) attend sa propre confirmation (relecture de la phase 5)."""
+        p = self._p
+        with self._e.connect() as c:
+            return [(l.filleul, int(l.a_prevenir)) for l in c.execute(select(p.c.filleul, p.c.a_prevenir).where(p.c.a_prevenir != 0))]
+
+    def a_envoyer(self, dus: list[tuple[str, int]]) -> list[dict]:
+        """Les e-mails de ces récompenses, relevées avant une recopie confirmée (dus), à envoyer maintenant ({a, sujet,
+        texte}). Chacun pris une fois : ses bits retirés par une écriture conditionnelle (une autre livraison au même
+        instant ne les reprend pas ; un bit posé depuis le relevé reste pour la confirmation suivante).
+        Un crash entre cette écriture et l'envoi perd l'e-mail ; un crash entre l'envoi et la recopie de cette écriture le
+        renvoie une fois (dans le RPO de la base) : jamais un crédit annoncé sans être gardé."""
+        if not dus:
+            return []
+        p = self._p
+        r, liste = self.reglage(), []
+        for filleul, bits in dus:
+            with self._e.begin() as c:
+                pris = c.execute(update(p).where(p.c.filleul == filleul, p.c.a_prevenir.op("&")(bits) == bits)
+                                 .values(a_prevenir=p.c.a_prevenir.op("&")(~bits))).rowcount
+            if not pris:
+                continue
+            with self._e.connect() as c:
+                parrain = c.execute(select(p.c.parrain).where(p.c.filleul == filleul)).scalar()
+            if bits & AU_FILLEUL:
+                liste.append((filleul, *texte_filleul(r, self.code(filleul)["code"])))
+            if bits & AU_PARRAIN and parrain:
                 with self._e.connect() as c:
                     restants = max(0, r.plafond_annuel - self._recompenses_de_l_annee(c, parrain, time.time()))
-                a_prevenir.append((parrain, *texte_parrain(r, restants)))
-            elif gagne and etat == "plafond" and parrain:
-                a_prevenir.append((parrain, *texte_plafond(r)))
-        return self._courriels(a_prevenir)
+                liste.append((parrain, *texte_parrain(r, restants)))
+            if bits & PLAFOND_ATTEINT and parrain:
+                liste.append((parrain, *texte_plafond(r)))
+        return self._courriels(liste)
 
     def _courriels(self, liste: list[tuple[str, str, str]]) -> list[dict]:
         """À chaque client, son adresse donnée à Stripe ; sans adresse, pas de courriel."""

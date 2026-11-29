@@ -145,22 +145,31 @@ class Abonnements:
         return {l.client: Abonnement.model_validate(json.loads(l.valeur)) for l in lignes}
 
     def regler(self, client: str, a: Abonnement) -> None:
+        """L'abonnement réglé par MEGGA. Un statut changé à la main prend l'heure du geste (statut_quand) : un événement de
+        Stripe créé avant lui, livré ensuite, ne le défait pas (statut ; phase 5 de la base). Un autre changement (le
+        forfait, le seuil) ne touche pas à cette heure."""
         t, v = self._a, json.dumps(a.model_dump(), ensure_ascii=False)
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.client).where(t.c.client == client)).first():
-                c.execute(update(t).where(t.c.client == client).values(valeur=v, maj_le=time.time()))
-            else:
+            ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
+            if ligne is None:
                 c.execute(insert(t).values(client=client, valeur=v, maj_le=time.time()))
+                return
+            valeurs = {"valeur": v, "maj_le": time.time()}
+            if json.loads(ligne.valeur).get("statut") != a.statut:
+                valeurs["stripe"] = json.dumps({**(json.loads(ligne.stripe) if ligne.stripe else {}), "statut_quand": int(time.time())})
+            c.execute(update(t).where(t.c.client == client).values(**valeurs))
 
     def retirer(self, client: str) -> bool:
         with ecriture(self._e) as c:
             return c.execute(delete(self._a).where(self._a.c.client == client)).rowcount > 0
 
     def recharger(self, client: str, conversations: int, prix: float, source: str, quand: float | None = None,
-                  reference: str | None = None) -> dict | None:
+                  reference: str | None = None, avec=None) -> dict | None:
         """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée. Deux livraisons du même événement au
         même instant n'en comptent qu'une : sous Postgres, un verrou sur la référence sérialise la lecture et l'écriture
-        (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début."""
+        (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début.
+        `avec(c)` : une écriture de plus dans la même transaction, seulement si la recharge est comptée (l'e-mail du
+        parrainage qu'elle doit, atelier/parrainage.py : l'un ne va jamais sans l'autre)."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
              "reference": reference}
         try:
@@ -168,11 +177,19 @@ class Abonnements:
                 if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
                     return None
                 c.execute(insert(self._r).values(**r))
+                if avec is not None:
+                    avec(c)
         except IntegrityError:  # l'index unique : une autre image l'a comptée au même instant
             if reference:
                 return None
             raise
         return r
+
+    def recharge(self, reference: str) -> dict | None:
+        """La recharge de cette référence, ou None."""
+        with self._e.connect() as c:
+            ligne = c.execute(select(self._r).where(self._r.c.reference == reference)).mappings().first()
+        return dict(ligne) if ligne else None
 
     def _elargir_stripe(self) -> None:
         """Une base créée quand la colonne stripe était un VARCHAR(500) : sous Postgres, elle passe en text (les lignes
@@ -222,18 +239,32 @@ class Abonnements:
                     return ligne.client
         return None
 
-    def statut(self, client: str, statut: str) -> None:
+    def statut(self, client: str, statut: str, quand: int | None = None) -> bool:
         """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
-        la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7)."""
+        la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7).
+
+        `quand` : l'heure de création de l'événement chez Stripe (created). Stripe ne garantit pas l'ordre de livraison :
+        un événement créé avant celui qui a posé le statut courant (statut_quand, ou le geste de MEGGA) ne le change pas,
+        rend faux (jamais un statut plus ancien sur un plus récent ; phase 5 de la base, plan 6.4). À la même seconde, il
+        passe : Stripe ne dit pas lequel vient avant. Sans `quand`, le statut s'applique, comme avant."""
         t = self._a
         with ecriture(self._e) as c:
-            v = c.execute(select(t.c.valeur).where(t.c.client == client).with_for_update()).scalar()
-            if v is None:
-                return
-            a = Abonnement.model_validate(json.loads(v))
+            ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
+            if ligne is None:
+                return False
+            s = json.loads(ligne.stripe) if ligne.stripe else {}
+            avant = s.get("statut_quand")
+            if quand is not None and isinstance(avant, (int, float)) and quand < avant:
+                return False
+            a = Abonnement.model_validate(json.loads(ligne.valeur))
+            valeurs: dict = {}
             if a.statut != statut:
-                c.execute(update(t).where(t.c.client == client).values(
-                    valeur=json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False), maj_le=time.time()))
+                valeurs["valeur"] = json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False)
+            if quand is not None and (not isinstance(avant, (int, float)) or quand > avant):
+                valeurs["stripe"] = json.dumps({**s, "statut_quand": int(quand)})
+            if valeurs:
+                c.execute(update(t).where(t.c.client == client).values(**valeurs, maj_le=time.time()))
+            return True
 
     def conversations_de(self, source: str) -> int:
         """Toutes les conversations des recharges de cette source (le parrainage : celles qu'il a données)."""

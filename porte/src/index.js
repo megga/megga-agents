@@ -41,7 +41,10 @@
 //   POST /admin/clients/:id/base/acquitter
 //                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
 //                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
-//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter]   la même chose pour l'atelier
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter|/migrer|/revenir|/restaurer|/exporter]
+//   GET  /admin/atelier/base/exports[/<genre>/<nom>]
+//                                  la même chose pour l'atelier (phase 5 de la base) ; ni activer (il a sa base Neon), ni
+//                                  effacer (il ne garde aucune personne), ni l'exercice (le client des exercices seul)
 //   POST /admin/clients/:id/base/activer
 //                                  passe une cellule sans base Neon à l'option B (le client des exercices, phase 3)
 //   POST /admin/clients/:id/base/restaurer {quand} | {export, cle_donnees}
@@ -467,8 +470,10 @@ async function baseCellule(requete, env, id, action, suite = "") {
     agent = client && agentDe(env, client);
   }
   if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
-  // Les restaurations, l'effacement, les exports : les cellules des clients en phase 3 ; l'atelier en phase 5.
-  if (["activer", "restaurer", "effacer", "exporter", "exports", "exercice", "migrer", "revenir"].includes(action) && id === null) return texte("pas pour l'atelier avant sa migration (phase 5)", 404);
+  // L'atelier a les outils des cellules depuis la phase 5 (plan, 6.4) : la migration, le retour arrière, la restauration,
+  // les exports. Pas l'activation (il naît de sa base Neon, il se migre), ni l'effacement d'une personne (il n'en garde
+  // aucune), ni l'exercice (le client des exercices seul).
+  if (["activer", "effacer", "exercice"].includes(action) && id === null) return texte("pas pour l'atelier", 404);
   if (action !== "exports" && suite) return texte("introuvable", 404);
   if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsCellule(env, client, agent, suite) : texte("méthode", 405);
@@ -562,17 +567,20 @@ async function baseCellule(requete, env, id, action, suite = "") {
 }
 
 /**
- * Les exports d'une cellule, lus par la porte dans le seau de sa juridiction : la liste (clés, tailles, heures), ou
- * l'en-tête d'un export, en clair et sans contenu, que noyau/sauvegarde.py cle-donnees ouvre avec la clé privée.
+ * Les exports d'une cellule (un client, ou l'atelier si `client` est null), lus par la porte dans le seau de sa
+ * juridiction : la liste (clés, tailles, heures), ou l'en-tête d'un export, en clair et sans contenu, que
+ * noyau/sauvegarde.py cle-donnees ouvre avec la clé privée.
  */
 async function exportsCellule(env, client, agent, suite) {
-  const z = ZONES[client.zone];
-  const seau = z && env[LIAISONS[z.juridiction]?.exports];
+  // L'atelier : sa famille, son nom d'objet et sa juridiction, ceux de sa classe (src/agent.js, Atelier).
+  const proprietaire = client ? { famille: "clients", identifiant: client.id, juridiction: ZONES[client.zone]?.juridiction } : { famille: "atelier", identifiant: "megga", juridiction: "eu" };
+  const seau = proprietaire.juridiction && env[LIAISONS[proprietaire.juridiction]?.exports];
   if (!seau) return json({ erreur: "seau des exports absent pour cette zone" }, 503);
-  // L'incarnation de l'objet, sinon celle de l'annuaire (un objet perdu ne la connaît plus ; troisième relecture).
-  const incarnation = (await agent.base()).recopie?.incarnation ?? (await incarnationDe(env.ANNUAIRE, client.id));
+  // L'incarnation de l'objet, sinon celle de l'annuaire (un objet perdu ne la connaît plus ; troisième relecture) ;
+  // l'atelier n'est pas dans l'annuaire.
+  const incarnation = (await agent.base()).recopie?.incarnation ?? (client ? await incarnationDe(env.ANNUAIRE, client.id) : null);
   if (!incarnation) return json({ exports: [] });
-  const dossier = dossierDe({ famille: "clients", identifiant: client.id, incarnation });
+  const dossier = dossierDe({ famille: proprietaire.famille, identifiant: proprietaire.identifiant, incarnation });
   if (!suite) {
     const exports = [];
     for (const genre of ["quotidien", "mensuel"]) {
