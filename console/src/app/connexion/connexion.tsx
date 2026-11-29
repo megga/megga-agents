@@ -2,11 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
 import { Tete } from "@/components/console/tete";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import type { Fournisseur } from "@/lib/fournisseurs";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
@@ -15,16 +17,17 @@ import { messageErreur } from "./erreurs";
 export { messageErreur } from "./erreurs";
 export { retourSur } from "./retour";
 
-/** L'adresse où Google ou Microsoft renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
+/** L'adresse où Google, Microsoft ou Apple renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
 const RETOUR_ERREUR = "/connexion";
 
 /**
  * retour : déjà passé par retourSur (page.tsx) ; on y va après la connexion. erreur : la phrase d'une erreur au retour de
- * Google ou Microsoft (page.tsx), montrée dès l'ouverture. inscription : l'inscription est ouverte (inscriptionOuverte) ;
+ * Google, Microsoft ou Apple (page.tsx), montrée dès l'ouverture. inscription : l'inscription est ouverte (inscriptionOuverte) ;
  * sinon, l'écran ne propose pas de créer un compte (un compte se crée depuis un lien d'invitation).
  */
 export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null, inscription: inscriptionPossible, clone = false }: {
-  fournisseurs: ("google" | "microsoft")[];
+  /** Google, Microsoft, Apple : seulement sur l'espace client (page.tsx). */
+  fournisseurs: Fournisseur[];
   retour: string;
   erreur?: string | null;
   inscription: boolean;
@@ -84,39 +87,12 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
         <Tete couleur={0} yeux={0} className="flotte mx-auto w-[120px]" />
         <h1 className="mt-3 mb-5 text-center text-[24px] font-extrabold tracking-[-0.02em]">{inscription ? T.inscriptionTitre : T.connexionTitre}</h1>
 
-        {!inscription && (
-          <>
-            <Button type="button" variant="outline" disabled={etape !== "repos"} className="h-11 w-full rounded-full text-[14.5px] font-semibold" onClick={avecCle}>
-              {T.avecCle}
-            </Button>
-            <div className="my-4 flex items-center gap-3 text-[12.5px] text-faint">
-              <span className="h-(--fin) flex-1 bg-trait" />
-              {T.ou}
-              <span className="h-(--fin) flex-1 bg-trait" />
-            </div>
-          </>
-        )}
-
-        {fournisseurs.length > 0 && (
-          <>
-            <div className="flex flex-col gap-2">
-              {fournisseurs.includes("google") && (
-                <Button type="button" variant="outline" className="h-11 rounded-full text-[14.5px] font-semibold" onClick={() => authClient.signIn.social({ provider: "google", callbackURL: retour, errorCallbackURL: RETOUR_ERREUR })}>
-                  {T.avecGoogle}
-                </Button>
-              )}
-              {fournisseurs.includes("microsoft") && (
-                <Button type="button" variant="outline" className="h-11 rounded-full text-[14.5px] font-semibold" onClick={() => authClient.signIn.social({ provider: "microsoft", callbackURL: retour, errorCallbackURL: RETOUR_ERREUR })}>
-                  {T.avecMicrosoft}
-                </Button>
-              )}
-            </div>
-            <div className="my-4 flex items-center gap-3 text-[12.5px] text-faint">
-              <span className="h-(--fin) flex-1 bg-trait" />
-              {T.ou}
-              <span className="h-(--fin) flex-1 bg-trait" />
-            </div>
-          </>
+        {/* Google, Microsoft, Apple d'abord (décisions de Julien du 29.11.2026), puis « ou » et l'e-mail ; la clé d'accès en bas. */}
+        {!inscription && fournisseurs.length > 0 && (
+          <div className="mb-4 flex flex-col gap-4">
+            <BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR} desactive={etape !== "repos"} />
+            <Ou />
+          </div>
         )}
 
         <form onSubmit={valider} className="flex flex-col gap-3.5">
@@ -156,6 +132,12 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
             {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : T.seConnecter}
           </Button>
         </form>
+
+        {!inscription && (
+          <Button type="button" variant="outline" disabled={etape !== "repos"} className="mt-3 h-11 w-full rounded-full text-[14.5px] font-semibold" onClick={avecCle}>
+            {T.avecCle}
+          </Button>
+        )}
 
         {clone && !inscription && (
           <p className="mt-5 mb-0 text-center text-[13.5px] text-muted-ink">

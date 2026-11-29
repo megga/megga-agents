@@ -5,11 +5,11 @@ import { cloneBranche } from "@/lib/clone";
 import { entetes, surApp } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
 import { Connexion } from "./connexion";
-import { messageErreur } from "./erreurs";
+import { estAnnulation, messageErreur } from "./erreurs";
 import { retourSur } from "./retour";
 
-// ?error= : le code d'une erreur au retour de Google ou Microsoft (un compte suspendu : BANNED_USER), dit par une phrase de T,
-// jamais tel quel.
+// ?error= : le code d'une erreur au retour de Google, Microsoft ou Apple (un compte suspendu : BANNED_USER), dit par une phrase
+// de T, jamais tel quel. Les fournisseurs ne servent que l'espace client : l'équipe a sa propre entrée (/admin/connexion).
 export default async function PageConnexion({ searchParams }: PageProps<"/connexion">) {
   const p = await searchParams;
   // Sur l'adresse de l'équipe (console.megga.ai), aucun écran des clients : l'entrée de l'équipe, avec le retour d'une invitation.
@@ -22,7 +22,8 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
   // l'espace client (app.megga.ai), « / » par défaut, qui mène à l'espace du client ; une invitation garde son retour.
   const retour = retourSur(p.retour, surApp(await entetes()) || serveurAgents() ? "/" : "/admin");
   if (await session()) redirect(retour);
-  const erreur = p.error === undefined || p.error === "" ? null : messageErreur(p.error); // ?error= vide : comme sans paramètre
+  // ?error= vide, ou une connexion annulée chez le fournisseur : comme sans paramètre.
+  const erreur = p.error === undefined || p.error === "" || estAnnulation(p.error) ? null : messageErreur(p.error);
   // Sur l'espace client, avec la porte du clone branchée : le lien vers l'inscription d'un clone.
   const clone = surApp(await entetes()) && cloneBranche();
   return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} />;

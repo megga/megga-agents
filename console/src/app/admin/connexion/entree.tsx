@@ -8,15 +8,12 @@ import { Label } from "@/components/ui/label";
 import { authEquipe } from "@/lib/admin/auth-equipe";
 import { T } from "@/lib/textes";
 
-/** L'adresse où Google ou Microsoft renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
-const RETOUR_ERREUR = "/admin/connexion";
-
 /**
  * La connexion de l'équipe : la clé d'accès d'abord, puis l'e-mail et le mot de passe. Ni inscription (un membre arrive par
- * une invitation), ni mot de passe oublié. retour : déjà passé par retourSur (page.tsx), /admin ou la page d'une invitation.
+ * une invitation), ni mot de passe oublié, ni Google, Microsoft ou Apple (réservés aux clients, Julien, 29.11.2026). retour :
+ * déjà passé par retourSur (page.tsx), /admin ou la page d'une invitation.
  */
-export function EntreeEquipe({ fournisseurs, retour, erreur: erreurInitiale = null }: {
-  fournisseurs: ("google" | "microsoft")[];
+export function EntreeEquipe({ retour, erreur: erreurInitiale = null }: {
   retour: string;
   erreur?: string | null;
 }) {
@@ -64,29 +61,12 @@ export function EntreeEquipe({ fournisseurs, retour, erreur: erreurInitiale = nu
     router.replace(retour);
   }
 
-  /** Google ou Microsoft : un seul départ, le bouton reste pris le temps que la page parte. */
-  function social(provider: "google" | "microsoft") {
-    setErreur(null);
-    setEtape("envoi");
-    void authEquipe.signIn.social({ provider, callbackURL: retour, errorCallbackURL: RETOUR_ERREUR });
-  }
-
   return (
     <>
       <h1 className={TITRE_EQUIPE}>{T.connexionTitre}</h1>
       <button type="button" disabled={etape !== "repos"} className={BOUTON2_EQUIPE + " w-full"} onClick={avecCle}>
         {T.avecCle}
       </button>
-      {fournisseurs.includes("google") && (
-        <button type="button" disabled={etape !== "repos"} className={BOUTON2_EQUIPE + " -mt-3 w-full"} onClick={() => social("google")}>
-          {T.avecGoogle}
-        </button>
-      )}
-      {fournisseurs.includes("microsoft") && (
-        <button type="button" disabled={etape !== "repos"} className={BOUTON2_EQUIPE + " -mt-3 w-full"} onClick={() => social("microsoft")}>
-          {T.avecMicrosoft}
-        </button>
-      )}
       <Ou texte={T.ou} />
 
       <form onSubmit={valider} className="flex flex-col gap-3.5">

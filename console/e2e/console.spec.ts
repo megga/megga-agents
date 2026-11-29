@@ -15,6 +15,7 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   // Sans clés, ni Google ni Microsoft.
   await expect(page.getByText("Continuer avec Google")).toHaveCount(0);
   await expect(page.getByText("Continuer avec Microsoft")).toHaveCount(0);
+  await expect(page.getByText("Continuer avec Apple")).toHaveCount(0);
   await page.screenshot({ path: "captures/connexion.png" });
 
   await page.getByRole("button", { name: "Créer un compte" }).click();
