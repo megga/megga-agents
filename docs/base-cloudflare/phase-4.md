@@ -433,6 +433,38 @@ Sur l'ordre exprès de Julien (« Oui, déploie »), après les préalables (pha
 - l'atelier tourne sur la nouvelle image ; ses évaluations des alertes et des recharges réussissent ;
 - près de sept minutes d'écoute de la porte (`wrangler tail`, de 19 h 51 à 19 h 58 UTC) : 8 événements, tous réussis, aucune exception, erreur ni avertissement.
 
+### 5.13 R45 sur le banc, et R46 trouvé puis corrigé (29.11.2026)
+
+Sur l'accord de Julien (« Oui, le banc d'abord », puis « Oui, corrige R46 »). Le scénario `banc/scenario_r45.py` : une cellule neuve de l'option B, sans aucune donnée réelle ; un tour toutes les 1,2 s, de soixante personnes fabriquées ; la santé du noyau relevée chaque seconde ; à la fin, les messages de chaque personne comptés dans la base, contre ses tours acquittés. Le banc redéployé avec le code de `main`, celui de la production ; l'image changée par une seule étiquette, jamais commitée.
+
+| Essai | Réglage de l'application de conteneurs | Ce qui se passe | Coupure | Tours en échec | Acquittés perdus |
+|---|---|---|---|---|---|
+| 1 | `default`, sans délai de grâce (la production) | le déploiement d'une image remplace le conteneur en marche (version 8, puis 9) | 83 s | 37 sur 460 | 0 sur 421 |
+| 2 | sans changement d'image | l'arrêt doux de la porte, sous écriture | 27 s | 0 sur 470 | 0 sur 470 |
+| 3 | `default`, délai de grâce de 600 s | aucun remplacement pendant plus de 8 minutes, puis l'arrêt doux de la porte | 15,6 s | 0 sur 425 | compte impossible (R46) |
+
+Ce qu'on en tire :
+- **La politique `durable_object`** (l'essai 2 prévu) : Wrangler 4.162.0 la refuse avec notre configuration (« Unsupported fields for Durable Object-managed Containers » : l'image, le type d'instance, le nombre d'instances, les contraintes). Dans ce mode, l'objet choisit lui-même son image par son nom (`ctx.container.images`), et les contraintes de juridiction ne sont plus acceptées : la résidence des données devrait se tenir autrement. C'est un chantier à part. L'essai 2 a mesuré à la place l'arrêt doux de la porte sous écriture.
+- **Le délai de grâce** (essai 3) évite le remplacement brutal. Mais selon la plateforme, le conteneur relancé par l'arrêt doux est resté sur l'ancienne version de l'application (la 9), et les suivantes (10, puis 11) sont restées en attente tant que l'instance était active. Il retarde donc le remplacement ; il ne laisse pas la porte faire prendre la nouvelle image.
+- **Un réglage seul** de l'application de conteneurs remplace aussi les conteneurs en marche : remettre le délai de grâce à 0 l'a fait (le premier essai de R46 : 3 minutes de coupure environ, l'alerte « le conteneur ne répond pas », 104 tours acquittés, 0 perdu).
+- **La dernière recopie sous SIGTERM** n'est pas prouvée par l'essai 1 : le dernier tour acquitté avant la coupure avait 1,2 s, sans doute déjà recopié.
+- **Pour l'instant**, chaque déploiement d'une image, ou d'un réglage de l'application de conteneurs, coupe chaque cellule une minute et demie environ, davantage si la plateforme tarde, sans perte observée : à faire aux heures creuses. R45 et la question 20, mis à jour.
+
+**R46, trouvé par l'essai 3.** L'objet de la cellule `r45-c` a perdu son nom : `ctx.id.name` absent pour toute la vie de l'instance, alarmes et appels par le nom compris, d'où les alertes « rappels » et « demarrage » (« identifiant manquant ou invalide »). La cause : la réserve et l'entrée des exports joignaient l'objet par `idFromString(props.objet)` (`objetDe`, `porte/src/reserve.js`). Selon la documentation de Cloudflare (Durable Objects, `api/id`, mise à jour le 27.05.2026), un objet joint ainsi n'a pas de nom. Le Worker redéployé pendant que le conteneur tournait, le premier appel au nouvel objet est venu de Litestream, par la réserve. Or la porte se sert du nom pour le jeton interne, l'environnement du conteneur, les props de la recopie, l'incarnation, la purge, les relevés, la restauration et la migration : la cellule ne savait plus relancer son conteneur. Aucun effet en production aujourd'hui, aucune cellule n'étant sur l'option B ; le canari y serait tombé au premier déploiement de la porte.
+
+**La correction**, sur l'accord de Julien :
+- `porte/src/agent.js` : `nom()`, dans `Conteneur`, garde le nom dans le stockage de l'objet dès qu'un appel le porte, et dès la construction d'un objet nommé ; il le relit quand `ctx.id.name` manque. Les treize usages passent par lui. `jeton()` refuse sans nom, au lieu de tirer un jeton du nom vide, le même pour tout objet sans nom.
+- `porte/src/reserve.js` : `objetDe` joint l'objet par `idFromName(props.identifiant)`, et refuse quand le nom ne redonne pas l'identifiant des props.
+- `porte/src/releves.js` : le relevé rangé sous le nom gardé.
+- `banc/src/phase1.js` : la même chose pour les points d'entrée du banc (sa réserve, ses exports, le faux Claude, le signal).
+- Après la relecture : `restaurer`, `migrer` et `revenir` refusent sans nom connu, avant d'ouvrir une lignée, un bail ou un gel ; `porte/src/annuaire.js` ne prend plus un nom absent pour le mot « undefined », qui a la forme d'un identifiant.
+
+**Les essais** : `porte/test/nom.test.js`, neuf essais, tous rouges sur `f2755324` et verts après : le jeton et le client d'un objet sans nom, le nom gardé dès la construction, le refus sans nom, le relevé, `objetDe` (l'atelier et la zone États-Unis compris), le chemin du symptôme (l'alarme d'une instance sans nom relance une cellule de l'option B sous le nom gardé), les refus de `restaurer`, `migrer` et `revenir`, l'annuaire. Les deux derniers sont aussi rouges quand on retire seulement leur correction. Les suites : la porte 224 réussis ; SQLite et Litestream 819 ; Postgres local et Litestream 923.
+
+**Sur le banc** (la correction déployée) : une cellule neuve écrit ; le Worker redéployé seul, l'application de conteneurs inchangée, le conteneur en marche : la situation exacte de R46. Aucune coupure. Puis l'arrêt doux, qui demande le nom pour relancer le conteneur : 30 s de coupure, 275 tours acquittés sur 277 (un à la limite de la clé, un en échec), 0 perdu, aucune alerte. Le banc tourne sur la première version de la correction, sans les refus ajoutés après la relecture ; la version finale y partira au prochain déploiement du banc.
+
+**La relecture de la correction**, indépendante, en lecture seule (23 mutations dans une copie) : aucun important. Neuf mineurs. Traités : le chemin du symptôme n'avait pas d'essai (remettre l'ancien code aux treize endroits laissait tout vert) ; `restaurer` et `revenir` ouvraient une lignée et gelaient la cellule sans nom connu ; l'annuaire prenait un nom absent pour « undefined » ; deux commentaires prêtaient à Cloudflare un constat du banc ; l'extrait de code du plan (5.4) ; une note du banc (une cellule lancée avant ce code garde ses anciennes props : repartir de cellules neuves). Laissés, écrits : le nom dans une alarme (la documentation de Cloudflare le garantit pour une alarme programmée depuis le 15.03.2026, et la porte reprogramme la sienne toutes les 4 minutes au plus) ; le prototype de la phase 0 (`banc/src/index.js`, classe `Cellule`), qui joint encore ses cellules par `idFromString` et ne sert plus ; un nom relu du stockage n'est pas revérifié contre l'identifiant (seul `nom()` l'écrit, depuis `ctx.id.name`) ; l'essai I3 de `porte/test/migration.test.js` a rougi deux fois sous une forte charge de la machine, jamais sur la correction elle-même : à surveiller.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
