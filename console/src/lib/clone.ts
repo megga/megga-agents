@@ -226,6 +226,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
+      // L'identifiant de support (lib/clone-support.ts).
+      "DELETE FROM clone_support WHERE utilisateur = ?",
       // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
       "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',

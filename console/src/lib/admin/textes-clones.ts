@@ -20,10 +20,16 @@ export const TCA = {
   nombre: "Nombre",
   vide: "Aucun titulaire.",
   moinsDeCinq: "Moins de 5 titulaires.",
-  chercher: "Identifiant d'un titulaire",
+  // Le support retrouve un titulaire par son e-mail, son identifiant de support ou son identifiant (lot 4 de l'audit)
+  chercher: "E-mail ou identifiant",
   chercherBouton: "Chercher",
   introuvable: "Aucun titulaire avec cet identifiant.",
   identifiantInvalide: "Cet identifiant n'est pas valable.",
+  aucunTitulaire: "Aucun titulaire ne correspond.",
+  rechercheInvalide: "Ni un e-mail ni un identifiant.",
+  identifiantSupport: "Identifiant de support",
+  // La voie d'une recherche, telle que le journal la montre
+  voies: { identifiant: "Identifiant", support: "Identifiant de support", courriel: "E-mail" } as Record<string, string>,
   fiche: "Fiche",
   inscritLe: "Inscrit le",
   vuLe: "Dernière visite",

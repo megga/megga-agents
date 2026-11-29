@@ -52,6 +52,7 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "comptes/[id]/double-authentification/route.ts", methodes: ["DELETE"], droit: "comptes.gerer", params: { id: "inconnu" }, client: false },
   { fichier: "clones/[id]/couper/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
   { fichier: "clones/[id]/relancer/route.ts", methodes: ["POST"], droit: "clones.gerer", params: { id: "t_inconnu" }, client: false },
+  { fichier: "clones/chercher/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },
