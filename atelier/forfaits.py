@@ -19,9 +19,10 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Column, Float, Integer, String, Text, delete, func, insert, inspect, select, text, update
+from sqlalchemy import Column, Float, Index, Integer, String, Text, delete, func, insert, inspect, select, text, update
+from sqlalchemy.exc import IntegrityError
 
-from noyau.stockage import SCHEMA, _table
+from noyau.stockage import SCHEMA, _table, ecriture
 
 CLE = "forfaits"
 STATUTS = ("essai", "actif", "retard", "parti")
@@ -115,9 +116,9 @@ class Abonnements:
             url,
             "megga_abonnements",
             Column("client", String(63), primary_key=True),
-            Column("valeur", String(2000), nullable=False),
+            Column("valeur", String(2000), nullable=False, info={"json": True}),
             # Les identifiants Stripe du client et l'état de ses paiements (session, recharges, abonnements résiliés) : sans borne.
-            Column("stripe", Text, nullable=True),
+            Column("stripe", Text, nullable=True, info={"json": True}),
             Column("maj_le", Float, nullable=False),
         )
         self._elargir_stripe()
@@ -130,8 +131,12 @@ class Abonnements:
             Column("conversations", Integer, nullable=False),
             Column("prix", Float, nullable=False),
             Column("source", String(20), nullable=False),
-            # La facture Stripe d'une recharge prélevée : un événement rejoué ne la compte pas deux fois.
+            # La facture Stripe d'une recharge prélevée : un événement rejoué ne la compte pas deux fois. L'index unique
+            # (une base neuve seulement : une base qui aurait déjà un doublon le garde, et l'import vers SQLite le refusera).
             Column("reference", String(100), nullable=True),
+            Index("ux_megga_recharges_reference", "reference", unique=True, sqlite_where=text("reference IS NOT NULL"),
+                  postgresql_where=text("reference IS NOT NULL")),
+            sqlite_autoincrement=True,
         )
 
     def tous(self) -> dict[str, Abonnement]:
@@ -141,25 +146,32 @@ class Abonnements:
 
     def regler(self, client: str, a: Abonnement) -> None:
         t, v = self._a, json.dumps(a.model_dump(), ensure_ascii=False)
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if c.execute(select(t.c.client).where(t.c.client == client)).first():
                 c.execute(update(t).where(t.c.client == client).values(valeur=v, maj_le=time.time()))
             else:
                 c.execute(insert(t).values(client=client, valeur=v, maj_le=time.time()))
 
     def retirer(self, client: str) -> bool:
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             return c.execute(delete(self._a).where(self._a.c.client == client)).rowcount > 0
 
     def recharger(self, client: str, conversations: int, prix: float, source: str, quand: float | None = None,
                   reference: str | None = None) -> dict | None:
-        """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée."""
+        """Une recharge ; None si sa référence (une facture Stripe) est déjà comptée. Deux livraisons du même événement au
+        même instant n'en comptent qu'une : sous Postgres, un verrou sur la référence sérialise la lecture et l'écriture
+        (READ COMMITTED les laissait passer toutes les deux) ; sous SQLite, le verrou d'écriture pris dès le début."""
         r = {"client": client, "quand": quand or time.time(), "conversations": conversations, "prix": prix, "source": source,
              "reference": reference}
-        with self._e.begin() as c:
-            if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
+        try:
+            with ecriture(self._e, verrou=f"recharge:{reference}" if reference else None) as c:
+                if reference and c.execute(select(self._r.c.id).where(self._r.c.reference == reference)).first():
+                    return None
+                c.execute(insert(self._r).values(**r))
+        except IntegrityError:  # l'index unique : une autre image l'a comptée au même instant
+            if reference:
                 return None
-            c.execute(insert(self._r).values(**r))
+            raise
         return r
 
     def _elargir_stripe(self) -> None:
@@ -169,7 +181,7 @@ class Abonnements:
             return
         cols = {c["name"]: c["type"] for c in inspect(self._e).get_columns("megga_abonnements", schema=SCHEMA)}
         if "stripe" in cols and getattr(cols["stripe"], "length", None) is not None:
-            with self._e.begin() as c:
+            with ecriture(self._e) as c:
                 c.execute(text(f'ALTER TABLE "{SCHEMA}".megga_abonnements ALTER COLUMN stripe TYPE text'))
 
     def stripe(self, client: str) -> dict:
@@ -185,7 +197,7 @@ class Abonnements:
 
     def ecrire_stripe(self, client: str, valeur: dict) -> None:
         t = self._a
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(update(t).where(t.c.client == client).values(stripe=json.dumps(valeur), maj_le=time.time()))
 
     def fusionner_stripe(self, client: str, champs, garde=None) -> dict | None:
@@ -193,7 +205,7 @@ class Abonnements:
         concurrente (le webhook pendant un lien) n'est jamais effacée. garde(actuel) faux : rien n'est écrit, None.
         champs : un dict, ou une fonction de l'état actuel qui le rend (une liste à compléter)."""
         t = self._a
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             v = c.execute(select(t.c.stripe).where(t.c.client == client).with_for_update()).scalar()
             actuel = json.loads(v) if v else {}
             if garde is not None and not garde(actuel):
@@ -211,10 +223,17 @@ class Abonnements:
         return None
 
     def statut(self, client: str, statut: str) -> None:
-        """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié)."""
-        a = self.tous().get(client)
-        if a is not None and a.statut != statut:
-            self.regler(client, a.model_copy(update={"statut": statut}))
+        """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
+        la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7)."""
+        t = self._a
+        with ecriture(self._e) as c:
+            v = c.execute(select(t.c.valeur).where(t.c.client == client).with_for_update()).scalar()
+            if v is None:
+                return
+            a = Abonnement.model_validate(json.loads(v))
+            if a.statut != statut:
+                c.execute(update(t).where(t.c.client == client).values(
+                    valeur=json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False), maj_le=time.time()))
 
     def conversations_de(self, source: str) -> int:
         """Toutes les conversations des recharges de cette source (le parrainage : celles qu'il a données)."""

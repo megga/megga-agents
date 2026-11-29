@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 
+from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from .config import Config
 from .typographie import sans_artefacts
 from .voix import balises_permises, d_un_tenant, sans_balises
@@ -72,7 +73,7 @@ async def pour_la_voix(reecrire, ecrit: str, entendu: str = "", auditeur: str = 
     try:
         dit = str(await reecrire(demande) or "").strip().strip("\"«»\u201c\u201d ").strip()
     except Exception as e:
-        log.error("oral : %s", str(e)[:200])
+        log.error("oral : %s", _message(e))
         return ecrit
     if len(dit) < 2 or len(dit) > 1200:
         return ecrit

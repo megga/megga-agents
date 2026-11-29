@@ -49,8 +49,9 @@ def test_migrations_au_demarrage(base):
     jouees = []
 
     def etape_2(c, schema):
+        # Une étape travaille sur la connexion de la migration (une transaction, verrou d'écriture pris sous SQLite).
         jouees.append(2)
-        stockage._table(base, nom, Column("id", String(8), primary_key=True))
+        c.execute(stockage.text(f'CREATE TABLE {schema + "." if schema else ""}{nom} (id VARCHAR(8) PRIMARY KEY)'))
 
     n = stockage.SCHEMA_VERSION
     try:
@@ -83,25 +84,51 @@ def test_une_base_d_avant_les_migrations_joue_ses_etapes(tmp_path):
     assert jouees == [2]
 
 
-def test_deux_demarrages_simultanes(tmp_path, monkeypatch):
-    """L'autre démarrage écrit la version entre la lecture et l'écriture : on relit au lieu de tomber."""
-    from sqlalchemy.exc import IntegrityError
+def test_deux_demarrages_simultanes(tmp_path):
+    """Deux conteneurs qui démarrent ensemble sur une base neuve : le second attend le verrou d'écriture du premier (la
+    migration est une transaction BEGIN IMMEDIATE sous SQLite), puis relit la version ; aucun ne tombe."""
+    import threading
 
     url = f"sqlite:///{tmp_path}/course.db"
+    barriere, rendus, erreurs = threading.Barrier(4), [], []
+
+    def demarrer():
+        try:
+            barriere.wait(5)
+            rendus.append(stockage.migrer(url))
+        except Exception as e:
+            erreurs.append(e)
+
+    fils = [threading.Thread(target=demarrer) for _ in range(4)]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join(30)
+    assert erreurs == [] and rendus == [stockage.SCHEMA_VERSION] * 4
     e, t = stockage._table_schema(url)
-    vraie = stockage.insert
-    appels = []
+    with e.connect() as c:
+        assert c.execute(t.select()).all() == [("megga", stockage.SCHEMA_VERSION)]
 
-    def course(table):
-        if getattr(table, "name", None) == "megga_schema" and not appels:
-            appels.append(1)
-            with e.begin() as c:  # l'autre conteneur, plus rapide
-                c.execute(vraie(t).values(cle="megga", version=1))
-        return vraie(table)
 
-    monkeypatch.setattr(stockage, "insert", course)
-    assert stockage.migrer(url) == stockage.SCHEMA_VERSION
-    assert appels == [1]
+def test_une_etape_en_echec_n_ecrit_rien(tmp_path):
+    """Une migration est une transaction, sous SQLite aussi (le DDL compris) : une étape qui échoue après avoir créé un
+    index et une table ne laisse ni l'un ni l'autre, et la version reste où elle était (seconde relecture)."""
+    url = f"sqlite:///{tmp_path}/etape.db"
+    stockage.migrer(url)
+    stockage.Fil(url)
+    n = stockage.SCHEMA_VERSION
+
+    def etape(c, schema):
+        c.execute(stockage.text("CREATE INDEX ix_essai_rate ON megga_fil (texte)"))
+        c.execute(stockage.text("CREATE TABLE megga_essai_rate (id TEXT PRIMARY KEY)"))
+        raise RuntimeError("étape ratée")
+
+    with pytest.raises(RuntimeError):
+        stockage.migrer(url, version=n + 1, etapes={n + 1: etape})
+    e = stockage.moteur(url)
+    assert "megga_essai_rate" not in inspect(e).get_table_names()
+    assert "ix_essai_rate" not in {i["name"] for i in inspect(e).get_indexes("megga_fil")}
+    assert stockage.migrer(url) == n
 
 
 def test_l_export_garde_la_version_des_tables(tmp_path):

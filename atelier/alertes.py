@@ -18,7 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Column, Float, String, delete, insert, select, update
 
-from noyau.stockage import _table
+from noyau.stockage import _table, ecriture
 
 ID = r"^[a-z0-9][a-z0-9-]{1,39}$"
 FENETRE_MAX = 7  # jours : la période relue à chaque évaluation
@@ -210,7 +210,7 @@ class Etats:
             Column("valeur", Float, nullable=True),
             Column("envoye_le", Float, nullable=True),
             # Un envoi à reprendre : {"genre", "destinations"} restées en échec.
-            Column("en_attente", String(2000), nullable=True),
+            Column("en_attente", String(2000), nullable=True, info={"json": True}),
         )
 
     def tous(self) -> dict[tuple[str, str], dict]:
@@ -222,7 +222,7 @@ class Etats:
     def ecrire(self, regle: str, client: str, valeurs: dict, existe: bool) -> None:
         v = {**valeurs, "en_attente": json.dumps(valeurs["en_attente"]) if valeurs.get("en_attente") else None}
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             if existe:
                 c.execute(update(t).where(t.c.regle == regle, t.c.client == client).values(**v))
             else:
@@ -231,11 +231,11 @@ class Etats:
     def retirer(self, cles: list[tuple[str, str]]) -> None:
         """Les états d'un client qui n'est plus évalué (inactif, parti, sorti d'une règle) : il repartira de zéro."""
         t = self._t
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             for regle, client in cles:
                 c.execute(delete(t).where(t.c.regle == regle, t.c.client == client))
 
     def oublier(self, regles_gardees: set[str]) -> None:
         """Les états des règles retirées s'effacent."""
-        with self._e.begin() as c:
+        with ecriture(self._e) as c:
             c.execute(delete(self._t).where(self._t.c.regle.not_in(regles_gardees) if regles_gardees else True))
