@@ -39,7 +39,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, parrainages: Parrain
     async def saisir_parrain(ident: str, qui=Depends(identite), corps: dict = Body(...)):
         await bd(client_de, qui, ident)
         await bd(parrainages.rattacher, ident, corps.get("code"))
-        await apres_rattachement(porte, parrainages)
+        await apres_rattachement(porte, parrainages, ident)
         return await bd(parrainages.vue_client, ident)
 
     @r.get("/parrainages")

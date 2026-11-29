@@ -128,7 +128,7 @@ from .essai import essayer
 from .evenements import Evenements
 from .forfaits import Abonnements
 from .parrainage import Parrainages
-from .parrainage import apres_rattachement
+from .parrainage import apres_rattachement, attendre_les_envois
 from .stripe import Stripe, adresse_api
 from .pilotage import TAILLE as TAILLE_RELEVE
 from .pilotage import Pilotage
@@ -388,7 +388,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             await bd(parrainages.rattacher, sortie["client"], corps["parrain"])
         except Refus as e:
             return {**sortie, "parrainage": "ignore", "parrainage_motif": e.message}
-        await apres_rattachement(porte, parrainages)
+        await apres_rattachement(porte, parrainages, sortie["client"])
         return {**sortie, "parrainage": "rattache"}
 
     @r.get("/clients/{ident}")
@@ -666,6 +666,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         yield
         for t in taches:
             t.cancel()
+        # Un e-mail du parrainage en cours d'envoi va au bout (quelques secondes au plus) : coupé, il repartirait au
+        # redémarrage alors que la porte l'a peut-être envoyé (relecture de la seconde ronde).
+        await attendre_les_envois(5.0)
 
     app = FastAPI(title="megga-atelier", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
     app.state.versions = versions

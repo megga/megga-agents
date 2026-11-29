@@ -532,3 +532,28 @@ test("relecture de la ronde : une requête ne remplace jamais l'alarme d'une res
   assert.ok(p.alarme() - Date.now() <= 5_000, "puis le suivi de la restauration");
   assert.equal(p.c.service, "restauration");
 });
+
+test("relecture de la seconde ronde : une migration en cours dont l'alarme s'est perdue est reprise à la veille de 4 minutes, avec ou sans lignée abandonnée", async () => {
+  for (const abandonnee of [true, false]) {
+    const n = atelier();
+    await n.a.pret();
+    if (abandonnee) {
+      // Une première migration ratée : sa lignée est abandonnée (192 heures).
+      await n.a.geler("migration");
+      await n.a.migrer();
+      await n.a.alarm();
+      n.c.running = false;
+      await n.a.avancerMigration((await n.a.recopie().charger()).migration.lance + 60_000);
+      assert.equal((await n.a.recopie().charger()).abandonnees.length, 1);
+    } else {
+      await n.a.geler("migration");
+    }
+    // La suivante, lancée par l'alarme, sous le gel (Stripe reçoit 503).
+    await n.a.migrer();
+    await n.a.alarm();
+    assert.equal(await n.a.migrationEnCours(), true);
+    n.perdreAlarme(); // six échecs : Cloudflare l'abandonne
+    await n.a.fetch(new Request("http://atelier/atelier/alertes/evaluer", { method: "POST" })); // le déclencheur, toutes les 5 minutes
+    assert.ok(n.alarme() !== null && n.alarme() - Date.now() <= 4 * 60_000, `abandonnée : ${abandonnee} ; alarme : ${n.alarme()}`);
+  }
+});

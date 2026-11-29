@@ -116,7 +116,7 @@ def abonnement_de_la_facture(o: dict) -> str | None:
     return sub if isinstance(sub, str) and sub else None
 
 
-def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None) -> str:
+def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None, rejuge: bool = False) -> str:
     """Un événement de Stripe appliqué aux abonnements ; rend ce qui a été fait (pour le journal), sans rien de privé.
     Les e-mails du parrainage dus sont marqués dans la base (Parrainages.recompenser) et partent après la recopie confirmée
     (Parrainages.a_envoyer, depuis la route), jamais d'ici. Un statut ne s'applique que si l'événement n'est pas plus ancien
@@ -150,9 +150,10 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
             # MEGGA rembourse le premier paiement (journal de l'atelier).
             log.warning("second abonnement Stripe pour %s : %s", client, sub)
             return SECOND_ABONNEMENT
-        # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid.
+        # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid. Rejugé (un second abonnement
+        # relié maintenant), son statut s'applique et prend l'heure de sa fin de session : son histoire repart de lui.
         if o.get("payment_status") in ("paid", "no_payment_required"):
-            abonnements.statut(client, "actif", quand)
+            abonnements.statut(client, "actif", quand, forcer=rejuge)
         if o.get("payment_status") == "paid":  # jamais un essai gratuit
             recompenser()
         return "abonnement relié"
@@ -179,6 +180,12 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
     dorigine = o.get("id") if genre.startswith("customer.subscription.") else abonnement_de_la_facture(o)
     if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
+        if genre == "customer.subscription.deleted" and meta.get("forfait") and dorigine not in (s.get("resilies") or []):
+            # Un abonnement de nos liens résilié sans être relié (un second, dont l'annulation automatique a échoué) : noté
+            # parmi les résiliés, un rejugement ne le reliera jamais (relecture de la seconde ronde).
+            abonnements.fusionner_stripe(client, lambda actuel: {
+                "resilies": [*[x for x in actuel.get("resilies") or [] if x != dorigine], dorigine][-RESILIES:]})
+            return "autre abonnement résilié"
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif", quand)
@@ -215,7 +222,14 @@ def passagere(erreur: BaseException) -> bool:
     """Une erreur de la base ou du réseau (une connexion perdue, une base occupée, un délai) : elle passera. Le rattrapage
     échoue alors et se réessaie ; seul un événement que l'atelier ne sait pas appliquer est sauté (relecture de la ronde :
     une erreur passagère sautait l'événement, et la fenêtre de relecture pouvait passer au-delà de lui pour toujours)."""
-    return isinstance(erreur, (OperationalError, InterfaceError, DisconnectionError, AttenteDuPool, OSError))
+    if isinstance(erreur, (OperationalError, InterfaceError, DisconnectionError, AttenteDuPool, OSError)):
+        return True
+    # Les classes SQLSTATE de Postgres qui disent l'état de la base, pas la valeur : la connexion (08), une transaction en
+    # lecture seule (25 : une base Neon dont le droit d'écriture n'a pas été rendu, ADR-018), un conflit (40), les
+    # ressources (53), une intervention (57), le système (58) (relecture de la seconde ronde).
+    origine = getattr(erreur, "orig", None)
+    etat = getattr(origine, "sqlstate", None) or getattr(origine, "pgcode", None)
+    return isinstance(erreur, DBAPIError) and isinstance(etat, str) and etat[:2] in ("08", "25", "40", "53", "57", "58")
 
 
 def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None,
@@ -230,9 +244,9 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
         if deja == SECOND_ABONNEMENT:
             # Une annulation encore à faire : rejugée sur l'état du moment (le premier abonnement a pu être résilié depuis ;
             # traiter se rejoue sans doublon), jamais une décision figée (relecture de la phase 5).
-            # Sans l'heure de l'événement : relié maintenant, il est le seul abonnement, et son statut s'applique (le garde
-            # l'aurait refusé, la résiliation du premier étant plus récente que lui ; relecture de la ronde).
-            fait = traiter({**evenement, "created": None}, abonnements, parrainages)
+            # Relié maintenant, son statut s'applique et prend l'heure de l'événement (le garde l'aurait refusé, la
+            # résiliation du premier étant plus récente ; relecture des rondes).
+            fait = traiter(evenement, abonnements, parrainages, rejuge=True)
             if fait != SECOND_ABONNEMENT:
                 registre.changer(ident, fait, si=SECOND_ABONNEMENT)
             return fait

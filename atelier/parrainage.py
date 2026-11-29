@@ -54,8 +54,13 @@ SOURCE = "parrainage"  # la source des recharges offertes
 AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT, A_L_INSCRIPTION = 1, 2, 4, 8
 # L'ordre d'envoi : l'inscription avant la récompense.
 BITS = (A_L_INSCRIPTION, AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT)
-# Les essais en échec d'un même e-mail dans ce processus (une porte en panne) avant de l'abandonner (journalisé).
-ESSAIS = 3
+NOMS_DES_BITS = {AU_FILLEUL: "au filleul", AU_PARRAIN: "au parrain", PLAFOND_ATTEINT: "plafond", A_L_INSCRIPTION: "inscription"}
+# Un e-mail en échec n'est pas retenté avant ces délais (secondes), quel que soit le nombre d'événements entre-temps (ceux
+# d'un même paiement arrivent ensemble) ; au-delà du dernier essai compté, il est abandonné (journalisé). Une porte
+# injoignable ou mal réglée ne compte pas : l'e-mail n'y est pour rien, il attend le premier délai (relecture de la
+# seconde ronde).
+ESPACEMENTS = (60, 600)
+ESSAIS = len(ESPACEMENTS) + 1
 
 
 class Reglage(BaseModel):
@@ -118,9 +123,11 @@ class Parrainages:
         # presque ensemble (fin du paiement, facture payée) ; la référence d'une recharge n'est vérifiée qu'avant l'écriture.
         self._verrou = threading.RLock()
         # Les e-mails dus en cours d'envoi dans ce processus, (filleul, bit) : jamais deux envois du même au même instant ;
-        # et les essais en échec de chacun (ESSAIS au plus).
+        # les essais en échec de chacun ({n, suivant}) ; ceux partis dont le retrait de la base a échoué (seul le retrait se
+        # reprend, jamais l'envoi).
         self._en_envoi: set[tuple[str, int]] = set()
-        self._essais: dict[tuple[str, int], int] = {}
+        self._essais: dict[tuple[str, int], dict] = {}
+        self._a_retirer: set[tuple[str, int]] = set()
         self._verrou_envoi = threading.Lock()
 
     # Le réglage
@@ -285,14 +292,16 @@ class Parrainages:
     def a_envoyer(self, dus: list[tuple[str, int]]) -> list[dict]:
         """Les e-mails de ces bits, relevés avant une recopie confirmée (dus), prêts à partir ({a, sujet, texte}).
         Chacun est retenu dans ce processus le temps de son envoi (un autre envoi au même instant ne le reprend pas), puis
-        conclu (conclure) : retiré de la base, ou rendu, dû encore. Sans adresse, il n'y a rien à envoyer : son bit est
-        retiré tout de suite. Une erreur ici rend tout ce qui a été pris (relecture de la ronde).
+        conclu (conclure). Pas avant son délai s'il a échoué ; jamais de nouveau s'il est parti et que seul son retrait a
+        échoué (le retrait se reprend ici). Sans personne à prévenir (sans adresse, le parrain effacé) ou dépassé (l'e-mail
+        d'inscription d'un parrainage qui n'est plus inscrit), son bit est retiré tout de suite. Une erreur ici rend tout
+        ce qui a été pris (relecture de la ronde).
         Un arrêt brutal entre l'envoi et la recopie de son retrait le renvoie une fois (le RPO de la base) ; jamais un crédit
         annoncé avant sa recopie. Le texte annonce le crédit donné, pas le réglage du moment."""
         if not dus:
             return []
         p = self._p
-        r, sortie = self.reglage(), []
+        r, sortie, maintenant = self.reglage(), [], time.time()
         try:
             for filleul, bits in dus:
                 for bit in BITS:
@@ -300,16 +309,23 @@ class Parrainages:
                         continue
                     cle = (filleul, bit)
                     with self._verrou_envoi:
-                        if cle in self._en_envoi:
+                        if cle in self._en_envoi or self._essais.get(cle, {}).get("suivant", 0) > maintenant:
                             continue
                         self._en_envoi.add(cle)
+                        reprendre_le_retrait = cle in self._a_retirer
                     try:
-                        with self._e.connect() as c:
-                            ligne = c.execute(select(p.c.parrain, p.c.a_prevenir).where(p.c.filleul == filleul)).first()
-                        du = ligne is not None and bool(ligne.a_prevenir & bit)
-                        message = self._message(filleul, ligne.parrain, bit, r) if du else None
-                        if message is None and du:  # personne à prévenir (sans adresse, ou le parrain effacé)
+                        if reprendre_le_retrait:
                             self._retirer(filleul, bit)
+                            with self._verrou_envoi:
+                                self._a_retirer.discard(cle)
+                            message = None
+                        else:
+                            with self._e.connect() as c:
+                                ligne = c.execute(select(p.c.parrain, p.c.a_prevenir, p.c.etat).where(p.c.filleul == filleul)).first()
+                            du = ligne is not None and bool(ligne.a_prevenir & bit)
+                            message = self._message(filleul, ligne.parrain, bit, r, ligne.etat) if du else None
+                            if message is None and du:
+                                self._retirer(filleul, bit)
                     except BaseException:
                         self._liberer(cle)
                         raise
@@ -323,7 +339,7 @@ class Parrainages:
             raise
         return sortie
 
-    def _message(self, filleul: str, parrain: str | None, bit: int, r: Reglage) -> dict | None:
+    def _message(self, filleul: str, parrain: str | None, bit: int, r: Reglage, etat: str = "inscrit") -> dict | None:
         if bit == AU_FILLEUL:
             credit = self._abonnements.recharge(f"parrainage:{filleul}:filleul")
             liste = [(filleul, *texte_filleul(r, self.code(filleul)["code"], credit["conversations"] if credit else None))]
@@ -334,7 +350,9 @@ class Parrainages:
             liste = [(parrain, *texte_parrain(r, restants, credit["conversations"] if credit else None))]
         elif bit == PLAFOND_ATTEINT and parrain:
             liste = [(parrain, *texte_plafond(r))]
-        elif bit == A_L_INSCRIPTION and parrain:
+        elif bit == A_L_INSCRIPTION and parrain and etat == "inscrit" and r.actif:
+            # Seulement pour un parrainage encore inscrit et ouvert : il promet des conversations « quand elle s'abonnera »
+            # (refusé, récompensé ou fermé, il est dépassé ; relecture de la seconde ronde).
             liste = [(parrain, *texte_inscription(r))]
         else:
             return None
@@ -352,19 +370,30 @@ class Parrainages:
             self._en_envoi.discard(cle)
 
     def conclure(self, message: dict, issue: str) -> None:
-        """Après un envoi : « parti » ou « refuse » (pour de bon), le bit retiré ; « a_reprendre », rendu, dû encore, sauf
-        au-delà de ESSAIS essais en échec dans ce processus (abandonné, journalisé). Puis la clé libérée."""
+        """Après un envoi (issue_de) : « parti » ou « refuse », le bit retiré ; « a_reprendre », dû encore, pas avant son
+        délai (ESPACEMENTS), et abandonné au-delà de ESSAIS essais (journalisé) ; « en_attente » (la porte injoignable ou
+        mal réglée), dû encore, pas avant le premier délai, sans compter d'essai. Puis la clé libérée. Un retrait en échec
+        d'un e-mail parti, refusé ou abandonné ne le renvoie jamais : seul le retrait se reprend (relecture)."""
         cle = message.get("_cle")
         if not cle:
             return
         try:
-            if issue == "a_reprendre":
+            if issue in ("a_reprendre", "en_attente"):
                 with self._verrou_envoi:
-                    n = self._essais[cle] = self._essais.get(cle, 0) + 1
+                    e = self._essais.setdefault(cle, {"n": 0, "suivant": 0.0})
+                    if issue == "a_reprendre":
+                        e["n"] += 1
+                    n = e["n"]
+                    e["suivant"] = time.time() + ESPACEMENTS[min(max(n - 1, 0), len(ESPACEMENTS) - 1)]
                 if n < ESSAIS:
                     return
-                log.warning("courriel de parrainage abandonné après %d essais", n)
-            self._retirer(*cle)
+                log.warning("courriel de parrainage abandonné après %d essais : %s, %s", n, cle[0], NOMS_DES_BITS.get(cle[1], cle[1]))
+            try:
+                self._retirer(*cle)
+            except BaseException:
+                with self._verrou_envoi:
+                    self._a_retirer.add(cle)
+                raise
             with self._verrou_envoi:
                 self._essais.pop(cle, None)
         finally:
@@ -493,27 +522,71 @@ def texte_plafond(r: Reglage) -> tuple[str, str]:
 
 
 def issue_de(erreur: BaseException | None) -> str:
-    """L'issue d'un envoi par la porte : « parti » ; « refuse », pour de bon (la porte refuse cet e-mail lui-même : son
-    adresse, son sujet ou son texte, 400) ; ou « a_reprendre » (rien n'est parti : une panne, le service d'e-mail qui
-    refuse (502), un jeton refusé (401), la porte sans réglage (503)). Une réponse perdue après la demande compte comme
-    partie : la porte a pu l'envoyer, et la renvoyer à chaque événement de Stripe la doublerait sans borne (relecture de la
-    ronde) ; au plus une fois."""
+    """L'issue d'un envoi par la porte (route /admin/courriel) :
+    - « parti » : envoyé ; ou une réponse perdue après la demande, ou illisible (200) : la porte a pu l'envoyer, et la
+      renvoyer à chaque événement de Stripe la doublerait sans borne ; au plus une fois (relecture de la ronde) ;
+    - « refuse » : la porte refuse cet e-mail lui-même (son adresse, son sujet, son texte : 400), pour de bon ;
+    - « en_attente » : la porte injoignable (aucune connexion établie) ou mal réglée (401, 403, 404, 429, 503) ; l'e-mail
+      n'y est pour rien, ses essais ne s'usent pas (relecture de la seconde ronde) ;
+    - « a_reprendre » : le reste (le service d'e-mail qui refuse, 502 ; une erreur de la porte) ; ses essais s'usent."""
     if erreur is None:
         return "parti"
     if isinstance(erreur, PorteErreur):
+        if 200 <= erreur.statut < 300:
+            return "parti"
         if erreur.statut == 0:
-            return "a_reprendre" if erreur.sans_effet else "parti"
+            return "en_attente" if erreur.sans_effet else "parti"
         if erreur.statut in (400, 413, 422):
             return "refuse"
+        if erreur.statut in (401, 403, 404, 429, 503):
+            return "en_attente"
     return "a_reprendre"
 
 
-async def envoyer(porte, messages: list[dict], parrainages: Parrainages | None = None) -> None:
-    """Les courriels du parrainage préparés par `parrainages.a_envoyer`, par la porte, chacun conclu après son envoi
-    (Parrainages.conclure). Un envoi en échec est journalisé (jamais l'adresse) et n'empêche jamais la récompense. Coupé en
-    route : ceux qui n'ont pas été tentés restent dus ; la conclusion d'un e-mail tenté va au bout dans son fil (sa clé
-    n'est libérée qu'après le retrait de son bit : jamais un second envoi entre les deux ; relecture de la ronde)."""
+# Les envois en cours dans ce processus : chacun dans sa propre tâche, qu'une coupure de celui qui l'attend ne coupe pas ;
+# l'arrêt du serveur les attend (attendre_les_envois).
+_EN_VOL: set[asyncio.Task] = set()
+
+
+async def _envoyer_un(porte, m: dict, parrainages: Parrainages | None) -> None:
+    """Un e-mail préparé : envoyé, puis conclu selon son issue réelle (relecture de la seconde ronde : coupé pendant
+    l'attente de la réponse, il était rendu, et repartait alors que la porte l'avait envoyé). Coupé lui-même (l'arrêt du
+    serveur au-delà de son attente), il est compté comme parti, comme une réponse perdue."""
     boucle = asyncio.get_running_loop()
+    try:
+        await porte.courriel(m["a"], m["sujet"], m["texte"])
+        issue = issue_de(None)
+    except asyncio.CancelledError:
+        if parrainages is not None:
+            boucle.run_in_executor(None, parrainages.conclure, m, "parti")
+        raise
+    except Exception as e:  # noqa: BLE001 : jamais l'adresse au journal
+        issue = issue_de(e)
+        log.warning("courriel de parrainage %s : %s", {"parti": "compté comme parti (réponse perdue)", "refuse": "refusé, abandonné"}
+                    .get(issue, "non envoyé"), getattr(e, "statut", None) or type(e).__name__)
+    if parrainages is not None:
+        # Dans un fil, attendu sous shield : coupé ici, le fil va au bout (le retrait, puis la clé libérée).
+        await asyncio.shield(boucle.run_in_executor(None, parrainages.conclure, m, issue))
+
+
+def _fini(tache: asyncio.Task) -> None:
+    _EN_VOL.discard(tache)
+    if not tache.cancelled() and tache.exception() is not None:
+        log.warning("courriel de parrainage : conclusion en échec (%s)", type(tache.exception()).__name__)
+
+
+async def attendre_les_envois(delai: float) -> None:
+    """À l'arrêt du serveur : les envois en cours vont au bout, `delai` secondes au plus."""
+    boucle = asyncio.get_running_loop()
+    taches = [t for t in _EN_VOL if t.get_loop() is boucle and not t.done()]
+    if taches:
+        await asyncio.wait(taches, timeout=delai)
+
+
+async def envoyer(porte, messages: list[dict], parrainages: Parrainages | None = None) -> None:
+    """Les courriels du parrainage préparés par `parrainages.a_envoyer`, par la porte, l'un après l'autre ; chacun dans sa
+    propre tâche (_envoyer_un), qui l'envoie puis le conclut. Un envoi en échec est journalisé (jamais l'adresse) et
+    n'empêche jamais la récompense. Coupé en route : ceux qui n'ont pas été tentés restent dus ; celui en cours va au bout."""
     restants = list(messages)
     try:
         while restants:
@@ -521,20 +594,11 @@ async def envoyer(porte, messages: list[dict], parrainages: Parrainages | None =
             if porte is None:
                 log.warning("courriel de parrainage non envoyé : porte non réglée")
                 return
-            try:
-                await porte.courriel(m["a"], m["sujet"], m["texte"])
-                issue = issue_de(None)
-            except Exception as e:  # noqa: BLE001 : jamais l'adresse au journal
-                issue = issue_de(e)
-                log.warning("courriel de parrainage %s : %s", "compté comme parti (réponse perdue)" if issue == "parti" else
-                            "refusé, abandonné" if issue == "refuse" else "non envoyé", getattr(e, "statut", None) or type(e).__name__)
-            if parrainages is None:
-                restants.pop(0)
-                continue
-            # Le fil de la conclusion part tout de suite (run_in_executor) ; l'e-mail est désormais à sa charge.
-            conclusion = boucle.run_in_executor(None, parrainages.conclure, m, issue)
-            restants.pop(0)
-            await asyncio.shield(conclusion)
+            tache = asyncio.ensure_future(_envoyer_un(porte, m, parrainages))
+            _EN_VOL.add(tache)
+            tache.add_done_callback(_fini)
+            restants.pop(0)  # désormais à la charge de sa tâche
+            await asyncio.shield(tache)
     finally:
         if parrainages is not None:
             for m in restants:
@@ -571,14 +635,15 @@ def _rendre(parrainages: Parrainages, fait) -> None:
         parrainages.rendu(m)
 
 
-async def apres_rattachement(porte, parrainages: Parrainages | None) -> None:
-    """Un rattachement écrit (son e-mail dû, A_L_INSCRIPTION) : envoyé après la recopie confirmée (sous l'option B ; sur
-    Postgres, le commit suffit). Sans elle, il reste dû et part à la confirmation suivante (un événement de Stripe, le
-    rattrapage, un autre rattachement) : jamais perdu, jamais avant (relecture de la ronde)."""
+async def apres_rattachement(porte, parrainages: Parrainages | None, filleul: str) -> None:
+    """Le rattachement de ce filleul écrit (son e-mail dû, A_L_INSCRIPTION) : envoyé après la recopie confirmée (sous
+    l'option B ; sur Postgres, le commit suffit). Sans elle, il reste dû et part à la confirmation suivante (un événement
+    de Stripe, le rattrapage) : jamais perdu, jamais avant (relecture de la ronde). Seulement le sien : la requête
+    n'attend pas les e-mails dus des autres (relecture de la seconde ronde)."""
     if parrainages is None:
         return
     try:
-        dus = await asyncio.to_thread(parrainages.dus)
+        dus = [(f, b) for f, b in await asyncio.to_thread(parrainages.dus) if f == filleul]
         if not dus:
             return
         await asyncio.to_thread(base_locale.confirmer)

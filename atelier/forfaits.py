@@ -239,14 +239,17 @@ class Abonnements:
                     return ligne.client
         return None
 
-    def statut(self, client: str, statut: str, quand: int | None = None) -> bool:
+    def statut(self, client: str, statut: str, quand: int | None = None, forcer: bool = False) -> bool:
         """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
         la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7).
 
         `quand` : l'heure de création de l'événement chez Stripe (created). Stripe ne garantit pas l'ordre de livraison :
         un événement créé avant celui qui a posé le statut courant (statut_quand, ou le geste de MEGGA) ne le change pas,
         rend faux (jamais un statut plus ancien sur un plus récent ; phase 5 de la base, plan 6.4). À la même seconde, il
-        passe : Stripe ne dit pas lequel vient avant. Sans `quand`, le statut s'applique, comme avant."""
+        passe : Stripe ne dit pas lequel vient avant. Sans `quand`, le statut s'applique, comme avant.
+
+        `forcer` : le statut s'applique et prend l'heure `quand`, même plus ancienne (le rejugement d'un second abonnement,
+        relié maintenant : son histoire repart de lui ; relecture de la seconde ronde)."""
         t = self._a
         with ecriture(self._e) as c:
             ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
@@ -254,13 +257,13 @@ class Abonnements:
                 return False
             s = json.loads(ligne.stripe) if ligne.stripe else {}
             avant = s.get("statut_quand")
-            if quand is not None and isinstance(avant, (int, float)) and quand < avant:
+            if not forcer and quand is not None and isinstance(avant, (int, float)) and quand < avant:
                 return False
             a = Abonnement.model_validate(json.loads(ligne.valeur))
             valeurs: dict = {}
             if a.statut != statut:
                 valeurs["valeur"] = json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False)
-            if quand is not None and (not isinstance(avant, (int, float)) or quand > avant):
+            if quand is not None and (forcer or not isinstance(avant, (int, float)) or quand > avant):
                 valeurs["stripe"] = json.dumps({**s, "statut_quand": int(quand)})
             if valeurs:
                 c.execute(update(t).where(t.c.client == client).values(**valeurs, maj_le=time.time()))
