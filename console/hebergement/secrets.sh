@@ -62,5 +62,16 @@ demander() {
 
 demander CONSOLE_BASE_URL "l'adresse de la base Neon, sans regroupeur"
 demander ATELIER_JETON "le jeton MEGGA de l'atelier"
-unset CONSOLE_BASE_URL ATELIER_JETON existants
+# Google, Microsoft et Apple (connexion des clients) : chacun s'allume avec ses réglages. La clé d'Apple (.p8, plusieurs
+# lignes) se donne par l'environnement : APPLE_PRIVATE_KEY="$(cat AuthKey_XXXXXXXXXX.p8)" ./secrets.sh
+demander GOOGLE_CLIENT_ID "l'identifiant du client Google de la connexion"
+demander GOOGLE_CLIENT_SECRET "le secret du client Google de la connexion"
+demander MICROSOFT_CLIENT_ID "l'identifiant de l'application Microsoft de la connexion"
+demander MICROSOFT_CLIENT_SECRET "le secret de l'application Microsoft de la connexion"
+demander APPLE_CLIENT_ID "le Services ID d'Apple"
+demander APPLE_TEAM_ID "le Team ID d'Apple"
+demander APPLE_KEY_ID "le Key ID de la clé d'Apple"
+demander APPLE_PRIVATE_KEY "la clé privée d'Apple, par l'environnement de préférence"
+demander APPLE_APP_ID "l'App ID principal d'Apple"
+unset CONSOLE_BASE_URL ATELIER_JETON GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
 echo "Le conteneur les reçoit à son prochain démarrage (docs/console-en-ligne.md, « Les secrets »)."

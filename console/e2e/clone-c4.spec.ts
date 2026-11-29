@@ -57,17 +57,19 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   page.on("pageerror", (e) => erreurs.push(e.message));
   page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);

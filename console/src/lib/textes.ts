@@ -7,7 +7,7 @@ export const T = {
   connexionTitre: "Connexion",
   inscriptionTitre: "Créer un compte",
   entreprise: "Nom de votre entreprise",
-  courriel: "Courriel",
+  courriel: "E-mail",
   motDePasse: "Mot de passe",
   seConnecter: "Se connecter",
   creerCompte: "Créer mon compte",
@@ -16,14 +16,17 @@ export const T = {
   connecte: "Connecté",
   avecGoogle: "Continuer avec Google",
   avecMicrosoft: "Continuer avec Microsoft",
+  avecApple: "Continuer avec Apple", // nouveau (29.11.2026)
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
   dejaUnCompte: "Déjà un compte ?",
-  erreurIdentifiants: "Courriel ou mot de passe incorrect.",
-  erreurDejaInscrit: "Ce courriel a déjà un compte.",
+  erreurIdentifiants: "E-mail ou mot de passe incorrect.",
+  erreurDejaInscrit: "Cet e-mail a déjà un compte.",
   erreurMotDePasse: "Le mot de passe fait 8 caractères au moins.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   connexionParMotDePasse: "Connectez-vous avec votre mot de passe.",
+  // Microsoft ou Apple sur une adresse qui a déjà un compte (décision de Julien du 29.11.2026, toile Connexion, A bis)
+  adresseDejaInscrite: "Cette adresse a déjà un compte. Connectez-vous avec votre mot de passe.",
   avecCle: "Se connecter avec une clé d'accès", // nouveau
   erreurCle: "Clé d'accès refusée.", // nouveau
   preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau
@@ -91,7 +94,7 @@ export const T = {
   agentIntrouvable: "Agent introuvable.",
   connectezVous: "Connectez-vous.",
   serviceIndisponible: "Le service ne répond pas. Réessayez dans un instant.",
-  agentsNonBranches: "L'équipe d'agents n'est pas encore branchée.",
+  agentsNonBranches: "L'équipe d'agents n'est pas encore connectée.",
 
   // L'accueil des entreprises (lot E2, nouveau) : la conversation qui prépare l'agent du client
   accueilBonjour: (entreprise: string) => `Bonjour ! Je vais préparer l'agent de ${entreprise}. Parlez-moi de votre entreprise : que faites-vous ?`,
@@ -118,12 +121,12 @@ export const T = {
   extraitIndisponible: "Cet extrait ne peut pas être joué pour l'instant.",
   jeChoisisVoix: (nom: string) => `Je choisis la voix ${nom}.`,
   voixChoisie: (nom: string) => `Voix choisie : ${nom}`,
-  brancher: "Brancher",
-  branche: "Branché",
+  brancher: "Connecter",
+  branche: "Connecté",
   ajouter: "Ajouter",
   jeVeuxOutil: (titre: string) => `Je veux ${titre}.`,
   outilAjoute: (titre: string) => `Outil ajouté : ${titre}`,
-  resteABrancher: "Un compte reste à brancher. Votre agent s'en servira dès qu'il le sera.",
+  resteABrancher: "Un compte reste à connecter. Votre agent s'en servira dès qu'il le sera.",
   miseEnServiceMegga: "Cette version change un réglage que MEGGA fait pour vous : MEGGA la mettra en service.",
 
   // L'espace du client (lot E4.1, nouveau) : le menu autour de l'accueil, l'agent en ligne et ses chiffres, alertes, versions
@@ -150,7 +153,7 @@ export const T = {
     conteneur_injoignable: "Agent injoignable",
     installation_silencieuse: "Installation sans nouvelles",
     installation_revoquee: "Installation déconnectée",
-    installation_absente: "Installation pas encore branchée",
+    installation_absente: "Installation pas encore connectée",
     agent_en_panne: "Agent en panne",
     licence_expiree: "Licence expirée",
     licence_hors_delai: "Licence à renouveler",

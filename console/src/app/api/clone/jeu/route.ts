@@ -4,7 +4,8 @@ import { etatJeu, tourJeu } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
-// Le jeu « Qui a écrit ça ? » (lot C3.5) : commencer une partie, préparer le tour suivant, dire laquelle est la sienne.
+// Le jeu « Qui a écrit ça ? » (lot C3.5) : commencer une partie, préparer le tour suivant, dire laquelle est la sienne, puis,
+// la sienne reconnue, ce qui cloche dans l'autre. Il se joue dans l'écran Apprendre.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const RAISONS = ["compte", "aucun", "panne", "pause", "plafond", "limite"];
@@ -38,6 +39,14 @@ export async function POST(requete: Request): Promise<Response> {
       // reçoit le même tour.
       const r = await auClone<{ tour?: unknown; raison?: unknown }>(t.lien.titulaire, "/jeu/tour", {}, process.env, 80_000);
       return ok({ tour: tourJeu(r.tour), ...raison(r.raison) });
+    }
+    if (c?.geste === "remarque") {
+      // Ce qui cloche dans l'autre, dit après le verdict d'un tour reconnu (l'écran Apprendre) : une fois par tour.
+      const id = Number(c.tour);
+      const remarque = typeof c.remarque === "string" ? c.remarque.trim().slice(0, 300) : "";
+      if (!Number.isInteger(id) || id <= 0 || !remarque) return refus(400, TC.erreurChamps);
+      const r = await auClone<{ retenue?: unknown }>(t.lien.titulaire, "/jeu/remarque", { tour: id, remarque });
+      return ok({ retenue: r.retenue === true });
     }
     const tour = Number(c?.tour);
     if (c?.geste !== "repondre" || !Number.isInteger(tour) || tour <= 0 || (c.choix !== "a" && c.choix !== "b")) return refus(400, TC.erreurChamps);

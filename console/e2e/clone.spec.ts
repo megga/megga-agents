@@ -48,17 +48,19 @@ test("de l'inscription au portrait et au premier compte branché, sans aide, en 
 
   // L'inscription : le compte, le code reçu par courriel, puis la double authentification, passée.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
@@ -79,10 +81,10 @@ test("de l'inscription au portrait et au premier compte branché, sans aide, en 
   // Le premier compte : branché par la personne elle-même, par l'écran de Google (ici, le faux), puis de retour.
   await dire(page, "Mes factures partent de mon Gmail.");
   const compte = fil.getByTestId("carte-compte-gmail");
-  await compte.getByRole("button", { name: "Brancher Gmail" }).click();
-  await confirmer(page, "Brancher Gmail");
+  await compte.getByRole("button", { name: "Connecter Gmail" }).click();
+  await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("Gmail branché");
+  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("Gmail connecté");
   await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@gmail.example");
   await capture(page, "2-gmail");
 
@@ -98,7 +100,7 @@ test("de l'inscription au portrait et au premier compte branché, sans aide, en 
   const filRepris = reprise.getByTestId("fil-accueil-clone");
   await expect(filRepris).toContainText("Je déteste relancer les factures impayées.");
   await expect(filRepris.locator('[data-testid^="carte-mission-"]')).toContainText("Acceptée");
-  await expect(filRepris.getByTestId("carte-compte-gmail")).toContainText("Gmail branché");
+  await expect(filRepris.getByTestId("carte-compte-gmail")).toContainText("Gmail connecté");
   await expect(filRepris).not.toContainText("Tournesol");
 
   // Le portrait, montré puis corrigé en parlant.

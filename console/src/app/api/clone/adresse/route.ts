@@ -5,7 +5,7 @@ import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte } from "@/l
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "@/lib/clone-adresse";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
-import { envoyer } from "@/lib/courriel";
+import { contactSecurite, envoyer } from "@/lib/courriel";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -126,7 +126,8 @@ export async function POST(requete: Request): Promise<Response> {
   for (const autre of await contexte.internalAdapter.listSessions(utilisateur)) if (autre.id !== s.session.id) await contexte.internalAdapter.deleteSession(autre.token);
   await revoquerClone(b, utilisateur);
   await noterActivite(b, utilisateur, "courriel", contexteDe(requete.headers));
-  await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: TC.adresseAlerteTexte(masquer(nouvelle)), html: html(echapper(TC.adresseAlerteTexte(masquer(nouvelle)))) });
+  const alerte = TC.adresseAlerteTexte(masquer(nouvelle), contactSecurite());
+  await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: alerte, html: html(echapper(alerte)) });
   return repondre(200, { courriel: nouvelle });
 }
 

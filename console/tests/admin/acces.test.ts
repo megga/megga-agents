@@ -17,6 +17,7 @@ import {
   peutToucherMembre,
   perimetreVu,
   roleLePlusEtroit,
+  voitAccesClient,
   voitClient,
 } from "@/lib/admin/acces";
 import { avecPeriode } from "@/components/admin/onglets";
@@ -93,6 +94,7 @@ describe("la non-escalade", () => {
     expect(peutDonnerRole(s, { id: "superadmin", droits: DROITS })).toBe(true);
     expect(peutEcrireRole(s, DROITS, null)).toBe(true);
     expect(peutToucherMembre(s, { utilisateur: "t", role: "superadmin" })).toBe(true);
+    expect(peutToucherMembre(s, { utilisateur: "s", role: "superadmin" })).toBe(false); // pas même sa propre ligne
     expect(perimetreInclus(s, "tous")).toBe(true);
     expect(peutCreerClient(acces({ droits: ["clients.creer"] }))).toBe(true);
     const l = acces({ utilisateur: "l", droits: ["clients.voir"] });
@@ -158,11 +160,14 @@ describe("les onglets d'un client", () => {
     expect(textes(ongletsClient(e, "chalet-essai", true))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.installation]);
   });
 
-  it("un membre Finance voit Suivi, Alertes, Versions ; Accès s'ouvre avec acces.gerer ou clients.piloter", () => {
+  it("Accès s'ouvre avec les comptes, les jetons ou le pays (lot D5) : Finance y voit les comptes ; la main est en tête du dossier", () => {
     const finance = ROLES_DE_DEPART.find((r) => r.id === "finance")!;
-    expect(textes(ongletsClient(acces({ droits: finance.droits }), "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions]);
-    for (const d of ["acces.gerer", "clients.piloter"] as const)
+    expect(textes(ongletsClient(acces({ droits: finance.droits }), "garage-essai", false))).toEqual([TA.suivi, TA.alertes, TA.versions, TA.acces]);
+    for (const d of ["comptes.voir", "acces.gerer", "clients.creer"] as const)
       expect(textes(ongletsClient(acces({ droits: ["clients.voir", d] }), "garage-essai", false)), d).toContain(TA.acces);
+    expect(textes(ongletsClient(acces({ droits: ["clients.voir", "clients.piloter"] }), "garage-essai", false))).not.toContain(TA.acces);
+    // Le dossier du client demande clients.voir : sans lui, l'onglet ne s'ouvre pas, même avec les comptes.
+    expect(voitAccesClient(acces({ droits: ["comptes.voir", "acces.gerer", "clients.creer"] }))).toBe(false);
     expect(ongletsClient(acces({ superadmin: true }), "garage-essai", true).map((o) => o.href)).toEqual([
       "/admin/clients/garage-essai", "/admin/clients/garage-essai/alertes",
       "/admin/clients/garage-essai/versions", "/admin/clients/garage-essai/acces", "/admin/clients/garage-essai/installation",

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { champ, etiquette } from "@/components/admin/formulaire";
+import { Liste } from "@/components/admin/liste";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
@@ -55,13 +56,8 @@ export function Essai({ id, numero, roles }: { id: string; numero: number; roles
       {roles.length > 0 && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`essai-${numero}-role`} className={etiquette}>{TA.roleEssai}</Label>
-          <select id={`essai-${numero}-role`} value={role ?? ""} onChange={(e) => changerRole(e.target.value)} className={"trait w-fit " + champ}>
-            {roles.map((r) => (
-              <option key={r} value={r}>
-                {TA.rolesEssai[r] ?? r}
-              </option>
-            ))}
-          </select>
+          <Liste id={`essai-${numero}-role`} bouton={"trait w-fit min-w-[200px] " + champ} valeur={role}
+            choix={roles.map((r) => ({ valeur: r, nom: TA.rolesEssai[r] ?? r }))} onChoix={(r) => r && changerRole(r)} />
         </div>
       )}
       {echanges.length > 0 && (

@@ -7,6 +7,7 @@ import { lister } from "@/lib/agents";
 import { session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
+import { attenteDe } from "@/lib/fournisseurs";
 import { entetes, surApp, versApp, versConsole } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
 
@@ -22,6 +23,8 @@ export default async function Accueil() {
   const b = await pret();
   // Le titulaire d'un clone : son clone, sur l'espace client.
   if (await cloneDe(b, s.user.id)) redirect(versApp("/clone", h));
+  // Un compte né de Google, Microsoft ou Apple, pas encore fini : « Presque fini ».
+  if (await attenteDe(b, s.user.id)) redirect(versApp("/clone/inscription", h));
   const acces = await accesDe(b, s.user);
   // Un client (externe, une seule entreprise) : l'espace de son entreprise, sur app.megga.ai, comme depuis /admin.
   const espace = acces ? espaceDArrivee(acces) : null;

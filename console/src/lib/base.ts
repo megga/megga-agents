@@ -5,6 +5,8 @@ import { creerTableClone } from "./clone";
 import { creerTablesActivite } from "./clone-activite";
 import { creerTableAdresse } from "./clone-adresse";
 import { creerTablesCode } from "./clone-code";
+import { creerTableDepart } from "./clone-depart";
+import { creerTablesFournisseurs } from "./fournisseurs";
 import { migrer } from "./auth";
 import { ouvrirBase, type Base } from "./donnees/base";
 
@@ -34,6 +36,8 @@ export async function preparer(b: Base): Promise<void> {
   await creerTablesCode(b);
   await creerTableAdresse(b);
   await creerTablesActivite(b);
+  await creerTableDepart(b);
+  await creerTablesFournisseurs(b);
 }
 
 /** La base de la console, ouverte une fois ; ses tables sont prêtes après pret(). */

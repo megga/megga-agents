@@ -3,7 +3,9 @@ import { createOTP } from "@better-auth/utils/otp";
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as route } from "@/app/api/clone/activite/route";
+import { POST as routeMotDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { TA } from "@/lib/admin/textes";
+import { T } from "@/lib/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
 import { contexteDe, noterActivite, TEMOIN_APPAREIL } from "@/lib/clone-activite";
@@ -28,7 +30,10 @@ vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
-vi.mock("@/lib/courriel", () => ({ envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
+vi.mock("@/lib/courriel", async (original) => ({
+  ...(await original<typeof import("@/lib/courriel")>()),
+  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+}));
 
 const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], activite: 200 };
 
@@ -71,6 +76,8 @@ async function inscrire(): Promise<{ cookie: string; id: string }> {
   const r = await api().signUpEmail({ body: { name: "Ondine", email: "ondine@exemple.fr", password: MOT_DE_PASSE }, headers: appareil(), asResponse: true });
   const id = ((await r.json()) as { user: { id: string } }).user.id;
   await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+  // Comme la route d'inscription : le code du courriel vient d'être vérifié, la session naît prouvée.
+  await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
   return { cookie: cookieDe(r), id };
 }
 const seConnecter = (h: Headers) => api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE }, headers: h, asResponse: true });
@@ -196,9 +203,14 @@ describe("« Ce n'était pas moi »", () => {
     expect(await api().getSession({ headers: new Headers({ cookie: intrus }) })).toBeNull();
     expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
     expect(activites()).toEqual([{ titulaire: "t1", genre: "pas_moi", le: expect.any(Number), appareil: "Firefox sur Windows", ville: "Lyon" }]);
-    // Puis le mot de passe : l'actuel à l'appui ; les autres sessions se ferment.
-    expect(await (await geste(moi, { geste: "mot-de-passe", actuel: "faux", nouveau: "un-nouveau-mot-de-passe" })).json()).toEqual({ erreur: TA.ancienMotDePasseFaux });
-    const change = await geste(moi, { geste: "mot-de-passe", actuel: MOT_DE_PASSE, nouveau: "un-nouveau-mot-de-passe" });
+    // Puis le mot de passe (api/clone/mot-de-passe) : la preuve d'identité d'abord, puis l'actuel à l'appui ; les autres
+    // sessions se ferment.
+    const mdp = (corps: Record<string, unknown>) =>
+      routeMotDePasse(new Request("http://localhost/api/clone/mot-de-passe", { method: "POST", headers: { origin: "http://localhost", cookie: moi, "content-type": "application/json" }, body: JSON.stringify(corps) }));
+    expect(await (await mdp({ actuel: MOT_DE_PASSE, nouveau: "un-nouveau-mot-de-passe" })).json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE id = ?', new Date().toISOString(), await idDe(moi));
+    expect(await (await mdp({ actuel: "faux", nouveau: "un-nouveau-mot-de-passe" })).json()).toEqual({ erreur: TA.ancienMotDePasseFaux });
+    const change = await mdp({ actuel: MOT_DE_PASSE, nouveau: "un-nouveau-mot-de-passe" });
     expect(change.status).toBe(204);
     expect(await api().getSession({ headers: new Headers({ cookie: troisieme }) })).toBeNull();
     // Ce navigateur reste connecté : sa session neuve arrive avec la réponse.

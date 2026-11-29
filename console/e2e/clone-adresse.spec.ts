@@ -46,24 +46,27 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
 
   // L'inscription : la carte de la première fois, sans clé ni application.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(AVANT);
+  await page.getByLabel("E-mail").fill(AVANT);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
   const codeInscription = await codeA(AVANT);
-  await page.getByLabel("Code reçu par courriel").fill(codeInscription);
+  await page.getByLabel("Code reçu par e-mail").fill(codeInscription);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
-  // Changer de courriel, depuis la carte.
-  await page.getByRole("link", { name: "Changer de courriel" }).click();
-  await expect(page.getByRole("heading", { name: "Changer de courriel" })).toBeVisible();
+  // Changer de courriel, depuis Sécurité.
+  await page.goto(`${APP}/clone/securite`);
+  await page.getByRole("link", { name: "Changer d'e-mail" }).click();
+  await expect(page.getByRole("heading", { name: "Changer d'e-mail" })).toBeVisible();
   await expect(page.getByText(`Un code part d'abord à ${AVANT}.`)).toBeVisible();
   await capture(page, "adresse-debut");
   await page.getByRole("button", { name: "Recevoir le code" }).click();
@@ -71,7 +74,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await capture(page, "adresse-code-actuelle");
   await page.getByRole("button", { name: "Continuer" }).click();
 
-  await page.getByLabel("Nouveau courriel").fill(APRES);
+  await page.getByLabel("Nouvel e-mail").fill(APRES);
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByLabel(`Le code reçu à ${APRES}`).fill(await codeA(APRES));
   await page.getByRole("button", { name: "Continuer" }).click();
@@ -79,7 +82,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await expect(page.getByText(`Remplacer ${AVANT} par ${APRES} ?`)).toBeVisible();
   await capture(page, "adresse-confirmer");
   await page.getByRole("button", { name: "Remplacer" }).click();
-  await expect(page.getByText("Courriel changé. Vos autres appareils sont déconnectés.")).toBeVisible();
+  await expect(page.getByText("E-mail changé. Vos autres appareils sont déconnectés.")).toBeVisible();
   await capture(page, "adresse-faite");
 
   // L'ancienne adresse est prévenue.

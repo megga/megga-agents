@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BOUTON, CHAMP, ETIQUETTE, Erreur } from "@/components/clone/carte";
+import { Actions, BOUTON, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,16 +44,21 @@ export function Code() {
           autoComplete="one-time-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          className={CHAMP}
+          className={CODE}
         />
       </div>
       <Erreur texte={erreur} />
-      <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
-      {!secours && (
-        <button type="button" className="mt-1 text-center text-[13.5px] font-bold text-ink hover:underline" onClick={() => { setSecours(true); setCode(""); setErreur(null); }}>
-          {TC.codeSecours}
-        </button>
-      )}
+      <Actions
+        lien={
+          !secours && (
+            <button type="button" className={LIEN} onClick={() => { setSecours(true); setCode(""); setErreur(null); }}>
+              {TC.codeSecours}
+            </button>
+          )
+        }
+      >
+        <Button type="submit" disabled={envoi} className={BOUTON}>{TC.verifier}</Button>
+      </Actions>
     </form>
   );
 }
