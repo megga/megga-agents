@@ -31,12 +31,36 @@ export const DETECTION_MAX = 200_000;
 /** Des mots trop courants pour être masqués partout : un texte piégé qui les ferait nommer casserait le travail. */
 const TROP_COURANTS = new Set("les des une the and und der die das von pour avec sans dans sur qui que est are was".split(" "));
 
+type Usage = { entree: number; sortie: number; cache: number };
+
+/** Un échec du détecteur, avec ce que les appels déjà faits ont consommé : payé, donc compté (relecture de l'audit). */
+export class EchecDetection extends Error {
+  constructor(
+    message: string,
+    readonly usage: Usage,
+  ) {
+    super(message);
+  }
+}
+
+const ajouter = (a: Usage, b: Partial<Usage> | undefined) => {
+  a.entree += b?.entree ?? 0;
+  a.sortie += b?.sortie ?? 0;
+};
+
 export async function detecter(env: EnvMaison, texte: string): Promise<Detection> {
   if (texte.length > DETECTION_MAX) throw new Error("texte trop long pour le détecteur");
   const usage = { entree: 0, sortie: 0, cache: 0 };
   const connus: Connu[] = [];
   for (let i = 0; i < texte.length; i += MORCEAU - CHEVAUCHEMENT) {
-    const d = await detecterMorceau(env, texte.slice(i, i + MORCEAU));
+    let d: Detection;
+    try {
+      d = await detecterMorceau(env, texte.slice(i, i + MORCEAU));
+    } catch (x) {
+      // Les morceaux déjà lus, et ce que le morceau en échec a consommé.
+      ajouter(usage, x instanceof EchecDetection ? x.usage : undefined);
+      throw new EchecDetection((x as Error).message, usage);
+    }
     usage.entree += d.usage.entree;
     usage.sortie += d.usage.sortie;
     for (const x of d.connus) if (!connus.some((c) => c.valeur.toLowerCase() === x.valeur.toLowerCase())) connus.push(x);
@@ -47,15 +71,20 @@ export async function detecter(env: EnvMaison, texte: string): Promise<Detection
 
 async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection> {
   // Une panne passagère des modèles maison : un second essai, puis le sas échoue fermé.
+  const usage = { entree: 0, sortie: 0, cache: 0 };
   let s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], []);
-  if (s.arret === "erreur") s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], []);
-  if (s.arret === "erreur") throw new Error("détecteur indisponible");
+  ajouter(usage, s.usage);
+  if (s.arret === "erreur") {
+    s = await appelerMaison(env, "simple", DETECTION, [{ role: "titulaire", blocs: [{ type: "texte", texte }] }], []);
+    ajouter(usage, s.usage);
+  }
+  if (s.arret === "erreur") throw new EchecDetection("détecteur indisponible", usage);
   const brut = s.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");
   let lu: { entites?: unknown };
   try {
     lu = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1));
   } catch {
-    throw new Error("détecteur illisible");
+    throw new EchecDetection("détecteur illisible", usage);
   }
   const connus: Connu[] = [];
   for (const e of Array.isArray(lu.entites) ? lu.entites : []) {
@@ -65,5 +94,5 @@ async function detecterMorceau(env: EnvMaison, texte: string): Promise<Detection
     if (!genre || valeur.length < 3 || valeur.length > 120 || TROP_COURANTS.has(valeur.toLowerCase()) || !texte.toLowerCase().includes(valeur.toLowerCase())) continue;
     if (!connus.some((c) => c.valeur.toLowerCase() === valeur.toLowerCase())) connus.push({ valeur, genre });
   }
-  return { connus, usage: s.usage };
+  return { connus, usage };
 }

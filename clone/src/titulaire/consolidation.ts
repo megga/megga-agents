@@ -6,6 +6,7 @@ import { certitudeDe, cleFait, clePersonne, normal, refuser } from "./extraction
 import type { Magasin } from "./magasin";
 import { expirer as expirerJeu } from "./jeu";
 import { oublierVecteurs, vectoriser } from "./sens";
+import { repondreApprentissage } from "./apprendre";
 
 /** Les exemples gardés par contexte, au plus. */
 export const EXEMPLES_PAR_CONTEXTE = 5;
@@ -134,6 +135,12 @@ const LIENS_FR: Record<string, string> = {
 export async function repondre(m: Magasin, id: number, oui: boolean): Promise<void> {
   const q = m.sql<{ genre: string; ref: number; autre: number | null }>("SELECT genre, ref, autre FROM questions WHERE id = ?", id)[0];
   if (!q) throw new Error("question introuvable");
+  // Les questions de l'apprentissage (lot C5) : une décision, une préférence, une autonomie.
+  if (await repondreApprentissage(m, q, oui)) {
+    m.sql("DELETE FROM questions WHERE id = ?", id);
+    m.compter(oui ? "questions_oui" : "questions_non");
+    return;
+  }
   if (q.genre === "personne") {
     const p = m.sql<{ nom_c: string; courriel_c: string | null }>("SELECT nom_c, courriel_c FROM personnes WHERE id = ? AND confirme = 0", q.ref)[0];
     if (!p) {

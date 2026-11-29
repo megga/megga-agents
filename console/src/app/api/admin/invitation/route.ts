@@ -1,0 +1,19 @@
+import { espaceDArrivee, gardeSession } from "@/lib/admin/garde";
+import { accepterInvitation } from "@/lib/admin/invitations";
+import { accesDe } from "@/lib/admin/membres";
+import { entetes, versApp, versConsole } from "@/lib/hotes";
+
+// Rejoindre l'admin par une invitation : une session au courriel invité suffit. Corps : { jeton }.
+// Tout compte peut appeler cette route : le journal n'en garde que le jeton, masqué.
+// arrivee : où aller ensuite, décidé ici avec l'accès tout juste donné : l'espace d'un client (app.megga.ai), sinon l'admin
+// (console.megga.ai), absolue quand c'est l'autre adresse.
+const jetonDe = (corps: unknown) => (corps as { jeton?: unknown } | null)?.jeton;
+
+export const POST = gardeSession({ action: "invitations.accepter", detail: (corps) => ({ jeton: jetonDe(corps) }) }, async ({ compte, corps, db }) => {
+  const jeton = jetonDe(corps);
+  const membre = await accepterInvitation(db, typeof jeton === "string" ? jeton : "", compte);
+  const acces = await accesDe(db, compte);
+  const espace = acces ? espaceDArrivee(acces) : null;
+  const h = await entetes();
+  return { membre, arrivee: espace ? versApp(espace, h) : versConsole("/admin", h) };
+});

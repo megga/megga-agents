@@ -144,6 +144,9 @@ async function garderARevoquer(m: Magasin, l: ARevoquer[]): Promise<void> {
  * Google, l'ancien jeton et le nouveau tiennent à la même autorisation, et la retirer débrancherait le compte. Le titulaire
  * qui rebranche ce compte y a de nouveau consenti : elles sont abandonnées.
  */
+/** Des retraits chez Google attendent-ils encore ? */
+export const enAttenteDeRetrait = async (m: Magasin): Promise<boolean> => (await aRevoquer(m)).length > 0;
+
 export async function reessayerRevocations(m: Magasin): Promise<boolean> {
   const l = await aRevoquer(m);
   if (!l.length) return true;

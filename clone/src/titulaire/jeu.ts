@@ -44,6 +44,20 @@ export type EtatJeu = {
 };
 
 const jour = () => new Date().toISOString().slice(0, 10);
+
+/** Les parties qu'on peut encore commencer aujourd'hui (le prochain pas du mode Learning ne propose pas un jeu fermé). */
+export function partiesRestantes(m: Magasin): number {
+  const [j, n, r] = (m.reglage("jeu_parties_jour") ?? "").split(":");
+  if (j !== jour()) return PARTIES_PAR_JOUR;
+  if ((Number(r) || 0) >= RECHERCHES_PAR_JOUR) return 0;
+  return Math.max(0, PARTIES_PAR_JOUR - (Number(n) || 0));
+}
+
+/** Une boîte mail que le jeu peut lire : branchée, avec le courrier (pas l'agenda seul, pas « à rebrancher »). */
+export async function boiteJouable(m: Magasin): Promise<boolean> {
+  return brancheDe(await jetonsBoite(m), "mail");
+}
+
 /** Sans ce qui est cité, sans la signature (« -- » et ce qui suit) : les deux réponses ont la même forme. */
 export const propre = (t: string) =>
   sansCitations(t)
@@ -244,14 +258,8 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
     if (sienne.length >= 20 && sienne.length <= 600 && !contientA(sienne) && !contientSecret(sienne) && !ADRESSE_OU_LIEN.test(sienne) && !injonction(sienne)) exemple = await m.c(sienne, "exemples:texte");
   }
   // Ce qui cloche dans l'autre : seulement s'il a reconnu la sienne (sinon « l'autre » est la sienne, et sa critique
-  // apprendrait le contraire de son style). Une préférence (pas une règle dure), jamais deux fois la même.
-  let preference: { texte: string; motif: string } | null = null;
-  if (r && juste && !contientA(r)) {
-    let deja = false;
-    for (const x of m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE dure = 0 AND active = 1"))
-      if (normal(await m.d(x.texte_c, "regles:texte")) === normal(r)) deja = true;
-    if (!deja) preference = { texte: await m.c(r, "regles:texte"), motif: await m.c("jeu", "regles:motif") };
-  }
+  // apprendrait le contraire de son style).
+  const preference = juste ? await preferenceDe(m, r) : null;
   m.ctx.storage.transactionSync(() => {
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail:pro', ?, 'jeu', ?, 0.6)", exemple, Date.now());
     if (preference) m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, 'mails', ?, 0, ?)", preference.texte, preference.motif, Date.now());
@@ -263,7 +271,37 @@ export async function repondre(m: Magasin, id: number, choix: "a" | "b", remarqu
   if (!juste) m.compter("jeu_trompes");
   const reste = m.compte("SELECT COUNT(*) AS n FROM jeu_tours WHERE partie = ? AND etat IN ('a_jouer', 'pret')", t.partie);
   if (!reste) m.sql("UPDATE jeu_parties SET finie = 1 WHERE id = ?", t.partie);
+  // Reconnue sans remarque : il peut encore dire ce qui cloche, une fois, sur ce tour seulement (remarquer, plus bas).
+  if (juste && !r) m.poser(DERNIER_RECONNU, String(id));
+  else m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
   return { juste, vrai: t.vrai, finie: !reste };
+}
+
+/** Le dernier tour où le titulaire a reconnu sa réponse sans rien dire de l'autre. */
+const DERNIER_RECONNU = "jeu_dernier_reconnu";
+
+/** Ce qui cloche dans l'autre, dit par lui : une préférence d'écriture (pas une règle dure), jamais deux fois la même. */
+async function preferenceDe(m: Magasin, r: string): Promise<{ texte: string; motif: string } | null> {
+  if (!r || contientA(r)) return null;
+  for (const x of m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE dure = 0 AND active = 1"))
+    if (normal(await m.d(x.texte_c, "regles:texte")) === normal(r)) return null;
+  return { texte: await m.c(r, "regles:texte"), motif: await m.c("jeu", "regles:motif") };
+}
+
+/**
+ * Ce qui cloche dans l'autre, dit après le verdict (l'écran Apprendre le demande une fois la sienne reconnue) : seulement pour
+ * le dernier tour reconnu, une seule fois. Rend si une préférence est retenue.
+ */
+export async function remarquer(m: Magasin, id: number, remarque: string): Promise<{ retenue: boolean }> {
+  if (m.reglage(DERNIER_RECONNU) !== String(id)) throw new Error("tour introuvable");
+  const r = remarque.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (r && contientSecret(r)) throw new Error("valeur invalide : un secret n'est jamais retenu");
+  m.sql("DELETE FROM reglages WHERE cle = ?", DERNIER_RECONNU);
+  const preference = await preferenceDe(m, r);
+  if (!preference) return { retenue: false };
+  m.sql("INSERT INTO regles (texte_c, domaine, motif_c, dure, cree_le) VALUES (?, 'mails', ?, 0, ?)", preference.texte, preference.motif, Date.now());
+  m.compter("jeu_remarques");
+  return { retenue: true };
 }
 
 /** Où en est le jeu : la partie en cours (ou la dernière), son tour prêt, et les parties d'avant (des nombres). */
