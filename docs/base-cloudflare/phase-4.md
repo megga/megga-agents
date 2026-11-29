@@ -369,6 +369,24 @@ Sur l'accord de Julien (« fais ce qu'il y a à faire dans la suite logique »),
 
 Suites : SQLite avec Litestream 802 réussis, 32 sautés ; Postgres local avec Litestream 906 réussis, 4 sautés ; la porte 215 réussis.
 
+### 5.10 Sur le banc : I1 confirmé sous Linux, et une perte sous charge (29.11.2026)
+
+Le banc redéployé (dans la suite logique, sur l'accord de Julien) avec le code de `0e8fc14d` : version `6db7ac77`, image `sha256:23d38a1fbd80…`, servie dès 16 h 02 UTC (la configuration de l'application vérifiée avant l'essai). Le scénario `tours_en_route` (`banc/scenario_relecture.py`) : le faux Claude répond en 4 s, un tour part toutes les 0,5 s (dix personnes), et Litestream est tué 40 s après son départ ; puis la cellule relancée, un tour par personne fait compter au faux Claude les messages de son historique. Trois passages, trois cellules neuves (`p4-i1a` à `c`), sans donnée réelle. Résultat : [mesures/banc-i1-2026-11-29.json](mesures/banc-i1-2026-11-29.json).
+
+| Passage | Tours en route au coup | Acquittés parmi eux | Acquittés perdus | Ce que sont les perdus |
+|---|---|---|---|---|
+| a | 8 | 0 | 4 | (le détail n'était pas gardé) |
+| b | 8 | 1, fini 0,01 s après le signal du tueur (le signal part avant le coup) | 18 | tous les tours acquittés dans les 10 dernières secondes avant le coup, aucun avant |
+| c | 7 | 0 | 7 | le dernier tour de chaque personne, tous acquittés dans les 3,5 dernières secondes |
+
+- **I1, confirmé** : aucun tour en route n'est acquitté après la mort de Litestream (22 tours en route en trois passages, tous en 500). Avant la correction, ceux qui finissaient dans les 5 s étaient acquittés puis perdus.
+- **Une perte nouvelle, sous charge.** Ce qui est perdu, ce sont les tours acquittés **avant** le coup que Litestream n'avait pas encore recopiés : la perte d'un arrêt brutal (R1), mais bien plus grande que le RPO d'environ 1 s de 2.2. Le relevé du passage c le montre : sous une charge soutenue d'environ 2,3 TXID par seconde (deux tours par seconde, dix conversations), le retard de la recopie grandit sans cesse, de 3 à 12 TXID en 27 s. Litestream ne suit pas ce débit à travers la réserve.
+- **Le SLI ne le voit pas.** L'écart de recopie en secondes (ADR-016, `noyau/base_locale.py`, `ecart`) mesure le temps depuis la dernière recopie réussie, pas l'âge de la plus vieille écriture pas encore recopiée, comme le dit pourtant son commentaire. Litestream réussit une recopie chaque seconde tout en prenant du retard : l'écart est resté entre 0,1 et 2,8 s pendant que le retard grandissait, et l'alerte `base_ecart` (au-delà de 10 s) ne serait jamais partie. L'écart en TXID, lui, le montre. R44, question 19.
+- **Ce que vaut cette charge** : bien au-delà d'un client d'aujourd'hui (quelques tours par minute) ; un envoi groupé suivi de réponses en masse s'en approcherait. Sous la charge légère de la phase 0, la perte mesurée allait de 0,25 à 1,07 s.
+- **La reprise** : après le coup, la plateforme a relancé un conteneur en quelques secondes au passage a, en environ 2 minutes au passage b (le premier tour de relance en échec après 114 s, comme en 5.6).
+
+Les cellules `p4-i1a` à `c` sont gelées, sans conteneur ; leurs recopies restent dans le seau du banc (des messages fabriqués), supprimées 192 heures après leur abandon.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
@@ -380,6 +398,7 @@ Suites : SQLite avec Litestream 802 réussis, 32 sautés ; Postgres local avec L
 6. **Four Seasons Properties** : où vit la cellule de sa répétition (question 15) ; son créneau, et les clients branchés par API à prévenir (question 3) ; les webhooks au-delà du plafond du gel (question 14, R35), avant sa bascule.
 7. **Les branches Neon** : une branche `avant-cloudflare-<client>` sans expiration avant chaque bascule (sur son accord) ; la branche `base-phase-2-megga-estates` : **gardée pour la suite des essais** (décidé par Julien le 29.11.2026). Son mot de passe lui est désormais propre ; son adresse est dans la cellule `megga-estates` du banc, et dans un fichier 0600 du dossier temporaire de la session de l'essai, qui peut disparaître : Julien le change alors dans la console de Neon, sur cette branche seulement, pour un nouvel essai.
 8. **La connexion par le regroupement de Neon** (question 18, R38) : la lecture seule de la base ne la tient pas (2.5). **Décidé par Julien le 29.11.2026** : la chaîne des empreintes suffit (une écriture par le regroupement fait perdre le créneau, jamais une donnée). Reste à vérifier, avant chaque migration, que la cellule a l'adresse directe (déroulé 11, étape 1).
+9. **La recopie sous charge** (question 19, R44) : corriger le SLI de l'écart de recopie et mesurer le débit que Litestream suit, avant la migration, ou l'accepter pour la charge d'aujourd'hui ?
 
 **L'ordre des étapes qui attendent Julien**, chacune sur son accord :
 1. Les étapes de la phase 3 (phase-3.md, 6), jusqu'aux exercices réussis sur le client des exercices.

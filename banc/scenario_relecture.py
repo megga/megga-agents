@@ -214,15 +214,19 @@ def tours_en_route(b: Banc, cellule: str, tuer_apres_s: int = 40, attente_ms: in
         with verrou:
             tours.append({"n": n, "personne": n % personnes, "debut": debut, "fin": time.time(), "statut": m.get("statut")})
 
-    fils, n, tue_ms, t0 = [], 0, None, time.time()
+    fils, n, tue_ms, t0, ecarts = [], 0, None, time.time(), []
     while time.time() - t0 < 150:
         f = threading.Thread(target=tour, args=(n,), daemon=True)
         f.start()
         fils.append(f)
         n += 1
         time.sleep(0.5)
-        if n % 4 == 0 and not tue_ms:
-            tue_ms = (b.appel(cellule, "etat", delai=10).get("options") or {}).get("litestream_tue_ms")
+        if n % 2 == 0 and not tue_ms:
+            e = b.appel(cellule, "etat", delai=10)
+            tue_ms = (e.get("options") or {}).get("litestream_tue_ms")
+            # L'écart de recopie que le noyau mesure lui-même (/sante), pour juger une perte au coup.
+            base = (((e.get("sante") or {}).get("corps") or {}).get("base")) or {}
+            ecarts.append((time.time(), {k: base.get(k) for k in ("txid", "txid_recopie", "ecart_txid", "ecart_s")}))
         if tue_ms and time.time() > tue_ms / 1000 + 6:
             break
     for f in fils:
@@ -256,6 +260,18 @@ def tours_en_route(b: Banc, cellule: str, tuer_apres_s: int = 40, attente_ms: in
         attendus[p] = sum(1 for t in acquittes if t["personne"] == p) + 1
     r["par_personne"] = {"attendus_au_moins": attendus, "comptes": vus}
     r["acquittes_perdus"] = sum(max(0, attendus[p] - vus[p]) for p in range(personnes)) if all(isinstance(v, int) for v in vus.values()) else None
+    # Le détail, pour juger les pertes : chaque tour (son numéro, sa personne, son départ et sa fin comptés depuis le coup,
+    # son statut). Une perte de tours acquittés juste avant le coup, pas encore recopiés, est celle du RPO (2.2) ; une
+    # perte d'un tour acquitté après le coup serait le défaut I1.
+    r["ecart_de_recopie"] = [[round(t - coup, 1), x] for t, x in ecarts if t - coup > -30]
+    r["tours_detail"] = [[t["n"], t["personne"], round(t["debut"] - coup, 2), round(t["fin"] - coup, 2), t["statut"]] for t in sorted(tours, key=lambda t: t["n"])]
+    avant = sorted(t["fin"] - coup for t in acquittes if t["fin"] <= coup)
+    r["acquittes_avant_le_coup"] = {"dans_la_derniere_seconde": sum(1 for x in avant if x > -1), "dans_les_2_dernieres_s": sum(1 for x in avant if x > -2),
+                                    "dans_les_3_dernieres_s": sum(1 for x in avant if x > -3)}
+    # Par personne : la fin de ses derniers tours acquittés avant le coup (en secondes avant lui), autant que de pertes.
+    r["pertes_par_personne"] = {p: {"perdus": max(0, attendus[p] - vus[p]), "derniers_acquittes_avant_le_coup_s": [
+        round(t["fin"] - coup, 2) for t in sorted((t for t in acquittes if t["personne"] == p and t["fin"] <= coup), key=lambda t: t["fin"])[-2:]]}
+        for p in range(personnes) if isinstance(vus[p], int) and attendus[p] > vus[p]}
     e = b.appel(cellule, "etat")
     r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160]} for a in (e.get("alertes") or [])][-6:]
     r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "relecture de la phase 4 : I1, fin"}).get("gel"))
