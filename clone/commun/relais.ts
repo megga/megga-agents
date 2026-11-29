@@ -1,0 +1,211 @@
+// Le contrat entre l'instance du titulaire et le relais des connecteurs (docs/clone-agent/12, « La passerelle unique » ;
+// 09, le relais filtrant). Le relais est la seule sortie réseau vers les services des titulaires (Google, au lot C2.2) :
+// il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
+// titulaire lui reviennent, à lui seul, qui les garde chiffrés.
+
+import type { ApplicationComposio, ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
+
+/** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
+export const SERVICES_GOOGLE = ["gmail", "google_agenda"] as const;
+export type ServiceGoogle = (typeof SERVICES_GOOGLE)[number];
+
+/**
+ * Les accès demandés, service par service : la lecture seule d'abord (l'ingestion de C3). Écrire, envoyer, créer un
+ * événement viendront avec les actions de C4, par une autorisation de plus que le titulaire donne lui-même.
+ */
+export const PORTEES: Record<ServiceGoogle, string> = {
+  gmail: "https://www.googleapis.com/auth/gmail.readonly",
+  google_agenda: "https://www.googleapis.com/auth/calendar.readonly",
+};
+
+/**
+ * Les accès en écriture (lot C4.2), demandés par une autorisation de plus que le titulaire donne lui-même, service par
+ * service : Gmail (envoyer, répondre, archiver), l'agenda (créer un événement). La lecture seule reste suffisante pour lire.
+ */
+export const PORTEES_ECRITURE: Record<ServiceGoogle, string> = {
+  gmail: "https://www.googleapis.com/auth/gmail.modify",
+  google_agenda: "https://www.googleapis.com/auth/calendar.events",
+};
+
+/**
+ * Les comptes Microsoft (lot C4.5) : Outlook et son agenda, par Microsoft Graph, sur le modèle de Google. Une seule boîte à
+ * la fois, Google ou Microsoft (choix de Julien du 23.11.2026).
+ */
+export const SERVICES_MICROSOFT = ["outlook", "outlook_agenda"] as const;
+export type ServiceMicrosoft = (typeof SERVICES_MICROSOFT)[number];
+
+/** Tous les services qu'un titulaire peut brancher. */
+export const SERVICES = [...SERVICES_GOOGLE, ...SERVICES_MICROSOFT] as const;
+export type Service = ServiceGoogle | ServiceMicrosoft;
+export type Fournisseur = "google" | "microsoft";
+export const fournisseurDe = (s: Service): Fournisseur => ((SERVICES_MICROSOFT as readonly string[]).includes(s) ? "microsoft" : "google");
+/** Le service des mails et celui de l'agenda, chez chaque fournisseur. */
+export const MAIL: Record<Fournisseur, Service> = { google: "gmail", microsoft: "outlook" };
+export const AGENDA: Record<Fournisseur, Service> = { google: "google_agenda", microsoft: "outlook_agenda" };
+
+/**
+ * Les accès Microsoft, service par service : la lecture d'abord, puis les actions par une autorisation de plus. Plusieurs
+ * accès sont séparés par une espace ; Microsoft les rend sans le préfixe de Graph.
+ */
+export const PORTEES_MICROSOFT: Record<ServiceMicrosoft, string> = { outlook: "Mail.Read", outlook_agenda: "Calendars.Read" };
+export const PORTEES_ECRITURE_MICROSOFT: Record<ServiceMicrosoft, string> = { outlook: "Mail.ReadWrite Mail.Send", outlook_agenda: "Calendars.ReadWrite" };
+
+/** Les accès de lecture et d'écriture de chaque service, tous fournisseurs. */
+export const LECTURE: Record<Service, string> = { ...PORTEES, ...PORTEES_MICROSOFT };
+export const ECRITURE: Record<Service, string> = { ...PORTEES_ECRITURE, ...PORTEES_ECRITURE_MICROSOFT };
+
+/**
+ * Une recherche de mails, sans la langue d'un fournisseur (lot C4.5) : l'instance la traduit pour Gmail, le relais pour
+ * Microsoft Graph.
+ */
+export interface RechercheMail {
+  /** envoyes : les envoyés ; recus : tout sauf les envoyés et les brouillons (archivés compris) ; reception : la boîte de réception ; tous : sauf les brouillons. */
+  dossier: "envoyes" | "recus" | "reception" | "tous";
+  /** Depuis cette date, en millisecondes. */
+  depuis?: number;
+  /** Ces derniers jours (« newer_than » chez Gmail). */
+  jours?: number;
+  /** L'expéditeur, le destinataire, des mots : des termes simples (sans guillemets ni parenthèses). */
+  de?: string;
+  a?: string;
+  mots?: string;
+  nonLus?: boolean;
+  /** L'identifiant de message (« <…@clone.megga.ai> ») d'un mail envoyé par le clone. */
+  messageId?: string;
+  /** Sans les promotions, les réseaux, les notifications et les forums (Gmail seulement). */
+  sansPromotions?: boolean;
+}
+
+/** Un mail parti, confirmé par Gmail. */
+export interface MailParti {
+  id: string;
+  fil: string;
+}
+
+/** Un événement créé, confirmé par l'agenda. */
+export interface EvenementCree {
+  id: string;
+  lien: string | null;
+}
+
+export interface JetonsGoogle {
+  /** Le jeton de longue durée, à garder chiffré ; absent si Google n'en rend pas (déjà donné à ce titulaire). */
+  renouvellement?: string;
+  acces: string;
+  /** La fin du jeton d'accès, en millisecondes. */
+  expire: number;
+  /** Les accès vraiment accordés : le titulaire peut en décocher sur l'écran de Google. */
+  portees: string[];
+  /** L'adresse du compte Google, lue dans le jeton d'identité rendu par Google lui-même ; vide si elle n'est pas vérifiée. */
+  courriel: string;
+  /** L'identifiant stable du compte Google (« sub ») : c'est lui qui dit si deux branchements sont le même compte. */
+  sujet: string;
+}
+
+/** Un mail lu chez Gmail (lot C3.1) : ce qui sert à l'extraction, rien d'autre ; le corps en texte, borné. */
+export interface MailLu {
+  /** L'identifiant du mail chez Gmail : il reste quand le corps est effacé, pour retrouver l'original. */
+  id: string;
+  fil: string;
+  sens: "envoye" | "recu";
+  de: string;
+  a: string;
+  sujet: string;
+  /** En millisecondes. */
+  date: number;
+  corps: string;
+}
+
+/** Un événement lu dans Google Agenda. */
+export interface EvenementLu {
+  id: string;
+  titre: string;
+  debut: string;
+  fin: string;
+  avec: string[];
+  /** La réponse du titulaire, s'il est invité (lot C4.2c). */
+  reponse?: string;
+}
+
+export interface RelaisRpc {
+  /**
+   * Les outils d'un serveur MCP (lot C4.6a) : la liste qu'il annonce, bornée. Le relais seul lui parle, et seulement à
+   * cette adresse.
+   */
+  listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[] }>;
+  /** Appeler un outil d'un serveur MCP, avec ses arguments ; le texte de sa réponse, borné. */
+  appelerOutilTiers(d: { url: string; jeton?: string; outil: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /** Où se connecter à un serveur du catalogue, et un client enregistré pour ce titulaire (lot C4.6b). */
+  preparerOutils(d: { url: string }): Promise<ConfigOAuth>;
+  /** L'adresse de l'écran de connexion de l'éditeur, avec l'état et le défi PKCE de l'instance. */
+  lienOutils(d: { config: ConfigOAuth; serveur: string; etat: string; defi: string }): Promise<string>;
+  /** Le code rendu par l'éditeur, échangé contre les jetons. */
+  echangerOutils(d: { config: ConfigOAuth; serveur: string; code: string; verificateur: string }): Promise<JetonsOutils>;
+  /** Un jeton d'accès neuf ; null si l'autorisation n'existe plus chez l'éditeur. */
+  renouvelerOutils(d: { config: ConfigOAuth; serveur: string; renouvellement: string }): Promise<JetonsOutils | null>;
+  /** Le catalogue des applications de Composio, cherché (lot C4.6c). */
+  applicationsComposio(d: { recherche?: string; curseur?: string }): Promise<{ applications: ApplicationComposio[]; suivant?: string }>;
+  /** Le lien de connexion de Composio pour une application, au nom d'un titulaire opaque. */
+  lienComposio(d: { toolkit: string; utilisateur: string; etat: string }): Promise<{ url: string; compte: string; nom: string }>;
+  /** Un compte branché chez Composio : son statut et son application. */
+  compteComposio(d: { compte: string }): Promise<{ statut: string; toolkit: string; utilisateur?: string }>;
+  /** Retirer un compte branché chez Composio ; vrai s'il n'y est plus. */
+  supprimerCompteComposio(d: { compte: string }): Promise<boolean>;
+  /** Les outils d'une application de Composio. */
+  outilsComposio(d: { toolkit: string }): Promise<{ outils: OutilTiers[] }>;
+  /** Appeler un outil de Composio par le compte branché du titulaire. */
+  appelerComposio(d: { outil: string; utilisateur: string; compte: string; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
+  lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
+  /** Le code rendu par Microsoft, échangé contre les jetons. */
+  echangerMicrosoft(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
+  /**
+   * Un jeton d'accès neuf ; null si l'autorisation n'existe plus. Microsoft rend aussi un nouveau jeton de longue durée, qui
+   * remplace l'ancien.
+   */
+  renouvelerMicrosoft(d: { renouvellement: string; portees: string[] }): Promise<{ acces: string; expire: number; portees: string[]; renouvellement?: string } | null>;
+  /** Un lot de mails Outlook (20 au plus), et la page suivante. */
+  lotOutlook(d: { acces: string; recherche: RechercheMail; page?: string; nombre?: number; corps?: boolean }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }>;
+  mailOutlook(d: { acces: string; id: string }): Promise<MailLu | null>;
+  filOutlook(d: { acces: string; fil: string }): Promise<MailLu[]>;
+  /** Un lot d'événements de l'agenda Outlook ; `moi` : l'adresse du titulaire, retirée des invités. */
+  lotAgendaMicrosoft(d: { acces: string; depuis: string; jusqua: string; page?: string; moi?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
+  envoyerOutlook(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  archiverOutlook(d: { acces: string; id: string }): Promise<boolean>;
+  etiqueterOutlook(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
+  creerEvenementMicrosoft(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
+  modifierEvenementMicrosoft(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }): Promise<EvenementCree>;
+  repondreInvitationMicrosoft(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree>;
+
+  /** L'adresse de l'écran de consentement de Google, pour un service, avec l'état et le défi PKCE de l'instance. */
+  lienGoogle(d: { service: ServiceGoogle; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
+  /** Le code rendu par Google, échangé contre les jetons (avec le vérificateur PKCE). */
+  echangerGoogle(d: { code: string; verificateur: string }): Promise<JetonsGoogle>;
+  /** Un jeton d'accès neuf, d'après le jeton de longue durée ; null si l'autorisation n'existe plus chez Google. */
+  renouvelerGoogle(renouvellement: string): Promise<{ acces: string; expire: number; portees: string[] } | null>;
+  /** Un lot de mails Gmail (une recherche Gmail, 20 au plus), et la page suivante. Sans corps (corps: false) : les en-têtes seulement. */
+  lotGmail(d: { acces: string; recherche: string; page?: string; nombre?: number; corps?: boolean }): Promise<{ mails: MailLu[]; suivante: string | null; estimation: number }>;
+  /** Un mail, relu chez Gmail par son identifiant, avec son corps (le premier service, lot C3.4) ; null s'il n'existe plus. */
+  mailGmail(d: { acces: string; id: string }): Promise<MailLu | null>;
+  /** Les mails d'un fil Gmail, avec leur corps, dans l'ordre (le jeu « Qui a écrit ça ? », lot C3.5) ; les 20 derniers ; [] s'il n'existe plus. */
+  filGmail(d: { acces: string; fil: string }): Promise<MailLu[]>;
+  /** Un lot d'événements de l'agenda principal, d'une date à une autre, et la page suivante. */
+  lotAgenda(d: { acces: string; depuis: string; jusqua: string; page?: string }): Promise<{ evenements: EvenementLu[]; suivante: string | null }>;
+  /**
+   * Envoyer un mail (lot C4.2) : un seul destinataire, le sujet et le texte tels quels ; en réponse à un mail Gmail, dans son
+   * fil. Rendu seulement une fois Gmail l'a accepté.
+   */
+  envoyerGmail(d: { acces: string; a: string; sujet: string; corps: string; messageId: string; enReponseA?: string }): Promise<MailParti>;
+  /** Archiver un mail Gmail (retirer la boîte de réception). Vrai si Gmail l'a confirmé ; faux s'il n'existe plus. */
+  archiverGmail(d: { acces: string; id: string }): Promise<boolean>;
+  /** Créer un événement dans l'agenda principal ; avec des invités, Google leur envoie l'invitation. */
+  creerEvenementGoogle(d: { acces: string; id: string; titre: string; debut: string; fin: string; avec: string[]; fuseau: string }): Promise<EvenementCree>;
+  /** Étiqueter un mail Gmail (lot C4.2c) : l'étiquette trouvée par son nom, créée si elle n'existe pas. Vrai si Gmail l'a confirmé. */
+  etiqueterGmail(d: { acces: string; id: string; etiquette: string }): Promise<boolean>;
+  /** Changer le titre ou l'heure d'un événement ; ses invités prévenus par Google. */
+  modifierEvenementGoogle(d: { acces: string; id: string; titre?: string; debut?: string; fin?: string; fuseau: string }): Promise<EvenementCree>;
+  /** Répondre à une invitation (accepted, declined, tentative) ; l'organisateur prévenu par Google. */
+  repondreInvitationGoogle(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree>;
+  /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
+  revoquerGoogle(jeton: string): Promise<boolean>;
+}

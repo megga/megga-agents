@@ -37,6 +37,15 @@ def a_ecrire(texte: str, references: str | None = None) -> bool:
     return any(r.search(t) for r in (_LIEN, _COURRIEL, _NUMERO)) or bool(references and re.search(references, t))
 
 
+def a_copier(texte: str, references: str | None = None) -> str:
+    """Ce qui part par écrit après un vocal qui ne l'a pas été demandé : seulement les paragraphes qui portent ce qui se copie
+    ou se clique (un lien, une adresse, un numéro, une référence). Le reste vient d'être dit : le redire par écrit faisait
+    deux fois la même réponse (vocal d’un courtier, 22.11.2026)."""
+    paragraphes = [p.strip() for p in re.split(r"\n\s*\n", str(texte or "")) if p.strip()]
+    # Une référence coupée entre deux paragraphes : la réponse entière, plutôt qu'un écrit vide.
+    return "\n\n".join(p for p in paragraphes if a_ecrire(p, references)) or str(texte or "")
+
+
 def sans_balises(texte: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", _BALISE.sub("", str(texte or ""))).strip()
 

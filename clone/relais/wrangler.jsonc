@@ -1,0 +1,34 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Le relais des connecteurs du clone (docs/clone-agent/12 et 09, lot C2.2). Sans adresse publique : on ne l'atteint que
+  // par la liaison de service de l'instance du titulaire. Seul à détenir les clés de MEGGA chez Google.
+  "name": "megga-clone-relais",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Les journaux d'invocation sont coupés, comme pour la passerelle et la porte.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "vars": {
+    // Le retour du consentement de Google : la console, qui remet le code et l'état à la porte, au nom du titulaire.
+    // L'adresse est déclarée telle quelle dans le client OAuth de MEGGA, chez Google.
+    "GOOGLE_RETOUR": "https://app.megga.ai/api/clone/google",
+    "OUTILS_RETOUR": "https://app.megga.ai/api/clone/outils",
+    // Composio (lot C4.6c) : l'API v3.1 ; la clé du projet est le secret COMPOSIO_API_KEY (sans elle, Composio est fermé).
+    "COMPOSIO_URL": "https://backend.composio.dev/api/v3.1",
+    "GOOGLE_COMPTES_URL": "https://accounts.google.com/o/oauth2/v2/auth",
+    "GOOGLE_JETONS_URL": "https://oauth2.googleapis.com/token",
+    // La lecture des mails et de l'agenda (lot C3.1).
+    "GOOGLE_GMAIL_URL": "https://gmail.googleapis.com",
+    "GOOGLE_AGENDA_URL": "https://www.googleapis.com",
+    // Microsoft (lot C4.5) : Outlook et son agenda, par Microsoft Graph ; le locataire « common » (comptes d'entreprise et
+    // personnels).
+    "MICROSOFT_RETOUR": "https://app.megga.ai/api/clone/microsoft",
+    "MICROSOFT_COMPTES_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "MICROSOFT_JETONS_URL": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "MICROSOFT_GRAPH_URL": "https://graph.microsoft.com"
+  }
+  // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien) ;
+  // MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (l'application Microsoft Entra de MEGGA, créée par Julien).
+}

@@ -13,6 +13,7 @@ Variables d'environnement (jamais dans le dépôt) :
 Rôles, par le jeton (Authorization: Bearer …) :
   MEGGA   ADMIN_TOKEN : tous les clients, tous les réglages
   client  un jeton délivré par MEGGA : son seul agent, les réglages simples
+  client  aussi : ADMIN_TOKEN avec l'en-tête X-Megga-Client (la console, au nom d'un client, avec ses droits)
 
 Routes (toutes sous /atelier) :
   GET   /catalogue                              métiers, outils, zones, modèles, réglages du client
@@ -41,6 +42,18 @@ dans la base du client, jamais dans l'atelier. Hors Cloudflare, elles se créent
   POST  /clients/{id}/cles                      {logiciel, par_minute?} une clé, montrée une fois
   DELETE /clients/{id}/cles/{cle}               retire une clé, tout de suite
 
+Connecteurs de Composio (atelier/routes_composio.py, noyau/composio.py) :
+  GET   /clients/{id}/composio/comptes          les comptes connectés par le client, sans jeton
+  POST  /clients/{id}/composio/lien             MEGGA : {auth_config, retour?} le lien où le client connecte un compte
+
+Ce que l'accueil propose (atelier/routes_propositions.py) : voix à écouter, outils à brancher
+  GET|PUT /propositions, POST /clients/{id}/voix/{voix}/extrait, GET /clients/{id}/outils, POST …/outils/{outil}/lien
+L'agent d'accueil des entreprises (atelier/routes_accueil.py, atelier/accueil.py) : MEGGA ou le client
+  GET   /clients/{id}/accueil                   ce qu'il a noté (notes, modèle, prénom, brouillon) et la présentation
+  POST  /clients/{id}/accueil                   un tour de conversation en AG-UI, la réponse au fil de l'eau
+  PUT   /clients/{id}/accueil/reglages          {sujet, texte} ou {prenom} : corriger d'un geste ce qui est noté (lot E4.2)
+  POST  /clients/{id}/accueil/preparer          le brouillon tiré de ce qui est noté, comme preparer_agent
+
 Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/suivi[?jours=7]           état, activité (tours, personnes, modèles, voix) ;
                                                 coûts pour MEGGA seulement
@@ -49,6 +62,7 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/alertes[?jours=7]         échecs, pannes du conteneur, écart avec l'annuaire
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
+  GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
                                                 avec coûts, écart et agents silencieux (aucun conteneur réveillé)
   GET   /alertes, PUT /alertes/regles, …       MEGGA : les alertes envoyées (atelier/routes_alertes.py) : règles à
@@ -71,7 +85,6 @@ from __future__ import annotations
 
 import asyncio
 import hmac
-import json
 import logging
 import os
 import re
@@ -86,16 +99,15 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from noyau import api as entree_api
 from noyau import pilotage as pilotages
 from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
-from noyau.suivi import PERSONNE
 
-from . import gabarits, pays, regles, routes_alertes, routes_forfaits, routes_stripe
+from . import gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_stripe
+from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
-from .couts import Tarifs, couts
+from .couts import Tarifs
 from .essai import essayer
 from .forfaits import Abonnements
 from .stripe import Stripe
@@ -123,6 +135,7 @@ def trop_ancienne(agent: dict | None, schema_minimum: int) -> bool:
 class Identite:
     role: str  # « megga » ou « client »
     client: str | None = None
+    console: bool = False  # le client à travers la console de MEGGA (X-Megga-Client), pas un jeton confié à un logiciel
 
 
 async def bd(f, *a, **k):
@@ -131,7 +144,7 @@ async def bd(f, *a, **k):
 
 
 def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essai=None,
-          transport_alertes=None, transport_stripe=None) -> FastAPI:
+          transport_alertes=None, transport_stripe=None, transport_composio=None, transport_elevenlabs=None) -> FastAPI:
     """Les arguments nommés remplacent les vrais services (essais du code)."""
     from noyau.environnement import charger
 
@@ -166,6 +179,12 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     def identite(requete: Request) -> Identite:
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if jeton and hmac.compare_digest(jeton.encode(), admin.encode()):
+            # La console de MEGGA agit au nom d'un client (son espace client) : avec les droits de ce client, rien de plus.
+            pour = requete.headers.get("x-megga-client")
+            if pour is not None:
+                if not ID.fullmatch(pour):
+                    raise Refus(400, "X-Megga-Client : l'identifiant d'un client")
+                return Identite("client", pour, console=True)
             return Identite("megga")
         client = jetons.client(jeton)
         if client:
@@ -241,11 +260,54 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             raise Refus(404, "aucune version de base")
         changements = corps.get("changements")
         conf = regles.appliquer(qui.role, base["config"], {} if changements is None else changements, zone_en_service(ident))
+        if qui.role == "client" and isinstance(changements, dict) and "voix" in changements:
+            # Le brouillon accepte aussi la voix de sa base (inchangée, renvoyée telle quelle) ; la mise en service, seulement
+            # celle de la référence (refus_client).
+            reference = reference_de(ident, versions.courante(ident))
+            deja = (propositions.voix_de(base["config"]), propositions.voix_de((reference or {}).get("config")))
+            if not propositions.voix_du_client(conf.voix.voix, propositions.lire(reglages), *deja):
+                raise Refus(400, "Choisissez une voix dans la liste.")
         return conf, base["version"]
 
     def preparer(qui: Identite, ident: str, corps: dict) -> tuple[Config, int]:
         client_de(qui, ident)
         return nouvelle(qui, ident, corps)
+
+    def reference_de(ident: str, courante: int | None) -> dict | None:
+        """La version à laquelle on compare ce qu'un client met en service : celle en service, sinon celle de la création
+        (un brouillon de MEGGA ne passe pas par une version que le client en dérive, relecture du 21.11.2026)."""
+        if courante:
+            return version_de(ident, courante)
+        numeros = [x["version"] for x in versions.historique(ident)]
+        return version_de(ident, min(numeros)) if numeros else None
+
+    def refus_client(ident: str, config: dict, courante: int | None) -> str | None:
+        """Pourquoi un client ne met pas lui-même cette configuration en service, ou None. Ses réglages de MEGGA sont
+        comparés à ceux de la version en service, sinon (première mise en service) à ceux de la création : un brouillon
+        de MEGGA ne passe pas par une version dérivée (relecture du 21.11.2026). Les outils de l'offre de MEGGA ne comptent
+        pas : le client les prend lui-même (atelier/propositions.py)."""
+        if ((versions.client(ident) or {}).get("metadata") or {}).get("gere_par_megga"):
+            return "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA"
+        reference = reference_de(ident, courante)
+        if reference is None:
+            return None
+        # L'offre d'aujourd'hui, et ce que l'accueil avait ajouté à la version de référence : un client qui retire un outil
+        # que MEGGA a depuis ôté de l'offre ne change pas pour autant un réglage de MEGGA.
+        offre = propositions.lire(reglages)
+        permis = offre.slugs() | set(reference.get("accueil") or [])
+        if regles.reglages_de_megga(config, permis) != regles.reglages_de_megga(reference["config"], permis):
+            return ("cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, consignes…) : "
+                    "sa mise en service passe par MEGGA")
+        if not propositions.voix_du_client(propositions.voix_de(config), offre, propositions.voix_de(reference["config"])):
+            return "cette voix n'est pas une de celles que MEGGA propose : sa mise en service passe par MEGGA"
+        return None
+
+    def voix_gardee(ident: str, base: dict) -> str | None:
+        """La voix d'un brouillon du client qui n'en choisit pas (un modèle appliqué, l'accueil) : celle de la base si sa
+        mise en service l'accepte, sinon celle de la référence (propositions.voix_sans_choix)."""
+        reference = reference_de(ident, versions.courante(ident))
+        return propositions.voix_sans_choix(propositions.voix_de(base), propositions.voix_de((reference or {}).get("config")),
+                                            propositions.lire(reglages))
 
     def config_de(v: dict) -> Config:
         """La configuration d'une version, revalidée par le code en service ; complète."""
@@ -341,6 +403,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         changements = gabarits.reglages_pour(corps.get("gabarit"), base["config"])
         if qui.role == "client" and not regles.consignes_de_gabarit(base["config"].get("consignes", "")):
             changements.pop("consignes")  # celles que MEGGA a écrites sur mesure restent (relecture du 16.11.2026, I2)
+        # Un modèle ne change pas la voix : celle de la base ; pour un client, celle que sa mise en service acceptera.
+        changements["voix"] = {"voix": voix_gardee(ident, base["config"]) if qui.role == "client"
+                               else propositions.voix_de(base["config"])}
         if corps.get("nom_agent") is not None:
             changements["nom_agent"] = corps["nom_agent"]
         conf = regles.valider(regles.fusionner(base["config"], changements))
@@ -386,12 +451,13 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     raise Refus(403, "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA")
                 if forcer:
                     raise Refus(403, "forcer : réservé à MEGGA")
+                if v["auteur"] == "megga" and v["etat"] == "brouillon":
+                    # Un brouillon de MEGGA n'est pas encore validé : MEGGA le met en service elle-même (première mise en
+                    # service comprise, quand rien ne sert de comparaison). Revenir à une version publiée reste permis.
+                    raise Refus(403, "cette version a été préparée par MEGGA : sa mise en service passe par MEGGA")
             courante = c.get("current_version")
-            if qui.role == "client" and courante and courante != numero:
-                en_service = await bd(version_de, ident, courante)
-                if regles.reglages_de_megga(v["config"]) != regles.reglages_de_megga(en_service["config"]):
-                    raise Refus(403, "cette version change des réglages de MEGGA (numéro WhatsApp, modèles Meta, gestion du site, "
-                                     "consignes…) : sa mise en service passe par MEGGA")
+            if qui.role == "client" and courante != numero and (raison := await bd(refus_client, ident, v["config"], courante)):
+                raise Refus(403, raison)
             if courante == numero and v["config"].get("zone") in regles.ZONES_PORTE:
                 # Déjà en service dans l'atelier ; mais si l'annuaire en sert une autre (mise en service interrompue,
                 # inscription à la main), la relancer remet les deux d'accord (relecture du 16.11.2026).
@@ -434,6 +500,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         """Hors Cloudflare (chez le client, zone suisse) : la version est mise en service dans l'atelier, puis
         un ordre signé part à l'installation à son prochain relevé. Une version déjà en service peut être
         renvoyée si l'installation ne la sert pas (refusée, en échec, expirée)."""
+        if conf.presentation:
+            # Une image d'avant ce champ refuserait toute la configuration (Config refuse les champs inconnus).
+            raise Refus(409, "la présentation de l'entreprise n'est pas encore servie hors Cloudflare : retirez-la de cette version")
         if canal.cle is None:
             raise Refus(503, "clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
         if conf.whatsapp is None:
@@ -485,207 +554,26 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         client_de(qui, ident)
         return {"client": ident, "retires": jetons.revoquer(ident)}
 
-    # L'entrée par API : les clés des logiciels
-
-    def cles_par_porte(qui: Identite, ident: str) -> None:
-        c = client_de(qui, ident)
-        if zone_de(ident) not in regles.ZONES_PORTE:
-            raise Refus(409, "hors Cloudflare, les clés se créent chez le client : python -m noyau.cles creer <logiciel> (docs/api.md)")
-        if porte is None:
-            raise Refus(503, "porte non réglée (PORTE_URL)")
-        if c.get("current_version") is None:
-            raise Refus(409, "mettez d'abord une version de l'agent en service : ses clés se gardent dans sa base")
-
-    async def appel_cles(ident: str, methode: str = "GET", chemin: str = "", corps: dict | None = None) -> dict:
-        try:
-            return await porte.cles(ident, methode, chemin, corps)
-        except PorteErreur as e:
-            if e.statut in (400, 404, 409):
-                raise Refus(e.statut, "clé refusée par le conteneur", {"texte": e.texte}) from e
-            raise Refus(502 if e.statut else 504, f"clés indisponibles : {raison(e)}", {"statut": e.statut, "texte": e.texte}) from e
-
-    @r.get("/clients/{ident}/cles")
-    async def lister_cles(ident: str, qui: Identite = Depends(identite)):
-        await bd(cles_par_porte, qui, ident)
-        return {"client": ident, **await appel_cles(ident)}
-
-    @r.post("/clients/{ident}/cles", status_code=201)
-    async def creer_cle(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
-        """Une clé pour un logiciel du client : montrée ici une seule fois ; seule son empreinte part au conteneur."""
-        logiciel = corps.get("logiciel")
-        if not isinstance(logiciel, str) or not entree_api.LOGICIEL.fullmatch(logiciel):
-            raise Refus(400, "logiciel : un nom court, en minuscules (lettres, chiffres, tirets, 20 au plus)")
-        try:
-            debit = entree_api.par_minute(corps.get("par_minute"))
-        except ValueError as e:
-            raise Refus(400, str(e)) from e
-        if qui.role == "client" and debit > entree_api.PAR_MINUTE:
-            # Le débit protège la facture des modèles : au-delà du débit par défaut, c'est à MEGGA de le régler.
-            raise Refus(403, f"par_minute : au plus {entree_api.PAR_MINUTE} ; davantage se demande à MEGGA")
-        await bd(cles_par_porte, qui, ident)
-        if qui.role == "client":
-            en_service = [c for c in (await appel_cles(ident)).get("cles", []) if not c.get("retiree")]
-            if len(en_service) >= entree_api.CLES_CLIENT_MAX:
-                raise Refus(409, f"{entree_api.CLES_CLIENT_MAX} clés en service au plus : retirez-en une, ou demandez à MEGGA")
-        cle_id, cle, empreinte = entree_api.nouvelle_cle()
-        await appel_cles(ident, "POST", corps={"id": cle_id, "logiciel": logiciel, "empreinte": empreinte, "par_minute": debit})
-        log.info("clé %s créée pour %s (%s, %s)", cle_id, ident, logiciel, qui.role)
-        return {"client": ident, "id": cle_id, "logiciel": logiciel, "par_minute": debit, "cle": cle}
-
-    @r.delete("/clients/{ident}/cles/{cle_id}")
-    async def retirer_cle(ident: str, cle_id: str, qui: Identite = Depends(identite)):
-        if not entree_api.IDENT_CLE.fullmatch(cle_id):
-            raise Refus(400, "identifiant de clé")
-        await bd(cles_par_porte, qui, ident)
-        r = await appel_cles(ident, "DELETE", f"/{cle_id}")
-        log.info("clé %s de %s retirée (%s)", cle_id, ident, qui.role)
-        return {"client": ident, **r}
-
-    # Le suivi
-
-    def jours_de(valeur: str | None) -> int:
-        try:
-            jours = int(valeur or 7)
-        except ValueError:
-            raise Refus(400, "jours : un nombre de 1 à 365") from None
-        if not 1 <= jours <= 365:
-            raise Refus(400, "jours : un nombre de 1 à 365")
-        return jours
-
-    def limite_de(valeur: str | None) -> int | None:
-        if valeur is None:
-            return None
-        if not valeur.isdigit() or not 1 <= int(valeur) <= 200:
-            raise Refus(400, "limite : un nombre de 1 à 200")
-        return int(valeur)
-
-    def suivable(qui: Identite, ident: str, conversations: bool = False) -> tuple[dict, bool]:
-        """Le client, et si son suivi passe par la porte (zones Europe et États-Unis) ou par le pilotage
-        (hors Cloudflare : le dernier relevé de son installation, jamais ses conversations).
-
-        Les conversations d'un client ne se lisent que par lui : MEGGA suit la santé et les chiffres, jamais ce qui se
-        dit (décision de Julien, 20.11.2026, qui remplace celle du 15.11.2026)."""
-        c = client_de(qui, ident)
-        if conversations and qui.role == "megga":
-            raise Refus(403, "les conversations d'un client ne se lisent que par lui")
-        if zone_de(ident) not in regles.ZONES_PORTE:
-            if conversations:
-                raise Refus(409, "les conversations d'une installation hors Cloudflare ne la quittent jamais : elles se lisent chez le client")
-            return c, False
-        if porte is None:
-            raise Refus(503, "porte non réglée (PORTE_URL)")
-        return c, True
-
-    def raison(e: PorteErreur) -> str:
-        """Ce qui a empêché la lecture, dit simplement."""
-        if e.statut == 0:
-            return "la porte n'a pas répondu"
-        if e.statut == 401:
-            return "le conteneur refuse la lecture (jeton interne : le jeton d'administration a-t-il changé ?)"
-        try:
-            erreur = json.loads(e.texte).get("erreur")
-        except (ValueError, AttributeError):
-            erreur = None
-        if erreur == "conteneur injoignable":
-            return "le conteneur du client ne répond pas"
-        if erreur == "suivi indisponible" or "suivi indisponible" in e.texte:
-            return "le conteneur répond, mais sa base n'est pas branchée"
-        return f"réponse inattendue du conteneur ({e.statut})"
-
-    async def lire_suivi(ident: str, chemin: str = "", **params) -> dict:
-        try:
-            return await porte.suivi(ident, chemin, **params)
-        except PorteErreur as e:
-            if e.statut in (400, 404):
-                raise Refus(e.statut, "suivi refusé", {"texte": e.texte}) from e
-            raise Refus(502 if e.statut else 504, f"suivi indisponible : {raison(e)}",
-                        {"statut": e.statut, "texte": e.texte}) from e
-
-    def debut(jours: int) -> int:
-        """Le début de la période, arrondi à 5 minutes : des lectures rapprochées tombent sur la lecture
-        gardée en mémoire par la porte, sans réveiller le conteneur du client."""
-        return int((time.time() - jours * 86400) // 300 * 300)
-
     def lire_tarifs() -> Tarifs:
         return Tarifs.model_validate(reglages.lire("tarifs") or {})
 
-    @r.get("/clients/{ident}/suivi")
-    async def suivi(ident: str, requete: Request, qui: Identite = Depends(identite)):
-        jours = jours_de(requete.query_params.get("jours"))
-        c, par_porte = await bd(suivable, qui, ident)
-        derniere = (await bd(versions.dernieres, {ident})).get(ident)
-        if par_porte:
-            activite = await lire_suivi(ident, depuis=debut(jours))
-            sortie = {**resume(c, derniere, await etats_porte(ident)), "periode_jours": jours, "activite": activite}
-        else:
-            if jours not in pilote_fenetres:
-                raise Refus(400, "jours : 1, 7 ou 30 pour une installation hors Cloudflare")
-            try:
-                activite, inst = await bd(canal.suivi, ident, jours)
-            except pilotages.PilotageRefuse as e:
-                raise Refus(409, f"suivi indisponible : {e}") from e
-            sortie = {**resume(c, derniere, None, canal.bref(inst, c.get("current_version"))), "periode_jours": jours,
-                      "activite": activite}
-        if qui.role == "megga":
-            try:
-                sortie["couts"] = couts(activite, await bd(lire_tarifs))
-            except (TypeError, ValueError, AttributeError, ArithmeticError):
-                if par_porte:
-                    raise
-                sortie["couts"] = {"erreur": "activité illisible"}  # le relevé d'une installation, pas notre code
-        return sortie
-
-    @r.get("/clients/{ident}/conversations")
-    async def conversations(ident: str, requete: Request, qui: Identite = Depends(identite)):
-        limite = limite_de(requete.query_params.get("limite"))
-        await bd(suivable, qui, ident, True)
-        return await lire_suivi(ident, "/conversations", limite=limite)
-
-    @r.get("/clients/{ident}/conversations/{personne}")
-    async def echanges(ident: str, personne: str, requete: Request, qui: Identite = Depends(identite)):
-        limite = limite_de(requete.query_params.get("limite"))
-        if not PERSONNE.fullmatch(personne):
-            raise Refus(400, "personne : un numéro, ou api:<logiciel>:<identifiant>")
-        await bd(suivable, qui, ident, True)
-        return await lire_suivi(ident, f"/conversations/{personne}", limite=limite)
-
-    @r.get("/clients/{ident}/alertes")
-    async def alertes(ident: str, requete: Request, qui: Identite = Depends(identite)):
-        jours = jours_de(requete.query_params.get("jours"))
-        c, par_porte = await bd(suivable, qui, ident)
-        maintenant = time.time()
-        depuis = debut(jours)
-        if not par_porte:
-            liste = await bd(canal.alertes, ident, depuis, c.get("current_version"))
-            return {"periode_jours": jours, "alertes": sorted(liste, key=lambda x: x["quand"] or 0, reverse=True)}
-        liste = []
-        etats = await etats_porte(ident)
-        if etats is None:
-            liste.append({"quand": maintenant, "genre": "porte_injoignable", "detail": ""})
-        else:
-            a = etats.get(ident) or {}
-            if a and a.get("version") != c.get("current_version"):
-                liste.append({"quand": maintenant, "genre": "ecart",
-                              "detail": f"l'annuaire sert la version {a.get('version')}, l'atelier la {c.get('current_version')}"})
-            for panne in (a.get("conteneur") or {}).get("alertes") or []:
-                if panne.get("quand", 0) / 1000 >= depuis:
-                    resolue = panne.get("resolue")
-                    liste.append({"quand": panne["quand"] / 1000, "genre": f"conteneur_{panne.get('quoi')}",
-                                  "detail": panne.get("message", ""), "resolue": resolue / 1000 if resolue else None})
-        try:
-            liste += (await lire_suivi(ident, "/alertes", depuis=depuis)).get("alertes", [])
-        except Refus as e:
-            liste.append({"quand": maintenant, "genre": "conteneur_injoignable", "detail": e.message})
-        return {"periode_jours": jours, "alertes": sorted(liste, key=lambda x: x["quand"], reverse=True)}
-
-    # Les installations hors Cloudflare
-
-    def hors_porte(qui: Identite, ident: str) -> dict:
-        """Le client, s'il tourne hors Cloudflare (chez lui, zone suisse) : son installation se pilote."""
-        c = client_de(qui, ident)
-        if zone_de(ident) in regles.ZONES_PORTE:
-            raise Refus(409, "ce client est servi par la porte de Cloudflare : il n'a pas d'installation à piloter")
-        return c
+    # Les clés d'API, le suivi et les installations hors Cloudflare : leurs modules de routes.
+    routes_cles.monter(r, identite=identite, bd=bd, client_de=client_de, zone_de=zone_de, porte=porte)
+    routes_composio.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, cle=env.get("COMPOSIO_API_KEY"),
+                           transport=transport_composio)
+    routes_accueil.monter(r, identite=identite, bd=bd, client_de=client_de, versions=versions, reglages=reglages,
+                          zone_en_service=zone_en_service, cles=cles, db_agno=versions.db, principal=principal_essai,
+                          cle_composio=env.get("COMPOSIO_API_KEY"), transport_composio=transport_composio, refus_client=refus_client,
+                          voix_gardee=voix_gardee)
+    routes_propositions.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, versions=versions,
+                               reglages=reglages, cle_elevenlabs=env.get("ELEVENLABS_API_KEY"),
+                               cle_composio=env.get("COMPOSIO_API_KEY"), transport_elevenlabs=transport_elevenlabs,
+                               transport_composio=transport_composio)
+    routes_suivi.monter(r, identite=identite, bd=bd, client_de=client_de, zone_de=zone_de, porte=porte, versions=versions,
+                        resume=resume, etats_porte=etats_porte, canal=canal, pilote_fenetres=pilote_fenetres,
+                        lire_tarifs=lire_tarifs)
+    routes_installations.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, zone_de=zone_de, canal=canal,
+                                versions=versions, verrous=verrous)
 
     @r.get("/releves")
     async def releves(requete: Request, qui: Identite = Depends(identite)):
@@ -713,51 +601,6 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     abonnements = Abonnements(env["DATABASE_URL"])
     routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout)
-
-    @r.get("/installations")
-    def installations(qui: Identite = Depends(identite)):
-        megga(qui)
-        # cle_pilotage : l'atelier a sa clé et peut signer des ordres (scripts/pilotage.py poser).
-        return {"installations": canal.toutes({c["component_id"]: c.get("current_version") for c in versions.clients()}),
-                "cle_pilotage": canal.cle is not None}
-
-    @r.get("/clients/{ident}/installation")
-    def installation(ident: str, qui: Identite = Depends(identite)):
-        c = hors_porte(qui, ident)
-        return {"client": ident, "version_en_service": c.get("current_version"), **canal.vue(ident, c.get("current_version"))}
-
-    @r.put("/clients/{ident}/installation")
-    def enregistrer_installation(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
-        """La mise en service d'une installation : MEGGA enregistre la clé publique qu'elle lui a remise."""
-        megga(qui)
-        hors_porte(qui, ident)
-        try:
-            empreinte = canal.enregistrer(ident, corps.get("cle_publique"))
-        except pilotages.PilotageRefuse as e:
-            raise Refus(400, str(e)) from e
-        return {"client": ident, "cle": empreinte}
-
-    @r.delete("/clients/{ident}/installation")
-    def revoquer_installation(ident: str, qui: Identite = Depends(identite)):
-        megga(qui)
-        hors_porte(qui, ident)
-        return {"client": ident, "revoquee": canal.revoquer(ident)}
-
-    @r.post("/clients/{ident}/installation/image", status_code=201)
-    async def proposer_image(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
-        """Une version d'image pour l'installation : son pilote la vérifie et l'installe (MISES_A_JOUR=oui), sinon la propose."""
-        megga(qui)
-        await bd(hors_porte, qui, ident)
-        contenu = {"version": corps.get("version"), "image": corps.get("image")}
-        if not (isinstance(contenu["version"], str) and pilotages.VERSION_IMAGE.fullmatch(contenu["version"])):
-            raise Refus(400, "version : celle de l'image, par exemple 0.2.0")
-        if not (isinstance(contenu["image"], str) and pilotages.IMAGE.fullmatch(contenu["image"])):
-            raise Refus(400, "image : ghcr.io/megga/megga-agents@sha256:<empreinte>, l'image signée par MEGGA")
-        if canal.cle is None:
-            raise Refus(503, "clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
-        async with verrous[ident]:
-            ordre = await bd(canal.deposer, ident, "image", contenu, qui.role)
-        return {"client": ident, "ordre": ordre["numero"], **contenu}
 
     @r.get("/tarifs")
     def tarifs(qui: Identite = Depends(identite)):

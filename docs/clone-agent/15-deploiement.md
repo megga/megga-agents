@@ -1,0 +1,82 @@
+# 15. Déployer le clone
+
+Écrit le 22.11.2026 (lot C1.7). Rien ne se déploie sans « Fusionne et déploie » de Julien. Aucun secret ne passe par Claude ni par le dépôt.
+
+## Ce qui part en ligne
+
+| Worker | Rôle | Dossier |
+|---|---|---|
+| `megga-clone-passerelle` | la seule sortie vers un modèle : Claude par sa clé, Workers AI par la liaison `AI` (sans jeton) ; sans adresse publique | `clone/passerelle` |
+| `megga-clone-relais` | la seule sortie vers les services des titulaires (Google, lot C2.2) : le client OAuth de MEGGA par ses secrets ; sans adresse publique | `clone/relais` |
+| `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
+| `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
+
+La console (`megga-console`, branche `megga/console-vitesse`) parle à la porte avec deux clés partagées : `CLONE_JETON` (inscriptions, sessions, effacement) et `CLONE_ADMIN_JETON` (l'écran Clones de l'admin).
+
+## Une seule fois, dans cet ordre
+
+1. **L'annuaire, en Europe.** Fait le 22.11.2026 (juridiction `eu` vérifiée). `npx wrangler d1 create megga-clone-annuaire --jurisdiction eu`, puis son identifiant dans `clone/wrangler.jsonc` (`database_id` ; ce n'est pas un secret). Vérifier la juridiction avec `npx wrangler d1 info megga-clone-annuaire` : une autre page de Cloudflare dit encore que D1 ne l'accepte pas (docs/clone-agent/14).
+2. **Les débits.** Les `namespace_id` 1001, 1002 et 1003 de `clone/wrangler.jsonc` doivent être libres dans tout le compte de MEGGA Inc. : aucun autre Worker de ce dépôt ne les prend ; le vérifier pour les autres.
+3. **L'adresse de la porte.** `clone.megga.ai`, en `custom_domain` (décision de Julien du 22.11.2026), comme `api.megga.ai` pour la porte des agents ; `workers_dev` et `preview_urls` sont fermés : elle n'a pas d'autre adresse. Elle n'est appelée que par la console, côté serveur.
+   Le workflow déploie depuis `main` : l'identifiant de l'annuaire (étape 1) et l'adresse (cette étape) y sont fusionnés avant l'étape 4.
+4. **Le premier déploiement**, par le workflow « déployer le clone » (Actions, sur `main`, en écrivant « Fusionne et déploie ») : l'annuaire, la passerelle, le relais, puis la porte.
+5. **Les secrets**, depuis le Mac, wrangler connecté au compte de MEGGA Inc. : `clone/secrets.sh`. Il tire au hasard les clés de la porte (`CLE_SESSION`, `CLE_ANNUAIRE`, `CLE_ZONE_EUROPE`, `CLE_ADMIN`, `CLE_CONSOLE`) et pose la même paire sur la console (`CLONE_JETON`, `CLONE_ADMIN_JETON`), sans rien afficher. Seule la clé de Claude (`ANTHROPIC_API_KEY`) se saisit, en masqué. `CLE_ANNUAIRE` n'est jamais remplacée : la changer perdrait l'adresse de chaque instance. `CLE_ZONE_EUROPE` ne change que par une rotation (plus bas).
+6. **La console.** `CLONE_URL` (l'adresse de l'étape 3) dans les variables de `console/hebergement/wrangler.jsonc`, puis le déploiement de la console (« déployer la console », sur `megga/console-vitesse`).
+7. **La vérification en ligne**, avec un vrai titulaire :
+   - l'inscription sur app.megga.ai/clone/inscription, le code reçu par courriel, la double authentification ;
+   - un message au clone, sa réponse, puis la conversation relue après un rechargement ;
+   - l'export, puis l'effacement ;
+   - dans l'admin, l'écran Clones : les totaux, la fiche par identifiant, couper puis relancer à deux.
+
+Le schéma des instances a des titulaires en ligne depuis le 22.11.2026 : tout changement passe par `VERSION_SCHEMA` et une migration (`MIGRATIONS` dans `clone/src/titulaire/schema.ts`), appliquée d'un bloc par chaque instance à son réveil. La version 2 (lot C2.1) ajoute les colonnes des missions et des cartes de l'accueil.
+
+## Ensuite, à chaque version
+
+Le workflow « déployer le clone », depuis `main`. Il relance les essais, applique les migrations de l'annuaire avant le code, puis déploie la passerelle, le relais et la porte. Toujours le clone avant la console : la console nouvelle appelle des routes que l'ancienne porte n'a pas ; pour revenir en arrière, la console d'abord.
+
+## Changer la clé de zone
+
+En cas de fuite, ou par prudence :
+
+1. Poser `CLE_ZONE_EUROPE` à `v2:<nouvelle clé>,v1:<clé actuelle>` (`npx wrangler secret put CLE_ZONE_EUROPE`) : la première est la courante, une clé sans version est la v1. La nouvelle clé : 32 octets tirés au hasard, en base64url, comme dans `secrets.sh`.
+2. Chaque instance réenveloppe sa clé de données à sa prochaine lecture chiffrée ; les données elles-mêmes ne changent pas. Pour toutes les finir, clones coupés compris : `POST /interne/admin/reenvelopper` avec la clé d'administration et `{ "apres": "" }`, puis `{ "apres": <suivant> }` tant que `suivant` n'est pas nul. Chaque page compte les versions.
+3. Quand aucune page ne compte plus de v1 ni d'« illisible », retirer l'ancienne clé : `v2:<nouvelle clé>`. Une clé mal formée est écartée, jamais prise pour la courante.
+
+## Pour la console
+
+- Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note (les 1 000 dernières), et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache. Une console qui oublierait `session` noterait chaque renouvellement.
+- La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
+
+## Le client Google (lot C2.2)
+
+Gmail et l'agenda se branchent par le titulaire lui-même, sur l'écran de consentement de Google, avec le client OAuth de MEGGA (décision de Julien du 22.11.2026 : Google en direct, pas Composio). Julien le crée, une seule fois ; Claude ne saisit jamais un identifiant.
+
+1. Dans la console Google Cloud du compte de MEGGA : un projet « MEGGA Clone », l'écran de consentement en externe, en mode test (non vérifié, 100 utilisateurs au plus : la phase 0 de docs/clone-agent/13), avec les titulaires d'essai ajoutés comme testeurs.
+2. Les accès demandés : `openid`, `email`, `gmail.readonly`, `calendar.readonly`. Lecture seule : écrire et envoyer viendront en C4, par une autorisation de plus.
+3. Un identifiant client OAuth « Application Web », avec une seule adresse de redirection : `https://app.megga.ai/api/clone/google` (la console, qui remet le code et l'état à la porte).
+4. L'identifiant et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Google non disponible » et le reste du clone marche.
+5. La validation de Google (accès restreints de Gmail) : en phase 1, avant d'ouvrir à plus de 100 titulaires.
+
+## L'application Microsoft (lot C4.5)
+
+Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de Microsoft, avec l'application de MEGGA chez Microsoft Entra. Une seule boîte à la fois : Google ou Microsoft (choix de Julien du 23.11.2026). Julien la crée, une seule fois ; Claude ne saisit jamais un identifiant.
+
+1. Dans le centre d'administration Microsoft Entra du compte de MEGGA : une inscription d'application « MEGGA Clone », ouverte aux comptes de tous les annuaires et aux comptes Microsoft personnels.
+2. Une seule adresse de redirection, de type « Web » : `https://app.megga.ai/api/clone/microsoft` (la console, qui remet le code et l'état à la porte).
+3. Les autorisations déléguées de Microsoft Graph : `openid`, `email`, `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, et pour agir `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`. Aucune ne demande l'accord d'un administrateur, mais un annuaire d'entreprise peut l'exiger.
+4. Un secret client ; l'identifiant de l'application et le secret posés sur le relais par `clone/secrets.sh` (saisie masquée). Sans eux, le relais répond « Microsoft non disponible » et le reste du clone marche. Le secret expire : à renouveler avant sa date.
+5. La vérification de MEGGA comme éditeur (Microsoft Partner Network) : sans elle, beaucoup d'annuaires d'entreprise refusent l'accord de leurs utilisateurs.
+6. Débrancher Outlook efface les jetons sans rien demander à Microsoft : sa seule révocation déconnecte le titulaire de tous ses appareils. Le titulaire peut retirer l'accès lui-même dans son compte Microsoft.
+
+## Ce qui reste fermé
+
+- **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.
+- **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis : sans lui, `/stripe` n'existe pas. Entre le premier déploiement et les secrets (étapes 4 et 5), la porte répond 503 à tout.
+- **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
+
+## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
+
+- **Le bris de glace** à deux personnes, notifié au titulaire (docs/clone-agent/13) : rien ne l'ouvre encore, et aucune route ne donne à MEGGA le contenu d'un titulaire.
+- **`cf-connecting-ipv6`** : vérifier que Cloudflare remplace cet en-tête quand un client l'envoie lui-même ; seul le débit par adresse en dépend.
+- **La conservation zéro** chez Anthropic (docs/clone-agent/14).
+- **Le détecteur d'entités** des modèles maison, en plus des règles du sas (noms sans majuscule hors titre, surnoms).
