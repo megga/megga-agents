@@ -65,7 +65,8 @@ export async function titulaireParSupport(b: Base, identifiant: string): Promise
 /** Une adresse e-mail entière et bien formée, en minuscules ; sinon null. */
 export function courrielCherche(x: unknown): string | null {
   if (typeof x !== "string") return null;
-  const c = x.trim().toLowerCase();
+  // Comme Better Auth : la forme NFC (un « é » collé depuis un Mac), puis les minuscules.
+  const c = x.trim().normalize("NFC").toLowerCase();
   return c.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : null;
 }
 
@@ -89,7 +90,8 @@ export async function recherchePermise(b: Base, membre: string, env: Env = proce
   const cle = createHmac("sha256", `recherche:${env.BETTER_AUTH_SECRET ?? ""}`).update(membre).digest("base64url");
   const depuis = new Date(maintenant.getTime() - 3600_000).toISOString();
   return b.transaction(async (tx) => {
-    const n = await tx.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ? AND le >= ?", cle, depuis);
+    await tx.ecrire("DELETE FROM clone_demande WHERE adresse = ? AND le < ?", cle, depuis);
+    const n = await tx.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ?", cle);
     if (Number(n?.n ?? 0) >= RECHERCHES_PAR_HEURE) return false;
     await tx.ecrire("INSERT INTO clone_demande (adresse, le) VALUES (?, ?)", cle, maintenant.toISOString());
     return true;

@@ -42,6 +42,7 @@ export function MenuClone({ facteurs }: { facteurs: Facteurs }) {
           <DropdownMenuItem onClick={() => router.push("/clone/securite")}>{TC.securite}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("telecharger")}>{TC.telecharger}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setDonnees("effacer")}>{TC.supprimerCompte}</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => router.push("/clone/aide")}>{TC.aide}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => setSortie(true)}>{TC.seDeconnecter}</DropdownMenuItem>

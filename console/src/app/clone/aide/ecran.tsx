@@ -45,8 +45,9 @@ export function EcranAide({ identifiant, contact }: { identifiant: string; conta
       <section className={cadre} data-testid="aide-support">
         <Ligne texte={TC.identifiantSupport} valeur={identifiant}>
           <button type="button" className={CONTOUR} onClick={() => void copier()}>
-            <span role="status">{copie ? TC.copie : TC.copier}</span>
+            {copie ? TC.copie : TC.copier}
           </button>
+          <span role="status" className="sr-only">{copie ? TC.copie : ""}</span>
         </Ligne>
       </section>
     </>

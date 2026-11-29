@@ -76,12 +76,12 @@ export type Recherche = { par: "identifiant" | "support" | "courriel"; empreinte
 /**
  * Retrouver un titulaire pour le support (lot 4 de l'audit, B7) : son identifiant opaque (t_…), son identifiant de support
  * (MG-…, lu dans son logiciel, Réglages › Aide) ou son adresse e-mail, toujours entiers, jamais par morceaux, et jamais une
- * liste. Ni l'un ni l'autre : 400. Un identifiant opaque bien formé se rend tel quel (la porte dit ensuite s'il existe).
+ * liste. Ni l'un ni l'autre : 400. Un identifiant opaque ne vaut que s'il est lié à un compte de la console.
  */
 export async function chercherTitulaire(b: Base, q: unknown, env: Env = process.env): Promise<Recherche> {
   const texte = typeof q === "string" ? q.trim() : "";
   const id = identifiant(texte);
-  if (id) return { par: "identifiant", titulaire: id };
+  if (id) return { par: "identifiant", titulaire: (await b.un("SELECT titulaire FROM clone_compte WHERE titulaire = ?", id)) ? id : null };
   const support = identifiantSupport(texte);
   if (support) return { par: "support", titulaire: await titulaireParSupport(b, support) };
   const courriel = courrielCherche(texte);

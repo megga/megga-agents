@@ -66,6 +66,8 @@ describe("retrouver un titulaire", () => {
   it("par son identifiant opaque, son identifiant de support ou son adresse entière, sans les majuscules", async () => {
     const support = await identifiantSupportDe(etat.db, "paul");
     expect(await chercherTitulaire(etat.db, " t_ondine1234 ")).toEqual({ par: "identifiant", titulaire: "t_ondine1234" });
+    expect(await chercherTitulaire(etat.db, "t_inexistant1234")).toEqual({ par: "identifiant", titulaire: null });
+    expect(courrielCherche("andre\u0301@exemple.fr")).toBe("andr\u00e9@exemple.fr");
     expect(await chercherTitulaire(etat.db, support.toLowerCase())).toEqual({ par: "support", titulaire: "t_paul123456" });
     expect(await chercherTitulaire(etat.db, "MG-2222-2222")).toEqual({ par: "support", titulaire: null });
     expect(await chercherTitulaire(etat.db, "  Paul.Martin@Exemple.CH ")).toEqual({ par: "courriel", empreinte: empreinteCourriel("paul.martin@exemple.ch"), titulaire: "t_paul123456" });
