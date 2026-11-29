@@ -1,0 +1,150 @@
+import "server-only";
+import { Refus } from "@/lib/agents";
+import type { Base } from "@/lib/donnees/base";
+import { peut, type Acces } from "./acces";
+import { accesDe } from "./membres";
+import { TCA } from "./textes-clones";
+
+// Les clones vus de la console de MEGGA (lot C1.6, docs/clone-agent/10-console.md) : des nombres, jamais de contenu. La
+// porte du clone répond à la clé d'administration (CLONE_ADMIN_JETON, son CLE_ADMIN), jamais au navigateur :
+//  - les totaux, et la fiche d'un titulaire par son identifiant opaque (son état, les nombres de son relevé) ;
+//  - couper un clone : une seule personne, tout de suite (décision de Julien du 21.11.2026) ;
+//  - le relancer : deux personnes, l'une demande, une autre confirme, dans les 24 heures.
+
+type Env = Record<string, string | undefined>;
+
+export function clonesBranches(env: Env = process.env): boolean {
+  return !!env.CLONE_URL && !!env.CLONE_ADMIN_JETON;
+}
+
+async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env): Promise<T | null> {
+  if (!clonesBranches(env)) throw new Refus(503, TCA.porteAbsente);
+  const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
+    method: corps === undefined ? "GET" : "POST",
+    headers: { authorization: `Bearer ${env.CLONE_ADMIN_JETON}`, ...(corps === undefined ? {} : { "content-type": "application/json" }) },
+    body: corps === undefined ? undefined : JSON.stringify(corps),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (r?.status === 404) return null;
+  if (!r?.ok) throw new Refus(502, TCA.porteMuette);
+  return (await r.json()) as T;
+}
+
+export type Totaux = {
+  titulaires: number;
+  actifs_jour: number;
+  actifs_7j: number;
+  inscrits_jour: number;
+  inscrits_7j: number;
+  coupes: number;
+  places_gratuites: number;
+  par_zone: Record<string, number>;
+  par_pays: Record<string, number>;
+  par_offre: Record<string, number>;
+};
+
+export type Fiche = {
+  titulaire: string;
+  zone: string;
+  pays: string;
+  offre: string;
+  inscrit_le: string;
+  vu_le: string | null;
+  coupe: boolean;
+  releve: Record<string, number | string>;
+};
+
+export async function totauxClones(env: Env = process.env): Promise<Totaux> {
+  const t = await aLaPorte<Totaux>("/interne/admin/totaux", undefined, env);
+  if (!t) throw new Refus(502, TCA.porteMuette);
+  return t;
+}
+
+/** Un identifiant opaque bien formé (t_ suivi de lettres et de chiffres), sinon null : rien d'autre ne part à la porte. */
+export function identifiant(x: unknown): string | null {
+  return typeof x === "string" && /^t_[A-Za-z0-9_-]{4,60}$/.test(x.trim()) ? x.trim() : null;
+}
+
+export async function ficheClone(id: string, env: Env = process.env): Promise<Fiche | null> {
+  return aLaPorte<Fiche>(`/interne/admin/titulaire?id=${encodeURIComponent(id)}`, undefined, env);
+}
+
+export async function creerTableRelances(b: Base): Promise<void> {
+  await b.executer(`CREATE TABLE IF NOT EXISTS admin_clone_relance (
+    titulaire TEXT PRIMARY KEY,
+    demande_par TEXT NOT NULL,
+    demande_le TEXT NOT NULL
+  )`);
+}
+
+const VALIDITE_DEMANDE_MS = 24 * 3600_000;
+
+/**
+ * La demande de relance en cours d'un clone : dans les 24 heures, et faite par un membre qui l'est encore, avec clones.gerer,
+ * et dont le compte n'est pas suspendu ; sinon null (une demande d'un membre retiré ne vaut plus).
+ */
+export async function demandeDeRelance(b: Base, titulaire: string, maintenant = new Date()): Promise<{ par: string; le: string } | null> {
+  return valable(b, await ligneDeRelance(b, titulaire), maintenant);
+}
+
+type LigneRelance = { demande_par: string; demande_le: string };
+const ligneDeRelance = (b: Base, titulaire: string) =>
+  b.un<LigneRelance>("SELECT demande_par, demande_le FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+
+/** La demande d'une ligne lue, si elle vaut encore (voir demandeDeRelance). */
+async function valable(b: Base, d: LigneRelance | undefined, maintenant: Date): Promise<{ par: string; le: string } | null> {
+  if (!d || Date.parse(d.demande_le) < maintenant.getTime() - VALIDITE_DEMANDE_MS) return null;
+  const u = await b.un<{ email: string; name: string | null; banned: unknown }>('SELECT email, name, banned FROM "user" WHERE id = ?', d.demande_par);
+  if (!u || u.banned) return null;
+  const acces = await accesDe(b, { id: d.demande_par, email: u.email, name: u.name ?? "" }, maintenant);
+  if (!acces || !peut(acces, "clones.gerer")) return null;
+  return { par: d.demande_par, le: d.demande_le };
+}
+
+/** Couper un clone : une seule personne. Une demande de relance en cours ne vaut plus. */
+export async function couperClone(b: Base, titulaire: string, env: Env = process.env): Promise<void> {
+  if (!(await aLaPorte("/interne/admin/couper", { titulaire }, env))) throw new Refus(404, TCA.introuvable);
+  await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ?", titulaire);
+}
+
+export type GesteRelance = "demander" | "confirmer";
+
+/**
+ * Relancer un clone coupé, à deux. « demander » : la première personne, s'il n'y a pas de demande en cours. « confirmer » :
+ * une autre personne, s'il y en a une ; la demande est prise en une transaction (deux confirmations ne relancent qu'une
+ * fois), puis la porte relance ; si la porte échoue, la demande est rendue. Un geste qui ne correspond plus à l'état (une
+ * demande faite entre-temps, ou retirée) est refusé : 409.
+ */
+export async function relancerClone(b: Base, a: Acces, titulaire: string, geste: GesteRelance, env: Env = process.env, maintenant = new Date()): Promise<void> {
+  const f = await ficheClone(titulaire, env);
+  if (!f) throw new Refus(404, TCA.introuvable);
+  if (!f.coupe) throw new Refus(409, TCA.pasCoupe);
+  // La ligne est lue une seule fois : jugée sur cette lecture, et seule elle peut être effacée.
+  const ligne = await ligneDeRelance(b, titulaire);
+  const d = await valable(b, ligne, maintenant);
+  if (geste === "demander") {
+    if (d) throw new Refus(409, TCA.dejaDemandee);
+    // La demande périmée lue (expirée, d'un membre retiré) laisse la place, elle seule ; deux demandes simultanées : la
+    // première seule s'écrit, l'autre reçoit 409.
+    if (ligne)
+      await b.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, ligne.demande_par, ligne.demande_le);
+    const { changements } = await b.ecrire(
+      "INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO NOTHING",
+      titulaire, a.utilisateur, maintenant.toISOString(),
+    );
+    if (changements !== 1) throw new Refus(409, TCA.dejaDemandee);
+    return;
+  }
+  if (!d) throw new Refus(409, TCA.plusDeDemande);
+  if (d.par === a.utilisateur) throw new Refus(409, TCA.secondePersonne);
+  const pris = await b.transaction(async (tx) =>
+    (await tx.ecrire("DELETE FROM admin_clone_relance WHERE titulaire = ? AND demande_par = ? AND demande_le = ?", titulaire, d.par, d.le)).changements === 1,
+  );
+  if (!pris) throw new Refus(409, TCA.plusDeDemande);
+  try {
+    if (!(await aLaPorte("/interne/admin/relancer", { titulaire }, env))) throw new Refus(404, TCA.introuvable);
+  } catch (e) {
+    await b.ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, ?, ?) ON CONFLICT (titulaire) DO NOTHING", titulaire, d.par, d.le);
+    throw e;
+  }
+}

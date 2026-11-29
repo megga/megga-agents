@@ -1,0 +1,282 @@
+"use client";
+
+import { CheckIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { EntreeClone } from "@/components/clone/entree";
+import { Actions, BOUTON, BOUTON2_FEN, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
+import { HautBas } from "@/components/console/icones";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { Fournisseur } from "@/lib/fournisseurs";
+import { TC } from "@/lib/textes-clone";
+
+// L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
+// 1. Google, Microsoft, Apple, ou l'e-mail et le mot de passe ;
+// 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis « Créer votre clone ? », le code reçu à l'adresse
+//    quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la naissance du clone.
+// Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
+// l'efface (aucun accord n'a été donné) et ramène au premier.
+
+type Pays = { code: string; nom: string };
+
+/** Un compte né de Google, Microsoft ou Apple, qui attend « Presque fini ». */
+export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | null; prenom: string; garantie: boolean };
+
+/** Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche ; la case et son libellé ensemble. */
+function Case({ id, coche, onChange, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-2.5 text-[14px] leading-5 text-ink">
+      <input id={id} type="checkbox" checked={coche} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span className="mt-px grid size-[18px] flex-none place-items-center rounded-md bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+        <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
+      </span>
+      <span>{children}</span>
+    </label>
+  );
+}
+
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null }: {
+  pays: Pays[];
+  fournisseurs?: Fournisseur[];
+  compte?: CompteEnAttente | null;
+  /** La phrase d'une erreur au retour d'un fournisseur. */
+  erreur?: string | null;
+}) {
+  const [prenom, setPrenom] = useState(compte?.prenom ?? "");
+  const [courriel, setCourriel] = useState(compte?.courriel ?? "");
+  const [motDePasse, setMotDePasse] = useState("");
+  const [choix, setChoix] = useState<Pays | null>(null);
+  const [majeur, setMajeur] = useState(false);
+  const [traitement, setTraitement] = useState(false);
+  const [comptes, setComptes] = useState(false);
+  const [ue, setUe] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(erreurInitiale);
+  const [envoi, setEnvoi] = useState(false);
+  const [attente, setAttente] = useState(false);
+  // identifiants, puis presque (« Presque fini »), puis confirmation (« Créer votre clone ? »), puis le code reçu par e-mail.
+  const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
+  const [confirmer, setConfirmer] = useState(false);
+  const [code, setCode] = useState("");
+  const router = useRouter();
+  // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
+  const avecCode = !compte || !compte.garantie;
+
+  function suite(e: React.FormEvent) {
+    e.preventDefault();
+    setErreur(null);
+    if (motDePasse.length < 8) return setErreur(TC.erreurMotDePasseCourt);
+    setEtape("presque");
+  }
+
+  function valider(e: React.FormEvent) {
+    e.preventDefault();
+    setErreur(null);
+    if (!choix) return setErreur(TC.erreurChamps);
+    if (!majeur) return setErreur(TC.erreurMajeur);
+    if (!traitement || !comptes) return setErreur(TC.erreurAccords);
+    setConfirmer(true);
+  }
+
+  /** Le code de vérification, envoyé à l'adresse ; la réponse ne dit rien de plus. */
+  async function demanderCode(): Promise<boolean> {
+    setErreur(null);
+    setEnvoi(true);
+    const r = await fetch("/api/clone/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courriel }) }).catch(() => null);
+    setEnvoi(false);
+    if (r?.status === 204) return true;
+    const corps = (await r?.json().catch(() => ({}))) as { erreur?: string };
+    setErreur(corps.erreur ?? TC.erreurGenerale);
+    return false;
+  }
+
+  async function creer(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!choix) return;
+    setErreur(null);
+    setEnvoi(true);
+    const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue };
+    const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
+    }).catch(() => null);
+    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
+    if (r?.status === 202 && corps.attente) {
+      setAttente(true);
+      setEnvoi(false);
+      return;
+    }
+    if (!r?.ok || !corps.suite) {
+      setErreur(corps.erreur ?? TC.erreurGenerale);
+      setEnvoi(false);
+      return;
+    }
+    router.replace(corps.suite);
+    router.refresh();
+  }
+
+  /** « Changer de compte » : un compte né d'un fournisseur est effacé (aucun accord donné) ; sinon, retour à l'e-mail. */
+  async function changerDeCompte() {
+    if (!compte) return (setErreur(null), setEtape("identifiants"));
+    setEnvoi(true);
+    await fetch("/api/clone/inscription/fournisseur", { method: "DELETE" }).catch(() => null);
+    // La session vient de se fermer : la page se refait à neuf, sans compte.
+    router.replace("/clone/inscription");
+    router.refresh();
+  }
+
+  if (attente)
+    return (
+      <EntreeClone scene="presque">
+        <p className="m-0 text-center text-[15px] font-medium text-ink">{TC.listeAttente}</p>
+      </EntreeClone>
+    );
+
+  if (etape === "code")
+    return (
+      <EntreeClone scene="verification" titre={TC.verificationTitre}>
+        <form onSubmit={creer} className="flex flex-col gap-5">
+          <p className="m-0 text-[15px] leading-6 text-muted-ink">
+            {TC.codeEnvoyeA} <b className="font-medium break-all text-ink">{courriel}</b>
+          </p>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="code-courriel" className="sr-only">{TC.codeCourrielTitre}</Label>
+            <Input id="code-courriel" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CODE} />
+          </div>
+          <Erreur texte={erreur} />
+          <Actions
+            lien={
+              <button type="button" disabled={envoi} className={LIEN} onClick={() => void demanderCode()}>
+                {TC.renvoyer}
+              </button>
+            }
+          >
+            <Button type="submit" disabled={envoi} aria-live="polite" className={BOUTON}>{envoi ? TC.creation : TC.creer}</Button>
+          </Actions>
+        </form>
+      </EntreeClone>
+    );
+
+  if (etape === "identifiants")
+    return (
+      <EntreeClone
+        scene="creation"
+        titre={TC.titre}
+        serre
+        bas={
+          <>
+            {TC.dejaUnCompte}{" "}
+            <a href="/connexion" className="font-medium text-ink no-underline hover:underline">{TC.seConnecter}</a>
+          </>
+        }
+      >
+        {fournisseurs.length > 0 && (
+          <>
+            <BoutonsFournisseurs fournisseurs={fournisseurs} retour="/clone/inscription" />
+            <Ou />
+          </>
+        )}
+        <form onSubmit={suite} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="courriel" className={ETIQUETTE}>{TC.courriel}</Label>
+            <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.motDePasse}</Label>
+            <Input id="mot-de-passe" type="password" required minLength={8} autoComplete="new-password" placeholder={TC.huitCaracteres} value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
+          </div>
+          <Erreur texte={erreur} />
+          <Actions>
+            <Button type="submit" className={BOUTON}>{TC.continuer}</Button>
+          </Actions>
+        </form>
+      </EntreeClone>
+    );
+
+  return (
+    <EntreeClone scene="presque" titre={TC.presqueFini} serre>
+      <form onSubmit={valider} className="flex flex-col gap-3.5">
+        {/* Le compte choisi : son adresse, avec le logo de son fournisseur. */}
+        <div className="flex h-9 max-w-full items-center gap-2.5 self-start rounded-full bg-champ pr-3.5 pl-1.5 text-[14px] font-medium text-ink" data-testid="compte-choisi">
+          {compte?.fournisseur ? (
+            <span className="grid size-6 flex-none place-items-center rounded-full bg-white">
+              <LogoFournisseur fournisseur={compte.fournisseur} className="size-3.5" />
+            </span>
+          ) : (
+            <span className="w-1" />
+          )}
+          <span className="truncate">{courriel}</span>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="prenom" className={ETIQUETTE}>{TC.prenom}</Label>
+          <Input id="prenom" required maxLength={40} autoComplete="given-name" value={prenom} onChange={(e) => setPrenom(e.target.value)} className={CHAMP} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <span id="etiquette-pays" className={ETIQUETTE}>{TC.pays}</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-labelledby="etiquette-pays valeur-pays"
+              className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)]"
+            >
+              <span id="valeur-pays" className={choix ? "" : "text-faint"}>{choix?.nom ?? TC.choisirPays}</span>
+              <HautBas className="size-4 text-muted-ink" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="max-h-[232px] w-(--anchor-width) overflow-y-auto rounded-2xl border-0 bg-[#232528] p-1.5 text-ink shadow-none ring-0">
+              {pays.map((p) => (
+                <DropdownMenuItem key={p.code} onClick={() => setChoix(p)} className={`rounded-[10px] px-3 py-2.5 text-[15px] text-ink focus:bg-[#2F3135] focus:text-ink ${choix?.code === p.code ? "bg-[#2F3135]" : ""}`}>
+                  <span className="flex-1">{p.nom}</span>
+                  {choix?.code === p.code && <CheckIcon className="size-4" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <div className="mt-1 flex flex-col gap-3">
+          {choix?.code === "CH" && <Case id="ue" coche={ue} onChange={setUe}>{TC.accordUe}</Case>}
+          <Case id="majeur" coche={majeur} onChange={setMajeur}>{TC.majeur}</Case>
+          <Case id="traitement" coche={traitement} onChange={setTraitement}>{TC.accordTraitement}</Case>
+          <Case id="comptes" coche={comptes} onChange={setComptes}>{TC.accordComptes}</Case>
+        </div>
+        <Erreur texte={erreur} />
+        <Actions
+          lien={
+            <button type="button" disabled={envoi} className={LIEN} onClick={() => void changerDeCompte()}>
+              {TC.changerDeCompte}
+            </button>
+          }
+        >
+          <Button type="submit" disabled={envoi} className={BOUTON}>{avecCode ? TC.continuer : TC.creer}</Button>
+        </Actions>
+        <Dialog open={confirmer} onOpenChange={setConfirmer}>
+          <DialogContent className="max-w-[420px] gap-6 rounded-2xl border-0 bg-[#232528] p-8 text-ink">
+            <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.creerConfirmer}</DialogTitle>
+            <Actions>
+              <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
+              <Button
+                type="button"
+                disabled={envoi}
+                className={BOUTON}
+                onClick={async () => {
+                  if (!avecCode) {
+                    setConfirmer(false);
+                    return creer();
+                  }
+                  const ok = await demanderCode();
+                  setConfirmer(false);
+                  if (ok) setEtape("code");
+                }}
+              >
+                {TC.creer}
+              </Button>
+            </Actions>
+          </DialogContent>
+        </Dialog>
+      </form>
+    </EntreeClone>
+  );
+}
