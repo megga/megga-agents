@@ -1,0 +1,27 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auClone, RefusPorte } from "@/lib/clone";
+import { FOURNISSEURS, type Fournisseur } from "@/lib/clone-accueil";
+import { titulaireDe } from "@/lib/clone-session";
+import { TC } from "@/lib/textes-clone";
+
+// Débrancher la boîte (Google au lot C2.4, Microsoft au lot C4.5 du clone) : chez Google, la porte retire l'autorisation par
+// le relais, puis efface les jetons, et la réponse dit si Google l'a confirmé ; chez Microsoft, les jetons sont effacés. Le
+// titulaire confirme le geste à l'écran avant cet appel.
+
+const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, { status: statut, headers: { "cache-control": "no-store" } });
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403);
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  // Sans fournisseur dit : Google (l'écran d'avant le lot C4.5).
+  const c = (await requete.json().catch(() => null)) as { fournisseur?: unknown } | null;
+  const f = c?.fournisseur ?? "google";
+  if (!FOURNISSEURS.includes(f as Fournisseur)) return refus(400);
+  try {
+    const r = await auClone<{ revoque?: boolean }>(t.lien.titulaire, `/comptes/${f}`, undefined, process.env, 20_000, "DELETE");
+    return Response.json({ revoque: r.revoque === true }, { headers: { "cache-control": "no-store" } });
+  } catch (e) {
+    return refus(e instanceof RefusPorte && e.statut === 400 ? 400 : 503);
+  }
+}

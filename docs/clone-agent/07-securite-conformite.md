@@ -60,7 +60,7 @@ Ce qu'on en retient pour le clone, à faire confirmer par le juriste :
 - **Secrets** : jamais dans le contexte du modèle ; masqués à la sortie (déjà fait dans le noyau, `secret_masque`).
 - **Journal d'audit** : chaque action du clone, chaque changement d'autonomie, chaque accès d'un humain de MEGGA à une donnée de support, gardé et lisible par le titulaire.
 - **Tests de sécurité** : banc d'injections à chaque PR, test d'isolation entre titulaires à chaque PR, test d'intrusion en boîte noire, sans le code, commandé à un prestataire en phase 1 de [13](13-architecture-mondiale.md), puis chaque année (la règle strictement défensive du catalogue s'applique à nous aussi).
-- **Programme de signalement** de failles, avant le lancement public.
+- **Programme de signalement** de failles, avant le lancement public ([22-incidents-et-signalement.md](22-incidents-et-signalement.md), § 7).
 - **Rien de visible de l'extérieur** (décision de Julien, 27.11.2026) : qui teste le site ou les modules ne doit rien apprendre. Ni nom de fournisseur, ni nom de modèle, ni morceau de code dans le site, les modules, les en-têtes, les messages d'erreur ou les réponses du clone ; aucun code ni résultat de test publié. Seul l'hébergeur reste visible dans le réseau. L'audit de ce qui se voit se fait à la fin des lots ([12](12-confidentialite.md)).
 
 ## Les mineurs et les personnes vulnérables
