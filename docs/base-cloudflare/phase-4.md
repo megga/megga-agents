@@ -1,8 +1,8 @@
 # Phase 4 : la migration du plan de données, compte rendu
 
-28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Rien n'est fusionné, ni déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
+28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Fusionné dans `main` le 29.11.2026 (PR 258), sur l'ordre de Julien ; rien n'est déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
 
-**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : les seaux, la clé des sauvegardes, la chaîne des PR réglée, « Fusionne et déploie », le client des exercices et ses exercices. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
+**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : la fusion de la PR 266 (la clé des sauvegardes), la relecture générale voulue par Julien, « Fusionne et déploie », le client des exercices et ses exercices. La chaîne des PR est fusionnée dans `main` et les seaux créés depuis le 29.11.2026. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
 
 ## 1. Ce qui est fait
 
@@ -282,7 +282,7 @@ Demandée par Julien avant toute fusion. Quatre relectures indépendantes du cod
 
 À la fin, les cellules du banc sont gelées, sans conteneur (`wrangler containers instances`).
 
-**Les mineurs** : traités ensuite (5.7). La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258.
+**Les mineurs** : traités ensuite (5.7). La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258 (les deux sont dans `main` depuis le 29.11.2026).
 
 Suites après les corrections, les deux lots réunis : SQLite avec Litestream 772 réussis, 24 sautés (765 et 22 avant) ; Postgres local avec Litestream 859 réussis, 4 sautés (848 et 4) ; la porte 178 réussis (170).
 
@@ -320,10 +320,18 @@ Sur l'accord de Julien (« Les mineurs d'abord »), avant de confirmer G1 et I4 
 | Trois essais qui ne prouvaient pas leur titre | ils le prouvent (dont le registre rejoué par le service de restauration lui-même) |
 
 **Ce qui change en production, à savoir avant « Fusionne et déploie »**
-- Le premier démarrage de chaque cellule sur la nouvelle image pose son propriétaire dans sa base Neon. Une cellule dont la base garde déjà un autre propriétaire **ne démarre plus** (avant : une erreur au journal, et elle servait). Deux cellules qui partageraient une base, un client renommé ou une base copiée d'un autre client pour un essai : à vérifier avant le déploiement.
+- Le premier démarrage de chaque cellule sur la nouvelle image pose son propriétaire dans sa base Neon. Une cellule dont la base garde déjà un autre propriétaire **ne démarre plus** (avant : une erreur au journal, et elle servait). Deux cellules qui partageraient une base, un client renommé ou une base copiée d'un autre client pour un essai : à vérifier avant le déploiement. **Vérifié le 29.11.2026**, sur l'accord de Julien : l'annuaire compte trois cellules (lu en lecture seule : les identifiants et l'état actif). `four-seasons-properties` et `megga-estates`, actives, ont chacune leur base (`four_seasons_properties`, `megga_estates`) : confirmé par Julien, car l'objet ne rend jamais l'adresse, et cohérent avec les mesures de la phase 0. `essai-megga` (`neondb`) est inactive : son conteneur ne démarre que par `environnement()`, qui exige une cellule active, et `/admin/redemarrer` la saute ; seule une nouvelle mise en service de sa configuration la réactiverait.
 - Une migration des tables qui n'obtient pas un verrou en 30 s fait échouer le démarrage ; il se rejoue au suivant (avant : elle attendait, et toutes les requêtes derrière elle).
 - L'atelier (phase 5) n'a pas encore de demande d'export : sur l'option B, ses exports seraient refusés ; à faire avec sa phase.
 - Un export à cheval sur un redémarrage de l'objet échoue une fois et repart 30 minutes plus tard (la demande est gardée en mémoire).
+- **Annoncé à Julien le 29.11.2026** pour Four Seasons Properties et `megga-estates`, restés sur Neon, puis corrigé le même jour après une relecture :
+  - leur conteneur ne dort jamais (R23) : il ne prend la nouvelle image qu'à un redémarrage. Juste après le déploiement, `scripts/apres_deploiement.sh` lui fait finir ses tours (120 s au plus), puis l'arrête (60 s au plus) ; la veille ou le message suivant le relance. Un démarrage peut encore recevoir l'ancienne image un moment (plan, 1.3) ; sans le script, elle reste jusqu'à un redémarrage par la plateforme ;
+  - dans leur base Neon, la nouvelle image joue la migration 3, ajoute la colonne `reserve_le` à `megga_rappels` (au premier usage de la table) et pose la ligne du propriétaire ;
+  - le démarrage à froid prend d'une dizaine de secondes à deux minutes, parfois plus ; les webhooks sont gardés, puis rejoués ; les appels par API attendent le conteneur, ou échouent ;
+  - les correctifs d'Alix des 26 et 27.11 (PR 223) partent avec ;
+  - le retour se fait par l'image du 22.11, qui accepte une base à la version 3 et ignore la colonne et la ligne.
+
+  Son accord (« D'accord ») portait sur une première version, qui se trompait sur le moment et oubliait la colonne : à confirmer sur celle-ci avant le déploiement. Il ne vaut pas ordre de déployer.
 
 **Laissé, et écrit** : la date des fichiers de Litestream (R43) ; l'identifiant d'un message de Meta d'une autre forme n'est pas reconnu (un format que Meta ne décrit pas) : il reste ses trois jours ; seul `Fil.noter` assainit à l'écriture (I7) ; `_completer` (les colonnes ajoutées) n'a pas le `lock_timeout` ; une écriture rejouée reconnue identique n'avance pas le témoin (rattrapé au fichier suivant).
 
@@ -408,7 +416,7 @@ La cellule `p4-i1d` est gelée, sans conteneur.
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
-1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR (la 253 contient le commit `4bf5be6` de Thomas, tête de sa PR 251 : **décidé par Julien le 29.11.2026**, la 253 garde ce commit et remplace la 251 ; chaque PR relue avec Mythos avant sa fusion, faite par Julien ; je ne fusionne rien) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
+1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord. La chaîne des PR : **fusionnée dans `main` le 29.11.2026**, sur l'ordre de Julien, après les deux relectures par Mythos (plan, section 12). Les quatre seaux, leurs verrous et leurs règles : **posés le 29.11.2026**, sur son accord. La clé des sauvegardes et `CLIENT_EXERCICES` : la paire tirée le 29.11.2026 ; la clé publique et la variable dans la PR 266, à fusionner avant le déploiement. Puis la relecture générale de tout ce que `main` a reçu depuis le déploiement du 22.11.2026, voulue par Julien ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
 2. **L'essai sur le banc** (question 17) : **fait le 29.11.2026**, sur son accord (2.5).
 3. **Le canari** (question 9) : sa base Neon, son inscription, son numéro d'essai, sa clé d'API d'essai (deroules.md, 11).
 4. **La surveillance** (question 16, R41) : un incident gèle-t-il la cellule de lui-même, ou une alerte seulement (aujourd'hui) ?

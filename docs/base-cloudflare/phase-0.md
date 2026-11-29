@@ -1,6 +1,6 @@
 # Phase 0 : mesure et preuve, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), section 7. Quatre temps, chacun sur l'accord de Julien : la partie locale (sections 1 à 3) ; la mesure des bases Neon, en lecture seule, Four Seasons Properties compris, annoncé avant (section 4) ; le banc de l'option A sur Cloudflare (sections 5 et 6) ; le banc de l'option B, après la décision (section 8). Rien n'est écrit chez Neon. Rien n'est déployé dans `megga-agents` ; le code du noyau n'est pas modifié.
+28.11.2026. Plan : [README.md](README.md), section 7. Quatre temps, chacun sur l'accord de Julien : la partie locale (sections 1 à 3) ; la mesure des bases Neon, en lecture seule, Four Seasons Properties compris, annoncé avant (section 4) ; le banc de l'option A sur Cloudflare (sections 5 et 6) ; le banc de l'option B, après la décision (section 8). Rien n'est écrit chez Neon. Rien n'est déployé dans `megga-agents` ; le code du noyau n'est pas modifié. Fusionné dans `main` le 29.11.2026 (PR 253), sur l'ordre de Julien.
 
 ## 1. Ce qui est fait
 

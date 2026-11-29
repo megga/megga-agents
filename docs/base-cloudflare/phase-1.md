@@ -1,8 +1,8 @@
 # Phase 1 : le socle de l'option B, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée, rien n'est fusionné, aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
+28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée ; fusionné dans `main` le 29.11.2026 (PR 254), sur l'ordre de Julien ; aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
 
-**État : fini, en attente du « go » de Julien pour la phase 2.** Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attend Julien (section 4).
+**État : fini** ; la phase 2 a suivi, sur le « go » de Julien du 28.11.2026. Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attendait Julien (section 4) : faite le 29.11.2026, sur son accord ([phase-3.md](phase-3.md), 6).
 
 ## 1. Ce qui est fait
 
@@ -15,7 +15,7 @@
 | `porte/src/agent.js` | l'arrêt doux à la place des trois `destroy()` ; le gel ; la version de l'objet ; le démarrage d'une cellule de l'option B (inactif tant qu'une cellule n'y est pas passée) ; un refus de l'amorce relancé avec un bail neuf ; les appels de la réserve par RPC |
 | `porte/src/index.js`, `porte/src/annuaire.js` | les routes de la base (`/admin/clients/:id/base`, `.../geler`, `.../degeler`, et l'atelier), la version vérifiée avant le gel ; les identifiants réservés ; l'incarnation dans l'annuaire |
 | `porte/migrations/0005_incarnation.sql` | la colonne `incarnation` de l'annuaire, à appliquer avant de passer une cellule à l'option B (phase 3) |
-| `porte/wrangler.jsonc` | les liaisons `RECOPIES_EU` et `RECOPIES_US` (seaux `megga-recopies-eu` et `megga-recopies-us`, à créer avant le déploiement qui les lie) |
+| `porte/wrangler.jsonc` | les liaisons `RECOPIES_EU` et `RECOPIES_US` (seaux `megga-recopies-eu` et `megga-recopies-us`, à créer avant le déploiement qui les lie : créés le 29.11.2026) |
 | `noyau/amorce.py` | l'amorce, commande de l'image : sans `MEGGA_RECOPIE=1`, le noyau tel quel ; avec, la restauration vérifiée contre le témoin, le refus qui n'ouvre jamais la base, Litestream lancé par un tube de configuration, le bail surveillé, un seul SIGTERM relayé |
 | `noyau/stockage.py` | les réglages de SQLite sur chaque connexion (`wal_autocheckpoint=0` sous Litestream seulement) |
 | `noyau/reseau.py`, `noyau/__main__.py` | le refus des noms en `.internal` par le noyau, sauf l'entrée des exports |
@@ -170,7 +170,7 @@ Le banc `megga-agents-banc`, déployé le 28.11.2026 vers 09 h UTC (versions `45
 | L'arrêt par la plateforme mesuré | **tenu en partie** : un déploiement du Worker n'arrête ni ne signale un conteneur (mesuré) ; un déploiement qui change l'image n'est pas essayé (la porte redémarre elle-même) ; la maintenance d'un hôte n'est pas documentée ni provocable : le RPO de 2.2 reste le pire cas |
 | La place libre sur le disque mesurée | **tenu** : 3,25 Go libres sur un conteneur `basic` avec l'image de production |
 | Une revue de sécurité écrite sans constat ouvert | **tenu** (section 5.1) : 14 constats corrigés avec leurs essais, 3 acceptés avec leur raison ; les points à vérifier vérifiés sur le banc |
-| Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **non créés** : décision de Julien (section 6) |
+| Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **créés le 29.11.2026**, sur l'accord de Julien ([phase-3.md](phase-3.md), 6) |
 
 ## 5. Les risques
 
@@ -217,7 +217,7 @@ Mis à jour dans le plan (section 9) : R3, R11, R13, R16 et R17 modifiés ; R19 
 ## 6. Ce que Julien doit décider avant la phase suivante
 
 1. **Le « go » de la phase 2** (la portabilité, sur une branche Neon de `megga-estates` créée sans expiration, sur son accord).
-2. **Les seaux de production** `megga-recopies-eu` et `megga-recopies-us` (plan, question 6), à créer avant de déployer cette PR : sans eux, `wrangler deploy` de la porte échoue. Ils n'ont ni verrou ni règle de cycle de vie (Litestream compacte et efface lui-même, plan 5.10).
+2. **Les seaux de production** `megga-recopies-eu` et `megga-recopies-us` (plan, question 6), à créer avant de déployer cette PR : sans eux, `wrangler deploy` de la porte échoue. Ils n'ont ni verrou ni expiration (Litestream compacte et efface lui-même, plan 5.10). **Créés le 29.11.2026**, sur l'accord de Julien, avec la règle `envois` du déroulé 1 (les envois abandonnés), en plus de celle que R2 pose de lui-même ([phase-3.md](phase-3.md), 6).
 3. **La migration 0005 de l'annuaire**, à appliquer avant de passer une cellule à l'option B (phase 3), sur son accord.
 4. **Le banc** (question 8) : il reste déployé, ses trois cellules gelées et sans conteneur. Son seau garde des données fabriquées, sous `clients/b1-phase1/`, `clients/deploiement/`, `clients/mesures/`, `clients/essai-pagination/` (1 205 petits fichiers) et `essais-phase-1/`, et celles de la phase 0. Le garder pour les exercices de la phase 3, ou le supprimer (sur son accord écrit pour cette suppression).
 5. **Litestream sous un autre utilisateur Unix** (ADR-008), puisque la plateforme n'a pas de restriction de ptrace : pour que même un code malveillant dans le noyau ne puisse pas lire le secret. Le prix : l'amorce démarre en root puis baisse ses droits, ce qui change l'image pour les installations chez les clients (Helm `runAsNonRoot`, Compose) ; une variante d'image propre à Cloudflare l'éviterait. À trancher avant la phase 4 (la migration des clients).
