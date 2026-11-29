@@ -105,6 +105,14 @@ test("démarre le conteneur avec ses variables", async () => {
   assert.equal(journal.starts.length, 1);
 });
 
+test("remet les réglages de Google, Microsoft et Apple quand ils sont posés", () => {
+  const e = environnement({ ...VARS, ...SECRETS, GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs", APPLE_PRIVATE_KEY: "cle" });
+  assert.equal(e.GOOGLE_CLIENT_ID, "g");
+  assert.equal(e.GOOGLE_CLIENT_SECRET, "gs");
+  assert.equal(e.APPLE_PRIVATE_KEY, "cle");
+  assert.ok(!("MICROSOFT_CLIENT_ID" in environnement({ ...VARS, ...SECRETS })));
+});
+
 test("remet ATELIER_JETON quand il est posé", () => {
   assert.equal(environnement({ ...VARS, ...SECRETS, ATELIER_JETON: "jeton" }).ATELIER_JETON, "jeton");
 });

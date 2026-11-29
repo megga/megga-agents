@@ -1,0 +1,59 @@
+name: entretiens simulés du clone
+
+# Les dix entretiens simulés de l'accueil (lot C2.5, docs/clone-agent/16) : un vrai modèle joue chaque persona, la porte du
+# clone tourne sur la machine du workflow avec la vraie passerelle, et chaque portrait est noté. Seulement à la main, avec un
+# plafond de dépense. Il faut le secret ANTHROPIC_API_KEY (posé par Julien dans les réglages du dépôt) ; Workers AI passe par
+# CLOUDFLARE_API_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Écrire : Lance les entretiens"
+        required: true
+      budget:
+        description: "Plafond de dépense, en dollars"
+        required: true
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: entretiens-clone
+  cancel-in-progress: false
+
+jobs:
+  entretiens:
+    # Seulement depuis main : jamais avec un demarrer.sh modifié sur une autre branche. L'environnement « entretiens » porte
+    # les secrets ; Julien peut y exiger son approbation avant chaque passage (réglages du dépôt, Environments).
+    if: ${{ github.event.inputs.confirmation == 'Lance les entretiens' && github.ref == 'refs/heads/main' }}
+    environment: entretiens
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: clone
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # Aucun script d'installation : rien ne peut rester derrière pour lire les clés des étapes suivantes (comme
+      # deployer-clone.yml).
+      - run: npm ci --ignore-scripts
+      - name: La porte du clone, en local, avec la vraie passerelle
+        run: |
+          ./e2e/demarrer.sh reel > /tmp/porte.log 2>&1 &
+          for i in $(seq 1 90); do curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8787/moi | grep -q 401 && exit 0; sleep 2; done
+          tail -50 /tmp/porte.log; exit 1
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Les dix entretiens, notés
+        run: node entretiens/entretiens.mjs
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BUDGET_USD: ${{ github.event.inputs.budget }}

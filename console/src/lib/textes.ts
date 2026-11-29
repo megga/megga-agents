@@ -16,6 +16,7 @@ export const T = {
   connecte: "Connecté",
   avecGoogle: "Continuer avec Google",
   avecMicrosoft: "Continuer avec Microsoft",
+  avecApple: "Continuer avec Apple", // nouveau (29.11.2026)
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
   dejaUnCompte: "Déjà un compte ?",
@@ -24,6 +25,8 @@ export const T = {
   erreurMotDePasse: "Le mot de passe fait 8 caractères au moins.",
   erreurGenerale: "Un souci est survenu. Réessayez.",
   connexionParMotDePasse: "Connectez-vous avec votre mot de passe.",
+  // Microsoft ou Apple sur une adresse qui a déjà un compte (décision de Julien du 29.11.2026, toile Connexion, A bis)
+  adresseDejaInscrite: "Cette adresse a déjà un compte. Connectez-vous avec votre mot de passe.",
   avecCle: "Se connecter avec une clé d'accès", // nouveau
   erreurCle: "Clé d'accès refusée.", // nouveau
   preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau

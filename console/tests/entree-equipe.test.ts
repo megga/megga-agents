@@ -177,9 +177,8 @@ describe("le code de l'entrée", () => {
     expect(code).toContain("router.replace(`/admin/connexion?${invitation}error=${error.code}`);");
   });
 
-  it("Google et Microsoft renvoient leurs erreurs à l'entrée de l'équipe", () => {
-    const code = lire("app/admin/connexion/entree.tsx");
-    expect(code).toMatch(/signIn\.social\(\{[^}]*errorCallbackURL: RETOUR_ERREUR[^}]*\}\)/);
-    expect(code).toContain('const RETOUR_ERREUR = "/admin/connexion";');
+  it("ni Google, ni Microsoft, ni Apple à l'entrée de l'équipe : ils sont réservés aux clients (Julien, 29.11.2026)", () => {
+    expect(lire("app/admin/connexion/entree.tsx")).not.toMatch(/signIn\.social|avecGoogle|avecMicrosoft|avecApple/);
+    expect(lire("app/admin/connexion/page.tsx")).not.toContain("fournisseursActifs");
   });
 });

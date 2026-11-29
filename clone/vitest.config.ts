@@ -1,0 +1,99 @@
+// Les essais tournent dans le vrai moteur des Workers (workerd), avec trois Workers à côté de la porte :
+// la passerelle des modèles (construite d'avance dans .essai/), le faux fournisseur de modèles, et une garde qui
+// reçoit toute sortie réseau de la porte et des instances (il ne doit y en avoir aucune).
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+const COMPAT = { compatibilityDate: "2026-11-01", compatibilityFlags: ["nodejs_compat"] };
+// L'essai de charge (charge/, `npm run charge`) : à part, hors de la CI, sans valve du gratuit.
+const CHARGE = process.env.CHARGE === "1";
+
+export default defineConfig(async () => ({
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        bindings: {
+          MODE: "essai",
+          COMPOSIO: "ouvert",
+          PLACES_GRATUITES: CHARGE ? "10000000" : "50",
+          CLE_SESSION: "cle-de-session-essai",
+          CLE_ANNUAIRE: "cle-annuaire-essai",
+          // 32 octets en base64url.
+          CLE_ZONE_EUROPE: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          CLE_ZONE_ETATS_UNIS: "HxwdHhsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA",
+          STRIPE_SIGNATURE: "whsec_essai",
+          CLE_ADMIN: "admin-essai",
+          CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
+          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
+        },
+        serviceBindings: { FAUX: "faux-modeles", GARDE: "garde-sortie" },
+        // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
+        durableObjects: { TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" } },
+        outboundService: "garde-sortie",
+        workers: [
+          {
+            name: "megga-clone-passerelle",
+            modules: true,
+            scriptPath: "./.essai/passerelle/index.js",
+            ...COMPAT,
+            bindings: {
+              ANTHROPIC_API_KEY: "cle-anthropic-essai",
+              MODELE_LEGER: "claude-haiku-5-5",
+              MODELE_STANDARD: "claude-sonnet-5-5",
+              MODELE_DIFFICILE: "claude-opus-5-5",
+              MAISON_URL: "https://maison.exemple/maison/v1",
+              MAISON_MODELE_PETIT: "petit",
+              MAISON_MODELE_GRAND: "grand",
+              PRIX_LEGER: "0.1,0.5,0.01",
+              PRIX_LEGER_LONG: "0.5,2.5,0.05",
+              PRIX_STANDARD: "2,10,0.1",
+              PRIX_DIFFICILE: "4,20,0.2",
+              PRIX_MAISON_PETIT: "0.2,0.3,0",
+              PRIX_MAISON_GRAND: "0.35,0.75,0",
+              PLAFOND_JOUR_ANTHROPIC: "50",
+              PLAFOND_JOUR_MAISON: "20",
+            },
+            durableObjects: { TRESORERIE: "Tresorerie" },
+            outboundService: "faux-modeles",
+          },
+          {
+            // Le relais des connecteurs (lot C2.2), construit d'avance dans .essai/ ; Google est le faux fournisseur.
+            name: "megga-clone-relais",
+            modules: true,
+            scriptPath: "./.essai/relais/index.js",
+            ...COMPAT,
+            bindings: {
+              GOOGLE_CLIENT_ID: "client-essai.apps.googleusercontent.com",
+              GOOGLE_CLIENT_SECRET: "secret-client-essai",
+              GOOGLE_RETOUR: "https://app.megga.ai/api/clone/google",
+              OUTILS_RETOUR: "https://app.megga.ai/api/clone/outils",
+              COMPOSIO_API_KEY: "cle-composio-essai",
+              COMPOSIO_URL: "https://composio.example/api/v3.1",
+              GOOGLE_COMPTES_URL: "https://accounts.google.example/o/oauth2/v2/auth",
+              GOOGLE_JETONS_URL: "https://oauth2.google.example/token",
+              GOOGLE_GMAIL_URL: "https://gmail.google.example",
+              GOOGLE_AGENDA_URL: "https://agenda.google.example",
+              MICROSOFT_CLIENT_ID: "client-essai-microsoft",
+              MICROSOFT_CLIENT_SECRET: "secret-client-microsoft",
+              MICROSOFT_RETOUR: "https://app.megga.ai/api/clone/microsoft",
+              MICROSOFT_COMPTES_URL: "https://login.microsoft.example/common/oauth2/v2.0/authorize",
+              MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
+              MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
+            },
+            outboundService: "faux-modeles",
+          },
+          { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles" } },
+          { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie" } },
+        ],
+      },
+    }),
+  ],
+  // outils/ : les essais des scripts, sous Node (node --test), pas dans le moteur des Workers.
+  test: {
+    setupFiles: ["./test/preparer.ts"],
+    include: CHARGE ? ["charge/**/*.test.ts"] : ["test/**/*.test.ts"],
+    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
+  },
+}));

@@ -268,7 +268,7 @@ def test_la_configuration_des_roles():
 
 
 def test_les_consignes_par_groupe_et_le_contexte_du_tour():
-    from noyau.agent import consignes, instructions_du_tour
+    from noyau.agent import consignes, contexte_du_tour
 
     roles = CONF.les_roles()
     assert any("Les partenaires (outils de partenaires)" in c for c in consignes(CONF, roles["gestionnaire"]))
@@ -278,13 +278,15 @@ def test_les_consignes_par_groupe_et_le_contexte_du_tour():
     async def contexte(personne):
         return f"Contexte de {personne}"
 
-    f = instructions_du_tour(["a"], contexte)
-    assert run(f(run_context=Tour(MARC, "t"))) == ["a", f"Contexte de {MARC}"] and f.base == ["a"]
+    # L'heure et le Contexte partent dans le message du tour, jamais dans les consignes (le cache les relit telles quelles).
+    texte = run(contexte_du_tour("Europe/Zurich", contexte)(run_context=Tour(MARC, "t")))
+    assert texte.startswith("The current time is ") and texte.endswith(f"Contexte de {MARC}")
 
     async def panne(personne):
         raise RuntimeError("base")
 
-    assert run(instructions_du_tour(["a"], panne)(run_context=Tour(MARC, "t"))) == ["a"]
+    texte = run(contexte_du_tour("Europe/Zurich", panne)(run_context=Tour(MARC, "t")))
+    assert texte.startswith("The current time is ") and "\n" not in texte  # l'heure seule, le tour continue
 
 
 # L'accueil
@@ -403,8 +405,8 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     # La fiche : composée par le service de fiche (remplacé ici), déposée chez Meta, envoyée au partenaire
     vus = []
 
-    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=11, choisir=True):
-        vus.append((compte, slug, version, sans_prix))
+    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=None, choisir=True):
+        vus.append((compte, slug, version, sans_prix, maximum))
         return b"%PDF", "villa.pdf", {}
 
     monkeypatch.setattr(reseau_mod, "fiche_du_site", fiche)
@@ -412,7 +414,8 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     _, _, _, ids = monde.exp.pour(GREG)[-1]
     r = run(toucher(next(i for i in ids if i.endswith(":0:partenaire"))))
     assert r == "Envoyé à Marc Dupont : la fiche partenaire (sans prix, anonyme), pour la référence MBOL1E00."
-    assert vus == [("greg@agence.ch", "marbella-villa-olie", "anonyme", True)]
+    # 11 photos au plus, comme avant le 26.11.2026 : la fiche du courtier porte désormais toutes les photos du bien
+    assert vus == [("greg@agence.ch", "marbella-villa-olie", "anonyme", True, 11)]
     assert monde.exp.pour(MARC, "document")[-1][2:] == ("villa.pdf", "MEDIA1")
     assert "le courtier lui a fait envoyer la fiche du bien" in run(monde.relations.reseau.contexte_partenaire(MARC))
     # Un partenaire retiré entre-temps ne reçoit rien
@@ -800,7 +803,7 @@ def test_l_agent_reel_recoit_ses_outils_par_role(tmp_path):
     assert {"ajouter_partenaire", "repondre_partenaire", "repondre_visiteur", "envoyer_a_un_contact", "bloquer_numero", "preparer_annonce"} <= noms["gestionnaire"]
     assert noms["partenaire"] == {"chercher_biens"}  # son seul outil, pas même les rappels
     assert noms["visiteur"] == {"chercher_biens", "transmettre_contact", "demander_au_courtier"}
-    assert callable(agents["partenaire"].instructions) and "pc:" in app.state.conversations.choix
+    assert agents["partenaire"].dependencies["tour"].contexte is not None and "pc:" in app.state.conversations.choix
     assert app.state.conversations.echeances
 
 

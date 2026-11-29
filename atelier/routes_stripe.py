@@ -1,7 +1,7 @@
 """Les routes de Stripe (21.11.2026), montées par atelier/app.py.
 
-  POST /atelier/clients/{id}/stripe/lien     MEGGA : le lien de paiement de l'abonnement du client (Checkout)
-  POST /atelier/clients/{id}/stripe/portail  MEGGA : le portail du client (sa carte, ses factures, la résiliation)
+  POST /atelier/clients/{id}/stripe/lien     MEGGA ou le client (lot E4.3) : le lien de paiement de son abonnement (Checkout)
+  POST /atelier/clients/{id}/stripe/portail  MEGGA ou le client (lot E4.3) : son portail (sa carte, ses factures, la résiliation)
   POST /atelier/recharges/evaluer            MEGGA : prélève une recharge pour chaque client sous son seuil ; la porte
                                              l'appelle toutes les 5 minutes, après les alertes
   POST /stripe                               Stripe : ses événements, signés (paiement, échec, résiliation, recharge)
@@ -14,12 +14,14 @@ client, RECHARGES_MAX tentatives par mois d'abonnement, rien sans un seuil chois
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 
 from .forfaits import Abonnements, lire_catalogue, prix_du_mois, vue
@@ -33,10 +35,34 @@ ECART_S = 3600  # entre deux tentatives pour un même client
 EN_COURS_S = 24 * 3600  # une recharge sans réponse de Stripe au-delà est oubliée
 TAILLE_EVENEMENT = 256 * 1024
 JOURS_DU_MOIS = 31
+SESSION_S = 1800  # une session de paiement ouverte au client : la plus courte que Stripe accepte ; rendue telle quelle d'ici là
+
+
+def retour_client(qui, ident: str, corps: dict | None, defaut: str) -> str:
+    """Où Stripe ramène : pour la console au nom du client, son écran Abonnement (une adresse https qui finit par le sien),
+    sinon l'adresse de MEGGA (catalogue)."""
+    r = (corps or {}).get("retour")
+    if getattr(qui, "console", False) and isinstance(r, str) and r.startswith("https://") and r.endswith(f"/accueil/{ident}/abonnement"):
+        return r
+    return defaut
+
+
+def geste_client(qui) -> None:
+    """Payer et gérer son paiement : MEGGA, ou le client à travers la console, jamais un jeton confié à un logiciel."""
+    if qui.role != "megga" and not getattr(qui, "console", False):
+        raise Refus(403, "le paiement se gère depuis l'espace du client")
 
 
 def montant(centimes: int, devise: str) -> float:
     return float(centimes) if devise.upper() in SANS_CENTIMES else round(centimes / 100, 2)
+
+
+SECOND_ABONNEMENT = "second abonnement ignoré"  # ce que traiter rend ; la route du webhook l'annule alors chez Stripe
+# Une création de session réservée en base par un processus de l'atelier : tenue au plus ce temps, plus long que tous ses
+# appels à Stripe (quatre au plus, 30 s chacun) ; son auteur n'écrit sa session que s'il la tient encore.
+RESERVEE_S = 150
+ATTENTES = 20  # un autre processus crée la session : on la guette 20 fois, toutes les demi-secondes
+RESILIES = 5  # les abonnements résiliés retenus : Stripe ne rejoue un événement que trois jours
 
 
 def traiter(evenement: dict, abonnements: Abonnements) -> str:
@@ -50,7 +76,17 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
     s = abonnements.stripe(client)
     recharge = meta.get("type") == "recharge"
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
-        abonnements.ecrire_stripe(client, {**s, "client": o.get("customer"), "abonnement": o.get("subscription")})
+        sub = o.get("subscription")
+        if sub in (s.get("resilies") or []):
+            return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
+        relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None},
+                                             garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
+                                             and sub not in (actuel.get("resilies") or []))
+        if relie is None:
+            # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
+            # MEGGA rembourse le premier paiement (journal de l'atelier).
+            log.warning("second abonnement Stripe pour %s : %s", client, sub)
+            return SECOND_ABONNEMENT
         # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid.
         if o.get("payment_status") in ("paid", "no_payment_required"):
             abonnements.statut(client, "actif")
@@ -61,13 +97,24 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         devise = (o.get("currency") or "usd").upper()
         abonnements.recharger(client, int(meta.get("conversations") or 0), montant(int(o.get("amount_paid") or 0), devise),
                               "stripe", reference=o.get("id"))
-        if (s.get("recharge_en_cours") or {}).get("facture") == o.get("id"):
-            abonnements.ecrire_stripe(client, {**s, "recharge_en_cours": None})
+        facture = o.get("id")
+        abonnements.fusionner_stripe(client, lambda actuel: {
+            # la boucle des recharges ne la reposera pas « en cours » si elle arrive après (les 3 dernières)
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
+            **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge payée"
     if genre == "invoice.payment_failed" and recharge:
-        abonnements.ecrire_stripe(client, {**s, "recharge_en_cours": None,
-                                           "recharge_echec": {"quand": time.time(), "facture": o.get("id")}})
+        facture = o.get("id")
+        abonnements.fusionner_stripe(client, lambda actuel: {
+            "factures_reglees": [*[x for x in actuel.get("factures_reglees") or [] if x != facture], facture][-3:],
+            "recharge_echec": {"quand": time.time(), "facture": facture},
+            # seulement la recharge en cours de cette facture : l'échec d'une ancienne ne l'efface pas
+            **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge refusée"
+    # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
+    dorigine = o.get("id") if genre.startswith("customer.subscription.") else o.get("subscription")
+    if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
+        return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif")
         return "mois payé"
@@ -82,7 +129,14 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
             abonnements.statut(client, "actif")
         return f"abonnement {etat}"
     if genre == "customer.subscription.deleted":
-        abonnements.ecrire_stripe(client, {**s, "abonnement": None})
+        fin = o.get("id")
+        # Le sien ; ou, sans abonnement relié, un abonnement de nos liens (metadata.forfait) : jamais celui d'un autre produit.
+        ecrit = abonnements.fusionner_stripe(
+            client, lambda actuel: {"abonnement": None,
+                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:]},
+            garde=lambda actuel: actuel.get("abonnement") == fin or (not actuel.get("abonnement") and bool(meta.get("forfait"))))
+        if ecrit is None:
+            return "autre abonnement ignoré"
         abonnements.statut(client, "parti")
         return "abonnement résilié"
     return "ignoré"
@@ -91,6 +145,7 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
            stripe: Stripe | None, secret: str | None) -> None:
     verrou = asyncio.Lock()
+    sessions: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # par client, à part des recharges
 
     def branche() -> Stripe:
         if stripe is None:
@@ -100,46 +155,109 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
     async def client_stripe(ident: str, entreprise: str | None) -> dict:
         s = await bd(abonnements.stripe, ident)
         if not s.get("client"):
-            s = {**s, "client": await branche().client(ident, entreprise)}
-            await bd(abonnements.ecrire_stripe, ident, s)
+            s = await bd(abonnements.fusionner_stripe, ident, {"client": await branche().client(ident, entreprise)})
         return s
 
     def erreur(e: StripeErreur) -> Refus:
         return Refus(502, f"Stripe : {e.message}")
 
     @r.post("/clients/{ident}/stripe/lien")
-    async def lien(ident: str, qui=Depends(identite)):
-        megga(qui)
-        c = await bd(client_de, qui, ident)
+    async def lien(ident: str, qui=Depends(identite), corps: dict | None = Body(None)):
+        c = await bd(client_de, qui, ident)  # un client : le sien seulement
+        geste_client(qui)
         a = (await bd(abonnements.tous)).get(ident)
         if a is None:
             raise Refus(409, "aucun abonnement : choisissez d'abord un forfait")
         if (await bd(abonnements.stripe, ident)).get("abonnement"):
             # Un second lien créerait un second abonnement, payé deux fois : le portail change la carte ou résilie.
             raise Refus(409, "déjà abonné par Stripe : passez par le portail du client")
+        if qui.role == "client" and a.statut in ("actif", "retard"):
+            raise Refus(409, "votre abonnement est réglé autrement : écrivez à MEGGA pour payer par carte")
         catalogue = await bd(lire_catalogue, reglages)
         f = next((x for x in catalogue.forfaits if x.id == a.forfait), None)
         if f is None:
             raise Refus(409, "forfait retiré")
         annuel = a.rythme == "annuel"
         prix = round(prix_du_mois(f, a.rythme) * (12 if annuel else 1), 2)
-        try:
-            s = await client_stripe(ident, c.get("description"))
-            url = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
-                                                  catalogue.devise, annuel, catalogue.retour_paiement, f.id)
-        except StripeErreur as e:
-            raise erreur(e) from e
+        retour = retour_client(qui, ident, corps, catalogue.retour_paiement)
+        # La session ne resert que pour le même achat : un forfait, un rythme ou un prix changé entre-temps en ouvre une autre.
+        # (l'adresse de retour, longue, en empreinte : la ligne stripe reste courte)
+        achat = {"forfait": f.id, "rythme": a.rythme, "prix": prix, "devise": catalogue.devise,
+                 "retour": hashlib.sha256(retour.encode()).hexdigest()[:16]}
+        async with sessions[ident]:  # deux clics, deux onglets : une seule session de paiement ouverte à la fois
+            def reutilisable(etat: dict) -> str | None:
+                o = etat.get("session") or {}
+                return o["url"] if o.get("url") and o.get("expire", 0) > time.time() + 60 and o.get("achat") == achat else None
+
+            if url := reutilisable(await bd(abonnements.stripe, ident)):
+                return {"client": ident, "url": url}
+            # Un autre processus de l'atelier crée peut-être la même session : une réservation en base, une seule à la fois.
+            # On la guette ; libre ou abandonnée entre-temps, on la reprend.
+            for tour in range(ATTENTES + 1):
+                debut = time.time()
+                pris = await bd(abonnements.fusionner_stripe, ident, {"reservee": debut},
+                                lambda actuel: (actuel.get("reservee") or 0) < debut - RESERVEE_S)
+                if pris is not None:
+                    break
+                if tour == ATTENTES:
+                    raise Refus(409, "un paiement s'ouvre déjà : réessayez dans un instant")
+                await asyncio.sleep(0.5)
+                if url := reutilisable(await bd(abonnements.stripe, ident)):
+                    return {"client": ident, "url": url}
+            try:
+                if url := reutilisable(pris):  # relu sous la réservation : une session écrite juste avant
+                    return {"client": ident, "url": url}
+                if pris.get("abonnement"):  # relié entre-temps : aucune session à créer
+                    raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+                ouverte = pris.get("session") or {}
+                if ouverte.get("id") and ouverte.get("expire", 0) > time.time():
+                    # Un autre achat (forfait, rythme, prix changés) : l'ancienne session se ferme, elle ne sera jamais payée en plus.
+                    try:
+                        await branche().expirer_session(ouverte["id"])
+                    except StripeErreur as e:
+                        # Pas fermée : déjà payée (son abonnement arrive), ou Stripe en panne. Jamais une seconde session ouverte
+                        # à côté d'une première encore payable.
+                        log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, e.message)
+                        try:
+                            etat = await branche().etat_session(ouverte["id"])
+                        except StripeErreur as e2:
+                            raise erreur(e2) from e2
+                        if etat == "complete":
+                            raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+                        if etat != "expired":
+                            raise erreur(e) from e
+                try:
+                    s = await client_stripe(ident, c.get("description"))
+                    expire = int(time.time()) + SESSION_S
+                    session = await branche().lien_abonnement(s["client"], ident, f"{f.nom}, {'annuel' if annuel else 'mensuel'}", prix,
+                                                              catalogue.devise, annuel, retour, f.id, expire)
+                except StripeErreur as e:
+                    raise erreur(e) from e
+                url = session["url"]
+                # Seulement la session, et la réservation rendue dans la même écriture ; jamais si un abonnement a été relié
+                # pendant ce temps (le webhook), ni si la réservation n'est plus la sienne (tenue trop longtemps, reprise).
+                ecrit = await bd(abonnements.fusionner_stripe, ident,
+                                 {"session": {"id": session["id"], "url": url, "expire": expire, "achat": achat}, "reservee": None},
+                                 lambda actuel: not actuel.get("abonnement") and actuel.get("reservee") == debut)
+                if ecrit is None:  # cette session ne sera jamais payée en plus : elle se ferme
+                    try:
+                        await branche().expirer_session(session["id"])
+                    except StripeErreur as e:
+                        log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, e.message)
+                    raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
+            finally:
+                await bd(abonnements.fusionner_stripe, ident, {"reservee": None}, lambda actuel: actuel.get("reservee") == debut)
         return {"client": ident, "url": url}
 
     @r.post("/clients/{ident}/stripe/portail")
-    async def portail(ident: str, qui=Depends(identite)):
-        megga(qui)
-        await bd(client_de, qui, ident)
+    async def portail(ident: str, qui=Depends(identite), corps: dict | None = Body(None)):
+        await bd(client_de, qui, ident)  # un client : le sien seulement
+        geste_client(qui)
         s = await bd(abonnements.stripe, ident)
         if not s.get("client"):
             raise Refus(409, "ce client n'a pas encore payé par Stripe")
         try:
-            url = await branche().portail(s["client"], (await bd(lire_catalogue, reglages)).retour_paiement)
+            url = await branche().portail(s["client"], retour_client(qui, ident, corps, (await bd(lire_catalogue, reglages)).retour_paiement))
         except StripeErreur as e:
             raise erreur(e) from e
         return {"client": ident, "url": url}
@@ -180,24 +298,40 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             if tentatives >= RECHARGES_MAX:
                 faites.append({"client": ident, "resultat": "plafond du mois"})
                 continue
-            s = {**s, "derniere_tentative": maintenant, "tentatives": {mois: tentatives + 1}}
+            # La tentative posée avant de prélever, sous garde : le même abonnement, toujours actif, aucune recharge en cours
+            # posée entre-temps ; une résiliation arrivée depuis le relevé arrête tout (jamais une carte prélevée après).
+            if (await bd(abonnements.tous)).get(ident, a).statut != "actif":
+                continue
+            avant = s
+            pose = await bd(abonnements.fusionner_stripe, ident, {"derniere_tentative": maintenant, "tentatives": {mois: tentatives + 1}},
+                            lambda actuel: actuel.get("abonnement") == avant.get("abonnement")
+                            and actuel.get("derniere_tentative", 0) == avant.get("derniere_tentative", 0))
+            if pose is None:
+                continue
+            s = pose
+            change: dict = {}
             meta = {"type": "recharge", "client": ident, "conversations": f.recharge.conversations, "mois": mois}
             try:
                 moyen = await stripe.moyen_de_paiement(s["abonnement"])
                 facture = await stripe.facturer_recharge(
                     s["client"], moyen, f.recharge.prix, catalogue.devise, f"Recharge de {f.recharge.conversations} conversations",
                     meta, idem=f"recharge-{ident}-{mois}-{tentatives + 1}")
-                s["recharge_en_cours"] = {"facture": facture.get("id"), "quand": maintenant}
+                change["recharge_en_cours"] = {"facture": facture.get("id"), "quand": maintenant}
                 if facture.get("status") == "paid":  # payée tout de suite : comptée, l'événement ne la recomptera pas
                     await bd(abonnements.recharger, ident, f.recharge.conversations, f.recharge.prix, "stripe",
                              None, facture.get("id"))
-                    s["recharge_en_cours"] = None
+                    change["recharge_en_cours"] = None
                 faites.append({"client": ident, "resultat": facture.get("status") or "envoyée"})
             except StripeErreur as e:
-                s["recharge_echec"] = {"quand": maintenant, "message": e.message}
+                change["recharge_echec"] = {"quand": maintenant, "message": e.message}
                 faites.append({"client": ident, "resultat": "refusée"})
                 log.warning("recharge de %s refusée : %s", ident, e.message)
-            await bd(abonnements.ecrire_stripe, ident, s)
+            # Seulement ce que cette recharge change : une résiliation ou un paiement arrivés pendant ce temps restent ; une
+            # facture déjà réglée par son événement (arrivé avant cette écriture) n'est jamais reposée « en cours ».
+            if change:
+                await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
+                    k: v for k, v in change.items()
+                    if not (k == "recharge_en_cours" and v and v.get("facture") in (actuel.get("factures_reglees") or []))})
         return faites
 
     @app.post("/stripe")
@@ -218,5 +352,17 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return JSONResponse({"erreur": "signature"}, status_code=400)
         fait = await bd(traiter, e, abonnements)
         log.info("Stripe %s : %s", e.get("type"), fait)
+        o = (e.get("data") or {}).get("object") or {}
+        second = o.get("subscription")
+        # Seulement un abonnement payé par nos liens (metadata.forfait, posé par lien_abonnement) : jamais celui d'un autre produit.
+        if fait == SECOND_ABONNEMENT and stripe is not None and isinstance(second, str) and (o.get("metadata") or {}).get("forfait"):
+            try:  # plus aucun prélèvement sur le second ; le remboursement de son premier paiement reste à MEGGA
+                await stripe.annuler_abonnement(second)
+                log.warning("second abonnement Stripe %s annulé : à rembourser", second)
+            except StripeErreur as err:
+                if err.statut >= 500 or err.statut == 429:  # passager : Stripe renverra l'événement
+                    log.warning("second abonnement Stripe %s non annulé, nouvel essai : %s", second, err.message)
+                    return JSONResponse({"erreur": "Stripe indisponible"}, status_code=503)
+                log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, err.message)
         return {"recu": True}
 

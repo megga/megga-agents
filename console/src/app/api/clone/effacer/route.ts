@@ -1,5 +1,5 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, facteursDe, revoquerAppleDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
@@ -44,6 +44,8 @@ export async function POST(requete: Request): Promise<Response> {
       return refus(503, TC.erreurGenerale);
     }
   }
+  // Lié à Apple : l'accès de MEGGA chez Apple est coupé (le jeton gardé, révoqué) ; une panne ne retient pas la suppression.
+  await revoquerAppleDe(b, s.user.id);
   // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
   await effacerCompte(b, s.user.id);
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.

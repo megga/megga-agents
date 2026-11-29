@@ -32,3 +32,11 @@ test("un modèle inconnu ou mal nommé est refusé", () => {
     assert.equal(r.stdout.length, 0);
   }
 });
+
+test("le bilan dit les photos vraiment posées : une image que pdf-lib ne lit pas est sautée", () => {
+  const illisible = "/9j/cGFzIHVuZSBpbWFnZQ=="; // l'en-tête d'un JPEG, puis rien d'une image
+  const r = composer({ modele: "four-seasons-properties", fiche: FICHE, photos: [JPEG, illisible, JPEG], version: "anonyme" });
+  assert.equal(r.status, 0, String(r.stderr));
+  const lignes = String(r.stderr).split("\n").filter((l) => l.trim());
+  assert.deepEqual(JSON.parse(lignes.at(-1)), { photos: 2 });
+});

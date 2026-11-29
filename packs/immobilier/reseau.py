@@ -29,6 +29,7 @@ from agno.run import RunContext
 
 from noyau.whatsapp import chiffres
 
+from . import fiche as fiches
 from .annonces import Services, court, fiche_du_site, prenom_du_courtier
 from .gestion import GestionErreur
 
@@ -36,6 +37,9 @@ TYPES = ("maison", "appartement", "terrain", "bureau")
 DEVISES = ("CHF", "EUR", "AED")
 PERIODES = ("mois", "semaine", "jour", "an")
 PROPOSES = 3  # biens par demande
+# La fiche qui part à un partenaire (souvent d'office, par sa règle) : 11 photos au plus, comme avant le 26.11.2026, quand
+# la fiche du courtier est passée à toutes les photos du bien (une question ouverte chez MEGGA).
+PHOTOS_PARTENAIRE = 11
 RECHERCHES_PAR_TOUR = 3
 RECHERCHES_PAR_JOUR = 20  # recherches d'un partenaire par jour : chacune peut prévenir le courtier
 JOUR = 86400
@@ -512,8 +516,8 @@ class Reseau:
             else:
                 slug = await self.slug_par_reference(compte, x["reference"])
                 pdf, fichier, _ = await fiche_du_site(s, compte, slug, "anonyme" if option == "partenaire" else "marque", "fr",
-                                                      option == "partenaire")
-                media = await s.exp.televerser(pdf, "application/pdf", fichier)
+                                                      option == "partenaire", maximum=PHOTOS_PARTENAIRE)
+                media = await s.exp.televerser(fiches.envoyable(pdf), "application/pdf", fichier)
                 messages = [{"texte": f"{pourquoi}{transmet} la fiche de la référence {x['reference']}."},
                             {"document": media, "nom": fichier, "legende": f"Référence {x['reference']}"}]
             etat = await self.ecrire(d["partenaire"], messages, "livraison", [x["reference"]])

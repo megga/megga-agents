@@ -8,7 +8,9 @@ porte="${1:?adresse de la porte}"
 racine=$(cd "$(dirname "$0")/.." && pwd)
 for i in $(seq 1 60); do
   etats=$(cd "$racine/porte" && npx wrangler containers list 2> /dev/null | grep "megga-agents-" | awk -F'│' '{gsub(/ /,"",$4); print $4}' | sort -u)
-  if [ "$etats" = "ready" ]; then break; fi
+  # Prête : « ready » (aucun conteneur allumé) ou « active » (des conteneurs allumés, sur l'ancienne image) ; Cloudflare
+  # affiche « active » depuis novembre 2026, et l'attente ne finissait plus (22.11.2026).
+  if [ -n "$etats" ] && [ -z "$(echo "$etats" | grep -vxE 'ready|active')" ]; then break; fi
   [ "$i" = 60 ] && { echo "applications toujours pas prêtes : $etats"; exit 1; }
   echo "applications : $(echo "$etats" | tr '\n' ' ')… on attend"
   sleep 20

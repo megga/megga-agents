@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
-import { CarteClone } from "@/components/clone/carte";
+import { EntreeClone } from "@/components/clone/entree";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { etapeClone } from "@/lib/clone-garde";
+import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
 import { PremiereFois } from "./premiere-fois";
 
@@ -12,12 +13,13 @@ export default async function PagePremiereFois() {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
-  const facteurs = await facteursDe(await pret(), e.utilisateur);
+  const b = await pret();
+  const facteurs = await facteursDe(b, e.utilisateur);
   if (facteurs.cle || facteurs.code) redirect("/clone/securite");
   return (
-    <CarteClone titre={TC.securite}>
-      <PremiereFois />
-    </CarteClone>
+    <EntreeClone scene="securite" titre={TC.premiereTitre}>
+      <PremiereFois motDePasse={await aUnMotDePasse(b, e.utilisateur)} />
+    </EntreeClone>
   );
 }
 

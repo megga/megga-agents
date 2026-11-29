@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { BOUTON, CHAMP, ETIQUETTE, Erreur } from "@/components/clone/carte";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Actions, BOUTON, CHAMP, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
@@ -63,7 +63,7 @@ export function Oubli() {
     </div>
   );
   const retour = (
-    <Link href="/connexion" className="mt-1 text-center text-[13.5px] font-bold text-ink hover:underline">
+    <Link href="/connexion" className={LIEN}>
       {TC.seConnecter}
     </Link>
   );
@@ -71,17 +71,19 @@ export function Oubli() {
   if (etape === "fait")
     return (
       <div className="flex flex-col gap-3.5">
-        <p role="status" className="m-0 text-[15px] font-semibold text-ink">{TC.oubliFait}</p>
-        <Link href="/connexion" className={buttonVariants({ className: BOUTON })}>
-          {TC.seConnecter}
-        </Link>
+        <p role="status" className="m-0 text-[15px] font-medium text-ink">{TC.oubliFait}</p>
+        <Actions>
+          <Link href="/connexion" className={`${BOUTON} inline-flex items-center`}>
+            {TC.seConnecter}
+          </Link>
+        </Actions>
       </div>
     );
 
   if (etape === "code")
     return (
       <form onSubmit={changer} className="flex flex-col gap-3.5">
-        <p role="status" className="m-0 text-[15px] text-muted-ink">{TC.oubliCodeParti(courriel.trim())}</p>
+        <p role="status" className="m-0 text-[15px] leading-6 text-muted-ink">{TC.oubliCodeParti(courriel.trim())}</p>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="code" className={ETIQUETTE}>{TC.codeCourrielTitre}</Label>
           <Input id="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
@@ -89,10 +91,15 @@ export function Oubli() {
         {champMotDePasse("nouveau", TA.nouveauMotDePasse, nouveau, setNouveau)}
         {champMotDePasse("confirmation", TA.confirmerMotDePasse, confirmation, setConfirmation)}
         <Erreur texte={erreur} />
-        <Button type="submit" disabled={envoi} className={BOUTON}>{TC.oubliChanger}</Button>
-        <button type="button" disabled={envoi} className="mt-1 text-center text-[13.5px] font-bold text-ink hover:underline" onClick={() => void demander()}>
-          {TC.renvoyer}
-        </button>
+        <Actions
+          lien={
+            <button type="button" disabled={envoi} className={LIEN} onClick={() => void demander()}>
+              {TC.renvoyer}
+            </button>
+          }
+        >
+          <Button type="submit" disabled={envoi} className={BOUTON}>{TC.oubliChanger}</Button>
+        </Actions>
       </form>
     );
 
@@ -103,8 +110,9 @@ export function Oubli() {
         <Input id="courriel" type="email" required autoFocus autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
       </div>
       <Erreur texte={erreur} />
-      <Button type="submit" disabled={envoi} className={BOUTON}>{TC.oubliRecevoir}</Button>
-      {retour}
+      <Actions lien={retour}>
+        <Button type="submit" disabled={envoi} className={BOUTON}>{TC.oubliRecevoir}</Button>
+      </Actions>
     </form>
   );
 }

@@ -172,7 +172,8 @@ describe("l'inscription d'un clone", () => {
   });
 
   it("un compte de clone n'ouvre de session que par son mot de passe et sa double authentification", () => {
-    for (const ok of ["/sign-in/email", "/sign-up/email", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]) expect(sessionDeClonePermise(ok), ok).toBe(true);
+    // Google, Microsoft, Apple au retour (/callback/:id) : permis, le code suit s'il est posé (tests/fournisseurs.test.ts).
+    for (const ok of ["/sign-in/email", "/sign-up/email", "/two-factor/verify-totp", "/two-factor/verify-backup-code", "/callback/:id"]) expect(sessionDeClonePermise(ok), ok).toBe(true);
     for (const non of ["/callback/google", "/sign-in/social", "/oauth2/callback/x", "/admin/impersonate-user"]) expect(sessionDeClonePermise(non), non).toBe(false);
   });
 
@@ -182,11 +183,11 @@ describe("l'inscription d'un clone", () => {
     await expect(gardeClone()).rejects.toThrow("redirect:/clone/inscription");
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
     expect(await gardeClone()).toMatchObject({ etape: "pret", deuxFacteurs: false });
-    expect(await PageSecuriteClone()).toBeTruthy(); // proposée, pas imposée
+    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy(); // proposée, pas imposée
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
     expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
     // Posée ou non, Sécurité reste ouverte : les clés d'accès et la double authentification s'y gèrent.
-    expect(await PageSecuriteClone()).toBeTruthy();
+    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy();
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {
