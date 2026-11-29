@@ -738,6 +738,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
                                       parrainages=parrainages, porte=porte)
     au_demarrage.append(rattrapage.boucle)
+    app.state.rattrapage = rattrapage
     app.include_router(r)
     return app
 

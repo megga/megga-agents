@@ -445,6 +445,52 @@ def test_une_cle_sans_droit_sur_les_evenements_ne_ferme_pas_la_route(atelier):
     assert statut(t) == "actif"
 
 
+def test_l_etat_du_rattrapage_se_lit_par_megga_seulement(atelier):
+    """Le déroulé 12 vérifie le rattrapage après la bascule de l'atelier : /sante n'est pas joignable par l'opérateur."""
+    from test_lot5 import jeton_client
+
+    t = atelier
+    t.stripe.evenements = [recharge_payee("evt_r9", "in_r9", int(time.time()) + 5)]
+    with relancer(t) as t2:
+        assert evenement(t2, "checkout.session.completed", PAYE).status_code == 200
+        etat = t2.get("/atelier/stripe/rattrapage", headers=MEGGA).json()
+        assert etat == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 1, "traites": 1}, etat
+        assert t2.get("/atelier/stripe/rattrapage", headers=jeton_client(t2)).status_code == 403
+        assert t2.get("/atelier/stripe/rattrapage", headers={**MEGGA, "x-megga-client": "exemple"}).status_code == 403
+
+
+def test_deux_rattrapages_ne_tournent_jamais_ensemble(atelier):
+    """Ma relecture : la boucle du démarrage et la route menaient chacune un rattrapage, en même temps : un second
+    abonnement annulé deux fois chez Stripe, et le registre qui finissait par dire « non annulé ». Un seul passage à la
+    fois ; l'autre l'attend."""
+    import asyncio
+
+    from atelier import routes_stripe
+    from atelier.evenements import Evenements
+
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    t.stripe.evenements = [{"id": "evt_second", "object": "event", "type": "checkout.session.completed", "created": int(time.time()) + 5,
+                            "data": {"object": {**PAYE, "subscription": "sub_2"}}}]
+    vrai = t.stripe.liste
+
+    def lente(r):  # Stripe répond lentement : les deux passages se chevauchent
+        time.sleep(0.3)
+        return vrai(r)
+
+    t.stripe.liste = lente
+    app = creer_atelier({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": t.url, "STRIPE_CLE": "sk_test_essai", "STRIPE_SIGNATURE": SECRET},
+                        porte=t.porte, transport_stripe=httpx.MockTransport(t.stripe))
+
+    async def deux_passages():
+        await asyncio.gather(app.state.rattrapage.boucle(), app.state.rattrapage.boucle())
+
+    asyncio.run(deux_passages())
+    annulations = [p for m, p, _, _ in t.stripe.appels if m == "DELETE"]
+    assert annulations == ["/v1/subscriptions/sub_2"], annulations
+    assert Evenements(t.url).fait("evt_second") == routes_stripe.SECOND_ANNULE
+
+
 def test_la_liste_des_evenements_par_pages_du_plus_ancien_au_plus_recent():
     """GET /v1/events rend les plus récents d'abord, par pages de 100 : le rattrapage les reprend toutes et les remet dans
     l'ordre de création ; à la même seconde, l'ordre de Stripe est gardé."""

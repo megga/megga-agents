@@ -5,6 +5,7 @@
   POST /atelier/recharges/evaluer            MEGGA : prélève une recharge pour chaque client sous son seuil ; la porte
                                              l'appelle toutes les 5 minutes, après les alertes
   POST /stripe                               Stripe : ses événements, signés (paiement, échec, résiliation, recharge)
+  GET  /atelier/stripe/rattrapage            MEGGA : l'état du rattrapage des événements depuis le démarrage (phase 5 de la base)
 
 Le statut d'un abonnement suit Stripe : payé, actif ; échec de paiement, en retard ; résilié, parti. Une recharge n'est
 comptée qu'une fois sa facture payée (l'événement), une seule fois par facture. Garde-fous : une tentative par heure et par
@@ -473,6 +474,11 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             log.warning("rattrapage des événements de Stripe : %d traité(s) sur %d relu(s)", traites, len(liste))
 
     async def une_fois() -> bool:
+        # Un seul passage à la fois (la boucle du démarrage, une route) : un autre en cours est attendu, jamais doublé (deux
+        # passages ensemble annulaient deux fois un second abonnement ; relecture de la phase 5). Sur une même boucle
+        # asyncio, le test et la pose qui suivent ne sont séparés par aucune attente.
+        while etat["en_cours"]:
+            await asyncio.sleep(0.05)
         if etat["ouvert"]:
             return True
         etat["en_cours"] = True
@@ -500,15 +506,17 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         au plus."""
         if etat["ouvert"]:
             return True
-        fin = time.monotonic() + delai
-        while etat["en_cours"]:
-            if time.monotonic() >= fin:
-                return False
-            await asyncio.sleep(0.05)
         try:
-            return await asyncio.wait_for(une_fois(), max(0.1, fin - time.monotonic()))
+            return await asyncio.wait_for(une_fois(), delai)
         except asyncio.TimeoutError:
             return False
+
+    @r.get("/stripe/rattrapage")
+    async def etat_du_rattrapage(qui=Depends(identite)):
+        """MEGGA : où en est le rattrapage des événements de Stripe depuis le démarrage (la route ouverte, le rattrapage fait,
+        la dernière erreur, les événements relus et traités) ; à lire après une bascule de l'atelier (déroulé 12)."""
+        megga(qui)
+        return {k: etat[k] for k in ("ouvert", "rattrape", "erreur", "lus", "traites")}
 
     async def boucle() -> None:
         """Au démarrage du serveur : le rattrapage, réessayé de plus en plus tard jusqu'à réussir ; la route l'attend."""
