@@ -30,7 +30,7 @@ porte "$PORTE/admin/clients/<id>/base"
 
 ## 1. Les seaux, leurs verrous et leurs règles de cycle de vie
 
-Sur l'accord de Julien, une fois, avant le déploiement qui les lie (sans eux, `wrangler deploy` échoue). Depuis `porte/`. Les quatre seaux de `porte/wrangler.jsonc` :
+Sur l'accord de Julien, une fois, avant le déploiement qui les lie (sans eux, `wrangler deploy` échoue). Depuis `porte/`. **Fait le 29.11.2026** ([phase-3.md](phase-3.md), 6). Les quatre seaux de `porte/wrangler.jsonc` :
 
 ```bash
 npx wrangler r2 bucket create megga-recopies-eu --jurisdiction eu
@@ -291,7 +291,7 @@ Plan, 6.2 et 6.3 ; [phase-4.md](phase-4.md) ; ADR-017. Une seule bascule par jou
 
 **Ce qui est fait ou ordonné par Julien seul** : la branche Neon de l'instant, le retrait et le retour du droit d'écriture du rôle Neon du client (les seules écritures chez Neon en production, avec le retour arrière), et pour Four Seasons Properties toute action qui le touche (annoncée d'abord, faite sur son accord).
 
-**Préalables, une fois** : avant le déploiement, vérifier qu'aucune cellule ne partage sa base Neon avec une autre (un client renommé, une base copiée pour un essai) : le premier démarrage sur la nouvelle image pose le propriétaire dans la base, et le noyau refuse de démarrer sur la base d'un autre (phase-4.md, 5.7). Puis les phases 1 à 4 déployées (« Fusionne et déploie » ; elles sont fusionnées dans `main` depuis le 29.11.2026), les seaux et leurs verrous posés, la clé des sauvegardes, le client des exercices et ses exercices réussis (phase-3.md, 6). La nouvelle image servie : une amorce qui ne sait pas servir la migration (une image d'avant, servie un moment après un déploiement) est refusée tout de suite, la migration en échec sans rien toucher ; une image sans amorce est arrêtée après 6 minutes.
+**Préalables, une fois** : avant le déploiement, vérifier qu'aucune cellule ne partage sa base Neon avec une autre (un client renommé, une base copiée pour un essai) : le premier démarrage sur la nouvelle image pose le propriétaire dans la base, et le noyau refuse de démarrer sur la base d'un autre (phase-4.md, 5.7). Puis les phases 1 à 4 déployées (« Fusionne et déploie » ; elles sont fusionnées dans `main` depuis le 29.11.2026), les seaux et leurs verrous posés (le 29.11.2026), la clé des sauvegardes, le client des exercices et ses exercices réussis (phase-3.md, 6). La nouvelle image servie : une amorce qui ne sait pas servir la migration (une image d'avant, servie un moment après un déploiement) est refusée tout de suite, la migration en échec sans rien toucher ; une image sans amorce est arrêtée après 6 minutes.
 
 ### 1. Préparer
 

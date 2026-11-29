@@ -2,7 +2,7 @@
 
 28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée ; fusionné dans `main` le 29.11.2026 (PR 254), sur l'ordre de Julien ; aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
 
-**État : fini, en attente du « go » de Julien pour la phase 2.** Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attend Julien (section 4).
+**État : fini, en attente du « go » de Julien pour la phase 2.** Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attendait Julien (section 4) : faite le 29.11.2026, sur son accord ([phase-3.md](phase-3.md), 6).
 
 ## 1. Ce qui est fait
 
@@ -170,7 +170,7 @@ Le banc `megga-agents-banc`, déployé le 28.11.2026 vers 09 h UTC (versions `45
 | L'arrêt par la plateforme mesuré | **tenu en partie** : un déploiement du Worker n'arrête ni ne signale un conteneur (mesuré) ; un déploiement qui change l'image n'est pas essayé (la porte redémarre elle-même) ; la maintenance d'un hôte n'est pas documentée ni provocable : le RPO de 2.2 reste le pire cas |
 | La place libre sur le disque mesurée | **tenu** : 3,25 Go libres sur un conteneur `basic` avec l'image de production |
 | Une revue de sécurité écrite sans constat ouvert | **tenu** (section 5.1) : 14 constats corrigés avec leurs essais, 3 acceptés avec leur raison ; les points à vérifier vérifiés sur le banc |
-| Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **non créés** : décision de Julien (section 6) |
+| Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **créés le 29.11.2026**, sur l'accord de Julien ([phase-3.md](phase-3.md), 6) |
 
 ## 5. Les risques
 
@@ -217,7 +217,7 @@ Mis à jour dans le plan (section 9) : R3, R11, R13, R16 et R17 modifiés ; R19 
 ## 6. Ce que Julien doit décider avant la phase suivante
 
 1. **Le « go » de la phase 2** (la portabilité, sur une branche Neon de `megga-estates` créée sans expiration, sur son accord).
-2. **Les seaux de production** `megga-recopies-eu` et `megga-recopies-us` (plan, question 6), à créer avant de déployer cette PR : sans eux, `wrangler deploy` de la porte échoue. Ils n'ont ni verrou ni règle de cycle de vie (Litestream compacte et efface lui-même, plan 5.10).
+2. **Les seaux de production** `megga-recopies-eu` et `megga-recopies-us` (plan, question 6), à créer avant de déployer cette PR : sans eux, `wrangler deploy` de la porte échoue. Ils n'ont ni verrou ni règle de cycle de vie (Litestream compacte et efface lui-même, plan 5.10). **Créés le 29.11.2026**, sur l'accord de Julien, avec la seule règle des envois abandonnés écrite depuis au déroulé 1 ([phase-3.md](phase-3.md), 6).
 3. **La migration 0005 de l'annuaire**, à appliquer avant de passer une cellule à l'option B (phase 3), sur son accord.
 4. **Le banc** (question 8) : il reste déployé, ses trois cellules gelées et sans conteneur. Son seau garde des données fabriquées, sous `clients/b1-phase1/`, `clients/deploiement/`, `clients/mesures/`, `clients/essai-pagination/` (1 205 petits fichiers) et `essais-phase-1/`, et celles de la phase 0. Le garder pour les exercices de la phase 3, ou le supprimer (sur son accord écrit pour cette suppression).
 5. **Litestream sous un autre utilisateur Unix** (ADR-008), puisque la plateforme n'a pas de restriction de ptrace : pour que même un code malveillant dans le noyau ne puisse pas lire le secret. Le prix : l'amorce démarre en root puis baisse ses droits, ce qui change l'image pour les installations chez les clients (Helm `runAsNonRoot`, Compose) ; une variante d'image propre à Cloudflare l'éviterait. À trancher avant la phase 4 (la migration des clients).
