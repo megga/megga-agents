@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
-import { BOUTON, Erreur } from "@/components/clone/carte";
+import { Actions, BOUTON2, Erreur } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
@@ -19,7 +19,7 @@ import { MiseEnPlace } from "./mise-en-place";
  */
 const SANS_FACTEUR = { cle: false, code: false };
 
-export function PremiereFois() {
+export function PremiereFois({ motDePasse = true }: { motDePasse?: boolean }) {
   const { demanderPreuve, fenetre } = useAvecPreuve(SANS_FACTEUR);
   const [appli, setAppli] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -41,20 +41,25 @@ export function PremiereFois() {
     setErreur(TS.erreurCle);
   }
 
-  if (appli) return <MiseEnPlace />;
+  if (appli) return <MiseEnPlace motDePasse={motDePasse} />;
+  // Deux choix en lignes (la clé d'abord, recommandée), puis « Passer » : la toile, « Sécurisez votre compte ».
+  const choix = "flex w-full items-center justify-between gap-3 rounded-2xl bg-champ p-4 text-left text-[15px] leading-5 font-medium text-ink hover:bg-hover disabled:opacity-60";
   return (
     <div className="flex flex-col gap-3.5">
       {fenetre}
-      <Button type="button" disabled={envoi} className={BOUTON} onClick={() => void ajouter()}>
-        {TS.ajouterCle}
-      </Button>
+      <button type="button" disabled={envoi} className={choix} onClick={() => void ajouter()}>
+        {TC.premiereCle}
+        <span className="flex-none rounded-full bg-bleu px-2.5 py-1 text-[12px] leading-4 font-medium text-on-bleu">{TC.recommande}</span>
+      </button>
+      <button type="button" disabled={envoi} className={choix} onClick={() => setAppli(true)}>
+        {TC.premiereAppli}
+      </button>
       <Erreur texte={erreur} />
-      <Button type="button" variant="outline" className="h-11 rounded-full text-[15px] font-semibold" onClick={() => setAppli(true)}>
-        {TC.avecAppli}
-      </Button>
-      <Button type="button" variant="ghost" className="h-10 rounded-full text-muted-ink" onClick={allerAuClone}>
-        {TC.passer}
-      </Button>
+      <Actions>
+        <Button type="button" className={BOUTON2} onClick={allerAuClone}>
+          {TC.passer}
+        </Button>
+      </Actions>
     </div>
   );
 }

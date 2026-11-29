@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
-import { CarteClone } from "@/components/clone/carte";
+import { EntreeClone } from "@/components/clone/entree";
 import { facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { etapeClone } from "@/lib/clone-garde";
+import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
 import { PremiereFois } from "./premiere-fois";
 
@@ -13,18 +14,19 @@ export default async function PagePremiereFois({ searchParams }: PageProps<"/clo
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
-  const facteurs = await facteursDe(await pret(), e.utilisateur);
+  const b = await pret();
+  const facteurs = await facteursDe(b, e.utilisateur);
   if (facteurs.cle || facteurs.code) redirect("/clone/securite");
   const ignore = (await searchParams).parrainage === "ignore";
   return (
-    <CarteClone titre={TC.securite}>
+    <EntreeClone scene="securite" titre={TC.premiereTitre}>
       {ignore && (
-        <p role="status" className="m-0 mb-4 text-center text-[13.5px] font-semibold text-muted-ink">
+        <p role="status" className="m-0 mb-4 text-[13.5px] font-semibold text-muted-ink">
           {TC.parrainageIgnore}
         </p>
       )}
-      <PremiereFois />
-    </CarteClone>
+      <PremiereFois motDePasse={await aUnMotDePasse(b, e.utilisateur)} />
+    </EntreeClone>
   );
 }
 
