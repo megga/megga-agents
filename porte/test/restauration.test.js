@@ -1148,3 +1148,33 @@ test("un arrêt doux du gel encore dans son attente finit avant le lancement du 
     delete globalThis.scheduler;
   }
 });
+
+test("un gel encore en attente d'un démarrage n'arrête pas le service « restauration » lancé entre-temps (relecture des corrections de la phase 4)", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await ecrire(o.a.recopie(), 1);
+  await o.a.arreterEnDouceur("essai");
+  // Un démarrage du service normal : le conteneur lancé, la sonde de santé qui attend.
+  let lacher;
+  const sonde = new Promise((r) => (lacher = r));
+  const demarrer = o.a.demarrer;
+  o.a.demarrer = async () => {
+    await demarrer();
+    await sonde;
+  };
+  const demarrage = o.a.pret().catch((e) => e);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(o.c.running, true, "le service normal démarre");
+  const gel = o.a.geler("enquête");
+  await new Promise((r) => setTimeout(r, 0));
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm(); // arrête le service normal, lance le service « restauration »
+  assert.equal(o.c.running, true);
+  lacher();
+  const g = await gel;
+  await demarrage;
+  assert.deepEqual([g.arret, g.restauration], [null, true]);
+  assert.equal(o.c.running, true, "le service « restauration » tourne encore");
+  assert.equal((await o.a.recopie().charger()).bail?.service, "restauration");
+});

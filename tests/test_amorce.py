@@ -787,3 +787,24 @@ def test_le_service_migration_rend_les_ecarts_a_l_objet(tmp_path, monkeypatch, e
     assert rapports == [("/_migration", rapports[0][1])] and rapports[0][1]["ecarts"] == ["megga_regles"], rapports
     if etape == "retour":
         assert appels[1:] == [("registre", SECRET_ESSAI), ("rejeu", registre), ("revenir", registre)], appels
+
+
+def test_litestream_est_lance_sans_l_adresse_neon(monkeypatch, tmp_path):
+    """La garde de l'adresse Neon, à son emploi (relecture des corrections de la phase 4) : la restauration et la recopie
+    du service « migration » lancent Litestream sans DATABASE_URL_NEON."""
+    monkeypatch.setenv("DATABASE_URL_NEON", "postgresql://role:secret@ep-essai.example.invalid/essai")
+    vus: list = []
+
+    class Arreter(Exception):
+        pass
+
+    def faux_popen(args, **k):
+        vus.append((args[1], "DATABASE_URL_NEON" in k["env"]))
+        raise Arreter()
+
+    monkeypatch.setattr(amorce.subprocess, "Popen", faux_popen)
+    with pytest.raises(Arreter):
+        amorce.restaurer(str(tmp_path / "base.db"), 2, 5, SECRET_ESSAI)
+    with pytest.raises(Arreter):
+        amorce.recopier_et_finir(str(tmp_path / "base.db"), {"lignee": 2, "secret": SECRET_ESSAI}, threading.Event())
+    assert vus == [("restore", False), ("replicate", False)], vus
