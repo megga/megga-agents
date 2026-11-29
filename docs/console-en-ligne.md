@@ -20,6 +20,9 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
 | `BETTER_AUTH_SECRET` | secret, tiré au hasard | `secrets.sh` |
 | `CONSOLE_BASE_URL` | secret : l'adresse de la base Neon | `secrets.sh` |
 | `ATELIER_JETON` | secret, facultatif : le jeton MEGGA de l'atelier | `secrets.sh` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets, facultatifs : « Continuer avec Google » (connexion des clients) | `secrets.sh` |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | secrets, facultatifs : « Continuer avec Microsoft » (`common` sans locataire) | `secrets.sh` |
+| `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_APP_ID` | secrets, facultatifs : « Continuer avec Apple » ; la clé .p8 par l'environnement (`APPLE_PRIVATE_KEY="$(cat AuthKey_….p8)" ./secrets.sh`) | `secrets.sh` |
 | `COURRIEL_URL` | `http://courriel.interne/envoyer` : les courriels, remis au Worker, qui les envoie par sa liaison `COURRIEL` (Email Service, sans jeton), de `code@notifications.megga.ai` | le Worker |
 
 Sans `BETTER_AUTH_SECRET` ou sans `CONSOLE_BASE_URL`, le Worker ne démarre pas le conteneur et répond la page d'attente : la console n'écrit jamais dans un fichier du conteneur, perdu à la veille.
