@@ -16,7 +16,7 @@ Les mêmes chiffres dans les trois devises : **dollars hors taxes** aux États-U
 | | **À l'usage** | **Plus** | **Pro** | **Ultra** |
 |---|---|---|---|---|
 | Prix par mois | 0, on paie ce qu'on consomme | 20 | 100 | 200 |
-| À l'année | | 200 (deux mois offerts) | 1 000 | 2 000 |
+| À l'année (deux mois offerts) | | 199, soit 16,58 par mois | 990, soit 82,50 par mois | 1 990, soit 165,83 par mois |
 | Crédits compris | aucun | 400 | 2 000 | 4 500 |
 | Prix d'un crédit compris | | 5 centimes | 5 centimes | 4,4 centimes |
 | **Le crédit au-delà, à l'usage** | **8 centimes** | **6 centimes** | **5,5 centimes** | **5 centimes** |
@@ -195,7 +195,30 @@ Avec ces poids, 400 crédits font environ **275 tâches par mois**, soit 9 par j
 
 Les frais de Stripe sur une tranche de 10 (0,30 $ fixes) sont comptés dans les 3 %.
 
-**Même le titulaire qui consomme tout laisse une marge** (32 à 39 % en Europe). L'abonnement annuel (deux mois offerts) réduit le revenu net d'environ 17 % : au plafond, la marge reste positive (environ 20 à 27 % en Europe), et l'usage typique garde 61 à 68 %.
+**Même le titulaire qui consomme tout laisse une marge** (32 à 39 % en Europe). L'abonnement annuel (deux mois offerts) réduit le revenu net d'environ 17 % : au plafond, la marge reste positive (environ 19 à 26 % en Europe), et l'usage typique garde 61 à 68 %.
+
+### L'abonnement annuel : deux mois offerts
+
+Décision de Thomas (29.11.2026) : **l'année coûte un peu moins de dix mois**, soit **199 pour Plus, 990 pour Pro, 1 990 pour Ultra** (17 % de remise environ). La toile et le site, qui affichaient 192, 960 et 1 920 (20 % de remise), s'alignent sur ces prix. Deux raisons : « deux mois offerts » se comprend tout de suite, et la marge au plafond garde 3 points de plus.
+
+Les crédits restent ceux du mois (400, 2 000, 4 500), rendus chaque mois : l'année ne donne pas 12 mois de crédits d'un coup, et un mois non consommé ne se reporte pas.
+
+Marges en Europe (TTC, TVA à 20 %, frais de Stripe sur un seul prélèvement par an), crédit à 2,3 centimes :
+
+| | Revenu net par mois (Plus / Pro / Ultra) | Marge typique | Marge au plafond |
+|---|---|---|---|
+| Mensuel | 15,77 / 80,03 / 160,37 $ | 67 / 73 / 71 % | 32 / 39 / 33 % |
+| **Annuel à 199 / 990 / 1 990** | **13,30 / 66,25 / 133,19 $** | **61 / 68 / 65 %** | **19 / 26 / 19 %** |
+| Annuel à 192 / 960 / 1 920 (écarté) | 12,83 / 64,24 / 128,51 $ | 59 / 67 / 64 % | 16 / 24 / 16 % |
+| Annuel à 199 / 990 / 1 990, **sans les poids du lancement** (crédit à 3,4 centimes) | 13,30 / 66,25 / 133,19 $ | 48 / 54 / 51 % | **environ -14 / -7 / -18 %** |
+
+**L'annuel est le premier touché par le cas qui casse la grille** (plus bas) : sans le poids de 2 crédits pour une réponse dans le style du titulaire, un abonné annuel qui consomme tout coûte plus qu'il ne rapporte. Raison de plus pour relire les poids chaque mois.
+
+**La trésorerie** : l'argent de l'année arrive d'un coup, mais il paie douze mois de service. On le compte mois par mois (produits constatés d'avance), pas comme une recette du mois où il arrive.
+
+**Le remboursement d'un annuel** (proposé, à valider avec le juriste) : on rend ce qui reste, une fois les mois entamés recomptés **au prix mensuel**. Un Plus annuel à 199 résilié après trois mois garde 3 × 20 = 60 et rend 139. Payer l'année pour se faire rembourser ensuite ne rapporte donc rien. Une erreur de notre part (double prélèvement, panne) se rembourse en entier. Tout remboursement passe par un avoir de Stripe, pour que la TVA suive.
+
+**Le renouvellement** : un courriel avant chaque échéance annuelle, avec le prix et le lien pour résilier. En France, la loi Chatel l'impose (entre un et trois mois avant la date limite de résiliation) ; d'autres pays ont leurs règles, comme l'Allemagne, où un contrat reconduit se résilie ensuite à tout moment avec un mois de préavis. Le juriste fixe le délai par pays.
 
 ### Le cas qui casse la grille
 
