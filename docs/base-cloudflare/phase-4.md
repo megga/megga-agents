@@ -1,8 +1,8 @@
 # Phase 4 : la migration du plan de données, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Rien n'est déployé ni fusionné. Chez Neon, aucune écriture ni aucune branche : deux lectures du seul catalogue, en session en lecture seule (2.3). Four Seasons Properties n'est pas touché.
+28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Rien n'est fusionné, ni déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
 
-**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). Elle demande d'abord ce que la phase 3 attend encore : les seaux, la clé des sauvegardes, la chaîne des PR réglée, « Fusionne et déploie », le client des exercices et ses exercices. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
+**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : les seaux, la clé des sauvegardes, la chaîne des PR réglée, « Fusionne et déploie », le client des exercices et ses exercices. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
 
 ## 1. Ce qui est fait
 
@@ -16,16 +16,18 @@
 | `noyau/stockage.py` | aucune connexion gardée pour une session en lecture seule (R37) |
 | `scripts/droits_neon.py` | le droit d'écriture sur la base Neon d'un client : lire, retirer (la base en lecture seule par défaut, les autres sessions du rôle fermées), rendre ; seulement sur la base qui garde ce client pour propriétaire (Julien) |
 | `scripts/suivre_migration.py` | le journal de pilotage et le compte rendu de réconciliation d'un client |
-| `banc/scenario_phase4.py`, `banc/src/*` | la migration et le retour sur le banc, depuis la branche Neon gardée (non lancé : question 17) |
+| `banc/scenario_phase4.py`, `banc/src/*` | la migration et le retour sur le banc, depuis la branche Neon gardée (lancé le 29.11.2026 : 2.5) ; depuis l'essai, un user-agent nommé (Cloudflare refusait celui de urllib) et le nombre de sessions fermées gardé |
+| `scripts/suivre_migration.py` (29.11.2026) | le même user-agent nommé ; l'essai du journal le vérifie |
+| `docs/base-cloudflare/mesures/banc-phase4-2026-11-29.json` | les mesures de l'essai sur le banc |
 | `tests/test_migration.py`, `porte/test/migration.test.js`, `porte/test/outils/serveur-reserve.js`, `tests/test_amorce.py` | les essais (section 2) |
 | `docs/base-cloudflare/deroules.md` | le déroulé 11 : préparer, geler, retirer le droit, migrer, suivre, basculer, surveiller, le retour arrière ; le canari ; la répétition de Four Seasons Properties |
-| `docs/base-cloudflare/README.md` | 5.6, 6.2 (ce qui est construit), ADR-017 et 018, R9 à R11 et R15 modifiés, R37 à R41 nouveaux, questions 15 à 17, l'historique |
+| `docs/base-cloudflare/README.md` | 5.6, 6.2 (ce qui est construit), ADR-017 et 018, R9 à R11 et R15 modifiés, R37 à R41 nouveaux, questions 15 à 18, l'historique |
 
-Commits sur `megga/base-phase-4-2a313b` (base : `megga/base-phase-3-455746`, PR 256) : `61604e8` (l'outillage), `894719b` (deux défauts de ma relecture), `fc6ffbf` (le point d'accès direct de Neon, la mesure), `eb8de78` (le premier jet de ce compte rendu), `0ae8893` (la première relecture), puis celui de la seconde relecture et de ce compte rendu (section 5).
+Commits sur `megga/base-phase-4-2a313b` (base : `megga/base-phase-3-455746`, PR 256) : `61604e8` (l'outillage), `894719b` (deux défauts de ma relecture), `fc6ffbf` (le point d'accès direct de Neon, la mesure), `eb8de78` (le premier jet de ce compte rendu), `0ae8893` (la première relecture), `236dfa5` (la seconde relecture et ce compte rendu, section 5), puis celui de l'essai sur le banc (2.5 et 5.5).
 
 ## 2. Mesuré
 
-Lieu, sauf mention : le Mac de développement (Apple M, macOS), Python 3.12.13, Node 26.13.0, Litestream 0.5.18 (`litestream-0.5.18-darwin-arm64.tar.gz`, SHA-256 `6d3e0875e5416628ef3d274e8f7bb0ecc2a19cbbe76b9ba43efe9901d82a5c84`, vérifié avant emploi), Postgres 17.12 local (Docker) à la place de Neon (Neon est en Postgres 18 : mesuré, 2.3). Date : 28.11.2026. Le banc n'a pas été redéployé (question 17) : rien n'est mesuré sur la plateforme.
+Lieu, sauf mention : le Mac de développement (Apple M, macOS), Python 3.12.13, Node 26.13.0, Litestream 0.5.18 (`litestream-0.5.18-darwin-arm64.tar.gz`, SHA-256 `6d3e0875e5416628ef3d274e8f7bb0ecc2a19cbbe76b9ba43efe9901d82a5c84`, vérifié avant emploi), Postgres 17.12 local (Docker) à la place de Neon (Neon est en Postgres 18 : mesuré, 2.3). Date : 28.11.2026. Sur la vraie plateforme, le 29.11.2026 : 2.5.
 
 ### 2.1 La migration de bout en bout
 
@@ -68,13 +70,61 @@ La première version de l'essai de la copie vérifiait aussi que la session de l
 | Le noyau sur Postgres 17 local | `TEST_POSTGRES_URL=… MEGGA_LITESTREAM_ESSAI=<binaire> .venv/bin/python -m pytest -q` (une base neuve) | 848 réussis, 4 sautés (825 et 12 à la fin de la phase 3, sans Litestream : ses 5 exercices sautés) |
 | La porte | `cd porte && npm test` | 170 réussis (148 à la fin de la phase 3) |
 | Après la dernière retouche (le compte des sessions, `noyau/migration.py` et `scripts/droits_neon.py` seuls) | `tests/test_migration.py tests/test_amorce.py tests/test_exercices.py`, Postgres et Litestream | 37 réussis |
+| Après l'essai sur le banc (le user-agent, 29.11.2026) | `tests/test_migration.py`, Postgres local (une base neuve) et Litestream | 15 réussis ; l'essai du user-agent rouge sur `236dfa5` (« Python-urllib/3.12 ») |
 | Les essais des relectures sur le code d'avant | une copie de `porte/` à `61604e8`, `eb8de78` ou `0ae8893`, les essais d'aujourd'hui ; le `stockage.py` de `1bebc9c` | rouges : les 2 de ma relecture sur `61604e8` ; les 5 de la première sur `eb8de78` ; 3 de la seconde sur `0ae8893` (section 5.3) ; la session en lecture seule sur `1bebc9c` (2.2) |
+
+### 2.5 Sur la vraie plateforme (le banc, 29.11.2026)
+
+Sur l'accord de Julien (29.11.2026, « Oui, fais tout »), un pas à la fois, chacun vérifié avant le suivant. Lieu : le banc `megga-agents-banc` (conteneurs `basic`, juridiction UE, amd64 natif) et la branche Neon `base-phase-2-megga-estates` (`br-rapid-frost-ba5osx5k`, `aws-eu-central-1`), base `megga_estates` ; les commandes lancées depuis le Mac de développement. Résultat : [mesures/banc-phase4-2026-11-29.json](mesures/banc-phase4-2026-11-29.json).
+
+1. **Le mot de passe du rôle, changé sur la branche seulement.** Une branche garde au départ celui de la production, qui ouvre toutes les bases des clients. Une session sur le point d'accès de la branche (`ep-dark-resonance-bamp70kr` ; le script refuse tout autre hôte), puis `ALTER ROLE CURRENT_USER WITH PASSWORD` : un mot de passe tiré au hasard (256 bits), gardé dans un fichier 0600 du dossier temporaire de la session, jamais affiché. Vérifié : l'ancien mot de passe est refusé sur la branche ; la production l'accepte toujours (une session en lecture seule, `SELECT 1` sur `neondb`). Chez Neon, les rôles appartiennent à une branche (« Manage roles », lu le 29.11.2026).
+2. **La branche lue** (`droits_neon.py … megga_estates megga-estates lire`) : 43 tables, à la version 3, celle de l'image. **Mais la base ne gardait aucun propriétaire**, et l'outil refusait (« la base ne garde aucun propriétaire : rien n'est changé »). La branche copie la base de production du 28.11.2026, et le code de production ne pose pas encore le propriétaire : le noyau le pose au premier démarrage sur la nouvelle image. Après ce démarrage (point 4), l'outil dit `proprietaire_conforme: true`, et refuse un autre client.
+3. **Le banc redéployé** depuis `banc/` (`npx wrangler deploy`, Wrangler 4.162.0), avec le code de `236dfa5`, de 10 h 09 à 10 h 13 UTC (l'image construite par Docker sur ce poste) : version `ff7a76ee`, image `sha256:0e45a0b825aa…`. Puis une cellule témoin (`p4-sonde`) démarrée six fois sur l'option B, de 10 h 17 à 10 h 28 UTC : chaque démarrage a reçu la nouvelle image (l'amorce annonce `[1, 2, 3]`), en 10,3 à 14,6 s. Cette fois, la nouvelle image est servie dès trois minutes après le déploiement (plus de 10 minutes en phase 3). La cellule témoin est gelée, sans conteneur.
+4. **L'adresse de la branche posée dans la cellule `megga-estates`** (son seul secret), par la fonction du scénario qui refuse l'hôte et le mot de passe de la production. Un premier tour : le noyau démarre sur la branche et répond « Reçu 1 message(s) » (11,7 s, démarrage à froid compris). Il tourne sur une copie de vraies données, mais rien ne part vers une personne : le banc n'a ni jeton de Meta ni Composio, et un faux Claude répond.
+5. **Le scénario**, de 10 h 29 à 10 h 35 UTC : `.venv/bin/python -I banc/scenario_phase4.py <banc> <fichier du jeton> .env.local <fichier de la branche> megga_estates megga-estates <sortie>`.
+
+| Étape | Durée | Ce qui est vérifié |
+|---|---|---|
+| Deux tours sur Neon | 18,2 s (démarrage à froid sur la branche), puis 1,0 s | « Reçu 2 », puis « Reçu 3 » |
+| Le gel | 5,6 s | l'arrêt doux du conteneur |
+| Le droit d'écriture retiré (`ALTER DATABASE … SET default_transaction_read_only = on`, puis les autres sessions fermées) | 0,6 s | **accepté par Neon** : une session neuve trouve la base en lecture seule, aucune autre session |
+| La migration, de la demande à la bascule | **167,9 s** (166,3 s pour l'objet) | la copie : 43 tables, 48 lignes, 48 comparées, 0 écart ; la vérification après une vraie restauration depuis R2 : 0 écart ; la bascule sur la lignée 1 |
+| Le dégel, un tour sur l'option B | 0,2 s ; 14,9 s (démarrage à froid : la restauration, Litestream, le noyau) | « Reçu 4 » : la conversation continue sur l'option B |
+| Le gel, le droit rendu (`RESET`) | 1,6 s ; 0,7 s | |
+| Le retour arrière, de la demande au retour | **83,9 s** (80 s pour l'objet) | 43 tables, 51 lignes, 51 comparées, 0 écart |
+| Le dégel, un tour sur Neon | 0,2 s ; 17,7 s | « Reçu 5 » : ce qui a été écrit sur l'option B est dans Neon |
+| Le gel final | 4,2 s | |
+
+Le fil de la migration, relevé par le scénario toutes les 5 s :
+- à 5,4 s, le service « migration » lancé pour la copie : 24 s dans le service (Neon lu en lecture seule, les empreintes, l'export importé, les lignes comparées, la recopie confirmée) ; la copie conclue à 31,3 s ;
+- de 31,3 s à 83,8 s, **52 s** avant le lancement du service de la vérification (l'arrêt du conteneur de la copie, puis le départ d'un nouveau : à vérifier, section 3) ;
+- la vérification : **80,3 s** dans le service (la restauration depuis R2, les empreintes de Neon, les lignes comparées), contre 1,4 s en local ;
+- à 167,6 s, la cellule basculée.
+
+Le retour : le service lancé à 5,4 s ; 71,2 s dans le service (la restauration, le registre, l'import dans Neon, les empreintes, les lignes comparées) ; revenu à 83,7 s.
+
+**La durée du gel**, pour cette petite base : environ 3 minutes du gel au dégel pour l'aller, une minute et demie pour le retour, plus les gestes de Julien. La part fixe domine : deux démarrages de service, 52 s entre eux, une vérification de 80 s pour 48 lignes.
+
+À la fin : le journal de la cellule a les sept étapes, de `migrer` à « revenue sur Neon, gel à lever » ; aucune alerte. La recopie de la lignée 1 reste dans le seau du banc (6 fichiers, 571 422 octets), puis la porte la supprime après 192 heures. La cellule `megga-estates` est gelée, sans conteneur (`wrangler containers instances`) ; son objet garde l'adresse de la branche, avec le mot de passe propre à la branche. Sur la branche, le droit d'écriture est rendu (`lire` : `lecture_seule: false`).
+
+**Le retrait du droit, rejoué avec des sessions ouvertes.** Dans le scénario, le gel avait déjà arrêté le conteneur : le retrait n'avait sans doute aucune session à fermer, et `pg_terminate_backend` n'était donc pas prouvé. Le scénario ne gardait pas ce nombre ; il le garde désormais. Rejoué avec l'outil de Julien (`droits_neon.py … retirer`, puis `rendre`), la cellule gelée, et deux sessions du rôle ouvertes sur la base : une directe, une par le regroupement de Neon (un hôte en « -pooler »). Chaque session est éprouvée par une écriture sans effet (une table temporaire, annulée) :
+- `retirer`, en 3,3 s : **2 sessions fermées**, donc `pg_terminate_backend` est permis chez Neon ; la base en lecture seule pour une session neuve, aucune autre session ;
+- la session directe : coupée (« AdminShutdown ») ;
+- **la session par le regroupement écrit encore**, et **une session neuve par le regroupement écrit aussi** ;
+- `rendre`, en 8,6 s : une session neuve écrit de nouveau.
+
+La cause, mesurée par un second retrait (le droit rendu juste après) : une session neuve directe lit `default_transaction_read_only = on`, de source `database` ; une session neuve par le regroupement lit `off`, de source `session`, avec le même rôle et le même réglage de la base. Le regroupement de Neon repose donc lui-même la valeur dans chaque session, par-dessus celle de la base. Estimé : PgBouncer repose les paramètres que Postgres annonce aux clients, et `default_transaction_read_only` en fait partie depuis Postgres 14.
+
+**La barrière de l'ADR-018 ne tient donc que les connexions directes**, et le service « migration » ne voit pas la différence : il vérifie la lecture seule par une session directe. La chaîne des empreintes reste la garantie : une écriture par le regroupement pendant une migration ferait échouer la vérification, sans bascule. On perdrait le créneau, jamais une donnée. `scripts/secrets_client.sh` pose l'adresse directe (`DATABASE_URL_UNPOOLED`) ; je n'ai pas vérifié celle des cellules de production (question 18). Je n'ai construit aucune autre parade : la décision est à Julien (section 6).
 
 ## 3. Estimé et à vérifier
 
-- **Estimé** : la durée du gel d'une bascule sur la plateforme, pour une base comme celle de Four Seasons Properties : deux démarrages à froid du service (10 à 20 s chacun), la lecture de Neon par le réseau (quelques secondes pour 12 Mo), la recopie dans R2 (quelques secondes), plus les gestes de Julien (le droit d'écriture, la lecture du compte rendu, le dégel). De l'ordre de quelques minutes, sous les 10 minutes visées (6.1). À mesurer sur le banc (question 17), puis au canari.
-- **À vérifier sur la branche du banc ou au canari** : chez Neon, que `ALTER DATABASE … SET default_transaction_read_only` passe pour le propriétaire et qu'une session neuve trouve la base en lecture seule (`droits_neon.py lire`, `retirer`, `rendre`) ; que fermer les autres sessions du rôle (`pg_terminate_backend`) est permis chez Neon ; que le rôle de `.env.local` est celui de la cellule (sinon, l'adresse de la cellule tapée en masqué) ; qu'une session de lecture en `-c default_transaction_read_only=on` passe par le point d'accès direct de Neon.
-- **À vérifier** : le service « migration » sur la plateforme (le bail en lecture seule à travers l'interception, la négociation de la version 3, le service muet) : seulement essayé en local.
+- **Estimé** : la durée du gel d'une bascule pour une base comme celle de Four Seasons Properties. Mesuré sur le banc pour une petite base (48 lignes) : environ 3 minutes du gel au dégel, surtout une part fixe (2.5). La copie et l'import du retour croissent avec la base (en phase 2, l'import dans une branche Neon prenait 35 à 47 s pour 35 lignes, depuis ce poste). Sans doute sous les 10 minutes visées (6.1) ; à mesurer à la répétition de Four Seasons Properties.
+- **Tenu sur la branche du banc** (2.5) : chez Neon, `ALTER DATABASE … SET default_transaction_read_only` passe pour le propriétaire, et une session neuve directe trouve la base en lecture seule (`droits_neon.py lire`, `retirer`, `rendre`) ; fermer les autres sessions du rôle (`pg_terminate_backend`) est permis ; la session de lecture en `-c default_transaction_read_only=on` passe par le point d'accès direct ; sur la branche, le rôle de `.env.local` est celui de la cellule (la branche copie les rôles).
+- **Non tenu** (2.5) : une session par le regroupement de Neon n'est pas tenue par la lecture seule de la base (question 18).
+- **Tenu sur la plateforme** (2.5) : le service « migration », avec un bail en lecture seule à travers l'interception pour la vérification et le retour, et la version 3 annoncée à chaque démarrage. **Non essayé sur la plateforme** : le service muet et le refus d'une amorce d'avant (aucune ancienne image servie pendant l'essai) ; un effacement pendant la migration (le scénario n'en fait pas ; essayé en local, 2.1).
+- **À vérifier** : le rôle et l'adresse de chaque cellule de production (le rôle de `.env.local` ? l'adresse directe ? question 18).
+- **À vérifier** : où passent les 52 s entre la copie et la vérification, et les 80 s de la vérification (1,4 s en local). Le détail est dans les journaux des conteneurs du banc (`migration_restauration`, `migration_verification` et ses `durees`) ; je n'ai pas pu les lire, car le tableau de bord de Cloudflare demande une connexion. Estimé : la vérification compare des lignes dans les 43 tables, vides comprises (la copie, seulement dans celles qui ont des lignes), chacune par une connexion neuve à Neon (aucun pool pour une session en lecture seule, R37), depuis un conteneur dont la distance à Francfort est inconnue. Aucune optimisation sans ce détail mesuré.
 - **À vérifier** : la durée d'une copie à 1 Go (estimé d'après la phase 2 : quelques minutes ; le délai du service est de deux heures).
 - **Hypothèse** : Julien est présent pendant une bascule (il retire le droit d'écriture) ; le gel dure jusqu'à son dégel (R39).
 
@@ -82,12 +132,12 @@ La première version de l'essai de la copie vérifiait aussi que la session de l
 
 | Critère | État |
 |---|---|
-| Le retour arrière joué sur le canari | **non tenu** : le canari n'existe pas (question 9 ; il attend la phase 3 déployée). **Joué en local** de bout en bout, suppressions comprises (2.1). |
+| Le retour arrière joué sur le canari | **non tenu** : le canari n'existe pas (question 9 ; il attend la phase 3 déployée). **Joué en local** de bout en bout, suppressions comprises (2.1), **et sur le banc**, depuis la branche Neon gardée, sans effacement (2.5). |
 | Tous les clients sur l'option B | **non tenu** : aucune bascule ; le canari, puis `megga-estates`, puis Four Seasons Properties après sa répétition et sur l'accord de Julien. |
-| 0 écart de réconciliation | **tenu en local** (2.1, deux tailles de base) ; à tenir pour chaque client, par son compte rendu de réconciliation (`scripts/suivre_migration.py`). |
+| 0 écart de réconciliation | **tenu en local** (2.1, deux tailles de base) **et sur le banc** (2.5 : la copie, la vérification, le retour) ; à tenir pour chaque client, par son compte rendu de réconciliation (`scripts/suivre_migration.py`). |
 | 14 jours sans incident | **non tenu** : rien n'est basculé. |
 
-Les livrables : la route de migration et le service `migration` (**faits**, essayés en local) ; le canari (**décrit**, deroules.md, 11 ; pas créé : Julien) ; un compte rendu de réconciliation par client (**l'outil fait** ; aucun client migré).
+Les livrables : la route de migration et le service `migration` (**faits**, essayés en local et sur le banc) ; le canari (**décrit**, deroules.md, 11 ; pas créé : Julien) ; un compte rendu de réconciliation par client (**l'outil fait** ; aucun client migré).
 
 ## 5. Les risques et les relectures
 
@@ -153,22 +203,38 @@ Mis à jour dans le plan (section 9) : R9, R10, R11 et R15 modifiés ; R37 (la s
 - **La contradiction** : le plan veut, après la vraie restauration, 100 lignes au hasard comparées dans chaque table ; les tables que le rejeu du registre a touchées ne le sont qu'à la copie (avant le rejeu), leurs empreintes l'étant après la restauration. Les comparer ligne à ligne à Neon après le rejeu montrerait des écarts voulus.
 - **La contradiction** : « chez Neon, seulement ces écritures » ; le retour arrière y rejoue aussi le registre d'effacements (le plan, 6.2, étape 8, le demande) : il fait partie du retour.
 - **La contradiction** : la copie lit la base d'un client chez Neon ; pour Four Seasons Properties, c'est une lecture de sa base, donc annoncée à Julien et faite sur son accord, comme tout ce qui le touche.
-- **La contradiction** : les exercices de la phase 4 n'ont tourné qu'en local ; Litestream natif, mais le R2 simulé et le Postgres local ne disent rien des latences de la plateforme (section 3).
+- **La contradiction** : la migration n'a tourné sur la plateforme que pour une petite base (2.5) : la part qui croît avec la base n'y est pas mesurée à la taille de Four Seasons Properties.
+
+### 5.5 Ce que l'essai sur le banc a trouvé
+
+| N° | Constat | Traitement |
+|---|---|---|
+| 1 | **Important.** Une connexion par le regroupement de Neon écrit encore après le retrait du droit : la barrière de l'ADR-018 ne tient que les connexions directes, et le service ne le voit pas (2.5) | **écrit**, sans autre parade (ADR-018, R38, question 18) : la chaîne des empreintes reste la garantie ; la décision est à Julien |
+| 2 | Le scénario et le journal de pilotage étaient refusés par Cloudflare : le user-agent de urllib par défaut (403, erreur 1010) | **corrigé** : un user-agent nommé ; l'essai du journal le vérifie, rouge sur `236dfa5` |
+| 3 | Une base qui n'a jamais démarré sur la nouvelle image ne garde aucun propriétaire : `droits_neon.py lire` la refuse, comme toutes les bases de production aujourd'hui | **écrit** au déroulé 11, étape 1 : l'outil ne sert qu'après ce premier démarrage |
+| 4 | Le scénario retire le droit après le gel : aucune session à fermer, donc `pg_terminate_backend` non prouvé | **rejoué** avec deux sessions ouvertes (2.5) ; le scénario garde désormais le nombre de sessions fermées |
+| 5 | Sur la plateforme, la vérification prend 80 s (1,4 s en local), et 52 s séparent les deux services | **à vérifier** (section 3) |
+
+**Ce que j'ai cherché contre l'essai lui-même.**
+- **Le mode de défaillance** : aucune ancienne image n'a été servie pendant l'essai ; le refus d'une amorce d'avant et l'arrêt d'un service muet n'ont pas tourné sur la plateforme.
+- **Le coût caché** : l'objet de la cellule `megga-estates` du banc garde l'adresse de la branche ; le seau du banc garde 192 heures une recopie de données réelles (une copie de la base de `megga-estates`).
+- **La contradiction** : le scénario fait la mesure que je voulais prouver (le retrait du droit) dans le cas où il n'y a rien à fermer ; il a fallu le rejouer à part pour voir la faille du regroupement.
 
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
 1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR et la PR de Thomas (la 253 contient le commit `4bf5be6` de Thomas, tête de sa PR 251 : à régler avec lui avant toute fusion ; je ne fusionne rien) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
-2. **L'essai sur le banc** (question 17) : redéployer `megga-agents-banc` avec le code de cette PR, poser dans une de ses cellules (nommée comme le propriétaire que garde la base : `megga-estates`) l'adresse de la branche Neon `base-phase-2-megga-estates`, puis lancer `banc/scenario_phase4.py`, qui écrit dans cette branche (le noyau, le retrait et le retour du droit d'écriture, le retour arrière) et met une copie de ses données dans le seau du banc. C'est la seule mesure de la migration sur la vraie plateforme avant le canari. Trois accords : le déploiement, l'adresse de la branche dans le banc, les écritures dans la branche (et l'hôte de la branche, que je n'ai pas).
+2. **L'essai sur le banc** (question 17) : **fait le 29.11.2026**, sur son accord (2.5).
 3. **Le canari** (question 9) : sa base Neon, son inscription, son numéro d'essai, sa clé d'API d'essai (deroules.md, 11).
 4. **La surveillance** (question 16, R41) : un incident gèle-t-il la cellule de lui-même, ou une alerte seulement (aujourd'hui) ?
 5. **Le dégel par une personne après la bascule** (R39) : le garder (aujourd'hui), ou lever le gel de lui-même quand le compte rendu est sans écart ?
 6. **Four Seasons Properties** : où vit la cellule de sa répétition (question 15) ; son créneau, et les clients branchés par API à prévenir (question 3) ; les webhooks au-delà du plafond du gel (question 14, R35), avant sa bascule.
-7. **Les branches Neon** : une branche `avant-cloudflare-<client>` sans expiration avant chaque bascule (sur son accord) ; la branche `base-phase-2-megga-estates`, gardée pour l'essai du banc.
+7. **Les branches Neon** : une branche `avant-cloudflare-<client>` sans expiration avant chaque bascule (sur son accord) ; la branche `base-phase-2-megga-estates` (son mot de passe désormais propre à elle, son adresse dans la cellule `megga-estates` du banc) : la garder pour la suite des essais, ou la supprimer avec le secret de la cellule du banc (sur son accord écrit pour chaque suppression).
+8. **La connexion par le regroupement de Neon** (question 18, R38) : la lecture seule de la base ne la tient pas (2.5). D'abord, vérifier que chaque cellule de production a l'adresse directe. Puis choisir : garder la barrière telle quelle (une écriture par le regroupement fait perdre le créneau, jamais une donnée), ou reprendre l'alternative d'un rôle par cellule (ADR-018), ou une autre parade, essayée sur la branche avant le canari.
 
 **L'ordre des étapes qui attendent Julien**, chacune sur son accord :
 1. Les étapes de la phase 3 (phase-3.md, 6), jusqu'aux exercices réussis sur le client des exercices.
-2. L'essai sur le banc (décision 2), si Julien l'accepte : la mesure de la durée du gel sur la plateforme.
+2. L'essai sur le banc (décision 2) : **fait le 29.11.2026** ; la question 18 se tranche avant le canari.
 3. Le canari : sa création, puis le déroulé 11 en entier (la migration, 24 heures de surveillance, un effacement, le retour arrière complet, une nouvelle migration), puis 7 jours sans incident.
 4. La vague 1, `megga-estates` : sa branche de l'instant, un créneau (jamais un vendredi), le déroulé 11 ; puis 14 jours sans incident.
 5. La répétition de Four Seasons Properties (annoncée, sur l'accord de Julien : la lecture de sa base, sa branche, la cellule d'essai), puis sa bascule dans un créneau convenu avec le client, sur l'accord de Julien.

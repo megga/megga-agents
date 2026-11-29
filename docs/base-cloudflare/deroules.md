@@ -303,7 +303,7 @@ Plan, 6.2 et 6.3 ; [phase-4.md](phase-4.md) ; ADR-017. Une seule bascule par jou
 porte "$PORTE/admin/clients/<id>/base"
 ```
 
-`versions.porte` doit être celui du déploiement (sinon les routes répondent 409 : réessayer une à deux minutes plus tard). Puis, avant le gel, l'outil du droit d'écriture en lecture (rien ne change) : `.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> lire` doit dire `"proprietaire_conforme": true` et `"lecture_seule": false` (le bon rôle, la bonne base). La cellule doit avoir démarré sur la nouvelle image depuis le déploiement : la copie refuse une base Neon dont la version des tables n'est pas celle de l'image (la migration 3 se joue au premier démarrage, R26).
+`versions.porte` doit être celui du déploiement (sinon les routes répondent 409 : réessayer une à deux minutes plus tard). La cellule doit avoir démarré sur la nouvelle image depuis le déploiement : la copie refuse une base Neon dont la version des tables n'est pas celle de l'image (la migration 3 se joue au premier démarrage, R26), et ce premier démarrage pose le propriétaire dans la base (avant, l'outil ci-dessous répond « la base ne garde aucun propriétaire » : mesuré le 29.11.2026). Puis, avant le gel, l'outil du droit d'écriture en lecture (rien ne change) : `.venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> lire` doit dire `"proprietaire_conforme": true` et `"lecture_seule": false` (le bon rôle, la bonne base).
 
 ### 2. Geler, puis retirer le droit d'écriture
 
@@ -317,7 +317,7 @@ Le gel arrête le conteneur en douceur (`conteneur: false` dans `GET …/base`) 
 .venv/bin/python -I scripts/droits_neon.py .env.local <base Neon du client> <client> retirer
 ```
 
-La base passe en lecture seule par défaut et les autres sessions du rôle sur elle sont fermées (ADR-018 : le rôle de Neon tient `pg_write_all_data`, un retrait des droits sur les tables n'y ferait rien). La réponse doit dire `"fait": true`, `"lecture_seule": true` et `"autres_sessions": 0`. `<client>` est l'identifiant du client : l'outil refuse une base qui ne le garde pas pour propriétaire (une faute de frappe ne touche jamais la base d'un autre client). Le service vérifie de lui-même, avec l'adresse de la cellule, que la base est en lecture seule et qu'aucune autre session n'y est ouverte : sinon, la copie est refusée.
+La base passe en lecture seule par défaut et les autres sessions du rôle sur elle sont fermées (ADR-018 : le rôle de Neon tient `pg_write_all_data`, un retrait des droits sur les tables n'y ferait rien). Cela ne tient que les connexions directes : une connexion par le regroupement de Neon (un hôte en « -pooler ») écrit encore (mesuré sur la branche le 29.11.2026 ; question 18 du plan). La chaîne des empreintes voit toute écriture : la vérification échoue alors, sans bascule. La réponse doit dire `"fait": true`, `"lecture_seule": true` et `"autres_sessions": 0`. `<client>` est l'identifiant du client : l'outil refuse une base qui ne le garde pas pour propriétaire (une faute de frappe ne touche jamais la base d'un autre client). Le service vérifie de lui-même, avec l'adresse de la cellule, que la base est en lecture seule et qu'aucune autre session n'y est ouverte : sinon, la copie est refusée.
 
 ### 3. Migrer, et suivre
 

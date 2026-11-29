@@ -33,7 +33,9 @@ INCONNU_S = 600.0
 
 
 def lire_base(porte: str, client: str, jeton: str) -> dict:
-    req = urllib.request.Request(f"{porte.rstrip('/')}/admin/clients/{client}/base", headers={"authorization": f"Bearer {jeton}"})
+    req = urllib.request.Request(f"{porte.rstrip('/')}/admin/clients/{client}/base",
+                                 # Un user-agent nommé : Cloudflare refuse celui de urllib par défaut (erreur 1010, vu sur le banc le 29.11.2026).
+                                 headers={"authorization": f"Bearer {jeton}", "user-agent": "megga-suivre-migration"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 

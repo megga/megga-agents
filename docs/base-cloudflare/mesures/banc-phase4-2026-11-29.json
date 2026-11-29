@@ -1,0 +1,465 @@
+{
+ "date": "2026-11-29",
+ "lieu": "banc megga-agents-banc (Cloudflare, conteneurs basic, juridiction UE) ; branche Neon base-phase-2-megga-estates (br-rapid-frost-ba5osx5k, aws-eu-central-1), base megga_estates ; commandes depuis le Mac de développement",
+ "code": {
+  "commit": "236dfa58",
+  "branche": "megga/base-phase-4-2a313b",
+  "banc_version": "ff7a76ee-4540-41fd-9f81-51a8a81f9e2b",
+  "image": "sha256:0e45a0b825aa",
+  "deploiement_utc": "10:09:55 à 10:13:48"
+ },
+ "mot_de_passe_de_la_branche": {
+  "change_sur_la_branche": true,
+  "ancien_refuse_sur_la_branche": true,
+  "production_inchangee_lecture_seule_select_1": true
+ },
+ "avant_le_premier_demarrage": {
+  "lire": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "lire",
+   "proprietaire_conforme": false,
+   "echec": "la base ne garde aucun propriétaire : rien n'est changé"
+  },
+  "version_des_tables": 3,
+  "version_de_l_image": 3,
+  "tables": 43
+ },
+ "sondes_de_l_image": {
+  "cellule": "p4-sonde",
+  "premiere_heure_utc": "10:17:06",
+  "premier": {
+   "demarre_ms": 14006,
+   "amorce_protocoles": [
+    1,
+    2,
+    3
+   ]
+  },
+  "suivantes": [
+   {
+    "heure_utc": "10:19:35",
+    "demarre_ms": 10557,
+    "amorce_protocoles": [
+     1,
+     2,
+     3
+    ],
+    "ecart_s_dans_sante": true
+   },
+   {
+    "heure_utc": "10:21:50",
+    "demarre_ms": 14572,
+    "amorce_protocoles": [
+     1,
+     2,
+     3
+    ],
+    "ecart_s_dans_sante": true
+   },
+   {
+    "heure_utc": "10:24:08",
+    "demarre_ms": 11493,
+    "amorce_protocoles": [
+     1,
+     2,
+     3
+    ],
+    "ecart_s_dans_sante": true
+   },
+   {
+    "heure_utc": "10:26:23",
+    "demarre_ms": 10299,
+    "amorce_protocoles": [
+     1,
+     2,
+     3
+    ],
+    "ecart_s_dans_sante": true
+   },
+   {
+    "heure_utc": "10:28:38",
+    "demarre_ms": 13928,
+    "amorce_protocoles": [
+     1,
+     2,
+     3
+    ],
+    "ecart_s_dans_sante": true
+   }
+  ],
+  "fin": "gelée, sans conteneur"
+ },
+ "premier_demarrage_sur_la_branche": {
+  "tour": {
+   "statut": 200,
+   "reponse": "Reçu 1 message(s) de vous.",
+   "appel_ms": 2583,
+   "total_s": 11.7
+  },
+  "lire_apres": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "lire",
+   "proprietaire_conforme": true,
+   "lecture_seule": false,
+   "autres_sessions": 2,
+   "fait": true
+  }
+ },
+ "scenario": {
+  "date": "2026-11-29T10:29:54Z",
+  "cellule": "megga-estates",
+  "durees_s": {
+   "droits_rendus_avant": 0.96,
+   "tour_neon_0": 18.16,
+   "tour_neon_1": 0.99,
+   "gel": 5.56,
+   "droits_retires": 0.63,
+   "migration": 167.9,
+   "degel_b": 0.23,
+   "tour_option_b": 14.85,
+   "gel_retour": 1.57,
+   "droits_rendus": 0.72,
+   "retour": 83.89,
+   "degel_neon": 0.18,
+   "tour_neon_apres": 17.72,
+   "gel_final": 4.23
+  },
+  "etapes": {
+   "neon": {
+    "comptes": [
+     2,
+     3
+    ]
+   },
+   "droits_apres_retrait": {
+    "lecture_seule": true,
+    "autres_sessions": 0
+   },
+   "migrer": {
+    "id": "eae040346a46e95c",
+    "lignee": 1,
+    "etape": "copie"
+   },
+   "migration": {
+    "etape": "basculee",
+    "raison": null,
+    "copie": {
+     "ok": true,
+     "duree_s": 24,
+     "lignes": 48,
+     "tables": 43,
+     "ecarts": [],
+     "touchees": [],
+     "effacees": 0,
+     "comparees": 48,
+     "quand": 1795948249637,
+     "txid": 1
+    },
+    "verification": {
+     "ok": true,
+     "duree_s": 80.26,
+     "lignes": 48,
+     "tables": 43,
+     "ecarts": [],
+     "touchees": [],
+     "effacees": 0,
+     "comparees": 48,
+     "quand": 1795948385561
+    },
+    "journal": [
+     {
+      "t_s": 0.2,
+      "etape": "copie",
+      "lance": false
+     },
+     {
+      "t_s": 5.4,
+      "etape": "copie",
+      "lance": true
+     },
+     {
+      "t_s": 31.3,
+      "etape": "verification",
+      "lance": false
+     },
+     {
+      "t_s": 83.8,
+      "etape": "verification",
+      "lance": true
+     },
+     {
+      "t_s": 167.6,
+      "etape": "basculee",
+      "lance": true
+     }
+    ]
+   },
+   "option_b": {
+    "compte": 4,
+    "base": {
+     "active": true,
+     "lignee": 1,
+     "temoins": {
+      "1": 3
+     }
+    }
+   },
+   "revenir": {
+    "id": "ea8f05f0ff81a042",
+    "lignee": 1,
+    "etape": "retour"
+   },
+   "retour": {
+    "etape": "revenue",
+    "raison": null,
+    "retour": {
+     "ok": true,
+     "duree_s": 71.18,
+     "lignes": 51,
+     "tables": 43,
+     "ecarts": [],
+     "touchees": [],
+     "effacees": 0,
+     "comparees": 51,
+     "quand": 1795948484084
+    },
+    "journal": [
+     {
+      "t_s": 0.2,
+      "etape": "retour",
+      "lance": false
+     },
+     {
+      "t_s": 5.4,
+      "etape": "retour",
+      "lance": true
+     },
+     {
+      "t_s": 78.4,
+      "etape": "retour",
+      "lance": true
+     },
+     {
+      "t_s": 83.7,
+      "etape": "revenue",
+      "lance": true
+     }
+    ]
+   },
+   "neon_apres": {
+    "compte": 5
+   }
+  },
+  "versions": {
+   "porte": "ff7a76ee-4540-41fd-9f81-51a8a81f9e2b",
+   "etiquette": "",
+   "protocole": 2
+  }
+ },
+ "historique_de_la_cellule": [
+  {
+   "id": "eae040346a46e95c",
+   "genre": "aller",
+   "demandee": 1795948223025,
+   "finie": 1795948389301,
+   "duree_s": 166.3,
+   "etape": "basculee",
+   "ok": true,
+   "lignee": 1,
+   "raison": null,
+   "copie": {
+    "duree_s": 24,
+    "lignes": 48,
+    "tables": 43,
+    "effacees": 0,
+    "touchees": [],
+    "ecarts": [],
+    "comparees": 48
+   },
+   "verification": {
+    "duree_s": 80.26,
+    "lignes": 48,
+    "tables": 43,
+    "effacees": 0,
+    "touchees": [],
+    "ecarts": [],
+    "comparees": 48
+   },
+   "retour": null
+  },
+  {
+   "id": "ea8f05f0ff81a042",
+   "genre": "retour",
+   "demandee": 1795948408759,
+   "finie": 1795948488801,
+   "duree_s": 80,
+   "etape": "revenue",
+   "ok": true,
+   "lignee": 1,
+   "raison": null,
+   "copie": null,
+   "verification": null,
+   "retour": {
+    "duree_s": 71.18,
+    "lignes": 51,
+    "tables": 43,
+    "effacees": 0,
+    "touchees": [],
+    "ecarts": [],
+    "comparees": 51
+   }
+  }
+ ],
+ "journal_de_la_cellule": [
+  {
+   "action": "migrer",
+   "resultat": "copie depuis Neon vers la lignée 1"
+  },
+  {
+   "action": "migration, copie",
+   "resultat": "copie faite, vérification à suivre"
+  },
+  {
+   "action": "migration, verification",
+   "resultat": "basculée sur la lignée 1"
+  },
+  {
+   "action": "migration finie",
+   "resultat": "basculée sur la lignée 1, gel à lever"
+  },
+  {
+   "action": "revenir",
+   "resultat": "retour arrière depuis la lignée 1"
+  },
+  {
+   "action": "migration, retour",
+   "resultat": "revenue sur Neon"
+  },
+  {
+   "action": "migration finie",
+   "resultat": "revenue sur Neon, gel à lever"
+  }
+ ],
+ "recopie_dans_le_seau_du_banc": {
+  "fichiers": 6,
+  "par_niveau": {
+   "1/0000": {
+    "fichiers": 4,
+    "octets": 292258
+   },
+   "1/0001": {
+    "fichiers": 1,
+    "octets": 139582
+   },
+   "1/0009": {
+    "fichiers": 1,
+    "octets": 139582
+   }
+  }
+ },
+ "etat_final": {
+  "gel": "phase 4 : fin du scénario",
+  "conteneur": false,
+  "recopie_active": false,
+  "alertes": [],
+  "lire": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "lire",
+   "proprietaire_conforme": true,
+   "lecture_seule": false,
+   "autres_sessions": 0,
+   "fait": true
+  },
+  "instances": "megga-estates et p4-sonde inactives (wrangler containers instances)"
+ },
+ "retrait_sous_sessions_ouvertes": {
+  "avant": {
+   "directe": "écrit",
+   "regroupement": "écrit"
+  },
+  "retirer": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "retirer",
+   "proprietaire_conforme": true,
+   "sessions_fermees": 2,
+   "lecture_seule": true,
+   "autres_sessions": 0,
+   "fait": true,
+   "duree_s": 3.33,
+   "code": 0
+  },
+  "apres_retrait": {
+   "directe": "AdminShutdown",
+   "regroupement": "écrit",
+   "neuve_par_le_regroupement": "écrit"
+  },
+  "apres_retrait_session_fermee": {
+   "directe": true,
+   "regroupement": false
+  },
+  "rendre": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "rendre",
+   "proprietaire_conforme": true,
+   "sessions_fermees": 0,
+   "lecture_seule": false,
+   "autres_sessions": 1,
+   "fait": true,
+   "duree_s": 8.62,
+   "code": 0
+  },
+  "apres_rendu": {
+   "neuve_directe": "écrit"
+  },
+  "lire": {
+   "base": "megga_estates",
+   "client": "megga-estates",
+   "action": "lire",
+   "proprietaire_conforme": true,
+   "lecture_seule": false,
+   "autres_sessions": 1,
+   "fait": true,
+   "duree_s": 7.67,
+   "code": 0
+  }
+ },
+ "diagnostic_du_regroupement": {
+  "retirer": {
+   "sessions_fermees": 0,
+   "lecture_seule": true,
+   "autres_sessions": 0,
+   "fait": true
+  },
+  "neuve_directe": {
+   "show_defaut": "on",
+   "show_transaction": "on",
+   "pg_settings": {
+    "valeur": "on",
+    "source": "database"
+   },
+   "meme_role": true,
+   "base_db_role_setting": 1,
+   "application_name_vide": true
+  },
+  "neuve_par_le_regroupement": {
+   "show_defaut": "off",
+   "show_transaction": "off",
+   "pg_settings": {
+    "valeur": "off",
+    "source": "session"
+   },
+   "meme_role": true,
+   "base_db_role_setting": 1,
+   "application_name_vide": false
+  },
+  "rendre": {
+   "lecture_seule": false,
+   "fait": true
+  }
+ }
+}

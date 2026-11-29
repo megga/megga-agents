@@ -44,7 +44,9 @@ class Banc:
     def appel(self, action: str, corps: dict | None = None, delai: float = 200.0) -> dict:
         donnees = json.dumps(corps).encode() if corps is not None else None
         req = urllib.request.Request(f"{self.url}/p1/{action}?cellule={self.cellule}", data=donnees, method="POST" if corps is not None else "GET",
-                                     headers={"authorization": f"Bearer {self.jeton}", "content-type": "application/json"})
+                                     headers={"authorization": f"Bearer {self.jeton}", "content-type": "application/json",
+                                              # Cloudflare refuse le user-agent de urllib par défaut (erreur 1010).
+                                              "user-agent": "banc-megga-phase4"})
         try:
             with urllib.request.urlopen(req, timeout=delai) as r:
                 return json.load(r)
@@ -103,7 +105,8 @@ def principal(argv: list[str]) -> dict:
     tours = [chrono(f"tour_neon_{i}", lambda i=i: b.appel("message", {"texte": f"tour {i} sur Neon"})) for i in range(2)]
     r["etapes"]["neon"] = {"comptes": [compte(t) for t in tours]}
     chrono("gel", lambda: b.appel("geler", {"raison": "phase 4 : migration"}))
-    chrono("droits_retires", lambda: changer(branche, base, retirer=True))
+    # Le nombre de sessions fermées : 0 si le gel a déjà arrêté le conteneur (pg_terminate_backend alors jamais appelé).
+    r["etapes"]["sessions_fermees"] = chrono("droits_retires", lambda: changer(branche, base, retirer=True))
     r["etapes"]["droits_apres_retrait"] = droits(branche)
     t0 = time.monotonic()
     r["etapes"]["migrer"] = b.appel("migrer", {})

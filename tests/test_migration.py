@@ -449,11 +449,12 @@ def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_p
         {"etape": "verification", "lance": None, "rapport": None, "historise": False, "copie": {"lignes": 19, "ecarts": []}},
         {"etape": "basculee", "lance": 2, "rapport": None, "historise": True, "copie": {"lignes": 19, "ecarts": []}, "verification": {"ecarts": [], "comparees": 6}},
     ]
-    vus = []
+    vus, agents = [], []
 
     class Porte(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             vus.append(self.headers.get("authorization"))
+            agents.append(self.headers.get("user-agent"))
             m = {"id": "x", **etats[min(len(vus) - 1, len(etats) - 1)]}
             corps = json.dumps({"recopie": {"migration": m}, "gel": {"depuis": 1}, "conteneur": False,
                                 "migrations": [{"id": "ancienne", "ok": True}, {"id": "x", "ok": m["etape"] == "basculee"}]}).encode()
@@ -484,6 +485,8 @@ def test_le_journal_de_pilotage_suit_la_migration_et_ecrit_le_compte_rendu(tmp_p
     assert [j["etape"] for j in cr["journal"]] == [None, "copie", "copie", "verification", "basculee"]
     assert cr["verification"]["comparees"] == 6 and cr["historique"] == {"id": "x", "ok": True}
     assert set(vus) == {"Bearer jeton-essai"} and "jeton-essai" not in sortie.read_text()
+    # Un user-agent nommé : Cloudflare refuse celui de urllib par défaut (erreur 1010, vu sur le banc le 29.11.2026).
+    assert set(agents) == {"megga-suivre-migration"}
 
 
 def test_le_tirage_au_hasard_ne_garde_que_ce_qu_il_tire():
