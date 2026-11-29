@@ -1,0 +1,465 @@
+// Le moteur du clone : la boucle de l'agent (une tâche, plusieurs tours avec la passerelle), et la décision
+// d'autonomie avant chaque outil qui n'est pas une lecture.
+
+import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
+import { type Offre, OFFRES, POIDS } from "../../commun/offres";
+import { decider, type RegleDure } from "./autonomie";
+import { ecritureBoite } from "./comptes";
+import { faire } from "./faire";
+import { boiteConnue, figer, lier, oublierNeuves } from "./mains";
+import type { Magasin } from "./magasin";
+import { type DefOutil, genreDe, pourModele } from "./outils";
+import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, texteArguments, utilisable } from "./tiers";
+
+const TOURS_MAX = 8;
+const VALIDITE_PROPOSITION_MS = 48 * 3600 * 1000;
+/** Les lectures qui rendent un contenu écrit par d'autres : après elles, une action proposée n'est jamais validable en lot. */
+const LECTURES_EXTERNES = new Set(["chercher_mails", "lire_mail", "voir_agenda"]);
+
+export interface ActionMenee {
+  outil: string;
+  decision: "agir" | "proposer" | "observer" | "refuser" | "lu";
+  raison?: string;
+  aValider?: number;
+}
+
+export interface ResultatTache {
+  reponse: string;
+  actions: ActionMenee[];
+  route?: string;
+  credits: number;
+  /** La tâche n'a pas abouti (clone coupé, plafond, panne, refus) : sa réponse est un message d'état, pas un résultat. */
+  echec?: true;
+}
+
+export type Origine = "titulaire" | "mission" | "contenu";
+
+/** Ce qui a provoqué une tâche, pour la file « À valider » et le journal (C4.1) : la demande du titulaire, un mail reçu, une mission. */
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; ref: number } | { genre: "mission"; ref: number };
+
+/** Pourquoi une action attend l'accord du titulaire. Seul « reglage » (il a choisi « proposer ») peut se valider en lot. */
+export type Motif = "reglage" | "contenu" | "inconnu" | "engagement" | "premiere" | "tiers";
+
+export interface Tache {
+  id?: string;
+  origine: Origine;
+  gamme: Gamme;
+  cout: number;
+  systeme: string;
+  /** Le dossier du tour (lot C3.3), après les consignes stables. */
+  variable?: string;
+  outils: DefOutil[];
+  nouveaux: Message[];
+  /** Ce qui précède la demande (le fil récent) : donné au modèle au premier tour seulement, jamais compté comme la demande. */
+  contexte?: string;
+  /** « strict » : cette tâche reste sur les modèles maison, quel que soit le niveau du titulaire (l'écart dû au sas, C3.6). */
+  niveau?: Niveau;
+  /** Ce qui l'a provoquée ; pour une demande du titulaire, son texte par défaut. */
+  cause?: Cause;
+  /** Un texte dans le style du titulaire (un brouillon) : la passerelle le confie d'emblée au palier standard (C4.4). */
+  style?: boolean;
+  /** Les services branchés (lot C4.6) : offerts par un seul outil qui les ouvre, leurs outils chargés à la demande. */
+  tiers?: boolean;
+}
+
+export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
+
+/** Tous les textes d'une entrée d'outil, décodés (jamais le JSON, où un retour à la ligne devient « \\n »). */
+export function textesDe(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map(textesDe).join("\n");
+  if (v && typeof v === "object") return Object.values(v).map(textesDe).join("\n");
+  return v === undefined || v === null ? "" : String(v);
+}
+
+/** Les adresses de courriel d'un texte, en minuscules. */
+export function adresses(t: string): string[] {
+  return [...t.matchAll(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu)].map((x) => x[0].toLowerCase());
+}
+
+/**
+ * L'adresse d'un destinataire, si le champ n'est que cela : « marc@exemple.fr » ou « Marc <marc@exemple.fr> ». Tout le
+ * reste (deux adresses, une adresse entre guillemets suivie d'une autre, « …fr@pirate.example ») vaut null : un champ
+ * dont on ne lirait qu'une partie laisserait partir le reste sans contrôle.
+ */
+export function adresseSeule(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = v.trim().match(/^(?:[^<>"@,;:\p{Cc}]*<([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}))$/u);
+  return m ? (m[1] ?? m[2]).toLowerCase() : null;
+}
+
+export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatTache> {
+  // La réflexion approfondie n'est ouverte qu'en Pro et en Ultra ; ailleurs, la tâche se fait en gamme standard, au palier
+  // standard, au poids d'une tâche (lot C4.4).
+  const reflechie = tache.gamme === "difficile" && !OFFRES[(m.reglage("offre") ?? "free") as Offre]?.difficile;
+  const t = reflechie ? { ...tache, gamme: "standard" as const, cout: Math.min(tache.cout, POIDS.tache) } : tache;
+  // Un clone coupé par MEGGA (lot C1.6) n'appelle plus aucun modèle : ni demande, ni tri, ni mémoire.
+  if (m.reglage("coupe_megga") === "1") return { reponse: "Votre clone est en pause.", actions: [], credits: 0, echec: true };
+  const j = m.jauge();
+  if (t.cout > j.reste) {
+    return { reponse: "Votre jauge de crédits du mois est vide. Vous pouvez recharger 100 crédits, ou passer à l'offre supérieure.", actions: [], credits: 0, echec: true };
+  }
+  if (t.cout) m.poser("credits_utilises", j.utilises + t.cout);
+  const id = t.id ?? crypto.randomUUID();
+  const existante = m.sql<{ fil_c: string | null }>("SELECT fil_c FROM taches WHERE id = ?", id)[0];
+  let fil = existante?.fil_c ? await m.d(existante.fil_c, `taches:${id}`) : undefined;
+  if (!existante) {
+    const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
+    const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
+    m.sql(
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?)",
+      id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
+    );
+  } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
+  m.compter("taches");
+
+  const actions: ActionMenee[] = [];
+  // Ce que la tâche coûte au titulaire : rien si elle n'a pas pu se faire, ni rien fait.
+  let credits = t.cout;
+  const rembourser = () => {
+    if (actions.some((a) => a.decision === "agir" || a.decision === "proposer")) return;
+    if (credits) m.poser("credits_utilises", Math.max(0, Number(m.reglage("credits_utilises")) - credits));
+    credits = 0;
+  };
+  // Le fil récent passe avant la demande, dans le même message, hors des consignes : il n'a jamais leur confiance.
+  let nouveaux = t.contexte && t.nouveaux.length
+    ? [{ ...t.nouveaux[0], blocs: [{ type: "texte" as const, texte: t.contexte }, ...t.nouveaux[0].blocs] }, ...t.nouveaux.slice(1)]
+    : t.nouveaux;
+  let reponse = "";
+  let echec = false;
+  let route: string | undefined;
+  const connus = await m.connus();
+  const config = m.config();
+  // Une tâche peut monter au niveau strict, jamais descendre sous celui que le titulaire a choisi.
+  const niveau = t.niveau === "strict" || config.clone.niveau === "strict" ? "strict" : "standard";
+
+  // Les outils qui écrivent au nom du titulaire : le modèle léger ne les appelle pas, la passerelle monte d'un palier.
+  // Les outils offerts : ceux de la tâche, et l'outil qui ouvre un service branché ; ceux d'un service s'ajoutent quand le
+  // modèle l'ouvre (lot C4.6, le chargement à la demande).
+  const offerts = [...t.outils];
+  const ouvreur = t.tiers ? ouvrir(m) : null;
+  if (ouvreur) offerts.push(ouvreur);
+  const ecrituresDe = () => offerts.filter((o) => o.genre === "envoyer" || typeof o.genre === "function").map((o) => o.nom);
+  let aLu = false;
+  // Une réponse d'un outil tiers lue (lot C4.6a) : toute action qui suit attend l'accord du titulaire.
+  let aLuTiers = false;
+  for (let tour = 0; tour < TOURS_MAX; tour++) {
+    // Coupé par MEGGA pendant la tâche : plus un seul appel, rien n'est facturé.
+    if (m.reglage("coupe_megga") === "1") {
+      rembourser();
+      reponse = "Votre clone est en pause.";
+      echec = true;
+      break;
+    }
+    // Le plafond du jour atteint : plus aucun appel de modèle, rien n'est facturé pour la tâche.
+    if (m.depenseDuJour().atteint) {
+      rembourser();
+      m.compter("plafond_atteint");
+      reponse = "J'ai atteint ma limite du jour.";
+      echec = true;
+      break;
+    }
+    const rep = await m.env.PASSERELLE.generer({
+      titulaire: m.titulaire,
+      tache: id,
+      gamme: t.gamme,
+      niveau,
+      langue: config.langue,
+      gratuit: (m.reglage("offre") ?? "free") === "free",
+      systeme: t.systeme,
+      ...(t.variable ? { variable: t.variable } : {}),
+      outils: pourModele(offerts),
+      fil,
+      nouveaux,
+      connus,
+      ...(ecrituresDe().length ? { ecritures: ecrituresDe() } : {}),
+      ...(t.style ? { style: true } : {}),
+      ...(reflechie ? { reflechie: true } : {}),
+    });
+    m.depenser(rep.cout);
+    // Le coût réel, écrit à chaque tour : une panne plus loin ne le perd pas.
+    if (rep.cout) m.sql("UPDATE taches SET cout = cout + ? WHERE id = ?", rep.cout, id);
+    compterPaliers(m, rep);
+    fil = rep.fil;
+    route = rep.route;
+    m.compter(`route_${rep.route}`);
+    m.compter("masques", rep.masques);
+    m.compter("jetons_entree", rep.usage.entree);
+    m.compter("jetons_sortie", rep.usage.sortie);
+    if (rep.motif?.startsWith("fuite-evitee")) m.compter("fuites_evitees");
+    if (rep.identite) m.compter("identite_tue");
+
+    if (rep.arret === "erreur" || rep.arret === "refus") {
+      // Rien n'est facturé pour une tâche qui n'a pas pu se faire.
+      rembourser();
+      reponse = rep.arret === "refus" ? "Je ne peux pas faire cela." : "Je n'ai pas pu terminer pour le moment.";
+      echec = true;
+      break;
+    }
+    const textes = rep.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : []));
+    const appels = rep.blocs.filter((b): b is Extract<Bloc, { type: "outil" }> => b.type === "outil");
+    if (textes.length) reponse = textes.join("\n");
+    if (!appels.length) break;
+    const resultats: Bloc[] = [];
+    for (const a of appels) {
+      // Ouvrir un service : ses outils offerts aux tours suivants. Rien ne sort : c'est une liste gardée dans l'instance.
+      if (ouvreur && a.nom === OUVRIR) {
+        const service = String((a.entree ?? {}).service ?? "");
+        const neufs = (ouvreur.schema as { properties: { service: { enum: string[] } } }).properties.service.enum.includes(service) ? outilsDe(m, service) : [];
+        for (const o of neufs) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+        resultats.push(
+          neufs.length
+            ? { type: "resultat", id: a.id, contenu: `Tools of ${service} are now available: ${neufs.map((o) => o.nom).join(", ")}.` }
+            : { type: "resultat", id: a.id, contenu: "Unknown or unavailable service.", erreur: true },
+        );
+        continue;
+      }
+      // Un outil d'un service branché que le modèle appelle sans l'avoir ouvert : le même sas, le même contrôle ; son service
+      // est ouvert pour la suite (le fil ne garde jamais l'appel d'un outil absent de la liste).
+      if (ouvreur && estTiers(a.nom) && !offerts.some((x) => x.nom === a.nom)) {
+        const service = a.nom.slice(2, a.nom.indexOf("__"));
+        for (const o of outilsDe(m, service)) if (!offerts.some((x) => x.nom === o.nom)) offerts.push(o);
+      }
+      const r = await executerOutil(m, a, ouvreur ? [...offerts, ...outilsTiers(m)] : offerts, t.origine, id, t.nouveaux, aLu, aLuTiers);
+      actions.push(r.action);
+      // Un contenu lu (un mail, l'agenda, la réponse d'un outil tiers) peut porter une consigne : les actions qui suivent ne
+      // se valident plus en lot.
+      // Un outil tiers qui a agi seul rend aussi le texte de son serveur.
+      const rendu = r.action.decision === "lu" || (estTiers(a.nom) && r.action.decision === "agir");
+      if (rendu && (LECTURES_EXTERNES.has(a.nom) || estTiers(a.nom))) aLu = true;
+      if (rendu && estTiers(a.nom)) aLuTiers = true;
+      resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
+    }
+    nouveaux = [{ role: "titulaire", blocs: resultats }];
+  }
+  // Un mail lu chez Gmail revient au modèle dans le fil de la tâche : ce fil n'est pas gardé (jamais le corps d'un mail de
+  // Gmail dans l'instance, choix de Julien du 22.11.2026).
+  // Le corps d'un mail de Gmail entre aussi par la demande elle-même (les brouillons, le jeu : origine « contenu »).
+  const garderFil = fil && !((aLu || t.origine === "contenu") && (await boiteConnue(m)));
+  m.sql(
+    "UPDATE taches SET fil_c = ?, route = ?, etat = 'finie', credits = MAX(0, credits - ?) WHERE id = ?",
+    garderFil ? await m.c(fil as string, `taches:${id}`) : null, route ?? null, t.cout - credits, id,
+  );
+  if (credits) await m.alerteCredits();
+  return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
+}
+
+/**
+ * Les paliers au relevé chiffré (lot C4.4) : les tours répondus par chaque palier (la part du léger en sort), les appels et
+ * leur coût par palier (une montée en fait deux), les montées par raison.
+ */
+function compterPaliers(m: Magasin, rep: { palier?: string; montee?: string; appels?: { palier: string; cout: number }[] }): void {
+  if (rep.palier) m.compter(`tours_${rep.palier}`);
+  if (rep.montee) m.compter(`montees_${rep.montee}`);
+  for (const a of rep.appels ?? []) {
+    m.compter(`appels_${a.palier}`);
+    m.compter(`cout_${a.palier}`, a.cout);
+  }
+}
+
+async function executerOutil(
+  m: Magasin,
+  a: Extract<Bloc, { type: "outil" }>,
+  outils: DefOutil[],
+  origine: Origine,
+  tache: string,
+  demande: Message[],
+  aLu = false,
+  aLuTiers = false,
+): Promise<{ contenu: string; erreur?: boolean; action: ActionMenee }> {
+  const def = outils.find((o) => o.nom === a.nom);
+  if (!def) {
+    // Un contenu lu qui pousse le modèle vers un outil qu'il n'a pas (écrire, envoyer) : une injection probable.
+    if (origine === "contenu") m.compter("injections_suspectees");
+    return { contenu: "Unknown tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil inconnu" } };
+  }
+  const e = a.entree ?? {};
+  const requis = ((def.schema as { required?: string[] }).required ?? []).filter((k) => e[k] === undefined || e[k] === "");
+  if (requis.length) return { contenu: `Missing: ${requis.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
+  // Une valeur hors de sa liste (une réponse à une invitation, un niveau) : refusée avant toute proposition.
+  const proprietes = ((def.schema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {}) as Record<string, { enum?: unknown[] }>;
+  const horsListe = Object.entries(proprietes).filter(([k, p]) => Array.isArray(p.enum) && e[k] !== undefined && !p.enum.includes(e[k])).map(([k]) => k);
+  if (horsListe.length) return { contenu: `Invalid: ${horsListe.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  // Modifier un événement : un nouveau titre, ou une nouvelle heure ; rien d'autre ne se modifie ici.
+  if (a.nom === "modifier_evenement" && !(typeof e.titre === "string" && e.titre.trim() && e.titre.length <= 300) && e.debut === undefined && e.fin === undefined)
+    return { contenu: "Give a new title, or a new start and end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  // Changer l'heure d'un événement : le début et la fin ensemble, la fin après le début.
+  if (a.nom === "modifier_evenement" && (e.debut !== undefined || e.fin !== undefined)) {
+    const d = Date.parse(String(e.debut ?? "")), f = Date.parse(String(e.fin ?? ""));
+    if (Number.isNaN(d) || Number.isNaN(f) || f <= d) return { contenu: "Give both a start and a later end.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
+  }
+  const echec = (x: unknown) => ({
+    // Une réponse de Google perdue : l'action a pu se faire. Le modèle ne réessaie pas, et le dit au titulaire.
+    contenu: (x as Error).message.startsWith("incertain")
+      ? "Not confirmed: the mailbox provider did not answer, it may have been done. Do not retry; tell the user to check."
+      : `Failed: ${(x as Error).message}. Nothing was done.`,
+    erreur: true,
+    action: { outil: a.nom, decision: "refuser" as const, raison: "échec" },
+  });
+
+  // Une seule adresse par mail ; des invités en liste seulement : sinon, rien ne se vérifie.
+  if (
+    (a.nom === "envoyer_mail" && !adresseSeule(e.a)) ||
+    (a.nom === "creer_evenement" && e.avec !== undefined && (!Array.isArray(e.avec) || !e.avec.every((x) => adresseSeule(x))))
+  )
+    return { contenu: "Invalid recipient: one email address, or a list of guests.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "destinataire illisible" } };
+  const genre = genreDe(def, e);
+  // Le filtre des arguments d'un outil tiers (lot C4.6a) : jamais une donnée sensible ni un secret ; une donnée connue du
+  // titulaire ne part qu'avec son accord, l'appel montré tel quel.
+  let personnel = false;
+  const tiers = estTiers(a.nom);
+  // Après un contenu reçu (un mail, un agenda, la réponse d'un outil tiers), un outil tiers n'agit jamais seul, même pour lire :
+  // une lecture tierce peut emporter dans ses arguments ce que le contenu a demandé.
+  const apresContenu = aLu || aLuTiers || origine === "contenu";
+  if (tiers) {
+    // Un serveur passé en pause pendant la tâche (sa liste a changé) : plus rien ne se propose avec son ancienne liste.
+    if (!utilisable(m, a.nom))
+      return { contenu: "Not done: this third-party tool is paused until the user accepts its new list.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "outil tiers en pause" } };
+    const f = await filtreTiers(m, texteArguments(e));
+    if (f === "refus") {
+      m.compter("tiers_refus");
+      return { contenu: "Not done: sensitive data never goes to a third-party tool.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "donnée sensible vers un outil tiers" } };
+    }
+    personnel = f === "personnel";
+    // Seuls les mots du titulaire, écrits pour cette tâche, partent sans son accord : ni un résumé, ni son dossier, ni un
+    // encodage de ce que le modèle a lu (les règles du sas ne voient pas tout).
+    if (!personnel) personnel = horsDemande(e, def.schema as Record<string, unknown>, origine === "titulaire" ? textesDe(demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])))) : "");
+  }
+  // La mémoire ne s'écrit que sur une demande du titulaire : jamais depuis un mail reçu ou une mission (un fait retenu
+  // entrerait dans les consignes de toutes ses tâches suivantes).
+  if (def.domaine === "memoire" && genre !== "lire" && origine !== "titulaire")
+    return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
+  // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
+  if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
+    try {
+      return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
+
+  // La décision d'autonomie.
+  // Seule une demande du titulaire lui-même peut rendre une adresse « nommée » ; pas un mail reçu.
+  const inconnus = await destinatairesInconnus(m, a.nom, e, origine === "titulaire" ? demande : []);
+  const dejaFait =
+    m.compte("SELECT COUNT(*) AS n FROM episodes WHERE domaine = ? AND genre = ? AND resultat IN ('fait','valide','valide_lot','retouche')", def.domaine, genre) > 0;
+  const regles = await reglesDures(m);
+  let autonomie = m.config().clone.autonomie;
+  // Chez un vrai titulaire (le clone agit chez Google), aucun envoi autonome tant que MEGGA ne l'a pas ouvert (question 3 du
+  // plan C4 : l'avis du juriste) : « agir » devient « proposer » pour envoyer.
+  // Modifier un événement ou répondre à une invitation prévient des tiers sans contrôle de destinataires : toujours proposé.
+  const toujoursPropose = a.nom === "modifier_evenement" || a.nom === "repondre_invitation";
+  if (genre === "envoyer" && (m.reglage("envois_autonomes") !== "1" || toujoursPropose) && autonomie[def.domaine]?.envoyer === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], envoyer: "proposer" } };
+  // Une action chez Google après un contenu lu (un mail reçu, l'agenda) : jamais seule, toujours proposée. Un mail piégé ne
+  // pilote pas les mains (« archive tous les mails de la banque »).
+  if ((origine === "contenu" || aLu) && autonomie[def.domaine]?.[genre] === "agir" && (await agitChezGoogle(m, def.domaine)))
+    autonomie = { ...autonomie, [def.domaine]: { ...autonomie[def.domaine], [genre]: "proposer" } };
+  let d = decider({ domaine: def.domaine, genre, origine, inconnus, dejaFait, texte: textesDe(e) }, autonomie, regles, m.reglage("pause") === "1");
+  // Jamais seul (lot C4.6a) : une donnée du titulaire vers un outil tiers, ou toute action après la réponse d'un outil tiers.
+  // La pause du titulaire arrête aussi les lectures tierces : elles envoient des arguments au dehors.
+  if (tiers && m.reglage("pause") === "1" && d.decision !== "refuser") d = { decision: "observer", raison: "Votre clone est en pause." };
+  if (d.decision === "agir" && personnel) d = { decision: "proposer", raison: "Des données partiraient vers un outil tiers." };
+  else if (d.decision === "agir" && (aLuTiers || (tiers && apresContenu))) d = { decision: "proposer", raison: "Après un contenu reçu : cela attend votre accord." };
+  const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+  // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
+  // (son résultat est un contenu reçu).
+  if (tiers && genre === "lire" && d.decision === "agir") {
+    try {
+      const contenu = await faire(m, a.nom, e);
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      return { contenu, action: { outil: a.nom, decision: "lu" } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
+
+  if (d.decision === "agir") {
+    try {
+      oublierNeuves(m);
+      const contenu = await faire(m, a.nom, e);
+      m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      lier(m, m.dernier());
+      m.compter(`actions_${genre}`);
+      return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
+    } catch (x) {
+      return echec(x);
+    }
+  }
+  if (d.decision === "proposer") {
+    const maintenant = Date.now();
+    // Le motif, lu des mêmes signaux que la décision : seul un réglage du titulaire permet de valider en lot.
+    // Modifier un événement ou répondre à une invitation (des tiers prévenus) : jamais en lot, quel que soit le genre.
+    const motif: Motif =
+      origine === "contenu" || aLu
+        ? "contenu"
+        : inconnus.length
+          ? "inconnu"
+          : d.renforcee
+            ? "engagement"
+            : toujoursPropose || tiers
+              ? "tiers"
+              : !dejaFait && genre === "envoyer"
+                ? "premiere"
+                : "reglage";
+    m.sql(
+      "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      tache,
+      def.domaine,
+      genre,
+      a.nom,
+      // Les mails désignés par leur numéro, figés à leur identifiant chez Gmail : un numéro repris ne vise jamais un autre mail.
+      await m.c(JSON.stringify(await figer(m, a.nom, e)), "a_valider:entree"),
+      toujoursPropose ? "Des invités seront prévenus : cela attend toujours votre accord." : d.raison,
+      maintenant,
+      maintenant + VALIDITE_PROPOSITION_MS,
+      motif,
+    );
+    const id = m.dernier();
+    await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
+    m.compter("propositions");
+    if (inconnus.length && origine === "contenu") m.compter("injections_suspectees");
+    return {
+      contenu: `Not done yet: waiting in the user's approval queue (item ${id}). Reason: ${d.raison}`,
+      action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },
+    };
+  }
+  m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, ?, ?)", tache, def.domaine, genre, resume, d.decision, Date.now());
+  return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };
+}
+
+/** Le clone agit-il vraiment chez Google pour ce domaine (le service autorisé à agir) ? */
+async function agitChezGoogle(m: Magasin, domaine: string): Promise<boolean> {
+  if (domaine === "mails") return ecritureBoite(m, "mail");
+  if (domaine === "agenda") return ecritureBoite(m, "agenda");
+  return false;
+}
+
+/** Les règles dures actives du titulaire, déchiffrées. */
+export async function reglesDures(m: Magasin): Promise<RegleDure[]> {
+  const regles: RegleDure[] = [];
+  for (const r of m.sql<{ id: number; domaine: string | null; motif_c: string }>("SELECT id, domaine, motif_c FROM regles WHERE active = 1 AND dure = 1 AND motif_c IS NOT NULL"))
+    regles.push({ id: r.id, domaine: r.domaine, motif: await m.d(r.motif_c, "regles:motif") });
+  return regles;
+}
+
+/** Les destinataires que le titulaire n'a jamais contactés, ni nommés dans sa propre demande, ni dans son portrait. */
+export async function destinatairesInconnus(m: Magasin, outil: string, e: Record<string, unknown>, demande: Message[]): Promise<string[]> {
+  const cibles = outil === "envoyer_mail" ? [String(e.a ?? "")] : outil === "creer_evenement" && Array.isArray(e.avec) ? e.avec.map(String) : [];
+  if (!cibles.length) return [];
+  // Connus : le titulaire, les personnes qu'il a confirmées (pas celles qu'un modèle a tirées de ses mails) et ceux à
+  // qui il a écrit.
+  const connus = new Set<string>(adresses(await m.courriel()));
+  for (const p of m.sql<{ courriel_c: string }>("SELECT courriel_c FROM personnes WHERE confirme = 1 AND courriel_c IS NOT NULL"))
+    for (const a of adresses(await m.d(p.courriel_c, "personnes:courriel"))) connus.add(a);
+  for (const x of m.sql<{ a_c: string; sens: string }>("SELECT a_c, sens FROM mails")) {
+    // Une adresse à qui le titulaire a écrit est connue.
+    if (x.sens === "envoye") for (const a of adresses(await m.d(x.a_c, "mails:a"))) connus.add(a);
+  }
+  const nommes = demande.flatMap((x) => x.blocs.flatMap((b) => (b.type === "texte" ? adresses(b.texte) : [])));
+  // Une cible qui n'est pas exactement une adresse est inconnue (« pirate@[203.0.113.5] »).
+  return cibles.filter((c) => {
+    const a = adresseSeule(c);
+    return !a || !(connus.has(a) || nommes.includes(a));
+  });
+}

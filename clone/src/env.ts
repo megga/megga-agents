@@ -1,0 +1,32 @@
+import type { PasserelleRpc } from "../commun/modele";
+import type { RelaisRpc } from "../commun/relais";
+import type { Titulaire } from "./titulaire/instance";
+
+export interface Env {
+  TITULAIRES: DurableObjectNamespace<Titulaire>;
+  ANNUAIRE: D1Database;
+  /** La passerelle des modèles : un autre Worker, joint par une liaison de service ; il a seul les clés. */
+  PASSERELLE: PasserelleRpc;
+  /** Le relais des connecteurs : un autre Worker, seule sortie vers les services des titulaires ; il a seul les clés. */
+  RELAIS: RelaisRpc;
+  /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
+  DEBIT_ADRESSE: RateLimit;
+  DEBIT_TITULAIRE: RateLimit;
+  /** Les naissances demandées par la console, toutes ensemble : 5 par minute. */
+  DEBIT_NAISSANCES: RateLimit;
+  ZONES_OUVERTES: string;
+  PLACES_GRATUITES: string;
+  MODE: string;
+  /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
+  COMPOSIO?: string;
+  COMPOSIO_TITULAIRES?: string;
+  // Secrets.
+  CLE_SESSION: string;
+  CLE_ANNUAIRE: string;
+  CLE_ZONE_EUROPE: string;
+  CLE_ZONE_ETATS_UNIS?: string;
+  STRIPE_SIGNATURE: string;
+  CLE_ADMIN: string;
+  /** Le jeton de la console (app.megga.ai), seule à faire naître un titulaire et à lui ouvrir une session. */
+  CLE_CONSOLE?: string;
+}

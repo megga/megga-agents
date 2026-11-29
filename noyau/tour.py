@@ -31,7 +31,7 @@ from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
 from .garde import MASQUE, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
 from .typographie import Remplaceur, nettoyer
-from .voix import a_ecrire, se_prete
+from .voix import a_copier, a_ecrire, se_prete
 from .whatsapp import PIECES, Entrant, decrire_media
 
 log = logging.getLogger("megga")
@@ -47,6 +47,12 @@ NON_LU = "Je ne lis que les messages écrits, les vocaux, les photos et les docu
 IMAGES_MAX = 5  # photos montrées au modèle dans un même tour (Photos.max)
 IMAGE_MAX = 5_000_000  # octets, au-delà le modèle ne la voit pas (elle reste numérotée)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
+
+
+def illisible(messages: list[Entrant]) -> bool:
+    """Un vrai message, seul, que l'agent ne sait pas ouvrir (une position, un autocollant… quand ils ne vont pas au
+    modèle) : la seule fois où NON_LU se dit. Un lot d'événements sans contenu n'appelle aucune réponse."""
+    return len(messages) == 1 and messages[0].genre in PIECES
 
 
 def en_echec(sortie) -> bool:
@@ -387,12 +393,24 @@ class Conversations(Envois, Autour):
         entendu = "\n".join(parties).strip()
         brut = "\n".join(b for b in bruts if b).strip()
         if not entendu:
-            if not choisis:
-                await self._ecrire(personne, phrases.phrase(phrases.NON_COMPRIS, self._tutoie(role)) if sourd else NON_LU)
+            if choisis:
+                return
+            if sourd:
+                await self._ecrire(personne, phrases.phrase(phrases.NON_COMPRIS, self._tutoie(role)))
+            elif illisible(messages):
+                await self._ecrire(personne, NON_LU)
+            else:
+                # Un événement sans contenu (message modifié, type inconnu, document pas encore là) : WhatsApp l'envoie
+                # souvent juste avant le vrai message, que l'agent traite ensuite. Y répondre NON_LU faisait dire à l'agent
+                # qu'elle ne lit pas ce qu'elle lisait la seconde d'après (vocal d'un courtier, 22.11.2026) : rien n'est répondu, seul
+                # le genre est compté au journal, sans texte ni numéro.
+                self.noter_journal("sans_contenu", len(messages), ",".join(sorted({m.genre or "?" for m in messages}))[:60])
             return
         await self._decrire_photos(parties, photos, images)
         entendu = "\n".join(parties).strip()
         bienvenue = self._bienvenue(role, brut or entendu, messages[-1].profil) if premier else ""
+        if bienvenue and not accueils.est_salutation(brut):
+            bienvenue = accueils.presentation(bienvenue)
         if bienvenue:
             await self._ecrire(personne, bienvenue)
             if accueils.est_salutation(brut):  # à une simple salutation, l'accueil seul
@@ -429,8 +447,10 @@ class Conversations(Envois, Autour):
         if parle and not echec and se_prete(reponse):
             dit = await self._dire(personne, reponse, brut, role)
             if dit is not None:
-                if ecrit or a_ecrire(reponse, self.conf.oral.references):
+                if ecrit:
                     await self._ecrire(personne, reponse)
+                elif a_ecrire(reponse, self.conf.oral.references):
+                    await self._ecrire(personne, a_copier(reponse, self.conf.oral.references))
                 # Le vocal a proposé le détail par écrit : un oui au message suivant le fait partir.
                 await self._garder_offre(personne, not ecrit and bool(phrases.OFFRE_ECRIT.search(dit)))
                 return
@@ -539,6 +559,8 @@ class Conversations(Envois, Autour):
                 await self._sans_echec(self._noter(personne, time.time()))
                 self._noter_fil(personne, "recu", "texte", texte)
                 bienvenue = self._bienvenue(role, texte) if premier else ""
+                if bienvenue and not accueils.est_salutation(texte):
+                    bienvenue = accueils.presentation(bienvenue)
                 if bienvenue and accueils.est_salutation(texte):
                     brute, echec = bienvenue, False
                 else:

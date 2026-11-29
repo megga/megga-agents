@@ -1,0 +1,31 @@
+{
+  // La passerelle du parcours de bout en bout : Claude et les modèles maison sont le faux fournisseur (faux.jsonc).
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "megga-clone-passerelle-e2e",
+  "main": "../passerelle/src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TRESORERIE", "class_name": "Tresorerie" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tresorerie"] }],
+  "vars": {
+    "ANTHROPIC_API_KEY": "cle-anthropic-e2e",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8788",
+    "MAISON_URL": "http://127.0.0.1:8788/maison/v1",
+    "MODELE_LEGER": "claude-haiku-5-5",
+    "MODELE_STANDARD": "claude-sonnet-5-5",
+    "MODELE_DIFFICILE": "claude-opus-5-5",
+    "MAISON_MODELE_PETIT": "petit",
+    "MAISON_MODELE_GRAND": "grand",
+    "PRIX_LEGER": "0.1,0.5,0.01",
+    "PRIX_LEGER_LONG": "0.5,2.5,0.05",
+    "PRIX_STANDARD": "2,10,0.1",
+    "PRIX_DIFFICILE": "4,20,0.2",
+    "PRIX_MAISON_PETIT": "0.2,0.3,0",
+    "PRIX_MAISON_GRAND": "0.35,0.75,0",
+    "PLAFOND_JOUR_ANTHROPIC": "50",
+    "PLAFOND_JOUR_MAISON": "20",
+    "PART_GRATUIT": "1"
+  }
+}

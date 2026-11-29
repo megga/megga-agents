@@ -12,6 +12,9 @@ La même image que les agents, en service « atelier » (`MEGGA_SERVICE=atelier`
 |---|---|---|
 | MEGGA | `ADMIN_TOKEN` | tous les clients, tous les réglages, forcer une mise en service, reprendre la main |
 | client | délivré par MEGGA, montré une fois | son seul agent : métier, prénom, voix, ton, outils à cocher |
+| client, par la console | `ADMIN_TOKEN` et l'en-tête `X-Megga-Client: <id>` | exactement ce que peut ce client : l'espace client de la console agit en son nom, sans jeton à garder |
+
+Un client ne met jamais en service un brouillon préparé par MEGGA, même la première fois : MEGGA le met en service elle-même. Il peut toujours revenir à une version déjà publiée.
 
 Ce qu'un client ne peut pas toucher est repris tel quel de la version de base. Il ne met pas non plus en service une version qui change ce que MEGGA règle (le numéro WhatsApp, les modèles Meta, la gestion du site, les consignes écrites sur mesure) : revenir à une version d'avant n'est permis au client que si ces réglages sont les mêmes que ceux en service. Un modèle par métier qu'il applique garde les consignes sur mesure de MEGGA. Quand MEGGA reprend la main, le client peut encore préparer et essayer des versions, mais seul MEGGA les met en service.
 
@@ -23,6 +26,8 @@ Un modèle (« gabarit » dans le code) pré-remplit une configuration complète
 |---|---|
 | `generaliste` | accueillir les clients, répondre, retenir, programmer des rappels |
 | `immobilier` | une agence : demandes d'achat, de vente, de location, critères, rappels ; la recherche de biens s'ajoute quand MEGGA branche le catalogue de l'agence |
+
+**Le catalogue** (lot 11) : les 283 agents du dépôt [agency-agents](https://github.com/msitarzewski/agency-agents) (licence MIT, texte gardé dans `atelier/gabarits/LICENCE-agency-agents.txt`) sont aussi des modèles, `atelier/gabarits/catalogue/<catégorie>/<id>.md`, écrits par `scripts/catalogue_agency_agents.py`. Ils se choisissent comme les deux autres (même `gabarit`, mêmes routes) ; `GET /gabarits` les rend après eux, avec `categorie`, `garde_fous` et `source`. Voir `docs/lot11.md`.
 
 Un modèle ne touche jamais à ce qui tient au client (identifiant, entreprise, zone, numéro WhatsApp) ni aux réglages avancés de MEGGA (modèles de langue, catalogue, modèles Meta). Les deux usages passent par le même moteur : le client qui construit son seul agent, et MEGGA pour tous les clients.
 
@@ -69,8 +74,40 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `GET /clients/{id}/cles` | tous | les clés des logiciels du client (entrée par API), sans empreinte |
 | `POST /clients/{id}/cles` | tous | `{logiciel, par_minute?}` : une clé, montrée une fois ; le client : 5 clés en service et 30 par minute au plus, MEGGA jusqu'à 600 ; une fois l'agent en service |
 | `DELETE /clients/{id}/cles/{cle}` | tous | retire une clé, tout de suite |
+| `GET /clients/{id}/composio/comptes` | tous | les comptes que le client a connectés dans Composio (boîte d'outils, état), sans jeton (`docs/composio.md`) |
+| `POST /clients/{id}/composio/lien` | MEGGA | `{auth_config, retour?}` : le lien de Composio où le client connecte lui-même un de ses comptes |
+| `GET /clients/{id}/accueil` | tous | ce que l'agent d'accueil a noté (notes, modèle, prénom, dernier brouillon) et la présentation qu'il en tire |
+| `POST /clients/{id}/accueil` | tous | un tour de conversation avec l'agent d'accueil, en AG-UI (`RunAgentInput`) : la réponse au fil de l'eau |
 
 Côté porte (jeton `ADMIN_TOKEN`) : `PUT /admin/clients/{id}/config` (appelée par l'atelier), `GET|POST /admin/clients/{id}/cles` et `DELETE /admin/clients/{id}/cles/{cle}` (transmises au conteneur du client), `GET /admin/clients` (ou `?id=` pour un seul), `PUT /admin/atelier/secrets` (sa base, et sa clé de pilotage). Le conteneur d'un client a une route interne `/interne/vider`, que la porte appelle avant de l'arrêter.
+
+## L'agent d'accueil des entreprises (lot E1)
+
+Le client ne remplit plus d'écrans : il raconte son entreprise à l'agent d'accueil (`atelier/accueil.py`), qui écrit l'agent du client (décision de Julien du 21.11.2026, `docs/clone-agent/11-espace-client.md`). L'agent d'accueil :
+
+- note ce que le client dit, par sujet : l'activité, les horaires, les services, les demandes fréquentes, les règles, le ton ;
+- cherche le modèle qui colle parmi les 285, propose le généraliste à chaque fois, et ne le choisit qu'avec l'accord du client ;
+- prend le prénom de l'agent ;
+- prépare un brouillon : le modèle (mêmes règles que `POST /gabarit`), le prénom, le ton, et la **présentation** de l'entreprise (`Config.presentation`, 2000 caractères au plus), que l'agent du client relit après ses consignes. Le client l'essaie et le met en service comme tout brouillon.
+
+Il n'écrit rien d'autre : ni les consignes de MEGGA, ni le numéro, ni les modèles de langue. La présentation est aussi un réglage simple du client (`CHAMPS_CLIENT`). Ses notes sont gardées dans l'atelier (`megga_reglages`), sans conversation ; la conversation est une session d'Agno, dont le fil est toujours préfixé par l'identifiant du client. 200 messages par jour et par client au plus. Le modèle : Claude Sonnet 5.5.
+
+De la console, seul le texte du dernier message passe (4000 caractères au plus) : ni image, ni document, ni adresse, ni outils, contexte ou état. Une erreur technique reste dans le journal de l'atelier ; le client lit « Un souci est survenu ». La présentation est relue comme des faits, avant les consignes de MEGGA, qui gardent le dernier mot. Hors Cloudflare (installations chez le client), l'accueil ne prépare rien et une version avec présentation n'est pas mise en service, tant qu'aucune image ne la sert là-bas.
+
+## Les voix et les outils que l'accueil propose (lot E3)
+
+MEGGA tient deux listes (`PUT /propositions`, `atelier/propositions.py`) ; l'agent d'accueil n'en sort jamais.
+
+- **Les voix** : des voix d'ElevenLabs du compte de MEGGA, avec un nom et une description (Elise seule par défaut). Le client écoute un extrait de chacune (`POST /clients/{id}/voix/{voix}/extrait`, audio/mpeg) : une phrase dite avec son prénom et son entreprise, dans sa langue, jamais un texte venu de la requête. 40 extraits par jour et par client ; gardés en mémoire.
+- **Les outils** : un service où le client branche lui-même son compte (une configuration d'authentification de Composio de MEGGA, `ac_...`, et sa boîte d'outils), et les outils de Composio que son agent reçoit alors. Aucun par défaut. Le lien de branchement (`POST /clients/{id}/outils/{outil}/lien`) ne vaut que pour un outil de la liste ; `GET /clients/{id}/outils` dit lesquels sont déjà branchés. Sans approbations (lot 9.1), MEGGA n'y met que des outils qu'on peut laisser faire à l'agent sans relecture.
+
+L'agent d'accueil propose les voix après le prénom, puis les outils qui collent à ce que demandent les clients ; il appelle ses outils un par un (Claude n'en demande qu'un par réponse). Le brouillon reçoit la voix choisie, et les outils de Composio des seuls comptes déjà branchés, ajoutés à ceux que MEGGA avait donnés ; les autres restent « à brancher ». Ce que l'accueil a ajouté est écrit dans les notes de la version (`accueil`), avec elle, et suit une version faite ailleurs qui garde ces outils : un outil que MEGGA retire de l'offre, ou que le client retire (`retirer_outil`), part au brouillon suivant, même si MEGGA l'avait gardé dans Réglages, et ceux de MEGGA restent. Un client qui perd ainsi un outil met lui-même la version en service. Si Composio ne répond pas ou n'est pas réglé, la préparation est refusée plutôt que de retirer à l'agent des outils qu'il a.
+
+La voix qu'un client règle lui-même est une de l'offre, celle des modèles (Elise), aucune, ou celle qu'il a déjà. `POST /versions` refuse une autre voix au brouillon, qui accepte aussi la voix de sa base. À la mise en service, « celle qu'il a déjà » est seulement celle de la version en service (sinon de la création) : une version dérivée d'un brouillon de MEGGA, ou un retour à une version d'avant dont la voix de MEGGA n'est plus en service, passe donc par MEGGA. L'accueil ne propose que les voix de l'offre, et un choix ne vaut que pour la préparation qui le suit. Un modèle appliqué, ou une préparation de l'accueil sans nouveau choix, ne change pas la voix, pour MEGGA comme pour le client : celle de la base ; pour un client, si sa mise en service la refuserait, celle en service (sinon de la création).
+
+Un client repris en main par MEGGA le sait d'avance (`mise_en_service` : `megga`). Les outils de l'offre ne comptent pas comme un réglage de MEGGA : un client qui en prend un met lui-même son agent en service, même déjà en service. Ses autres réglages de MEGGA sont comparés à la version en service, sinon, à la première mise en service, à celle de la création : un brouillon de MEGGA ne passe pas par une version que le client en dérive. L'accueil dit d'avance qui mettra la version en service (`mise_en_service` : `client` ou `megga`).
+
+Le lien de branchement ramène seulement sur une page de MEGGA (`https://…megga.ai/…`). Un extrait déjà dit se rejoue sans compter ni rappeler ElevenLabs, jamais gardé par le navigateur (le prénom peut changer). Une panne d'un outil de l'accueil reste dans le journal de l'atelier ; le client lit une phrase simple. La porte refuse à l'atelier un envoi de plus de 10 Mo, ou sans longueur annoncée, avant de le réveiller. L'atelier reçoit la clé d'ElevenLabs de la porte (`SECRETS_ATELIER`).
 
 ## L'entrée par API (lot 6.6)
 

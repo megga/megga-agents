@@ -4,6 +4,8 @@ La plateforme d'agents IA de MEGGA : un noyau commun (WhatsApp, voix, mémoire, 
 
 Le plan : [docs/plan.md](docs/plan.md).
 
+Clone Agent, le clone IA grand public qui fait à la place de chacun ce qu'il n'aime pas faire : [docs/clone-agent/](docs/clone-agent/README.md) (cadrage, à valider par Julien).
+
 ## Ce qu'il y a ici
 
 | Dossier | Contenu |
@@ -14,6 +16,7 @@ Le plan : [docs/plan.md](docs/plan.md).
 | `socle/` | l'image Docker unique (Cloudflare, Suisse, chez le client) |
 | `porte/` | le Worker d'entrée des zones Europe et États-Unis, l'objet de chaque client et celui de l'atelier |
 | `installation/` | l'installation chez le client : Docker Compose et chart Helm ([docs/installation-client.md](docs/installation-client.md)) |
+| `clone/` | le prototype du moteur de Clone Agent : une instance par titulaire, la passerelle des modèles, tout le cycle de vie ([clone/README.md](clone/README.md)) |
 | `clients/` | les configurations de départ des clients (sans aucun secret) ; celle qui sert est la version en service dans l'atelier |
 | `tests/` | les essais du noyau |
 

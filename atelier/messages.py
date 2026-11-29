@@ -29,7 +29,8 @@ PAR_CHAMP: dict[str, dict[str, str]] = {
     "voix.par_langue": {"value_error": "Une voix par langue : un code de langue de deux lettres et une voix de la liste."},
     "ton": {"string_too_long": "Le ton doit faire {max_length} caractères au plus."},
     "consignes": {"string_too_long": "Les consignes doivent faire {max_length} caractères au plus."},
-    "metier": {"literal_error": "Choisissez un métier : {expected}."},
+    # Le métier clone ne se choisit pas dans l'atelier des entreprises : il naît dans son propre moteur (clone/).
+    "metier": {"literal_error": "Choisissez un métier : general ou immobilier."},
     "outils": {"literal_error": "Cet outil n'existe pas.", "list_type": "Cochez les outils dans la liste.", "tuple_type": "Cochez les outils dans la liste."},
     "zone": {"literal_error": "Choisissez une zone : {expected}.", "missing": "Choisissez une zone."},
     "id": {

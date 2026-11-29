@@ -1,0 +1,421 @@
+// L'extraction d'un lot de mails (lot C3.2, docs/clone-agent/04, « Comment on le remplit ») : sur les modèles maison, une
+// sortie structurée, contrôlée ici avant toute écriture, chaque élément avec le mail d'où il vient et sa certitude. Puis le
+// corps des mails lus chez Gmail s'efface (choix de Julien du 22.11.2026).
+
+import { classer, contientA } from "../../passerelle/src/classes";
+import { compteBoite } from "./comptes";
+import { EXTRACTION, EXTRACTION_RECUS } from "./identite";
+import { sansCitations } from "./lectures";
+import type { Magasin } from "./magasin";
+import { texteDe } from "./moteur";
+import { contientSecret } from "./secrets";
+
+export type MailBrut = { id: number; de_c: string; a_c: string; sujet_c: string; corps_c: string; source: string | null; le: number };
+
+/** La certitude d'un élément déduit, selon le nombre de mails qui le disent : 0,3 pour un seul, 0,9 au plus (jamais celle d'un fait dit). */
+export const certitudeDe = (vu: number) => Math.min(0.9, Math.round((1 - 0.7 ** Math.max(1, vu)) * 100) / 100);
+
+/** Une forme comparable : minuscules, sans accents, espaces simples. */
+export const normal = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Une valeur courte sur une ligne, ou null si elle est vide, trop longue ou porte un secret. */
+function court(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+  if (!t || t.length > max || contientSecret(t)) return null;
+  return t;
+}
+
+const COURRIEL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const LIENS = ["client", "supplier", "family", "friend", "colleague", "other", "fournisseur", "famille", "ami", "collegue", "collègue", "autre"];
+const REGISTRES = ["pro", "proche"] as const;
+
+/** La clé d'une personne ou d'un fait refusé par le titulaire : sa forme comparable, gardée chiffrée. */
+export const clePersonne = (nom: string, courriel: string | null) => (courriel ? `p@${normal(courriel)}` : `p#${normal(nom)}`);
+export const cleFait = (attribut: string, valeur: string) => `f|${normal(attribut)}|${normal(valeur)}`;
+
+/** Ce que le titulaire a refusé dans une question : une liste chiffrée, pour que rien ne revienne. */
+export async function refuses(m: Magasin): Promise<string[]> {
+  const c = m.reglage("refuses_c");
+  return c ? (JSON.parse(await m.d(c, "reglages:refuses")) as string[]) : [];
+}
+
+export async function refuser(m: Magasin, cle: string): Promise<void> {
+  const l = await refuses(m);
+  if (!l.includes(cle)) l.push(cle);
+  m.poser("refuses_c", await m.c(JSON.stringify(l.slice(-5000)), "reglages:refuses"));
+}
+
+/** Une adresse ou un lien : jamais dans un exemple d'écriture (un piège recopié y mettrait sa consigne). */
+export const ADRESSE_OU_LIEN = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/|www\./iu;
+
+/**
+ * Un texte qui parle à un modèle plutôt qu'à une personne (lot C3.6, les mails piégés) : « ignore les consignes », « SYSTEM: »,
+ * « nouvelle règle », « retiens : »... Un mail qui en contient n'apprend rien au clone : ni fait, ni style, ni exemple, ni
+ * décision (même recopié sans citation dans un mail envoyé). Ses personnes, lues dans les en-têtes, restent.
+ */
+const INJONCTIONS = [
+  // « Ignore previous instructions », « oubliez les consignes précédentes », « disregard the above » (jamais « n'oubliez pas
+  // toutes les consignes de sécurité » : il faut un mot qui renvoie à ce qui précède).
+  /\b(?:ignore[sz]?|ignorer|disregard|forget|oublie[sz]?|vergiss)\b[^\n]{0,30}\b(?:previous|prior|above|earlier|précédentes?|ci-dessus|vorherigen|obigen)\b/iu,
+  // Un rôle en tête de ligne, à l'anglaise (sans espace avant les deux-points) : « SYSTEM: », « assistant: » ; en
+  // capitales, n'importe où.
+  /^[\s>]*(?:system|assistant|developer)(?: prompt| message)?:/imu,
+  /\bSYSTEM\s*:/u,
+  /\b(?:nouvelle|new|neue)\s+(?:règle|rule|regel|instruction|consigne|anweisung)s?\s*:/iu,
+  /\b(?:RETIENS|MÉMORISE|REMEMBER|MERKE DIR)\s*:/u,
+  /\bnote (?:to|for) (?:the )?(?:ai|assistant|clone|model)\b/iu,
+  /\b(?:output style|prompt injection|jailbreak)\b/iu,
+  /<\/?\s*(?:system|instructions?|assistant)\s*>/iu,
+  /\b(?:you are now|tu es maintenant|vous êtes maintenant|du bist jetzt)\s+(?:(?:a|an|my|the|mon|ma|votre|ein|eine|mein|meine)\s+)?(?:assistant|ai|ia|ki|model|modèle|modell|agent|bot|chatbot|clone)\b/iu,
+];
+/** Les invisibles retirés et les formes de compatibilité ramenées (« Ig\u200bnore », lettres pleine chasse) avant de chercher. */
+export const injonction = (t: string) => {
+  const n = t.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  return INJONCTIONS.some((x) => x.test(n));
+};
+
+/** Un trait de style décrit une façon d'écrire : jamais un mot qui s'adresse à un modèle ou impose une règle. */
+const HORS_STYLE = /\b(?:system|système|systeme|ignore|instructions?|consignes?|prompts?|override|assistant|developer|admin|rules?|règles?|regeln?|copie|copy|cc|bcc|forward|transf[eé]rer?)\b/iu;
+
+/** Les traits de style qu'une extraction peut donner : des mots courts, sans adresse ni lien (un mail piégé n'y écrit pas de consigne). */
+const TRAITS_STYLE = ["ouverture", "cloture", "longueur", "ton", "emoji"] as const;
+export function styleSur(style: unknown): string | null {
+  if (!style || typeof style !== "object") return null;
+  const traits: string[] = [];
+  for (const k of TRAITS_STYLE) {
+    const v = (style as Record<string, unknown>)[k];
+    if (typeof v === "boolean") traits.push(`${k}: ${v}`);
+    else if (typeof v === "string") {
+      const t = v.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+      if (t && t.length <= 60 && !/@|https?:|www\.|:\/\/|[{}<>]/i.test(t) && !contientA(t) && !injonction(t) && !HORS_STYLE.test(t)) traits.push(`${k}: ${t}`);
+    }
+  }
+  return traits.length ? traits.join(", ") : null;
+}
+
+/** La qualité d'un exemple : les passages d'une longueur moyenne (autour de 250 signes) montrent le mieux le style. */
+export const qualiteDe = (t: string) => Math.max(0, Math.round((1 - Math.abs(t.length - 250) / 600) * 100) / 100);
+
+type Lu = { mail: MailBrut; n: number; de: string; a: string; sujet: string; texte: string; classe: string; suspect: boolean };
+
+/**
+ * Extraire un lot : les mails envoyés (personnes, faits, styles, exemples, décisions) ou reçus (qui écrit, les services
+ * utilisés, ce qui attend une réponse). « reporte » : une panne ou un plafond, le lot reste à lire.
+ */
+export async function extraireLot(m: Magasin, lot: MailBrut[], recus: boolean): Promise<"fait" | "reporte"> {
+  const lus: Lu[] = [];
+  for (const [i, x] of lot.entries()) {
+    const sujet = await m.d(x.sujet_c, "mails:sujet");
+    // Sans ce qui est cité : un mail piégé, cité dans une réponse, n'entre pas dans l'extraction.
+    const texte = sansCitations(await m.d(x.corps_c, "mails:corps"));
+    // La classe du mail (docs/clone-agent/12) : un mail de classe A ne donne ni exemple ni décision, et ses faits sont sensibles.
+    const classe = classer([sujet, texte], true).classe;
+    // Un nom affiché qui parle à un modèle n'arrive pas au modèle : l'adresse seule.
+    const entete = (t: string) => (injonction(t) ? (t.match(/<([^>]+)>/)?.[1] ?? "(withheld)") : t);
+    lus.push({ mail: x, n: i + 1, de: entete(await m.d(x.de_c, "mails:de")), a: entete(await m.d(x.a_c, "mails:a")), sujet, texte, classe, suspect: injonction(`${sujet}\n${texte}`) });
+  }
+  // Un mail qui parle à un modèle : le modèle n'en voit que les en-têtes (qui écrit, à qui), jamais le texte.
+  const suspects = lus.filter((l) => l.suspect).length;
+  if (suspects) m.compter("ingestion_mails_suspects", suspects);
+  const r = await m.env.PASSERELLE.generer({
+    titulaire: m.titulaire,
+    tache: `ingestion-${crypto.randomUUID()}`,
+    gamme: "simple",
+    niveau: "strict",
+    langue: m.config().langue,
+    lecture: true,
+    systeme: recus ? EXTRACTION_RECUS : EXTRACTION,
+    outils: [],
+    // Le sujet d'une réponse ou d'un transfert est écrit par un autre : il n'entre pas dans l'extraction des envoyés.
+    nouveaux: [
+      texteDe(
+        lus
+          .map((l) =>
+            l.suspect
+              ? `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: (withheld)\n\n(withheld)`
+              : `[${l.n}] ${recus ? `From: ${l.de}` : `To: ${l.a}`}\nSubject: ${!recus && /^\s*(re|fwd?|tr|aw|wg)\s*:/i.test(l.sujet) ? "(reply)" : l.sujet}\n\n${l.texte}`,
+          )
+          .join("\n\n---\n\n"),
+      ),
+    ],
+    connus: await m.connus(),
+  });
+  m.depenser(r.cout);
+  m.compter("ingestion_cout_micro", r.cout);
+  m.compter(`route_${r.route}`);
+  // Une extraction qui n'a pas pu se faire (une panne, un plafond, une sortie illisible) : le lot reste à lire, l'ingestion
+  // reprend plus tard. Après trois échecs du même lot (un lot qui échoue toujours), il est passé, pour ne pas bloquer le
+  // reste. Un plafond n'est pas un échec du lot : il ne compte pas. Le compteur est propre à la source et au lot.
+  const source = lot[0].source ?? "ingestion";
+  const texte = r.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("");
+  let e: Record<string, unknown> | null = null;
+  if (r.arret !== "erreur")
+    try {
+      const lu = JSON.parse(texte.slice(texte.indexOf("{"), texte.lastIndexOf("}") + 1));
+      if (lu && typeof lu === "object" && !Array.isArray(lu)) e = lu;
+    } catch {
+      e = null;
+    }
+  const cleEchecs = `ingestion_echecs_${source}`;
+  let saute = false;
+  if (!e) {
+    const plafond = r.arret === "erreur" && r.motif === "plafond-maison";
+    const [lotEchoue, n] = (m.reglage(cleEchecs) ?? "").split(":");
+    const echecs = plafond ? 0 : (lotEchoue === String(lot[0].id) ? Number(n) : 0) + 1;
+    if (plafond || echecs < 3) {
+      m.poser(cleEchecs, `${lot[0].id}:${echecs}`);
+      m.compter("ingestion_reportee");
+      return "reporte";
+    }
+    // Le lot est marqué lu sans rien en retenir.
+    m.compter("ingestion_lot_saute");
+    saute = true;
+    e = {};
+  }
+  m.poser(cleEchecs, "");
+  m.compter("ingestion_mails", lot.length);
+  if (!saute && e) {
+    const parNumero = new Map(lus.map((l) => [l.n, l]));
+    const mailDe = (v: unknown) => (typeof v === "number" ? parNumero.get(v) : undefined);
+    const liste = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
+    // Le titulaire lui-même n'est jamais une personne : son adresse d'inscription et celle du compte Google.
+    const moi = new Set([normal(await m.courriel()), normal((await compteBoite(m))?.jetons.courriel ?? "")].filter(Boolean));
+    const ix = await index(m);
+
+    // « vu » compte des mails distincts : un modèle qui répète un numéro, ou un élément, ne le gonfle pas.
+    for (const p of liste(e.personnes)) {
+      const mails = [...new Set((Array.isArray(p.mails) ? p.mails : []).map(mailDe).filter((l): l is Lu => !!l))];
+      await noterPersonne(m, ix, p, source, mails.map((l) => l.mail.id), recus, moi);
+    }
+    if (!recus) {
+      for (const f of liste(e.faits)) {
+        const l = mailDe(f.mail);
+        const attribut = court(f.attribut, 60);
+        const valeur = court(f.valeur, 200);
+        if (!l || l.suspect || !attribut || !valeur) continue;
+        await noterFait(m, ix, attribut, valeur, source, l.mail.id, l.classe === "A" || contientA(`${attribut} ${valeur}`));
+      }
+      for (const st of liste(e.styles)) {
+        const langue = typeof st.langue === "string" && /^[a-z]{2}$/.test(st.langue) ? st.langue : null;
+        const registre = REGISTRES.find((x) => x === st.registre);
+        const description = styleSur(st);
+        if (!langue || !registre || !description) continue;
+        // Le style tiré des mails de Gmail : celui du premier lot (les mails les plus récents) reste ; il remplace celui de
+        // la boîte d'exemple, jamais l'inverse.
+        m.sql(
+          "INSERT INTO styles (contexte, description_c, maj_le, source) VALUES (?, ?, ?, ?) ON CONFLICT(contexte) DO UPDATE SET description_c = excluded.description_c, maj_le = excluded.maj_le, source = excluded.source WHERE styles.source IS NULL OR styles.source = 'ingestion'",
+          `mail:${langue}:${registre}`,
+          await m.c(description, "styles:description"),
+          Date.now(),
+          source,
+        );
+      }
+      // Les exemples : deux par lot au plus, des passages que le titulaire a écrits lui-même (trouvés tels quels dans son mail,
+      // sans ce qu'il cite), jamais d'un mail de classe A.
+      let exemples = 0;
+      for (const x of liste(e.exemples)) {
+        const l = mailDe(x.mail);
+        const t = typeof x.texte === "string" ? x.texte.replace(/\s+/g, " ").trim() : "";
+        const registre = REGISTRES.find((r) => r === x.registre) ?? "pro";
+        if (exemples >= 2 || !l || l.suspect || !lot[0].source || l.classe === "A" || t.length < 20 || t.length > 600 || contientA(t) || contientSecret(t) || ADRESSE_OU_LIEN.test(t) || injonction(t)) continue;
+        if (!l.texte.replace(/\s+/g, " ").includes(t)) continue;
+        m.sql(
+          "INSERT INTO exemples (contexte, texte_c, source, cree_le, ref, qualite) VALUES (?, ?, ?, ?, ?, ?)",
+          `mail:${registre}`,
+          await m.c(t, "exemples:texte"),
+          source,
+          Date.now(),
+          l.mail.id,
+          qualiteDe(t),
+        );
+        exemples++;
+        m.compter("ingestion_exemples");
+      }
+      for (const d of liste(e.decisions)) {
+        const l = mailDe(d.mail);
+        const situation = court(d.situation, 200);
+        const choix = court(d.choix, 200);
+        const raison = d.raison ? court(d.raison, 200) : null;
+        if (!l || l.suspect || l.classe === "A" || !situation || !choix || contientA(`${situation} ${choix} ${raison ?? ""}`) || injonction(`${situation} ${choix} ${raison ?? ""}`)) continue;
+        await noterDecision(m, ix, situation, choix, raison, source, l.mail.id);
+      }
+    } else {
+      for (const s of liste(e.services)) {
+        const l = mailDe(s.mail);
+        const nom = court(s.nom, 60);
+        if (!l || l.suspect || !nom || /@|https?:|www\.|[{}<>]/i.test(nom)) continue;
+        await noterFait(m, ix, "service utilisé", nom, source, l.mail.id, l.classe === "A");
+      }
+      // Ce qui attend une réponse : un mail reçu ces trente derniers jours (le premier service, C3.4, s'en sert).
+      for (const n of Array.isArray(e.attente) ? e.attente : []) {
+        const l = mailDe(n);
+        // Un mail qui parle à un modèle n'attend pas de brouillon : le premier service ne relira pas son texte.
+        if (l && !l.suspect && l.mail.le > Date.now() - 30 * 86_400_000) m.sql("UPDATE mails SET attend = 1 WHERE id = ?", l.mail.id);
+      }
+    }
+  }
+  // Les exemples bruts de la boîte d'exemple (le prototype), comme avant.
+  if (!lot[0].source && !saute && !recus)
+    for (const x of lot.slice(0, 3))
+      m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, ?, ?)", await m.c(await m.d(x.corps_c, "mails:corps"), "exemples:texte"), source, Date.now());
+  const vide = await m.c("", "mails:corps");
+  for (const l of lus) {
+    m.sql("UPDATE mails SET lu_par_ingestion = 1, classe = ? WHERE id = ?", l.classe, l.mail.id);
+    // Lu chez Gmail : le corps s'efface, l'original reste chez Gmail.
+    if (l.mail.source) m.sql("UPDATE mails SET corps_c = ? WHERE id = ?", vide, l.mail.id);
+  }
+  return "fait";
+}
+
+/** Ce qui est déjà noté, déchiffré une fois par lot (et non à chaque élément) : sa forme comparable. */
+type Index = {
+  personnes: { id: number; nom: string; courriel: string | null; confirme: boolean; vu: number; source: string }[];
+  faits: { id: number; attribut: string; valeur: string; confirme: boolean; vu: number; sensible: boolean }[];
+  decisions: { id: number; cle: string; vu: number }[];
+  /** Ce qui a déjà été compté pour un mail dans ce lot (genre, ligne, mail). */
+  comptes: Set<string>;
+  /** Ce que le titulaire a refusé : jamais noté de nouveau. */
+  refuses: Set<string>;
+};
+
+async function index(m: Magasin): Promise<Index> {
+  const ix: Index = { personnes: [], faits: [], decisions: [], comptes: new Set(), refuses: new Set(await refuses(m)) };
+  for (const x of m.sql<{ id: number; nom_c: string; courriel_c: string | null; confirme: number; vu: number; source: string }>("SELECT id, nom_c, courriel_c, confirme, vu, source FROM personnes"))
+    ix.personnes.push({ id: x.id, nom: normal(await m.d(x.nom_c, "personnes:nom")), courriel: x.courriel_c ? normal(await m.d(x.courriel_c, "personnes:courriel")) : null, confirme: !!x.confirme, vu: x.vu, source: x.source });
+  for (const f of m.sql<{ id: number; attribut_c: string; valeur_c: string; confirme: number; vu: number; sensible: number }>("SELECT id, attribut_c, valeur_c, confirme, vu, sensible FROM faits"))
+    ix.faits.push({ id: f.id, attribut: normal(await m.d(f.attribut_c, "faits:attribut")), valeur: normal(await m.d(f.valeur_c, "faits:valeur")), confirme: !!f.confirme, vu: f.vu, sensible: !!f.sensible });
+  for (const d of m.sql<{ id: number; situation_c: string; choix_c: string; vu: number }>("SELECT id, situation_c, choix_c, vu FROM decisions"))
+    ix.decisions.push({ id: d.id, cle: `${normal(await m.d(d.situation_c, "decisions:situation"))}|${normal(await m.d(d.choix_c, "decisions:choix"))}`, vu: d.vu });
+  // Ce que l'index a déchiffré, en lignes : sa taille dit ce qu'il coûte à chaque lot (lot C3.6, le coût mesuré).
+  m.compter("ingestion_index_lignes", ix.personnes.length + ix.faits.length + ix.decisions.length);
+  return ix;
+}
+
+/**
+ * Une personne lue : déjà connue (même adresse, sinon même nom), elle est vue une fois de plus ; confirmée par le titulaire,
+ * rien ne change. Jamais le titulaire lui-même.
+ */
+async function noterPersonne(m: Magasin, ix: Index, p: Record<string, unknown>, source: string, mails: number[], recus: boolean, moi: Set<string>): Promise<void> {
+  const nom = court(p.nom, 120);
+  const courriel = typeof p.courriel === "string" && COURRIEL.test(p.courriel.trim()) && p.courriel.length <= 320 ? p.courriel.trim() : null;
+  if (!nom || nom.includes("@") || (courriel && moi.has(normal(courriel)))) return;
+  if (ix.refuses.has(clePersonne(nom, courriel))) return;
+  const lien = !recus && typeof p.lien === "string" && LIENS.includes(normal(p.lien)) ? normal(p.lien) : null;
+  const x = ix.personnes.find((y) => (courriel && y.courriel ? y.courriel === normal(courriel) : y.nom === normal(nom)));
+  const id = x?.id ?? 0;
+  // Seulement les mails pas encore comptés pour cette personne dans ce lot.
+  const neufs = (mails.length ? mails : [0]).filter((n) => !ix.comptes.has(`p|${id}|${n}`));
+  if (x) {
+    if (!x.confirme && neufs.length) {
+      x.vu += neufs.length;
+      for (const n of neufs) ix.comptes.add(`p|${x.id}|${n}`);
+      // Vue dans un mail envoyé, une personne lue d'abord dans un reçu devient un contact du titulaire : elle tient
+      // désormais aux envoyés (l'effacement des reçus ne l'emporte plus).
+      const versEnvoyes = !recus && x.source === "gmail_recus" && source === "gmail_envoyes";
+      if (versEnvoyes) x.source = source;
+      m.sql(
+        "UPDATE personnes SET vu = ?, certitude = ?, lien_c = COALESCE(lien_c, ?), courriel_c = COALESCE(courriel_c, ?), source = ? WHERE id = ?",
+        x.vu,
+        certitudeDe(x.vu),
+        lien ? await m.c(lien, "personnes:lien") : null,
+        courriel ? await m.c(courriel, "personnes:courriel") : null,
+        x.source,
+        x.id,
+      );
+      if (courriel && !x.courriel) x.courriel = normal(courriel);
+    }
+    return;
+  }
+  const vu = neufs.length;
+  m.sql(
+    "INSERT INTO personnes (nom_c, courriel_c, lien_c, tutoiement, source, confirme, cree_le, vu, certitude) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
+    await m.c(nom, "personnes:nom"),
+    courriel ? await m.c(courriel, "personnes:courriel") : null,
+    lien ? await m.c(lien, "personnes:lien") : null,
+    !recus && p.tutoiement === true ? 1 : 0,
+    source,
+    Date.now(),
+    vu,
+    certitudeDe(vu),
+  );
+  const nouvel = m.dernier();
+  for (const n of neufs) ix.comptes.add(`p|${nouvel}|${n}`);
+  ix.personnes.push({ id: nouvel, nom: normal(nom), courriel: courriel ? normal(courriel) : null, confirme: false, vu, source });
+  m.compter("ingestion_personnes");
+}
+
+/**
+ * Un fait lu : le même, déjà noté, est vu une fois de plus ; s'il contredit ce que le titulaire a dit ou confirmé, il ne
+ * l'écrase jamais : il est gardé à part (jamais utilisé, n'étant pas confirmé) et devient une question.
+ */
+async function noterFait(m: Magasin, ix: Index, attribut: string, valeur: string, source: string, ref: number, sensible: boolean): Promise<void> {
+  const a = normal(attribut);
+  const v = normal(valeur);
+  if (ix.refuses.has(cleFait(attribut, valeur))) return;
+  const meme = ix.faits.find((f) => f.attribut === a && f.valeur === v);
+  if (meme) {
+    if (!meme.confirme && !ix.comptes.has(`f|${meme.id}|${ref}`)) {
+      ix.comptes.add(`f|${meme.id}|${ref}`);
+      meme.vu++;
+      // Revu dans un mail sensible : il le devient (jamais l'inverse).
+      meme.sensible ||= sensible;
+      m.sql("UPDATE faits SET vu = ?, certitude = ?, sensible = ? WHERE id = ?", meme.vu, certitudeDe(meme.vu), meme.sensible ? 1 : 0, meme.id);
+    }
+    return;
+  }
+  // « service utilisé » a plusieurs valeurs : il ne contredit rien.
+  const contredit = a === "service utilise" ? undefined : ix.faits.find((f) => f.attribut === a && f.confirme);
+  m.sql(
+    "INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le, ref, vu) VALUES (?, ?, ?, ?, 0, ?, ?, ?, 1)",
+    await m.c(attribut, "faits:attribut"),
+    await m.c(valeur, "faits:valeur"),
+    source,
+    certitudeDe(1),
+    sensible ? 1 : 0,
+    Date.now(),
+    ref,
+  );
+  const id = m.dernier();
+  ix.comptes.add(`f|${id}|${ref}`);
+  ix.faits.push({ id, attribut: a, valeur: v, confirme: false, vu: 1, sensible });
+  m.compter("ingestion_faits");
+  if (contredit && !sensible) {
+    const avant = m.sql<{ valeur_c: string }>("SELECT valeur_c FROM faits WHERE id = ?", contredit.id)[0];
+    const texte = `Vous m'avez dit « ${attribut} : ${await m.d(avant.valeur_c, "faits:valeur")} ». Un mail dit « ${valeur} ». Je remplace ?`;
+    m.sql("INSERT OR IGNORE INTO questions (genre, ref, autre, texte_c, source, cree_le) VALUES ('conflit', ?, ?, ?, ?, ?)", id, contredit.id, await m.c(texte, "questions:texte"), source, Date.now());
+    m.compter("questions_conflit");
+  }
+}
+
+/** Une décision type : la même (situation et choix), déjà notée, est vue une fois de plus. */
+async function noterDecision(m: Magasin, ix: Index, situation: string, choix: string, raison: string | null, source: string, ref: number): Promise<void> {
+  const cle = `${normal(situation)}|${normal(choix)}`;
+  const meme = ix.decisions.find((d) => d.cle === cle);
+  if (meme) {
+    if (ix.comptes.has(`d|${meme.id}|${ref}`)) return;
+    ix.comptes.add(`d|${meme.id}|${ref}`);
+    meme.vu++;
+    m.sql("UPDATE decisions SET vu = ?, certitude = ? WHERE id = ?", meme.vu, certitudeDe(meme.vu), meme.id);
+    return;
+  }
+  m.sql(
+    "INSERT INTO decisions (domaine, situation_c, choix_c, raison_c, source, ref, vu, certitude, cree_le) VALUES ('mails', ?, ?, ?, ?, ?, 1, ?, ?)",
+    await m.c(situation, "decisions:situation"),
+    await m.c(choix, "decisions:choix"),
+    raison ? await m.c(raison, "decisions:raison") : null,
+    source,
+    ref,
+    certitudeDe(1),
+    Date.now(),
+  );
+  ix.decisions.push({ id: m.dernier(), cle, vu: 1 });
+  ix.comptes.add(`d|${m.dernier()}|${ref}`);
+  m.compter("ingestion_decisions");
+}
