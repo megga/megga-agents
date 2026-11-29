@@ -22,7 +22,7 @@ Puis ouvrir http://localhost:8000/connexion/. Servir le dossier `docs/maquettes`
 | Connexion | Nilo | Brio |
 | Code | Mimo | Lumo |
 | Mot de passe oublié | Kumo | Brio |
-| Code d'inscription | Zéphi | Ouma |
+| Code d'inscription | Zephi | Ouma |
 | Double authentification | Lumo | Nilo |
 | Succès | Ouma | Mimo |
 | Déconnexion | Tilo | Kumo |
