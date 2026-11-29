@@ -38,6 +38,11 @@ export async function exportPermis(b: Base, utilisateur: string, env: Env = proc
   return permis(b, [empreinte(`export:${utilisateur}`, env)], maintenant);
 }
 
+/** De nouveaux codes de secours pour ce compte ; false au-delà de 5 dans l'heure (chacun part en alerte par e-mail). */
+export async function renouvellementPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`secours:${utilisateur}`, env)], maintenant);
+}
+
 /** Un essai de mot de passe de plus pour ce compte (l'effacement d'un clone) ; false au-delà de 5 dans l'heure. */
 export async function essaiPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
   return permis(b, [empreinte(`essai:${utilisateur}`, env)], maintenant);

@@ -5,6 +5,7 @@ import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
+import { renouvellementPermis } from "@/lib/clone-code";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -61,6 +62,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (!(await facteursDe(b, s.user.id)).code) return repondre(409, { erreur: TC.secoursSansDouble });
   if (!recente(s.session.preuveLe) && !recente(s.session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
   if (c?.geste === "renouveler") {
+    // 5 par heure : chaque renouvellement part en alerte par e-mail.
+    if (!(await renouvellementPermis(b, s.user.id))) return repondre(429, { erreur: TC.erreurTropDeDemandes });
     try {
       const codes = await renouveler(b, s.user.id);
       await noterActivite(b, s.user.id, "codes_secours", contexteDe(requete.headers));

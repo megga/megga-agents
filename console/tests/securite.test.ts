@@ -266,6 +266,9 @@ describe("les codes de secours", () => {
     await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
     expect(genres()).toEqual(["codes_secours", "codes_secours_vus"]);
     await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+    // 5 renouvellements par heure : chacun part en alerte par e-mail.
+    for (let i = 0; i < 4; i++) expect((await renouveler(double)).status).toBe(200);
+    expect([(await renouveler(double)).status]).toEqual([429]);
   });
 
   it("un compte né de Google, Microsoft ou Apple, sans mot de passe, en a de nouveaux aussi", async () => {
