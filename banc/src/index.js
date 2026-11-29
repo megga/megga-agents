@@ -18,7 +18,7 @@ import { espaceB1, essaisR2 } from "./phase1.js";
 
 // La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
 // La phase 3 : l'entrée des exports (le vrai servirExports de la porte, sur le seau du banc).
-export { CelluleB1, Exports, FauxClaude, Mesure, Reserve } from "./phase1.js";
+export { CelluleB1, Exports, FauxClaude, Mesure, Reserve, Signal } from "./phase1.js";
 
 const HOTE_BASE = "base.megga";
 // Option B : la recopie de la base du conteneur vers R2 passe par cette adresse, interceptée (aucune clé dans le conteneur).

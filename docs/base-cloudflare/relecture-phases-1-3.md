@@ -4,7 +4,7 @@ Code relu : la pointe de la phase 3 (`origin/megga/base-phase-3-455746`, `1bebc9
 
 ## Grave (1)
 
-**G1. Litestream mort, le noyau sert sans recopie.** `noyau/amorce.py` (`servir` : la boucle sur `p.stdout`, `veiller_bail`), `noyau/app.py` (`/sante`). Si Litestream meurt seul (manque de mémoire, erreur fatale de Go), le noyau lancé par `-exec` lui survit et garde le tube des journaux : l'amorce attend sans fin, la veille du bail s'arrête, `/sante` répond 200. Les tours acquittés ne vont plus dans R2 et sont perdus au redémarrage suivant, sans erreur. Seule l'alerte « écart illisible » le voit, après des heures. Prouvé sur le Mac avec le vrai Litestream (deux messages acquittés puis perdus) ; à confirmer sous Linux sur le banc. À HEAD : oui. Absent du registre des risques.
+**G1. Litestream mort, le noyau sert sans recopie.** `noyau/amorce.py` (`servir` : la boucle sur `p.stdout`, `veiller_bail`), `noyau/app.py` (`/sante`). Si Litestream meurt seul (manque de mémoire, erreur fatale de Go), le noyau lancé par `-exec` lui survit et garde le tube des journaux : l'amorce attend sans fin, la veille du bail s'arrête, `/sante` répond 200. Les tours acquittés ne vont plus dans R2 et sont perdus au redémarrage suivant, sans erreur. Seule l'alerte « écart illisible » le voit, après des heures. Prouvé sur le Mac avec le vrai Litestream (deux messages acquittés puis perdus) ; confirmé sous Linux sur le banc le 29.11.2026 ([phase-4.md](phase-4.md), 5.6). À HEAD : oui. Absent du registre des risques.
 
 ## Importants (8)
 

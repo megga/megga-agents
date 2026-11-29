@@ -16,6 +16,7 @@ import { servirExports } from "../../porte/src/exports.js";
 import { servirReserve } from "../../porte/src/reserve.js";
 import CLIENT from "../conteneur/client-banc.json";
 import MESURES from "../conteneur/mesures.py";
+import TUEUR from "../conteneur/tuer_litestream.py";
 
 const PORT = 8080;
 const CAPTURE_MAX = 400;
@@ -107,6 +108,16 @@ export class FauxClaude extends WorkerEntrypoint {
   }
 }
 
+/** Relecture des phases 1 à 3, G1 : le processus qui tue Litestream (banc/conteneur/tuer_litestream.py) dit l'heure du coup. */
+export class Signal extends WorkerEntrypoint {
+  async fetch() {
+    const espace = espaceB1(this.env);
+    const objet = espace.get(espace.idFromString(this.ctx.props.objet));
+    await objet.regler({ litestream_tue_ms: Date.now() });
+    return new Response("ok");
+  }
+}
+
 /** L'interception de mesure : compte les octets d'un corps reçu (la taille maximale d'une requête interceptée). */
 export class Mesure extends WorkerEntrypoint {
   async fetch(requete) {
@@ -160,8 +171,21 @@ export class CelluleB1 extends AgentEurope {
   async verifierBientot() {}
 
   async demarrerRecopie(c, env) {
-    await super.demarrerRecopie(c, env);
+    // Relecture des phases 1 à 3, G1 : avec l'option tuer_litestream_s, l'image de production démarre par un petit programme
+    // qui lance un tueur de Litestream, puis devient l'amorce (os.execv) : elle reste le premier processus du conteneur.
+    const { tuer_litestream_s } = await this.optionsBanc();
+    const depart = c.start.bind(c);
+    if (tuer_litestream_s) {
+      c.start = (o) => depart({ ...o, entrypoint: ["python", "-u", "-c", "import os;exec(compile(os.environ['BANC_TUEUR'],'tuer_litestream.py','exec'))"],
+        env: { ...o.env, BANC_TUEUR: TUEUR, BANC_TUER_APRES_S: String(tuer_litestream_s) } });
+    }
+    try {
+      await super.demarrerRecopie(c, env);
+    } finally {
+      c.start = depart;
+    }
     await c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
+    if (tuer_litestream_s) await c.interceptOutboundHttp("signal.banc", this.ctx.exports.Signal({ props: { objet: this.ctx.id.toString() } }));
   }
 
   /** La phase 4 : le démarrage d'une cellule sur « Neon » a aussi le faux Claude (l'option B l'a par demarrerRecopie). */

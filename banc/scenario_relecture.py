@@ -1,0 +1,220 @@
+"""La relecture des phases 1 à 3 sur la vraie plateforme (docs/base-cloudflare/phase-4.md, 5.6) : deux corrections que le
+Mac ne peut pas prouver.
+
+    .venv/bin/python -I banc/scenario_relecture.py <banc> <fichier du jeton> <suffixe des cellules> <sortie.json> [g1,g1_delai,i4]
+
+G1. Litestream tué (SIGKILL) pendant le service, sous Linux, l'amorce premier processus du conteneur (comme en
+production) : le noyau ne doit plus servir, l'amorce doit sortir en quelques secondes, et le démarrage suivant reprend la
+base restaurée. Avant la correction, le noyau survivait et acquittait des tours qui n'allaient plus dans R2.
+
+I4. Sous une charge d'écriture continue, aucun fichier d'un niveau de compactage ni instantané ne dépasse le témoin de
+niveau 0 de plus de la fenêtre (FENETRE_TXID, 100) : la borne neuve ne refuse rien de légitime. Mesuré par l'état de
+l'objet (les témoins par niveau), relevé toutes les 2 s, et l'absence de l'alerte recopie_temoin.
+
+Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+FENETRE_TXID = 100
+
+
+class Banc:
+    def __init__(self, url: str, jeton: str):
+        self.url, self.jeton = url.rstrip("/"), jeton
+
+    def appel(self, cellule: str, action: str, corps: dict | None = None, delai: float = 200.0) -> dict:
+        donnees = json.dumps(corps).encode() if corps is not None else None
+        req = urllib.request.Request(f"{self.url}/p1/{action}?cellule={cellule}", data=donnees, method="POST" if corps is not None else "GET",
+                                     headers={"authorization": f"Bearer {self.jeton}", "content-type": "application/json", "user-agent": "banc-megga-relecture"})
+        try:
+            with urllib.request.urlopen(req, timeout=delai) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return {"statut": e.code, "erreur": e.read(300).decode(errors="replace")}
+        except (urllib.error.URLError, TimeoutError) as e:
+            return {"statut": 0, "erreur": type(e).__name__}
+
+    def lancer(self, cellule: str, attente: float = 180.0) -> dict:
+        t0 = time.monotonic()
+        self.appel(cellule, "lancer", {})
+        while time.monotonic() - t0 < attente:
+            o = (self.appel(cellule, "etat").get("options") or {})
+            if o.get("demarre_ms") is not None:
+                return {"demarre_ms": o["demarre_ms"], "erreur": o.get("erreur"), "attente_s": round(time.monotonic() - t0, 1)}
+            time.sleep(2)
+        return {"demarre_ms": None, "attente_s": round(time.monotonic() - t0, 1)}
+
+
+def compte(reponse: dict) -> int | None:
+    texte = str((reponse.get("corps") or {}).get("reponse") or "")
+    return int(texte.split()[1]) if texte.startswith("Reçu ") else None
+
+
+def g1(b: Banc, cellule: str, tuer_apres_s: int = 40) -> dict:
+    r: dict = {"cellule": cellule, "tuer_apres_s": tuer_apres_s}
+    b.appel(cellule, "regler", {"tuer_litestream_s": tuer_apres_s, "litestream_tue_ms": None})
+    r["demarrage"] = b.lancer(cellule)
+    tours, t0 = [], time.time()
+    tue_ms = None
+    # A. Un tour par seconde jusqu'au coup (l'objet en reçoit l'heure du tueur), au plus 120 s.
+    while time.time() - t0 < 120:
+        m = b.appel(cellule, "message", {"texte": "un tour avant le coup", "personne": "patient-g1"}, delai=30)
+        tours.append({"t": round(time.time(), 2), "statut": m.get("statut"), "compte": compte(m)})
+        tue_ms = (b.appel(cellule, "etat").get("options") or {}).get("litestream_tue_ms")
+        if tue_ms:
+            break
+        time.sleep(1)
+    r["coup_recu"] = bool(tue_ms)
+    if not tue_ms:
+        return r
+    # Le prochain démarrage sans tueur.
+    b.appel(cellule, "regler", {"tuer_litestream_s": 0})
+    coup = tue_ms / 1000
+    # B. Aucun tour pendant 40 s : le conteneur doit s'arrêter de lui-même (l'amorce sort), et /sante ne plus répondre.
+    releves, arret = [], None
+    while time.time() - coup < 40:
+        e = b.appel(cellule, "etat")
+        s = (e.get("sante") or {}).get("statut")
+        conteneur = bool(((e.get("base") or {}).get("conteneur")))
+        releves.append({"apres_s": round(time.time() - coup, 1), "conteneur": conteneur, "sante": s})
+        if arret is None and not conteneur:
+            arret = round(time.time() - coup, 1)
+        time.sleep(0.5)
+    r["apres_le_coup"] = {"arret_du_conteneur_s": arret, "releves": releves[:6] + releves[-3:], "n_releves": len(releves)}
+    acquittes = [t for t in tours if t["statut"] == 200]
+    r["tours"] = {"envoyes": len(tours), "acquittes": len(acquittes), "dernier_compte": acquittes[-1]["compte"] if acquittes else None,
+                  "acquittes_apres_le_coup": sum(1 for t in acquittes if t["t"] > coup)}
+    # C. Un tour relance la cellule : la base restaurée doit garder chaque tour acquitté avant le coup.
+    t = time.time()
+    m = b.appel(cellule, "message", {"texte": "après le coup", "personne": "patient-g1"}, delai=200)
+    r["reprise"] = {"statut": m.get("statut"), "compte": compte(m), "duree_s": round(time.time() - t, 1)}
+    avant = sum(1 for x in acquittes if x["t"] <= coup)
+    r["reprise"]["attendu_au_moins"] = avant + 1
+    r["reprise"]["tours_perdus"] = (avant + 1 - r["reprise"]["compte"]) if r["reprise"]["compte"] is not None else None
+    e = b.appel(cellule, "etat")
+    r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160]} for a in (e.get("alertes") or [])][-6:]
+    r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "relecture : G1, fin"}).get("gel"))
+    return r
+
+
+def g1_delai(b: Banc, cellule: str, tuer_apres_s: int = 60) -> dict:
+    """G1 rejoué pour mesurer le délai : des tours pendant 30 s, puis plus rien autour du coup ; l'état relevé toutes les
+    0,5 s jusqu'à l'arrêt du conteneur ; un seul tour, court, 2 s après le coup (le noyau ne doit plus l'acquitter) ; puis
+    des relances, chacune attendue jusqu'au bout, jusqu'à la reprise ; enfin les messages comptés dans la base."""
+    r: dict = {"cellule": cellule, "tuer_apres_s": tuer_apres_s}
+    b.appel(cellule, "regler", {"tuer_litestream_s": tuer_apres_s, "litestream_tue_ms": None})
+    r["demarrage"] = b.lancer(cellule)
+    t0, acquittes = time.time(), 0
+    while time.time() - t0 < 30:
+        m = b.appel(cellule, "message", {"texte": "un tour avant le coup", "personne": "patient-g1"}, delai=30)
+        acquittes += m.get("statut") == 200
+        time.sleep(1)
+    r["acquittes_avant"] = acquittes
+    tue_ms, arret, apres, sonde = None, None, [], None
+    fin = time.time() + 120
+    while time.time() < fin:
+        e = b.appel(cellule, "etat", delai=10)
+        tue_ms = tue_ms or (e.get("options") or {}).get("litestream_tue_ms")
+        conteneur = bool((e.get("base") or {}).get("conteneur"))
+        if tue_ms:
+            ecart = round(time.time() - tue_ms / 1000, 2)
+            apres.append({"apres_s": ecart, "conteneur": conteneur, "sante": (e.get("sante") or {}).get("statut")})
+            if sonde is None and ecart >= 2:
+                m = b.appel(cellule, "message", {"texte": "un tour après le coup", "personne": "patient-g1"}, delai=5)
+                sonde = {"apres_s": ecart, "statut": m.get("statut"), "acquitte": m.get("statut") == 200}
+            if not conteneur:
+                arret = ecart
+                break
+        time.sleep(0.5)
+    r["coup_recu"] = bool(tue_ms)
+    r["arret_du_conteneur_s"] = arret
+    r["releves"] = apres[:4] + apres[-4:]
+    r["tour_apres_le_coup"] = sonde
+    b.appel(cellule, "regler", {"tuer_litestream_s": 0})
+    essais = []
+    for _ in range(4):
+        t = time.time()
+        m = b.appel(cellule, "message", {"texte": "après le coup", "personne": "patient-g1"}, delai=200)
+        essais.append({"depuis_le_coup_s": round(t - (tue_ms or t * 1000) / 1000, 1), "statut": m.get("statut"), "duree_s": round(time.time() - t, 1)})
+        if m.get("statut") == 200:
+            break
+        time.sleep(30)
+    r["relances"] = essais
+    r["dans_la_base"] = b.appel(cellule, "compter", {"personne": "patient-g1"})
+    r["attendu"] = acquittes + sum(1 for x in essais if x["statut"] == 200) + (1 if sonde and sonde["acquitte"] else 0)
+    e = b.appel(cellule, "etat")
+    r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160], "resolue": bool(a.get("resolue"))} for a in (e.get("alertes") or [])][-6:]
+    r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "relecture : G1, mesure du délai, fin"}).get("gel"))
+    return r
+
+
+def i4(b: Banc, cellule: str, duree_s: int = 390) -> dict:
+    r: dict = {"cellule": cellule, "duree_s": duree_s}
+    r["demarrage"] = b.lancer(cellule)
+    t0, n, statuts = time.time(), 0, {}
+    ecarts: dict[str, int] = {}
+    premier = dernier = None
+    prochain_releve = t0
+    while time.time() - t0 < duree_s:
+        personne = f"patient-i4-{n // 15}"  # une personne neuve tous les 15 messages (la limite par personne)
+        m = b.appel(cellule, "message", {"texte": f"charge {n}", "personne": personne}, delai=30)
+        statuts[str(m.get("statut"))] = statuts.get(str(m.get("statut")), 0) + 1
+        n += 1
+        if time.time() >= prochain_releve:
+            rec = (b.appel(cellule, "base").get("recopie") or {})
+            l = str(rec.get("lignee"))
+            t0n = (rec.get("temoins") or {}).get(l, 0)
+            if premier is None:
+                premier = (time.time(), t0n)
+            dernier = (time.time(), t0n)
+            for niveau, maxi in ((rec.get("niveaux") or {}).get(l) or {}).items():
+                ecarts[niveau] = max(ecarts.get(niveau, -10**9), int(maxi) - int(t0n))
+            prochain_releve = time.time() + 2
+        time.sleep(max(0.0, 1.0 - 0.0))
+    r["tours"] = {"envoyes": n, "statuts": statuts}
+    if premier and dernier and dernier[0] > premier[0]:
+        r["txid_par_s"] = round((dernier[1] - premier[1]) / (dernier[0] - premier[0]), 2)
+    r["ecart_max_au_temoin_0"] = ecarts
+    r["borne"] = FENETRE_TXID
+    r["inventaire"] = b.appel(cellule, "inventaire").get("par_niveau")
+    e = b.appel(cellule, "etat")
+    r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160]} for a in (e.get("alertes") or [])]
+    r["alerte_recopie_temoin"] = any(a["quoi"] == "recopie_temoin" for a in r["alertes"])
+    r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "relecture : I4, fin"}).get("gel"))
+    return r
+
+
+def principal(argv: list[str]) -> dict:
+    banc_url, fichier_jeton, suffixe, _ = argv[1:5]
+    b = Banc(banc_url, Path(fichier_jeton).read_text().strip())
+    sortie = {"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    quoi = (argv[5] if len(argv) > 5 else "g1,i4").split(",")
+    if "g1" in quoi:
+        sortie["g1"] = g1(b, f"p4-g1{suffixe}")
+    if "g1_delai" in quoi:
+        sortie["g1_delai"] = g1_delai(b, f"p4-g1{suffixe}")
+    if "i4" in quoi:
+        sortie["i4"] = i4(b, f"p4-i4{suffixe}")
+    return sortie
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (5, 6):
+        raise SystemExit(__doc__)
+    try:
+        resultat = principal(sys.argv)
+    except SystemExit:
+        raise
+    except Exception as e:  # le type seul
+        raise SystemExit(f"échec : {type(e).__name__}") from None
+    texte = json.dumps(resultat, ensure_ascii=False, indent=1)
+    Path(sys.argv[4]).write_text(texte + "\n", encoding="utf-8")
+    print(texte)
