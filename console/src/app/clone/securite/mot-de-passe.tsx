@@ -14,11 +14,12 @@ import { TC } from "@/lib/textes-clone";
 
 // Changer le mot de passe d'un clone (docs/clone-agent/24, étape 1, et « Ce n'était pas moi ») : l'actuel, le nouveau deux
 // fois, et « Déconnecter les autres appareils », coché d'abord. Le geste se confirme, puis attend la preuve d'identité
-// (api/clone/mot-de-passe).
+// (api/clone/mot-de-passe). Un compte né de Google, Microsoft ou Apple, sans mot de passe (existe à false), en crée un : le
+// nouveau deux fois, la confirmation et la même preuve.
 
 const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
 
-export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe" }: { facteurs: Facteurs; intro?: string; id?: string }) {
+export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe = true }: { facteurs: Facteurs; intro?: string; id?: string; existe?: boolean }) {
   const router = useRouter();
   const { avant, fenetre: confirmation } = useDemande();
   const { poster, fenetre } = useAvecPreuve(facteurs);
@@ -35,11 +36,11 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe" }: { fa
     setErreur(null);
     setFait(null);
     try {
-      if (!(await poster("/api/clone/mot-de-passe", { actuel, nouveau, autres }, changer))) return;
+      if (!(await poster("/api/clone/mot-de-passe", existe ? { actuel, nouveau, autres } : { creer: true, nouveau }, changer))) return;
       setActuel("");
       setNouveau("");
       setDeuxieme("");
-      setFait(autres ? TC.motDePasseChangeAutres : TC.motDePasseChange);
+      setFait(!existe ? TC.motDePasseCree : autres ? TC.motDePasseChangeAutres : TC.motDePasseChange);
       router.refresh();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : TC.erreurGenerale);
@@ -48,7 +49,7 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe" }: { fa
     }
   };
 
-  const soumettre = avant(TC.motDePasseConfirmer, TA.changerMotDePasse, changer);
+  const soumettre = existe ? avant(TC.motDePasseConfirmer, TA.changerMotDePasse, changer) : avant(TC.motDePasseCreerConfirmer, TC.motDePasseCreer, changer);
   const champMotDePasse = (cle: string, titre: string, valeur: string, changerValeur: (v: string) => void, auto: string) => (
     <div className="flex min-w-0 flex-col gap-1.5">
       <Label htmlFor={`${id}-${cle}`} className={etiquette}>{titre}</Label>
@@ -73,20 +74,22 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe" }: { fa
       >
         <h2 className={titreBloc}>{TC.motDePasseTitre}</h2>
         {intro && <p role="status" className="m-0 text-[14px] text-muted-ink">{intro}</p>}
-        <div className="grid gap-3 min-[700px]:grid-cols-3">
-          {champMotDePasse("actuel", TA.motDePasseActuel, actuel, setActuel, "current-password")}
+        <div className={`grid gap-3 ${existe ? "min-[700px]:grid-cols-3" : "min-[700px]:grid-cols-2"}`}>
+          {existe && champMotDePasse("actuel", TA.motDePasseActuel, actuel, setActuel, "current-password")}
           {champMotDePasse("nouveau", TA.nouveauMotDePasse, nouveau, setNouveau, "new-password")}
           {champMotDePasse("deuxieme", TA.confirmerMotDePasse, deuxieme, setDeuxieme, "new-password")}
         </div>
-        <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
-          <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-[#D2372D]" />
-          {TC.motDePasseAutres}
-        </label>
+        {existe && (
+          <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
+            <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-[#D2372D]" />
+            {TC.motDePasseAutres}
+          </label>
+        )}
         <ErreursChamps erreur={erreur} />
         <Fait texte={fait} />
         <div>
-          <button type="submit" disabled={envoi || !actuel || !nouveau || !deuxieme} className={bouton}>
-            {TA.changerMotDePasse}
+          <button type="submit" disabled={envoi || (existe && !actuel) || !nouveau || !deuxieme} className={bouton}>
+            {existe ? TA.changerMotDePasse : TC.motDePasseCreer}
           </button>
         </div>
       </form>

@@ -213,8 +213,8 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 }
 
 /**
- * Le compte d'un clone, effacé de la console : ses sessions, ses accès, sa double authentification, ses clés d'accès, sa photo, son lien au
- * clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
+ * authentification, ses clés d'accès, sa photo, son lien au clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
  */
 export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
   await b.transaction(async (tx) => {
@@ -226,6 +226,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
+      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
+      "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',
     ])
       await tx.ecrire(sql, utilisateur);

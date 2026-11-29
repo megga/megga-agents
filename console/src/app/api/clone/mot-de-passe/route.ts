@@ -1,10 +1,12 @@
 import { lireMotsDePasse, refusMotDePasse } from "@/lib/admin/compte";
 import { origineAdmise } from "@/lib/admin/garde";
 import { Refus } from "@/lib/agents";
-import { auth, sessionDe } from "@/lib/auth";
+import { auth, exigerPreuve, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
+import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { essaiPermis } from "@/lib/clone-code";
+import { aUnMotDePasse } from "@/lib/fournisseurs";
 import { PREUVE_ATTENDUE } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -25,9 +27,27 @@ export async function POST(requete: Request): Promise<Response> {
   const s = await sessionDe(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
-  const c = (await requete.json().catch(() => null)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { actuel?: unknown; nouveau?: unknown; autres?: unknown; creer?: unknown } | null;
   // 5 essais de mot de passe par heure, comme l'effacement.
   if (!(await essaiPermis(b, s.user.id))) return refus(429, TC.erreurTropDeDemandes);
+  // Un compte né de Google, Microsoft ou Apple crée son premier mot de passe : la preuve d'identité de moins de 10 minutes
+  // (setPassword n'est appelé que d'ici : Better Auth ne la demande pas), sans mot de passe actuel ; l'activité du clone le
+  // note, et un e-mail prévient.
+  if (c?.creer === true) {
+    if (await aUnMotDePasse(b, s.user.id)) return refus(409, TC.erreurGenerale);
+    const nouveau = typeof c.nouveau === "string" ? c.nouveau : "";
+    if (nouveau.length < 8 || nouveau.length > 128) return refus(400, TC.erreurMotDePasseCourt);
+    try {
+      await exigerPreuve(b, s as Parameters<typeof exigerPreuve>[1], "/set-password", Date.now(), true);
+      await auth().api.setPassword({ body: { newPassword: nouveau }, headers: requete.headers });
+    } catch (e) {
+      if (codeDe(e) === PREUVE_ATTENDUE) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
+      console.error("mot de passe créé :", codeDe(e) ?? "panne");
+      return refus(503, TC.erreurGenerale);
+    }
+    await noterActivite(b, s.user.id, "mot_de_passe_cree", contexteDe(requete.headers));
+    return repondre(204);
+  }
   let entetes: Headers;
   try {
     const { actuel, nouveau } = lireMotsDePasse(c);

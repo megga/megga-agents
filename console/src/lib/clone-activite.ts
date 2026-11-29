@@ -33,7 +33,15 @@ export type GenreActivite =
   | "sessions_fermees"
   | "appareil_deconnecte"
   | "codes_faux"
-  | "pas_moi";
+  | "pas_moi"
+  // Google, Microsoft, Apple (lib/fournisseurs.ts) : liés, déliés ; un mot de passe créé par un compte qui n'en avait pas.
+  | "mot_de_passe_cree"
+  | "google_lie"
+  | "microsoft_lie"
+  | "apple_lie"
+  | "google_delie"
+  | "microsoft_delie"
+  | "apple_delie";
 
 /**
  * Les modifications qui partent aussi en courriel d'alerte à l'adresse du compte (docs/clone-agent/24 : chaque modification
