@@ -194,6 +194,11 @@ export const TC = {
   sansReponse: "Pas encore de réponse.",
   enAttente: "Votre clone écrit",
   reglages: "Réglages",
+  // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
+  aide: "Aide",
+  aideEcrireAMegga: "Écrire à MEGGA",
+  aideEcrire: "Écrire",
+  identifiantSupport: "Identifiant de support",
   // L'accueil (lot C2.3)
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,

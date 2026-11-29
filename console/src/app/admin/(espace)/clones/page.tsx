@@ -1,9 +1,8 @@
 import { Bandeau } from "@/components/admin/erreurs";
-import { cadre, champ, titreBloc } from "@/components/admin/formulaire";
+import { cadre, titreBloc } from "@/components/admin/formulaire";
 import { ChoixPopulation } from "@/components/admin/population";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
-import { Input } from "@/components/ui/input";
 import { peut, type Acces } from "@/lib/admin/acces";
 import { clonesBranches, demandeDeRelance, ficheClone, identifiant, totauxClones, type Fiche } from "@/lib/admin/clones";
 import { gestesDuClone } from "@/lib/admin/comptes";
@@ -13,13 +12,16 @@ import { TA } from "@/lib/admin/textes";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
+import { supportDuTitulaire } from "@/lib/clone-support";
+import { ChercherTitulaire } from "./chercher";
 import { GestesCompte } from "./compte";
 import { GestesClone } from "./gestes";
 
 // Les clones vus de MEGGA (lot C1.6, docs/clone-agent/10-console.md) : des totaux, jamais une liste de personnes ; la fiche
-// d'un titulaire seulement par son identifiant opaque, pour le support, en nombres (son état, son relevé), jamais son
-// portrait ni son journal. Couper (une personne) et relancer (deux) avec clones.gerer ; les gestes sur son compte avec
-// comptes.gerer (lot D5).
+// d'un titulaire, pour le support, en nombres (son état, son relevé), jamais son portrait ni son journal. Elle s'ouvre par son
+// identifiant opaque, retrouvé aussi par son identifiant de support ou son adresse e-mail, entiers (lot 4 de l'audit, B7 :
+// ChercherTitulaire, noté au journal) ; elle montre l'identifiant de support que le titulaire lit dans son Aide. Couper (une
+// personne) et relancer (deux) avec clones.gerer ; les gestes sur son compte avec comptes.gerer (lot D5).
 
 const ZONES: Record<string, string> = { europe: "Europe", "etats-unis": "États-Unis", autres: "Autres" };
 const parNombre = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]);
@@ -67,9 +69,16 @@ async function FicheClone({ f, a }: { f: Fiche; a: Acces }) {
   // Une demande ne compte que pour un clone encore coupé (une relance faite mais dont la réponse s'est perdue la laisse).
   const d = gerer && f.coupe ? await demandeDeRelance(b, f.titulaire) : null;
   const qui = d && d.par !== moi ? ((await b.un<{ name: string | null; email: string }>('SELECT name, email FROM "user" WHERE id = ?', d.par)) ?? null) : null;
+  const support = await supportDuTitulaire(b, f.titulaire);
   return (
     <section className={cadre}>
       <h2 className={titreBloc}>{f.titulaire}</h2>
+      {support && (
+        <p className="m-0 flex flex-wrap gap-x-2 text-[14px]">
+          <span className="text-muted-ink">{TCA.identifiantSupport}</span>
+          <span className="font-mono font-semibold tracking-wide select-all" data-testid="identifiant-support">{support}</span>
+        </p>
+      )}
       <Tableau
         colonnes={[TCA.etat, TCA.zone, TCA.pays, TCA.offre, TCA.inscritLe, TCA.vuLe]}
         vide={TCA.vide}
@@ -134,11 +143,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
           </div>
         </>
       )}
-      <form method="get" className="flex flex-wrap items-center gap-2">
-        <label htmlFor="clone-id" className="sr-only">{TCA.chercher}</label>
-        <Input id="clone-id" name="id" defaultValue={typeof brut === "string" ? brut : ""} placeholder={TCA.chercher} autoComplete="off" className={champ + " max-w-[360px]"} />
-        <button type="submit" className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque">{TCA.chercherBouton}</button>
-      </form>
+      <ChercherTitulaire initial={id ?? ""} />
       {typeof brut === "string" && brut && !id && <Bandeau etat="warn">{TCA.identifiantInvalide}</Bandeau>}
       {id && !souci && !f && <Bandeau etat="faint">{TCA.introuvable}</Bandeau>}
       {f && <FicheClone f={f} a={a} />}

@@ -248,6 +248,7 @@ export const TA = {
     "comptes.deconnecte": "Déconnecter partout",
     "clones.coupe": "Couper un clone",
     "clones.relance": "Relancer un clone",
+    "clones.cherche": "Chercher un titulaire",
     "comptes.sansDoubleAuthentification": "Retirer la double authentification d'un compte",
     "compte.photo": "Changer sa photo",
     "compte.photoRetiree": "Retirer sa photo",

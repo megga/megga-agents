@@ -4,6 +4,7 @@ import { POST as inscrire } from "@/app/api/clone/inscription/route";
 import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
+import PageAide from "@/app/clone/aide/page";
 import PageSecuriteClone from "@/app/clone/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
@@ -196,6 +197,18 @@ describe("l'inscription d'un clone", () => {
     expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
     // Posée ou non, Sécurité reste ouverte : les clés d'accès et la double authentification s'y gèrent.
     expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy();
+  });
+
+  it("Aide : l'identifiant de support, tiré à la première visite, puis le même (lot 4 de l'audit)", async () => {
+    await expect(PageAide()).rejects.toThrow("redirect:/connexion");
+    etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
+    expect(await PageAide()).toBeTruthy();
+    const lu = async () => (await etat.db.tous<{ identifiant: string }>("SELECT identifiant FROM clone_support WHERE utilisateur = 'u1'")).map((l) => l.identifiant);
+    const [identifiant] = await lu();
+    expect(identifiant).toMatch(/^MG-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/);
+    await PageAide();
+    expect(await lu()).toEqual([identifiant]);
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {

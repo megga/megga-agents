@@ -1,5 +1,6 @@
 import "server-only";
 import { Refus } from "@/lib/agents";
+import { courrielCherche, empreinteCourriel, identifiantSupport, titulaireParCourriel, titulaireParSupport } from "@/lib/clone-support";
 import type { Base } from "@/lib/donnees/base";
 import { peut, type Acces } from "./acces";
 import { accesDe } from "./membres";
@@ -7,7 +8,8 @@ import { TCA } from "./textes-clones";
 
 // Les clones vus de la console de MEGGA (lot C1.6, docs/clone-agent/10-console.md) : des nombres, jamais de contenu. La
 // porte du clone répond à la clé d'administration (CLONE_ADMIN_JETON, son CLE_ADMIN), jamais au navigateur :
-//  - les totaux, et la fiche d'un titulaire par son identifiant opaque (son état, les nombres de son relevé) ;
+//  - les totaux, et la fiche d'un titulaire par son identifiant opaque (son état, les nombres de son relevé), retrouvé aussi
+//    par son identifiant de support ou son adresse e-mail (chercherTitulaire, lot 4 de l'audit) ;
 //  - couper un clone : une seule personne, tout de suite (décision de Julien du 21.11.2026) ;
 //  - le relancer : deux personnes, l'une demande, une autre confirme, dans les 24 heures.
 
@@ -63,6 +65,28 @@ export async function totauxClones(env: Env = process.env): Promise<Totaux> {
 /** Un identifiant opaque bien formé (t_ suivi de lettres et de chiffres), sinon null : rien d'autre ne part à la porte. */
 export function identifiant(x: unknown): string | null {
   return typeof x === "string" && /^t_[A-Za-z0-9_-]{4,60}$/.test(x.trim()) ? x.trim() : null;
+}
+
+/**
+ * Ce qu'une recherche du support a trouvé : la voie (l'identifiant opaque, l'identifiant de support, l'adresse e-mail),
+ * l'empreinte d'une adresse (pour le journal, jamais l'adresse) et le titulaire, ou null.
+ */
+export type Recherche = { par: "identifiant" | "support" | "courriel"; empreinte?: string; titulaire: string | null };
+
+/**
+ * Retrouver un titulaire pour le support (lot 4 de l'audit, B7) : son identifiant opaque (t_…), son identifiant de support
+ * (MG-…, lu dans son logiciel, Réglages › Aide) ou son adresse e-mail, toujours entiers, jamais par morceaux, et jamais une
+ * liste. Ni l'un ni l'autre : 400. Un identifiant opaque ne vaut que s'il est lié à un compte de la console.
+ */
+export async function chercherTitulaire(b: Base, q: unknown, env: Env = process.env): Promise<Recherche> {
+  const texte = typeof q === "string" ? q.trim() : "";
+  const id = identifiant(texte);
+  if (id) return { par: "identifiant", titulaire: (await b.un("SELECT titulaire FROM clone_compte WHERE titulaire = ?", id)) ? id : null };
+  const support = identifiantSupport(texte);
+  if (support) return { par: "support", titulaire: await titulaireParSupport(b, support) };
+  const courriel = courrielCherche(texte);
+  if (courriel) return { par: "courriel", empreinte: empreinteCourriel(courriel, env), titulaire: await titulaireParCourriel(b, courriel) };
+  throw new Refus(400, TCA.rechercheInvalide);
 }
 
 export async function ficheClone(id: string, env: Env = process.env): Promise<Fiche | null> {
