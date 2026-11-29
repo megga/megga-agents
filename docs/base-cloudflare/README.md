@@ -774,7 +774,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ?
 5. La date de suppression du projet Neon et de la base de la console.
 6. La création des seaux de production (`megga-recopies-eu`, `megga-recopies-us`, `megga-exports-eu`, `megga-exports-us`), de leurs verrous et de leurs règles de cycle de vie. **Faite le 29.11.2026** sur l'accord de Julien ([phase-3.md](phase-3.md), 6).
-7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ? (Proposition de la phase 3 : tirée sur le poste de Julien par `python -m noyau.sauvegarde cles`, gardée dans son gestionnaire de mots de passe et sur un support hors ligne ; la clé publique dans `porte/wrangler.jsonc`.)
+7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ? (Proposition de la phase 3 : tirée sur le poste de Julien par `python -m noyau.sauvegarde cles`, gardée dans son gestionnaire de mots de passe et sur un support hors ligne ; la clé publique dans `porte/wrangler.jsonc`.) **Tirée le 29.11.2026**, sur l'accord de Julien (identifiant `b408f8cacc965149` ; la clé publique dans la PR 266). La copie mensuelle hors du compte reste à décider.
 8. Le banc sert aux mesures de la phase 1 : le supprimer à la fin de celle-ci ?
 9. La création du client des exercices et du canari, deux cellules de `megga-agents` sans donnée réelle.
 10. La suppression automatique des lignées abandonnées par la porte, 192 heures après leur abandon (ADR-012, R30) : l'accepter, ou la garder manuelle ?
