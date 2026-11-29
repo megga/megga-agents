@@ -102,6 +102,19 @@ def adresse(o: dict) -> dict:
     return {"courriel": a} if isinstance(a, str) and len(a) <= 254 and COURRIEL.fullmatch(a) else {}
 
 
+def abonnement_de_la_facture(o: dict) -> str | None:
+    """L'abonnement d'une facture : `subscription` avant la version 2025-03-31.basil de l'API de Stripe,
+    `parent.subscription_details.subscription` depuis (« Invoicing resources now specify how they were generated », lu le
+    29.11.2026). Le webhook suit la version de son point d'accès, GET /v1/events celle du compte à la création de
+    l'événement : les deux formes peuvent arriver (relecture de la phase 5)."""
+    parent = o.get("parent") if isinstance(o.get("parent"), dict) else {}
+    details = parent.get("subscription_details") if isinstance(parent.get("subscription_details"), dict) else {}
+    sub = o.get("subscription") or details.get("subscription")
+    if isinstance(sub, dict):  # un objet développé
+        sub = sub.get("id")
+    return sub if isinstance(sub, str) and sub else None
+
+
 def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None) -> str:
     """Un événement de Stripe appliqué aux abonnements ; rend ce qui a été fait (pour le journal), sans rien de privé.
     Les e-mails du parrainage dus sont marqués dans la base (Parrainages.recompenser) et partent après la recopie confirmée
@@ -163,7 +176,7 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
             **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge refusée"
     # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
-    dorigine = o.get("id") if genre.startswith("customer.subscription.") else o.get("subscription")
+    dorigine = o.get("id") if genre.startswith("customer.subscription.") else abonnement_de_la_facture(o)
     if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
@@ -206,6 +219,13 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
     suivi = registre is not None and isinstance(ident, str) and 0 < len(ident) <= 255
     if suivi:
         deja = registre.fait(ident)
+        if deja == SECOND_ABONNEMENT:
+            # Une annulation encore à faire : rejugée sur l'état du moment (le premier abonnement a pu être résilié depuis ;
+            # traiter se rejoue sans doublon), jamais une décision figée (relecture de la phase 5).
+            fait = traiter(evenement, abonnements, parrainages)
+            if fait != SECOND_ABONNEMENT:
+                registre.changer(ident, fait, si=SECOND_ABONNEMENT)
+            return fait
         if deja is not None:
             return deja
     fait = traiter(evenement, abonnements, parrainages)
@@ -342,6 +362,10 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return {"branche": False, "recharges": []}
         if verrou.locked():
             return {"branche": True, "recharges": [], "deja_en_cours": True}
+        # Rien n'est prélevé avant le rattrapage : la base peut avoir reculé (une restauration), et une clé d'idempotence
+        # de plus d'un jour ne protège plus d'un second prélèvement chez Stripe (relecture de la phase 5).
+        if not await attendre(ATTENTE_RATTRAPAGE_S):
+            return {"branche": True, "recharges": [], "attente": "rattrapage"}
         async with verrou:
             return {"branche": True, "recharges": await recharger_sous_le_seuil()}
 
@@ -430,7 +454,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, err.message)
             fin = SECOND_NON_ANNULE
         if isinstance(ident, str) and ident:
-            await bd(registre.changer, ident, fin)
+            await bd(registre.changer, ident, fin, SECOND_ABONNEMENT)
         return True
 
     async def avant_recopie() -> list:
@@ -441,7 +465,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         """Les e-mails du parrainage relevés avant la recopie (dus), puis l'annulation des seconds abonnements ; faux si une
         annulation est à reprendre."""
         if parrainages is not None:
-            await envoyer(porte, await bd(parrainages.a_envoyer, dus))
+            await envoyer(porte, await bd(parrainages.a_envoyer, dus), parrainages)
         ok = True
         for e, fait in faits:
             if fait == SECOND_ABONNEMENT:
@@ -453,15 +477,22 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
     # « ouvert » : la route sert ; « rattrape » : le rattrapage a réussi. Une clé sans droit sur les événements (401, 403)
     # ne se réparera pas seule : le rattrapage est alors impossible, et la route ouvre quand même (comme avant la phase 5),
     # plutôt que de refuser tous les paiements ; /sante le dit (relecture de la phase 5).
-    etat = {"ouvert": stripe is None, "rattrape": False, "en_cours": False, "erreur": None, "lus": 0, "traites": 0}
+    etat = {"ouvert": stripe is None, "rattrape": False, "en_cours": False, "erreur": None, "lus": 0, "traites": 0, "sautes": []}
 
     async def rattraper() -> None:
         depuis = await bd(registre.depuis)
         liste = await stripe.evenements(depuis, GENRES)
-        faits, traites = [], 0
+        faits, traites, en_echec = [], 0, []
         for e in liste:  # du plus ancien au plus récent
             deja = await bd(registre.fait, e["id"])
-            fait = deja if deja is not None else await bd(appliquer, e, abonnements, parrainages, registre)
+            try:
+                fait = deja if deja not in (None, SECOND_ABONNEMENT) else await bd(appliquer, e, abonnements, parrainages, registre)
+            except Exception as err:  # noqa: BLE001
+                # Un événement que traiter ne sait pas appliquer : sauté, jamais noté (retenté au rattrapage suivant, et par
+                # les relances de Stripe, qui reçoivent 500 comme avant) ; il ne bloque ni les autres ni la route (relecture).
+                log.warning("rattrapage : l'événement %s de Stripe n'a pas pu être traité (%s) : sauté", e["id"], type(err).__name__)
+                en_echec.append(e["id"])
+                continue
             traites += deja is None
             faits.append((e, fait))
         dus = await avant_recopie()
@@ -469,7 +500,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         if not await apres_recopie(faits, dus):
             raise StripeErreur(503, "un second abonnement reste à annuler")
         await bd(registre.purger)
-        etat.update(lus=len(liste), traites=traites)
+        etat.update(lus=len(liste), traites=traites, sautes=en_echec[:20])
         if traites:
             log.warning("rattrapage des événements de Stripe : %d traité(s) sur %d relu(s)", traites, len(liste))
 
@@ -484,7 +515,9 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         etat["en_cours"] = True
         try:
             await rattraper()
-            etat.update(ouvert=True, rattrape=True, erreur=None)
+            sautes = etat.get("sautes") or []
+            etat.update(ouvert=True, rattrape=True,
+                        erreur=f"{len(sautes)} événement(s) sauté(s), à reprendre : {', '.join(sautes)}"[:200] if sautes else None)
             return True
         except StripeErreur as e:
             if e.statut in (401, 403):  # le message de Stripe cite une partie de la clé : jamais gardé

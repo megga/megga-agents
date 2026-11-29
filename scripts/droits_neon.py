@@ -16,6 +16,10 @@ posé au premier démarrage du noyau) : une faute de frappe sur <base> ne touche
 - rendre : `ALTER DATABASE … RESET default_transaction_read_only`.
 - lire : rien ne change (une session en lecture seule).
 
+Pour la base de l'atelier, chaque action dit aussi `recharges_en_double` : les références de recharge comptées deux fois
+(une base créée avant leur index unique). La base de l'option B a cet index : l'import refuserait un doublon pendant le
+gel. À lire avant de geler l'atelier ; doit valoir 0 (déroulé 12).
+
 Chez Neon, en production, « retirer » et « rendre » sont faits par Julien ou sur son ordre, pour un client dont la cellule
 est gelée (prompt.md, règles de sécurité des données). Le service « migration » vérifie ensuite de lui-même, avec
 l'adresse de la cellule, que la base est en lecture seule (la copie) ou qu'elle ne l'est plus (le retour arrière).
@@ -34,7 +38,7 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 
-from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy import create_engine, func, select, text  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
@@ -69,6 +73,18 @@ def proprietaire(url: str) -> str | None:
     e = stockage.moteur(migration.en_lecture_seule(url))
     with e.connect() as c:
         return stockage._proprietaire_lu(c, stockage._tables(e, c))
+
+
+def recharges_en_double(url: str) -> int | None:
+    """Les références de recharge comptées plus d'une fois (la base de l'atelier, créée avant leur index unique), lues en
+    session de lecture seule ; None pour une base sans cette table (un client). Un compte, jamais une référence."""
+    e = stockage.moteur(migration.en_lecture_seule(url))
+    with e.connect() as c:
+        t = next((x for x in stockage._tables(e, c).sorted_tables if x.name == "megga_recharges"), None)
+        if t is None or "reference" not in t.c:
+            return None
+        doublons = select(t.c.reference).where(t.c.reference.is_not(None)).group_by(t.c.reference).having(func.count() > 1).subquery()
+        return int(c.execute(select(func.count()).select_from(doublons)).scalar() or 0)
 
 
 def changer(url: str, base: str, retirer: bool) -> int:
@@ -111,6 +127,9 @@ def principal(argv: list[str]) -> int:
         if action != "lire":
             r["sessions_fermees"] = changer(url, base, retirer=action == "retirer")
         r.update(etat(url))
+        doublons = recharges_en_double(url)
+        if doublons is not None:
+            r["recharges_en_double"] = doublons
     except SystemExit:
         raise
     except Exception as e:  # noqa: BLE001 (le type seul : un message de connexion peut citer l'hôte)

@@ -90,6 +90,8 @@ const REJOUER_MS = 5_000;
 // (déploiement, panne, Cloudflare qui le déplace) et repousse son sommeil de 15 minutes. Environ 7 dollars par mois
 // et par client (mémoire et disque d'une instance « basic » ; le processeur ne compte que quand il travaille).
 const VEILLE_MS = 4 * 60 * 1000;
+// L'atelier revenu sur Neon, une lignée abandonnée encore à supprimer : son alarme passe une fois par heure (phase 5).
+const PASSE_NEON_MS = 3_600_000;
 // Le temps laissé au conteneur pour démarrer à froid : il en met une à deux minutes (alertes du 17.11.2026). La
 // porte abandonnait après une vingtaine de secondes, et le message attendait une minute de plus pour être rejoué.
 const DEMARRAGE_MS = 180 * 1000;
@@ -136,7 +138,9 @@ const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "DE
 const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_KEY", "ELEVENLABS_API_KEY"];
 // Ceux qu'on pose dans l'objet de l'atelier : sa base, la clé qui signe les ordres de pilotage, et Stripe (sa clé, le
 // secret qui signe ses événements), que Julien pose lui-même.
-const SECRETS_POSES_ATELIER = ["DATABASE_URL", "PILOTAGE_CLE", "STRIPE_CLE", "STRIPE_SIGNATURE"];
+// DATABASE_URL_NEON : son adresse Neon gardée après sa bascule (phase 5), reposable comme celle d'un client (un mot de passe
+// changé avant un retour arrière) ; jamais remise à son service normal.
+const SECRETS_POSES_ATELIER = ["DATABASE_URL", "DATABASE_URL_NEON", "PILOTAGE_CLE", "STRIPE_CLE", "STRIPE_SIGNATURE"];
 
 /** Un objet qui fait tourner un conteneur de l'image unique, et lui transmet les requêtes. */
 class Conteneur extends DurableObject {
@@ -1734,19 +1738,49 @@ export class Atelier extends Conteneur {
 
   /** L'atelier ne s'arrête qu'entre deux requêtes : une mise en service ou un essai en cours va au bout. */
   async fetch(requete) {
+    await this.veillerBase().catch(() => {});
     this.enCours = (this.enCours ?? 0) + 1;
     try {
       const r = await super.fetch(requete);
       // Lue en entier avant de rendre la main : un redémarrage ne coupe pas une réponse en route.
       return new Response(await r.arrayBuffer(), r);
     } finally {
-      this.enCours -= 1;
-      if (this.enCours === 0 && this.aRedemarrer) {
-        // La réponse est déjà lue : l'arrêt doux se fait après elle, et un démarrage suivant l'attend (pret).
-        this.aRedemarrer = false;
-        this.ctx.waitUntil(this.arreterEnDouceur("redémarrage"));
-      }
+      this.finRequete();
     }
+  }
+
+  /**
+   * La fin d'une requête (ou d'un export) : le redémarrage différé se fait maintenant, la réponse déjà lue ; un démarrage
+   * suivant l'attend (pret). Par redemarrer(), qui refait son garde : un service lancé entre-temps (une restauration, une
+   * migration) n'est jamais arrêté par lui (relecture de la phase 5).
+   */
+  finRequete() {
+    this.enCours -= 1;
+    if (this.enCours === 0 && this.aRedemarrer) {
+      this.aRedemarrer = false;
+      this.ctx.waitUntil(this.redemarrer().catch(() => {}));
+    }
+  }
+
+  /** Un export compte comme une requête en cours : un redémarrage attend sa fin au lieu de le couper (relecture de la phase 5). */
+  async exporter(genre = "quotidien", maintenant = Date.now()) {
+    this.enCours = (this.enCours ?? 0) + 1;
+    try {
+      return await AgentClient.prototype.exporter.call(this, genre, maintenant);
+    } finally {
+      this.finRequete();
+    }
+  }
+
+  /**
+   * L'alarme de l'atelier, reposée si elle s'est perdue (Cloudflare abandonne une alarme après six échecs ; les clients ont
+   * leur veille à chaque webhook) : sur l'option B, ou tant qu'une lignée abandonnée attend sa suppression. Le déclencheur
+   * passe par ici toutes les 5 minutes, même sous le gel (relecture de la phase 5).
+   */
+  async veillerBase() {
+    if (await this.ctx.storage.getAlarm()) return;
+    const r = this.recopie();
+    if ((await r.active()) || (await r.charger()).abandonnees?.length) await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
   }
 
   secretsPermis() {
@@ -1803,8 +1837,9 @@ export class Atelier extends Conteneur {
       await this.evaluerBase().catch(() => null);
       await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
     } else if ((await r.charger()).abandonnees?.length) {
+      // Sur Neon, une lignée abandonnée attend sa suppression (192 heures) : une passe par heure suffit (relecture).
       await this.purgerLignees().catch(() => null);
-      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+      await this.ctx.storage.setAlarm(Date.now() + PASSE_NEON_MS);
     }
     // Une restauration ou une migration demandée pendant ce passage : elle n'attend pas la veille.
     if ((await this.restaurationEnCours().catch(() => false)) || (await this.migrationEnCours().catch(() => false))) await this.ctx.storage.setAlarm(Date.now() + 1000);
@@ -1830,6 +1865,7 @@ export class Atelier extends Conteneur {
 // suppression des lignées abandonnées. Ils restent écrits dans AgentClient, à leur place : la correction de R46 (le nom
 // de l'objet, menée à part) touche ces lignes. Ils ne lisent que ce que Conteneur et l'Atelier ont aussi (porte/test/
 // atelier-base.test.js les exerce sur l'atelier).
+// L'export y est aussi, enveloppé par l'Atelier (il compte comme une requête en cours) : seule son enveloppe est posée ici.
 export const OUTILS_DE_LA_BASE = ["jeton", "restaurer", "demarrerRestauration", "avancerRestauration", "refusDuService", "finirRestauration",
-  "gelDUnePersonne", "migrer", "revenir", "demarrerMigration", "avancerMigration", "finirMigration", "exporter", "exporterSiDu", "purgerLignees"];
+  "gelDUnePersonne", "migrer", "revenir", "demarrerMigration", "avancerMigration", "finirMigration", "exporterSiDu", "purgerLignees"];
 for (const nom of OUTILS_DE_LA_BASE) Object.defineProperty(Atelier.prototype, nom, Object.getOwnPropertyDescriptor(AgentClient.prototype, nom));

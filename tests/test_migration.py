@@ -190,8 +190,23 @@ def test_la_copie_refuse_une_autre_version_des_tables_ou_un_autre_proprietaire(n
     with e.begin() as c:
         c.execute(text(f'UPDATE "{stockage.SCHEMA}".megga_schema SET version = version + 1'))
     neon.droit_ecriture(False)
-    with pytest.raises(ValueError, match="autre propriétaire"):
+    # Refusée avant la moindre ligne copiée (la phase 5 : la copie lit le propriétaire gardé, comme le retour).
+    with pytest.raises(migration.Refus, match="garde un autre propriétaire"):
         migration.copier(f"sqlite:///{tmp_path}/b.db", "essai-recopie", {})
+    assert not (tmp_path / "b.db").exists()
+
+
+def test_la_copie_refuse_une_base_neon_sans_proprietaire(neon, tmp_path):
+    """Une base Neon sans propriétaire gardé (avant son premier démarrage sur l'image de la phase 4 ou 5) : la copie
+    passait, puis le retour arrière était refusé (« ne garde aucun propriétaire »). Elle est refusée d'emblée (relecture de
+    la phase 5)."""
+    stockage.preparer(neon.url)
+    stockage.migrer(neon.url)
+    stockage.Contacts(neon.url).noter("+41790000002", time.time(), "Jeanne")
+    neon.droit_ecriture(False)
+    with pytest.raises(migration.Refus, match="ne garde aucun propriétaire"):
+        migration.copier(f"sqlite:///{tmp_path}/a.db", "essai-recopie", {})
+    assert not (tmp_path / "a.db").exists()
 
 
 def test_le_registre_rejoue_sur_la_copie_avant_la_recopie(neon, tmp_path):
@@ -646,6 +661,7 @@ def test_l_outil_des_droits_retire_et_rend_le_droit_d_ecriture(neon, tmp_path):
     neon.oublier()
     code, r = outil("lire")
     assert code == 0 and r["lecture_seule"] is False and r["proprietaire_conforme"]
+    assert "recharges_en_double" not in r  # une base de client n'a pas de recharges
     code, r = outil("retirer")
     assert code == 0 and r["lecture_seule"] is True and r["autres_sessions"] == 0 and r["fait"]
     migration.copier(f"sqlite:///{tmp_path}/b.db", "essai-recopie", {})  # la copie l'accepte
@@ -654,6 +670,32 @@ def test_l_outil_des_droits_retire_et_rend_le_droit_d_ecriture(neon, tmp_path):
     # Une faute de frappe sur le client, ou la base d'un autre client : rien n'est changé (seconde relecture).
     code, r = outil("retirer", client="un-autre-client")
     assert code == 1 and r["proprietaire_conforme"] is False and "sessions_fermees" not in r
+    assert migration.lecture_seule_par_defaut(neon.url) is False
+
+
+def test_l_outil_des_droits_compte_les_recharges_en_double_de_l_atelier(neon, tmp_path):
+    """Phase 2, constat 12 : la base Neon de l'atelier, créée avant l'index unique des références de recharge, peut garder
+    une facture comptée deux fois. La base de l'option B a cet index : l'import la refuserait pendant le gel. La lecture de
+    l'outil le dit avant le gel (déroulé 12), en session de lecture seule, sans rien changer (phase 5)."""
+    from atelier.forfaits import Abonnements
+
+    stockage.migrer(neon.url)
+    stockage.poser_proprietaire(neon.url, "megga")
+    Abonnements(neon.url)
+    s = stockage.SCHEMA
+    _executer(neon.url, f'DROP INDEX "{s}".ux_megga_recharges_reference',
+              *(f'INSERT INTO "{s}".megga_recharges (client, quand, conversations, prix, source, reference) '
+                f"VALUES ('exemple', {i}, 100, 5, 'stripe', 'in_1')" for i in (1, 2, 3)),
+              f'INSERT INTO "{s}".megga_recharges (client, quand, conversations, prix, source, reference) '
+              "VALUES ('exemple', 4, 100, 0, 'parrainage', NULL), ('exemple', 5, 100, 0, 'parrainage', NULL)")
+    fichier = tmp_path / "env"
+    fichier.write_text(f"DATABASE_URL={make_url(neon.url).set(database='postgres').render_as_string(hide_password=False)}\n")
+    fichier.chmod(0o600)
+    neon.oublier()
+    p = subprocess.run([sys.executable, "-I", "scripts/droits_neon.py", str(fichier), neon.base, "megga", "lire"], capture_output=True,
+                       text=True, cwd=RACINE, timeout=60)
+    r = json.loads(p.stdout)
+    assert p.returncode == 0 and r["proprietaire_conforme"] and r["recharges_en_double"] == 1, r
     assert migration.lecture_seule_par_defaut(neon.url) is False
 
 

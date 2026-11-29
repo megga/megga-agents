@@ -147,18 +147,31 @@ def test_l_import_cree_les_tables_de_l_atelier(url, tmp_path):
 
 
 def test_l_import_connait_toutes_les_tables_de_l_atelier(tmp_path):
-    """Chaque table que le code de l'atelier crée est connue de l'import (stockage.TABLES_D_AILLEURS) : une table oubliée
-    ferait refuser la copie de l'atelier, ou la restauration d'un de ses exports."""
+    """Chaque table de l'atelier est connue de l'import (stockage.TABLES_D_AILLEURS) et naît de atelier/tables.py : une table
+    oubliée ferait refuser la copie de l'atelier, ou la restauration d'un de ses exports. Comparé à l'atelier démarré
+    (creer_atelier, tout son code) et aux tables que déclare son code, pas à la liste de tables.py (relecture de la phase 5)."""
+    import pathlib
+    import re
+
     from sqlalchemy import inspect
 
     from atelier import tables
 
-    client, atelier = f"sqlite:///{tmp_path}/client.db", f"sqlite:///{tmp_path}/atelier.db"
+    client, demarre, prepare = (f"sqlite:///{tmp_path}/{n}.db" for n in ("client", "demarre", "prepare"))
     stockage.preparer(client)
-    stockage.preparer(atelier)
-    assert tables.preparer(atelier) == sorted(tables.NOMS)
-    propres = set(inspect(stockage.moteur(atelier)).get_table_names()) - set(inspect(stockage.moteur(client)).get_table_names())
-    assert propres == set(tables.NOMS) == set(stockage.TABLES_D_AILLEURS)
+    ouvrir(demarre)
+    stockage.preparer(prepare)
+    tables.preparer(prepare)
+
+    def noms(u: str) -> set:
+        return set(inspect(stockage.moteur(u)).get_table_names())
+
+    propres = noms(demarre) - noms(client)
+    source = "".join(f.read_text(encoding="utf-8") for f in pathlib.Path("atelier").glob("*.py"))
+    declarees = set(re.findall(r'_table\(\s*\w+,\s*"(\w+)"', source))
+    assert len(declarees) == source.count("_table(")  # chaque appel lu, chacun sa table
+    assert propres == declarees == set(stockage.TABLES_D_AILLEURS) == set(tables.NOMS)
+    assert noms(prepare) - noms(client) == propres
 
 
 def test_l_import_ne_cree_rien_dans_la_base_d_un_autre(tmp_path):
@@ -400,13 +413,19 @@ def test_le_rattrapage_au_demarrage_traite_les_evenements_manques(atelier):
 
 def test_le_rattrapage_ne_remonte_pas_avant_le_premier_demarrage(url):
     """Le premier démarrage de ce code pose un repère : rien d'avant n'est rejoué (l'ancien code l'a déjà traité, et MEGGA a
-    pu changer un statut depuis)."""
+    pu changer un statut depuis). Le client existe avant : sans le repère, la vieille recharge serait comptée (relecture)."""
+    from atelier.evenements import CLE_REPERE
+
     faux = FauxStripe()
+    avant = ouvrir(url, faux=faux)
+    preparer_client(avant)
+    with stockage.moteur(url).begin() as c:  # la base telle que l'ancien code l'a laissée : aucun repère
+        c.execute(text(f"DELETE FROM {'ai.' if url.startswith('postgres') else ''}megga_reglages WHERE cle = '{CLE_REPERE}'"))
     faux.evenements = [recharge_payee("evt_vieux", "in_vieux", int(time.time()) - 10 * 86400)]
     with ouvrir(url, faux=faux) as t:
-        preparer_client(t)
         assert evenement(t, "checkout.session.completed", PAYE).status_code == 200
         assert recharges(t) == []
+        assert t.get("/atelier/stripe/rattrapage", headers=MEGGA).json()["lus"] == 0
 
 
 def test_le_rattrapage_apres_une_restauration(atelier, tmp_path):
@@ -544,7 +563,8 @@ def test_l_export_de_l_atelier_par_la_porte(url):
 # l'atelier écrit sur « Neon » ; sa migration (la copie refusée tant que la base peut écrire, puis la copie, la vérification
 # après une vraie restauration, la bascule) ; sur l'option B, le rattrapage au démarrage, un événement acquitté seulement
 # après sa recopie (une panne brutale juste après ne le perd pas), les e-mails du parrainage après la recopie, l'export
-# chiffré ; puis le retour arrière, et tout ce qui a été écrit sur l'option B est de nouveau sur « Neon ».
+# chiffré et la restauration de l'atelier depuis lui (le rattrapage rend ce qui l'a suivi) ; puis le retour arrière, et tout
+# ce qui a été écrit sur l'option B est de nouveau sur « Neon ».
 
 class FauxStripeHttp(__import__("http.server").server.BaseHTTPRequestHandler):
     """L'API de Stripe sur ce poste (MEGGA_STRIPE_API) : le FauxStripe des essais, derrière un vrai serveur HTTP."""
@@ -695,6 +715,16 @@ def _stripe(b, genre: str, objet: dict, ident: str, cree: int | None = None, del
     return lire(f"http://127.0.0.1:{b.port}/stripe", "POST", e, {"stripe-signature": signer(json.dumps(e).encode())}, delai=delai)[0]
 
 
+def _rattrapage(b) -> dict:
+    """L'état du rattrapage des événements de Stripe (GET /atelier/stripe/rattrapage), une fois fini."""
+    for _ in range(150):
+        etat = _appel(b, "/atelier/stripe/rattrapage")[1]
+        if etat.get("rattrape") or etat.get("erreur"):
+            return etat
+        time.sleep(0.2)
+    raise AssertionError(f"le rattrapage ne finit pas : {etat}")
+
+
 def _statut(b, ident: str = "exemple") -> str:
     return next(c for c in _appel(b, "/atelier/abonnements")[1]["clients"] if c["client"] == ident)["abonnement"]["statut"]
 
@@ -719,8 +749,11 @@ def _neon(url: str, sql: str) -> list:
 
 def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     import base64
+    import io
     import json
 
+    from noyau import sauvegarde
+    from test_exercices import servir_restauration
     from test_migration import SORTIES_NEON
     from test_sauvegarde import paire
 
@@ -732,19 +765,26 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
         return {"mode": "subscription", "customer": cus, "subscription": sub, "payment_status": statut,
                 "metadata": {"client": ident, "forfait": "essentiel"}, **({"customer_details": {"email": courriel}} if courriel else {})}
 
+    def envoye(genre: str, objet: dict, ident: str) -> int:
+        """Un événement livré à l'atelier et gardé chez Stripe, comme les vrais : GET /v1/events le rend ensuite, et chaque
+        rattrapage le relit (déjà au registre, il n'est pas retraité)."""
+        e = {"id": ident, "object": "event", "type": genre, "created": int(time.time()), "data": {"object": objet}}
+        b.stripe.evenements.append(e)
+        return _stripe(b, genre, objet, ident, cree=e["created"])
+
     # 1. Sur « Neon » : l'atelier écrit. Deux clients, un parrainage, des paiements, chacun traité une fois et noté.
     p = _atelier_neon(b, neon.url)
     assert _appel(b, "/atelier/clients", "POST", {"config": __import__("test_lot5").conf_exemple()})[0] == 201
     assert _appel(b, "/atelier/forfaits", "PUT", CATALOGUE)[0] == 200
     abonnement = {"forfait": "essentiel", "statut": "essai", "debut": AUJOURDHUI}
     assert _appel(b, "/atelier/clients/exemple/abonnement", "PUT", abonnement)[0] == 200
-    assert _stripe(b, "checkout.session.completed", paye("exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch"), "evt_parrain") == 200
+    assert envoye("checkout.session.completed", paye("exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch"), "evt_parrain") == 200
     code = _appel(b, "/atelier/clients/exemple/parrainage", entetes={"x-megga-client": "exemple"})[1]["code"]
     filleul = {"gabarit": "generaliste", "nom_agent": "Max", "parrain": code,
                "client": {"id": "f1", "entreprise": "Entreprise f1", "zone": "europe", "numero_id": "100000000000011"}}
     assert _appel(b, "/atelier/clients", "POST", filleul)[1].get("parrainage") == "rattache"
     assert _appel(b, "/atelier/clients/f1/abonnement", "PUT", abonnement)[0] == 200
-    assert _stripe(b, "checkout.session.completed", paye("f1", "cus_1", "sub_1", "unpaid", "filleul@f1.ch"), "evt_f1") == 200
+    assert envoye("checkout.session.completed", paye("f1", "cus_1", "sub_1", "unpaid", "filleul@f1.ch"), "evt_f1") == 200
     assert _statut(b) == "actif" and _statut(b, "f1") == "essai"
     assert stockage.proprietaire(neon.url) == "megga"
     assert {r[0] for r in _neon(neon.url, f'SELECT id FROM "{schema}".megga_stripe_evenements')} == {"evt_parrain", "evt_f1"}
@@ -783,6 +823,8 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     mesures["demarrage_et_rattrapage_s"] = round(time.monotonic() - t, 2)
     assert sante["stripe"] == {"rattrape": True}, sante
     assert _local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'") == [("in_r1",)]
+    # Stripe rend les trois événements de la fenêtre ; seul celui du gel est traité (les deux autres sont au registre).
+    assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 3, "traites": 1}
     # Un événement n'est acquitté qu'après sa recopie : R2 retenu au-delà du délai de la confirmation, 503 et aucun e-mail.
     paiement_f1 = {"id": "in_f1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
     b.harnais("retenir?ms=12000")
@@ -808,11 +850,33 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     assert _statut(b) == "retard"
     assert {r[0] for r in _local(b, "SELECT id FROM megga_stripe_evenements")} >= {"evt_r1", "evt_paye_f1", "evt_echec"}
     # L'export chiffré de l'atelier, par l'entrée des exports.
-    _, publique = paire()
+    privee, publique = paire()
     statut_export, export = _appel(b, "/interne/exporter", "POST", {"genre": "quotidien", "cle_publique": base64.b64encode(publique).decode()},
                                    {"x-megga-interne": "interne"}, delai=120)
     assert statut_export == 200 and export["cle"].startswith("quotidien/") and export["lignes"] > 0, export
     assert any(e["cle"].startswith("quotidien/atelier/megga/") for e in b.harnais("exports", "GET")), "rangé dans le dossier de l'atelier"
+    # Après l'export, une recharge payée, acquittée. Puis la restauration de l'atelier depuis cet export, par le service des
+    # clients : la base revient à l'export, et la recharge d'après revient par le rattrapage au démarrage (Stripe la rend),
+    # sans aucun e-mail de nouveau.
+    r2 = recharge_payee("evt_r2", "in_r2", int(time.time()))
+    b.stripe.evenements.append(r2)
+    assert _stripe(b, "invoice.paid", r2["data"]["object"], "evt_r2", cree=r2["created"]) == 200
+    assert b.arreter(p)[0] == 0
+    entete = base64.b64decode(b.harnais(f"entete?cle={export['cle']}", "GET")["entete"])
+    donnees = sauvegarde.ouvrir_enveloppe(sauvegarde.lire_entete(io.BytesIO(entete))[0], privee).hex()
+    t = time.monotonic()
+    ouverte = b.harnais(f"restaurer?export={export['cle']}&cle_donnees={donnees}")
+    assert ouverte["source"] is None, ouverte
+    code, restauration_s = servir_restauration(b)
+    assert code == 0, sorted(b.dossier.glob("amorce-*.log"))
+    assert b.harnais("terminer")["bascule"] is True
+    assert _local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'") == [("in_r1",)], "l'état de l'export"
+    FaussePorteHttp.courriels.clear()
+    p = b.demarrer(**b.env_atelier)
+    assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 4, "traites": 1}
+    mesures["restauration_export_s"] = round(time.monotonic() - t, 2)
+    assert sorted(_local(b, "SELECT reference FROM megga_recharges WHERE source = 'stripe'")) == [("in_r1",), ("in_r2",)]
+    assert _statut(b) == "retard" and FaussePorteHttp.courriels == []
     assert b.arreter(p)[0] == 0
     # 5. Le retour arrière : refusé tant que la base est en lecture seule ; puis tout revient sur « Neon ».
     b.harnais("migrer?genre=retour")
@@ -823,7 +887,7 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     b.harnais("migrer?genre=retour")
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
-    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 2}
+    assert b.harnais("terminer_migration") == {"retour": True, "lignee": 3}  # la lignée de la restauration
     retour = b.harnais("migration", "GET")["retour"]
     assert retour["ecarts"] == [] and retour["comparees"] > 0, retour
     # 6. De nouveau sur « Neon » : la recharge rattrapée, la récompense, l'échec, le registre ; un événement relivré n'est
@@ -831,7 +895,9 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     p = _atelier_neon(b, neon.url)
     assert _statut(b) == "retard"
     assert sorted(r[0] for r in _neon(neon.url, f'SELECT reference FROM "{schema}".megga_recharges')) == [
-        "in_r1", "parrainage:f1:filleul", "parrainage:f1:parrain"]
+        "in_r1", "in_r2", "parrainage:f1:filleul", "parrainage:f1:parrain"]
+    # Le registre est revenu avec le reste : les quatre événements de Stripe relus, aucun retraité.
+    assert _rattrapage(b) == {"ouvert": True, "rattrape": True, "erreur": None, "lus": 4, "traites": 0}
     FaussePorteHttp.courriels.clear()
     assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1") == 200
     assert FaussePorteHttp.courriels == []
@@ -841,7 +907,8 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     for journal in b.dossier.glob("*.log"):
         contenu = journal.read_text(errors="replace")
         assert "postgresql" not in contenu and neon.role not in contenu and mot not in contenu and "sk_test_essai" not in contenu, journal.name
-    mesures.update(copie_s=round(copie_s, 2), verification_s=round(verification_s, 2), retour_s=round(retour_s, 2), lignes=copie["lignes"],
+    mesures.update(copie_s=round(copie_s, 2), verification_s=round(verification_s, 2), retour_s=round(retour_s, 2),
+                   service_restauration_s=round(restauration_s, 2), lignes=copie["lignes"],
                    tables=copie["tables"], comparees=[copie["comparees"], verification["comparees"], retour["comparees"]],
                    export_octets=export["octets"], ecarts=0)
     if os.environ.get("MEGGA_ATELIER_SORTIE"):
@@ -885,3 +952,302 @@ def test_le_journal_de_pilotage_suit_aussi_l_atelier():
     finally:
         serveur.shutdown()
     assert chemins == ["/admin/atelier/base", "/admin/clients/canari/base"]
+
+
+# Les relectures de la phase 5 : chaque constat avec son essai, rouge sur le code relu.
+
+def test_un_evenement_que_l_atelier_ne_sait_pas_appliquer_ne_bloque_pas_le_rattrapage(atelier):
+    """Relecture : un seul événement que traiter ne sait pas appliquer (une facture de recharge au nombre de conversations
+    illisible) arrêtait le rattrapage à chaque passage, et la route restait fermée, tant que Stripe le listait (30 jours).
+    Il est sauté (et retenté au rattrapage suivant), nommé dans l'état ; les autres passent."""
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    maintenant = int(time.time())
+    poison = recharge_payee("evt_poison", "in_poison", maintenant + 1)
+    poison["data"]["object"]["metadata"]["conversations"] = "cent"
+    t.stripe.evenements = [poison, recharge_payee("evt_r5", "in_r5", maintenant + 2)]
+    with relancer(t) as t2:
+        assert evenement(t2, "invoice.payment_failed", {"customer": "cus_1", "subscription": "sub_1", "metadata": {}}, cree=maintenant + 3).status_code == 200
+        assert recharges(t2) == ["in_r5"]
+        etat = t2.get("/atelier/stripe/rattrapage", headers=MEGGA).json()
+        assert etat["ouvert"] is True and "evt_poison" in (etat["erreur"] or ""), etat
+
+
+class PorteEnPanne(PorteAlertes):
+    """La porte : en panne pour les e-mails tant que `panne`, ou lente (`delai` secondes par e-mail)."""
+
+    def __init__(self, **k):
+        super().__init__(**k)
+        self.panne, self.delai = False, 0.0
+
+    async def courriel(self, a, sujet, texte):
+        import asyncio
+
+        await asyncio.sleep(self.delai)
+        if self.panne:
+            raise RuntimeError("porte injoignable")
+        return await super().courriel(a, sujet, texte)
+
+
+PREVENUS = [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+            ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+
+
+def parrainage_avec(url, porte):
+    t = ouvrir(url, porte=porte)
+    nouveau_client(t)
+    t.put("/atelier/forfaits", headers=MEGGA, json=CATALOGUE)
+    abonner(t, "exemple")
+    payer(t, "exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch")
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+    porte.courriels.clear()
+    return t
+
+
+def test_un_courriel_dont_l_envoi_echoue_reste_du(url):
+    """Relecture : les e-mails étaient retirés de la base avant leur envoi ; la porte en panne, ils étaient perdus (déjà vrai
+    avant la phase 5). Un e-mail n'est retiré qu'une fois parti ; il repart à la confirmation suivante."""
+    porte = PorteEnPanne()
+    t = parrainage_avec(url, porte)
+    porte.panne = True
+    paye = {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    assert evenement(t, "invoice.paid", paye).status_code == 200, "l'e-mail ne fait jamais échouer l'événement"
+    assert porte.courriels == []
+    porte.panne = False
+    evenement(t, "invoice.payment_failed", {"customer": "cus_p", "subscription": "sub_p", "metadata": {}})
+    assert sujets(t) == PREVENUS
+    evenement(t, "invoice.payment_failed", {"customer": "cus_p", "subscription": "sub_p", "metadata": {}})
+    assert sujets(t) == PREVENUS, "une seule fois"
+
+
+def test_un_rattrapage_coupe_pendant_l_envoi_ne_perd_pas_les_courriels(url, monkeypatch):
+    """Relecture : la route mène le rattrapage dans un délai ; coupé pendant l'envoi des e-mails, il les perdait (retirés,
+    jamais envoyés). Ils restent dus, et partent au passage suivant."""
+    from atelier import routes_stripe
+    from noyau import base_locale
+
+    porte = PorteEnPanne()
+    t = parrainage_avec(url, porte)
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    paye = {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    assert evenement(t, "invoice.paid", paye, ident="evt_paye").status_code == 503
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+    # Un autre atelier (un redémarrage) : son premier rattrapage échoue (Stripe 500) ; le suivant, mené par la route, est
+    # coupé par son délai pendant l'envoi (une porte lente).
+    t2 = ouvrir(url, faux=t.stripe, porte=porte)
+    t.stripe.lister = 500
+    assert evenement(t2, "invoice.paid", paye, ident="evt_paye").status_code == 503
+    t.stripe.lister = 200
+    monkeypatch.setattr(routes_stripe, "ATTENTE_RATTRAPAGE_S", 0.5)
+    porte.delai = 1.0
+    assert evenement(t2, "invoice.paid", paye, ident="evt_paye").status_code == 503
+    porte.delai = 0.0
+    monkeypatch.setattr(routes_stripe, "ATTENTE_RATTRAPAGE_S", 8.0)
+    assert evenement(t2, "invoice.paid", paye, ident="evt_paye").status_code == 200
+    assert sorted(set(sujets(t2))) == PREVENUS, sujets(t2)
+
+
+def test_le_code_annonce_au_filleul_est_ecrit_avant_la_confirmation(parrainage, monkeypatch):
+    """Relecture : l'e-mail du filleul annonce son code de parrainage ; ce code était créé après la confirmation, à l'envoi.
+    Une panne juste après l'envoi l'effaçait : l'e-mail annonçait un code inconnu. Il est écrit avec la récompense."""
+    from atelier.forfaits import Abonnements
+    from atelier.parrainage import Parrainages
+    from noyau import base_locale
+
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))  # le filleul n'a pas encore de code à lui
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+    t.porte.courriels.clear()
+    vus = []
+
+    def regarder(*_a, **_k):
+        e = stockage.moteur(t.url)
+        with e.connect() as c:
+            nom = "ai.megga_parrainage_codes" if t.url.startswith("postgres") else "megga_parrainage_codes"
+            vus.append([r[0] for r in c.execute(text(f"SELECT code FROM {nom} WHERE client = 'f1'"))])
+
+    monkeypatch.setattr(base_locale, "confirmer", regarder)
+    assert Parrainages(t.url, stockage.Reglages(t.url), Abonnements(t.url)).dus() == []
+    evenement(t, "invoice.paid", {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}})
+    assert vus and vus[-1], "le code existe déjà quand la confirmation part"
+    assert vus[-1][0] in t.porte.courriels[0][2]
+
+
+def test_les_courriels_annoncent_le_credit_donne(parrainage, monkeypatch):
+    """Relecture : le texte prenait le réglage du moment de l'envoi ; changé entre le crédit et l'envoi (une recopie en
+    retard), l'e-mail annonçait un autre nombre que le crédit. Il annonce le crédit donné."""
+    from noyau import base_locale
+
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+    t.porte.courriels.clear()
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    paye = {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
+    assert evenement(t, "invoice.paid", paye, ident="evt_paye").status_code == 503
+    assert t.put("/atelier/parrainage", headers=MEGGA, json={"conversations_parrain": 50, "conversations_filleul": 50}).status_code == 200
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+    assert evenement(t, "invoice.paid", paye, ident="evt_paye").status_code == 200
+    assert sujets(t) == PREVENUS, sujets(t)
+
+
+def test_un_second_abonnement_relivre_apres_la_resiliation_du_premier_est_relie(atelier):
+    """Relecture : l'annulation rejouait une décision figée au registre. Le premier abonnement résilié entre-temps, la
+    relivraison du second l'annulait quand même : le client restait sans abonnement. Elle est rejugée sur l'état du moment."""
+    t = atelier
+    evenement(t, "checkout.session.completed", PAYE)
+    second = {**PAYE, "subscription": "sub_2"}
+    t.stripe.annuler = 503
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second").status_code == 503
+    t.stripe.annuler = 200
+    evenement(t, "customer.subscription.deleted", {"id": "sub_1", "customer": "cus_1", "metadata": {"forfait": "essentiel"}})
+    assert statut(t) == "parti"
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second").status_code == 200
+    assert [p for m, p, _, _ in t.stripe.appels if m == "DELETE"] == ["/v1/subscriptions/sub_2"], "seulement la tentative ratée"
+    assert statut(t) == "actif"
+
+
+def test_le_registre_ne_remplace_pas_une_annulation_faite():
+    """Relecture : deux livraisons du même événement au même instant l'annulent deux fois ; « non annulé » (la seconde, un
+    refus de Stripe) remplaçait « annulé » au registre. Le résultat ne change que s'il est encore celui d'avant."""
+    import tempfile
+
+    from atelier import routes_stripe
+    from atelier.evenements import Evenements
+
+    with tempfile.TemporaryDirectory() as d:
+        r = Evenements(f"sqlite:///{d}/r.db")
+        r.noter("evt_x", "checkout.session.completed", 1, routes_stripe.SECOND_ABONNEMENT)
+        assert r.changer("evt_x", routes_stripe.SECOND_ANNULE, si=routes_stripe.SECOND_ABONNEMENT) is True
+        assert r.changer("evt_x", routes_stripe.SECOND_NON_ANNULE, si=routes_stripe.SECOND_ABONNEMENT) is False
+        assert r.fait("evt_x") == routes_stripe.SECOND_ANNULE
+
+
+def test_l_e_mail_d_inscription_attend_la_recopie_confirmee(parrainage, monkeypatch):
+    """Relecture : « Quelqu'un a rejoint MEGGA grâce à vous » partait sans la recopie confirmée du rattachement ; une panne
+    juste après l'effaçait. Sans confirmation, il ne part pas (il n'annonce rien d'acquis)."""
+    from noyau import base_locale
+
+    t = parrainage
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    assert t.porte.courriels == []
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+    creer_filleul(t, "f2", "100000000000012", parrain=code_de(t))
+    assert [s for _, s, _ in t.porte.courriels] == ["Quelqu'un a rejoint MEGGA grâce à vous"]
+
+
+def test_le_registre_garde_une_heure_de_creation_apres_2038(url):
+    """Relecture : `cree` était un entier de 32 bits sous Postgres ; une heure de Stripe après le 19.01.2038 n'y tenait pas."""
+    from atelier.evenements import Evenements
+
+    r = Evenements(url)
+    assert r.noter("evt_2040", "invoice.paid", 2_210_000_000, "mois payé") is True
+    assert r.depuis() >= 2_210_000_000 - 4 * 86400
+
+
+def test_les_recharges_attendent_le_rattrapage(atelier):
+    """Relecture : la boucle des recharges n'attendait pas le rattrapage. Après une restauration de plus d'un jour, elle
+    pouvait reprendre une clé d'idempotence expirée chez Stripe et prélever une seconde fois. Elle attend la route ouverte."""
+    t = atelier
+    t.post("/atelier/clients/exemple/stripe/lien", headers=MEGGA)
+    evenement(t, "checkout.session.completed", PAYE)
+    t.put("/atelier/clients/exemple/abonnement", headers=MEGGA, json={"forfait": "essentiel", "statut": "actif", "debut": AUJOURDHUI,
+                                                                      "seuil_recharge": 250})
+    t.stripe.lister = 500
+    with relancer(t) as t2:
+        r = t2.post("/atelier/recharges/evaluer", headers=MEGGA).json()
+        assert r["recharges"] == [] and r.get("attente") == "rattrapage", r
+        assert not [p for _, p, _, _ in t2.stripe.appels if p == "/v1/invoices"], "aucun prélèvement"
+
+
+# L'import et la migration (relecture de la phase 5).
+
+def test_une_ligne_refusee_par_la_base_cible_nomme_sa_table(tmp_path):
+    """Relecture : un doublon de facture dans megga_recharges (une base d'avant l'index unique) faisait refuser l'import par
+    « IntegrityError (IntegrityError) », sans dire où chercher. La raison nomme la table."""
+    from atelier.forfaits import Abonnement, Abonnements
+
+    source = f"sqlite:///{tmp_path}/source.db"
+    remplir_atelier(source)
+    with stockage.moteur(source).begin() as c:
+        c.execute(text("DROP INDEX ux_megga_recharges_reference"))
+    Abonnements(source).regler("autre", Abonnement(forfait="essentiel", debut=AUJOURDHUI))
+    with stockage.moteur(source).begin() as c:
+        c.execute(text("INSERT INTO megga_recharges (client, quand, conversations, prix, source, reference) VALUES ('exemple', 1, 100, 5.0, 'stripe', 'in_1')"))
+    export = tmp_path / "doublon.jsonl"
+    stockage.exporter(source, export)
+    with pytest.raises(ValueError, match="megga_recharges"):
+        stockage.importer(export, f"sqlite:///{tmp_path}/cible.db")
+
+
+def test_l_export_de_l_atelier_ne_vide_pas_une_base_sans_proprietaire_qui_a_des_donnees(tmp_path):
+    """Relecture : les tables de l'atelier naissaient aussi dans une base qui ne garde aucun propriétaire et qui a des
+    données (une base de client d'avant la phase 4) ; l'export de l'atelier la vidait. Elles ne naissent que dans une base
+    vide ou dans celle de l'atelier : ici, refusé comme avant, rien de vidé."""
+    source, cible = f"sqlite:///{tmp_path}/atelier.db", f"sqlite:///{tmp_path}/client.db"
+    remplir_atelier(source)
+    export = tmp_path / "atelier.jsonl"
+    stockage.exporter(source, export)
+    stockage.preparer(cible)
+    stockage.Fil(cible).noter("+41790000001", "recu", "texte", "un message", quand=1.0)
+    with pytest.raises(ValueError, match="table absente"):
+        stockage.importer(export, cible)
+    assert stockage.empreintes(cible)["megga_fil"]["lignes"] == 1
+
+
+def test_une_base_d_atelier_d_avant_la_phase_5_se_met_a_jour_au_demarrage(url):
+    """Le premier démarrage de ce code sur la base Neon de l'atelier (R52) : la colonne a_prevenir ajoutée, à 0 pour les
+    récompenses d'avant (aucun e-mail renvoyé), la table du registre créée, le propriétaire et le repère posés."""
+    from atelier.evenements import CLE_REPERE
+    from atelier.forfaits import Abonnements
+    from atelier.parrainage import Parrainages
+
+    t = ouvrir(url)
+    nouveau_client(t)
+    t.put("/atelier/forfaits", headers=MEGGA, json=CATALOGUE)
+    abonner(t, "exemple")
+    payer(t, "exemple", "cus_p", "sub_p", courriel="parrain@exemple.ch")
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")  # une récompense faite et annoncée (l'ancien code aussi)
+    pg = url.startswith("postgres")
+    s = "ai." if pg else ""
+    # La base telle que l'ancien code l'a laissée : ni colonne, ni registre, ni propriétaire, ni repère.
+    with stockage.moteur(url).begin() as c:
+        c.execute(text(f"ALTER TABLE {s}megga_parrainages DROP COLUMN a_prevenir"))
+        c.execute(text(f"DROP TABLE {s}megga_stripe_evenements"))
+        c.execute(text(f"DELETE FROM {s}megga_reglages WHERE cle IN ('{stockage.CLE_PROPRIETAIRE}', '{CLE_REPERE}')"))
+    stockage._PRETES.difference_update({k for k in stockage._PRETES if k[1] in ("megga_parrainages", "megga_stripe_evenements")})
+    ouvrir(url)  # le premier démarrage de la phase 5
+    assert stockage.proprietaire(url) == "megga"
+    p = Parrainages(url, stockage.Reglages(url), Abonnements(url))
+    assert p.dus() == [], "aucune récompense d'avant n'est annoncée de nouveau"
+    with stockage.moteur(url).connect() as c:
+        assert c.execute(text(f"SELECT count(*) FROM {s}megga_stripe_evenements")).scalar() == 0
+
+
+def test_une_facture_sous_la_version_basil_de_l_api_de_stripe(parrainage):
+    """Depuis la version 2025-03-31.basil de l'API de Stripe, une facture ne porte plus `subscription` : son abonnement est
+    dans `parent.subscription_details.subscription`. Le webhook suit la version de son point d'accès, GET /v1/events celle
+    du compte à la création de l'événement : les deux formes peuvent arriver. Avant : sous la nouvelle forme, la facture
+    d'un autre abonnement changeait le statut du client, et celle du premier abonnement payé ne récompensait jamais le
+    parrainage (relecture de la phase 5 ; « Invoicing resources now specify how they were generated », lu le 29.11.2026)."""
+    t = parrainage
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
+
+    def facture(ident: str, sub: str) -> dict:
+        return {"id": ident, "customer": "cus_1", "amount_paid": 29000, "metadata": {},
+                "parent": {"type": "subscription_details", "subscription_details": {"subscription": sub, "metadata": {}}}}
+
+    def statut() -> str:
+        return next(c for c in t.get("/atelier/abonnements", headers=MEGGA).json()["clients"] if c["client"] == "f1")["abonnement"]["statut"]
+
+    # La facture refusée d'un autre abonnement : le statut du client ne change pas.
+    assert evenement(t, "invoice.payment_failed", facture("in_x", "sub_9")).status_code == 200
+    assert statut() == "essai"
+    # La facture payée de l'abonnement relié : actif, et le parrainage récompensé.
+    assert evenement(t, "invoice.paid", facture("in_1", "sub_1")).status_code == 200
+    assert statut() == "actif"
+    assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}

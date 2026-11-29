@@ -407,17 +407,23 @@ def test_sous_l_option_b_un_evenement_n_est_acquitte_qu_apres_sa_recopie(atelier
             requete, _ = super().get_request()
             return requete, ("litestream", 0)
 
+    # Le rattrapage du démarrage d'abord (phase 5) : sinon les 503 qui suivent seraient ceux de la route encore fermée, pas
+    # ceux de la recopie (relecture de la phase 5).
+    assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 200
     monkeypatch.setenv("MEGGA_RECOPIE", "1")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/a.db")
     monkeypatch.setenv("MEGGA_LITESTREAM_SOCKET", chemin)
+    non_confirmee = {"erreur": "recopie non confirmée"}
     # Litestream injoignable : refusé.
-    assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+    r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
+    assert r.status_code == 503 and r.json() == non_confirmee
     serveur = Serveur(chemin, _Litestream)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     try:
         _Litestream.appels = []
         _Litestream.reponse = {"txid": 9, "replicated_txid": 7}  # pas encore dans R2
-        assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+        r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
+        assert r.status_code == 503 and r.json() == non_confirmee
         _Litestream.reponse = {"txid": 9, "replicated_txid": 9}
         r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
         assert r.status_code == 200 and r.json() == {"recu": True}

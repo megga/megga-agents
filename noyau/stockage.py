@@ -933,12 +933,19 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
     with (contextlib.nullcontext(fichier) if flux else _ouvrir(fichier, "r", gz)) as f:
         entete = json.loads(f.readline() or "{}")
         # Les tables d'un autre propriétaire (l'atelier) que l'export nomme, créées avant la transaction : leur code ouvre
-        # ses propres connexions, que le verrou d'écriture de l'import bloquerait sous SQLite (phase 5 ; plan, 6.4). Pas
-        # pour un export que les gardes du propriétaire refuseront plus bas : rien ne naît dans la base d'un autre.
-        if isinstance(entete, dict) and isinstance(entete.get("tables"), list):
+        # ses propres connexions, que le verrou d'écriture de l'import bloquerait sous SQLite (phase 5 ; plan, 6.4).
+        # Seulement dans la base de ce propriétaire, ou dans une base vide qui n'en garde aucun (la copie, la restauration
+        # d'un export) : jamais dans la base d'un autre, ni dans une base pleine sans propriétaire (une base de client
+        # d'avant la phase 4), que l'import viderait ; celles-là restent refusées (« table absente »), comme avant.
+        if isinstance(entete, dict) and isinstance(entete.get("tables"), list) and entete.get("proprietaire"):
             de_l_export, garde = entete.get("proprietaire"), Reglages(url).lire(CLE_PROPRIETAIRE)
-            if (proprietaire is None or de_l_export == proprietaire) and (garde is None or garde == de_l_export):
-                preparer_d_ailleurs(url, entete["tables"])
+            if proprietaire is None or de_l_export == proprietaire:
+                vide = False
+                if garde is None:
+                    with e.connect() as c:
+                        vide = _lignes_de_donnees(c, _tables(e, c)) == 0
+                if garde == de_l_export or (garde is None and vide):
+                    preparer_d_ailleurs(url, entete["tables"])
         with ecriture(e) as c:
             meta = _tables(e, c)
             tables = {t.name: t for t in meta.sorted_tables}
@@ -984,7 +991,13 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
 
             def vider_lot():
                 if lot:
-                    c.execute(insert(lot_table), lot)
+                    try:
+                        c.execute(insert(lot_table), lot)
+                    except IntegrityError:
+                        # Une ligne refusée par une contrainte de la cible (une clé, une valeur unique en double : une base
+                        # d'avant un index unique) : la table nommée, jamais une valeur (relecture de la phase 5).
+                        raise ValueError(f"{lot_table.name} : une ligne refusée par une contrainte de la base cible "
+                                         "(une clé ou une valeur unique en double ?)") from None
                     lot.clear()
 
             def ajouter(table: Table, valeurs: dict) -> None:

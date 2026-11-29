@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import Column, Float, Index, Integer, String, delete, func, insert, select, update
+from sqlalchemy import BigInteger, Column, Float, Index, Integer, String, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from noyau.stockage import Reglages, _table, ecriture
@@ -40,7 +40,9 @@ class Evenements:
             "megga_stripe_evenements",
             Column("id", String(255), primary_key=True),
             Column("genre", String(100), nullable=False),
-            Column("cree", Integer, nullable=False),  # created, chez Stripe (secondes) ; l'heure de réception s'il manque
+            # created, chez Stripe (secondes) ; l'heure de réception s'il manque. 64 bits sous Postgres : une heure d'après le
+            # 19.01.2038 y tient (relecture) ; INTEGER sous SQLite, qui en a déjà 64 (et que STRICT exige).
+            Column("cree", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
             Column("traite_le", Float, nullable=False),
             Column("fait", String(100), nullable=False),
             Index("ix_megga_stripe_evenements_cree", "cree"),
@@ -64,16 +66,14 @@ class Evenements:
             return False
         return True
 
-    def changer(self, ident: str, fait: str) -> None:
-        """Le résultat d'un événement, après ce qui ne se fait qu'une fois la recopie confirmée."""
+    def changer(self, ident: str, fait: str, si: str | None = None) -> bool:
+        """Le résultat d'un événement, après ce qui ne se fait qu'une fois la recopie confirmée (ou rejugé) ; avec `si`,
+        seulement s'il est encore celui-là : deux livraisons au même instant ne se remplacent pas (relecture de la phase 5)."""
+        q = update(self._t).where(self._t.c.id == ident)
+        if si is not None:
+            q = q.where(self._t.c.fait == si)
         with ecriture(self._e) as c:
-            c.execute(update(self._t).where(self._t.c.id == ident).values(fait=str(fait)[:100]))
-
-    def de_resultat(self, fait: str, depuis: int) -> list[str]:
-        """Les événements dont le résultat est encore celui-ci, créés depuis `depuis` (ce qui reste à faire après la recopie)."""
-        t = self._t
-        with self._e.connect() as c:
-            return list(c.execute(select(t.c.id).where(t.c.fait == fait, t.c.cree >= depuis).order_by(t.c.cree)).scalars())
+            return (c.execute(q.values(fait=str(fait)[:100])).rowcount or 0) > 0
 
     def repere(self, maintenant: float | None = None) -> int:
         """Le repère du premier démarrage de ce code, posé au besoin (jamais changé ensuite)."""

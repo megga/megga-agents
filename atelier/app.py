@@ -128,7 +128,7 @@ from .essai import essayer
 from .evenements import Evenements
 from .forfaits import Abonnements
 from .parrainage import Parrainages
-from .parrainage import envoyer as envoyer_parrainage
+from .parrainage import envoyer_apres_recopie
 from .stripe import Stripe, adresse_api
 from .pilotage import TAILLE as TAILLE_RELEVE
 from .pilotage import Pilotage
@@ -388,7 +388,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             fait = await bd(parrainages.rattacher, sortie["client"], corps["parrain"])
         except Refus as e:
             return {**sortie, "parrainage": "ignore", "parrainage_motif": e.message}
-        await envoyer_parrainage(porte, fait["a_prevenir"])
+        await envoyer_apres_recopie(porte, fait["a_prevenir"])
         return {**sortie, "parrainage": "rattache"}
 
     @r.get("/clients/{ident}")

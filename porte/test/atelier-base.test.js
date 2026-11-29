@@ -2,6 +2,7 @@
 // que les cellules des clients. Le gel (503 à Stripe et aux pilotes), la migration et le retour arrière menés par
 // l'alarme, la demande d'export et la surveillance, la restauration, les routes d'administration.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { AgentEurope, Atelier, OUTILS_DE_LA_BASE, jetonInterne } from "../src/agent.js";
 import { recevoir } from "../src/index.js";
@@ -23,7 +24,7 @@ function stockageMemoire() {
 }
 
 /** L'objet de l'atelier, avec un faux conteneur qui note ce qu'il reçoit. */
-function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIPE_SIGNATURE: "whsec_essai" }, env = {} } = {}) {
+function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIPE_SIGNATURE: "whsec_essai" }, env = {}, repondre = null } = {}) {
   const journal = [];
   const stock = stockageMemoire();
   if (secrets) stock.m.set("secrets", secrets);
@@ -39,6 +40,11 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
       fetch: async (u, o = {}) => {
         const chemin = new URL(typeof u === "string" ? u : u.url).pathname;
         journal.push(["conteneur", chemin, o.body ?? null, o.headers ?? null]);
+        if (repondre) {
+          const r = await repondre(chemin, o);
+          if (r) return r;
+        }
+        if (chemin === "/sante" && c.sante) return c.sante();
         if (chemin === "/interne/exporter") {
           const { genre } = JSON.parse(o.body);
           return Response.json({ cle: `${genre}/20261128T020000Z-0123456789abcdef.export`, octets: 1234, lignes: 56, duree_s: 0.5 });
@@ -47,10 +53,11 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
       },
     }),
   };
+  const attentes = [];
   const ctx = {
     id: { name: "megga", toString: () => "e".repeat(64) },
     blockConcurrencyWhile: (f) => f(),
-    waitUntil: () => {},
+    waitUntil: (p) => attentes.push(p),
     storage: { ...stock, getAlarm: async () => alarme, setAlarm: async (t) => void (alarme = t) },
     container: c,
     exports: { Reserve: ({ props }) => ({ reserve: props }), Exports: ({ props }) => ({ exports: props }) },
@@ -65,8 +72,10 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
       else c.start({ env: e });
     }
   };
-  return { a, c, journal, stock, alarme: () => alarme };
+  return { a, c, journal, stock, attentes, alarme: () => alarme };
 }
+
+const tic = () => new Promise((r) => setImmediate(r));
 
 async function ecrire(etat, txid) {
   const e = await etat.charger();
@@ -94,23 +103,25 @@ async function servirEtape(o, compte_rendu, { txid = null } = {}) {
 const copieReussie = (txid) => ({ ok: true, etape: "copie", txid, lignes: 4, tables: 1, neon: EMP, attendu: EMP, touchees: [], effacees: 0, ecarts: [], comparees: 2, duree_s: 1.5 });
 const verificationReussie = () => ({ ok: true, etape: "verification", lignes: 2, tables: 1, ecarts: [], comparees: 2, duree_s: 1.1 });
 
-async function migrerJusquALaBascule(o) {
-  await o.a.pret();
-  await o.a.geler("migration de l'atelier");
-  await o.a.migrer();
-  await o.a.alarm(); // la copie lancée
-  await servirEtape(o, copieReussie(1), { txid: 1 });
-  await o.a.alarm(); // la copie conclue
-  await o.a.alarm(); // la vérification lancée
-  await servirEtape(o, verificationReussie());
-  await o.a.alarm(); // la bascule
-}
-
-test("l'atelier reçoit tels quels les outils de la base des cellules des clients (les mêmes fonctions)", () => {
-  assert.equal(OUTILS_DE_LA_BASE.length, 15);
+test("l'atelier reçoit tels quels les outils de la base des cellules des clients, et a tout ce qu'ils lisent", () => {
+  assert.equal(OUTILS_DE_LA_BASE.length, 14);
   for (const nom of OUTILS_DE_LA_BASE) {
     assert.equal(typeof Atelier.prototype[nom], "function", nom);
     assert.equal(Atelier.prototype[nom], AgentEurope.prototype[nom], nom);
+  }
+  // L'export : l'enveloppe de l'Atelier (il compte comme une requête en cours) autour de celui des clients.
+  assert.notEqual(Atelier.prototype.exporter, AgentEurope.prototype.exporter);
+  // Ce que lisent les méthodes empruntées (et l'export des clients, que l'enveloppe appelle) existe sur l'Atelier : une
+  // méthode de sa chaîne, ou un champ posé quelque part dans le fichier ; ni super, ni champ privé (relecture de la phase 5).
+  const AgentClient = Object.getPrototypeOf(AgentEurope);
+  const source = readFileSync(new URL("../src/agent.js", import.meta.url), "utf8");
+  const champs = new Set([...source.matchAll(/this\.([A-Za-z_$][\w$]*)\s*(\?\?=|=(?!=)|-=|\+=)/g)].map((x) => x[1]));
+  for (const nom of [...OUTILS_DE_LA_BASE, "exporter"]) {
+    const corps = String(AgentClient.prototype[nom]);
+    assert.ok(!/\bsuper\b/.test(corps) && !/this\.#/.test(corps), nom);
+    const lus = [...new Set([...corps.matchAll(/this\.([A-Za-z_$][\w$]*)/g)].map((x) => x[1]))];
+    const absents = lus.filter((x) => !(x in Atelier.prototype) && !champs.has(x) && !["ctx", "env", "constructor"].includes(x));
+    assert.deepEqual(absents, [], nom);
   }
 });
 
@@ -225,6 +236,26 @@ test("l'atelier se restaure à un instant donné, comme une cellule", async () =
   await o.a.alarm();
   const s = dernierService(o);
   assert.deepEqual([s.props.famille, s.props.service, s.env.DATABASE_URL_NEON], ["atelier", "restauration", undefined], "jamais l'adresse Neon");
+  // Le service écrit la lignée neuve, rend compte, s'arrête : l'atelier bascule, et le gel de la restauration tombe.
+  await ecrire(r, 1);
+  assert.deepEqual(await o.a.reserveRestauration({ bail: s.props.bail, secret: s.props.secret, compte_rendu: { ok: true, txid: 1, duree_s: 2 } }), { ok: true });
+  o.c.running = false;
+  await o.a.alarm();
+  assert.equal((await r.charger()).lignee, 2);
+  assert.equal(await o.a.gel(), null);
+  assert.equal((await o.a.base()).restaurations.at(-1).ok, true);
+  // Une seconde restauration dont le service refuse (son /sante le dit) : elle échoue tout de suite, l'atelier reste gelé
+  // sur sa lignée, avec l'alerte à acquitter.
+  await o.a.pret();
+  await o.a.restaurer({ quand: Date.now() });
+  await o.a.alarm();
+  o.c.sante = () => Response.json({ ok: false, etat: "refus", raison: "restauration refusée par l'amorce" }, { status: 503 });
+  await o.a.alarm();
+  const echec = (await o.a.base()).restaurations.at(-1);
+  assert.deepEqual([echec.ok, (await r.charger()).lignee], [false, 2]);
+  assert.match(echec.raison, /refus de l'amorce/);
+  assert.ok(await o.a.gel());
+  assert.ok(o.stock.m.get("alertes").some((x) => x.quoi === "recopie_restauration" && !x.resolue));
 });
 
 test("les routes de la base de l'atelier : migrer, revenir, restaurer, exporter et ses exports ; ni activer, ni effacer, ni l'exercice", async () => {
@@ -257,4 +288,109 @@ test("les routes de la base de l'atelier : migrer, revenir, restaurer, exporter 
   assert.deepEqual(liste.exports.map((e) => e.cle), ["quotidien/20261128T020000Z-0123456789abcdef.export"]);
   const entete = await appel("/admin/atelier/base/exports/quotidien/20261128T020000Z-0123456789abcdef.export", {}, "GET");
   assert.equal(await entete.text(), "megga-export 1\n{}\n");
+});
+
+test("relecture : un redémarrage différé (posé pendant une requête) n'arrête pas un service lancé entre-temps", async () => {
+  const o = atelier({ secrets: { DATABASE_URL_NEON: NEON } });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.arreterEnDouceur("veille");
+  // Une requête démarre l'atelier à froid ; la sonde de /sante attend.
+  let lacher;
+  const sonde = new Promise((ok, ko) => (lacher = { ok, ko }));
+  const normal = o.a.demarrer;
+  o.a.demarrer = async () => {
+    await normal();
+    await sonde;
+  };
+  const requete = o.a.fetch(new Request("http://atelier/atelier/alertes/evaluer", { method: "POST" }));
+  for (let i = 0; i < 20; i++) await tic();
+  // /admin/redemarrer après un déploiement : une requête en cours, le redémarrage est différé. Puis une restauration.
+  assert.equal(await o.a.redemarrer(), true);
+  await o.a.restaurer({ quand: Date.now() });
+  await o.a.alarm();
+  assert.deepEqual(Object.keys(o.journal.filter((j) => j[0] === "start").at(-1)[1].env).sort(), ["DATABASE_URL", "MEGGA_RECOPIE"], "le service « restauration » tourne");
+  const signaux = o.journal.filter((j) => j[0] === "signal").length;
+  lacher.ko(new Error("le conteneur ne répond pas"));
+  await requete.catch(() => {});
+  await Promise.all(o.attentes);
+  assert.equal(o.journal.filter((j) => j[0] === "signal").length, signaux, "aucun SIGTERM au service");
+  assert.equal(o.c.running, true);
+});
+
+test("relecture : un export de l'atelier compte comme une requête en cours ; un redémarrage attend sa fin", async () => {
+  let lacherExport;
+  const exportEnCours = new Promise((ok) => (lacherExport = ok));
+  const o = atelier({
+    secrets: { DATABASE_URL_NEON: NEON },
+    repondre: async (chemin) => {
+      if (chemin !== "/interne/exporter") return null;
+      await exportEnCours;
+      if (!o.c.running) throw new TypeError("Network connection lost");
+      return null;
+    },
+  });
+  await o.a.recopie().activer(true);
+  await o.a.pret();
+  const ex = o.a.exporter("quotidien");
+  for (let i = 0; i < 20; i++) await tic();
+  assert.equal(await o.a.redemarrer(), true, "différé");
+  assert.equal(o.c.running, true, "l'export continue");
+  lacherExport();
+  assert.equal((await ex).genre, "quotidien");
+  await Promise.all(o.attentes);
+  assert.equal(o.c.running, false, "puis le redémarrage, en douceur");
+});
+
+test("relecture : l'adresse Neon gardée de l'atelier se pose, comme celle d'un client (un mot de passe changé avant un retour)", async () => {
+  const o = atelier({ secrets: { DATABASE_URL_NEON: NEON, STRIPE_CLE: "sk_essai" } });
+  await o.a.recopie().activer(true);
+  assert.deepEqual(await o.a.poserSecrets({ DATABASE_URL_NEON: "postgresql://role:neuf@ep-essai.eu-central-1.aws.neon.tech/megga_atelier" }), ["DATABASE_URL_NEON"]);
+  assert.match(o.stock.m.get("secrets").DATABASE_URL_NEON, /neuf/);
+  await o.a.pret();
+  assert.equal(o.journal.filter((j) => j[0] === "start").at(-1)[1].env.DATABASE_URL_NEON, undefined, "jamais au service normal");
+});
+
+test("relecture : une requête repose l'alarme perdue de l'atelier sur l'option B (Cloudflare abandonne une alarme après six échecs)", async () => {
+  const o = atelier({ secrets: { DATABASE_URL_NEON: NEON } });
+  await o.a.recopie().activer(true);
+  assert.equal(o.alarme(), null);
+  await o.a.geler("essai");
+  await o.a.fetch(new Request("http://atelier/atelier/alertes/evaluer", { method: "POST" }));
+  assert.ok(o.alarme() > Date.now() && o.alarme() <= Date.now() + 5 * 60_000, "reposée, même sous le gel");
+  // Sur Neon, sans lignée à supprimer : aucune alarme, comme avant.
+  const neon = atelier();
+  await neon.a.fetch(new Request("http://atelier/atelier/clients"));
+  assert.equal(neon.alarme(), null);
+});
+
+test("relecture : sur l'option B, gelé ou sans export dû, l'alarme de l'atelier ne démarre rien et se repose ; sur Neon, après une copie ratée, une passe par heure", async () => {
+  const o = atelier({ secrets: { DATABASE_URL_NEON: NEON } });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  o.stock.m.set("exports", { depuis: Date.now(), quotidien: Date.now(), mois: new Date().toISOString().slice(0, 7), dernier: { quand: Date.now(), genre: "quotidien" } });
+  await o.a.arreterEnDouceur("veille");
+  const avant = o.journal.filter((j) => j[0] === "start").length;
+  await o.a.alarm();
+  assert.equal(o.journal.filter((j) => j[0] === "start").length, avant);
+  await o.a.geler("essai");
+  await o.a.alarm();
+  assert.equal(o.journal.filter((j) => j[0] === "start").length, avant);
+  assert.ok(o.alarme() > Date.now());
+  // Une copie ratée : l'atelier repart sur Neon, sa lignée abandonnée attend sa suppression (192 heures).
+  const n = atelier();
+  await n.a.pret();
+  await n.a.geler("migration");
+  await n.a.migrer();
+  await n.a.alarm();
+  n.c.running = false;
+  await n.a.avancerMigration((await n.a.recopie().charger()).migration.lance + 60_000);
+  assert.equal((await n.a.recopie().charger()).abandonnees.length, 1);
+  await n.a.degeler();
+  await n.a.alarm();
+  assert.ok(n.alarme() - Date.now() > 50 * 60_000, "une passe par heure, pas toutes les 4 minutes");
 });
