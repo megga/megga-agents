@@ -15,7 +15,7 @@ import { TC } from "@/lib/textes-clone";
 // Changer le mot de passe d'un clone (docs/clone-agent/24, étape 1, et « Ce n'était pas moi ») : l'actuel, le nouveau deux
 // fois, et « Déconnecter les autres appareils », coché d'abord. Le geste se confirme, puis attend la preuve d'identité
 // (api/clone/mot-de-passe). Un compte né de Google, Microsoft ou Apple, sans mot de passe (existe à false), en crée un : le
-// nouveau deux fois, la confirmation et la même preuve.
+// nouveau deux fois, « Déconnecter les autres appareils » aussi, la confirmation et la même preuve.
 
 const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 
@@ -36,11 +36,11 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe
     setErreur(null);
     setFait(null);
     try {
-      if (!(await poster("/api/clone/mot-de-passe", existe ? { actuel, nouveau, autres } : { creer: true, nouveau }, changer))) return;
+      if (!(await poster("/api/clone/mot-de-passe", existe ? { actuel, nouveau, autres } : { creer: true, nouveau, autres }, changer))) return;
       setActuel("");
       setNouveau("");
       setDeuxieme("");
-      setFait(!existe ? TC.motDePasseCree : autres ? TC.motDePasseChangeAutres : TC.motDePasseChange);
+      setFait(existe ? (autres ? TC.motDePasseChangeAutres : TC.motDePasseChange) : autres ? TC.motDePasseCreeAutres : TC.motDePasseCree);
       router.refresh();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : TC.erreurGenerale);
@@ -79,12 +79,10 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe
           {champMotDePasse("nouveau", TA.nouveauMotDePasse, nouveau, setNouveau, "new-password")}
           {champMotDePasse("deuxieme", TA.confirmerMotDePasse, deuxieme, setDeuxieme, "new-password")}
         </div>
-        {existe && (
-          <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
-            <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-bleu" />
-            {TC.motDePasseAutres}
-          </label>
-        )}
+        <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
+          <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-bleu" />
+          {TC.motDePasseAutres}
+        </label>
         <ErreursChamps erreur={erreur} />
         <Fait texte={fait} />
         <div>

@@ -199,6 +199,24 @@ describe("le mot de passe", () => {
   });
 });
 
+describe("créer un mot de passe (un compte né de Google, Microsoft ou Apple)", () => {
+  it("ferme les autres appareils, comme le changer, sauf si on décoche", async () => {
+    const { cookie, id } = await inscrire();
+    const autre = await seConnecter();
+    const sansMotDePasse = () => etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    await sansMotDePasse();
+    await prouverParCourriel(cookie);
+    const creer = (corps: Record<string, unknown> = {}) => poster(routeMotDePasse, "/api/clone/mot-de-passe", cookie, { creer: true, nouveau: "un-mot-de-passe-tout-neuf", ...corps });
+    expect((await creer({ autres: false })).status).toBe(204);
+    expect(await vivante(autre)).toBe(true);
+    await sansMotDePasse();
+    porte.appels.length = 0;
+    expect((await creer()).status).toBe(204);
+    expect([await vivante(autre), await vivante(cookie)]).toEqual([false, true]);
+    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+  });
+});
+
 describe("les codes de secours", () => {
   const voir = (cookie: string) => poster(routeSecours, "/api/clone/codes-secours", cookie, {});
 
@@ -228,6 +246,11 @@ describe("les codes de secours", () => {
     await sansPreuve();
     expect(await (await renouveler(double)).json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
     await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(double) });
+    // Même prouvé : jamais depuis un autre site.
+    const ailleurs = await routeSecours(
+      new Request("http://localhost/api/clone/codes-secours", { method: "POST", headers: { origin: "https://ailleurs.test", cookie: double, "content-type": "application/json" }, body: JSON.stringify({ geste: "renouveler" }) }),
+    );
+    expect([ailleurs.status, await ailleurs.json()]).toEqual([403, { erreur: TC.erreurGenerale }]);
     porte.appels.length = 0;
     etat.courriels.length = 0;
     const r = await renouveler(double);
@@ -249,11 +272,34 @@ describe("les codes de secours", () => {
     const { cookie, id } = await inscrire();
     await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
     await prouverParCourriel(cookie);
-    const r = (await api().enableTwoFactor({ body: {}, headers: entetes(cookie) })) as unknown as { totpURI: string };
+    const r = (await api().enableTwoFactor({ body: {}, headers: entetes(cookie) })) as unknown as { totpURI: string; backupCodes: string[] };
     const v = await api().verifyTOTP({ body: { code: await codeDe(r.totpURI) }, headers: entetes(cookie), asResponse: true });
-    const n = await renouveler(cookieDe(v) || cookie);
+    const double = cookieDe(v) || cookie;
+    const n = await renouveler(double);
     expect(n.status).toBe(200);
-    expect(((await n.json()) as { codes: string[] }).codes).toHaveLength(10);
+    const { codes } = (await n.json()) as { codes: string[] };
+    expect(codes).toHaveLength(10);
+    expect(codes.filter((c) => r.backupCodes.includes(c))).toEqual([]);
+    await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
+  });
+
+  it("des codes que Better Auth ne relit pas : les anciens remis ; écrits entre-temps par un autre onglet : jamais écrasés", async () => {
+    const { cookie } = await inscrire();
+    const { cookie: double, secours } = await poserDouble(cookie);
+    const vue = vi.spyOn((etat.auth as A).api as unknown as { viewBackupCodes: () => Promise<unknown> }, "viewBackupCodes");
+    vue.mockRejectedValueOnce(new Error("illisible"));
+    const r = await renouveler(double);
+    expect([r.status, await r.json()]).toEqual([503, { erreur: TC.erreurGenerale }]);
+    expect(await (await voir(double)).json()).toEqual({ codes: secours });
+    // Un autre onglet écrit pendant la relecture : ses codes restent, ce renouvellement est refusé.
+    vue.mockImplementationOnce(async () => {
+      await etat.db.ecrire('UPDATE "twoFactor" SET "backupCodes" = ?', "ecrits-par-un-autre-onglet");
+      return { backupCodes: [] };
+    });
+    expect((await renouveler(double)).status).toBe(503);
+    expect(await etat.db.un('SELECT "backupCodes" AS b FROM "twoFactor"')).toEqual({ b: "ecrits-par-un-autre-onglet" });
+    vue.mockRestore();
+    expect(genres()).not.toContain("codes_secours");
   });
 });
 

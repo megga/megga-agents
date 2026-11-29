@@ -75,7 +75,7 @@ export const TC = {
   pasMoiFait: "Appareil déconnecté. Changez maintenant votre mot de passe : vos autres appareils seront déconnectés aussi.",
   // Un compte né de Google, Microsoft ou Apple, sans mot de passe : il en crée un (lot 4 de l'audit)
   pasMoiEffetCreer: "Cet appareil est déconnecté tout de suite. Créez ensuite un mot de passe.",
-  pasMoiFaitCreer: "Appareil déconnecté. Créez maintenant un mot de passe.",
+  pasMoiFaitCreer: "Appareil déconnecté. Créez maintenant un mot de passe : vos autres appareils seront déconnectés aussi.",
   motDePasseChangeAutres: "Mot de passe changé. Vos autres appareils sont déconnectés.",
   alerteAppareilSujet: "Nouvelle connexion à votre compte MEGGA",
   alerteAppareilTexte: (appareil: string, ville: string | null, lien: string | null, contact: string | null = null) =>
@@ -118,6 +118,7 @@ export const TC = {
   motDePasseCreer: "Créer un mot de passe",
   motDePasseCreerConfirmer: "Créer ce mot de passe ?",
   motDePasseCree: "Mot de passe créé.",
+  motDePasseCreeAutres: "Mot de passe créé. Vos autres appareils sont déconnectés.",
   // Comptes liés : se connecter aussi avec Google, Microsoft ou Apple (toile Réglages, Compte et sécurité, 29.11.2026)
   comptesLies: "Comptes liés",
   lier: "Lier",

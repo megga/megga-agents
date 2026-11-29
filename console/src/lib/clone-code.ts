@@ -33,6 +33,11 @@ export async function demandePermise(b: Base, ip: string, courriel: string, env:
   return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)], maintenant);
 }
 
+/** Un export de plus pour ce compte (Mes données) ; false au-delà de 5 dans l'heure. À part des essais de mot de passe : l'un n'épuise jamais l'autre. */
+export async function exportPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`export:${utilisateur}`, env)], maintenant);
+}
+
 /** Un essai de mot de passe de plus pour ce compte (l'effacement d'un clone) ; false au-delà de 5 dans l'heure. */
 export async function essaiPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
   return permis(b, [empreinte(`essai:${utilisateur}`, env)], maintenant);

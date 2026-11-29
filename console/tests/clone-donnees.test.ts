@@ -75,17 +75,19 @@ const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHER
 
 describe("Mes données", () => {
   it("l'export : au titulaire seul, même origine, après la preuve d'identité de moins de 10 minutes ; tout ce que garde le clone", async () => {
-    expect((await appel(exporter, "/api/clone/export", {}, { origin: "https://ailleurs.test" })).status).toBe(403);
-    expect((await appel(exporter, "/api/clone/export", {}, { cookie: "" })).status).toBe(401);
     // Le mot de passe ne suffit plus (lot 4 de l'audit, B4) : la fenêtre « Confirmez votre identité » s'ouvre.
     const sans = await appel(exporter, "/api/clone/export", { motDePasse: MOT_DE_PASSE });
     expect(sans.status).toBe(403);
     expect(await sans.json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
     await prouver("preuveLe", 11 * 60_000);
     expect((await appel(exporter, "/api/clone/export")).status).toBe(403);
-    expect(porte.appels).toEqual([]);
-    // Le code reçu par e-mail ou un code de secours (preuveLe), comme la clé ou l'application (forteLe).
+    // Le code reçu par e-mail ou un code de secours (preuveLe), comme la clé ou l'application (forteLe). Même prouvé : jamais
+    // depuis un autre site, ni sans session.
     await prouver("preuveLe");
+    const ailleurs = await appel(exporter, "/api/clone/export", {}, { origin: "https://ailleurs.test" });
+    expect([ailleurs.status, await ailleurs.json()]).toEqual([403, { erreur: TC.erreurGenerale }]);
+    expect((await appel(exporter, "/api/clone/export", {}, { cookie: "" })).status).toBe(401);
+    expect(porte.appels).toEqual([]);
     const r = await appel(exporter, "/api/clone/export");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toContain("mon-clone.json");
