@@ -461,5 +461,116 @@
    "lecture_seule": false,
    "fait": true
   }
+ },
+ "journaux_de_l_objet": {
+  "source": "tableau de bord de Cloudflare, Observability du Worker megga-agents-banc (les appels à la réserve et les lignes admin_base), lu le 29.11.2026 ; les journaux des conteneurs eux-mêmes ne sont pas gardés (l'ensemble Containers est vide sur 24 heures)",
+  "fil_utc": [
+   {
+    "instant": "10:30:23.025",
+    "qui": "objet",
+    "quoi": "migrer : la migration demandée"
+   },
+   {
+    "instant": "10:30:25.627",
+    "qui": "copie",
+    "quoi": "GET /_etat : le service démarre"
+   },
+   {
+    "instant": "10:30:25.729",
+    "qui": "copie",
+    "quoi": "GET /_effacements"
+   },
+   {
+    "instant": "10:30:49.620",
+    "qui": "copie",
+    "quoi": "PUT d'un fichier LTX : la recopie"
+   },
+   {
+    "instant": "10:30:49.757",
+    "qui": "copie",
+    "quoi": "POST /_migration : le compte rendu"
+   },
+   {
+    "instant": "10:30:53.061",
+    "qui": "objet",
+    "quoi": "la copie conclue"
+   },
+   {
+    "instant": "10:31:45.307",
+    "qui": "verification",
+    "quoi": "GET /_etat : le service démarre"
+   },
+   {
+    "instant": "10:31:50.797",
+    "qui": "verification",
+    "quoi": "dernière lecture de la recopie (GetObject) : la restauration finie"
+   },
+   {
+    "instant": "10:33:05.696",
+    "qui": "verification",
+    "quoi": "POST /_migration : le compte rendu"
+   },
+   {
+    "instant": "10:33:09.301",
+    "qui": "objet",
+    "quoi": "basculée"
+   },
+   {
+    "instant": "10:33:11.849",
+    "qui": "service normal",
+    "quoi": "GET /_etat : le service démarre sur l'option B"
+   },
+   {
+    "instant": "10:33:26.121",
+    "qui": "objet",
+    "quoi": "PUT de l'export mensuel"
+   },
+   {
+    "instant": "10:33:27.336",
+    "qui": "objet",
+    "quoi": "PUT de l'export quotidien"
+   },
+   {
+    "instant": "10:33:28.759",
+    "qui": "objet",
+    "quoi": "revenir : le retour demandé"
+   },
+   {
+    "instant": "10:33:32.896",
+    "qui": "retour",
+    "quoi": "GET /_etat : le service démarre"
+   },
+   {
+    "instant": "10:33:38.436",
+    "qui": "retour",
+    "quoi": "dernière lecture de la recopie (GetObject) : la restauration finie"
+   },
+   {
+    "instant": "10:33:38.591",
+    "qui": "retour",
+    "quoi": "GET /_effacements"
+   },
+   {
+    "instant": "10:34:44.225",
+    "qui": "retour",
+    "quoi": "POST /_migration : le compte rendu"
+   },
+   {
+    "instant": "10:34:48.801",
+    "qui": "objet",
+    "quoi": "revenue"
+   }
+  ],
+  "durees_s": {
+   "copie_demarrage": 2.6,
+   "copie_service": 24.1,
+   "entre_copie_et_verification": 52.2,
+   "verification_restauration": 5.5,
+   "verification_chez_neon": 74.9,
+   "export_apres_degel": 16.6,
+   "retour_demarrage": 4.1,
+   "retour_restauration": 5.5,
+   "retour_chez_neon": 65.6
+  }
  }
 }

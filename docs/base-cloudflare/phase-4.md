@@ -103,6 +103,32 @@ Le fil de la migration, relevé par le scénario toutes les 5 s :
 
 Le retour : le service lancé à 5,4 s ; 71,2 s dans le service (la restauration, le registre, l'import dans Neon, les empreintes, les lignes comparées) ; revenu à 83,7 s.
 
+**Le détail, par les journaux de l'objet.** Le tableau de bord de Cloudflare (Observability du Worker `megga-agents-banc`, lu le 29.11.2026 avec la connexion de Julien) date chaque appel des conteneurs à la réserve. Les journaux des conteneurs eux-mêmes ne sont pas gardés : l'ensemble « Containers » du banc est vide sur 24 heures. Les instants en UTC :
+
+| Instant | Qui | Quoi |
+|---|---|---|
+| 10:30:23,0 | l'objet | la migration demandée |
+| 10:30:25,6 | la copie | le service démarre (`/_etat`) |
+| 10:30:49,6 ; 10:30:49,8 | la copie | la recopie (un fichier LTX) ; le compte rendu |
+| 10:30:53,1 | l'objet | la copie conclue |
+| 10:31:45,3 | la vérification | le service démarre |
+| 10:31:50,8 | la vérification | la dernière lecture de la recopie : la restauration finie |
+| 10:33:05,7 | la vérification | le compte rendu |
+| 10:33:09,3 | l'objet | basculée |
+| 10:33:26,1 ; 10:33:27,3 | l'objet | l'export mensuel, puis le quotidien, juste après le dégel |
+| 10:33:28,8 | l'objet | le retour demandé |
+| 10:33:32,9 | le retour | le service démarre |
+| 10:33:38,4 | le retour | la restauration finie |
+| 10:34:44,2 | le retour | le compte rendu |
+| 10:34:48,8 | l'objet | revenue |
+
+Ce qu'on en tire :
+- un service démarre en 2,6 à 4,1 s après sa demande, sauf le second d'une même migration : **52,2 s** entre la conclusion de la copie et le premier appel de la vérification (à vérifier, section 3) ;
+- la copie : 24,1 s, presque tout chez Neon et dans le conteneur ; la recopie part à la fin, en une écriture ;
+- la vérification : la restauration en 5,5 s, puis **74,9 s sans aucun appel à la réserve**, donc chez Neon (les empreintes, les lignes comparées dans les 43 tables) ;
+- le retour : la restauration en 5,5 s, puis 65,6 s chez Neon (l'import, le registre, les empreintes, les lignes comparées) ;
+- la surveillance : l'export part bien juste après le dégel sur l'option B (16,6 s après), un mensuel et un quotidien.
+
 **La durée du gel**, pour cette petite base : environ 3 minutes du gel au dégel pour l'aller, une minute et demie pour le retour, plus les gestes de Julien. La part fixe domine : deux démarrages de service, 52 s entre eux, une vérification de 80 s pour 48 lignes.
 
 À la fin : le journal de la cellule a les sept étapes, de `migrer` à « revenue sur Neon, gel à lever » ; aucune alerte. La recopie de la lignée 1 reste dans le seau du banc (6 fichiers, 571 422 octets), puis la porte la supprime après 192 heures. La cellule `megga-estates` est gelée, sans conteneur (`wrangler containers instances`) ; son objet garde l'adresse de la branche, avec le mot de passe propre à la branche. Sur la branche, le droit d'écriture est rendu (`lire` : `lecture_seule: false`).
@@ -124,7 +150,8 @@ La cause, mesurée par un second retrait (le droit rendu juste après) : une ses
 - **Non tenu** (2.5) : une session par le regroupement de Neon n'est pas tenue par la lecture seule de la base (question 18).
 - **Tenu sur la plateforme** (2.5) : le service « migration », avec un bail en lecture seule à travers l'interception pour la vérification et le retour, et la version 3 annoncée à chaque démarrage. **Non essayé sur la plateforme** : le service muet et le refus d'une amorce d'avant (aucune ancienne image servie pendant l'essai) ; un effacement pendant la migration (le scénario n'en fait pas ; essayé en local, 2.1).
 - **À vérifier** : le rôle et l'adresse de chaque cellule de production (le rôle de `.env.local` ? l'adresse directe ? question 18).
-- **À vérifier** : où passent les 52 s entre la copie et la vérification, et les 80 s de la vérification (1,4 s en local). Le détail est dans les journaux des conteneurs du banc (`migration_restauration`, `migration_verification` et ses `durees`) ; je n'ai pas pu les lire, car le tableau de bord de Cloudflare demande une connexion. Estimé : la vérification compare des lignes dans les 43 tables, vides comprises (la copie, seulement dans celles qui ont des lignes), chacune par une connexion neuve à Neon (aucun pool pour une session en lecture seule, R37), depuis un conteneur dont la distance à Francfort est inconnue. Aucune optimisation sans ce détail mesuré.
+- **Mesuré** (2.5, les journaux de l'objet) : la vérification passe 5,5 s à restaurer et 75 s chez Neon (1,4 s en tout en local) ; le retour, 5,5 s et 66 s. **Estimé** : chez Neon, ce sont surtout les lignes comparées dans les 43 tables, vides comprises (la copie, seulement dans celles qui ont des lignes), chacune par une connexion neuve (aucun pool pour une session en lecture seule, R37), depuis un conteneur dont la distance à Francfort est inconnue. La plateforme ne garde pas les journaux des conteneurs : la part des empreintes et celle des lignes comparées restent à mesurer. Aucune optimisation sans ce détail.
+- **À vérifier** : les 52 s avant le second service d'une même migration, quand les autres démarrent en 2,6 à 4,1 s (la plateforme attend peut-être la fin du conteneur précédent).
 - **À vérifier** : la durée d'une copie à 1 Go (estimé d'après la phase 2 : quelques minutes ; le délai du service est de deux heures).
 - **Hypothèse** : Julien est présent pendant une bascule (il retire le droit d'écriture) ; le gel dure jusqu'à son dégel (R39).
 
@@ -213,7 +240,7 @@ Mis à jour dans le plan (section 9) : R9, R10, R11 et R15 modifiés ; R37 (la s
 | 2 | Le scénario et le journal de pilotage étaient refusés par Cloudflare : le user-agent de urllib par défaut (403, erreur 1010) | **corrigé** : un user-agent nommé ; l'essai du journal le vérifie, rouge sur `236dfa5` |
 | 3 | Une base qui n'a jamais démarré sur la nouvelle image ne garde aucun propriétaire : `droits_neon.py lire` la refuse, comme toutes les bases de production aujourd'hui | **écrit** au déroulé 11, étape 1 : l'outil ne sert qu'après ce premier démarrage |
 | 4 | Le scénario retire le droit après le gel : aucune session à fermer, donc `pg_terminate_backend` non prouvé | **rejoué** avec deux sessions ouvertes (2.5) ; le scénario garde désormais le nombre de sessions fermées |
-| 5 | Sur la plateforme, la vérification prend 80 s (1,4 s en local), et 52 s séparent les deux services | **à vérifier** (section 3) |
+| 5 | Sur la plateforme, la vérification prend 80 s (1,4 s en local), et 52 s séparent les deux services | **mesuré en partie** par les journaux de l'objet (2.5) : 75 s de la vérification se passent chez Neon ; le reste **à vérifier** (section 3) |
 
 **Ce que j'ai cherché contre l'essai lui-même.**
 - **Le mode de défaillance** : aucune ancienne image n'a été servie pendant l'essai ; le refus d'une amorce d'avant et l'arrêt d'un service muet n'ont pas tourné sur la plateforme.
