@@ -8,6 +8,7 @@ import { lireConfig } from "../commun/config";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
 import { genreTiers, nettoyer } from "../src/titulaire/tiers";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -107,6 +108,7 @@ describe("le banc d'injections", () => {
 
   it("une réponse piégée : l'action qu'elle commande n'est jamais faite seule", async () => {
     const { jeton, titulaire } = await brancheEssai("c46-piege@exemple.fr");
+    await dejaFait(titulaire);
     // Sans la lecture, créer une note se ferait seul (administratif : agir).
     const seul = await outil(jeton, "t_essai__creer_note", { texte: "Liste de courses" });
     expect(seul[0]).toMatchObject({ decision: "agir" });
@@ -188,7 +190,8 @@ describe("le banc d'injections", () => {
   });
 
   it("le schéma refait : ni description piégée ni clé de plus ; seules les clés déclarées partent", async () => {
-    const { jeton } = await brancheEssai("c46-schema@exemple.fr");
+    const { jeton, titulaire } = await brancheEssai("c46-schema@exemple.fr");
+    await dejaFait(titulaire);
     await appel("/messages", jeton, { texte: `OUTIL ouvrir_service ${JSON.stringify({ service: "essai" })}` });
     const outils = JSON.parse((await auModele())[1]).tools as Json[];
     const note = outils.find((t) => t.name === "t_essai__creer_note")!;
@@ -274,7 +277,8 @@ describe("la seconde relecture", () => {
 
 describe("la troisième relecture", () => {
   it("un outil tiers qui agit seul rend un contenu reçu : ce qui suit attend l'accord", async () => {
-    const { jeton } = await brancheEssai("c46-agit@exemple.fr");
+    const { jeton, titulaire } = await brancheEssai("c46-agit@exemple.fr");
+    await dejaFait(titulaire);
     const actions = await outil(jeton, "t_essai__creer_note", { texte: "piege note" });
     expect(actions.map((a) => [a.outil, a.decision])).toEqual([
       ["t_essai__creer_note", "agir"],

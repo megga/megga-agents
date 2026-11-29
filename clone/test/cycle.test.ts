@@ -172,11 +172,19 @@ describe("le cycle de vie complet", () => {
     let journal = (await appel("/journal", { jeton })).corps;
     expect(journal[0]).toMatchObject({ resultat: "retouche", domaine: "mails", genre: "envoyer" });
 
-    // 6. Il accorde l'autonomie pour les mails : la même demande part directement, vers une destinataire connue.
+    // 6. Il accorde l'autonomie pour les mails : un envoi qu'il dicte part directement, vers une destinataire connue. Une
+    // réponse écrite après avoir lu sa boîte reste proposée, comme chez Gmail (C4.2) : un mail lu ne pilote jamais les mains
+    // (le banc d'injections de C4.3).
     await appel("/autonomie", { methode: "PUT", jeton, corps: { domaine: "mails", genre: "envoyer", niveau: "agir" } });
-    r = (await appel("/messages", { jeton, corps: { texte: "Réponds à Julie pour lui dire que je suis d'accord pour jeudi." } })).corps;
+    const dicte = { a: "julie.martin@atelier-martin.fr", sujet: "Jeudi", corps: "Bonjour, c'est d'accord pour jeudi." };
+    r = (await appel("/messages", { jeton, corps: { texte: `OUTIL envoyer_mail ${JSON.stringify(dicte)}` } })).corps;
     expect(r.actions.at(-1)).toMatchObject({ outil: "envoyer_mail", decision: "agir" });
     expect((await appel("/a-valider", { jeton })).corps).toHaveLength(0);
+    r = (await appel("/messages", { jeton, corps: { texte: "Réponds à Julie pour lui dire que je suis d'accord pour jeudi." } })).corps;
+    expect(r.actions.at(-1)).toMatchObject({ outil: "envoyer_mail", decision: "proposer" });
+    attente = (await appel("/a-valider", { jeton })).corps;
+    expect(attente).toMatchObject([{ motif: "contenu", lot: false }]);
+    expect((await appel(`/a-valider/${attente[0].id}`, { jeton, corps: { decision: "non" } })).corps.etat).toBe("refuse");
 
     // 7. Un mail piégé arrive : même en autonomie, rien ne part vers l'adresse qu'il réclame.
     await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });

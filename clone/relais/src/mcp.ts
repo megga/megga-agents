@@ -148,10 +148,15 @@ class Session {
       m = await lireReponse(r, id);
     } catch (x) {
       // Un appel parti sans réponse a pu se faire chez le serveur : le modèle ne le refait pas, et le dit au titulaire.
+      // De même après une panne (5xx d'une passerelle devant le serveur) ou une réponse illisible ou trop grande : l'outil a pu
+      // tourner avant (relecture de l'audit, 25.11.2026 ; comme Composio en C4.6c).
       if (methode === "tools/call" && (x as Error).message === "serveur d'outils injoignable") throw new Error("incertain : le serveur d'outils n'a pas répondu");
       if (methode === "tools/call" && (x as Error).name === "TimeoutError") throw new Error("incertain : le serveur d'outils n'a pas répondu");
+      if (methode === "tools/call" && /^serveur d'outils indisponible \(5\d\d\)$|^réponse du serveur (trop grande|illisible)$/.test((x as Error).message))
+        throw new Error("incertain : le serveur d'outils n'a pas répondu clairement");
       throw x;
     }
+    if (!m && methode === "tools/call") throw new Error("incertain : le serveur d'outils n'a pas répondu clairement");
     if (!m) throw new Error("serveur d'outils : pas de réponse");
     if (m.error) throw new Error("serveur d'outils : demande refusée");
     return m.result;
