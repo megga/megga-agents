@@ -132,6 +132,8 @@ La paire se tire sur le poste qui gardera la clé privée, jamais sur la platefo
 
 La commande écrit la clé privée (fichier en 0600, nommé par l'identifiant de la clé) et affiche la clé publique. La clé publique va dans `porte/wrangler.jsonc` (`SAUVEGARDES_CLE_PUBLIQUE`), par une PR fusionnée dans `main` avant le déploiement. Sans elle, la porte se déploie, mais aucun export ne part (jamais un export en clair) : la poser avant d'activer la première cellule. La clé privée se garde hors ligne, en deux exemplaires (où, et qui la garde : question 7).
 
+**Fait le 29.11.2026**, sur l'accord de Julien (« Oui, avant », avant le déploiement des phases 1 à 4) : identifiant `b408f8cacc965149` ; la clé privée vérifiée contre la clé publique de `porte/wrangler.jsonc`. Sa garde : question 7 du plan.
+
 **Changer de clé** : tirer une paire neuve, mettre la nouvelle clé publique, déployer. Les exports anciens gardent l'identifiant de leur clé dans leur en-tête : garder l'ancienne clé privée jusqu'à l'expiration du dernier export qu'elle ouvre (12 mois et un jour pour un mensuel).
 
 ## 3. Le client des exercices
@@ -139,7 +141,7 @@ La commande écrit la clé privée (fichier en 0600, nommé par l'identifiant de
 Sur l'accord de Julien (plan, 6.3) : une cellule de `megga-agents` sans aucune donnée réelle, née sur l'option B, avec un client fabriqué et sans numéro WhatsApp.
 
 1. Inscrire le client dans l'annuaire par l'atelier, comme tout client, avec l'identifiant `exercices` et la zone `europe`, sans numéro WhatsApp (il sert par API). Ne poser aucun secret `DATABASE_URL` : la cellule n'a pas de base Neon.
-2. Mettre `"CLIENT_EXERCICES": "exercices"` dans `porte/wrangler.jsonc` (une PR, puis un déploiement) : la route des exercices (déroulé 10) ne sert que ce client ; vide, elle refuse tout.
+2. Mettre `"CLIENT_EXERCICES": "exercices"` dans `porte/wrangler.jsonc` (une PR, puis un déploiement) : la route des exercices (déroulé 10) ne sert que ce client ; vide, elle refuse tout. **Fait le 29.11.2026** (PR 266), avant l'inscription du client : tant que le client `exercices` n'existe pas, la route répond 404 (« client inconnu »).
 3. La passer à l'option B :
 
 ```bash
