@@ -26,6 +26,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
 
 WORKDIR /app
+# Litestream, la recopie de la base de l'option B (docs/base-cloudflare/README.md, section 5.5 ; ADR-006) : épinglé par
+# sa version et par l'empreinte SHA-256 que publie GitHub, installé ici, jamais au démarrage d'un conteneur. Le changer :
+# la capture des opérations et l'aller et retour de l'intégration continue d'abord (tests/test_amorce.py).
+ADD --checksum=sha256:d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea \
+    https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz /tmp/litestream.tar.gz
+RUN tar -xzf /tmp/litestream.tar.gz -C /usr/local/bin litestream && rm /tmp/litestream.tar.gz \
+    && test "$(litestream version)" = "0.5.18"
 COPY --from=fiche /usr/local/bin/node /usr/local/bin/node
 COPY --from=fiche /fiche ./fiche
 COPY pyproject.toml ./
@@ -36,10 +43,13 @@ COPY pilote ./pilote
 # La clé publique cosign de MEGGA (scripts/cle_signature.sh), quand elle existe : le pilote vérifie avec elle
 # chaque image qu'on lui propose (le Dockerfile, toujours là, évite l'échec de COPY sans la clé).
 COPY socle/Dockerfile socle/cosign.pu[b] ./socle/
+# /data : la base locale d'une cellule passée à l'option B, et l'état de Litestream (disque éphémère du conteneur).
 RUN if [ -f socle/cosign.pub ]; then cp socle/cosign.pub noyau/cosign.pub; fi \
     && pip install --no-cache-dir . && useradd --create-home --uid 10001 agent \
-    && mkdir /sauvegardes && chown agent /sauvegardes
+    && mkdir /sauvegardes /data && chown agent /sauvegardes /data
 USER agent
 
 EXPOSE 8080
-CMD ["python", "-m", "noyau"]
+# L'amorce (noyau/amorce.py) : sans MEGGA_RECOPIE=1, elle lance le noyau tel quel ; avec, elle restaure la base,
+# vérifiée contre le témoin, puis la confie à Litestream.
+CMD ["python", "-m", "noyau.amorce"]

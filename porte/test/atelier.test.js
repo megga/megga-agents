@@ -159,11 +159,17 @@ test("l'atelier derrière la porte : transmis tel quel, jeton compris", async ()
 function ctx({ running = false, secrets = {} } = {}) {
   const stock = new Map([["secrets", secrets]]);
   const journal = [];
+  const attentes = [];
   const c = {
     running,
     start: (o) => {
       journal.push(["start", o]);
       c.running = true;
+    },
+    // L'arrêt doux (src/arret.js) : SIGTERM, et le conteneur s'arrête de lui-même.
+    signal: async (n) => {
+      journal.push(["signal", n]);
+      c.running = false;
     },
     destroy: async () => {
       journal.push(["destroy"]);
@@ -172,16 +178,17 @@ function ctx({ running = false, secrets = {} } = {}) {
     setInactivityTimeout: async () => {},
     getTcpPort: () => ({ fetch: async () => new Response("ok") }),
   };
-  return { ctx: { id: { name: "megga" }, blockConcurrencyWhile: (f) => f(), storage: { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v) }, container: c }, journal, stock };
+  const storage = { get: async (k) => stock.get(k), put: async (k, v) => stock.set(k, v), delete: async (k) => stock.delete(k) };
+  return { ctx: { id: { name: "megga" }, blockConcurrencyWhile: (f) => f(), storage, container: c, waitUntil: (p) => attentes.push(p) }, journal, stock, attentes };
 }
 
-test("l'atelier redémarre tout de suite, seulement s'il tourne", async () => {
+test("l'atelier redémarre tout de suite, en douceur, seulement s'il tourne", async () => {
   const a = ctx({ running: true });
   const atelier = new Atelier(a.ctx, {});
   assert.deepEqual(await atelier.etat(), { demarre: true, alertes: [] });
   assert.equal(await atelier.redemarrer(), true);
   assert.equal(await atelier.redemarrer(), false);
-  assert.deepEqual(a.journal, [["destroy"]]);
+  assert.deepEqual(a.journal, [["signal", 15]]); // SIGTERM, jamais destroy() en routine
   assert.deepEqual(await atelier.etat(), { demarre: false, alertes: [] });
 });
 
@@ -321,7 +328,8 @@ test("l'atelier ne s'arrête qu'entre deux requêtes : une mise en service en co
   finir();
   const r = await enCours;
   assert.deepEqual(await r.json(), { version_en_service: 2 }); // la réponse arrive entière
-  assert.deepEqual(a.journal, [["destroy"]]); // puis l'atelier repart
+  await Promise.all(a.attentes);
+  assert.deepEqual(a.journal, [["signal", 15]]); // puis l'atelier s'arrête en douceur et repart
   assert.equal(await atelier.redemarrer(), false); // arrêté : plus rien à faire
 });
 

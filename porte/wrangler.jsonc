@@ -67,6 +67,13 @@
   // Les alertes envoyées (20.11.2026) : l'évaluation toutes les 5 minutes, et les courriels par Email Service.
   "triggers": { "crons": ["*/5 * * * *"] },
   "send_email": [{ "name": "COURRIEL" }],
+  // La recopie des bases de l'option B (docs/base-cloudflare/README.md, 5.2 et 5.4) : un seau par juridiction, servi aux
+  // conteneurs par la réserve seule (src/reserve.js). Les seaux sont créés sur l'accord de Julien avant le déploiement
+  // qui les lie : sans eux, wrangler deploy échoue. Les seaux des exports (EXPORTS_EU, EXPORTS_US) viennent en phase 3.
+  "r2_buckets": [
+    { "binding": "RECOPIES_EU", "bucket_name": "megga-recopies-eu", "jurisdiction": "eu" },
+    { "binding": "RECOPIES_US", "bucket_name": "megga-recopies-us", "jurisdiction": "us" }
+  ],
   // L'annuaire des clients (D1, juridiction UE, créé le 15.11.2026).
   "d1_databases": [
     { "binding": "ANNUAIRE", "database_name": "megga-agents-annuaire", "database_id": "637715e3-6675-4310-bbdd-27a4f3b5d8c2", "migrations_dir": "migrations" }

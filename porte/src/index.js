@@ -31,6 +31,17 @@
 //   POST /admin/courriel           {a, sujet, texte} un courriel d'alerte de l'atelier, par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
 //   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
+//   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions
+//   POST /admin/clients/:id/base/geler {raison}
+//                                  le gel (docs/base-cloudflare/README.md, 5.6) puis l'arrêt doux : aucun service normal,
+//                                  webhooks gardés, autres routes en 503 ; refusé (409) si l'objet n'a pas encore le
+//                                  code de ce déploiement
+//   POST /admin/clients/:id/base/degeler
+//                                  le gel levé : le service repart, les webhooks gardés sont rejoués
+//   POST /admin/clients/:id/base/acquitter
+//                                  les alertes de la base (arrêt de dernier recours, refus, lignée neuve, témoin,
+//                                  plafonds, webhooks), qu'un /sante sain ne résout pas, acquittées par une personne
+//   GET|POST /admin/atelier/base[/geler|/degeler|/acquitter]   la même chose pour l'atelier
 //   POST /admin/redemarrer         après un déploiement : chaque conteneur allumé finit ses tours,
 //                                  puis repart sur la nouvelle image (jeton ADMIN_TOKEN)
 //   *    /atelier/…                l'API de l'atelier, transmise telle quelle à son conteneur,
@@ -50,6 +61,10 @@ import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { agentDe } from "./zones.js";
 
 export { AgentEtatsUnis, AgentEurope, Atelier } from "./agent.js";
+// La réserve de la recopie (option B) : l'interception sortante que l'objet pose au démarrage d'une cellule passée à l'option B.
+export { Reserve } from "./reserve.js";
+// L'entrée des exports (option B) : posée seulement là où le seau des exports de la juridiction est lié (phase 3).
+export { Exports } from "./exports.js";
 
 const texte = (t, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 const json = (v, status = 200) => Response.json(v, { status });
@@ -101,6 +116,8 @@ export async function recevoir(requete, env, ctx) {
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
+  const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter))?$/);
+  if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
   if (url.pathname === "/pilotage" || url.pathname.startsWith("/pilotage/")) return pilote(requete, env);
   if (url.pathname === "/stripe") return stripe(requete, env);
@@ -411,6 +428,35 @@ async function suivre(requete, env, id, chemin, params) {
     const message = String(e?.message ?? e).slice(0, 200);
     return json({ erreur: message === "chemin de suivi" ? message : "conteneur injoignable" }, message === "chemin de suivi" ? 400 : 503);
   }
+}
+
+/**
+ * La base d'une cellule (un client, ou l'atelier si `id` est null) : son état, le gel et le dégel. Avant de geler ou de
+ * dégeler, l'objet doit tourner le code de ce déploiement : après un déploiement, il garde un moment l'ancien.
+ */
+async function baseCellule(requete, env, id, action) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  let agent;
+  if (id === null) agent = atelierDe(env);
+  else {
+    const client = await clientParId(env.ANNUAIRE, id);
+    agent = client && agentDe(env, client);
+  }
+  if (!agent) return texte(id === null ? "atelier absent" : "client inconnu", 404);
+  if (!action) return requete.method === "GET" ? json(await agent.base()) : texte("méthode", 405);
+  if (requete.method !== "POST") return texte("méthode", 405);
+  const objet = await agent.versions();
+  const ici = env.VERSION_PORTE?.id ?? null;
+  if (ici && objet.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: objet.porte, porte: ici }, 409);
+  if (action === "degeler") return json(await agent.degeler());
+  if (action === "acquitter") return json(await agent.acquitter());
+  let raison = "";
+  try {
+    raison = String((await requete.json())?.raison ?? "").slice(0, 200);
+  } catch {
+    // un gel sans raison écrite
+  }
+  return json(await agent.geler(raison));
 }
 
 /**

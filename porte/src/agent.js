@@ -8,15 +8,26 @@
 //
 // L'atelier (lot 5) tourne de la même façon : un objet, un conteneur de la même image.
 import { DurableObject } from "cloudflare:workers";
-import { clientParId } from "./annuaire.js";
+import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
+import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
+import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, PROTOCOLE } from "./recopie.js";
 import { releverSiDu } from "./releves.js";
 
 const PORT = 8080;
 const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes sans message
 // Après un message, la porte demande au conteneur s'il a un rappel à venir (le tour a pu en créer un).
 const VERIFICATION_MS = 90 * 1000;
-// Avant un redémarrage, le conteneur a ce temps pour finir les tours en cours.
-const VIDER_MS = 120 * 1000;
+// Pendant le gel (plan de la base chez Cloudflare, 5.6), les routes répondent 503 avec ce délai avant de réessayer.
+const GEL_REESSAI_S = 60;
+// Pendant le gel, chaque webhook est gardé sous sa propre clé, sans limite d'âge, jusqu'à ce nombre ; au-delà, 503, et
+// Meta le renvoie plus tard. Une alerte à 100 (plan, 2.2). Revue de sécurité de la phase 1, constat 3.
+const GEL_GARDES_MAX = 5000;
+const GARDES_ALERTE = 100;
+// Après un refus de l'amorce, le prochain démarrage attend, de plus en plus : une recopie abîmée ne fait pas restaurer
+// la base à chaque requête (constat 11).
+const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
+// Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
+const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation"]);
 // Le suivi : une lecture récente est rendue telle quelle (en mémoire seulement, jamais rangée).
 const CACHE_SUIVI_MS = 5 * 60 * 1000;
 const CACHE_CONVERSATIONS_MS = 60 * 1000;
@@ -70,7 +81,9 @@ export function variablesDeConfiguration(config) {
 }
 
 export const SECRETS_CLIENT_REQUIS = ["DATABASE_URL"];
-export const SECRETS_CLIENT = [...SECRETS_CLIENT_REQUIS, "GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
+// DATABASE_URL_NEON : l'adresse Neon d'une cellule passée à l'option B, gardée pour le retour arrière et jamais remise
+// au service normal (plan de la base chez Cloudflare, 5.6 et 6.2).
+export const SECRETS_CLIENT = [...SECRETS_CLIENT_REQUIS, "DATABASE_URL_NEON", "GESTIONNAIRES", "GESTION_CLE", "SITE_CLE", "VOCAL_CLE"];
 // COMPOSIO_API_KEY : le projet Composio de MEGGA, où chaque client connecte ses comptes (noyau/composio.py).
 const SECRETS_MEGGA = ["META_TOKEN", "META_APP_SECRET", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "ELEVENLABS_API_KEY", "COMPOSIO_API_KEY"];
 // L'atelier a besoin des modèles (mode d'essai), de Composio (les liens de connexion) et d'ElevenLabs (les extraits des
@@ -82,10 +95,98 @@ const SECRETS_POSES_ATELIER = ["DATABASE_URL", "PILOTAGE_CLE", "STRIPE_CLE", "ST
 
 /** Un objet qui fait tourner un conteneur de l'image unique, et lui transmet les requêtes. */
 class Conteneur extends DurableObject {
+  // Le propriétaire de la base, pour la recopie de l'option B : la famille et la juridiction viennent de la classe.
+  static famille = "clients";
+  static juridiction = "eu";
+
   constructor(ctx, env) {
     super(ctx, env);
     const c = ctx.container;
     if (c?.running) void ctx.blockConcurrencyWhile(() => c.setInactivityTimeout(INACTIVITE_MS));
+  }
+
+  /** L'état de la recopie de la base (src/recopie.js) : incarnation, lignée, bail, témoin. */
+  recopie() {
+    this.etatRecopie ??= new EtatRecopie(this.ctx.storage, { alerter: (quoi, m) => this.noterAlerte(`recopie_${quoi}`, m) });
+    return this.etatRecopie;
+  }
+
+  // Les appels de la réserve (src/reserve.js), par RPC : l'objet décide de chaque écriture.
+  reserveEtat(a) {
+    return this.recopie().pourReserve(a);
+  }
+
+  reserveBail(a) {
+    return this.recopie().bail(a);
+  }
+
+  reserveDebut(a) {
+    return this.recopie().debut(a);
+  }
+
+  reserveFin(a) {
+    return this.recopie().fin(a);
+  }
+
+  /** Le gel (plan, 5.6) : aucun service normal ne démarre, les webhooks sont gardés, les autres routes répondent 503. */
+  async gel() {
+    return (await this.ctx.storage.get("gel")) ?? null;
+  }
+
+  async geler(raison = "") {
+    const gel = (await this.gel()) ?? { depuis: Date.now(), raison: String(raison).slice(0, 200) };
+    await this.ctx.storage.put("gel", gel);
+    // Un démarrage en cours (il a passé le test du gel avant qu'il soit posé) va au bout ou échoue, puis l'arrêt doux
+    // arrête ce qu'il a démarré : le gel ne rend jamais « fait » avec un conteneur qui démarre (constat 2).
+    if (this.demarrage) await this.demarrage.catch(() => {});
+    const arret = await this.arreterEnDouceur("gel");
+    return { gel, arret };
+  }
+
+  /** Les alertes de la base, acquittées par une personne (route d'administration). */
+  async acquitter() {
+    const alertes = (await this.ctx.storage.get("alertes")) ?? [];
+    const maintenant = Date.now();
+    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue ? a : { ...a, resolue: maintenant, acquittee: true })));
+    return { acquittees: alertes.filter((a) => !a.resolue).length };
+  }
+
+  async degeler() {
+    const etait = await this.gel();
+    await this.ctx.storage.delete("gel");
+    // Le service repart à l'alarme, qui rejoue aussi les webhooks gardés pendant le gel.
+    if (etait) await this.ctx.storage.setAlarm(Date.now());
+    return { degele: Boolean(etait) };
+  }
+
+  /** La version du code de cet objet : après un déploiement, il peut garder l'ancienne une à deux minutes. */
+  versions() {
+    return { porte: this.env.VERSION_PORTE?.id ?? null, etiquette: this.env.VERSION_PORTE?.tag ?? null, protocole: PROTOCOLE };
+  }
+
+  /** L'état de la base d'une cellule, pour l'administration : sans secret ni contenu. */
+  async base() {
+    return { gel: await this.gel(), recopie: await this.recopie().resume(), conteneur: Boolean(this.ctx.container?.running), versions: this.versions() };
+  }
+
+  /** Ce que l'arrêt doux demande avant SIGTERM : rien ici (l'atelier n'a pas de tours à vider). */
+  async vider() {}
+
+  /**
+   * L'arrêt doux (src/arret.js) : /interne/vider, SIGTERM, l'attente bornée ; destroy() en dernier recours, alerté.
+   * Sous l'option B, le bail est retiré une fois le conteneur arrêté. Un démarrage attend la fin d'un arrêt en cours.
+   */
+  arreterEnDouceur(raison) {
+    this.arret ??= (async () => {
+      const r = await arreterEnDouceur(this.ctx.container, {
+        vider: () => this.vider(),
+        attenteMs: ARRET_DOUX_MS,
+        alerter: (quoi, m) => this.noterAlerte(quoi, `${raison} : ${m}`),
+      });
+      if (r.tournait && (await this.recopie().active())) await this.recopie().retirerBail();
+      return r;
+    })().finally(() => (this.arret = undefined));
+    return this.arret;
   }
 
   /** Les secrets qu'on peut ranger dans cet objet. */
@@ -105,11 +206,10 @@ class Conteneur extends DurableObject {
     return Object.keys(gardes);
   }
 
-  /** Arrête le conteneur s'il tourne : le prochain appel le relance avec l'annuaire et les secrets du moment. */
+  /** Arrête le conteneur en douceur s'il tourne : le prochain appel le relance avec l'annuaire et les secrets du moment. */
   async redemarrer() {
-    const c = this.ctx.container;
-    if (!c?.running) return false;
-    await c.destroy().catch(() => {});
+    if (!this.ctx.container?.running) return false;
+    await this.arreterEnDouceur("redémarrage");
     return true;
   }
 
@@ -127,17 +227,18 @@ class Conteneur extends DurableObject {
     await this.ctx.storage.put("alertes", alertes.slice(-ALERTES_MAX)).catch(() => {});
   }
 
-  /** Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure. */
+  /** Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure, sauf celles qu'une personne doit acquitter. */
   async resoudreAlertes() {
     const alertes = (await this.ctx.storage.get("alertes")) ?? [];
-    if (!alertes.some((a) => !a.resolue)) return;
+    if (!alertes.some((a) => !a.resolue && !ALERTES_A_ACQUITTER.has(a.quoi))) return;
     const maintenant = Date.now();
-    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue ? a : { ...a, resolue: maintenant })));
+    await this.ctx.storage.put("alertes", alertes.map((a) => (a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) ? a : { ...a, resolue: maintenant })));
   }
 
   async fetch(requete) {
     const url = new URL(requete.url);
     this.activite = Date.now(); // une vraie requête (message, rappel) : le conteneur doit rester éveillé
+    if (await this.gel()) return new Response("cellule gelée", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
     try {
       await this.pret();
       url.protocol = "http:";
@@ -156,37 +257,110 @@ class Conteneur extends DurableObject {
   async apres() {}
 
   pret() {
-    this.demarrage ??= this.demarrer().finally(() => (this.demarrage = undefined));
+    this.demarrage ??= (async () => {
+      if (this.arret) await this.arret; // un arrêt doux en cours va au bout avant tout redémarrage
+      await this.demarrer();
+    })().finally(() => (this.demarrage = undefined));
     return this.demarrage;
   }
 
   async demarrer() {
+    if (await this.gel()) throw new Error("cellule gelée");
     const c = this.ctx.container;
     if (!c.running) {
+      const refus = await this.ctx.storage.get("refus");
+      if (refus && Date.now() < refus.jusqua) throw new Error(`refus de l'amorce, nouvel essai après ${new Date(refus.jusqua).toISOString()}`);
       const env = await this.environnement();
       // Le commit déployé (wrangler deploy --tag), quand l'image construite par Cloudflare ne le connaît pas.
       const revision = this.env.VERSION_PORTE?.tag;
       if (revision) env.MEGGA_REVISION = revision;
-      c.start({ enableInternet: true, env });
+      if (await this.recopie().active()) await this.demarrerRecopie(c, env);
+      else {
+        if (await this.gel()) throw new Error("cellule gelée"); // posé pendant les attentes ci-dessus
+        c.start({ enableInternet: true, env });
+      }
     }
     await c.setInactivityTimeout(INACTIVITE_MS);
     const port = c.getTcpPort(PORT);
     let derniere;
     for (const fin = Date.now() + DEMARRAGE_MS; Date.now() < fin; ) {
+      let refus = null;
       try {
         const r = await port.fetch("http://container/sante", { signal: AbortSignal.timeout(1000) });
-        await r.body?.cancel();
         if (r.ok) {
+          await r.body?.cancel();
+          if (await this.ctx.storage.get("refus")) await this.ctx.storage.delete("refus");
           await this.resoudreAlertes().catch(() => {});
           return;
         }
+        const corps = r.status === 503 ? await r.json().catch(() => null) : (await r.body?.cancel(), null);
+        if (corps?.etat === "refus") refus = String(corps.raison ?? "refus").slice(0, 200);
         derniere = new Error(`santé ${r.status}`);
       } catch (e) {
         derniere = e;
       }
+      if (refus) {
+        // L'amorce n'a pas ouvert la base (option B : restauration refusée, réserve muette, secret déjà remis). Le
+        // conteneur est arrêté en douceur : le prochain démarrage (l'alarme, de plus en plus tard) tire un bail neuf, et
+        // sa restauration est de nouveau vérifiée contre le témoin. Rien n'est jamais ouvert sans cette vérification.
+        await this.noterAlerte("refus", refus);
+        const avant = (await this.ctx.storage.get("refus")) ?? { n: 0 };
+        const n = avant.n + 1;
+        await this.ctx.storage.put("refus", { n, raison: refus, jusqua: Date.now() + REESSAIS_REFUS_MS[Math.min(n, REESSAIS_REFUS_MS.length) - 1] });
+        await this.arreterEnDouceur("refus de l'amorce");
+        throw new Error(`refus de l'amorce : ${refus}`);
+      }
       await scheduler.wait(200);
     }
     throw new Error("le conteneur ne répond pas", { cause: derniere });
+  }
+
+  /** L'incarnation de l'annuaire (les clients), ou undefined (l'atelier n'y est pas). */
+  async incarnationAnnuaire() {
+    return undefined;
+  }
+
+  async inscrireIncarnation() {}
+
+  /**
+   * Le démarrage d'une cellule passée à l'option B (plan, 5.4 à 5.6) : l'incarnation vérifiée, un bail neuf (après
+   * l'attente des écritures de l'ancien titulaire), la base locale, et l'interception de la réserve, dont l'objet seul
+   * fixe les props. L'adresse Neon n'est jamais remise au service normal.
+   */
+  async demarrerRecopie(c, env) {
+    const r = this.recopie();
+    const { famille, juridiction } = this.constructor;
+    if (!(await r.charger()).incarnation) {
+      // Avant de tirer une incarnation neuve : aucun dossier de ce propriétaire dans le seau. Sinon, le stockage de
+      // l'objet a été perdu (l'atelier n'a pas d'annuaire pour le dire) : refus, jamais une base vide (constat 4).
+      const seau = this.env[LIAISONS[juridiction].recopies];
+      if (!seau) throw new Error("seau des recopies absent");
+      const deja = await seau.list({ prefix: `${famille}/${this.ctx.id.name}/`, limit: 1 });
+      if (deja.objects.length) {
+        await this.noterAlerte("recopie_incarnation", "une recopie existe déjà pour ce propriétaire alors que l'objet n'a pas d'incarnation : intervention requise");
+        throw new Error("une recopie existe déjà pour ce propriétaire : intervention requise");
+      }
+    }
+    const { incarnation, a_inscrire } = await r.incarnation(await this.incarnationAnnuaire());
+    if (a_inscrire) {
+      await this.inscrireIncarnation(incarnation);
+      await r.incarnationInscrite(incarnation);
+    }
+    const bail = await r.nouveauBail("normal");
+    if (await this.gel()) {
+      // Le gel est arrivé pendant l'attente des écritures : rien ne démarre.
+      await r.retirerBail();
+      throw new Error("cellule gelée");
+    }
+    const props = await r.props({ famille, identifiant: this.ctx.id.name, juridiction, objet: this.ctx.id.toString() });
+    env.MEGGA_RECOPIE = "1";
+    env.DATABASE_URL = `sqlite:///${CHEMIN_BASE}`;
+    delete env.DATABASE_URL_NEON;
+    c.start({ enableInternet: true, env });
+    await c.interceptOutboundHttp(HOTE_RESERVE, this.ctx.exports.Reserve({ props }));
+    // L'entrée des exports, quand le seau des exports de la juridiction est lié (créé en phase 3, avec ses verrous).
+    if (this.env[LIAISONS[juridiction].exports]) await c.interceptOutboundHttp(HOTE_EXPORTS, this.ctx.exports.Exports({ props }));
+    if (bail.lignee_neuve) await this.noterAlerte("recopie_bail", `lignée ${bail.lignee} ouverte après ${bail.attente_ms} ms d'attente`);
   }
 }
 
@@ -200,11 +374,33 @@ class AgentClient extends Conteneur {
     return jetonInterne(this.env.ADMIN_TOKEN, this.ctx.id.name ?? "");
   }
 
+  /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
+  async vider() {
+    const r = await this.ctx.container
+      .getTcpPort(PORT)
+      .fetch("http://container/interne/vider", { method: "POST", headers: { "x-megga-interne": await this.jeton() }, signal: AbortSignal.timeout(VIDER_MS) });
+    await r.body?.cancel();
+  }
+
+  incarnationAnnuaire() {
+    return incarnationDe(this.env.ANNUAIRE, this.ctx.id.name);
+  }
+
+  inscrireIncarnation(incarnation) {
+    return inscrireIncarnation(this.env.ANNUAIRE, this.ctx.id.name, incarnation);
+  }
+
   /** Un webhook de Meta : s'il n'arrive pas au conteneur, il est gardé pour être rejoué, rien ne se perd. */
   async fetch(requete) {
     if (new URL(requete.url).pathname !== "/whatsapp" || requete.method !== "POST") return super.fetch(requete);
     const corps = await requete.text();
     const signature = requete.headers.get("x-hub-signature-256") ?? "";
+    // Pendant le gel, tout webhook est gardé, même si un conteneur (de migration, de restauration) tourne : il est
+    // rejoué au dégel. Rien ne réveille le service normal.
+    if (await this.gel()) {
+      if (!(await this.garderWebhookGel(corps, signature))) return new Response("gel : trop de webhooks gardés, renvoyer plus tard", { status: 503, headers: { "retry-after": String(GEL_REESSAI_S) } });
+      return new Response("gardé", { status: 202 });
+    }
     await this.veiller();
     if (!this.ctx.container?.running) {
       // Endormi ou arrêté : le réveil prend une à deux minutes, plus que ce que la porte peut attendre. Le message est
@@ -224,13 +420,72 @@ class AgentClient extends Conteneur {
   async garderWebhook(corps, signature, t = Date.now() + REJOUER_MS) {
     const gardes = (await this.ctx.storage.get("webhooks").catch(() => null)) ?? [];
     gardes.push({ quand: Date.now(), corps, signature });
+    if (gardes.length > GARDES_MAX) await this.noterAlerte("webhooks", `plus de ${GARDES_MAX} webhooks gardés : les plus anciens sont perdus`);
+    else if (gardes.length === GARDES_ALERTE) await this.noterAlerte("webhooks", `${GARDES_ALERTE} webhooks gardés`);
     await this.ctx.storage.put("webhooks", gardes.slice(-GARDES_MAX));
     const a = await this.ctx.storage.getAlarm();
     if (!a || a > t) await this.ctx.storage.setAlarm(t);
   }
 
+  /**
+   * Un webhook reçu pendant le gel : sous sa propre clé, sans limite d'âge, rejoué au dégel avant les autres. Rend faux
+   * au plafond (le webhook n'est pas gardé : la porte répond 503 et Meta le renvoie).
+   */
+  async garderWebhookGel(corps, signature) {
+    const debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    if (n - debut >= GEL_GARDES_MAX) {
+      await this.noterAlerte("webhooks", `gel : ${GEL_GARDES_MAX} webhooks gardés, les suivants refusés (Meta les renvoie)`);
+      return false;
+    }
+    await this.ctx.storage.put(`gel_webhook_${n}`, { quand: Date.now(), corps, signature });
+    await this.ctx.storage.put("gel_webhooks_n", n + 1);
+    if (n + 1 - debut === GARDES_ALERTE) await this.noterAlerte("webhooks", `gel : ${GARDES_ALERTE} webhooks gardés`);
+    const a = await this.ctx.storage.getAlarm();
+    if (!a) await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    return true;
+  }
+
+  /** Le nombre de webhooks gardés (ceux du gel compris). */
+  async webhooksGardes() {
+    const debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    return ((await this.ctx.storage.get("webhooks")) ?? []).length + n - debut;
+  }
+
+  /** Les webhooks gardés pendant un gel, rejoués dans l'ordre ; le premier qui échoue arrête le rejeu (gardé avec les suivants). */
+  async rejouerWebhooksGel(jeton) {
+    let debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    for (; debut < n; debut++) {
+      const w = await this.ctx.storage.get(`gel_webhook_${debut}`);
+      if (w) {
+        let ok = false;
+        try {
+          const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
+            method: "POST",
+            body: w.corps,
+            headers: { "x-hub-signature-256": w.signature, "content-type": "application/json", "x-megga-interne": jeton, "x-megga-rejoue": "1" },
+          });
+          await r.body?.cancel();
+          ok = r.ok;
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          await this.ctx.storage.put("gel_webhooks_debut", debut);
+          throw new Error(`${n - debut} webhook(s) du gel pas encore rejoué(s)`);
+        }
+        await this.ctx.storage.delete(`gel_webhook_${debut}`);
+      }
+    }
+    await this.ctx.storage.delete("gel_webhooks_debut");
+    await this.ctx.storage.delete("gel_webhooks_n");
+  }
+
   /** Les webhooks gardés, rejoués au conteneur qui répond de nouveau (marqués : il les lit même plus vieux que 15 minutes). */
   async rejouerWebhooks(jeton) {
+    await this.rejouerWebhooksGel(jeton);
     const gardes = (await this.ctx.storage.get("webhooks")) ?? [];
     if (!gardes.length) return;
     const restants = [];
@@ -384,6 +639,11 @@ class AgentClient extends Conteneur {
    */
   async alarm() {
     this.activite = Date.now();
+    // Pendant le gel, l'alarme se repose sans réveiller le conteneur (plan de la base chez Cloudflare, 5.6).
+    if (await this.gel()) {
+      await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+      return;
+    }
     try {
       await this.traiterAlarme();
       await this.ctx.storage.delete("echecs_alarme");
@@ -400,15 +660,8 @@ class AgentClient extends Conteneur {
   async traiterAlarme() {
     const jeton = await this.jeton();
     if (await this.ctx.storage.get("a_redemarrer")) {
-      const c = this.ctx.container;
-      if (c?.running) {
-        await c
-          .getTcpPort(PORT)
-          .fetch("http://container/interne/vider", { method: "POST", headers: { "x-megga-interne": jeton }, signal: AbortSignal.timeout(VIDER_MS) })
-          .then((r) => r.body?.cancel())
-          .catch(() => {}); // un conteneur qui ne répond plus s'arrête quand même
-        await c.destroy().catch(() => {});
-      }
+      // L'arrêt doux : les tours finis, SIGTERM, la dernière recopie sous l'option B ; plus jamais destroy() en routine.
+      await this.arreterEnDouceur("redémarrage");
       await this.ctx.storage.delete("a_redemarrer");
     }
     // Relance (avec la nouvelle configuration s'il y a lieu), webhooks gardés, et rappels échus.
@@ -438,7 +691,9 @@ class AgentClient extends Conteneur {
     const client = await clientParId(this.env.ANNUAIRE, nom);
     if (!client) throw new Error("client inconnu ou inactif");
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
-    for (const k of SECRETS_CLIENT_REQUIS) if (!secrets[k]) throw new Error(`secret du client manquant : ${k}`);
+    // Sous l'option B, la base est locale : l'adresse d'une base n'est plus exigée (demarrerRecopie la pose).
+    const requis = (await this.recopie().active()) ? [] : SECRETS_CLIENT_REQUIS;
+    for (const k of requis) if (!secrets[k]) throw new Error(`secret du client manquant : ${k}`);
     const env = { ...variablesDeConfiguration(client.config), ...secrets, INTERNE_TOKEN: await this.jeton() };
     for (const k of SECRETS_MEGGA) if (this.env[k]) env[k] = this.env[k];
     // Internet : Meta, les modèles et la base. Le resserrer hôte par hôte viendra avec les outils.
@@ -446,9 +701,14 @@ class AgentClient extends Conteneur {
   }
 }
 
-// Une classe par zone : chacune a son application de conteneurs, contrainte à sa juridiction.
-export class AgentEurope extends AgentClient {}
-export class AgentEtatsUnis extends AgentClient {}
+// Une classe par zone : chacune a son application de conteneurs, contrainte à sa juridiction. La juridiction de la
+// recopie vient de la classe, jamais d'une donnée (plan de la base chez Cloudflare, 5.2).
+export class AgentEurope extends AgentClient {
+  static juridiction = "eu";
+}
+export class AgentEtatsUnis extends AgentClient {
+  static juridiction = "us";
+}
 
 /**
  * L'atelier de MEGGA (un seul, en zone Europe) : la même image, en service « atelier ».
@@ -458,6 +718,9 @@ export class AgentEtatsUnis extends AgentClient {}
  * installation le garde éveillé.
  */
 export class Atelier extends Conteneur {
+  static famille = "atelier";
+  static juridiction = "eu";
+
   /** L'atelier ne s'arrête qu'entre deux requêtes : une mise en service ou un essai en cours va au bout. */
   async fetch(requete) {
     this.enCours = (this.enCours ?? 0) + 1;
@@ -468,8 +731,9 @@ export class Atelier extends Conteneur {
     } finally {
       this.enCours -= 1;
       if (this.enCours === 0 && this.aRedemarrer) {
+        // La réponse est déjà lue : l'arrêt doux se fait après elle, et un démarrage suivant l'attend (pret).
         this.aRedemarrer = false;
-        await this.ctx.container?.destroy().catch(() => {});
+        this.ctx.waitUntil(this.arreterEnDouceur("redémarrage"));
       }
     }
   }
@@ -489,7 +753,7 @@ export class Atelier extends Conteneur {
 
   async environnement() {
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
-    if (!secrets.DATABASE_URL) throw new Error("secret de l'atelier manquant : DATABASE_URL");
+    if (!secrets.DATABASE_URL && !(await this.recopie().active())) throw new Error("secret de l'atelier manquant : DATABASE_URL");
     if (!this.env.ADMIN_TOKEN || !this.env.PORTE_URL) throw new Error("ADMIN_TOKEN et PORTE_URL attendus");
     const env = { MEGGA_SERVICE: "atelier", DATABASE_URL: secrets.DATABASE_URL, ADMIN_TOKEN: this.env.ADMIN_TOKEN, PORTE_URL: this.env.PORTE_URL };
     // Sans elle, l'atelier sert tout, sauf les ordres de pilotage (scripts/pilotage.py poser).

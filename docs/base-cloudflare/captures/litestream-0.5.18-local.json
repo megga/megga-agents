@@ -1,0 +1,342 @@
+{
+ "litestream": "0.5.18 (darwin-arm64, sha256 6d3e0875e5416628ef3d274e8f7bb0ecc2a19cbbe76b9ba43efe9901d82a5c84)",
+ "lieu": "Mac de développement, réserve locale (porte/test/outils/serveur-reserve.js), R2 simulé",
+ "date": "2026-11-28",
+ "requetes": 690,
+ "statuts": {
+  "200": 635,
+  "206": 53,
+  "403": 2
+ },
+ "formes": [
+  {
+   "methode": "GET",
+   "chemin": "/_etat",
+   "parametres": {},
+   "entetes": [
+    "accept-encoding",
+    "user-agent"
+   ],
+   "statut": 200,
+   "nombre": 3,
+   "octets_max": 0,
+   "exemple_user_agent": "Python-urllib/3.15",
+   "exemple_entetes": {
+    "accept-encoding": "identity"
+   }
+  },
+  {
+   "methode": "GET",
+   "chemin": "/<seau>",
+   "parametres": {
+    "list-type": "2",
+    "prefix": "<lignee>/<niveau>/"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 320,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/C,E,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "PUT",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {
+    "x-id": "PutObject"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "content-length",
+    "content-type",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date",
+    "x-amz-meta-litestream-timestamp"
+   ],
+   "statut": 200,
+   "nombre": 138,
+   "octets_max": 184526,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/E,a,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-content-sha256;x-amz-date;x-amz-meta-litestream-timestamp, Signature=<signature>",
+    "content-type": "application/octet-stream",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "GET",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {
+    "x-id": "GetObject"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "range",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 206,
+   "nombre": 53,
+   "octets_max": 13586308,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/E,c,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;range;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "range": "bytes=0-",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "POST",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {
+    "uploads": ""
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "content-length",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date",
+    "x-amz-meta-litestream-timestamp"
+   ],
+   "statut": 200,
+   "nombre": 9,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 ft/s3-transfer m/E,G,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date;x-amz-meta-litestream-timestamp, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "PUT",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {
+    "partNumber": "<valeur>",
+    "uploadId": "<valeur>",
+    "x-id": "UploadPart"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "content-length",
+    "content-type",
+    "expect",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 27,
+   "octets_max": 5242880,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 ft/s3-transfer m/E,G,a,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "content-type": "application/octet-stream",
+    "expect": "100-continue",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "POST",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {
+    "uploadId": "<valeur>"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "content-length",
+    "content-type",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 9,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 ft/s3-transfer m/E,G,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;content-length;content-type;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "content-type": "application/xml",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "POST",
+   "chemin": "/<seau>",
+   "parametres": {
+    "delete": ""
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "content-length",
+    "content-md5",
+    "content-type",
+    "user-agent",
+    "x-amz-checksum-crc32",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 40,
+   "octets_max": 497,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/E,a,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;content-length;content-md5;content-type;host;x-amz-checksum-crc32;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "content-type": "application/xml",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "GET",
+   "chemin": "/<seau>",
+   "parametres": {
+    "delimiter": "/",
+    "list-type": "2",
+    "prefix": "<lignee>/generations/"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 5,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/C,E,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "HEAD",
+   "chemin": "/<seau>/<lignee>/<niveau>/<min>-<max>.ltx",
+   "parametres": {},
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 200,
+   "nombre": 84,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/E,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "GET",
+   "chemin": "/<seau>",
+   "parametres": {
+    "list-type": "2",
+    "prefix": "<lignee>/<niveau>/"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 403,
+   "nombre": 1,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/C,E,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  },
+  {
+   "methode": "GET",
+   "chemin": "/<seau>",
+   "parametres": {
+    "delimiter": "/",
+    "list-type": "2",
+    "prefix": "<lignee>/generations/"
+   },
+   "entetes": [
+    "accept-encoding",
+    "amz-sdk-invocation-id",
+    "amz-sdk-request",
+    "authorization",
+    "user-agent",
+    "x-amz-content-sha256",
+    "x-amz-date"
+   ],
+   "statut": 403,
+   "nombre": 1,
+   "octets_max": 0,
+   "exemple_user_agent": "litestream aws-sdk-go-v2/1.41.5 ua/2.1 os/macos lang/go#1.26.10 md/GOOS#darwin md/GOARCH#arm64 api/s3#1.97.3 m/C,E,e",
+   "exemple_entetes": {
+    "accept-encoding": "identity",
+    "amz-sdk-request": "attempt=1; max=8",
+    "authorization": "AWS4-HMAC-SHA256 Credential=<identifiant>/20261128/auto/s3/aws4_request, SignedHeaders=accept-encoding;amz-sdk-invocation-id;amz-sdk-request;host;x-amz-content-sha256;x-amz-date, Signature=<signature>",
+    "x-amz-content-sha256": "<sha256 hex>"
+   }
+  }
+ ]
+}

@@ -1,5 +1,11 @@
 import os
 
+from .reseau import interdire_noms_internes
+
+# Les noms de la plateforme en .internal (la réserve de la recopie) : jamais depuis le noyau ni ses outils
+# (plan de la base chez Cloudflare, section 5.4). L'amorce, qui en a besoin, ne passe pas par ici.
+interdire_noms_internes()
+
 # Une seule image : l'agent d'un client, l'atelier de MEGGA (MEGGA_SERVICE=atelier), ou le pilote
 # d'une installation hors Cloudflare (MEGGA_SERVICE=pilote).
 service = os.environ.get("MEGGA_SERVICE")

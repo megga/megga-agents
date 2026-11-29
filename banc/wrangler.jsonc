@@ -11,6 +11,8 @@
   "observability": { "enabled": true },
   // Les programmes du conteneur partent dans son environnement : ils sont lus comme du texte.
   "rules": [{ "type": "Text", "globs": ["**/*.py"], "fallthrough": true }],
+  // La version du code de l'objet, comme dans la porte (vérifiée avant un gel).
+  "version_metadata": { "binding": "VERSION_PORTE" },
   // Une image publique : aucun Docker sur la machine qui déploie. « basic », comme les conteneurs des clients.
   "containers": [
     {
@@ -19,13 +21,35 @@
       "instance_type": "basic",
       "max_instances": 3,
       "constraints": { "jurisdiction": "eu" }
+    },
+    {
+      // La phase 1 : l'image de production (l'amorce, Litestream épinglé, le noyau), construite par Docker sur le poste.
+      "class_name": "CelluleB1",
+      "image": "../socle/Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "basic",
+      "max_instances": 3,
+      "constraints": { "jurisdiction": "eu" }
     }
   ],
-  "durable_objects": { "bindings": [{ "name": "CELLULES", "class_name": "Cellule" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cellule"] }],
+  // AGENTS_EUROPE : le nom de la liaison de la porte, pour que sa réserve (porte/src/reserve.js) retrouve l'objet.
+  "durable_objects": {
+    "bindings": [
+      { "name": "CELLULES", "class_name": "Cellule" },
+      { "name": "AGENTS_EUROPE", "class_name": "CelluleB1" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Cellule"] },
+    { "tag": "v2", "new_sqlite_classes": ["CelluleB1"] }
+  ],
   // Option B (phase 0 bis) : la recopie de la base du conteneur, dans un seau en juridiction UE, un dossier par client.
   // Le conteneur n'a aucune clé : il passe par l'interception http://r2.megga, que sert l'entrée « Reserve ».
-  "r2_buckets": [{ "binding": "RESERVE", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }],
+  "r2_buckets": [
+    { "binding": "RESERVE", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" },
+    // La phase 1 : le même seau du banc, sous le nom de liaison de la porte (RECOPIES_EU).
+    { "binding": "RECOPIES_EU", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }
+  ],
   // Litestream, vérifié par son empreinte publiée par GitHub (release v0.5.18, linux-x86_64) avant d'être exécuté.
   "vars": {
     "LITESTREAM_VERSION": "0.5.18",

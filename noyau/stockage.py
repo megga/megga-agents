@@ -17,6 +17,7 @@ import datetime as dt
 import decimal
 import gzip
 import json
+import os
 import re
 import secrets
 import threading
@@ -25,8 +26,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from sqlalchemy import (Column, Float, Integer, MetaData, String, Table, Text, UniqueConstraint, and_, create_engine, delete, func, insert,
-                        or_, select, text, update)
+from sqlalchemy import (Column, Float, Integer, MetaData, String, Table, Text, UniqueConstraint, and_, create_engine, delete, event, func,
+                        insert, or_, select, text, update)
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
@@ -58,6 +59,29 @@ SCHEMA = "ai"  # celui d'Agno par défaut, qu'il emploie dans tous les cas
 _MOTEURS: dict[str, Engine] = {}
 _VERROU = threading.Lock()
 
+# Les réglages de SQLite, posés sur chaque connexion dès la création du moteur (plan de la base chez Cloudflare,
+# docs/base-cloudflare/README.md, section 5.5). Avant, Agno posait les clés étrangères et le WAL à la création de sa
+# base seulement : les connexions ouvertes avant (stockage.migrer) n'avaient pas les clés étrangères.
+REGLAGES_SQLITE = ("PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA busy_timeout=5000",
+                   "PRAGMA foreign_keys=ON", "PRAGMA secure_delete=ON")
+
+
+def _regler_sqlite(e: Engine) -> None:
+    # Sous Litestream (MEGGA_RECOPIE=1), lui seul mène les points de contrôle du WAL. Sans lui (essais, poste), SQLite
+    # garde les siens : sinon le WAL grandirait sans fin.
+    sous_litestream = os.environ.get("MEGGA_RECOPIE") == "1"
+
+    @event.listens_for(e, "connect")
+    def _reglages(connexion, _):
+        c = connexion.cursor()
+        try:
+            for r in REGLAGES_SQLITE:
+                c.execute(r)
+            if sous_litestream:
+                c.execute("PRAGMA wal_autocheckpoint=0")
+        finally:
+            c.close()
+
 
 def moteur(url: str) -> Engine:
     if url.startswith("postgres://"):
@@ -68,7 +92,10 @@ def moteur(url: str) -> Engine:
         raise ValueError("DATABASE_URL : Postgres ou SQLite seulement")
     with _VERROU:
         if url not in _MOTEURS:
-            _MOTEURS[url] = create_engine(url, pool_pre_ping=True)
+            e = create_engine(url, pool_pre_ping=True)
+            if e.dialect.name == "sqlite":
+                _regler_sqlite(e)
+            _MOTEURS[url] = e
         return _MOTEURS[url]
 
 

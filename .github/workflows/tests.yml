@@ -30,6 +30,14 @@ jobs:
       - run: uv venv --python 3.12 && uv pip install -e ".[test]"
       # Le service de fiche PDF (fiche/), que les essais du lot 7.3 appellent.
       - run: cd fiche && npm ci && npm test
+      # Litestream, vérifié par son empreinte publiée (la même que socle/Dockerfile) : l'aller et retour réel de la recopie
+      # à travers la réserve (tests/test_amorce.py ; plan de la base chez Cloudflare, ADR-006).
+      - name: Litestream 0.5.18
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/litestream.tar.gz" https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz
+          echo "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea  $RUNNER_TEMP/litestream.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP" litestream
+          echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
       - run: .venv/bin/python -m pytest -q
 
   porte:
@@ -101,6 +109,18 @@ jobs:
             sleep 1
           done
           docker logs atelier; exit 1
+      - name: Litestream est dans l'image, à sa version épinglée, et /data appartient à l'agent
+        run: |
+          test "$(docker run --rm megga-agents:essai litestream version)" = "0.5.18"
+          test "$(docker run --rm megga-agents:essai stat -c %U /data)" = "agent"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: L'image sous l'option B de bout en bout (réserve locale, arrêt doux, restauration, conteneur périmé, refus)
+        run: |
+          uv venv --python 3.12 && uv pip install -e .
+          .venv/bin/python tests/recopie/essai_image.py megga-agents:essai
       - name: Le service de fiche PDF tourne dans l'image
         run: |
           echo '{"modele":"four-seasons-properties","fiche":{"langue":"fr","titre":"Essai","adresse":"","prix":"","accroche":"","description":[],"chiffres":[],"details":[],"equipements":[],"photos":[],"contact":null},"photos":[]}' \
