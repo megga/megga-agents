@@ -47,6 +47,7 @@ import {
   egales,
   jetonsBoite,
   type JetonsGardes,
+  enAttenteDeRetrait,
   reessayerRevocations,
   revoquer,
   serviceDe,
@@ -59,8 +60,12 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
+import * as regles from "./regles";
+import * as apprendre from "./apprendre";
+import { type Utilisation, utilisation } from "./utilisation";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { contientSecret, REPONSE_RETIRE, sansSecret } from "./secrets";
 
@@ -174,7 +179,7 @@ export class Titulaire extends DurableObject<Env> {
       titulaire: t,
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
-      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges) * 0.2 },
+      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts) * 0.2 },
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
@@ -182,6 +187,26 @@ export class Titulaire extends DurableObject<Env> {
       accueilTermine: m.reglage("accueil_termine") === "1",
       aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now()),
     };
+  }
+
+  /**
+   * La nouvelle adresse du titulaire, changée depuis la console (docs/clone-agent/24) : celle qui le reconnaît dans ses mails,
+   * et que le sas masque. Le changement se rejoue sans dommage.
+   */
+  async changerCourriel(courriel: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.poser("courriel_c", await m.c(courriel, "reglages:courriel"));
+  }
+
+  /**
+   * Le nouveau prénom du titulaire, changé depuis la console (docs/clone-agent/24, étape 1) : celui que le clone emploie pour
+   * lui parler et pour le reconnaître dans ses mails. Le changement se rejoue sans dommage.
+   */
+  async changerPrenom(prenom: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    m.poser("prenom_c", await m.c(prenom, "reglages:prenom"));
   }
 
   /** Une connexion : notée (les 1 000 dernières gardées), lisible par le titulaire seul (GET /connexions, l'export). */
@@ -197,6 +222,37 @@ export class Titulaire extends DurableObject<Env> {
     return this.m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id DESC").map((c) => new Date(c.le).toISOString());
   }
 
+  /**
+   * Un événement de sécurité du compte, dit par la console (docs/clone-agent/24) : son heure, son genre, l'appareil et la
+   * ville quand elle les connaît, chiffrés. Les 1 000 derniers gardés. Un événement rejoué (même heure, même genre) ne compte
+   * qu'une fois : la console rejoue ce que l'instance n'a pas reçu.
+   */
+  async noterActivite(e: { le: number; genre: string; appareil?: string; ville?: string }): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    if (m.sql("SELECT 1 FROM activite WHERE le = ? AND genre = ?", e.le, e.genre).length) return;
+    m.sql(
+      "INSERT INTO activite (le, genre, appareil_c, ville_c) VALUES (?, ?, ?, ?)",
+      e.le,
+      e.genre,
+      e.appareil ? await m.c(e.appareil, "activite:appareil") : null,
+      e.ville ? await m.c(e.ville, "activite:ville") : null,
+    );
+    m.sql("DELETE FROM activite WHERE id <= (SELECT MAX(id) FROM activite) - 1000");
+  }
+
+  /** L'activité de sécurité, la plus récente d'abord. */
+  async activite(): Promise<lectures.Activite[]> {
+    this.m.titulaire;
+    return lectures.activiteDe(this.m, "DESC");
+  }
+
+  /** La page Utilisation (docs/clone-agent/25) : les crédits de la période, jour par jour, par application et par agent. */
+  async utilisation(): Promise<Utilisation> {
+    this.m.titulaire;
+    return utilisation(this.m);
+  }
+
   /** Un événement de Stripe, appliqué une seule fois : relivré (même identifiant), il ne fait plus rien. */
   async appliquerFacturation(evenement: string, f: { offre?: Offre; recharge?: boolean }): Promise<Offre> {
     const m = this.m;
@@ -208,6 +264,20 @@ export class Titulaire extends DurableObject<Env> {
     if (f.offre) m.poser("offre", f.offre);
     if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
     return (m.reglage("offre") ?? "free") as Offre;
+  }
+
+  /**
+   * Des crédits offerts par le parrainage (docs/parrainage.md), qui ne périment pas : une seule fois par clé
+   * (« parrainage:<filleul>:filleul », « parrainage:<filleul>:parrain »), avec une notification et un courriel. 0 crédit pour
+   * le plafond atteint : le mot seul. Rend faux si la clé était déjà vue.
+   */
+  async offrirCredits(cle: string, credits: number, raison: "filleul" | "parrain" | "plafond", extra: { restants?: number } = {}): Promise<boolean> {
+    return parrainage.offrir(this.m, cle, credits, raison, extra);
+  }
+
+  /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
+  async annoncerFilleul(filleul: string): Promise<boolean> {
+    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */
@@ -239,7 +309,7 @@ export class Titulaire extends DurableObject<Env> {
   async couperParMegga(coupe: boolean): Promise<void> {
     const m = this.m;
     m.titulaire;
-    if ((m.reglage("coupe_megga") === "1") === coupe) return;
+    if ((m.brut("coupe_megga") === "1") === coupe) return;
     m.poser("coupe_megga", coupe ? 1 : 0);
     // La pause du titulaire d'avant la coupure lui est rendue à la relance ; ses échéances reprennent tout de suite.
     if (coupe) {
@@ -252,7 +322,8 @@ export class Titulaire extends DurableObject<Env> {
       const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
       if (prochaine) await this.ctx.storage.setAlarm(prochaine);
     }
-    const texte = coupe ? "MEGGA a mis votre clone en pause." : "MEGGA a relancé votre clone.";
+    // Relancé pendant la coupure générale : il reprendra à la fin de celle-ci, et le titulaire le lit ainsi.
+    const texte = coupe ? "MEGGA a mis votre clone en pause." : this.env.COUPURE_GENERALE === "1" ? "MEGGA a relancé votre clone : il reprendra à la fin de la pause générale." : "MEGGA a relancé votre clone.";
     m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(texte, "notifications:texte"), Date.now());
   }
 
@@ -267,6 +338,8 @@ export class Titulaire extends DurableObject<Env> {
   async ajouterRegle(r: { texte: string; domaine?: string; motif?: string }): Promise<number> {
     const m = this.m;
     m.titulaire;
+    // Un domaine qui n'existe pas (« mail », « Mails ») ferait une règle qui ne s'appliquerait jamais, en silence.
+    if (r.domaine !== undefined && !(DOMAINES as readonly string[]).includes(r.domaine)) throw new Error("domaine inconnu");
     if (r.motif && !termesDuMotif(r.motif)) throw new Error("motif invalide : des mots séparés par |, 200 signes au plus"); // autonomie.ts
     if (contientSecret(`${r.texte}\n${r.motif ?? ""}`)) throw new Error("règle invalide : un secret n'est jamais retenu");
     m.sql(
@@ -276,7 +349,19 @@ export class Titulaire extends DurableObject<Env> {
       r.motif ? await m.c(r.motif, "regles:motif") : null,
       Date.now(),
     );
-    return m.dernier();
+    const id = m.dernier();
+    // Sans motif, en mots seulement : traduite, puis montrée avant d'être active (lot C4.3).
+    if (!r.motif) await regles.aTraduire(m, id);
+    return id;
+  }
+
+  /** Le titulaire tranche la traduction d'une règle dite en mots (lot C4.3) : l'accepter, donner ses termes, ou la garder en consigne. */
+  async trancherRegle(id: number, c: { decision: "accepter" | "consigne"; motif?: string; domaine?: string | null }): Promise<{ id: number }> {
+    const m = this.m;
+    m.titulaire;
+    if (c.motif && contientSecret(c.motif)) throw new Error("règle invalide : un secret n'est jamais retenu");
+    await this.enSerie(() => regles.trancher(m, id, c));
+    return { id };
   }
 
   // ---------- Le modèle de soi ----------
@@ -470,7 +555,7 @@ export class Titulaire extends DurableObject<Env> {
    * consignes (moteur.ts, contexte), et une adresse citée plus tôt ne devient jamais un destinataire autorisé (seule la
    * demande en cours compte).
    */
-  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache> {
+  async message(texte: string, canal: "app" | "whatsapp" = "app"): Promise<ResultatTache & { cartes?: Carte[] }> {
     this.debit();
     return this.enSerie(async () => {
       const m = this.m;
@@ -485,11 +570,14 @@ export class Titulaire extends DurableObject<Env> {
       // La demande et la réponse, chiffrées d'abord puis écrites ensemble, sans attente entre les deux : jamais l'une sans
       // l'autre. Redonnées au clone seulement si la tâche est partie vers l'extérieur et a été faite : jamais un échange de
       // classe A, ni une réponse toute faite. Une tâche en panne garde sa demande (des actions ont pu partir), hors du fil.
-      const garder = async (reponse: string | null, fil: number) => {
-        const lignes: [string, string][] = [["titulaire", await m.c(texteDemande, "echanges:texte")]];
-        if (reponse) lignes.push(["clone", await m.c(reponse.slice(0, 20_000), "echanges:texte")]);
+      // Les cartes posées pendant le tour (une application à connecter, tiers.ts) restent avec la réponse du clone : seulement
+      // dans l'app, où elles s'affichent ; jamais sur WhatsApp.
+      const garder = async (reponse: string | null, fil: number, cartes: Carte[] = []) => {
+        const avecCartes = canal === "app" && cartes.length > 0;
+        const lignes: [string, string, string | null][] = [["titulaire", await m.c(texteDemande, "echanges:texte"), null]];
+        if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null]);
         const le = Date.now();
-        for (const [auteur, c] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le) VALUES (?, ?, ?, ?, ?)", auteur, canal, c, fil, le);
+        for (const [auteur, c, k] of lignes) m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes) VALUES (?, ?, ?, ?, ?, ?)", auteur, canal, c, fil, le, k);
         m.sql("DELETE FROM echanges WHERE id <= (SELECT id FROM echanges ORDER BY id DESC LIMIT 1 OFFSET ?)", lectures.ECHANGES_GARDES);
       };
       if (retire) {
@@ -499,21 +587,27 @@ export class Titulaire extends DurableObject<Env> {
         return { reponse, actions: [], credits: 0 };
       }
       let r: ResultatTache;
+      m.cartes = [];
       try {
         // Le dossier du tour, cherché d'après la demande (lot C3.3).
         const d = await lectures.dossier(m, demande.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n"));
         r = await executerTache(m, {
-          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, nouveaux: [demande], contexte,
+          origine: "titulaire", gamme: "standard", cout: POIDS.tache, systeme: d.stable, variable: d.variable, outils: OUTILS_CLONE, tiers: true, cartes: canal === "app", nouveaux: [demande], contexte,
         });
       } catch (e) {
+        // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
+        // une réponse dans l'app). Une connexion perdue reste dite par sa notification et par Mes comptes.
+        m.cartes = [];
         await garder(null, 0);
         // Jamais un refus lisible (400) : la demande est gardée et des actions ont pu partir, l'app ne doit pas la faire
         // renvoyer. La porte répond 500.
         console.log(JSON.stringify({ instance: "tache-en-panne", genre: e instanceof Error ? e.name : "inconnue" }));
         throw new Error("panne de la tâche");
       }
-      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0);
-      return r;
+      const cartes = m.cartes;
+      m.cartes = [];
+      await garder(r.reponse || null, r.route === "exterieur" && r.credits > 0 ? 1 : 0, cartes);
+      return canal === "app" && cartes.length ? { ...r, cartes } : r;
     });
   }
 
@@ -856,6 +950,14 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Ce qui cloche dans l'autre, dit après le verdict d'un tour reconnu. */
+  async remarquerJeu(id: number, remarque: string) {
+    return this.enSerie(async () => {
+      this.m.titulaire;
+      return jeu.remarquer(this.m, id, remarque);
+    });
+  }
+
   /** Les questions de la consolidation qui attendent la réponse du titulaire. */
   async questions(): Promise<{ id: number; genre: string; texte: string; etat: string }[]> {
     const m = this.m;
@@ -985,11 +1087,13 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Retirer un serveur ; ses propositions en attente expirent. */
-  async retirerOutils(id: string): Promise<{ retire: true }> {
+  /** Débrancher un serveur d'outils ; « acces » dit si l'éditeur a confirmé le retrait de l'accès donné à MEGGA (RFC 7009). */
+  async retirerOutils(id: string): Promise<{ retire: true; acces?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       this.m.titulaire;
-      for (const p of await tiers.retirer(this.m, id)) await validation.expirer(this.m, p);
-      return { retire: true as const };
+      const r = await tiers.retirer(this.m, id);
+      for (const p of r.attente) await validation.expirer(this.m, p);
+      return { retire: true as const, ...(r.acces === null ? {} : { acces: r.acces ? ("retire" as const) : ("non_confirme" as const) }) };
     });
   }
 
@@ -1018,7 +1122,7 @@ export class Titulaire extends DurableObject<Env> {
       const annules = await mains.annulerTout(m);
       m.sql("UPDATE sorties SET lien = NULL");
       for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND domaine IN ('mails', 'agenda')")) await validation.expirer(m, id);
-      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est débranché.`, "notifications:texte"), Date.now());
+      if (annules) m.sql("INSERT INTO notifications (texte_c, le) VALUES (?, ?)", await m.c(`Un mail en attente n'est pas parti : ${fournisseur === "microsoft" ? "Outlook" : "Gmail"} est déconnecté.`, "notifications:texte"), Date.now());
       // Plus de Gmail : les tours du jeu en cours n'ont plus de quoi se jouer, leurs textes s'effacent.
       jeu.expirer(m, true);
       m.compter("debranchements");
@@ -1071,9 +1175,9 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
-    return this.enSerie(() => this.trancherUn(id, decision, corps));
+    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve));
   }
 
   /**
@@ -1122,9 +1226,9 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
-    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée, même si l'alarme qui l'aurait marquée n'est pas encore passée : plus rien ne part, seul « non » reste.
@@ -1134,6 +1238,12 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
+    // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
+    // valide qu'avec une authentification forte récente, quand MEGGA l'exige (PLANCHER_PREUVE, dès que la console la donne).
+    // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
+    // « inconnu ») est le plus risqué, et demande la preuve aussi.
+    if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil))
+      throw new Error("preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
@@ -1144,6 +1254,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     if (decision === "non") {
       validation.clore(m, id, "refuse");
+      // Une leçon (lot C5) : ce que le titulaire refuse.
+      await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'refuse', ?)",
         v.tache,
@@ -1155,6 +1267,7 @@ export class Titulaire extends DurableObject<Env> {
       return { etat: "refuse" };
     }
     let dist = 0;
+    const avant = typeof entree.corps === "string" ? entree.corps : undefined;
     if (decision === "modifier") {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
@@ -1163,9 +1276,31 @@ export class Titulaire extends DurableObject<Env> {
       m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", await m.c(corps, "exemples:texte"), Date.now());
     }
     mains.oublierNeuves(m);
-    await faire(m, v.outil, entree);
+    try {
+      await faire(m, v.outil, entree);
+    } catch (x) {
+      // Sans réponse du service, l'action a pu se faire : la proposition est close, écrite au journal « incertaine ». Un
+      // second « oui », ou le lot, ne la rejoue jamais.
+      if ((x as Error).message?.startsWith("incertain")) {
+        validation.clore(m, id, "incertain");
+        m.sql(
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'incertain', ?)",
+          v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+        );
+        m.compter("validations_incertaines");
+      }
+      // Refusé par le serveur tiers : ses arguments sont partis, le journal le dit ; la proposition reste, rien n'est dit fait.
+      if (x instanceof tiers.RefusTiers)
+        m.sql(
+          "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'echec', ?)",
+          v.tache, v.domaine, v.genre, await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"), Date.now(),
+        );
+      throw x;
+    }
     const resultat = decision === "modifier" ? "retouche" : enLot ? "valide_lot" : "valide";
     validation.clore(m, id, resultat);
+    // Une leçon (lot C5) : un « oui » seul, ou une retouche avec le texte d'avant ; un « oui » en lot n'apprend rien de neuf.
+    if (resultat !== "valide_lot") await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat, entree, avant });
     m.sql(
       "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, distance, le) VALUES (?, ?, ?, ?, ?, ?, ?)",
       v.tache,
@@ -1182,7 +1317,8 @@ export class Titulaire extends DurableObject<Env> {
     const attente = m.sql<{ part_le: number }>("SELECT part_le FROM sorties WHERE episode = ? AND etat = 'en_attente'", episode)[0];
     const envoi = attente ? { envoi: episode, part: new Date(attente.part_le).toISOString() } : {};
     m.compter(`validations_${resultat}`);
-    apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
+    // Un « oui » en lot n'apprend rien de neuf (C5) : il ne compte pas comme un jour d'apprentissage.
+    if (resultat !== "valide_lot") apprentissage.noter(m, resultat === "retouche" ? "retouche" : "validation");
     return { etat: resultat, distance: dist, ...envoi };
   }
 
@@ -1218,7 +1354,7 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
-  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme" }> {
+  async effacer(): Promise<{ efface: true; le: string; google?: "retire" | "non_confirme"; microsoft?: "oublie"; composio?: "retire" | "non_confirme"; outils?: "retire" | "non_confirme" }> {
     return this.enSerie(async () => {
       // Tout effacer retire aussi l'autorisation donnée à MEGGA chez Google (docs/clone-agent/04), sans attendre une panne.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -1233,10 +1369,19 @@ export class Titulaire extends DurableObject<Env> {
         j = null;
       }
       // Le reçu dit si Google a confirmé : sans confirmation, le titulaire sait qu'il peut retirer l'accès lui-même.
+      // Les retraits chez Google qui attendaient (un débranchement dont le retrait a échoué) sont réessayés, même sans compte
+      // Google branché aujourd'hui (un Outlook branché depuis, ou plus rien) : leur liste s'efface avec le reste.
+      let enAttente = false;
+      try {
+        enAttente = !!this.m.reglage("titulaire") && (await enAttenteDeRetrait(this.m));
+      } catch {
+        enAttente = false;
+      }
       let google: "retire" | "non_confirme" | undefined;
-      if (j) {
+      if (j || enAttente) {
         const avant = await reessayerRevocations(this.m).catch(() => false);
-        google = (await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false)) && avant ? "retire" : "non_confirme";
+        const actuel = j ? await this.env.RELAIS.revoquerGoogle(j.renouvellement ?? j.acces).catch(() => false) : true;
+        google = actuel && avant ? "retire" : "non_confirme";
       }
       // Les applications branchées par Composio (lot C4.6c) : leurs comptes y sont retirés, avec l'accès donné chez l'éditeur.
       // Une instance déjà effacée n'a plus de tables : rien à retirer.
@@ -1245,6 +1390,13 @@ export class Titulaire extends DurableObject<Env> {
         if (this.m.reglage("titulaire")) composio = await tiers.toutRetirerComposio(this.m).catch(() => false);
       } catch {
         composio = null;
+      }
+      // Les serveurs MCP branchés avec connexion : l'accès donné à MEGGA est retiré chez l'éditeur.
+      let outils: boolean | null = null;
+      try {
+        if (this.m.reglage("titulaire")) outils = await tiers.toutRevoquerOutils(this.m).catch(() => false);
+      } catch {
+        outils = null;
       }
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
@@ -1255,8 +1407,15 @@ export class Titulaire extends DurableObject<Env> {
         ...(google ? { google } : {}),
         ...(microsoft ? { microsoft: "oublie" as const } : {}),
         ...(composio !== null ? { composio: composio ? ("retire" as const) : ("non_confirme" as const) } : {}),
+        ...(outils !== null ? { outils: outils ? ("retire" as const) : ("non_confirme" as const) } : {}),
       };
     });
+  }
+
+  /** Le journal de confidentialité (docs/clone-agent/12) : chaque tâche, chez MEGGA ou vue pseudonymisée par un partenaire. */
+  async confidentialite() {
+    this.m.titulaire;
+    return lectures.journalConfidentialite(this.m);
   }
 
   async releve(): Promise<Record<string, number | string>> {
@@ -1276,17 +1435,25 @@ export class Titulaire extends DurableObject<Env> {
     if (!m.reglage("titulaire")) return;
     // Coupé par MEGGA : le point du jour et l'ingestion sont mis de côté (marqués, et repoussés loin : l'instance ne se
     // réveille plus pour eux), repris à la relance ; seules les propositions expirent.
-    if (m.reglage("coupe_megga") === "1")
+    if (m.brut("coupe_megga") === "1")
       m.sql(
         "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
+    // La coupure générale : les mêmes échéances attendent une heure, sans marque ; elles reprennent seules quand MEGGA la lève.
+    else if (m.reglage("coupe_megga") === "1")
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi')", Date.now() + 3600_000, Date.now());
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
       m.sql("DELETE FROM echeances WHERE id = ?", e.id);
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
-      if (e.genre === "point_du_jour") await pointDuJour(m);
+      if (e.genre === "point_du_jour") {
+        await pointDuJour(m);
+        // Les règles notées avant C4.3, sans motif : traduites à leur tour.
+        await regles.rattraper(m);
+      }
+      else if (e.genre === "traduire_regles") await this.enSerie(() => regles.traduire(m));
       // Une panne imprévue (la passerelle redéployée pendant l'appel, par exemple) ne perd pas la suite : l'échéance déjà
       // retirée est replanifiée dans une heure, au même point.
       else if (e.genre === "ingestion")
@@ -1296,6 +1463,8 @@ export class Titulaire extends DurableObject<Env> {
       else if (e.genre === "consolidation")
         await this.enSerie(async () => {
           await consolider(m);
+          // Les leçons du jour (lot C5) : décisions, préférences d'écriture, propositions d'autonomie.
+          await apprendre.apprendre(m);
           // Chaque nuit, à trois heures (heure du titulaire).
           await m.planifier("consolidation", prochainHoraire("03:00", m.config().fuseau, Date.now() + 60_000));
         }).catch(() => this.reprendre(e.genre, donnees));

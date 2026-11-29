@@ -27,7 +27,7 @@ Un clone a les clés de la vie numérique de quelqu'un. Une faille ne coûte pas
 | Zone | tout reste dans la zone du titulaire ; les fournisseurs (modèles, voix, navigateur, embeddings) sont vérifiés un par un pour chaque zone, comme le plan le prévoit déjà |
 | Données sensibles | santé, finances, opinions, vie sexuelle, données biométriques : marquées, rangées dans leur domaine, jamais utilisées ailleurs |
 | Droits | accès (le portrait et l'export), rectification (corriger), effacement (oublier, tout effacer avec un reçu), portabilité (l'export) |
-| Sous traitants | liste publique : hébergement, modèles, Composio, voix, navigateur, avatar ; un contrat de traitement avec chacun |
+| Sous traitants | un contrat de traitement avec chacun : hébergement, modèles, Composio, voix, navigateur, avatar. La politique publique en donne les catégories et les pays, jamais les noms (décision de Julien, 27.11.2026) ; les noms restent dus en privé à qui les demande (RGPD art. 15) et aux clients entreprises dans leur contrat |
 | Pas de lecture par MEGGA | même règle que pour les conversations des agents d'entreprise (décision de Julien, 20.11.2026) : le support ne lit rien sans une demande écrite du titulaire, limitée dans le temps |
 
 **À faire relire par le juriste** :
@@ -44,7 +44,7 @@ Ce qu'on en retient pour le clone, à faire confirmer par le juriste :
   - **la voix et l'avatar sont toujours signalés** (non réglable : `voix_signalee: true`) ;
   - **un appel ou une visio** commence par dire que c'est l'assistant IA du titulaire ;
   - **les textes** (mails, messages) : c'est la zone grise. Le titulaire envoie depuis son propre compte, et le texte peut avoir été relu par lui. Proposition : un réglage `signature_ia` (aucune, discrète, explicite), « discrète » par défaut (une ligne en bas, « Rédigé avec mon assistant »), et « explicite » imposée pour un envoi autonome à un tiers qui n'a jamais reçu de message du titulaire. **À trancher avec le juriste.**
-- **Une seule identité** : le clone ne nomme jamais le modèle qui le fait tourner (décision de Thomas, 21.11.2026, [11-offre-locale.md](11-offre-locale.md)), mais dit toujours qu'il est une IA, ne prétend jamais être un autre modèle, et la politique de confidentialité nomme les sous-traitants. À faire relire par le juriste avec le reste.
+- **Une seule identité** : le clone ne nomme jamais le modèle qui le fait tourner (décision de Thomas, 21.11.2026, [11-offre-locale.md](11-offre-locale.md)), mais dit toujours qu'il est une IA, ne prétend jamais être un autre modèle, et la politique de confidentialité donne les catégories de sous-traitants et leurs pays, sans les nommer (décision de Julien, 27.11.2026). À faire relire par le juriste avec le reste.
 - **Pas de catégorie interdite** : le clone ne fait ni notation sociale, ni manipulation, ni reconnaissance des émotions au travail. Le jeu « Qui a écrit ça ? » et le style ne tombent pas dans ces catégories, à confirmer.
 
 ## Les conditions des services tiers
@@ -59,8 +59,9 @@ Ce qu'on en retient pour le clone, à faire confirmer par le juriste :
 - **Chiffrement** : en transit partout ; au repos par titulaire (clé de données chiffrée par une clé de zone, dans un coffre de clés) ; effacement par destruction de la clé.
 - **Secrets** : jamais dans le contexte du modèle ; masqués à la sortie (déjà fait dans le noyau, `secret_masque`).
 - **Journal d'audit** : chaque action du clone, chaque changement d'autonomie, chaque accès d'un humain de MEGGA à une donnée de support, gardé et lisible par le titulaire.
-- **Tests de sécurité** : banc d'injections à chaque PR, test d'isolation entre titulaires à chaque PR, test d'intrusion commandé à un prestataire en phase 1 de [13](13-architecture-mondiale.md), puis chaque année (la règle strictement défensive du catalogue s'applique à nous aussi).
-- **Programme de signalement** de failles, avant le lancement public.
+- **Tests de sécurité** : banc d'injections à chaque PR, test d'isolation entre titulaires à chaque PR, test d'intrusion en boîte noire, sans le code, commandé à un prestataire en phase 1 de [13](13-architecture-mondiale.md), puis chaque année (la règle strictement défensive du catalogue s'applique à nous aussi).
+- **Programme de signalement** de failles, avant le lancement public ([22-incidents-et-signalement.md](22-incidents-et-signalement.md), § 7).
+- **Rien de visible de l'extérieur** (décision de Julien, 27.11.2026) : qui teste le site ou les modules ne doit rien apprendre. Ni nom de fournisseur, ni nom de modèle, ni morceau de code dans le site, les modules, les en-têtes, les messages d'erreur ou les réponses du clone ; aucun code ni résultat de test publié. Seul l'hébergeur reste visible dans le réseau. L'audit de ce qui se voit se fait à la fin des lots ([12](12-confidentialite.md)).
 
 ## Les mineurs et les personnes vulnérables
 

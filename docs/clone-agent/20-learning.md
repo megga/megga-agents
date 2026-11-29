@@ -115,6 +115,8 @@ La personne change ; un clone qui n'apprend plus prend du retard. Après 14 jour
 
 Avec le score, le clone dit où apprendre rapporte le plus maintenant, en un geste concret : répondre à des questions, allumer le mode Learning, jouer au jeu, brancher sa boîte, choisir ses sources, allumer l'écran. C'est la dimension dont le poids fois ce qui reste à apprendre est le plus grand ; les questions d'abord quand elles la servent et que le plafond du jour n'est pas atteint.
 
+La fidélité se prouve d'abord au jeu, tant qu'il reste une des trois parties du jour (lot C3.5). Le jeu fermé, n'importe quelle question la fait encore avancer ; puis le mode Learning ; puis « valider » : les propositions validées sans retouche, dans « À valider ». L'état donne aussi `jeu` : la boîte branchée, les parties restantes et le plafond du jour (27.11.2026, au branchement dans la console).
+
 ### Le texte du « i »
 
 Proposé pour l'écran, à relire par Julien :
@@ -180,7 +182,7 @@ Aucune migration : l'état du mode, les questions répondues, l'historique du sc
 
 | Route | Ce qu'elle fait |
 |---|---|
-| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), dernier passage en direct, historique (90 jours) |
+| `GET /apprentissage` | l'état : mode allumé ou non, canaux, accord de l'écran, score, dimensions, maturité, érosion, tendance sur 7 jours, prochain pas, questions (répondues, ouvertes, réponses du jour et plafond), jeu (boîte branchée, parties restantes aujourd'hui), ce que l'écran a déjà appris (`ecranObserve`), dernier passage en direct, historique (90 jours) |
 | `PUT /apprentissage` | `{ actif, canaux: { comptes, ecran }, accordEcran }` : allumer, éteindre, choisir ce que le mode observe ; l'écran exige `accordEcran: true` |
 | `GET /apprentissage/questions` | les cinq prochaines questions (identifiant, dimension, origine, texte, longueur minimale, et pour un rappel l'ancienne réponse), à tout moment |
 | `POST /apprentissage/questions` | `{ id, reponse }`, `{ id, passer: true }`, ou pour un rappel `{ id, garder: true }` ; rend le score avant et après |

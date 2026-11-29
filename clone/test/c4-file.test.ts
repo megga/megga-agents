@@ -8,6 +8,7 @@ import { instanceDe } from "../src/porte/instances";
 import { Magasin } from "../src/titulaire/magasin";
 import { LOT_APRES } from "../src/titulaire/validation";
 import { VERSION_SCHEMA } from "../src/titulaire/schema";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -98,6 +99,7 @@ describe("la file « À valider » (C4.1)", () => {
 
   it("une action provoquée par un mail reçu nomme ce mail ; l'archivage montre le mail archivé", async () => {
     const { jeton, titulaire } = await inscrire("c41-cause@exemple.fr");
+    await dejaFait(titulaire);
     const recu = await mailRecu(titulaire, "Lettre <info@lettre.example>", "Les nouveautés de novembre");
     await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
     expect(await outil(jeton, "archiver_mail", { id: recu })).toMatchObject({ decision: "proposer" });
@@ -142,6 +144,7 @@ describe("la file « À valider » (C4.1)", () => {
 
   it("un genre sûr se valide en lot, seulement pour les cartes vues et nées d'un réglage", async () => {
     const { jeton, titulaire } = await inscrire("c41-lot@exemple.fr");
+    await dejaFait(titulaire);
     await appel("/autonomie", jeton, { domaine: "mails", genre: "agir", niveau: "proposer" }, "PUT");
     const ids: number[] = [];
     for (let i = 0; i < 4; i++) ids.push((await outil(jeton, "archiver_mail", { id: await mailRecu(titulaire, `n${i}@lettre.example`, `Lettre ${i}`) })).aValider);

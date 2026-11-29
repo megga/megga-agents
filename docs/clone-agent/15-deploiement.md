@@ -45,6 +45,9 @@ En cas de fuite, ou par prudence :
 ## Pour la console
 
 - Pour renouveler une session, la console présente la session encore valide (`POST /interne/session` avec `titulaire` et `session`). Sans elle, c'est une connexion : l'instance la note (les 1 000 dernières), et le titulaire la voit (`GET /connexions`, l'export). Personne n'ouvre donc sa session sans qu'il le sache. Une console qui oublierait `session` noterait chaque renouvellement.
+- Pour changer le courriel d'un titulaire (docs/clone-agent/24), la console appelle `POST /interne/courriel` avec `titulaire` et `courriel`, après avoir vérifié l'adresse actuelle et la nouvelle par un code. L'annuaire change d'abord : une adresse déjà prise y est refusée (409) et rien ne change. Puis l'instance ; si elle échoue, l'annuaire reprend l'ancienne empreinte. La console révoque ensuite les sessions.
+- Pour changer le prénom d'un titulaire (docs/clone-agent/24, étape 1), la console appelle `POST /interne/prenom` avec `titulaire` et `prenom`, après la preuve d'identité. Seule l'instance le garde ; le clone l'emploie dès le message suivant.
+- L'activité de sécurité du compte (docs/clone-agent/24, étape 3) : la console dit chaque connexion de la personne et chaque modification du compte (`POST /interne/activite` avec `titulaire`, `genre`, `le`, `appareil`, `ville`). L'instance les garde chiffrés (les 1 000 derniers), le titulaire les lit (`GET /activite`, l'export). Un événement rejoué (même heure, même genre) ne compte qu'une fois ; au-delà de 7 jours, il est refusé. Jamais d'adresse IP.
 - La porte ne compte que 5 naissances par minute pour toute la console : la console filtre elle-même les inscriptions en rafale.
 
 ## Le client Google (lot C2.2)
@@ -73,6 +76,10 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 - **WhatsApp** : mis de côté (22.11.2026). Le travail fait est sur la branche `megga/clone-c1-5c`, sans PR.
 - **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis : sans lui, `/stripe` n'existe pas. Entre le premier déploiement et les secrets (étapes 4 et 5), la porte répond 503 à tout.
 - **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
+
+## Le plancher et l'authentification forte (C4, décision de Thomas du 26.11.2026)
+
+Un engagement attend toujours le « oui » du titulaire (tout outil tiers qui écrit en est un, sauf si MEGGA le classe autrement). Au plancher (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité : `auPlancher`, dans `clone/src/titulaire/tiers.ts`), avec `PLANCHER_PREUVE` à `1` (variable de la porte), ce « oui » demande en plus une authentification forte de moins de 10 minutes, quel que soit le motif de la proposition. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes de la clé d'accès ou de la double authentification) ; la porte la garde dans la session. **Laisser `PLANCHER_PREUVE` vide tant que la console ne l'envoie pas** : sinon aucun engagement ne se valide.
 
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 

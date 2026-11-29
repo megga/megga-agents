@@ -17,11 +17,23 @@ export interface Env {
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
+  /** L'envoi des courriels (Cloudflare Email Service) : ceux du parrainage. Absent (les essais), rien ne part. */
+  COURRIEL?: SendEmail;
+  /** L'expéditeur des courriels, sur notifications.megga.ai. */
+  COURRIEL_DE?: string;
   /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
   COMPOSIO?: string;
   COMPOSIO_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
+  /** « 1 » : un engagement ne se valide qu'après une authentification forte récente (la session le dit, docs/clone-agent/05). */
+  PLANCHER_PREUVE?: string;
+  /** « 1 » : la coupure générale (docs/clone-agent/22) ; chaque clone s'arrête comme coupé par MEGGA, les droits restent. */
+  COUPURE_GENERALE?: string;
+  /** Le contact du programme de signalement des failles (mailto: ou https:), pour security.txt (docs/clone-agent/22). */
+  SECURITE_CONTACT?: string;
+  /** La page publique de la politique de signalement, si elle existe. */
+  SECURITE_POLITIQUE?: string;
   CLE_ANNUAIRE: string;
   CLE_ZONE_EUROPE: string;
   CLE_ZONE_ETATS_UNIS?: string;

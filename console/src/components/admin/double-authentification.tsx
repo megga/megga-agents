@@ -1,0 +1,173 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { renderSVG } from "uqr";
+import { useDemande } from "@/components/admin/demande";
+import { ErreursChamps, Fait } from "@/components/admin/erreurs";
+import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { TS } from "@/lib/admin/textes-securite";
+import { authClient } from "@/lib/auth-client";
+import { cleDe } from "@/lib/cle-totp";
+import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { FenetrePreuve } from "@/components/compte/preuve";
+
+// La double authentification dans Mon compte (lot C1.4c) : proposée, jamais imposée. Activer : le mot de passe, le code QR
+// et le premier code, puis les codes de secours ; les autres appareils sont alors déconnectés (une session déjà ouverte ailleurs
+// n'a pas donné de code). Retirer : le mot de passe. Chaque geste se confirme. Un compte qui a déjà un facteur fort (une clé
+// d'accès, ce code) donne d'abord sa preuve, si la dernière a plus de 10 minutes (lib/auth.ts, exigerPreuve).
+
+const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+
+/**
+ * motDePasse à false : un compte sans mot de passe (né de Google, Microsoft ou Apple) active ou retire la double authentification
+ * sans en donner (lib/auth.ts, allowPasswordless) ; la preuve d'identité reste demandée.
+ */
+export function DoubleAuthentification({ active, facteurs = { cle: false, code: active }, parCourriel = false, motDePasse: avecMotDePasse = true }: {
+  active: boolean;
+  facteurs?: Facteurs;
+  parCourriel?: boolean;
+  motDePasse?: boolean;
+}) {
+  const router = useRouter();
+  const { avant, demander, fenetre } = useDemande();
+  const [motDePasse, setMotDePasse] = useState("");
+  const [uri, setUri] = useState<string | null>(null);
+  const [secours, setSecours] = useState<string[] | null>(null);
+  const [code, setCode] = useState("");
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [fait, setFait] = useState<string | null>(null);
+  const [envoi, setEnvoi] = useState(false);
+  // Le geste à refaire après la preuve d'identité.
+  const [apresPreuve, setApresPreuve] = useState<(() => Promise<void>) | null>(null);
+  const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
+
+  const geste = async (f: () => Promise<string | null>) => {
+    setEnvoi(true);
+    setErreur(null);
+    setFait(null);
+    setErreur(await f());
+    setEnvoi(false);
+  };
+
+  const commencer = (): Promise<void> =>
+    geste(async () => {
+      const { data, error } = await authClient.twoFactor.enable(avecMotDePasse ? { password: motDePasse } : {});
+      if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => commencer), null);
+      if (error || !data || !("totpURI" in data)) return TS.erreurMotDePasse;
+      setMotDePasse("");
+      setUri(data.totpURI);
+      setSecours(data.backupCodes);
+      return null;
+    });
+
+  const verifier = () =>
+    geste(async () => {
+      const { error } = await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
+      if (error) return TS.erreurCode;
+      await authClient.revokeOtherSessions();
+      setUri(null);
+      setCode("");
+      return null;
+    });
+
+  const retirer = (): Promise<void> =>
+    geste(async () => {
+      const { error } = await authClient.twoFactor.disable(avecMotDePasse ? { password: motDePasse } : {});
+      if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => retirer), null);
+      if (error) return TS.erreurMotDePasse;
+      setMotDePasse("");
+      setFait(TS.retiree);
+      router.refresh();
+      return null;
+    });
+
+  const champMotDePasse = (
+    <div className="flex max-w-[360px] flex-col gap-1.5">
+      <Label htmlFor="double-mot-de-passe" className={etiquette}>{TS.motDePasse}</Label>
+      <Input id="double-mot-de-passe" type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={champ} />
+    </div>
+  );
+
+  let corps: React.ReactNode;
+  if (uri)
+    corps = (
+      <form onSubmit={(e) => (e.preventDefault(), verifier())} className="flex flex-col gap-3">
+        <div className="w-[168px] rounded-2xl bg-white p-2" dangerouslySetInnerHTML={{ __html: qr }} />
+        <p className="m-0 text-[12.5px] text-muted-ink">
+          {TS.cle}
+          <br />
+          <code className="text-[13px] font-semibold tracking-wide text-ink select-all">{cleDe(uri)}</code>
+        </p>
+        <div className="flex max-w-[220px] flex-col gap-1.5">
+          <Label htmlFor="double-code" className={etiquette}>{TS.code}</Label>
+          <Input id="double-code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={champ} />
+        </div>
+        <ErreursChamps erreur={erreur} />
+        <div className="flex gap-2">
+          <button type="submit" disabled={envoi || !code} className={bouton}>{TS.verifier}</button>
+          <button type="button" onClick={() => (setUri(null), setSecours(null), setCode(""), setErreur(null))} className="rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover">
+            {TS.annuler}
+          </button>
+        </div>
+      </form>
+    );
+  else if (secours)
+    corps = (
+      <div className="flex flex-col gap-3">
+        <p className={etiquette + " m-0"}>{TS.codesSecours}</p>
+        <ul className="trait m-0 grid max-w-[360px] list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-2xl p-4 font-mono text-[14px] text-ink select-all">
+          {secours.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+        <div>
+          <button
+            type="button"
+            className={bouton}
+            onClick={() =>
+              demander(TS.codesNotesConfirmer, TS.codesNotes, () => {
+                setSecours(null);
+                setFait(TS.activee);
+                router.refresh();
+              })
+            }
+          >
+            {TS.codesNotes}
+          </button>
+        </div>
+      </div>
+    );
+  else
+    corps = (
+      <form onSubmit={active ? avant(TS.retirerConfirmer, TS.retirer, retirer) : avant(TS.activerConfirmer, TS.activer, commencer)} className="flex flex-col gap-3">
+        {avecMotDePasse && champMotDePasse}
+        <ErreursChamps erreur={erreur} />
+        <Fait texte={fait} />
+        <div>
+          <button type="submit" disabled={envoi || (avecMotDePasse && !motDePasse)} className={bouton}>{active ? TS.retirer : TS.activer}</button>
+        </div>
+      </form>
+    );
+
+  return (
+    <section className={cadre}>
+      {fenetre}
+      <h2 className={titreBloc}>{TS.titre}</h2>
+      {corps}
+      <FenetrePreuve
+        facteurs={facteurs}
+        parCourriel={parCourriel}
+        ouvert={apresPreuve !== null}
+        fermer={() => setApresPreuve(null)}
+        fait={async () => {
+          const f = apresPreuve;
+          setApresPreuve(null);
+          await f?.();
+        }}
+      />
+    </section>
+  );
+}

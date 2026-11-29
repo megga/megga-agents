@@ -13,7 +13,13 @@ import type { AgentVu, Memoire } from "./types";
 
 
 
-export function Console({ entreprise, agentsInitiaux }: { entreprise: string; agentsInitiaux: AgentVu[] }) {
+/** membre : le compte est membre de l'admin ; son menu y mène. image : sa photo, s'il en a une. */
+export function Console({ entreprise, image = null, agentsInitiaux, membre }: {
+  entreprise: string;
+  image?: string | null;
+  agentsInitiaux: AgentVu[];
+  membre: boolean;
+}) {
   const [agents, setAgents] = useState(agentsInitiaux);
   const [actif, setActif] = useState<string | null>(agentsInitiaux[0]?.id ?? null);
   const [studio, setStudio] = useState(false);
@@ -91,6 +97,8 @@ export function Console({ entreprise, agentsInitiaux }: { entreprise: string; ag
         nouveau={nouveau}
         apercus={apercus}
         entreprise={entreprise}
+        image={image}
+        membre={membre}
         onChoisir={setActif}
         onNouvel={ouvrirStudio}
         onChercher={ouvrirPalette}

@@ -202,6 +202,20 @@ Pour brancher Stripe, Julien :
 2. ajoute le point d'arrivée des événements `https://megga-agents.api-963.workers.dev/stripe`, avec les événements `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`, et relève son secret de signature (`whsec_…`) ;
 3. pose les deux dans l'objet de l'atelier : `PUT /admin/atelier/secrets` de la porte, `{"STRIPE_CLE": "…", "STRIPE_SIGNATURE": "…"}`, avec le jeton d'administration ; l'atelier redémarre avec eux.
 
+**Le parrainage** (27.11.2026, décisions de Thomas ; le dossier : `docs/parrainage.md` ; `atelier/parrainage.py`, `atelier/routes_parrainage.py`) : une entreprise en recommande une autre avec son code (8 caractères) ; au premier abonnement vraiment payé de la seconde (fin du paiement `paid`, ou facture payée de l'abonnement relié, jamais une recharge ni un essai à zéro), chacune reçoit des conversations, ajoutées au mois en cours comme une recharge (source `parrainage`, prix 0, une référence unique par crédit : un événement relivré ne donne rien de plus et reprend une remise arrêtée à mi-chemin). Le parrain n'est crédité que `plafond_annuel` fois (10 par défaut) par année civile (UTC) : au-delà, le parrainage passe `plafond`, le filleul reçoit tout de même les siennes. Payé par le même client Stripe que son parrain : `refuse` (`meme_client`). La fin du paiement garde l'adresse donnée à Stripe (`customer_details.email`, dans `stripe.courriel`) : les courriels du parrainage partent là, par la porte, sans jamais faire échouer le webhook.
+
+| Route | Qui | Effet |
+|---|---|---|
+| `GET /clients/{id}/parrainage` | MEGGA ou le client | `{code, message, reglage, annee: {recompenses, restants}, inscrits, recompenses, suspendu, parrain: null ou {etat}, peut_saisir}` ; le code est créé à la première lecture ; `message` (prêt à envoyer) est `null` si le code est suspendu ou le parrainage fermé ; `inscrits` compte tous ceux qui se sont rattachés à son code, `recompenses` ceux qui l'ont crédité |
+| `POST /clients/{id}/parrainage/code` | MEGGA ou le client | un nouveau code, l'ancien cesse de valoir ; `409` si MEGGA l'a suspendu ; rend la même vue |
+| `PUT /clients/{id}/parrain` | MEGGA ou le client | `{code}` : rattache ce client ; `422` code mal formé ou le sien, `404` inconnu, changé ou suspendu, `409` déjà un parrain, déjà payé (abonnement Stripe relié ou résilié, ou statut `actif`/`retard`), parrainage fermé ; rend la même vue |
+| `GET /parrainages` | MEGGA | `{reglage, totaux: {codes, inscrits, recompenses, plafond, refuses, conversations_donnees}, suspendus, parrainages: [{filleul, parrain, etat, motif, cree_le, paye_le}]}` (les plus récents d'abord) |
+| `PUT /parrainage` | MEGGA | le réglage `{actif, conversations_parrain, conversations_filleul, plafond_annuel}` (les champs donnés, les autres gardés) ; `422` s'il est invalide |
+| `POST /parrainages/{filleul}/refuser` | MEGGA | refuse un parrainage encore `inscrit` (`409` sinon, `404` inconnu) |
+| `PUT /parrainage/codes/{client}` | MEGGA | `{suspendu}` : suspend ou rétablit le code du client ; rend `{client, code, suspendu}` |
+
+`POST /clients` accepte aussi `parrain` (un code) : la réponse dit `parrainage: "rattache"`, ou `"ignore"` avec `parrainage_motif` ; un code qui ne vaut pas n'empêche jamais la création. Fermé (`actif: false`), le parrainage ne rattache plus personne et ne récompense rien : les parrainages restent `inscrit` et se récompensent au prochain événement de paiement une fois rouvert.
+
 Les signaux de sécurité viennent du journal du noyau : `secret_masque` quand une réponse portait un secret (masqué avant l'envoi), `debit_depasse` quand des messages sont arrêtés par le débit. Les installations hors Cloudflare n'entrent pas encore dans les alertes.
 
 ## Les installations hors Cloudflare (lot 6.3)

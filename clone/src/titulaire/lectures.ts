@@ -1,12 +1,15 @@
 // Ce que le titulaire lit de son instance : le portrait, « À valider », le journal, les notifications, l'export ;
 // le dossier du tour (les consignes du clone) ; et le relevé chiffré pour MEGGA, sans aucun contenu.
 
+import { traductionDe } from "./regles";
+import { ressemblance } from "./apprendre";
 import { contientA } from "../../passerelle/src/classes";
 import * as apprentissage from "./apprentissage";
 import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
+import { lireServices } from "./utilisation";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 
@@ -52,6 +55,8 @@ export async function portrait(m: Magasin, avecDecisions = true) {
       motif: r.motif_c ? await m.d(r.motif_c, "regles:motif") : null,
       active: !!r.active,
       dure: r.dure !== 0,
+      // Une règle dite en mots (lot C4.3) : à traduire, proposée (les termes à confirmer), ou consigne seulement.
+      traduction: r.motif_c ? null : await traductionDe(m, r.id),
     });
   const missions = [];
   for (const x of m.sql<{ id: number; description_c: string; corvee_c: string | null; domaine: string; frequence: string | null; autonomie: string | null; etat: string }>(
@@ -296,14 +301,20 @@ export async function exporter(m: Magasin) {
     agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
   // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
   // et son contenu est déjà dans la conversation, le journal et les mails.
-  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number }>("SELECT id, origine, etat, credits, cree_le FROM taches ORDER BY cree_le").map((t) => ({
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null }>("SELECT id, origine, etat, credits, cree_le, services FROM taches ORDER BY cree_le").map((t) => ({
     id: t.id,
     origine: t.origine,
     etat: t.etat,
     credits: t.credits,
     le: new Date(t.cree_le).toISOString(),
+    // Les applications que la tâche a utilisées (la page Utilisation).
+    services: lireServices(t.services),
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
+  const activite = await activiteDe(m, "ASC");
+  const brouillons = [];
+  for (const b of m.sql<{ id: number; texte_c: string; etat: string; cree_le: number }>("SELECT id, texte_c, etat, cree_le FROM brouillons ORDER BY id"))
+    brouillons.push({ id: b.id, texte: await m.d(b.texte_c, "brouillons:texte").catch(() => ""), etat: b.etat, le: new Date(b.cree_le).toISOString() });
   const questions = [];
   for (const q of m.sql<{ genre: string; texte_c: string; etat: string; cree_le: number }>("SELECT genre, texte_c, etat, cree_le FROM questions ORDER BY id"))
     questions.push({ genre: q.genre, texte: await m.d(q.texte_c, "questions:texte"), etat: q.etat, le: new Date(q.cree_le).toISOString() });
@@ -325,11 +336,36 @@ export async function exporter(m: Magasin) {
     agenda,
     taches,
     connexions,
+    // L'activité de sécurité du compte (docs/clone-agent/24) : les connexions de la personne et les modifications du compte.
+    activite,
     questions,
     apprentissage: await apprentissage.exporter(m),
     jeu: m.sql<{ cree_le: number; tours: number; trompes: number }>("SELECT cree_le, tours, trompes FROM jeu_parties ORDER BY id").map((x) => ({ le: new Date(x.cree_le).toISOString(), tours: x.tours, trompes: x.trompes })),
     // Les comptes branchés, sans aucun jeton.
     comptes: await comptesBranches(m),
+    // Les leçons (lot C5) : ce que le titulaire a fait de chaque proposition, et le texte d'une retouche tant qu'il est gardé.
+    lecons: await lecons(m),
+    // Le journal de confidentialité : où chaque tâche a été traitée.
+    confidentialite: await journalConfidentialite(m, -1),
+    // Les brouillons du premier service (C3.4), avec le texte gardé ou corrigé par le titulaire.
+    brouillons,
+    // Ce que le clone lit chez Google (C3.1) : le genre, la période et l'état, jamais le contenu.
+    sources: m.sql<{ genre: string; mois: number; etat: string; lus: number; depuis: number; jusqua: number }>("SELECT genre, mois, etat, lus, depuis, jusqua FROM sources ORDER BY genre").map((x) => ({
+      genre: x.genre,
+      mois: x.mois,
+      etat: x.etat,
+      lus: x.lus,
+      depuis: new Date(x.depuis).toISOString(),
+      jusqua: new Date(x.jusqua).toISOString(),
+    })),
+    // Les outils tiers branchés (C4.6) : le nom, l'adresse, l'état et la date ; jamais la connexion (ses jetons).
+    outils_tiers: m.sql<{ id: string; nom: string; url: string; etat: string; cree_le: number }>("SELECT id, nom, url, etat, cree_le FROM serveurs ORDER BY id").map((x) => ({
+      id: x.id,
+      nom: x.nom,
+      url: x.url,
+      etat: x.etat,
+      le: new Date(x.cree_le).toISOString(),
+    })),
   };
 }
 
@@ -337,8 +373,17 @@ export async function exporter(m: Magasin) {
 export function releve(m: Magasin): Record<string, number | string> {
   if (!m.reglage("titulaire")) return { initialise: 0 };
   // La version de la clé de zone : pendant une rotation, MEGGA sait combien d'instances restent à réenvelopper.
-  const r: Record<string, number | string> = { offre: m.reglage("offre") ?? "", coupe: m.reglage("coupe_megga") === "1" ? 1 : 0, cle_version: m.reglage("cle_version") ?? "v1", ...m.jauge() };
+  // coupe : la coupure de ce titulaire seul ; la coupure générale à part, pour que la fiche les distingue.
+  const r: Record<string, number | string> = {
+    offre: m.reglage("offre") ?? "",
+    coupe: m.brut("coupe_megga") === "1" ? 1 : 0,
+    coupure_generale: m.env.COUPURE_GENERALE === "1" ? 1 : 0,
+    cle_version: m.reglage("cle_version") ?? "v1",
+    ...m.jauge(),
+  };
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
+  // La ressemblance (lot C5) : la part de « oui » sans retouche et la distance des retouches, cette semaine et la précédente.
+  Object.assign(r, ressemblance(m));
   r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");
   r.faits = m.compte("SELECT COUNT(*) AS n FROM faits");
@@ -364,4 +409,59 @@ export function releve(m: Magasin): Record<string, number | string> {
   // Le mode Learning : allumé ou non, ses jours, le score arrondi (docs/clone-agent/20-learning.md).
   Object.assign(r, apprentissage.releve(m));
   return r;
+}
+
+/**
+ * Le journal de confidentialité (docs/clone-agent/12, lot C4) : pour chaque tâche, si elle est restée chez MEGGA ou si un
+ * partenaire IA externe en a vu une version pseudonymisée, et combien d'éléments ont été masqués. Jamais le nom d'un modèle
+ * (l'identité unique, docs/clone-agent/11). Les lectures de fond (ingestion, contrôles, traductions de règles) restent sur
+ * les modèles maison et n'y figurent pas.
+ */
+export async function journalConfidentialite(m: Magasin, limite = 100) {
+  const l = [];
+  for (const t of m.sql<{ id: string; origine: string; cree_le: number; exterieur: number; masques: number; cause_c: string | null }>(
+    "SELECT id, origine, cree_le, exterieur, masques, cause_c FROM taches ORDER BY cree_le DESC, rowid DESC LIMIT ?",
+    limite,
+  )) {
+    let cause: { genre: string; texte?: string } = { genre: t.origine === "contenu" ? "mail" : t.origine === "mission" ? "mission" : "demande" };
+    try {
+      const c = t.cause_c ? (JSON.parse(await m.d(t.cause_c, "taches:cause")) as { genre: string; texte?: string }) : null;
+      // Ce que le titulaire a demandé, en tête ; jamais le texte d'un mail reçu.
+      if (c) cause = c.genre === "demande" && c.texte ? { genre: "demande", texte: c.texte.slice(0, 120) } : { genre: c.genre };
+    } catch {
+      // Illisible : le genre seul.
+    }
+    l.push({ tache: t.id, le: new Date(t.cree_le).toISOString(), cause, chez: t.exterieur ? ("partenaire" as const) : ("megga" as const), masques: t.masques });
+  }
+  return { niveau: m.config().clone.niveau, taches: l };
+}
+
+/** Les leçons du titulaire (lot C5), lisibles : la situation, son geste, et le texte d'une retouche tant qu'il est gardé. */
+async function lecons(m: Magasin) {
+  const l = [];
+  for (const x of m.sql<{ resultat: string; situation_c: string; avant_c: string | null; apres_c: string | null; le: number }>("SELECT resultat, situation_c, avant_c, apres_c, le FROM lecons ORDER BY id"))
+    l.push({
+      situation: await m.d(x.situation_c, "lecons:situation"),
+      resultat: x.resultat,
+      ...(x.avant_c ? { propose: await m.d(x.avant_c, "lecons:avant") } : {}),
+      ...(x.apres_c ? { envoye: await m.d(x.apres_c, "lecons:apres") } : {}),
+      le: new Date(x.le).toISOString(),
+    });
+  return l;
+}
+
+/** Un événement de sécurité du compte (docs/clone-agent/24) : l'appareil et la ville, quand la console les connaît. */
+export type Activite = { le: string; genre: string; appareil: string | null; ville: string | null };
+
+/** L'activité de sécurité, dans l'ordre demandé ; un champ illisible devient vide, sans cacher l'événement. */
+export async function activiteDe(m: Magasin, ordre: "ASC" | "DESC"): Promise<Activite[]> {
+  const l: Activite[] = [];
+  for (const a of m.sql<{ le: number; genre: string; appareil_c: string | null; ville_c: string | null }>(`SELECT le, genre, appareil_c, ville_c FROM activite ORDER BY le ${ordre}, id ${ordre}`))
+    l.push({
+      le: new Date(a.le).toISOString(),
+      genre: a.genre,
+      appareil: a.appareil_c ? await m.d(a.appareil_c, "activite:appareil").catch(() => null) : null,
+      ville: a.ville_c ? await m.d(a.ville_c, "activite:ville").catch(() => null) : null,
+    });
+  return l;
 }

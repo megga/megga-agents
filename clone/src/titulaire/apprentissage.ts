@@ -8,10 +8,11 @@
 // réglages : aucune migration.
 
 import { contientA } from "../../passerelle/src/classes";
-import { type Acquis, calculer, type Dimension, DIMENSIONS, type Score } from "../../commun/apprentissage";
+import { type Acquis, calculer, type Dimension, DIMENSIONS, POIDS, type Score } from "../../commun/apprentissage";
 import * as banque from "./banque";
 import { jourDe } from "./banque";
 import { prochainHoraire } from "./echeances";
+import { boiteJouable, PARTIES_PAR_JOUR, partiesRestantes } from "./jeu";
 import type { Magasin } from "./magasin";
 import { contientSecret } from "./secrets";
 import { oublierVecteurs } from "./sens";
@@ -20,7 +21,7 @@ import { oublierVecteurs } from "./sens";
 export type Canal = "comptes" | "ecran";
 export const CANAUX: readonly Canal[] = ["comptes", "ecran"];
 
-interface EtatGarde {
+export interface EtatGarde {
   actif: boolean;
   canaux: Record<Canal, boolean>;
   /** L'accord exprès pour l'observation de l'écran (ms), retiré avec le canal. */
@@ -156,10 +157,22 @@ export async function etat(m: Magasin) {
   const avant = [...h].reverse().find(([j]) => j <= ilYa7) ?? h[0];
   const ouvertes = await banque.ouvertes(m, e, maintenant);
   const aujourdhui = reponsesDuJour(m, e, maintenant);
+  const boite = await boiteJouable(m);
+  // La courbe : un point par jour des 90 derniers, le dernier score connu les jours sans apprentissage ni lecture.
+  const parJour = new Map(h);
+  let dernier = [...h].reverse().find(([j]) => j < jourDe(m, maintenant - 89 * JOUR_MS))?.[1];
+  const courbe: { jour: string; score: number }[] = [];
+  for (let k = 89; k >= 0; k--) {
+    const jour = jourDe(m, maintenant - k * JOUR_MS);
+    dernier = parJour.get(jour) ?? dernier;
+    if (dernier !== undefined) courbe.push({ jour, score: dernier });
+  }
   return {
     actif: e.actif,
     canaux: e.canaux,
     accordEcran: e.accord_ecran ? new Date(e.accord_ecran).toISOString() : null,
+    // Ce que l'écran a déjà appris (des signaux ou des habitudes) : l'écran Apprendre propose alors de l'oublier.
+    ecranObserve: !!m.reglage("habitudes_c") || m.compte("SELECT COUNT(*) AS n FROM faits WHERE source = 'ecran'") > 0,
     depuis: e.active_le && e.actif ? new Date(e.active_le).toISOString() : null,
     score: s.score,
     depart: 1,
@@ -170,26 +183,38 @@ export async function etat(m: Magasin) {
     maturite: s.maturite,
     joursApprentissage: e.jours,
     joursSansApprendre: e.dernier ? Math.floor((maintenant - e.dernier) / JOUR_MS) : null,
-    prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui),
+    prochainPas: prochainPas(m, e, s, ouvertes, aujourdhui, boite),
     questions: { repondues: Object.keys(e.repondues).length, ouvertes: ouvertes.length, aujourdhui, parJour: REPONSES_PAR_JOUR },
+    // Le jeu « Qui a écrit ça ? » : la boîte qu'il lit, et les parties qu'on peut encore commencer aujourd'hui.
+    jeu: { boite, restantes: partiesRestantes(m), parJour: PARTIES_PAR_JOUR },
     direct: e.direct ? new Date(e.direct).toISOString() : null,
-    historique: h.slice(-90).map(([jour, score]) => ({ jour, score })),
+    historique: courbe,
   };
 }
 
 /**
  * Ce que le titulaire peut faire maintenant pour faire monter le score le plus : un geste concret. Les questions d'abord quand
- * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte.
+ * elles servent la dimension qui rapporte le plus ; sinon le mode Learning, le jeu ou le branchement de la boîte. La fidélité
+ * se prouve au jeu (tant qu'il reste une partie aujourd'hui), puis par les propositions validées sans retouche (« valider »).
  */
-function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number): { dimension: Dimension; geste: string } {
+export function prochainPas(m: Magasin, e: EtatGarde, s: Score, ouvertes: banque.Question[], aujourdhui: number, boiteMail: boolean): { dimension: Dimension; geste: string } {
   const d = s.prochaine;
-  const questions = aujourdhui < REPONSES_PAR_JOUR && ouvertes.some((q) => q.dimension === d);
-  const boite = m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
-  if (d === "fidelite") return { dimension: d, geste: boite ? "jeu" : "brancher" };
+  const reste = aujourdhui < REPONSES_PAR_JOUR;
+  // La fidélité n'a pas de questions : quand le jeu est fermé pour aujourd'hui, n'importe quelle question fait encore avancer.
+  const questions = reste && (d === "fidelite" ? ouvertes.length > 0 : ouvertes.some((q) => q.dimension === d));
+  // Le jeu lit la boîte mail (boiteMail) ; les sources, n'importe quel compte branché.
+  const boite = boiteMail;
+  if (d === "fidelite" && (!boite || partiesRestantes(m) > 0)) return { dimension: d, geste: boite ? "jeu" : "brancher" };
   if (questions) return { dimension: d, geste: "questions" };
   if (!e.actif) return { dimension: d, geste: "activer" };
   if (d === "habitudes" && !e.canaux.ecran) return { dimension: d, geste: "ecran" };
-  return { dimension: d, geste: boite ? "sources" : "brancher" };
+  if (d === "fidelite") return { dimension: d, geste: "valider" };
+  return { dimension: d, geste: boiteBranchee(m) ? "sources" : "brancher" };
+}
+
+/** Un compte branché (Google ou Microsoft) : ses sources se choisissent. */
+function boiteBranchee(m: Magasin): boolean {
+  return m.sql("SELECT 1 FROM comptes WHERE fournisseur IN ('google', 'microsoft')").length > 0;
 }
 
 export interface Reglage {
@@ -250,7 +275,8 @@ export async function seance(m: Magasin) {
   const aujourdhui = reponsesDuJour(m, e, maintenant);
   const rang = (q: banque.Question) => (e.passees.includes(q.id) ? 1000 : 0) + banque.ORIGINES.indexOf(q.origine);
   const parDimension = new Map<string, banque.Question[]>();
-  const dims = [...new Set(ouvertes.map((q) => q.dimension))].sort((a, b) => s.dimensions[a] - s.dimensions[b]);
+  // La moins connue d'abord ; à égalité, celle qui pèse le plus dans le score (celle que le prochain pas annonce).
+  const dims = [...new Set(ouvertes.map((q) => q.dimension))].sort((a, b) => s.dimensions[a] - s.dimensions[b] || POIDS[b] - POIDS[a]);
   for (const d of dims)
     parDimension.set(
       d,

@@ -5,9 +5,10 @@
 import { fuseauConnu } from "../commun/config";
 import { estOffre, type Offre } from "../commun/offres";
 import type { Env } from "./env";
-import { signer, verifier } from "./porte/session";
+import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import * as parrainage from "./porte/parrainage";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -88,11 +89,11 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   const courriel = texte(c.courriel, "courriel", 254).toLowerCase();
   if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
   const prenom = texte(c.prenom, "prénom", 40);
-  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom)) throw new Refus("prénom invalide");
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
   const pays = texte(c.pays, "pays", 2);
   const consentements = (c.consentements ?? {}) as Record<string, unknown>;
   if (consentements.traitement !== true || consentements.comptes !== true)
-    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous brancherez.");
+    throw new Refus("Deux accords sont nécessaires : le traitement de vos données pour créer votre clone, et la lecture des comptes que vous connecterez.");
 
   let fuseau: string | undefined;
   if (c.fuseau !== undefined) {
@@ -109,7 +110,10 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   // Pour la console, la naissance se rejoue sans dommage : un appel dont la réponse s'est perdue retrouve le même titulaire.
   if (!avecSession) {
     const deja = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE empreinte_courriel = ? AND etat = 'actif'").bind(empreinte).first<{ id: string; zone: string }>();
-    if (deja) return reponse({ titulaire: deja.id, zone: deja.zone, deja: true });
+    if (deja) {
+      const p = await parrainage.rattacher(env, deja.id, c.parrain, true);
+      return reponse({ titulaire: deja.id, zone: deja.zone, deja: true, ...(p ? { parrainage: p } : {}) });
+    }
   }
   const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
   if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
@@ -136,7 +140,10 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(titulaire).run();
     throw e;
   }
-  return reponse({ titulaire, zone: choix.zone.nom, ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom) } : {}) }, 201);
+  // Le parrainage (docs/parrainage.md) : un code mauvais ou une panne n'empêchent jamais la naissance.
+  const p = await parrainage.rattacher(env, titulaire, c.parrain);
+  // L'inscription d'essai vaut une authentification forte : le titulaire vient de prouver qui il est.
+  return reponse({ titulaire, zone: choix.zone.nom, ...(p ? { parrainage: p } : {}), ...(avecSession ? { jeton: await signer(env.CLE_SESSION, titulaire, choix.zone.nom, Date.now(), { f: Date.now() }) } : {}) }, 201);
 }
 
 /**
@@ -163,6 +170,81 @@ const ligneActive = (env: Env, titulaire: string) =>
   env.ANNUAIRE.prepare("SELECT id, zone, generation, vu_le FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<Ligne>();
 
 /**
+ * La nouvelle adresse d'un titulaire (docs/clone-agent/24, « Changer d'e-mail ») : la console l'a vérifiée (un code à l'adresse
+ * actuelle, un code à la nouvelle). L'annuaire d'abord : son empreinte reste unique, et une adresse déjà prise est refusée
+ * (409) sans que rien change. Puis l'instance, qui reconnaît son titulaire dans les mails ; si elle échoue, l'annuaire reprend
+ * l'ancienne empreinte. Rejoué avec la même adresse, rien ne change. La console révoque ensuite les sessions.
+ */
+async function changerCourriel(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const courriel = texte(corps.courriel, "courriel", 254).toLowerCase();
+  if (!COURRIEL.test(courriel)) throw new Refus("courriel invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone, empreinte_courriel FROM titulaires WHERE id = ? AND etat = 'actif'")
+    .bind(titulaire)
+    .first<{ id: string; zone: string; empreinte_courriel: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  const empreinte = await hmac(env.CLE_ANNUAIRE, `courriel:${courriel}`);
+  try {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(empreinte, ligne.id).run();
+  } catch {
+    throw new Refus("adresse indisponible", 409);
+  }
+  try {
+    await (await instance(env, ligne.id, ligne.zone)).changerCourriel(courriel);
+  } catch (e) {
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(ligne.empreinte_courriel, ligne.id).run();
+    throw e;
+  }
+  return reponse({ change: true });
+}
+
+/** Un prénom : des lettres, l'apostrophe, l'espace et le trait d'union, 40 au plus. */
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+
+/**
+ * Le nouveau prénom d'un titulaire (docs/clone-agent/24, étape 1), dit par la console après la preuve d'identité : celui de
+ * l'instance, que le clone emploie. L'annuaire ne le garde pas.
+ */
+async function changerPrenom(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const prenom = texte(corps.prenom, "prénom", 40).trim();
+  if (!PRENOM.test(prenom)) throw new Refus("prénom invalide");
+  const ligne = await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(titulaire).first<{ id: string; zone: string }>();
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).changerPrenom(prenom);
+  return reponse({ change: true });
+}
+
+/** Les genres d'événement que la console dit (docs/clone-agent/24) : des mots courts, jamais un texte libre. */
+const GENRE_ACTIVITE = /^[a-z][a-z_]{1,39}$/;
+/** Un événement rejoué par la console arrive au plus 7 jours après : au-delà, il est refusé. */
+const ACTIVITE_RETARD_MS = 7 * 24 * 3600_000;
+
+/**
+ * Un événement de sécurité du compte (docs/clone-agent/24, étape 3), dit par la console : une connexion de la personne, une
+ * modification du compte. L'appareil et la ville sont des textes courts, jamais une adresse IP. L'heure est celle de
+ * l'événement (la console rejoue ce que l'instance n'a pas reçu), jamais dans le futur ni plus vieille que 7 jours.
+ */
+async function noterActivite(env: Env, r: Request): Promise<Response> {
+  const corps = await lireCorps(r);
+  const titulaire = texte(corps.titulaire, "titulaire", 64);
+  const genre = texte(corps.genre, "genre", 40);
+  if (!GENRE_ACTIVITE.test(genre)) throw new Refus("genre invalide");
+  const facultatif = (v: unknown, nom: string) => (v === undefined || v === null || v === "" ? undefined : texte(v, nom, 80));
+  const appareil = facultatif(corps.appareil, "appareil");
+  const ville = facultatif(corps.ville, "ville");
+  const maintenant = Date.now();
+  const le = corps.le === undefined ? maintenant : Number(corps.le);
+  if (!Number.isInteger(le) || le > maintenant + 60_000 || maintenant - le > ACTIVITE_RETARD_MS) throw new Refus("heure invalide");
+  const ligne = await ligneActive(env, titulaire);
+  if (!ligne) return erreur("titulaire introuvable", 404);
+  await (await instance(env, ligne.id, ligne.zone)).noterActivite({ le, genre, appareil, ville });
+  return reponse({ note: true });
+}
+
+/**
  * Les gestes de la console sur un titulaire qu'elle a fait naître : lui ouvrir une session (courte), révoquer toutes ses
  * sessions (déconnexion, mot de passe ou double authentification changés), ou l'effacer avec son compte.
  */
@@ -176,14 +258,18 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
     if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
-    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS }) });
+    // L'authentification forte que la console vient de faire (clé d'accès, double authentification), en millisecondes ; sinon,
+    // celle de la session renouvelée. Jamais dans le futur, jamais plus vieille que la session elle-même.
+    const dite = Number(corps.forte_le);
+    const f = Number.isFinite(dite) && dite <= Date.now() && Date.now() - dite < 12 * 3600_000 ? dite : actuelle && actuelle.t === ligne.id ? actuelle.f : undefined;
+    return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS, ...(f ? { f } : {}) }) });
   }
   if (geste === "revoquer") {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET generation = generation + 1 WHERE id = ?").bind(ligne.id).run();
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -198,10 +284,17 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   } catch {
     return erreur("trop grand", 413);
   }
-  const parties = Object.fromEntries((r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]));
-  const t = Number(parties.t);
-  if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !parties.v1 || !egal(parties.v1, await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`))) return erreur("signature invalide", 401);
-  const evt = JSON.parse(brut) as { id?: string; type: string; data: { object: { metadata?: Record<string, string>; customer?: string } } };
+  const parties = (r.headers.get("stripe-signature") ?? "").split(",").map((p) => p.split("=") as [string, string]);
+  const t = Number(parties.find(([k]) => k === "t")?.[1]);
+  // Pendant le changement d'un secret, Stripe signe avec chacun (un « v1 » par secret actif) : une seule qui va suffit.
+  const v1 = parties.filter(([k, v]) => k === "v1" && v).map(([, v]) => v).slice(0, 5);
+  const attendue = await hmac(env.STRIPE_SIGNATURE, `${t}.${brut}`);
+  if (!t || Math.abs(Date.now() / 1000 - t) > 300 || !v1.length || !v1.some((v) => egal(v, attendue))) return erreur("signature invalide", 401);
+  const evt = JSON.parse(brut) as {
+    id?: string;
+    type: string;
+    data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string; amount_paid?: number; amount_total?: number } };
+  };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
@@ -211,13 +304,27 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const stub = await instance(env, ligne.id, ligne.zone);
   // L'instance applique l'événement une seule fois et rend son offre ; l'annuaire la recopie ensuite. Un événement relivré
   // (Stripe le signe à nouveau) ne change donc rien, et une écriture de l'annuaire manquée se rattrape à la relivraison.
-  const paiement = evt.type === "checkout.session.completed" || evt.type === "invoice.paid";
+  // Un paiement encaissé seulement : un prélèvement SEPA ou un virement rend la session « completed » mais « unpaid » ; il ne
+  // compte qu'à « async_payment_succeeded » (relecture de l'audit, 25.11.2026).
+  const paiement =
+    (evt.type === "checkout.session.completed" && (evt.data.object.payment_status ?? "paid") !== "unpaid") ||
+    evt.type === "checkout.session.async_payment_succeeded" ||
+    evt.type === "invoice.paid";
   const f = paiement && meta.recharge === "1" ? { recharge: true } : paiement && estOffre(meta.offre) ? { offre: meta.offre as Offre } : evt.type === "customer.subscription.deleted" ? { offre: "free" as Offre } : null;
   if (f) {
     const offre = await stub.appliquerFacturation(evt.id, f);
     await env.ANNUAIRE.prepare("UPDATE titulaires SET offre = ?, stripe_client = COALESCE(?, stripe_client) WHERE id = ?")
       .bind(offre, paiement ? (evt.data.object.customer ?? null) : null, ligne.id)
       .run();
+    // Le parrainage (docs/parrainage.md) : au paiement réel d'une offre, jamais d'une recharge ni d'un essai gratuit. Un
+    // don en échec rend 503 : Stripe relivre, et seul ce qui manque est repris.
+    if (paiement && "offre" in f && f.offre !== "free" && parrainage.paiementReel(evt.data.object))
+      try {
+        await parrainage.recompenser(env, ligne.id);
+      } catch {
+        console.log(JSON.stringify({ porte: "parrainage-recompense-en-panne" }));
+        return erreur("parrainage à reprendre", 503);
+      }
   }
   return reponse({ recu: true });
 }
@@ -244,6 +351,18 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));
   }
+  // Le parrainage (docs/parrainage.md) : les totaux et la liste, suspendre un code, refuser un parrainage encore inscrit.
+  if (r.method === "GET" && chemin === "/interne/admin/parrainages") return reponse(await parrainage.releveAdmin(env));
+  if (r.method === "POST" && chemin === "/interne/admin/parrainages/code") {
+    const c = await lireCorps(r);
+    if (typeof c.suspendu !== "boolean") throw new Refus("suspendu : vrai ou faux");
+    return (await parrainage.suspendre(env, texte(c.titulaire, "titulaire", 64), c.suspendu)) ? reponse({ suspendu: c.suspendu }) : erreur("titulaire introuvable", 404);
+  }
+  if (r.method === "POST" && chemin === "/interne/admin/parrainages/refuser") {
+    const fait = await parrainage.refuser(env, texte((await lireCorps(r)).filleul, "filleul", 64));
+    if (fait === "introuvable") return erreur("parrainage introuvable", 404);
+    return fait === "refuse" ? reponse({ refuse: true }) : erreur("Ce parrainage n'est plus inscrit : il ne peut plus être refusé.", 409);
+  }
   return erreur("introuvable", 404);
 }
 
@@ -255,6 +374,20 @@ async function releves(env: Env, r: Request): Promise<Response> {
   return reponse(l);
 }
 
+/** Le fichier security.txt (RFC 9116), valable six mois à partir de chaque lecture ; absent sans contact posé. */
+function securiteTxt(env: Env): Response {
+  const contact = env.SECURITE_CONTACT ?? "";
+  if (!/^(mailto:[^\s@]+@[^\s@]+\.[a-z]{2,}|https:\/\/\S+)$/i.test(contact)) return new Response("introuvable", { status: 404 });
+  const expire = new Date(Date.now() + 180 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const lignes = [
+    `Contact: ${contact}`,
+    `Expires: ${expire}`,
+    "Preferred-Languages: fr, en",
+    ...(env.SECURITE_POLITIQUE && /^https:\/\/\S+$/.test(env.SECURITE_POLITIQUE) ? [`Policy: ${env.SECURITE_POLITIQUE}`] : []),
+  ];
+  return new Response(`${lignes.join("\n")}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=86400" } });
+}
+
 async function route(env: Env, r: Request): Promise<Response> {
   const url = new URL(r.url);
   const chemin = url.pathname;
@@ -264,6 +397,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     console.log(JSON.stringify({ porte: "secrets-absents" }));
     return erreur("indisponible", 503);
   }
+  // Le programme de signalement des failles (docs/clone-agent/22, RFC 9116) : où écrire, tant que MEGGA a posé un contact.
+  if (r.method === "GET" && (chemin === "/.well-known/security.txt" || chemin === "/security.txt")) return securiteTxt(env);
   const tropVite = () => {
     const rep = erreur("trop de requêtes", 429);
     rep.headers.set("retry-after", "60");
@@ -281,8 +416,11 @@ async function route(env: Env, r: Request): Promise<Response> {
   if (r.method === "POST" && chemin === "/inscription") return env.MODE === "essai" ? naissance(env, await lireCorps(r), true) : erreur("introuvable", 404);
   // Les routes des essais (docs/clone-agent/17-essais-c3.md) : en ligne, elles n'existent pas, avant même la session.
   if (chemin.startsWith("/essais/") && env.MODE !== "essai") return erreur("introuvable", 404);
-  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer"].includes(chemin)) {
+  if (r.method === "POST" && ["/interne/titulaires", "/interne/session", "/interne/revoquer", "/interne/effacer", "/interne/courriel", "/interne/prenom", "/interne/activite"].includes(chemin)) {
     if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    if (chemin === "/interne/courriel") return changerCourriel(env, r);
+    if (chemin === "/interne/prenom") return changerPrenom(env, r);
+    if (chemin === "/interne/activite") return noterActivite(env, r);
     if (chemin !== "/interne/titulaires") return gesteDeLaConsole(env, r, chemin.slice("/interne/".length) as "session" | "revoquer" | "effacer");
     // Les naissances ont leur propre débit : une console en boucle ne vide pas les places gratuites du mois d'un coup.
     // En essai, les parcours font naître bien plus de 5 titulaires par minute : la limite n'y joue pas.
@@ -385,6 +523,11 @@ async function route(env: Env, r: Request): Promise<Response> {
       if (!Number.isInteger(c.tour) || (c.choix !== "a" && c.choix !== "b")) throw new Refus("tour ou choix invalide");
       return reponse(await moi.repondreJeu(c.tour as number, texte(c.choix, "choix", 1), c.remarque === undefined ? undefined : texte(c.remarque, "remarque", 300)));
     }
+    case "POST /jeu/remarque": {
+      const c = await lireCorps(r);
+      if (!Number.isInteger(c.tour)) throw new Refus("tour invalide");
+      return reponse(await moi.remarquerJeu(c.tour as number, texte(c.remarque, "remarque", 300)));
+    }
     case "POST /essais/ecart": {
       // Les essais seulement (docs/clone-agent/17-essais-c3.md) : en ligne, la route n'existe pas (plus haut).
       const n = Number((await lireCorps(r)).n);
@@ -468,6 +611,19 @@ async function route(env: Env, r: Request): Promise<Response> {
       const c = await lireCorps(r);
       return reponse({ id: await moi.ajouterRegle({ texte: texte(c.texte, "texte", 500), domaine: typeof c.domaine === "string" ? c.domaine : undefined, motif: typeof c.motif === "string" ? c.motif : undefined }) }, 201);
     }
+    case "POST /regles/:id": {
+      // La traduction d'une règle dite en mots (lot C4.3) : « accepter » (telle quelle, ou avec un motif écrit par le
+      // titulaire), ou « consigne » (elle ne bloque rien).
+      const c = await lireCorps(r);
+      if (c.decision !== "accepter" && c.decision !== "consigne") throw new Refus("decision : accepter ou consigne");
+      return reponse(
+        await moi.trancherRegle(id, {
+          decision: c.decision,
+          ...(typeof c.motif === "string" ? { motif: c.motif.slice(0, 200) } : {}),
+          ...(c.domaine === null || typeof c.domaine === "string" ? { domaine: c.domaine as string | null } : {}),
+        }),
+      );
+    }
     case "POST /messages":
       return reponse(await moi.message(texte((await lireCorps(r)).texte, "texte")));
     case "GET /a-valider":
@@ -482,7 +638,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
-      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined));
+      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session)));
     }
     case "GET /conversation": {
       const avant = Number(url.searchParams.get("avant"));
@@ -490,15 +646,29 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "GET /connexions":
       return reponse(await moi.connexions());
+    case "GET /activite":
+      return reponse(await moi.activite());
+    case "GET /utilisation":
+      return reponse(await moi.utilisation());
     case "GET /journal":
       return reponse(await moi.journal());
     case "POST /journal/:id/annuler":
       return reponse(await moi.annulerEnvoi(id));
     case "GET /notifications":
       return reponse(await moi.notifications());
+    // Le parrainage (docs/parrainage.md) : il vit dans l'annuaire, la porte répond sans réveiller l'instance.
+    case "GET /parrainage":
+      return reponse(await parrainage.etat(env, ligne.id));
+    case "POST /parrainage/code": {
+      const code = await parrainage.changerCode(env, ligne.id);
+      if (!code) return erreur("Votre code de parrainage est suspendu par MEGGA : vous ne pouvez pas en créer un autre.", 409);
+      return reponse(await parrainage.etat(env, ligne.id));
+    }
     case "POST /pause":
       await moi.regler({ pause: (await lireCorps(r)).pause === true });
       return reponse(await moi.etat());
+    case "GET /confidentialite":
+      return reponse(await moi.confidentialite());
     case "POST /confidentialite": {
       const niveau = (await lireCorps(r)).niveau;
       if (niveau !== "standard" && niveau !== "strict") throw new Refus("niveau : standard ou strict");
@@ -509,7 +679,7 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.exporter());
     case "DELETE /compte": {
       const recu = await moi.effacer();
-      await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id).run();
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {

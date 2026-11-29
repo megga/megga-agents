@@ -28,10 +28,22 @@ export function cleAdresse(adresse: string): string {
  * d'Internet. Un appel par liaison de service n'en a pas : il ne doit jamais passer par ces routes publiques.
  */
 export async function parAdresse(env: Env, r: Request): Promise<"passe" | "trop" | "sans-adresse"> {
-  // Avec la « Pseudo IPv4 » de Cloudflare, cf-connecting-ip porte une fausse IPv4 : la vraie IPv6 est à côté.
-  const adresse = r.headers.get("cf-connecting-ipv6") ?? r.headers.get("cf-connecting-ip");
+  const adresse = adresseClient(r);
   if (!adresse) return env.MODE === "essai" ? "passe" : "sans-adresse";
   return (await env.DEBIT_ADRESSE.limit({ key: await hmac(env.CLE_ANNUAIRE, `adresse:${cleAdresse(adresse)}`) })).success ? "passe" : "trop";
+}
+
+/**
+ * L'adresse du client, posée par Cloudflare. cf-connecting-ip d'abord : Cloudflare l'écrit toujours, un client ne la choisit
+ * pas. cf-connecting-ipv6 seulement quand cf-connecting-ip est une adresse de la classe E (240.0.0.0/4) : la « Pseudo IPv4 »
+ * en mode « Overwrite Headers », où Cloudflare garde la vraie IPv6 à côté. Sinon, cet en-tête peut venir du client, qui en
+ * changerait à chaque requête pour échapper au débit (relecture de l'audit, 26.11.2026 ; docs de Cloudflare, Pseudo IPv4).
+ */
+export function adresseClient(r: Request): string | null {
+  const ip = r.headers.get("cf-connecting-ip");
+  const premier = Number(ip?.match(/^(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/)?.[1]);
+  if (ip && premier >= 240 && premier <= 255) return r.headers.get("cf-connecting-ipv6") ?? ip;
+  return ip;
 }
 
 export async function parTitulaire(env: Env, titulaire: string): Promise<boolean> {
