@@ -3,7 +3,7 @@
 // l'alarme, la demande d'export et la surveillance, la restauration, les routes d'administration.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Atelier, jetonInterne } from "../src/agent.js";
+import { AgentEurope, Atelier, OUTILS_DE_LA_BASE, jetonInterne } from "../src/agent.js";
 import { recevoir } from "../src/index.js";
 import { R2Simule } from "./outils/r2.js";
 
@@ -105,6 +105,14 @@ async function migrerJusquALaBascule(o) {
   await servirEtape(o, verificationReussie());
   await o.a.alarm(); // la bascule
 }
+
+test("l'atelier reçoit tels quels les outils de la base des cellules des clients (les mêmes fonctions)", () => {
+  assert.equal(OUTILS_DE_LA_BASE.length, 15);
+  for (const nom of OUTILS_DE_LA_BASE) {
+    assert.equal(typeof Atelier.prototype[nom], "function", nom);
+    assert.equal(Atelier.prototype[nom], AgentEurope.prototype[nom], nom);
+  }
+});
 
 test("le gel de l'atelier : Stripe et les pilotes reçoivent 503 avec un délai, rien ne démarre", async () => {
   const o = atelier();

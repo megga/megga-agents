@@ -743,8 +743,16 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) == 503
     assert FaussePorteHttp.courriels == [], "aucun e-mail du parrainage avant la recopie confirmée"
     b.harnais("retenir?ms=0")
-    # Relivré par Stripe : acquitté, sans rien retraiter ; les e-mails partent après la recopie, une fois.
-    assert _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) == 200
+    # Relivré par Stripe (ses relances, de plus en plus espacées) : 503 tant que Litestream rattrape l'envoi retenu, puis
+    # acquitté, sans rien retraiter ; les e-mails partent après la recopie, une seule fois.
+    t = time.monotonic()
+    relivraisons = 1
+    while _stripe(b, "invoice.paid", paiement_f1, "evt_paye_f1", delai=60) != 200:
+        assert time.monotonic() - t < 120, "la recopie n'est pas revenue"
+        assert FaussePorteHttp.courriels == []
+        relivraisons += 1
+        time.sleep(2)
+    mesures["recopie_revenue_s"], mesures["relivraisons"] = round(time.monotonic() - t, 1), relivraisons
     assert sorted(FaussePorteHttp.courriels) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
                                                  ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
     # Acquitté, puis une panne brutale tout de suite : rien de ce qui a été acquitté ne se perd (le RPO nul de 2.2).
@@ -793,3 +801,41 @@ def test_l_atelier_de_bout_en_bout(banc_atelier, neon, monkeypatch):
     if os.environ.get("MEGGA_ATELIER_SORTIE"):
         with open(os.environ["MEGGA_ATELIER_SORTIE"], "w") as f:
             json.dump({"quand": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **mesures}, f, ensure_ascii=False, indent=2)
+
+
+def test_le_journal_de_pilotage_suit_aussi_l_atelier():
+    """scripts/suivre_migration.py (déroulé 12) : « atelier » désigne l'atelier (un identifiant réservé, jamais celui d'un
+    client) et se lit sur /admin/atelier/base. Avant : /admin/clients/atelier/base, un 404, l'outil aveugle."""
+    import importlib.util
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from test_amorce import RACINE
+
+    chemins = []
+
+    class Porte(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            chemins.append(self.path)
+            corps = json.dumps({"recopie": {"migration": None}}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(corps)))
+            self.end_headers()
+            self.wfile.write(corps)
+
+        def log_message(self, *_):
+            pass
+
+    serveur = ThreadingHTTPServer(("127.0.0.1", 0), Porte)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    try:
+        spec = importlib.util.spec_from_file_location("suivre", os.path.join(RACINE, "scripts", "suivre_migration.py"))
+        suivre = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(suivre)
+        porte = f"http://127.0.0.1:{serveur.server_address[1]}"
+        suivre.lire_base(porte, "atelier", "jeton-essai")
+        suivre.lire_base(porte, "canari", "jeton-essai")
+    finally:
+        serveur.shutdown()
+    assert chemins == ["/admin/atelier/base", "/admin/clients/canari/base"]
