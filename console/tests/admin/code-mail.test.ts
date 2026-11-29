@@ -1,0 +1,144 @@
+import { betterAuth } from "better-auth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PATCH as changerNom } from "@/app/api/admin/compte/route";
+import { POST as codeMail } from "@/app/api/equipe/code-mail/route";
+import { gardePage } from "@/lib/admin/garde";
+import { TA } from "@/lib/admin/textes";
+import { codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
+import type { Base } from "@/lib/donnees/base";
+import { TC } from "@/lib/textes-clone";
+import { baseEssai, membre } from "./aides";
+
+// Un membre de l'équipe entré par son mot de passe seul donne ensuite un code reçu par e-mail (décision de Julien du
+// 29.11.2026) : sa session l'attend, l'admin reste fermée jusque-là (pages et routes), et la connexion se note au journal
+// quand le code est bon. La clé d'accès et le code de l'application n'en demandent pas ; un client non plus.
+
+const SECRET = "secret-des-essais-de-la-console-assez-long";
+const creerAuth = (b: Base) => betterAuth({ ...optionsAuth(b, { CONSOLE_INSCRIPTION: "ouverte" }), secret: SECRET });
+
+const etat = vi.hoisted(() => ({
+  db: undefined as unknown as Base,
+  auth: undefined as unknown as { api: { getSession: (o: { headers: Headers }) => Promise<unknown> } },
+  courante: null as unknown,
+  mails: [] as { a: string; texte: string }[],
+}));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+  notFound: () => {
+    throw new Error("404");
+  },
+}));
+vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
+vi.mock("@/lib/auth", async (original) => ({
+  ...(await original<typeof import("@/lib/auth")>()),
+  auth: () => etat.auth,
+  sessionDe: async (r: Request) => etat.auth.api.getSession({ headers: r.headers }),
+  session: async () => etat.courante,
+}));
+vi.mock("@/lib/courriel", () => ({
+  envoyer: async (m: { a: string; texte: string }) => {
+    etat.mails.push(m);
+  },
+}));
+
+let auth: ReturnType<typeof creerAuth>;
+beforeEach(async () => {
+  etat.db = await baseEssai();
+  auth = creerAuth(etat.db);
+  etat.auth = auth as never;
+  etat.courante = null;
+  etat.mails = [];
+});
+
+const MDP = "un-bon-mot-de-passe";
+async function inscrire(email: string) {
+  return (await auth.api.signUpEmail({ body: { name: "Chef", email, password: MDP } })).user.id;
+}
+/** La connexion par mot de passe, comme l'entrée de l'équipe : le cookie de la session. */
+async function connecter(email: string): Promise<string> {
+  const r = await auth.handler(new Request("http://localhost/api/auth/sign-in/email", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({ email, password: MDP }),
+  }));
+  expect(r.status).toBe(200);
+  return r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+}
+const lireSession = (cookie: string) => auth.api.getSession({ headers: new Headers({ cookie }) });
+const appel = (cookie: string, corps: unknown, origine = "http://localhost") =>
+  codeMail(new Request("http://localhost/api/equipe/code-mail", { method: "POST", headers: { "content-type": "application/json", origin: origine, cookie }, body: JSON.stringify(corps) }));
+const journal = () => etat.db.tous<{ action: string; resultat: string; detail: string | null }>("SELECT action, resultat, detail FROM admin_journal ORDER BY id");
+const nom = (cookie: string) =>
+  changerNom(new Request("http://localhost/api/admin/compte", { method: "PATCH", headers: { "content-type": "application/json", origin: "http://localhost", cookie }, body: JSON.stringify({ nom: "Chef Renommé" }) }), { params: Promise.resolve({}) });
+
+describe("le code reçu par e-mail de l'équipe", () => {
+  it("un membre entré par son mot de passe : l'admin attend le code ; le bon code l'ouvre et se note au journal", async () => {
+    const id = await inscrire("chef@megga.test");
+    await membre(etat.db, { utilisateur: id, role: "superadmin" });
+    const cookie = await connecter("chef@megga.test");
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(true);
+    expect(await journal()).toEqual([]); // la connexion se note au code, pas avant
+
+    // Les routes de l'admin refusent, les pages mènent au code.
+    const refus = await nom(cookie);
+    expect(refus.status).toBe(401);
+    expect(await refus.json()).toEqual({ erreur: TA.codeMailAttendu });
+    etat.courante = await lireSession(cookie);
+    await expect(gardePage()).rejects.toThrow(`redirect:${PAGE_CODE_MAIL}`);
+
+    // Le code part à l'adresse du compte ; un code faux est refusé et noté, le bon ouvre la session.
+    expect((await appel(cookie, { geste: "envoyer" })).status).toBe(204);
+    expect(etat.mails.map((m) => m.a)).toEqual(["chef@megga.test"]);
+    const code = /(\d{6})/.exec(etat.mails[0].texte)![1];
+    const faux = code === "000000" ? "111111" : "000000";
+    const r1 = await appel(cookie, { geste: "verifier", code: faux });
+    expect(r1.status).toBe(400);
+    expect(await r1.json()).toEqual({ erreur: TC.erreurCode });
+    expect((await appel(cookie, { geste: "verifier", code })).status).toBe(204);
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(false);
+    expect((await journal()).map((l) => [l.action, l.resultat, l.detail])).toEqual([
+      ["compte.connexionRefusee", "refuse code", "{}"],
+      ["compte.connexion", "ok", JSON.stringify({ moyen: TA.moyensConnexion.codeMail })],
+    ]);
+
+    // L'admin s'ouvre ; le code ne vaut plus une seconde fois, la session ne l'attend plus.
+    expect((await nom(cookie)).status).toBe(200);
+    expect((await appel(cookie, { geste: "verifier", code })).status).toBe(409);
+  });
+
+  it("refuse un autre site, une session absente, et un compte qui n'est pas membre", async () => {
+    const id = await inscrire("chef@megga.test");
+    await membre(etat.db, { utilisateur: id, role: "superadmin" });
+    const cookie = await connecter("chef@megga.test");
+    expect((await appel(cookie, { geste: "envoyer" }, "https://ailleurs.example")).status).toBe(403);
+    expect((await appel("", { geste: "envoyer" })).status).toBe(401);
+    await inscrire("titulaire@exemple.fr");
+    const autre = await connecter("titulaire@exemple.fr");
+    expect(codeMailAttendu(await lireSession(autre))).toBe(false);
+    expect((await appel(autre, { geste: "envoyer" })).status).toBe(409);
+    expect(etat.mails).toEqual([]);
+  });
+
+  it("jamais après une clé d'accès, le code de l'application ou un code de secours ; un mot de passe changé garde ce que la session avait", async () => {
+    const id = await inscrire("chef@megga.test");
+    await membre(etat.db, { utilisateur: id, role: "superadmin" });
+    const avant = optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!;
+    const creer = async (path: string, courante: unknown = null) =>
+      (await avant({ userId: id, token: "t", expiresAt: new Date() } as never, { path, context: { session: courante }, headers: new Headers() } as never)) as { data: { codeAttendu?: boolean } };
+    for (const fort of ["/passkey/verify-authentication", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]) expect((await creer(fort)).data.codeAttendu, fort).toBeUndefined();
+    expect((await creer("/sign-in/email")).data.codeAttendu).toBe(true);
+    expect((await creer("/change-password", { session: { codeAttendu: false } })).data.codeAttendu).toBeUndefined();
+    expect((await creer("/change-password", { session: { codeAttendu: true } })).data.codeAttendu).toBe(true);
+  });
+
+  it("un client de l'admin (externe) n'en reçoit pas : sa connexion se note comme avant", async () => {
+    const id = await inscrire("client@exemple.fr");
+    await membre(etat.db, { utilisateur: id, role: "administration", externe: true, perimetre: ["garage-essai"] });
+    const cookie = await connecter("client@exemple.fr");
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(false);
+    expect((await journal()).map((l) => [l.action, l.detail])).toEqual([["compte.connexion", JSON.stringify({ moyen: TA.moyensConnexion.motDePasse })]]);
+  });
+});

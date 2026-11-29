@@ -164,6 +164,7 @@ export const TA = {
     "409": "En conflit avec l'état du moment.",
     identifiants: "Mot de passe incorrect.",
     suspendu: "Compte suspendu.",
+    code: "Code incorrect.",
   } as Record<string, string>,
   codeRefus: (statut: string) => `Code ${statut}`,
   parQui: (nom: string, quand: string) => `${nom}, ${quand}`,
@@ -259,7 +260,15 @@ export const TA = {
     "compte.connexionRefusee": "Se connecter",
   } as Record<string, string>,
   // Comment un membre s'est connecté (le détail d'une connexion au journal)
-  moyensConnexion: { motDePasse: "Mot de passe seul", code: "Mot de passe et code", secours: "Mot de passe et code de secours", cle: "Clé d'accès" },
+  moyensConnexion: { motDePasse: "Mot de passe seul", code: "Mot de passe et code", secours: "Mot de passe et code de secours", cle: "Clé d'accès", codeMail: "Mot de passe et code reçu par e-mail" },
+  // Le code reçu par e-mail d'un membre sans clé d'accès ni application (décision de Julien du 29.11.2026)
+  codeMailTitre: "Code reçu par e-mail",
+  codeMailChamp: "Le code reçu par e-mail",
+  renvoyerCode: "Renvoyer le code",
+  codeRenvoye: "Code renvoyé",
+  codeMailAttendu: "Entrez le code reçu par e-mail.",
+  codeMailSujet: "Votre code de connexion MEGGA",
+  codeMailTexte: (code: string) => `Votre code de connexion à la console MEGGA : ${code}. Si ce n'est pas vous, changez votre mot de passe.`,
 
   // Les onglets d'un client
   suivi: "Suivi",

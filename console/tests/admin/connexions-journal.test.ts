@@ -30,12 +30,15 @@ const connecter = (email: string, password = "un-bon-mot-de-passe") =>
 const journal = () => db.tous<{ qui: string; action: string; resultat: string; detail: string | null }>("SELECT qui, action, resultat, detail FROM admin_journal ORDER BY id");
 
 describe("les connexions de l'équipe au journal", () => {
-  it("une connexion d'un membre : le moyen et la ville", async () => {
-    const id = await inscrire("chef@megga.test");
-    await membre(db, { utilisateur: id, role: "superadmin" });
+  it("une connexion d'un membre : le moyen et la ville ; celle de l'équipe attend le code reçu par e-mail (code-mail.test.ts)", async () => {
+    const client = await inscrire("client@exemple.fr");
+    await membre(db, { utilisateur: client, role: "administration", externe: true, perimetre: ["garage-essai"] });
+    expect((await connecter("client@exemple.fr")).status).toBe(200);
+    const chef = await inscrire("chef@megga.test");
+    await membre(db, { utilisateur: chef, role: "superadmin" });
     expect((await connecter("chef@megga.test")).status).toBe(200);
     expect(await journal()).toEqual([
-      { qui: id, action: "compte.connexion", resultat: "ok", detail: JSON.stringify({ moyen: TA.moyensConnexion.motDePasse, ville: "Genève" }) },
+      { qui: client, action: "compte.connexion", resultat: "ok", detail: JSON.stringify({ moyen: TA.moyensConnexion.motDePasse, ville: "Genève" }) },
     ]);
   });
 
