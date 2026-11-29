@@ -13,6 +13,7 @@ import { liensInconnus } from "./bornes";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
 import { estTiers, filtre as filtreTiers, horsDemande, OUVRIR, ouvrir, outilsDe, outilsTiers, proposeur, RefusTiers, texteArguments, utilisable } from "./tiers";
+import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
 const TOURS_MAX = 8;
 /** La raison d'une action qui suit un contenu lu (un mail, l'agenda, la réponse d'un outil tiers). */
@@ -67,6 +68,8 @@ export interface Tache {
   tiers?: boolean;
   /** La réponse s'affiche dans l'app, où une carte peut proposer de connecter une application (jamais sur WhatsApp). */
   cartes?: boolean;
+  /** Les applications pour lesquelles la tâche travaille d'emblée (un brouillon : la boîte de son mail), pour la page Utilisation. */
+  services?: string[];
 }
 
 export const texteDe = (texte: string): Message => ({ role: "titulaire", blocs: [{ type: "texte", texte: texte.slice(0, 20000) }] });
@@ -114,8 +117,10 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
     const demande = t.nouveaux[0]?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n").trim();
     const cause: Cause | undefined = t.cause ?? (t.origine === "titulaire" && demande ? { genre: "demande", texte: demande.slice(0, 1000) } : undefined);
     m.sql(
-      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?)",
+      "INSERT INTO taches (id, origine, gamme, etat, credits, cree_le, cause_c, mission, services) VALUES (?, ?, ?, 'en_cours', ?, ?, ?, ?, ?)",
       id, t.origine, t.gamme, t.cout, Date.now(), cause ? await m.c(JSON.stringify(cause), "taches:cause") : null, cause?.genre === "mission" ? cause.ref : null,
+      // La page Utilisation : une liste, même vide, dès la naissance (NULL reste aux tâches d'avant ce suivi).
+      servicesDeDepart(t.services),
     );
   } else if (t.cout) m.sql("UPDATE taches SET credits = credits + ? WHERE id = ?", t.cout, id);
   m.compter("taches");
@@ -367,10 +372,18 @@ async function executerOutil(
   // Ni après un contenu lu dans la tâche : un mail piégé n'écrit pas même une note à confirmer (le banc de C4.3).
   if (def.domaine === "memoire" && genre !== "lire" && (origine !== "titulaire" || aLu || aLuTiers))
     return { contenu: "Not done: memory is only written at the user's own request.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "mémoire hors demande du titulaire" } };
+  // La page Utilisation (docs/clone-agent/25) : l'application dont la tâche s'est vraiment servie, notée quand elle a lu, agi
+  // ou proposé ; jamais pour un échec (une boîte pas branchée), un refus ou une observation.
+  const service = tiers ? a.nom.slice(2, a.nom.indexOf("__")) : serviceDuDomaine(m, def.domaine);
+  const servi = () => {
+    if (service) noterService(m, tache, service);
+  };
   // Un outil tiers passe toujours par la décision (la pause, les règles dures, le curseur), même pour lire.
   if ((genre === "lire" && !tiers) || def.domaine === "memoire") {
     try {
-      return { contenu: await faire(m, a.nom, e), action: { outil: a.nom, decision: "lu" } };
+      const contenu = await faire(m, a.nom, e);
+      servi();
+      return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       return echec(x);
     }
@@ -431,6 +444,7 @@ async function executerOutil(
     try {
       const contenu = await faire(m, a.nom, e);
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
+      servi();
       return { contenu, action: { outil: a.nom, decision: "lu" } };
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -445,6 +459,7 @@ async function executerOutil(
       m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES (?, ?, ?, ?, 'fait', ?)", tache, def.domaine, genre, resume, Date.now());
       lier(m, m.dernier());
       m.compter(`actions_${genre}`);
+      servi();
       return { contenu, action: { outil: a.nom, decision: "agir", raison: d.raison } };
     } catch (x) {
       await incertaine(x, genre, resume);
@@ -487,6 +502,7 @@ async function executerOutil(
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
     m.compter("propositions");
     if (inconnus.length && origine === "contenu") m.compter("injections_suspectees");
+    servi();
     return {
       contenu: `Not done yet: waiting in the user's approval queue (item ${id}). Reason: ${d.raison}`,
       action: { outil: a.nom, decision: "proposer", raison: d.raison, aValider: id },

@@ -648,6 +648,8 @@ async function route(env: Env, r: Request): Promise<Response> {
       return reponse(await moi.connexions());
     case "GET /activite":
       return reponse(await moi.activite());
+    case "GET /utilisation":
+      return reponse(await moi.utilisation());
     case "GET /journal":
       return reponse(await moi.journal());
     case "POST /journal/:id/annuler":

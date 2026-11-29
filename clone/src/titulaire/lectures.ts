@@ -9,6 +9,7 @@ import { DOMAINES, GENRES } from "./autonomie";
 import { consignesClone, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
+import { lireServices } from "./utilisation";
 import type { Magasin } from "./magasin";
 import type { Carte } from "./outils";
 
@@ -300,12 +301,14 @@ export async function exporter(m: Magasin) {
     agenda.push({ id: v.id, titre: await m.d(v.titre_c, "evenements:titre"), debut: v.debut, fin: v.fin, avec: v.avec_c ? JSON.parse(await m.d(v.avec_c, "evenements:avec")) : [] });
   // Chaque tâche. Son fil n'en sort pas : c'est le format interne des modèles (aucune technique nommée, docs/clone-agent/11),
   // et son contenu est déjà dans la conversation, le journal et les mails.
-  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number }>("SELECT id, origine, etat, credits, cree_le FROM taches ORDER BY cree_le").map((t) => ({
+  const taches = m.sql<{ id: string; origine: string; etat: string; credits: number; cree_le: number; services: string | null }>("SELECT id, origine, etat, credits, cree_le, services FROM taches ORDER BY cree_le").map((t) => ({
     id: t.id,
     origine: t.origine,
     etat: t.etat,
     credits: t.credits,
     le: new Date(t.cree_le).toISOString(),
+    // Les applications que la tâche a utilisées (la page Utilisation).
+    services: lireServices(t.services),
   }));
   const connexions = m.sql<{ le: number }>("SELECT le FROM connexions ORDER BY id").map((c) => new Date(c.le).toISOString());
   const activite = await activiteDe(m, "ASC");
