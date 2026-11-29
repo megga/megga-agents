@@ -55,6 +55,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [13-architecture-mondiale.md](13-architecture-mondiale.md) | l'architecture mondiale à l'usage : une instance par titulaire, les services payés à l'usage, le monde, la sécurité couche par couche, la trésorerie, la feuille de route organique |
 | [14-verifications-c1.md](14-verifications-c1.md) | les limites et les prix vérifiés avant C1 : Durable Objects, Workflows, modèles maison (Workers AI), voie de Claude, workerd ; les décisions de Julien du 22.11.2026 |
 | [23-revue.md](23-revue.md) | la revue de l'architecture (22.11.2026, mise à jour et tranchée par Thomas le 26.11.2026) : les modèles utilisés aujourd'hui, un modèle selon l'offre, et le challenge sur la solidité, la fiabilité, la robustesse, la rentabilité et l'attractivité |
+| [24-connexion-et-securite.md](24-connexion-et-securite.md) | la connexion et la sécurité du compte du clone (26.11.2026) : ce qui existe dans la console et la PR 210, les décisions de Julien, le changement d'e-mail, les étapes à construire et les questions ouvertes |
 
 ## Les principes qui ne bougent pas
 
