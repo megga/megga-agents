@@ -1,0 +1,197 @@
+import "server-only";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { cloneDe, porte, RefusPorte } from "./clone";
+import { contactSecurite, envoyer } from "./courriel";
+import type { Base } from "./donnees/base";
+import { navigateurDe } from "./navigateur";
+import { TC } from "./textes-clone";
+
+// L'activité de sécurité d'un clone (docs/clone-agent/24, étape 3 ; décision de Thomas du 26.11.2026) : la console la voit
+// (les connexions, l'appareil, la ville, chaque modification du compte) et l'écrit dans l'instance du titulaire, qui la garde
+// dans sa zone et dans son export (POST /interne/activite). Si la porte ne répond pas, l'événement attend ici et repart au
+// suivant, avec son heure : rien ne se perd, et rien ne bloque jamais le geste du titulaire. Jamais d'adresse IP.
+//
+// Et l'alerte de nouvel appareil (docs/clone-agent/07, C1) : chaque navigateur reçoit un témoin d'appareil, long et aléatoire,
+// dont seule l'empreinte est gardée ici. Une connexion depuis un appareil inconnu d'un compte qui en connaît déjà un part en
+// courriel à l'adresse du compte.
+
+type Env = Record<string, string | undefined>;
+
+export type GenreActivite =
+  | "connexion"
+  | "mot_de_passe"
+  | "mot_de_passe_oublie"
+  | "double_authentification"
+  | "double_authentification_retiree"
+  | "cle_ajoutee"
+  | "cle_retiree"
+  | "cle_renommee"
+  | "codes_secours"
+  | "codes_secours_vus"
+  | "nom"
+  | "courriel"
+  | "sessions_fermees"
+  | "appareil_deconnecte"
+  | "codes_faux"
+  | "pas_moi"
+  // Google, Microsoft, Apple (lib/fournisseurs.ts) : liés, déliés ; un mot de passe créé par un compte qui n'en avait pas.
+  | "mot_de_passe_cree"
+  | "google_lie"
+  | "microsoft_lie"
+  | "apple_lie"
+  | "google_delie"
+  | "microsoft_delie"
+  | "apple_delie";
+
+/**
+ * Les modifications qui partent aussi en courriel d'alerte à l'adresse du compte (docs/clone-agent/24 : chaque modification
+ * s'écrit dans l'activité et part en alerte). Pas la connexion (l'alerte de nouvel appareil s'en charge), ni le courriel et le
+ * mot de passe oublié, qui ont la leur.
+ */
+const SANS_ALERTE: GenreActivite[] = ["connexion", "courriel", "mot_de_passe_oublie"];
+
+/** Ce que la console sait de l'appareil d'une requête : son navigateur et la ville que Cloudflare a vue. */
+export type Contexte = { appareil?: string; ville?: string };
+
+/** Un événement rejoué au plus 7 jours après (la porte refuse au-delà) ; 200 en attente par compte au plus. */
+const ATTENTE_MS = 7 * 24 * 3600_000;
+const ATTENTE_MAX = 200;
+/** Le témoin d'appareil : 400 jours, la durée la plus longue qu'un navigateur garde. */
+export const TEMOIN_APPAREIL = "megga_appareil";
+export const TEMOIN_APPAREIL_S = 400 * 24 * 3600;
+
+export async function creerTablesActivite(b: Base): Promise<void> {
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_activite_attente (
+    id TEXT PRIMARY KEY,
+    utilisateur TEXT NOT NULL,
+    corps TEXT NOT NULL,
+    cree_le TEXT NOT NULL
+  )`);
+  await b.executer("CREATE INDEX IF NOT EXISTS clone_activite_attente_utilisateur ON clone_activite_attente (utilisateur, cree_le)");
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_appareil (
+    utilisateur TEXT NOT NULL,
+    empreinte TEXT NOT NULL,
+    vu_le TEXT NOT NULL,
+    PRIMARY KEY (utilisateur, empreinte)
+  )`);
+}
+
+/** Le navigateur (lu dans l'agent utilisateur) et la ville (écrite par le Worker d'hébergement, x-megga-ville). */
+export function contexteDe(entetes: Headers | undefined | null): Contexte {
+  if (!entetes) return {};
+  const agent = entetes.get("user-agent");
+  let ville: string | undefined;
+  try {
+    ville = decodeURIComponent(entetes.get("x-megga-ville") ?? "").trim().slice(0, 80) || undefined;
+  } catch {
+    ville = undefined;
+  }
+  return { ...(agent ? { appareil: navigateurDe(agent).slice(0, 80) } : {}), ...(ville ? { ville } : {}) };
+}
+
+/**
+ * Un événement de sécurité d'un compte de clone, à l'instance de son titulaire. Sans clone, rien. Ne lève jamais : une panne
+ * est gardée ici et rejouée au prochain événement du même compte.
+ */
+export async function noterActivite(b: Base, utilisateur: string, genre: GenreActivite, contexte: Contexte = {}, env: Env = process.env, maintenant = new Date()): Promise<void> {
+  try {
+    const lien = await cloneDe(b, utilisateur);
+    if (!lien) return;
+    const corps = { titulaire: lien.titulaire, genre, le: maintenant.getTime(), ...contexte };
+    // « Ce n'était pas moi » note l'appareil déconnecté, pas celui du geste : l'alerte ne le nomme pas.
+    if (!SANS_ALERTE.includes(genre)) void alerter(b, utilisateur, genre, genre === "pas_moi" ? {} : contexte, env);
+    if (!(await rejouer(b, utilisateur, env, maintenant))) return mettreEnAttente(b, utilisateur, corps, maintenant);
+    await porte("/interne/activite", corps, env).catch(async (e) => {
+      if (perdu(e)) return console.error("activité refusée par la porte :", e instanceof RefusPorte ? e.statut : "panne");
+      await mettreEnAttente(b, utilisateur, corps, maintenant);
+    });
+  } catch (e) {
+    console.error("activité du clone :", e instanceof Error ? e.message : "panne");
+  }
+}
+
+/** Le courriel d'alerte d'une modification, à l'adresse du compte ; une panne se dit au journal, sans l'adresse. */
+async function alerter(b: Base, utilisateur: string, genre: GenreActivite, contexte: Contexte, env: Env): Promise<void> {
+  try {
+    const u = await b.un<{ email: string }>('SELECT email FROM "user" WHERE id = ?', utilisateur);
+    if (!u) return;
+    const texte = TC.alerteModificationTexte(TC.activiteGenres[genre] ?? TC.activiteAutre, contexte.appareil ?? null, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
+    await envoyer({ a: u.email, sujet: TC.alerteModificationSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env);
+  } catch (e) {
+    console.error("alerte de modification :", e instanceof Error ? e.message : "panne");
+  }
+}
+
+const lienActivite = (env: Env) => (env.APP_URL ? `${env.APP_URL.replace(/\/+$/, "")}/clone/securite/activite` : null);
+
+/** Un refus qu'aucun rejeu ne changera (événement invalide, titulaire effacé) : l'événement est abandonné. */
+const perdu = (e: unknown) => e instanceof RefusPorte && (e.statut === 400 || e.statut === 404);
+
+async function mettreEnAttente(b: Base, utilisateur: string, corps: object, maintenant: Date): Promise<void> {
+  await b.ecrire("INSERT INTO clone_activite_attente (id, utilisateur, corps, cree_le) VALUES (?, ?, ?, ?)", randomUUID(), utilisateur, JSON.stringify(corps), maintenant.toISOString());
+  // Les plus anciens partent au-delà de 200 : une porte longtemps absente ne remplit pas la base.
+  const trop = await b.tous<{ id: string }>("SELECT id FROM clone_activite_attente WHERE utilisateur = ? ORDER BY cree_le DESC", utilisateur);
+  for (const l of trop.slice(ATTENTE_MAX)) await b.ecrire("DELETE FROM clone_activite_attente WHERE id = ?", l.id);
+}
+
+/** Les événements en attente de ce compte, dans l'ordre ; true quand il n'en reste plus. */
+async function rejouer(b: Base, utilisateur: string, env: Env, maintenant: Date): Promise<boolean> {
+  await b.ecrire("DELETE FROM clone_activite_attente WHERE cree_le < ?", new Date(maintenant.getTime() - ATTENTE_MS).toISOString());
+  const attente = await b.tous<{ id: string; corps: string }>("SELECT id, corps FROM clone_activite_attente WHERE utilisateur = ? ORDER BY cree_le", utilisateur);
+  for (const l of attente) {
+    try {
+      await porte("/interne/activite", JSON.parse(l.corps), env);
+    } catch (e) {
+      if (!perdu(e)) return false;
+    }
+    await b.ecrire("DELETE FROM clone_activite_attente WHERE id = ?", l.id);
+  }
+  return true;
+}
+
+const empreinteAppareil = (jeton: string, env: Env) => createHmac("sha256", `appareil:${env.BETTER_AUTH_SECRET ?? ""}`).update(jeton).digest("base64url");
+
+/** Le témoin d'appareil lu dans les cookies de la requête, s'il a la bonne forme. */
+export function temoinDe(entetes: Headers | undefined | null): string | null {
+  const cookies = entetes?.get("cookie") ?? "";
+  const v = cookies.split(/;\s*/).find((c) => c.startsWith(`${TEMOIN_APPAREIL}=`))?.slice(TEMOIN_APPAREIL.length + 1);
+  return v && /^[A-Za-z0-9_-]{43}$/.test(v) ? v : null;
+}
+
+export const nouveauTemoin = () => randomBytes(32).toString("base64url");
+
+/**
+ * Une connexion à un compte de clone depuis ce navigateur (son témoin, posé s'il manque) : l'appareil est noté connu. S'il
+ * ne l'était pas et que le compte en connaissait déjà un, un courriel prévient l'adresse du compte. Ne lève jamais. Rend le
+ * témoin, que l'appelant pose s'il est neuf.
+ */
+export async function appareilALaConnexion(
+  b: Base,
+  u: { id: string; email: string },
+  temoin: string | null,
+  contexte: Contexte,
+  env: Env = process.env,
+  maintenant = new Date(),
+): Promise<{ temoin: string; nouveau: boolean }> {
+  const jeton = temoin ?? nouveauTemoin();
+  try {
+    if (!(await cloneDe(b, u.id))) return { temoin: jeton, nouveau: false };
+    const empreinte = empreinteAppareil(jeton, env);
+    const vu = await b.ecrire("UPDATE clone_appareil SET vu_le = ? WHERE utilisateur = ? AND empreinte = ?", maintenant.toISOString(), u.id, empreinte);
+    if (vu.changements) return { temoin: jeton, nouveau: false };
+    const connus = Number((await b.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_appareil WHERE utilisateur = ?", u.id))?.n ?? 0);
+    await b.ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, empreinte) DO NOTHING", u.id, empreinte, maintenant.toISOString());
+    if (!connus) return { temoin: jeton, nouveau: false };
+    const texte = TC.alerteAppareilTexte(contexte.appareil ?? TC.appareilInconnu, contexte.ville ?? null, lienActivite(env), contactSecurite(env));
+    // L'envoi ne retarde pas la connexion ; une panne se dit au journal, sans l'adresse.
+    void envoyer({ a: u.email, sujet: TC.alerteAppareilSujet, texte, html: `<p style="font:16px/1.5 system-ui,sans-serif">${echapper(texte)}</p>` }, env).catch((e) =>
+      console.error("alerte de nouvel appareil :", e instanceof Error ? e.message : "panne"),
+    );
+    return { temoin: jeton, nouveau: true };
+  } catch (e) {
+    console.error("appareil à la connexion :", e instanceof Error ? e.message : "panne");
+    return { temoin: jeton, nouveau: false };
+  }
+}
+
+const echapper = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

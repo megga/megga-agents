@@ -4,7 +4,8 @@ import { Tableau } from "@/components/admin/tableau";
 import { appareilsDe } from "@/lib/admin/compte";
 import type { Acces } from "@/lib/admin/acces";
 import { TA } from "@/lib/admin/textes";
-import { session } from "@/lib/auth";
+import { ClesAcces } from "@/components/compte/cles-acces";
+import { clesDe, facteursDe, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { navigateurDe } from "@/lib/navigateur";
 import { T } from "@/lib/textes";
@@ -14,7 +15,7 @@ import { DoubleAuthentification } from "./double-authentification";
 // Mon compte, le même dans l'admin et dans l'espace du client : sa photo, son nom, son mot de passe, ses appareils connectés ;
 // le courriel se lit sans se changer. Chaque geste passe par une route de /api/admin/compte, notée au journal. La double
 // authentification (proposée depuis le lot C1.4c, à un compte qui a un mot de passe) passe par Better Auth, notée au journal
-// par lib/auth.ts.
+// par lib/auth.ts. Les clés d'accès (la connexion sans mot de passe) se posent et se retirent ici aussi.
 export async function MonCompte({ a }: { a: Acces }) {
   const s = await session();
   const db = await pret();
@@ -26,6 +27,8 @@ export async function MonCompte({ a }: { a: Acces }) {
   const nom = u?.name ?? a.nom;
   const courriel = u?.email ?? a.courriel;
   const appareils = await appareilsDe(db, a.utilisateur, s?.session.id ?? null);
+  const facteurs = await facteursDe(db, a.utilisateur);
+  const cles = await clesDe(db, a.utilisateur);
   return (
     <>
       <header className="flex min-w-0 flex-col gap-1.5">
@@ -37,7 +40,8 @@ export async function MonCompte({ a }: { a: Acces }) {
         <NomCompte nom={nom} courriel={courriel} />
       </div>
       <MotDePasseCompte />
-      {avecMotDePasse && <DoubleAuthentification active={!!u?.twoFactorEnabled} />}
+      <ClesAcces cles={cles} facteurs={facteurs} />
+      {avecMotDePasse && <DoubleAuthentification active={!!u?.twoFactorEnabled} facteurs={facteurs} />}
       <section className={cadre}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className={titreBloc}>{TA.appareilsConnectes}</h2>

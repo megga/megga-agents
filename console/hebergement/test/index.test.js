@@ -76,6 +76,15 @@ test("sans cf-connecting-ip, l'x-forwarded-for du client ne passe pas", async ()
   assert.equal(journal.requetes[0].entetes["x-forwarded-for"], undefined);
 });
 
+test("transmet la ville que Cloudflare a vue, jamais celle du client", async () => {
+  const { o, journal } = objet({ ...VARS, ...SECRETS });
+  const avecVille = Object.assign(new Request("https://console.megga.ai/", { headers: { "x-megga-ville": "Pirate" } }), { cf: { city: "Zürich" } });
+  await o.fetch(avecVille);
+  assert.equal(journal.requetes[0].entetes["x-megga-ville"], "Z%C3%BCrich");
+  await o.fetch(new Request("https://console.megga.ai/", { headers: { "x-megga-ville": "Pirate" } }));
+  assert.equal(journal.requetes[1].entetes["x-megga-ville"], undefined);
+});
+
 test("démarre le conteneur avec ses variables", async () => {
   const { o, journal } = objet({ ...VARS, ...SECRETS, VERSION: { tag: "abc1234" } });
   await o.fetch(new Request("https://console.megga.ai/connexion"));
@@ -96,8 +105,21 @@ test("démarre le conteneur avec ses variables", async () => {
   assert.equal(journal.starts.length, 1);
 });
 
+test("remet les réglages de Google, Microsoft et Apple quand ils sont posés", () => {
+  const e = environnement({ ...VARS, ...SECRETS, GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs", APPLE_PRIVATE_KEY: "cle" });
+  assert.equal(e.GOOGLE_CLIENT_ID, "g");
+  assert.equal(e.GOOGLE_CLIENT_SECRET, "gs");
+  assert.equal(e.APPLE_PRIVATE_KEY, "cle");
+  assert.ok(!("MICROSOFT_CLIENT_ID" in environnement({ ...VARS, ...SECRETS })));
+});
+
 test("remet ATELIER_JETON quand il est posé", () => {
   assert.equal(environnement({ ...VARS, ...SECRETS, ATELIER_JETON: "jeton" }).ATELIER_JETON, "jeton");
+});
+
+test("remet CONTACT_SECURITE quand elle est posée, rien sinon", () => {
+  assert.equal(environnement({ ...VARS, ...SECRETS, CONTACT_SECURITE: "securite@megga.ai" }).CONTACT_SECURITE, "securite@megga.ai");
+  assert.ok(!("CONTACT_SECURITE" in environnement({ ...VARS, ...SECRETS })));
 });
 
 test("ne démarre pas sans ses secrets requis, et ne nomme que ce qui manque", async () => {

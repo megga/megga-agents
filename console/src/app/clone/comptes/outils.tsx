@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { OutilVu, ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
+import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, PLEIN_BLEU, poster } from "../gestes";
 
 // Les outils tiers dans Mes comptes (lots C4.6a et C4.6b du clone) : les serveurs du catalogue de MEGGA, à brancher en se
 // connectant chez l'éditeur ; une liste qui a changé, montrée outil par outil avant d'être acceptée ; retirer. Chaque geste
@@ -19,8 +19,8 @@ const QUESTIONS: Record<Geste["g"], (nom: string) => string> = {
   retirer: TC.retirerServeurConfirmer,
 };
 const ACTIONS: Record<Geste["g"], (nom: string) => string> = {
-  brancher: TC.brancher,
-  rebrancher: TC.rebrancher,
+  brancher: () => TC.connecter,
+  rebrancher: () => TC.reconnecter,
   accepter: () => TC.accepter,
   retirer: () => TC.retirer,
 };
@@ -104,12 +104,12 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
                 )}
                 {s.etat === "non_branche" && (
                   <button type="button" className={CONTOUR} onClick={() => ouvrir({ g: "brancher", s })}>
-                    {TC.brancher(s.nom)}
+                    {TC.connecter}
                   </button>
                 )}
                 {s.etat === "a_rebrancher" && (
-                  <button type="button" className={PLEIN} onClick={() => ouvrir({ g: "rebrancher", s })}>
-                    {TC.rebrancher(s.nom)}
+                  <button type="button" className={PLEIN_BLEU} onClick={() => ouvrir({ g: "rebrancher", s })}>
+                    {TC.reconnecter}
                   </button>
                 )}
                 {s.etat === "pause" && s.changements && (
@@ -142,6 +142,7 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
       <Confirmer
         question={dernier ? QUESTIONS[dernier.g](dernier.s.nom) : ""}
         action={dernier ? ACTIONS[dernier.g](dernier.s.nom) : ""}
+        bleu={dernier?.g === "brancher" || dernier?.g === "rebrancher"}
         ouvert={geste !== null}
         fermer={() => setGeste(null)}
         faire={async () => {

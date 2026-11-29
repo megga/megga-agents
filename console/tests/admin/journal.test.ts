@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { filtresDe, LIGNES_PAR_PAGE, lireJournal, nettoyer, noter } from "@/lib/admin/journal";
+import { auteursDuJournal, LIGNES_PAR_PAGE, lireGeste, lireGestes, lireJournal, nettoyer, noter } from "@/lib/admin/journal";
+import { issue, lignesDetail, parJour, quandRelatif, surQuoi, titreJour } from "@/lib/admin/journal-vue";
 import { TA } from "@/lib/admin/textes";
 import type { Base } from "@/lib/donnees/base";
 import { acces, baseEssai, compte, T0 } from "./aides";
@@ -148,13 +149,75 @@ describe("le journal", () => {
     expect((await lireJournal(db, s, { jusqua: "2027-01-04", page: 1 })).lignes.map((l) => l.action)).toEqual(["hiver.veille"]);
   });
 
-  it("lit ses filtres dans l'adresse, sans erreur sur une valeur mal formée", async () => {
-    expect(filtresDe({ page: "abc" }).page).toBe(1);
-    expect(filtresDe({ page: "0" }).page).toBe(1);
-    expect(filtresDe({ page: "2.5" }).page).toBe(1);
-    expect(filtresDe({})).toEqual({ page: 1 });
-    expect(filtresDe({ page: "3", membre: " a ", action: "roles.creer", client: "a1", depuis: "2026-11-01", jusqua: "2026-11-30" }))
-      .toEqual({ page: 3, membre: "a", action: "roles.creer", client: "a1", depuis: "2026-11-01", jusqua: "2026-11-30" });
-    expect(filtresDe({ page: ["2", "5"], depuis: "hier", jusqua: "2026-13-40", membre: "" })).toEqual({ page: 2 });
+
+
+  it("en Dossiers : les combien premiers et s'il en reste, la recherche (libellé, client, e-mail, à la lettre), un geste seul", async () => {
+    const s = acces({ utilisateur: "s", superadmin: true });
+    for (let i = 0; i < 3; i++) await noter(db, geste("a", "clients.activer", "client:a1"), minute(i));
+    await noter(db, geste("b", "tarifs.regler", null), minute(3));
+    await noter(db, geste("b", "roles.creer", "role:50%_x"), minute(4));
+    expect(await lireGestes(db, s, { combien: 2 })).toMatchObject({ encore: true, lignes: [{ action: "roles.creer" }, { action: "tarifs.regler" }] });
+    expect((await lireGestes(db, s, { combien: 5 })).encore).toBe(false);
+    expect((await lireGestes(db, s, { membre: "b", combien: 50 })).lignes).toHaveLength(2);
+    const cherche = async (texte: string, actions: string[] = [], clients: string[] = []) =>
+      (await lireGestes(db, s, { recherche: { texte, actions, clients }, combien: 50 })).lignes.map((l) => l.action);
+    expect(await cherche("tarif", ["tarifs.regler"])).toEqual(["tarifs.regler"]);
+    expect(await cherche("boulangerie", [], ["a1"])).toEqual(["clients.activer", "clients.activer", "clients.activer"]);
+    expect(await cherche("b@megga")).toEqual(["roles.creer", "tarifs.regler"]);
+    expect(await cherche("50%_")).toEqual(["roles.creer"]);
+    expect(await cherche("%")).toEqual(["roles.creer"]);
+    const premier = (await lireGestes(db, s, { combien: 50 })).lignes.at(-1)!;
+    expect((await lireGeste(db, s, premier.id))?.action).toBe("clients.activer");
+    expect(await lireGeste(db, s, 999)).toBeUndefined();
+    expect(await lireGeste(db, s, 0)).toBeUndefined();
+    expect(await auteursDuJournal(db, s)).toEqual([{ id: "b", nom: "b@megga.test" }, { id: "a", nom: "a@megga.test" }]);
+  });
+
+  it("en Dossiers, limité à une liste : ni la liste, ni un geste seul, ni la pilule ne montrent ce qui est hors de son périmètre", async () => {
+    const m = acces({ utilisateur: "m", droits: ["journal.voir"], perimetre: ["a1"] });
+    await noter(db, geste("x", "clients.activer", "client:a1"), minute(0));
+    await noter(db, geste("y", "clients.activer", "client:b2"), minute(1));
+    expect((await lireGestes(db, m, { combien: 50 })).lignes.map((l) => l.cible)).toEqual(["client:a1"]);
+    const tous = (await lireGestes(db, acces({ utilisateur: "s", superadmin: true }), { combien: 50 })).lignes;
+    expect(await lireGeste(db, m, tous.find((l) => l.cible === "client:b2")!.id)).toBeUndefined();
+    expect((await auteursDuJournal(db, m)).map((x) => x.id)).toEqual(["x"]);
+  });
+});
+
+describe("le journal à l'écran", () => {
+  const ici = new Date("2026-11-27T09:00:00Z");
+  it("range les gestes par jour de Zurich : Aujourd'hui, Hier, puis le jour de la semaine", () => {
+    expect(titreJour("2026-11-27T08:00:00Z", ici)).toBe(TA.aujourdhui);
+    expect(titreJour("2026-11-26T23:30:00Z", ici)).toBe(TA.aujourdhui); // le 27 à 00:30 à Zurich
+    expect(titreJour("2026-11-26T10:00:00Z", ici)).toBe(TA.hier);
+    expect(titreJour("2026-11-25T17:30:00Z", ici)).toBe("Mercredi 25.11");
+    expect(quandRelatif("2026-11-27T09:42:00Z", ici)).toBe(TA.aujourdhuiA("10:42"));
+    expect(quandRelatif("2026-11-25T17:30:00Z", ici)).toBe(TA.leA("25.11.2026", "18:30"));
+    expect(parJour([{ quand: "2026-11-27T08:00:00Z" }, { quand: "2026-11-27T07:00:00Z" }, { quand: "2026-11-26T07:00:00Z" }], ici).map((j) => [j.jour, j.lignes.length]))
+      .toEqual([[TA.aujourdhui, 2], [TA.hier, 1]]);
+  });
+
+  it("dit le résultat, ce sur quoi porte le geste et son détail en mots", () => {
+    expect(issue("ok")).toEqual({ genre: "ok", texte: TA.reussi, raison: null });
+    expect(issue("refuse 403")).toEqual({ genre: "refuse", texte: TA.refuseCourt, raison: TA.raisons["403"] });
+    expect(issue("refuse 418").raison).toBe(TA.codeRefus("418"));
+    expect(issue("erreur").genre).toBe("erreur");
+    const noms = { clients: new Map([["a1", "Boulangerie"]]), roles: new Map([["r1", "Finance"]]), membres: new Map([["u1", "Thomas"]]), comptes: new Map([["c1", "Garage du Lac"]]) };
+    expect(surQuoi({ cible: "client:a1", detail: { version: 9 } }, noms)).toBe("Boulangerie, version 9");
+    expect(surQuoi({ cible: "role:r1", detail: null }, noms)).toBe("Finance");
+    expect(surQuoi({ cible: "membre:u1", detail: null }, noms)).toBe("Thomas");
+    expect(surQuoi({ cible: "client:zz", detail: null }, noms)).toBe("zz");
+    expect(surQuoi({ cible: "compte:c1", detail: null }, noms)).toBe("Garage du Lac");
+    expect(surQuoi({ cible: null, detail: { courriel: "lea@megga.test" } }, noms)).toBe("lea@megga.test");
+    expect(lignesDetail({ gere_par_megga: true, droits: ["clients.voir"], perimetre: ["a1", "b2"], finAcces: null }))
+      .toEqual([
+        { cle: "Tenu par MEGGA", valeur: TA.oui },
+        { cle: "Droits", valeur: TA.nomsDroits["clients.voir"] },
+        { cle: "Périmètre", valeur: "a1, b2" },
+        { cle: "Fin d'accès", valeur: "-" },
+      ]);
+    expect(lignesDetail({ pays: "FR" })).toEqual([{ cle: "Pays", valeur: "France" }]);
+    expect(lignesDetail("{\"coupe")).toEqual([{ cle: TA.detail, valeur: "{\"coupe" }]);
+    expect(lignesDetail(null)).toEqual([]);
   });
 });

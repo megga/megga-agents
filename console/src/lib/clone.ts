@@ -153,7 +153,34 @@ function sessionDe(titulaire: string, env: Env, refusee?: string): Promise<strin
  * la route du clone. Une session refusée (révoquée ailleurs) est redemandée une fois. Son corps JSON, ou RefusPorte avec
  * le statut de la porte.
  */
-export async function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
+export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, methode });
+}
+
+/**
+ * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de sa
+ * dernière authentification forte (clé d'accès, code de l'application), déjà bornée à 12 heures (forteLe). La porte la garde dans la session
+ * qu'elle rend (forte_le), et l'exige au plancher : valider un engagement (payer, signer, supprimer...). Sans elle, l'appel
+ * part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
+ */
+export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte });
+}
+
+/**
+ * La session de la porte qui porte la preuve : demandée en renouvelant la session gardée du titulaire (ce n'est pas une
+ * connexion), avec forte_le. Elle sert à cet appel seul et n'est jamais gardée : aucun autre appel, ni une autre session de la
+ * console du même titulaire (un autre appareil, sans preuve), n'en hérite.
+ */
+async function avecPreuve(titulaire: string, base: string, forte: number | undefined, env: Env): Promise<string> {
+  if (forte === undefined) return base;
+  const { corps: s } = await porte<{ jeton?: string }>("/interne/session", { titulaire, session: base, forte_le: forte }, env);
+  if (!s.jeton) throw new RefusPorte(502, "session absente");
+  return s.jeton;
+}
+
+async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
+  const { env, delaiMs, methode, forte } = o;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
       method: methode ?? (corps === undefined ? "GET" : "POST"),
@@ -162,10 +189,10 @@ export async function auClone<T>(titulaire: string, chemin: string, corps?: unkn
       signal: AbortSignal.timeout(delaiMs),
     });
   const jeton = await sessionDe(titulaire, env);
-  let r = await appeler(jeton);
+  let r = await appeler(await avecPreuve(titulaire, jeton, forte, env));
   if (r.status === 401) {
     await r.body?.cancel();
-    r = await appeler(await sessionDe(titulaire, env, jeton));
+    r = await appeler(await avecPreuve(titulaire, await sessionDe(titulaire, env, jeton), forte, env));
   }
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) throw new RefusPorte(r.status, ((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? `porte ${r.status}`);
@@ -186,8 +213,8 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 }
 
 /**
- * Le compte d'un clone, effacé de la console : ses sessions, ses accès, sa double authentification, sa photo, son lien au
- * clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
+ * authentification, ses clés d'accès, sa photo, son lien au clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
  */
 export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
   await b.transaction(async (tx) => {
@@ -195,9 +222,12 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       'DELETE FROM session WHERE "userId" = ?',
       'DELETE FROM account WHERE "userId" = ?',
       'DELETE FROM "twoFactor" WHERE "userId" = ?',
+      'DELETE FROM passkey WHERE "userId" = ?',
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
+      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
+      "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',
     ])
       await tx.ecrire(sql, utilisateur);
@@ -205,6 +235,19 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
 }
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
+/**
+ * La nouvelle adresse du titulaire, à la porte (docs/clone-agent/24) : l'annuaire, puis l'instance qui le reconnaît dans ses
+ * mails. RefusPorte 409 : l'adresse est déjà prise, et rien n'a changé. Rejouée avec la même adresse, rien ne change.
+ */
+export async function changerCourrielALaPorte(titulaire: string, courriel: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/courriel", { titulaire, courriel }, env);
+}
+
+/** Le nouveau prénom du titulaire, à la porte (docs/clone-agent/24, étape 1) : celui que son clone emploie. Rejouable. */
+export async function changerPrenomALaPorte(titulaire: string, prenom: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/prenom", { titulaire, prenom }, env);
+}
+
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
   oublierSession(titulaire);
   await porte("/interne/effacer", { titulaire }, env);

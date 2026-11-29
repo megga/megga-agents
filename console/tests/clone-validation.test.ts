@@ -201,7 +201,7 @@ describe("l'action en mots", () => {
     expect(phrase({ outil: "archiver_mail", mail: { de: { adresse: "info@lettre.fr", nom: "Lettre" }, sujet: "Novembre" } })).toBe("Archiver le mail de Lettre");
     expect(phrase({ outil: "archiver_mail", mail: null })).toBe(TC.actions.archiver);
     const evenement: Apercu = { outil: "creer_evenement", titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:30", avec: [] };
-    expect(phrase(evenement)).toBe("Créer « Point budget »");
+    expect(phrase(evenement)).toBe("Créer « Point budget »");
     expect(verbe(evenement)).toBe(TC.creerEvenement);
     expect(verbe({ ...evenement, avec: [julie] })).toBe(TC.inviter);
     expect(verbe(mail)).toBe(TC.envoyer);
@@ -213,35 +213,35 @@ describe("l'action en mots", () => {
     expect(phrase({ outil: "etiqueter_mail", mail: { de: julie, sujet: "Facture" }, etiquette: "Factures" })).toBe("Étiqueter le mail de Julie Martin");
     expect(verbe({ outil: "etiqueter_mail", mail: null, etiquette: "x" })).toBe(TC.etiqueter);
     const ev = { titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: ["paul@x.fr"] };
-    expect(phrase({ outil: "modifier_evenement", evenement: ev, debut: "2026-12-01T16:00" })).toBe("Modifier « Point budget »");
+    expect(phrase({ outil: "modifier_evenement", evenement: ev, debut: "2026-12-01T16:00" })).toBe("Modifier « Point budget »");
     expect(phrase({ outil: "modifier_evenement", evenement: null })).toBe(TC.actions.modifierUn);
     expect(verbe({ outil: "modifier_evenement", evenement: ev })).toBe(TC.modifier);
-    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "accepted" })).toBe("Accepter « Point budget »");
-    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe("Décliner « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "accepted" })).toBe("Accepter « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe("Décliner « Point budget »");
     expect(phrase({ outil: "repondre_invitation", evenement: null, reponse: "declined" })).toBe("Décliner une invitation");
     // Une réponse inconnue, même une clé de tout objet, n'est jamais une phrase (ni ne fait planter l'écran).
     for (const reponse of ["autre", "toString", "constructor", "__proto__", "hasOwnProperty"])
       expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse })).toBe(TC.actions.autre);
-    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "tentative" })).toBe("Répondre « Peut-être » à « Point budget »");
+    expect(phrase({ outil: "repondre_invitation", evenement: ev, reponse: "tentative" })).toBe("Répondre « Peut-être » à « Point budget »");
     expect(verbe({ outil: "repondre_invitation", evenement: ev, reponse: "declined" })).toBe(TC.envoyerReponse);
   });
 
   it("la cause, sauf quand elle redit l'action", () => {
-    expect(causeEnMots({ genre: "demande", texte: "Réponds à Julie" }, mail)).toBe("Votre demande : « Réponds à Julie »");
-    expect(causeEnMots({ genre: "demande", texte: "x".repeat(300) }, mail)).toHaveLength("Votre demande : « ".length + 141 + " »".length);
+    expect(causeEnMots({ genre: "demande", texte: "Réponds à Julie" }, mail)).toBe("Votre demande : « Réponds à Julie »");
+    expect(causeEnMots({ genre: "demande", texte: "x".repeat(300) }, mail)).toHaveLength("Votre demande : « ".length + 141 + " »".length);
     // Une réponse au mail qui l'a provoquée : la cause redirait l'expéditeur et le sujet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, mail)).toBeNull();
-    expect(causeEnMots({ genre: "mail", de: { adresse: "paul@x.fr", nom: "Paul" }, sujet: "Devis" }, mail)).toBe("Mail de Paul : Devis");
+    expect(causeEnMots({ genre: "mail", de: { adresse: "paul@x.fr", nom: "Paul" }, sujet: "Devis" }, mail)).toBe("Mail de Paul : Devis");
     // Un autre mail de la même personne que celui auquel on répond : la cause reste.
-    expect(causeEnMots({ genre: "mail", de: julie, sujet: "Facture" }, mail)).toBe("Mail de Julie Martin : Facture");
+    expect(causeEnMots({ genre: "mail", de: julie, sujet: "Facture" }, mail)).toBe("Mail de Julie Martin : Facture");
     const archive: Apercu = { outil: "archiver_mail", mail: { de: julie, sujet: "jeudi" } };
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, archive)).toBeNull();
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);
     // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
     // Les libellés du lot se lisent dans une question.
-    expect(TC.toutValiderConfirmer(2, TC.genresAction["mails:agir"])).toBe("Valider 2 mails à ranger ?");
-    expect(TC.toutValiderConfirmer(3, TC.genresAction["agenda:envoyer"])).toBe("Valider 3 envois de l'agenda ?");
+    expect(TC.toutValiderConfirmer(2, TC.genresAction["mails:agir"])).toBe("Valider 2 mails à ranger ?");
+    expect(TC.toutValiderConfirmer(3, TC.genresAction["agenda:envoyer"])).toBe("Valider 3 envois de l'agenda ?");
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });

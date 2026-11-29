@@ -24,7 +24,7 @@ vi.mock("@/lib/auth", async (original) => {
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
 
-const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
+const porte = { effacer: 200, message: "titulaire introuvable", messages: 200, cartes: null as unknown, conversation: 200, appels: [] as { chemin: string; entete: string; corps?: string }[] };
 let cookie = "";
 let id = "";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
@@ -33,6 +33,7 @@ beforeEach(async () => {
   oublierSessions();
   porte.effacer = 200;
   porte.messages = 200;
+  porte.cartes = null;
   porte.conversation = 200;
   porte.message = "titulaire introuvable";
   porte.appels.length = 0;
@@ -45,7 +46,9 @@ beforeEach(async () => {
     if (chemin === "/conversation" && porte.conversation !== 200) return Response.json({ erreur: "x" }, { status: porte.conversation });
     if (chemin === "/conversation") return Response.json([{ id: 1, auteur: "titulaire", canal: "app", texte: "Bonjour", le: "x" }]);
     if (chemin === "/messages")
-      return porte.messages === 200 ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1 }) : Response.json({ erreur: "x" }, { status: porte.messages });
+      return porte.messages === 200
+        ? Response.json({ reponse: "Bonjour Ondine.", actions: [{ outil: "x" }], route: "exterieur", credits: 1, ...(porte.cartes ? { cartes: porte.cartes } : {}) })
+        : Response.json({ erreur: "x" }, { status: porte.messages });
     if (chemin === "/interne/session") return Response.json({ jeton: "jeton-court" });
     if (chemin === "/export") return Response.json({ portrait: { faits: ["aime le thé"] } });
     if (chemin === "/interne/effacer") return Response.json(porte.effacer === 200 ? { efface: true } : { erreur: porte.message }, { status: porte.effacer });
@@ -66,6 +69,8 @@ afterEach(() => {
 const appel = (route: (r: Request) => Promise<Response>, chemin: string, corps?: unknown, entetes: Record<string, string> = {}) =>
   route(new Request(`http://localhost${chemin}`, { method: "POST", headers: { origin: "http://localhost", cookie, ...entetes }, body: corps === undefined ? undefined : JSON.stringify(corps) }));
 const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, id);
+/** Une preuve posée sur la session il y a `il_y_a` ms : le code par e-mail (preuveLe), la clé ou l'application (forteLe). */
+const prouver = (marque: "preuveLe" | "forteLe", il_y_a = 60_000) => etat.db.ecrire(`UPDATE session SET "${marque}" = ?`, new Date(Date.now() - il_y_a).toISOString());
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
@@ -83,16 +88,16 @@ describe("Mes données", () => {
     expect(porte.appels.map(({ chemin, entete }) => ({ chemin, entete }))).toEqual([{ chemin: "/interne/session", entete: expect.stringMatching(/^Bearer jeton-de-la-console/) }, { chemin: "/export", entete: "Bearer jeton-court" }]);
   });
 
-  it("l'effacement : mot de passe à l'appui ; la porte d'abord, puis tout le compte ; la session se ferme", async () => {
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: "faux-mot-de-passe" })).status).toBe(400);
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE }, { origin: "https://ailleurs.test" })).status).toBe(403);
+  it("la suppression : la porte d'abord, puis tout le compte ; la session se ferme", async () => {
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" }, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect(porte.appels).toEqual([]);
     porte.effacer = 503;
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
     expect(await compteExiste()).toBe(true);
     porte.effacer = 200;
     porte.appels.length = 0;
-    const r = await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE });
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher" });
     expect(r.status).toBe(204);
     expect(porte.appels[0].chemin).toBe("/interne/effacer");
     expect(r.headers.getSetCookie().some((c) => c.includes("session_token=;") || /session_token=[^;]*;.*Max-Age=0/i.test(c))).toBe(true);
@@ -103,22 +108,62 @@ describe("Mes données", () => {
     }
   });
 
-  it("un clone déjà effacé à la porte laisse effacer le compte ; un autre 404 (une adresse mal posée) non", async () => {
+  it("un clone déjà effacé à la porte laisse supprimer le compte ; un autre 404 (une adresse mal posée) non", async () => {
+    await prouver("preuveLe");
     porte.effacer = 404;
     porte.message = "introuvable";
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(503);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
     expect(await compteExiste()).toBe(true);
     porte.message = "titulaire introuvable";
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(204);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
   });
 
-  it("5 essais de mot de passe par heure, pas plus", async () => {
-    const statuts = [];
-    for (let i = 0; i < 6; i++) statuts.push((await appel(effacer, "/api/clone/effacer", { motDePasse: "faux-mot-de-passe" })).status);
-    expect(statuts).toEqual([400, 400, 400, 400, 400, 429]);
-    expect((await appel(effacer, "/api/clone/effacer", { motDePasse: MOT_DE_PASSE })).status).toBe(429);
+  it("supprimer le compte : une raison de la liste d'abord ; elle se garde à part, sans lien avec le compte", async () => {
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", {})).status).toBe(400);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "je-prefere-ne-pas-dire" })).status).toBe(400);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "toString" })).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+    porte.effacer = 503;
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "x" })).status).toBe(503);
+    expect(await etat.db.tous("SELECT * FROM clone_depart")).toEqual([]);
+    porte.effacer = 200;
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "autre", precisions: "  Je n'utilise\n plus le clone  " });
+    expect(r.status).toBe(204);
+    const departs = await etat.db.tous<Record<string, unknown>>("SELECT * FROM clone_depart");
+    expect(departs).toEqual([{ id: expect.any(String), raison: "autre", precisions: "Je n'utilise plus le clone", le: new Date().toISOString().slice(0, 10) }]);
+    expect(JSON.stringify(departs)).not.toContain(id);
+    expect(JSON.stringify(departs)).not.toContain("ondine");
+  });
+
+  it("sans clé ni application : le code reçu par e-mail, de moins de 10 minutes ; le mot de passe ne suffit pas", async () => {
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
+    await prouver("preuveLe", 11 * 60_000);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    expect(porte.appels).toEqual([]);
     expect(await compteExiste()).toBe(true);
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
+    expect(await compteExiste()).toBe(false);
+  });
+
+  it("avec une clé ou l'application : une authentification forte de moins de 10 minutes ; ni le mot de passe ni un code par e-mail", async () => {
+    await deuxFacteurs();
+    const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
+    await prouver("preuveLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    await prouver("forteLe", 11 * 60_000);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    expect(porte.appels).toEqual([]);
+    expect(await compteExiste()).toBe(true);
+    await prouver("forteLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
+    expect(await compteExiste()).toBe(false);
   });
 });
 
@@ -126,14 +171,20 @@ describe("la double authentification d'une entreprise", () => {
   const avant = (path: string, userId: string) =>
     optionsAuth(etat.db, { BETTER_AUTH_SECRET: SECRET }).databaseHooks!.session!.create!.before!({ userId } as never, { path } as never);
 
-  it("posée, plus de session par Google ou Microsoft ; le mot de passe et le code restent", async () => {
+  it("posée, plus de session par Google ou Microsoft ; le mot de passe, le code et la clé d'accès restent", async () => {
     await etat.db.ecrire("DELETE FROM clone_compte");
-    await expect(avant("/callback/google", id)).resolves.toBeUndefined();
+    // Sans double authentification, Google ouvre la session ; l'adresse IP n'est jamais gardée.
+    await expect(avant("/callback/google", id)).resolves.toEqual({ data: { userId: id, ipAddress: null } });
     await deuxFacteurs();
     await expect(avant("/callback/google", id)).rejects.toThrow(T.connexionParMotDePasse);
     await expect(avant("/sign-in/social", id)).rejects.toThrow();
-    await expect(avant("/sign-in/email", id)).resolves.toBeUndefined();
-    await expect(avant("/two-factor/verify-totp", id)).resolves.toBeUndefined();
+    await expect(avant("/sign-in/email", id)).resolves.toEqual({ data: { userId: id, ipAddress: null } });
+    // Le code de l'application et la clé d'accès : une session forte et prouvée, marquée à cette heure-là.
+    const forte = { data: { userId: id, forteLe: expect.any(Date), preuveLe: expect.any(Date), ipAddress: null } };
+    await expect(avant("/two-factor/verify-totp", id)).resolves.toEqual(forte);
+    await expect(avant("/passkey/verify-authentication", id)).resolves.toEqual(forte);
+    // Un code de secours : prouvée seulement, jamais forte.
+    await expect(avant("/two-factor/verify-backup-code", id)).resolves.toEqual({ data: { userId: id, preuveLe: expect.any(Date), ipAddress: null } });
     expect(messageErreur("MOT_DE_PASSE_ET_CODE")).toBe(T.connexionParMotDePasse);
   });
 
@@ -167,6 +218,23 @@ describe("la conversation dans l'app", () => {
     porte.conversation = 500;
     const panne = await lire();
     expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
+  });
+
+  it("un message : ses cartes d'applications à connecter reviennent avec la réponse, relues ; aucune autre", async () => {
+    porte.cartes = [
+      { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+      { genre: "connexion", service: "c-x", nom: "X", logo: "https://pirate.example/x.png" },
+      { genre: "compte", service: "gmail" },
+      { genre: "connexion", service: "../y", nom: "Y" },
+    ];
+    const r = await appel(ecrire, "/api/clone/messages", { texte: "Bonjour" });
+    expect(await r.json()).toEqual({
+      reponse: "Bonjour Ondine.",
+      cartes: [
+        { genre: "connexion", service: "notion", nom: "Notion", logo: "https://logos.composio.dev/api/notion", chezApplication: true },
+        { genre: "connexion", service: "c-x", nom: "X" },
+      ],
+    });
   });
 
   it("un message : même origine, texte requis ; seule la réponse revient ; trop vite, un refus clair", async () => {

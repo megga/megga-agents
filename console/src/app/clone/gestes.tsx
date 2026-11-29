@@ -29,6 +29,7 @@ export function Confirmer({
   fermer,
   faire,
   renoncer = TC.annuler,
+  bleu = false,
 }: {
   question: string;
   action: string;
@@ -36,6 +37,8 @@ export function Confirmer({
   fermer: () => void;
   faire: () => Promise<void>;
   renoncer?: string;
+  /** Un geste de connexion : son bouton en bleu (voir BLEU). */
+  bleu?: boolean;
 }) {
   const [occupe, setOccupe] = useState(false);
   return (
@@ -46,7 +49,7 @@ export function Confirmer({
           <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" disabled={occupe} onClick={fermer}>{renoncer}</Button>
           <Button
             type="button"
-            className="h-10 flex-1 rounded-full font-bold"
+            className={`h-10 flex-1 rounded-full font-bold${bleu ? ` ${BLEU}` : ""}`}
             disabled={occupe}
             onClick={async () => {
               setOccupe(true);
@@ -69,6 +72,10 @@ export function Confirmer({
 /** Le cadre d'une carte : dans le fil, en retrait sous la tête du clone ; sur un écran, pleine largeur. */
 export const cadre = (dansLeFil: boolean) => "trait flex flex-col gap-3 rounded-[22px] bg-bg p-4 max-[760px]:p-3" + (dansLeFil ? " ml-14 max-[760px]:ml-0" : "");
 export const PLEIN = "h-10 rounded-full bg-marque px-5 text-[14.5px] font-bold text-on-marque disabled:opacity-40";
+/** Les gestes de connexion (Connecter, Reconnecter, Continuer, et leur confirmation) : le bleu foncé du logiciel du clone, pas
+ *  le rouge de la marque (Julien, 27.11.2026 : « le bouton en bleu, peut-être le bleu foncé, pas en rouge »). */
+export const BLEU = "bg-bleu text-on-bleu transition-colors duration-200 hover:bg-[color-mix(in_srgb,var(--bleu)_86%,#000)]";
+export const PLEIN_BLEU = `h-10 rounded-full px-5 text-[14.5px] font-bold disabled:opacity-40 ${BLEU}`;
 export const CONTOUR = "trait h-10 rounded-full bg-bg px-5 text-[14.5px] font-semibold disabled:opacity-40";
 const SOUCI = "text-[14px] text-muted-ink";
 
@@ -93,11 +100,12 @@ export function BrancherCompte({
   const action = libelle ?? TC.brancher(nom);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={PLEIN} disabled={occupe} onClick={() => setOuvert(true)}>{action}</button>
+      <button type="button" className={PLEIN_BLEU} disabled={occupe} onClick={() => setOuvert(true)}>{action}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
       <Confirmer
         question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
         action={action}
+        bleu
         ouvert={ouvert}
         fermer={() => setOuvert(false)}
         faire={async () => {
