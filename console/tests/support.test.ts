@@ -102,4 +102,16 @@ describe("retrouver un titulaire", () => {
     ]);
     expect(JSON.stringify(lignes)).not.toMatch(/ondine@|personne@/i);
   });
+
+  it("30 recherches par heure et par membre, puis 429 ; un autre membre n'en est pas gêné", async () => {
+    await membre(etat.db, { utilisateur: "second", role: "exploitation" });
+    const appel = (qui: string) =>
+      chercher(new Request("http://localhost/api/admin/clones/chercher", { method: "POST", headers: { origin: "http://localhost", "x-essai-qui": qui }, body: JSON.stringify({ q: "t_ondine1234" }) }), {
+        params: Promise.resolve({}),
+      });
+    for (let i = 0; i < 30; i++) expect((await appel("exploitant")).status).toBe(200);
+    const trop = await appel("exploitant");
+    expect([trop.status, await trop.json()]).toEqual([429, { erreur: TCA.tropDeRecherches }]);
+    expect((await appel("second")).status).toBe(200);
+  });
 });

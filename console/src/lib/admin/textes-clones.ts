@@ -27,6 +27,7 @@ export const TCA = {
   identifiantInvalide: "Cet identifiant n'est pas valable.",
   aucunTitulaire: "Aucun titulaire ne correspond.",
   rechercheInvalide: "Ni un e-mail ni un identifiant.",
+  tropDeRecherches: "Trop de recherches.",
   identifiantSupport: "Identifiant de support",
   // La voie d'une recherche, telle que le journal la montre
   voies: { identifiant: "Identifiant", support: "Identifiant de support", courriel: "E-mail" } as Record<string, string>,

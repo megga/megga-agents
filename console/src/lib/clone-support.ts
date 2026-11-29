@@ -69,10 +69,31 @@ export function courrielCherche(x: unknown): string | null {
   return c.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) ? c : null;
 }
 
-/** Le titulaire d'une adresse e-mail, comparée entière, sans les majuscules (jamais par morceaux) ; sinon null. */
+/**
+ * Le titulaire d'une adresse e-mail (déjà en minuscules, courrielCherche), comparée entière, jamais par morceaux ; sinon null.
+ * Better Auth garde les adresses en minuscules : l'égalité suffit, et l'index de la table user sert.
+ */
 export async function titulaireParCourriel(b: Base, courriel: string): Promise<string | null> {
-  const l = await b.un<{ titulaire: string }>('SELECT c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur WHERE lower(u.email) = ?', courriel);
+  const l = await b.un<{ titulaire: string }>('SELECT c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur WHERE u.email = ?', courriel);
   return l?.titulaire ?? null;
+}
+
+/** Au-delà, un membre de l'équipe attend l'heure suivante pour chercher encore : une liste d'adresses ne se teste pas en série. */
+const RECHERCHES_PAR_HEURE = 30;
+
+/**
+ * Une recherche de plus pour ce membre de l'équipe (l'écran Clones) ; false au-delà de 30 dans l'heure. Comptée dans la table
+ * des demandes de code (lib/clone-code.ts, qui en efface les lignes de plus d'une heure), sous une empreinte.
+ */
+export async function recherchePermise(b: Base, membre: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  const cle = createHmac("sha256", `recherche:${env.BETTER_AUTH_SECRET ?? ""}`).update(membre).digest("base64url");
+  const depuis = new Date(maintenant.getTime() - 3600_000).toISOString();
+  return b.transaction(async (tx) => {
+    const n = await tx.un<{ n: number }>("SELECT COUNT(*) AS n FROM clone_demande WHERE adresse = ? AND le >= ?", cle, depuis);
+    if (Number(n?.n ?? 0) >= RECHERCHES_PAR_HEURE) return false;
+    await tx.ecrire("INSERT INTO clone_demande (adresse, le) VALUES (?, ?)", cle, maintenant.toISOString());
+    return true;
+  });
 }
 
 /** L'empreinte d'une adresse cherchée par l'équipe, pour son journal : jamais l'adresse elle-même. */
