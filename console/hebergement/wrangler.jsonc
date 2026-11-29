@@ -39,8 +39,8 @@
   // L'étiquette de la version déployée (wrangler deploy --tag <commit>) : /api/sante la rend (CONSOLE_REVISION).
   "version_metadata": { "binding": "VERSION" },
   // ATELIER_URL : l'atelier derrière la porte ; la console y ajoute /atelier.
-  // CONTACT_SECURITE (facultative) : l'adresse où écrire à MEGGA, donnée dans les alertes de sécurité des clones ; à poser
-  // ici quand elle est choisie.
+  // CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les alertes de sécurité des clones et dans leur Aide
+  // (« Écrire à MEGGA ») : support@megga.ai, l'adresse du support et de la sécurité (décision de Julien du 29.11.2026, Q5).
   "vars": {
     "BETTER_AUTH_URL": "https://console.megga.ai",
     // La partie client (décision de Julien du 22.11.2026) : l'espace des entreprises et celui des clones.
@@ -48,7 +48,8 @@
     "ATELIER_URL": "https://megga-agents.api-963.workers.dev",
     "COURRIEL_EXPEDITEUR": "code@notifications.megga.ai",
     // La porte du clone (docs/clone-agent/15), déployée le 22.11.2026.
-    "CLONE_URL": "https://clone.megga.ai"
+    "CLONE_URL": "https://clone.megga.ai",
+    "CONTACT_SECURITE": "support@megga.ai"
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET, CONSOLE_BASE_URL, et ATELIER_JETON (facultatif).
   // Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du clone),
