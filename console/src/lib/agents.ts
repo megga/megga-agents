@@ -18,9 +18,13 @@ export type Agent = {
 export const PRENOM_MAX = 20;
 export const EPINGLES_MAX = 3;
 
+// Des champs écrits à part, jamais `constructor(public statut…)` : Node ne lit que du TypeScript dont il peut effacer les
+// types (npm run admin:inviter importe ce fichier), et tsconfig.json le garde par erasableSyntaxOnly.
 export class Refus extends Error {
-  constructor(public statut: number, message: string) {
+  statut: number;
+  constructor(statut: number, message: string) {
     super(message);
+    this.statut = statut;
   }
 }
 

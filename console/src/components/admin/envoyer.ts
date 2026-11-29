@@ -3,8 +3,10 @@ import { TA } from "@/lib/admin/textes";
 
 /** Le refus d'une route : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
 export class RefusEnvoi extends Error {
-  constructor(message: string, public champs: ChampErreur[] = []) {
+  champs: ChampErreur[];
+  constructor(message: string, champs: ChampErreur[] = []) {
     super(message);
+    this.champs = champs;
   }
 }
 

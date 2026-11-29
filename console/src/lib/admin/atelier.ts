@@ -12,8 +12,10 @@ export type Jours = 1 | 7 | 30;
 
 /** Un refus de l'atelier : sa phrase, et ses messages champ par champ quand il en donne. */
 export class RefusChamps extends Refus {
-  constructor(statut: number, message: string, public champs: ChampErreur[] = []) {
+  champs: ChampErreur[];
+  constructor(statut: number, message: string, champs: ChampErreur[] = []) {
     super(statut, message);
+    this.champs = champs;
   }
 }
 
