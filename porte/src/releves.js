@@ -155,7 +155,10 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
     if (texte.length > TAILLE_MAX) throw new Error("relevé trop gros");
     const releve = nettoyer(JSON.parse(texte));
     if (!releve) throw new Error("relevé mal formé");
-    await ranger(objetClient.env.ANNUAIRE, objetClient.ctx.id.name, releve, await objetClient.etat(), maintenant);
+    // R46 : le nom gardé par l'objet, jamais ctx.id.name seul (absent pour un objet joint par idFromString).
+    const client = await objetClient.nom();
+    if (!client) throw new Error("nom de l'objet inconnu");
+    await ranger(objetClient.env.ANNUAIRE, client, releve, await objetClient.etat(), maintenant);
     await stock.put("releve_reussi", maintenant);
     // Les SLI de la base, pour les alertes de l'objet (src/alertes.js, alertesDeLaBase).
     if (releve.base) await stock.put("base_sli", { ...releve.base, quand: maintenant });
