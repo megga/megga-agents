@@ -107,7 +107,7 @@ Les modèles de langue ne sont pas les seuls tiers qui voient des données. Mêm
   - **Standard** (par défaut) : la règle de ce fichier ; un modèle extérieur ne voit que du pseudonymisé, jamais de classe A ;
   - **Strict** : rien ne sort, même pseudonymisé ; tout passe par les modèles maison (quelques tâches difficiles seront moins fines ou plus lentes, et le clone le dit) ;
   - **Ma machine** (offre Local) : rien ne quitte la machine (le réglage « Tout sur ma machine » de 11).
-- **Le journal de confidentialité**, dans l'app : pour chaque tâche, si elle est restée chez MEGGA ou si un « partenaire IA externe » a vu une version pseudonymisée, et combien d'éléments ont été masqués. Sans nommer le modèle (l'identité unique de 11), ni dans l'app ni dans la politique de confidentialité, qui ne donne que les catégories de sous-traitants et leurs pays (décision de Julien, 27.11.2026).
+- **Le journal de confidentialité**, dans l'app : pour chaque tâche, si elle est restée chez MEGGA ou si un « partenaire IA externe » a vu une version pseudonymisée, et combien d'éléments ont été masqués. Sans nommer le modèle (l'identité unique de 11), ni dans l'app ni dans la politique de confidentialité, qui ne donne que les catégories de sous-traitants et leurs pays (décision de Julien, 27.11.2026). Fait en C4 : `GET /confidentialite` (et l'export), d'après `taches.exterieur` et `taches.masques` (migration 13) ; l'écran reste à faire dans la console.
 - **Marquer une source ou un domaine comme sensible**, en un geste ou en langage naturel (« tout ce qui touche à ma santé reste entre nous »).
 
 ## Ce qui ne se voit pas de l'extérieur

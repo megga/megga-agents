@@ -1,7 +1,7 @@
 // Faire vraiment une action, dans le connecteur ou dans le modèle de soi. La décision d'autonomie est déjà prise
 // (moteur.ts) : ici, on exécute.
 
-import { DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
+import { DOMAINES, DOMAINES_CURSEUR, NIVEAUX, type NiveauAutonomie } from "./autonomie";
 import { estBranche } from "./comptes";
 import { portrait } from "./lectures";
 import type { Magasin } from "./magasin";
@@ -11,10 +11,14 @@ import { oublierVecteur, oublierVecteurs } from "./sens";
 import { contientSecret } from "./secrets";
 import * as mains from "./mains";
 import * as tiers from "./tiers";
+import { aTraduire, oublier as oublierTraduction, texteChange } from "./regles";
+import { oublierPersonne, oublierPreference } from "./apprendre";
 
 export async function faire(m: Magasin, outil: string, e: Record<string, unknown>): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
   if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e);
+  // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
+  if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60));
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement
   // d'une autre boîte : rien ne part, jamais la boîte d'exemple, jamais l'autre boîte.
   if (e.google === true) {
@@ -218,8 +222,11 @@ async function noter(m: Magasin, outil: string, e: Record<string, unknown>, s: (
       return `Noted as chore ${m.dernier()}.`;
     }
     case "noter_regle":
-      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), e.domaine ? s("domaine") : null, maintenant);
-      return "Noted.";
+      // Un domaine inconnu vaut « tous » : une règle du titulaire ne se perd jamais dans un domaine qui n'existe pas.
+      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, ?, 1, ?)", await m.c(s("texte"), "regles:texte"), (DOMAINES as readonly string[]).includes(s("domaine")) ? s("domaine") : null, maintenant);
+      // Dite en mots, elle est traduite puis montrée au titulaire avant d'être une règle dure (lot C4.3).
+      await aTraduire(m, m.dernier());
+      return "Noted. It will be shown to the user, translated into words to watch for, before it blocks anything.";
     case "corriger_portrait": {
       // L'agent d'accueil ne corrige que ce que le titulaire a dit ou confirmé (ce que montrer_portrait lui montre) : jamais
       // une ligne tirée d'un contenu lu, qu'une correction rendrait confirmée.
@@ -244,7 +251,17 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
   if (!table) throw new Error("genre inconnu");
   if (!Number.isInteger(c.id) || !m.sql(`SELECT 1 FROM ${table} WHERE id = ?`, c.id).length) throw new Error("élément introuvable");
   if (c.supprimer) {
+    // Une personne oubliée emporte les décisions et leçons qui la visaient (lot C5) : son adresse, lue avant de l'effacer.
+    const courriel = c.genre === "personne" ? m.sql<{ courriel_c: string | null }>("SELECT courriel_c FROM personnes WHERE id = ?", c.id)[0]?.courriel_c : null;
+    // Une préférence apprise, retirée : son texte, gardé pour qu'elle ne revienne pas.
+    const preference = c.genre === "regle" ? m.sql<{ texte_c: string }>("SELECT texte_c FROM regles WHERE id = ? AND dure = 0", c.id)[0]?.texte_c : null;
     m.sql(`DELETE FROM ${table} WHERE id = ?`, c.id);
+    if (c.genre === "regle") {
+      oublierTraduction(m, c.id);
+      // Une préférence apprise des retouches ne revient pas, ni de ces retouches ni d'autres.
+      if (preference) await oublierPreference(m, c.id, await m.d(preference, "regles:texte"));
+    }
+    if (courriel) await oublierPersonne(m, await m.d(courriel, "personnes:courriel"));
     if (c.genre === "personne" || c.genre === "fait") oublierQuestions(m, c.genre, c.id);
     oublierVecteurs(m);
     return;
@@ -258,7 +275,11 @@ export async function corrigerPortrait(m: Magasin, c: { genre: "fait" | "personn
     oublierVecteur(m, "fait", c.id);
   }
   else if (c.genre === "personne") m.sql("UPDATE personnes SET lien_c = ?, confirme = 1 WHERE id = ?", await m.c(c.valeur.slice(0, 80), "personnes:lien"), c.id);
-  else if (c.genre === "regle") m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
+  else if (c.genre === "regle") {
+    m.sql("UPDATE regles SET texte_c = ? WHERE id = ?", await m.c(c.valeur, "regles:texte"), c.id);
+    // Dite autrement : sa traduction d'avant ne vaut plus (lot C4.3), même confirmée.
+    await texteChange(m, c.id);
+  }
   else {
     if (!ETATS_MISSION.includes(c.valeur as "acceptee")) throw new Error("état de mission inconnu");
     m.sql("UPDATE missions SET etat = ? WHERE id = ?", c.valeur, c.id);

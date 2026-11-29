@@ -6,6 +6,7 @@ import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare
 import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
+import { dejaFait } from "./deja-fait";
 
 type Json = Record<string, any>;
 
@@ -192,6 +193,7 @@ describe("les mains Google (C4.2)", () => {
 
   it("un compte à rebrancher : rien ne part, rien n'est dit fait, jamais la boîte d'exemple", async () => {
     const { jeton, titulaire } = await inscrire("c42-rebrancher@exemple.fr");
+    await dejaFait(titulaire);
     await brancher(jeton, "gmail", "code-gmail");
     await brancher(jeton, "gmail", "code-ecriture", true);
     const a = await outil(jeton, "envoyer_mail", { a: "julie@exemple.fr", sujet: "Devis", corps: "Bonjour" });
@@ -300,6 +302,7 @@ describe("les mains Google (C4.2)", () => {
 
   it("chercher, lire et archiver chez Gmail ; un mail disparu n'est jamais dit archivé", async () => {
     const { jeton, titulaire } = await inscrire("c42-archive@exemple.fr");
+    await dejaFait(titulaire);
     await brancher(jeton, "gmail", "code-gmail");
     const r = (await appel("/messages", jeton, { texte: `OUTIL chercher_mails ${JSON.stringify({ requete: "devis" })}` })).corps as Json;
     expect(r.actions[0]).toMatchObject({ outil: "chercher_mails", decision: "lu" });
@@ -335,7 +338,8 @@ describe("les mains Google (C4.2)", () => {
   });
 
   it("créer un événement dans l'agenda ; avec des invités, il attend l'accord", async () => {
-    const { jeton } = await inscrire("c42-agenda@exemple.fr");
+    const { jeton, titulaire } = await inscrire("c42-agenda@exemple.fr");
+    await dejaFait(titulaire);
     await brancher(jeton, "google_agenda", "code-agenda");
     await brancher(jeton, "google_agenda", "code-ecriture", true);
     expect(await outil(jeton, "creer_evenement", { titre: "Bloc de travail", debut: "2026-12-02T09:00:00", fin: "2026-12-02T11:00:00" })).toMatchObject({ decision: "agir" });

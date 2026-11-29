@@ -312,7 +312,11 @@ async function dejaParti(m: Magasin, acces: boite.Acces, mail: { a: string; suje
   if (parId.mails[0]) return { id: parId.mails[0].id, fil: parId.mails[0].fil };
   const a = (mail.a.match(/<([^>]+)>/)?.[1] ?? mail.a).trim().toLowerCase();
   const recents = await boite.lot(m, acces, { dossier: "envoyes", a, depuis: depuis - 60_000 }, { nombre: 20, corps: false });
-  const x = recents.mails.find((y) => y.sujet === mail.sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
+  // Le sujet comparé tel qu'il est parti et relu : sans retour à la ligne, sans blancs au bord (relais/src/index.ts,
+  // « entete »), coupé à 300 signes à la lecture ; les blancs comptés une fois (Gmail et Outlook les replient parfois).
+  const forme = (t: string) => t.replace(/[\r\n\u2028\u2029]+/g, " ").trim().slice(0, 300).replace(/\s+/g, " ").trim();
+  const sujet = forme(mail.sujet);
+  const x = recents.mails.find((y) => forme(y.sujet) === sujet && y.a.toLowerCase().includes(a) && y.date >= depuis - 60_000);
   return x ? { id: x.id, fil: x.fil } : null;
 }
 

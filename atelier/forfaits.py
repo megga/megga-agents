@@ -19,7 +19,7 @@ from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Column, Float, Index, Integer, String, Text, delete, insert, inspect, select, text, update
+from sqlalchemy import Column, Float, Index, Integer, String, Text, delete, func, insert, inspect, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from noyau.stockage import SCHEMA, _table, ecriture
@@ -234,6 +234,12 @@ class Abonnements:
             if a.statut != statut:
                 c.execute(update(t).where(t.c.client == client).values(
                     valeur=json.dumps(a.model_copy(update={"statut": statut}).model_dump(), ensure_ascii=False), maj_le=time.time()))
+
+    def conversations_de(self, source: str) -> int:
+        """Toutes les conversations des recharges de cette source (le parrainage : celles qu'il a données)."""
+        with self._e.connect() as c:
+            return int(c.execute(select(func.coalesce(func.sum(self._r.c.conversations), 0))
+                                 .where(self._r.c.source == source)).scalar() or 0)
 
     def recharges(self, depuis: float) -> list[dict]:
         with self._e.connect() as c:

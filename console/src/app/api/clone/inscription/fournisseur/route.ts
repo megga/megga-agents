@@ -1,0 +1,88 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
+import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { attenteDe } from "@/lib/fournisseurs";
+import { codeValable, normaliserCode } from "@/lib/parrainage";
+import { estPays } from "@/lib/pays-clone";
+import { TC } from "@/lib/textes-clone";
+
+// « Presque fini » : la fin de l'inscription d'un clone né de Google, Microsoft ou Apple (décisions de Julien du 29.11.2026).
+// Le compte existe déjà (Better Auth, au retour du fournisseur) mais n'a donné aucun accord : le prénom, le pays, la majorité et
+// les deux accords, puis la naissance à la porte et le lien, comme l'inscription par e-mail (api/clone/inscription). Quand le
+// fournisseur ne garantit pas l'adresse (Microsoft, un compte Google hors Gmail et Workspace), le code reçu à l'adresse d'abord.
+// - POST : finir. La session naît prouvée (le fournisseur vient de la confirmer), comme après le code de l'inscription.
+// - DELETE : « Changer de compte ». Le compte pas fini est effacé tout de suite (aucun accord donné), puis la session.
+
+const repondre = (statut: number, corps?: unknown) =>
+  corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
+const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
+  const s = await sessionDe(requete);
+  const b = await pret();
+  if (!s) return refus(401, TC.erreurGenerale);
+  if (await cloneDe(b, s.user.id)) return repondre(200, { suite: "/clone" });
+  const attente = await attenteDe(b, s.user.id);
+  if (!attente) return refus(409, TC.erreurGenerale);
+
+  const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
+  const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
+  const code = typeof c.code === "string" ? c.code : "";
+  // Le code de parrainage (docs/parrainage.md), facultatif, comme par e-mail : mal formé, il ne part pas à la porte et l'écran
+  // suivant dit qu'il a été ignoré ; il n'empêche jamais l'inscription.
+  const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
+  const parrain = normaliserCode(c.parrain);
+  if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
+  if (c.majeur !== true) return refus(400, TC.erreurMajeur);
+  if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
+  const courriel = s.user.email.toLowerCase();
+
+  // Sans adresse garantie, le code reçu à l'adresse d'abord : sans lui, rien ne naît.
+  const consomme = attente.garantie ? null : await verifierCode(b, courriel, code);
+  if (!attente.garantie && !consomme) return refus(400, TC.erreurCode);
+
+  let lien;
+  try {
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true, ...(codeValable(parrain) ? { parrain } : {}) });
+  } catch (e) {
+    const statut = e instanceof RefusPorte ? e.statut : 503;
+    console.error("naissance du clone :", statut);
+    if (consomme) await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
+    if (statut === 409) return refus(409, TC.erreurDejaInscrit);
+    return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
+  }
+  if ("attente" in lien) return repondre(202, { attente: true, message: TC.listeAttente });
+  try {
+    await lier(b, s.user.id, lien);
+  } catch {
+    // Jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).
+    if (!lien.deja) await effacerALaPorte(lien.titulaire).catch(() => console.error("titulaire à effacer :", lien.titulaire));
+    return refus(500, TC.erreurGenerale);
+  }
+  const ctx = await auth().$context;
+  // Le prénom choisi, et l'adresse prouvée (par le fournisseur, ou le code) ; la session naît prouvée, comme après le code.
+  await ctx.internalAdapter.updateUser(s.user.id, { name: prenom, emailVerified: true }).catch(() => console.error("prénom du compte non écrit"));
+  await ctx.internalAdapter.updateSession(s.session.token, { preuveLe: new Date() }).catch(() => undefined);
+  const ignore = parrainDonne && (!codeValable(parrain) || lien.parrainage === "ignore");
+  return repondre(201, { suite: ignore ? "/clone/securite/premiere?parrainage=ignore" : "/clone/securite/premiere" });
+}
+
+export async function DELETE(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
+  const s = await sessionDe(requete);
+  const b = await pret();
+  if (!s) return repondre(204);
+  // Seulement un compte pas fini : jamais un clone, jamais un compte d'entreprise.
+  if ((await cloneDe(b, s.user.id)) || !(await attenteDe(b, s.user.id))) return refus(409, TC.erreurGenerale);
+  // La session d'abord (ses cookies repartent avec la réponse), puis tout le compte.
+  const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
+  await effacerCompteEnAttente(b, s.user.id);
+  const r = repondre(204);
+  for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
+  return r;
+}
