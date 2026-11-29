@@ -13,10 +13,13 @@ from noyau.config import Config
 
 
 class PorteErreur(Exception):
-    def __init__(self, statut: int, texte: str):
+    def __init__(self, statut: int, texte: str, sans_effet: bool = False):
         super().__init__(f"porte {statut} : {texte}")
         self.statut = statut
         self.texte = texte
+        # Statut 0 sans connexion établie : la demande n'est jamais partie, la porte n'a rien fait. Sinon, une réponse
+        # perdue peut suivre une demande faite (phase 5 : un e-mail du parrainage compté comme parti).
+        self.sans_effet = sans_effet
 
 
 class Porte:
@@ -36,13 +39,14 @@ class Porte:
     async def _appel(self, methode: str, chemin: str, **options) -> dict:
         """Un appel à la porte ; toute panne (refus, délai, réseau) devient une PorteErreur.
 
-        Statut 0 : la porte n'a pas répondu, on ne sait pas si elle a agi.
+        Statut 0 : la porte n'a pas répondu, on ne sait pas si elle a agi ; sauf `sans_effet` (aucune connexion établie).
         """
         try:
             async with self._client() as c:
                 r = await c.request(methode, chemin, **options)
         except httpx.HTTPError as e:
-            raise PorteErreur(0, f"sans réponse ({type(e).__name__})") from e
+            raise PorteErreur(0, f"sans réponse ({type(e).__name__})",
+                              sans_effet=isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))) from e
         if r.status_code != 200:
             raise PorteErreur(r.status_code, r.text[:200])
         try:

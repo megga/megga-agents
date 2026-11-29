@@ -9,11 +9,13 @@ en double : un événement de Stripe relivré ne donne rien de plus, et reprend 
 
 Les courriels partent par la porte, à l'adresse que l'entreprise a donnée à Stripe en payant ; jamais le nom d'un filleul.
 
-Ceux de la récompense ne partent qu'une fois les crédits recopiés (phase 5 de la base chez Cloudflare) : chaque crédit
-marque son e-mail dû (a_prevenir) dans la même transaction que lui, et la route des événements de Stripe les envoie après
-la recopie confirmée (a_envoyer), une seule fois. Un e-mail n'annonce jamais un crédit qu'une panne pourrait effacer ; il
-n'est retiré qu'une fois parti, et un 503 (Stripe relivre), une remise arrêtée à mi-chemin, une porte en panne ou un envoi
-coupé ne le perdent plus. Celui d'un rattachement attend de même la recopie du rattachement (envoyer_apres_recopie).
+Ils ne partent qu'une fois recopié ce qu'ils annoncent (phase 5 de la base chez Cloudflare) : chaque crédit marque son
+e-mail dû (a_prevenir) dans la même transaction que lui, le rattachement de même pour le sien ; ils partent après une
+recopie confirmée (envoyer_dus : la route des événements de Stripe, le rattrapage, un rattachement). Un e-mail n'annonce
+jamais un crédit qu'une panne pourrait effacer. Il n'est retiré qu'une fois parti, refusé pour de bon par la porte, ou
+après trois essais en échec dans ce processus ; une réponse perdue (la porte a pu l'envoyer) le compte comme parti. Un
+503 (Stripe relivre), une remise arrêtée à mi-chemin, un envoi coupé ou une erreur ne le perdent plus, et les e-mails ne
+font jamais échouer un événement ni le rattrapage.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from noyau import base_locale
 from noyau.stockage import _table
 
 from .forfaits import PAYANTS, Abonnements
+from .porte import PorteErreur
 from .regles import Refus
 
 log = logging.getLogger("megga.atelier")
@@ -45,9 +48,14 @@ LONGUEUR = 8
 FORME = re.compile(f"^[{ALPHABET}]{{{LONGUEUR}}}$")
 ETATS = ("inscrit", "recompense", "plafond", "refuse")
 SOURCE = "parrainage"  # la source des recharges offertes
-# Les e-mails d'une récompense encore dus (colonne a_prevenir, des bits) : au filleul, au parrain récompensé, au parrain
-# arrivé à son plafond. Les deux premiers sont posés avec leur crédit, le troisième avec l'état.
-AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT = 1, 2, 4
+# Les e-mails encore dus (colonne a_prevenir, des bits) : au filleul, au parrain récompensé, au parrain arrivé à son
+# plafond, au parrain d'un nouveau filleul. Les deux premiers sont posés avec leur crédit, le troisième avec l'état, le
+# dernier avec le rattachement.
+AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT, A_L_INSCRIPTION = 1, 2, 4, 8
+# L'ordre d'envoi : l'inscription avant la récompense.
+BITS = (A_L_INSCRIPTION, AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT)
+# Les essais en échec d'un même e-mail dans ce processus (une porte en panne) avant de l'abandonner (journalisé).
+ESSAIS = 3
 
 
 class Reglage(BaseModel):
@@ -102,15 +110,17 @@ class Parrainages:
             Column("motif", String(20), nullable=True),  # meme_client, megga
             Column("cree_le", Float, nullable=False),
             Column("paye_le", Float, nullable=True),
-            # Les e-mails de la récompense encore à envoyer (AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT) ; 0 pour une base
+            # Les e-mails encore à envoyer (AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT, A_L_INSCRIPTION) ; 0 pour une base
             # d'avant (la colonne ajoutée à 0 : rien n'est renvoyé).
             Column("a_prevenir", Integer, nullable=False, default=0),
         )
         # L'atelier est un seul processus : une écriture du parrainage à la fois. Le paiement arrive par deux événements
         # presque ensemble (fin du paiement, facture payée) ; la référence d'une recharge n'est vérifiée qu'avant l'écriture.
         self._verrou = threading.RLock()
-        # Les e-mails dus en cours d'envoi dans ce processus, (filleul, bit) : jamais deux envois du même au même instant.
+        # Les e-mails dus en cours d'envoi dans ce processus, (filleul, bit) : jamais deux envois du même au même instant ;
+        # et les essais en échec de chacun (ESSAIS au plus).
         self._en_envoi: set[tuple[str, int]] = set()
+        self._essais: dict[tuple[str, int], int] = {}
         self._verrou_envoi = threading.Lock()
 
     # Le réglage
@@ -176,7 +186,9 @@ class Parrainages:
         return bool(s.get("abonnement") or s.get("resilies")) or (a is not None and a.statut in PAYANTS)
 
     def rattacher(self, filleul: str, brut) -> dict:
-        """Rattache ce client au parrain de ce code ; rend {parrain, a_prevenir} (le courriel au parrain, s'il a une adresse)."""
+        """Rattache ce client au parrain de ce code ; rend {parrain}. L'e-mail au parrain est marqué dû dans la même
+        transaction (A_L_INSCRIPTION) : il part après la recopie confirmée du rattachement (envoyer_dus), ou à la
+        suivante (relecture de la phase 5 : sans confirmation, il était perdu)."""
         r = self.reglage()
         if not r.actif:
             raise Refus(409, "le parrainage est fermé pour l'instant")
@@ -197,11 +209,10 @@ class Parrainages:
             try:
                 with self._e.begin() as c:
                     c.execute(insert(self._p).values(filleul=filleul, parrain=ligne["client"], code=code, etat="inscrit",
-                                                     cree_le=time.time()))
+                                                     cree_le=time.time(), a_prevenir=A_L_INSCRIPTION))
             except IntegrityError as e:  # rattaché au même instant par une autre requête
                 raise Refus(409, "ce client a déjà un parrain") from e
-        parrain = ligne["client"]
-        return {"parrain": parrain, "a_prevenir": self._courriels([(parrain, *texte_inscription(r))])}
+        return {"parrain": ligne["client"]}
 
     # La récompense
 
@@ -272,36 +283,44 @@ class Parrainages:
             return [(l.filleul, int(l.a_prevenir)) for l in c.execute(select(p.c.filleul, p.c.a_prevenir).where(p.c.a_prevenir != 0))]
 
     def a_envoyer(self, dus: list[tuple[str, int]]) -> list[dict]:
-        """Les e-mails de ces récompenses, relevées avant une recopie confirmée (dus), prêts à partir ({a, sujet, texte}).
-        Chacun est retenu dans ce processus le temps de son envoi (un autre envoi au même instant ne le reprend pas), et
-        n'est retiré de la base qu'une fois parti (envoye) ; un envoi en échec ou coupé le laisse dû (rendu) : il repart à la
-        confirmation suivante. Sans adresse, il n'y a rien à envoyer : son bit est retiré tout de suite.
+        """Les e-mails de ces bits, relevés avant une recopie confirmée (dus), prêts à partir ({a, sujet, texte}).
+        Chacun est retenu dans ce processus le temps de son envoi (un autre envoi au même instant ne le reprend pas), puis
+        conclu (conclure) : retiré de la base, ou rendu, dû encore. Sans adresse, il n'y a rien à envoyer : son bit est
+        retiré tout de suite. Une erreur ici rend tout ce qui a été pris (relecture de la ronde).
         Un arrêt brutal entre l'envoi et la recopie de son retrait le renvoie une fois (le RPO de la base) ; jamais un crédit
         annoncé avant sa recopie. Le texte annonce le crédit donné, pas le réglage du moment."""
+        if not dus:
+            return []
         p = self._p
         r, sortie = self.reglage(), []
-        for filleul, bits in dus:
-            for bit in (AU_FILLEUL, AU_PARRAIN, PLAFOND_ATTEINT):
-                if not bits & bit:
-                    continue
-                cle = (filleul, bit)
-                with self._verrou_envoi:
-                    if cle in self._en_envoi:
+        try:
+            for filleul, bits in dus:
+                for bit in BITS:
+                    if not bits & bit:
                         continue
-                    self._en_envoi.add(cle)
-                try:
-                    with self._e.connect() as c:
-                        ligne = c.execute(select(p.c.parrain, p.c.a_prevenir).where(p.c.filleul == filleul)).first()
-                    message = self._message(filleul, ligne.parrain, bit, r) if ligne is not None and ligne.a_prevenir & bit else None
-                except BaseException:
-                    self._liberer(cle)
-                    raise
-                if message is None:  # plus dû, ou personne à prévenir (sans adresse, ou le parrain effacé)
-                    if ligne is not None and ligne.a_prevenir & bit:
-                        self._retirer(filleul, bit)
-                    self._liberer(cle)
-                    continue
-                sortie.append({**message, "_cle": cle})
+                    cle = (filleul, bit)
+                    with self._verrou_envoi:
+                        if cle in self._en_envoi:
+                            continue
+                        self._en_envoi.add(cle)
+                    try:
+                        with self._e.connect() as c:
+                            ligne = c.execute(select(p.c.parrain, p.c.a_prevenir).where(p.c.filleul == filleul)).first()
+                        du = ligne is not None and bool(ligne.a_prevenir & bit)
+                        message = self._message(filleul, ligne.parrain, bit, r) if du else None
+                        if message is None and du:  # personne à prévenir (sans adresse, ou le parrain effacé)
+                            self._retirer(filleul, bit)
+                    except BaseException:
+                        self._liberer(cle)
+                        raise
+                    if message is None:
+                        self._liberer(cle)
+                        continue
+                    sortie.append({**message, "_cle": cle})
+        except BaseException:
+            for m in sortie:
+                self._liberer(m["_cle"])
+            raise
         return sortie
 
     def _message(self, filleul: str, parrain: str | None, bit: int, r: Reglage) -> dict | None:
@@ -315,6 +334,8 @@ class Parrainages:
             liste = [(parrain, *texte_parrain(r, restants, credit["conversations"] if credit else None))]
         elif bit == PLAFOND_ATTEINT and parrain:
             liste = [(parrain, *texte_plafond(r))]
+        elif bit == A_L_INSCRIPTION and parrain:
+            liste = [(parrain, *texte_inscription(r))]
         else:
             return None
         courriels = self._courriels(liste)
@@ -330,14 +351,28 @@ class Parrainages:
         with self._verrou_envoi:
             self._en_envoi.discard(cle)
 
+    def conclure(self, message: dict, issue: str) -> None:
+        """Après un envoi : « parti » ou « refuse » (pour de bon), le bit retiré ; « a_reprendre », rendu, dû encore, sauf
+        au-delà de ESSAIS essais en échec dans ce processus (abandonné, journalisé). Puis la clé libérée."""
+        cle = message.get("_cle")
+        if not cle:
+            return
+        try:
+            if issue == "a_reprendre":
+                with self._verrou_envoi:
+                    n = self._essais[cle] = self._essais.get(cle, 0) + 1
+                if n < ESSAIS:
+                    return
+                log.warning("courriel de parrainage abandonné après %d essais", n)
+            self._retirer(*cle)
+            with self._verrou_envoi:
+                self._essais.pop(cle, None)
+        finally:
+            self._liberer(cle)
+
     def envoye(self, message: dict) -> None:
         """L'e-mail est parti : son bit retiré de la base, puis libéré."""
-        cle = message.get("_cle")
-        if cle:
-            try:
-                self._retirer(*cle)
-            finally:
-                self._liberer(cle)
+        self.conclure(message, "parti")
 
     def rendu(self, message: dict) -> None:
         """L'envoi a échoué ou a été coupé : l'e-mail reste dû, libéré pour la confirmation suivante."""
@@ -457,10 +492,28 @@ def texte_plafond(r: Reglage) -> tuple[str, str]:
             f"{r.plafond_annuel} parrainages récompensés cette année : il revient le 1er janvier.\n\nMEGGA")
 
 
+def issue_de(erreur: BaseException | None) -> str:
+    """L'issue d'un envoi par la porte : « parti » ; « refuse », pour de bon (la porte refuse cet e-mail lui-même : son
+    adresse, son sujet ou son texte, 400) ; ou « a_reprendre » (rien n'est parti : une panne, le service d'e-mail qui
+    refuse (502), un jeton refusé (401), la porte sans réglage (503)). Une réponse perdue après la demande compte comme
+    partie : la porte a pu l'envoyer, et la renvoyer à chaque événement de Stripe la doublerait sans borne (relecture de la
+    ronde) ; au plus une fois."""
+    if erreur is None:
+        return "parti"
+    if isinstance(erreur, PorteErreur):
+        if erreur.statut == 0:
+            return "a_reprendre" if erreur.sans_effet else "parti"
+        if erreur.statut in (400, 413, 422):
+            return "refuse"
+    return "a_reprendre"
+
+
 async def envoyer(porte, messages: list[dict], parrainages: Parrainages | None = None) -> None:
-    """Les courriels du parrainage, par la porte ; un envoi en échec est journalisé et n'empêche jamais la récompense. Ceux
-    que `parrainages.a_envoyer` a préparés : retirés de la base une fois partis, laissés dus sinon, même si l'envoi est
-    coupé en route (relecture de la phase 5)."""
+    """Les courriels du parrainage préparés par `parrainages.a_envoyer`, par la porte, chacun conclu après son envoi
+    (Parrainages.conclure). Un envoi en échec est journalisé (jamais l'adresse) et n'empêche jamais la récompense. Coupé en
+    route : ceux qui n'ont pas été tentés restent dus ; la conclusion d'un e-mail tenté va au bout dans son fil (sa clé
+    n'est libérée qu'après le retrait de son bit : jamais un second envoi entre les deux ; relecture de la ronde)."""
+    boucle = asyncio.get_running_loop()
     restants = list(messages)
     try:
         while restants:
@@ -470,29 +523,69 @@ async def envoyer(porte, messages: list[dict], parrainages: Parrainages | None =
                 return
             try:
                 await porte.courriel(m["a"], m["sujet"], m["texte"])
+                issue = issue_de(None)
             except Exception as e:  # noqa: BLE001 : jamais l'adresse au journal
-                log.warning("courriel de parrainage non envoyé : %s", getattr(e, "statut", None) or type(e).__name__)
-                if parrainages is not None:
-                    await asyncio.to_thread(parrainages.rendu, m)
-            else:
-                if parrainages is not None:
-                    await asyncio.to_thread(parrainages.envoye, m)
+                issue = issue_de(e)
+                log.warning("courriel de parrainage %s : %s", "compté comme parti (réponse perdue)" if issue == "parti" else
+                            "refusé, abandonné" if issue == "refuse" else "non envoyé", getattr(e, "statut", None) or type(e).__name__)
+            if parrainages is None:
+                restants.pop(0)
+                continue
+            # Le fil de la conclusion part tout de suite (run_in_executor) ; l'e-mail est désormais à sa charge.
+            conclusion = boucle.run_in_executor(None, parrainages.conclure, m, issue)
             restants.pop(0)
+            await asyncio.shield(conclusion)
     finally:
         if parrainages is not None:
             for m in restants:
                 parrainages.rendu(m)
 
 
-async def envoyer_apres_recopie(porte, messages: list[dict]) -> None:
-    """Les courriels d'un rattachement (« Quelqu'un a rejoint MEGGA grâce à vous ») : seulement après la recopie confirmée du
-    rattachement (sous l'option B ; sur Postgres, le commit suffit). Sans elle, aucun : il n'annoncerait rien d'acquis
-    (relecture de la phase 5)."""
-    if not messages:
+async def envoyer_dus(porte, parrainages: Parrainages | None, dus: list[tuple[str, int]]) -> None:
+    """Les e-mails dus relevés avant une recopie confirmée (dus) : préparés, envoyés, conclus. Une erreur ici (la base, un
+    réglage illisible) est journalisée et les laisse dus : jamais elle ne fait échouer un événement de Stripe, le rattrapage
+    ou un rattachement (relecture de la ronde). Coupé pendant la préparation, ce que son fil a pris est rendu dès qu'il
+    finit."""
+    if parrainages is None or not dus:
+        return
+    prets = asyncio.get_running_loop().run_in_executor(None, parrainages.a_envoyer, dus)
+    try:
+        messages = await asyncio.shield(prets)
+    except asyncio.CancelledError:
+        prets.add_done_callback(lambda f: _rendre(parrainages, f))
+        raise
+    except Exception as e:  # noqa: BLE001
+        log.warning("courriels du parrainage non préparés : %s", type(e).__name__)
         return
     try:
+        await envoyer(porte, messages, parrainages)
+    except Exception as e:  # noqa: BLE001 (la conclusion : la base)
+        log.warning("courriels du parrainage : conclusion en échec (%s), ils restent dus", type(e).__name__)
+
+
+def _rendre(parrainages: Parrainages, fait) -> None:
+    """Les e-mails qu'une préparation coupée a pris : rendus, dus encore."""
+    if fait.cancelled() or fait.exception() is not None:
+        return
+    for m in fait.result():
+        parrainages.rendu(m)
+
+
+async def apres_rattachement(porte, parrainages: Parrainages | None) -> None:
+    """Un rattachement écrit (son e-mail dû, A_L_INSCRIPTION) : envoyé après la recopie confirmée (sous l'option B ; sur
+    Postgres, le commit suffit). Sans elle, il reste dû et part à la confirmation suivante (un événement de Stripe, le
+    rattrapage, un autre rattachement) : jamais perdu, jamais avant (relecture de la ronde)."""
+    if parrainages is None:
+        return
+    try:
+        dus = await asyncio.to_thread(parrainages.dus)
+        if not dus:
+            return
         await asyncio.to_thread(base_locale.confirmer)
     except base_locale.RecopieNonConfirmee as e:
-        log.warning("courriel de parrainage non envoyé : %s", e)
+        log.warning("courriel de parrainage en attente : %s", e)
         return
-    await envoyer(porte, messages)
+    except Exception as e:  # noqa: BLE001 (la base) : le rattachement est fait, l'e-mail reste dû
+        log.warning("courriel de parrainage en attente : %s", type(e).__name__)
+        return
+    await envoyer_dus(porte, parrainages, dus)

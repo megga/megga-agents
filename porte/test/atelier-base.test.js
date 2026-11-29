@@ -29,9 +29,13 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
   const stock = stockageMemoire();
   if (secrets) stock.m.set("secrets", secrets);
   let alarme = null;
+  // Le service que fait tourner le conteneur, lu dans son environnement : le service normal de l'atelier a MEGGA_SERVICE,
+  // le service « migration » l'adresse Neon, le service « restauration » ni l'un ni l'autre.
+  const genre = (e = {}) => (e.MEGGA_SERVICE ? "normal" : e.DATABASE_URL_NEON ? "migration" : "restauration");
   const c = {
     running: false,
-    start: (o) => (journal.push(["start", o]), (c.running = true)),
+    service: null,
+    start: (o) => (journal.push(["start", o]), (c.service = genre(o.env)), (c.running = true)),
     signal: async (n) => (journal.push(["signal", n]), (c.running = false)),
     destroy: async () => (journal.push(["destroy"]), (c.running = false)),
     interceptOutboundHttp: async (hote, cible) => journal.push(["interception", hote, cible]),
@@ -58,7 +62,7 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
     id: { name: "megga", toString: () => "e".repeat(64) },
     blockConcurrencyWhile: (f) => f(),
     waitUntil: (p) => attentes.push(p),
-    storage: { ...stock, getAlarm: async () => alarme, setAlarm: async (t) => void (alarme = t) },
+    storage: { ...stock, getAlarm: async () => alarme, setAlarm: async (t) => void (alarme = t), deleteAlarm: async () => void (alarme = null) },
     container: c,
     exports: { Reserve: ({ props }) => ({ reserve: props }), Exports: ({ props }) => ({ exports: props }) },
   };
@@ -72,7 +76,12 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
       else c.start({ env: e });
     }
   };
-  return { a, c, journal, stock, attentes, alarme: () => alarme };
+  return {
+    a, c, journal, stock, attentes,
+    alarme: () => alarme,
+    perdreAlarme: () => void (alarme = null),
+    signaux: () => journal.filter((j) => j[0] === "signal"),
+  };
 }
 
 const tic = () => new Promise((r) => setImmediate(r));
@@ -393,4 +402,133 @@ test("relecture : sur l'option B, gelé ou sans export dû, l'alarme de l'atelie
   await n.a.degeler();
   await n.a.alarm();
   assert.ok(n.alarme() - Date.now() > 50 * 60_000, "une passe par heure, pas toutes les 4 minutes");
+});
+
+// La relecture de la ronde (d2ca255a) : la veille reposée sur Neon, et deux propriétés que la suite ne voyait pas (un
+// mutant de chacune la laissait verte).
+
+const tics = async (n = 20) => {
+  for (let i = 0; i < n; i++) await tic();
+};
+
+/** Une réponse du conteneur qu'on libère à la main. */
+function porteManuelle() {
+  let ouvrir;
+  const p = new Promise((ok) => (ouvrir = ok));
+  return { p, ouvrir: () => ouvrir() };
+}
+
+/** Un atelier sur l'option B, une lignée écrite, le conteneur normal arrêté (prêt pour une restauration). */
+async function atelierOptionB(options = {}) {
+  const o = atelier({ secrets: { DATABASE_URL_NEON: NEON }, ...options });
+  const r = o.a.recopie();
+  await r.activer(true);
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.arreterEnDouceur("veille");
+  return o;
+}
+
+test("relecture de la ronde : sur Neon avec une lignée abandonnée, une requête repose l'alarme perdue à la passe d'une heure, pas à 4 minutes", async () => {
+  const n = atelier();
+  await n.a.pret();
+  await n.a.geler("migration");
+  await n.a.migrer();
+  await n.a.alarm();
+  n.c.running = false;
+  await n.a.avancerMigration((await n.a.recopie().charger()).migration.lance + 60_000);
+  assert.equal((await n.a.recopie().charger()).abandonnees.length, 1);
+  await n.a.degeler();
+  await n.a.alarm();
+  assert.ok(n.alarme() - Date.now() > 50 * 60_000, "la passe d'une heure, posée par l'alarme");
+  n.perdreAlarme(); // six échecs : Cloudflare l'abandonne
+  await n.a.fetch(new Request("http://atelier/atelier/clients"));
+  assert.ok(n.alarme() - Date.now() > 50 * 60_000, `reposée dans ${Math.round((n.alarme() - Date.now()) / 60_000)} minute(s)`);
+});
+
+test("relecture de la ronde : le compte des requêtes en cours ne fuit jamais (un export refusé, en échec ou coupé, une requête coupée) ; un redémarrage différé est servi", async () => {
+  // Un genre refusé, un atelier sur Neon, un atelier gelé : l'export lève avant le conteneur.
+  const o1 = atelier({ secrets: { DATABASE_URL_NEON: NEON } });
+  await o1.a.recopie().activer(true);
+  await assert.rejects(o1.a.exporter("hebdomadaire"), /genre/);
+  assert.equal(o1.a.enCours, 0);
+  const o2 = atelier();
+  await assert.rejects(o2.a.exporter("quotidien"), /pas sur l'option B/);
+  assert.equal(o2.a.enCours, 0);
+  await o1.a.geler("essai");
+  await assert.rejects(o1.a.exporter("quotidien"), /gelée/);
+  assert.equal(o1.a.enCours, 0);
+  // Le conteneur répond 500, ou la connexion se coupe : un redémarrage demandé pendant l'export est servi à sa fin.
+  for (const issue of ["500", "coupure"]) {
+    const porte = porteManuelle();
+    const o = atelier({
+      secrets: { DATABASE_URL_NEON: NEON },
+      repondre: async (chemin) => {
+        if (chemin !== "/interne/exporter") return null;
+        await porte.p;
+        if (issue === "500") return Response.json({ erreur: "disque plein" }, { status: 500 });
+        throw new TypeError("Network connection lost");
+      },
+    });
+    await o.a.recopie().activer(true);
+    await o.a.pret();
+    const ex = o.a.exporter("quotidien").catch((e) => e);
+    await tics();
+    assert.equal(await o.a.redemarrer(), true, issue);
+    porte.ouvrir();
+    assert.ok((await ex) instanceof Error, issue);
+    await Promise.all(o.attentes);
+    assert.deepEqual([o.a.enCours, o.signaux().length], [0, 1], issue);
+  }
+  // Une requête dont le conteneur ne répond pas.
+  const o3 = atelier({ repondre: async (chemin) => (chemin === "/atelier/x" ? Promise.reject(new TypeError("Network connection lost")) : null) });
+  await o3.a.pret();
+  await assert.rejects(o3.a.fetch(new Request("http://atelier/atelier/x", { method: "POST" })));
+  assert.equal(o3.a.enCours, 0);
+});
+
+test("relecture de la ronde : une requête ne remplace jamais l'alarme d'une restauration ou d'une migration ; pendant leur gestionnaire, la sienne cède", async () => {
+  // La restauration : l'alarme immédiate de restaurer(), puis celle de son suivi (5 s).
+  const o = await atelierOptionB();
+  await o.a.restaurer({ quand: Date.now() });
+  const immediate = o.alarme();
+  await o.a.fetch(new Request("http://atelier/stripe", { method: "POST", body: "{}" }));
+  assert.equal(o.alarme(), immediate, "l'alarme immédiate de la restauration reste");
+  await o.a.alarm();
+  const suivi = o.alarme();
+  assert.ok(suivi - Date.now() <= 5_000);
+  await o.a.fetch(new Request("http://atelier/stripe", { method: "POST", body: "{}" }));
+  assert.equal(o.alarme(), suivi, "le suivi de 5 s reste");
+  // La migration de l'atelier sur Neon : de même.
+  const n = atelier();
+  await n.a.pret();
+  await n.a.geler("migration");
+  await n.a.migrer();
+  const lancer = n.alarme();
+  await n.a.fetch(new Request("http://atelier/pilotage/releve", { method: "POST", body: "{}" }));
+  assert.equal(n.alarme(), lancer);
+  await n.a.alarm();
+  const suiviMigration = n.alarme();
+  await n.a.fetch(new Request("http://atelier/pilotage/releve", { method: "POST", body: "{}" }));
+  assert.equal(n.alarme(), suiviMigration);
+  // Pendant le gestionnaire (la plateforme y rend getAlarm() nul) : la requête repose sa veille, que le gestionnaire
+  // remplace ensuite par son suivi de 5 s.
+  const p = await atelierOptionB();
+  await p.a.pret();
+  await p.a.restaurer({ quand: Date.now() });
+  const lent = porteManuelle();
+  const signal = p.c.signal;
+  p.c.signal = async (x) => {
+    await lent.p;
+    return signal(x);
+  };
+  p.perdreAlarme();
+  const gestionnaire = p.a.alarm();
+  await tics();
+  await p.a.fetch(new Request("http://atelier/stripe", { method: "POST", body: "{}" }));
+  assert.ok(p.alarme() - Date.now() > 3 * 60_000, "la requête a reposé la veille pendant le gestionnaire");
+  lent.ouvrir();
+  await gestionnaire;
+  assert.ok(p.alarme() - Date.now() <= 5_000, "puis le suivi de la restauration");
+  assert.equal(p.c.service, "restauration");
 });

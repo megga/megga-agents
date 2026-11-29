@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
 from . import regles as regles_atelier
-from .parrainage import Parrainages, envoyer_apres_recopie
+from .parrainage import Parrainages, apres_rattachement
 from .regles import Refus
 
 
@@ -38,8 +38,8 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, parrainages: Parrain
     @r.put("/clients/{ident}/parrain")
     async def saisir_parrain(ident: str, qui=Depends(identite), corps: dict = Body(...)):
         await bd(client_de, qui, ident)
-        fait = await bd(parrainages.rattacher, ident, corps.get("code"))
-        await envoyer_apres_recopie(porte, fait["a_prevenir"])
+        await bd(parrainages.rattacher, ident, corps.get("code"))
+        await apres_rattachement(porte, parrainages)
         return await bd(parrainages.vue_client, ident)
 
     @r.get("/parrainages")

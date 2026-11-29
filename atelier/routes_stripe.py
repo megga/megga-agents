@@ -38,14 +38,15 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as AttenteDuPool
 
 from noyau import base_locale, stockage
 
 from .avertir import COURRIEL
 from .evenements import Evenements
 from .forfaits import Abonnements, lire_catalogue, prix_du_mois, vue
-from .parrainage import Parrainages, envoyer
+from .parrainage import Parrainages, envoyer_dus
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, verifier_signature
 
@@ -210,6 +211,13 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     return "ignoré"
 
 
+def passagere(erreur: BaseException) -> bool:
+    """Une erreur de la base ou du réseau (une connexion perdue, une base occupée, un délai) : elle passera. Le rattrapage
+    échoue alors et se réessaie ; seul un événement que l'atelier ne sait pas appliquer est sauté (relecture de la ronde :
+    une erreur passagère sautait l'événement, et la fenêtre de relecture pouvait passer au-delà de lui pour toujours)."""
+    return isinstance(erreur, (OperationalError, InterfaceError, DisconnectionError, AttenteDuPool, OSError))
+
+
 def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None,
               registre: Evenements | None = None) -> str:
     """Un événement traité une seule fois, par son identifiant (atelier/evenements.py) : déjà au registre, son résultat
@@ -222,7 +230,9 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
         if deja == SECOND_ABONNEMENT:
             # Une annulation encore à faire : rejugée sur l'état du moment (le premier abonnement a pu être résilié depuis ;
             # traiter se rejoue sans doublon), jamais une décision figée (relecture de la phase 5).
-            fait = traiter(evenement, abonnements, parrainages)
+            # Sans l'heure de l'événement : relié maintenant, il est le seul abonnement, et son statut s'applique (le garde
+            # l'aurait refusé, la résiliation du premier étant plus récente que lui ; relecture de la ronde).
+            fait = traiter({**evenement, "created": None}, abonnements, parrainages)
             if fait != SECOND_ABONNEMENT:
                 registre.changer(ident, fait, si=SECOND_ABONNEMENT)
             return fait
@@ -458,14 +468,20 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         return True
 
     async def avant_recopie() -> list:
-        """Les e-mails du parrainage dus, relevés avant la confirmation : seuls ceux-là partent après elle."""
-        return await bd(parrainages.dus) if parrainages is not None else []
+        """Les e-mails du parrainage dus, relevés avant la confirmation : seuls ceux-là partent après elle. Une erreur ici les
+        laisse dus pour la confirmation suivante, sans faire échouer l'événement (relecture de la ronde)."""
+        if parrainages is None:
+            return []
+        try:
+            return await bd(parrainages.dus)
+        except Exception as e:  # noqa: BLE001
+            log.warning("courriels du parrainage non relevés : %s", type(e).__name__)
+            return []
 
     async def apres_recopie(faits: list[tuple[dict, str]], dus: list) -> bool:
         """Les e-mails du parrainage relevés avant la recopie (dus), puis l'annulation des seconds abonnements ; faux si une
         annulation est à reprendre."""
-        if parrainages is not None:
-            await envoyer(porte, await bd(parrainages.a_envoyer, dus), parrainages)
+        await envoyer_dus(porte, parrainages, dus)
         ok = True
         for e, fait in faits:
             if fait == SECOND_ABONNEMENT:
@@ -488,6 +504,8 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             try:
                 fait = deja if deja not in (None, SECOND_ABONNEMENT) else await bd(appliquer, e, abonnements, parrainages, registre)
             except Exception as err:  # noqa: BLE001
+                if passagere(err):
+                    raise  # la base, le réseau : le rattrapage échoue, réessayé ; jamais un événement sauté
                 # Un événement que traiter ne sait pas appliquer : sauté, jamais noté (retenté au rattrapage suivant, et par
                 # les relances de Stripe, qui reçoivent 500 comme avant) ; il ne bloque ni les autres ni la route (relecture).
                 log.warning("rattrapage : l'événement %s de Stripe n'a pas pu être traité (%s) : sauté", e["id"], type(err).__name__)

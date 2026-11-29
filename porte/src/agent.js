@@ -1775,12 +1775,14 @@ export class Atelier extends Conteneur {
   /**
    * L'alarme de l'atelier, reposée si elle s'est perdue (Cloudflare abandonne une alarme après six échecs ; les clients ont
    * leur veille à chaque webhook) : sur l'option B, ou tant qu'une lignée abandonnée attend sa suppression. Le déclencheur
-   * passe par ici toutes les 5 minutes, même sous le gel (relecture de la phase 5).
+   * passe par ici toutes les 5 minutes, même sous le gel (relecture de la phase 5). Sur Neon, la passe d'une heure de
+   * l'alarme, pas la veille de 4 minutes (relecture de la ronde).
    */
   async veillerBase() {
     if (await this.ctx.storage.getAlarm()) return;
     const r = this.recopie();
-    if ((await r.active()) || (await r.charger()).abandonnees?.length) await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    if (await r.active()) await this.ctx.storage.setAlarm(Date.now() + VEILLE_MS);
+    else if ((await r.charger()).abandonnees?.length) await this.ctx.storage.setAlarm(Date.now() + PASSE_NEON_MS);
   }
 
   secretsPermis() {

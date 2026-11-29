@@ -9,15 +9,16 @@
 | Fichier | Rôle |
 |---|---|
 | `atelier/evenements.py` (nouveau) | le registre des événements de Stripe (`megga_stripe_evenements`) : chacun traité une seule fois, par son identifiant ; le repère du premier démarrage ; d'où reprendre le rattrapage ; la purge après 35 jours (le dernier traité reste) |
-| `atelier/routes_stripe.py` | un événement acquitté seulement après sa recopie confirmée, et ce qui sort de l'atelier (les e-mails du parrainage, l'annulation d'un second abonnement) seulement après elle ; le rattrapage au démarrage (`GET /v1/events`), un seul à la fois, un événement que l'atelier ne sait pas appliquer sauté et nommé ; la route qui attend le rattrapage (8 s au plus, sinon 503) ; son état (`GET /atelier/stripe/rattrapage`, MEGGA) ; un second abonnement rejugé ; les recharges qui attendent le rattrapage ; l'abonnement d'une facture lu sous ses deux formes (avant et depuis la version 2025-03-31.basil de l'API) |
+| `atelier/routes_stripe.py` | un événement acquitté seulement après sa recopie confirmée, et ce qui sort de l'atelier (les e-mails du parrainage, l'annulation d'un second abonnement) seulement après elle ; le rattrapage au démarrage (`GET /v1/events`), un seul à la fois, un événement que l'atelier ne sait pas appliquer sauté et nommé, une erreur de la base ou du réseau le fait échouer (réessayé) ; la route qui attend le rattrapage (8 s au plus, sinon 503) ; son état (`GET /atelier/stripe/rattrapage`, MEGGA) ; un second abonnement rejugé (son statut posé sans le garde des dates : relié maintenant, il est le seul) ; les recharges qui attendent le rattrapage ; l'abonnement d'une facture lu sous ses deux formes (avant et depuis la version 2025-03-31.basil de l'API) |
 | `atelier/forfaits.py` | le garde du statut (`statut_quand`, l'heure du geste de MEGGA comprise) ; `recharger(avec=)` marque les e-mails dus dans la transaction du crédit |
-| `atelier/parrainage.py` | les e-mails dus (`a_prevenir`, trois bits) : relevés avant la confirmation, pris un par un, retirés seulement après un envoi réussi ; le code du filleul écrit avant la confirmation ; le texte annonce le crédit donné |
+| `atelier/parrainage.py` | les e-mails dus (`a_prevenir`, quatre bits : au filleul, au parrain, le plafond, l'inscription) : posés dans la transaction du crédit ou du rattachement, relevés avant la confirmation, pris un par un, retirés une fois partis, refusés pour de bon (400) ou après trois essais en échec ; une réponse perdue compte comme partie ; une préparation coupée ou en erreur ne retient rien ; une erreur des e-mails ne fait jamais échouer un événement ; le code du filleul écrit avant la confirmation ; le texte annonce le crédit donné |
+| `atelier/porte.py` | une erreur sans réponse dit si la demande a pu partir (`sans_effet` : aucune connexion établie) |
 | `atelier/stripe.py` | la liste des événements, par pages, du plus ancien au plus récent ; l'adresse de l'API remplaçable pour les essais, seulement vers ce poste |
-| `atelier/app.py`, `atelier/routes_parrainage.py` | le propriétaire « megga » (l'atelier refuse la base d'un autre) ; le rattrapage lancé au démarrage, son état dans `/sante` ; `/interne/exporter` (le jeton interne) ; l'e-mail d'inscription du parrainage après la recopie |
+| `atelier/app.py`, `atelier/routes_parrainage.py` | le propriétaire « megga » (l'atelier refuse la base d'un autre) ; le rattrapage lancé au démarrage, son état dans `/sante` ; `/interne/exporter` (le jeton interne) ; l'e-mail d'inscription du parrainage après la recopie, ou à la suivante |
 | `atelier/tables.py` (nouveau) | les tables de l'atelier, créées par leur propre code |
 | `noyau/stockage.py` | l'import crée les tables d'un autre code quand l'export les nomme (`TABLES_D_AILLEURS`), seulement dans une base qui garde ce propriétaire, ou vide et sans propriétaire ; le propriétaire jugé avant les tables ; une ligne refusée par la base cible nomme sa table |
 | `noyau/migration.py` | la copie exige que la base Neon garde ce propriétaire, comme le retour |
-| `porte/src/agent.js` | l'atelier emprunte à `AgentClient` les outils de la base (14 méthodes, `OUTILS_DE_LA_BASE`) ; son alarme (un export dû, les lignées abandonnées, une passe par heure sur Neon après une copie ratée), reposée à chaque requête ; le redémarrage différé et ses gardes, rejouées quand il sert ; un export compte comme une requête en cours ; `DATABASE_URL_NEON` posable ; le jeton interne |
+| `porte/src/agent.js` | l'atelier emprunte à `AgentClient` les outils de la base (14 méthodes, `OUTILS_DE_LA_BASE`) ; son alarme (un export dû, les lignées abandonnées, une passe par heure sur Neon après une copie ratée), reposée à chaque requête si elle s'est perdue (la veille sur l'option B, la passe d'une heure sur Neon) ; le redémarrage différé et ses gardes, rejouées quand il sert ; un export compte comme une requête en cours ; `DATABASE_URL_NEON` posable ; le jeton interne |
 | `porte/src/index.js` | les routes `…/atelier/base/*` (ni activer, ni effacer, ni l'exercice) ; la liste de ses exports |
 | `scripts/droits_neon.py` | `recharges_en_double` pour la base de l'atelier (une lecture, avant le gel) |
 | `scripts/suivre_migration.py` | « atelier » se lit sur `/admin/atelier/base` |
@@ -26,7 +27,7 @@
 | `docs/base-cloudflare/deroules.md` | le déroulé 12 : migrer l'atelier, et le retour arrière |
 | `docs/base-cloudflare/mesures/atelier-locale-2026-11-29.json` | les mesures de l'essai de bout en bout |
 
-Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), puis la ronde des relectures (5.2).
+Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), `d2ca255a` (la ronde des trois relectures, 5.1), puis la ronde de leur relecture (5.2 et 5.3).
 
 ## 2. Mesuré
 
@@ -37,6 +38,7 @@ Lieu : le Mac de développement (Apple M, macOS), Python 3.12.13, Node 26.13.0, 
 - Sur `f2755324` : 28 essais Python sur 30, et 5 de la porte sur 6, rouges, chacun pour sa raison. Par exemple : « table absente de la base cible : megga_abonnements » (la copie de l'atelier) ; aucun propriétaire gardé ; un statut plus ancien qui écrase un plus récent (`'retard' == 'actif'`) ; deux annulations d'un second abonnement ; un e-mail du parrainage parti avant la recopie confirmée ; aucun rattrapage (`[] == ['in_r1']`) ; les routes de la base de l'atelier en 404.
 - Ma relecture, avant les relectures indépendantes : quatre défauts, chacun rouge avant (deux relevés des e-mails qui se croisent ; une clé de Stripe sans droit sur les événements fermait la route ; deux rattrapages ensemble annulaient deux fois ; le journal de pilotage aveugle sur l'atelier).
 - La ronde des relectures (5.2) : 20 essais Python rouges sur le code d'avant leur correction, chacun pour sa raison ; 6 de la porte rouges sur `f0d80a3a` (l'emprunt : 15 méthodes au lieu de 14 ; le redémarrage différé : 3 signaux au service au lieu de 2 ; l'export pas compté en cours ; « aucun secret reconnu » pour `DATABASE_URL_NEON` ; l'alarme jamais reposée ; « une passe par heure, pas toutes les 4 minutes ») ; puis la copie d'une base Neon sans propriétaire, ou d'un autre (2 essais : « DID NOT RAISE », et un refus venu trop tard, de l'import) ; une facture sous la version basil (ses deux moitiés : le statut changé par la facture d'un autre abonnement, `'retard' == 'essai'`, et aucune récompense, `{} == {…}`) ; les doublons de recharge (`KeyError: 'recharges_en_double'`).
+- La relecture de la ronde (5.2) : 11 essais Python rouges sur `d2ca255a`, chacun pour sa raison (une recharge payée perdue, `[] == ['in_r2']` ; `('sub_2', 'parti')` ; une erreur de la base qui fait échouer l'événement ; aucun e-mail après une préparation coupée ; l'e-mail du filleul reçu deux fois après un retrait coupé ; 6 envois de trop après des réponses perdues ; 6 essais pour un refus définitif, 6 pour une panne passagère ; pas de `sans_effet` ; l'e-mail d'inscription perdu ; `ValidationError` d'un réglage illisible, 500) ; 1 de la porte (« reposée dans 4 minute(s) »). Deux essais de la porte ajoutés pour des propriétés que la suite ne voyait pas (un mutant de chacune la laissait verte : le compte des requêtes en cours après un export en échec ; l'alarme d'une restauration ou d'une migration jamais remplacée par une requête).
 - L'essai de la phase 3 (`test_sous_l_option_b_un_evenement_n_est_acquitte_qu_apres_sa_recopie`) passait pour une autre raison : ses 503 venaient de la route encore fermée (« rattrapage des événements en cours »), pas de la recopie. Il attend désormais la fin du rattrapage et vérifie la raison ; sans cette attente, il échoue.
 
 ### 2.2 L'essai de bout en bout
@@ -66,7 +68,16 @@ Un passage sur quatre échouait avant que l'essai relivre comme Stripe : après 
 
 ### 2.3 Les suites
 
-À compléter avant le commit final : SQLite avec Litestream, Postgres (une base neuve), la porte.
+Sur `d2ca255a` (la ronde des relectures), le 29.11.2026 :
+
+| Suite | Commande | Résultat |
+|---|---|---|
+| Python, SQLite, avec le vrai Litestream | `MEGGA_LITESTREAM_ESSAI=<binaire> .venv/bin/python -m pytest -q` | 855 réussis, 37 sautés (ceux de Postgres), 190,7 s |
+| Python, Postgres local (une base neuve) | la même, avec `TEST_POSTGRES_URL` | 993 réussis, 4 sautés, 384,2 s |
+| La porte | `cd porte && npm test` | 227 sur 227, 32 s |
+| Le paquet de la porte | `npx wrangler deploy --dry-run --containers-rollout=none` | construit (rien d'envoyé) |
+
+Un premier passage de la porte, sous la charge de deux relectures et de la suite Postgres en même temps, a vu échouer une fois un essai de la phase 4 (`migration.test.js`, « un arrêt doux encore dans son attente finit avant le lancement du service « migration » ») : il n'attend que deux tours de la boucle pour voir le SIGTERM. Seul, il passe 5 fois sur 5 ; la suite entière, rejouée, 227 sur 227. Cette ronde ne touche pas le code qu'il exerce (des constantes et la classe `Atelier`). À rendre robuste à part.
 
 ## 3. Estimé et à vérifier
 
@@ -121,15 +132,36 @@ Trois relectures indépendantes, sur `d1f75a5a`, puis sur `85369782` et `f0d80a3
 | Le premier démarrage ajoute une colonne chez Neon sans délai de verrou | mineur | écrit : R52 |
 | L'ADR-012 disait encore que l'atelier attend sa phase | mineur | corrigé |
 
-### 5.2 La relecture de cette ronde
+### 5.2 La relecture de la première ronde
 
-À compléter : la ronde des corrections relue comme du code neuf.
+La ronde `d2ca255a` relue comme du code neuf, par deux relectures indépendantes (le Python ; la porte). Aucun constat grave. Chaque correction a son essai, rouge sur `d2ca255a` (2.1).
 
-### 5.3 Le registre
+| Constat | Gravité | Suite |
+|---|---|---|
+| Le saut d'un événement au rattrapage prenait aussi une erreur passagère (la base occupée) : l'événement sauté, la route ouverte, puis la fenêtre de relecture passée au-delà de lui ; une recharge payée perdue pour de bon (une régression) | important | corrigé : seule une erreur qui n'est ni de la base ni du réseau saute l'événement ; les autres font échouer le rattrapage, réessayé |
+| La préparation des e-mails lisait le réglage du parrainage même sans e-mail dû : un réglage illisible fermait la route de Stripe pour tous (une régression) | mineur | corrigé : rien à préparer sans e-mail dû ; une erreur des e-mails ne fait jamais échouer un événement ni le rattrapage |
+| L'envoi sans fin : une réponse perdue renvoyait l'e-mail à chaque événement, un refus définitif se retentait toujours (une régression) | mineur | corrigé : une réponse perdue compte comme partie (au plus une fois) ; un refus de l'e-mail lui-même (400) l'abandonne ; une panne, trois essais au plus ; chaque abandon journalisé (ADR-019, R51) |
+| Des clés d'envoi retenues dans le processus : une erreur au milieu de la préparation, une préparation ou un retrait coupés par le délai de la route ; un e-mail renvoyé sans panne | mineur | corrigé : tout ce qui est pris est rendu en cas d'erreur ; une préparation coupée rend ses clés quand son fil finit ; le retrait d'un e-mail parti va au bout dans son fil avant que sa clé ne soit libérée |
+| Le second abonnement rejugé restait « parti » avec les heures de création de Stripe (l'essai du commit passait sans elles) | mineur | corrigé : son statut posé sans le garde des dates |
+| L'e-mail d'inscription perdu quand la recopie tarde (le rattachement gardé) | mineur | corrigé : un quatrième bit, posé dans la transaction du rattachement ; il part à la confirmation suivante |
+| Sur Neon, une requête reposait l'alarme perdue à 4 minutes, pas à la passe d'une heure | mineur | corrigé |
+| Deux propriétés de la porte sans essai (un mutant de chacune laissait la suite verte) | mineur | essais ajoutés |
+| Un export de l'atelier plus long que l'attente de la porte (10 minutes) est coupé par un redémarrage différé | mineur | écrit : improbable (l'export de l'atelier fait quelques Ko) ; il se réessaie 30 minutes plus tard |
+| La sonde d'un démarrage en cours agit sur le service « restauration » lancé entre-temps (une restauration qui échoue sans sa raison, ou une requête qui attend 180 s) ; préexistant, le même chemin pour les clients | mineur | laissé à une suite à part : `avancerRestauration` devrait attendre le démarrage en cours, comme `geler` ; il touche `AgentClient`, que la correction de R46 touche aussi |
+
+R46 : la relecture de la porte confirme que cette ronde ne l'aggrave pas (ses lignes neuves ne lisent pas le nom de l'objet).
+
+Vérifié sans défaut par les deux relectures : aucun e-mail avant la recopie confirmée ; aucun événement appliqué deux fois ; `abonnement_de_la_facture` et le garde « autre abonnement » sous les deux formes ; les gardes de l'import et de la copie ; `recharges_en_double` en session de lecture seule, juste, publiable ; le redémarrage différé qui n'arrête ni une restauration ni une migration, servi une seule fois ; `DATABASE_URL_NEON` jamais remise au service normal ; rien ne change pour les cellules des clients.
+
+### 5.3 La relecture de la seconde ronde
+
+À compléter.
+
+### 5.4 Le registre
 
 R47 à R52 (phase 5), R53 à R55 nouveaux, R52 modifié : [README.md](README.md), section 9. R46 (le nom de l'objet, `ctx.id.name` absent par `idFromString`) se corrige dans une autre session ; il touche l'atelier sur l'option B comme les clients. Les lignes de la porte qu'il touche ne sont pas remaniées ici : l'atelier emprunte les outils au lieu de les déplacer (ADR-020).
 
-### 5.4 Le mode de défaillance que j'aurais manqué
+### 5.5 Le mode de défaillance que j'aurais manqué
 
 - **Une base Neon qui n'a pas démarré sur l'image de la phase 5** : la copie la refuse désormais (pas de propriétaire). Sans ce premier démarrage, rien ne migre ; c'est voulu (R47 demande trois jours après lui).
 - **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Personne n'en est prévenu (R53).
