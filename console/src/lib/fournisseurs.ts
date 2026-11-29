@@ -1,13 +1,16 @@
 import "server-only";
 import { createHash, createPrivateKey, createPublicKey, type JsonWebKey, sign as signer, verify as verificateur } from "node:crypto";
 import type { Base } from "./donnees/base";
+import { enMs } from "./preuve";
 
 // Créer son compte et se connecter avec Google, Microsoft ou Apple, sur l'espace client seulement (décisions de Julien du
 // 29.11.2026). L'équipe de MEGGA (l'admin) n'entre jamais par un fournisseur : mot de passe, code, clé d'accès.
 // - Un compte né d'un fournisseur n'a encore donné aucun accord : il attend « Presque fini » (prénom, pays, majorité, accords),
-//   puis le clone naît (api/clone/inscription/fournisseur). Pas fini en 24 heures, il est effacé.
+//   puis le clone naît (api/clone/inscription/fournisseur). Pas fini en 24 heures, il est effacé. L'attente se lit sur le
+//   compte lui-même (attenteDe), jamais dans une table à part qui pourrait dire autre chose.
 // - Une adresse déjà inscrite ne se lie d'elle-même qu'à Google, et seulement quand Google la garantit (Gmail, ou Google
-//   Workspace avec hd). Microsoft et Apple se lient depuis Comptes liés, après « Confirmez votre identité ».
+//   Workspace avec hd), sur un compte fini dont l'adresse est prouvée ici. Microsoft et Apple se lient depuis Comptes liés,
+//   après « Confirmez votre identité » : la liaison voulue est inscrite dans l'état signé du parcours (getOAuthState).
 // - Rien n'est gardé des fournisseurs que l'identité : ni photo, ni jeton de Google ou de Microsoft. D'Apple, le seul jeton qui
 //   permet de couper l'accès à la suppression du compte, chiffré par Better Auth.
 // - Une personne se reconnaît par l'identifiant du fournisseur (sub chez Google et Apple, oid chez Microsoft, son émetteur
@@ -27,18 +30,13 @@ export const ADRESSE_DEJA_INSCRITE = "account_not_linked";
 /** Le refus d'un membre de l'équipe qui arrive par un fournisseur. */
 export const EQUIPE_SANS_FOURNISSEUR = "connexion_equipe";
 
-/** Un compte pas fini s'efface au bout de 24 heures ; une liaison demandée vaut 10 minutes. */
+/** Un compte pas fini s'efface au bout de 24 heures. */
 export const ATTENTE_MS = 24 * 3600_000;
-export const LIEN_MS = 10 * 60_000;
+
+/** La marque de la liaison voulue depuis Comptes liés, posée côté serveur dans l'état du parcours (addOAuthServerContext). */
+export const LIEN_VOULU = "lienVoulu";
 
 export async function creerTablesFournisseurs(b: Base): Promise<void> {
-  // Un compte né d'un fournisseur, pas encore fini : garantie dit si le fournisseur garantit l'adresse (sinon, un code MEGGA).
-  await b.executer(`CREATE TABLE IF NOT EXISTS compte_attente (
-    utilisateur TEXT PRIMARY KEY,
-    fournisseur TEXT NOT NULL,
-    garantie INTEGER NOT NULL,
-    cree_le TEXT NOT NULL
-  )`);
   // L'adresse d'un compte lié, montrée dans Comptes liés, et si le fournisseur la garantit ; jamais un jeton.
   await b.executer(`CREATE TABLE IF NOT EXISTS compte_fournisseur (
     utilisateur TEXT NOT NULL,
@@ -46,13 +44,6 @@ export async function creerTablesFournisseurs(b: Base): Promise<void> {
     adresse TEXT,
     garantie INTEGER NOT NULL DEFAULT 0,
     lie_le TEXT NOT NULL,
-    PRIMARY KEY (utilisateur, fournisseur)
-  )`);
-  // Une liaison demandée depuis Comptes liés, preuve d'identité à l'appui : la seule qui lie Microsoft ou Apple à un compte.
-  await b.executer(`CREATE TABLE IF NOT EXISTS compte_lien_attendu (
-    utilisateur TEXT NOT NULL,
-    fournisseur TEXT NOT NULL,
-    expire_le TEXT NOT NULL,
     PRIMARY KEY (utilisateur, fournisseur)
   )`);
 }
@@ -89,30 +80,40 @@ export function adresseDe(profil: Record<string, unknown> | null): string | null
   return typeof v === "string" && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(v) ? v.toLowerCase() : null;
 }
 
-/** Un membre de l'équipe de MEGGA (l'admin) : jamais par un fournisseur. */
+/**
+ * Un membre de l'équipe de MEGGA (l'admin, externe = 0) : jamais par un fournisseur. Les membres des entreprises clientes
+ * (externe = 1) sont des clients : ils ne sont pas refusés ici.
+ */
 export async function estMembreEquipe(b: Base, utilisateur: string): Promise<boolean> {
-  return !!(await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", utilisateur));
+  return !!(await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ? AND externe = 0", utilisateur));
 }
 
-/** L'adresse du compte est-elle prouvée ici ? Vérifiée par Better Auth, ou un clone (son adresse a reçu le code à l'inscription). */
-async function adresseProuveeIci(b: Base, utilisateur: string): Promise<boolean> {
-  if ((await b.un<{ v: unknown }>('SELECT "emailVerified" AS v FROM "user" WHERE id = ?', utilisateur))?.v) return true;
-  return !!(await b.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", utilisateur));
+const LISTE_FOURNISSEURS = FOURNISSEURS.map((f) => `'${f}'`).join(", ");
+
+/** Le compte n'a-t-il que des comptes de fournisseur (ni mot de passe, ni autre) ? Rend leurs fournisseurs, ou null. */
+async function seulementFournisseurs(b: Base, utilisateur: string): Promise<string[] | null> {
+  const comptes = await b.tous<{ providerId: string }>('SELECT "providerId" FROM account WHERE "userId" = ?', utilisateur);
+  return comptes.length && comptes.every((c) => estFournisseur(c.providerId)) ? comptes.map((c) => c.providerId) : null;
 }
 
-/** La liaison demandée depuis Comptes liés (lib/auth.ts, /link-social), valable 10 minutes. */
-export async function attendreLien(b: Base, utilisateur: string, fournisseur: Fournisseur, maintenant = new Date()): Promise<void> {
-  const fin = new Date(maintenant.getTime() + LIEN_MS).toISOString();
-  await b.ecrire(
-    "INSERT INTO compte_lien_attendu (utilisateur, fournisseur, expire_le) VALUES (?, ?, ?) ON CONFLICT (utilisateur, fournisseur) DO UPDATE SET expire_le = excluded.expire_le",
-    utilisateur,
-    fournisseur,
-    fin,
-  );
-}
+export type Attente = { fournisseur: string; garantie: boolean; creeLe: string };
 
-async function lienAttendu(b: Base, utilisateur: string, fournisseur: string, maintenant: Date): Promise<boolean> {
-  return !!(await b.un("SELECT utilisateur FROM compte_lien_attendu WHERE utilisateur = ? AND fournisseur = ? AND expire_le > ?", utilisateur, fournisseur, maintenant.toISOString()));
+/**
+ * Le compte attend-il « Presque fini » ? Un compte né d'un fournisseur et pas fini : aucun clone, aucune place dans une équipe
+ * (MEGGA ou une entreprise), aucun mot de passe, seulement des comptes de fournisseur. L'adresse est garantie quand le compte
+ * n'a qu'un fournisseur, que celui-ci la garantit, et que c'est bien l'adresse du compte (sinon, le code MEGGA la prouve).
+ */
+export async function attenteDe(b: Base, utilisateur: string): Promise<Attente | null> {
+  if (await b.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", utilisateur)) return null;
+  if (await b.un("SELECT utilisateur FROM admin_membre WHERE utilisateur = ?", utilisateur)) return null;
+  const fournisseurs = await seulementFournisseurs(b, utilisateur);
+  if (!fournisseurs) return null;
+  const u = await b.un<{ email: string; createdAt: unknown }>('SELECT email, "createdAt" FROM "user" WHERE id = ?', utilisateur);
+  if (!u) return null;
+  const seul = fournisseurs.length === 1 ? fournisseurs[0] : null;
+  const l = seul ? await b.un<{ adresse: string | null; garantie: unknown }>("SELECT adresse, garantie FROM compte_fournisseur WHERE utilisateur = ? AND fournisseur = ?", utilisateur, seul) : null;
+  const garantie = !!l && Number(l.garantie) === 1 && !!l.adresse && l.adresse === u.email.toLowerCase();
+  return { fournisseur: fournisseurs[0], garantie, creeLe: new Date(enMs(u.createdAt) ?? 0).toISOString() };
 }
 
 /** Ce que Better Auth passe à son contrôle des comptes (user.validateUserInfo). */
@@ -121,85 +122,103 @@ export type DonneesCompte = {
   source: { method: string; action?: string; oauth?: { providerId: string; profile?: unknown } };
 };
 
+/** L'état du parcours chez le fournisseur, tel que Better Auth l'a lu au retour (getOAuthState) : signé, gardé côté serveur. */
+export type EtatParcours = { link?: { userId?: unknown } | null; serverContext?: Record<string, unknown> | null } | null;
+
+/** L'adresse du compte est-elle prouvée ici ? Un clone fini (son adresse a reçu le code à l'inscription), ou vérifiée par Better Auth hors attente. */
+async function adresseProuveeIci(b: Base, utilisateur: string): Promise<boolean> {
+  if (await b.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", utilisateur)) return true;
+  if (await attenteDe(b, utilisateur)) return false;
+  return !!(await b.un<{ v: unknown }>('SELECT "emailVerified" AS v FROM "user" WHERE id = ?', utilisateur))?.v;
+}
+
 /**
  * Le contrôle de Better Auth sur chaque compte qui arrive d'un fournisseur (user.validateUserInfo) : un membre de l'équipe est
- * refusé ; une adresse déjà inscrite ne se lie que si la liaison a été demandée depuis Comptes liés, ou par Google qui la
- * garantit, sur un compte dont l'adresse est prouvée ici. Le reste (l'inscription par e-mail, un compte neuf) passe.
+ * refusé ; une adresse déjà inscrite ne se lie que si la liaison a été voulue depuis Comptes liés (lib/auth.ts, /link-social :
+ * l'état du parcours porte le compte, côté serveur), ou par Google qui la garantit, sur un compte fini dont l'adresse est
+ * prouvée ici. Jamais sur un compte qui attend « Presque fini ». Le reste (un compte neuf, une connexion) passe.
  */
-export async function politiqueFournisseur(b: Base, d: DonneesCompte, maintenant = new Date()): Promise<{ error: string; errorDescription?: string } | undefined> {
+export async function politiqueFournisseur(b: Base, d: DonneesCompte, etat: EtatParcours = null): Promise<{ error: string; errorDescription?: string } | undefined> {
   if (d.source.method !== "oauth") return undefined;
   const fournisseur = d.source.oauth?.providerId ?? "";
   const id = d.user.id;
   if (!id) return undefined;
   if (await estMembreEquipe(b, id)) return { error: EQUIPE_SANS_FOURNISSEUR };
   if (d.source.action !== "link-account") return undefined;
-  if (await lienAttendu(b, id, fournisseur, maintenant)) return undefined;
+  if (etat?.link) {
+    const voulue = etat.link.userId === id && etat.serverContext?.[LIEN_VOULU] === id;
+    return voulue && (await b.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", id)) ? undefined : { error: ADRESSE_DEJA_INSCRITE };
+  }
   const profil = (d.source.oauth?.profile ?? null) as Record<string, unknown> | null;
   if (fournisseur === "google" && adresseGarantie("google", profil) && (await adresseProuveeIci(b, id))) return undefined;
   return { error: ADRESSE_DEJA_INSCRITE };
 }
 
-/**
- * Un compte vient de naître d'un fournisseur : il attend « Presque fini ». La garantie de l'adresse vient du compte du
- * fournisseur quand il est déjà écrit (Better Auth note la création du compte après la transaction), sinon elle suit
- * (apresCompteFournisseur).
- */
-export async function noterAttente(b: Base, utilisateur: string, fournisseur: string, maintenant = new Date()): Promise<void> {
-  const deja = await b.un<{ fournisseur: string; garantie: unknown }>("SELECT fournisseur, garantie FROM compte_fournisseur WHERE utilisateur = ? ORDER BY lie_le DESC", utilisateur);
-  await b.ecrire(
-    "INSERT INTO compte_attente (utilisateur, fournisseur, garantie, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT (utilisateur) DO NOTHING",
-    utilisateur,
-    deja?.fournisseur ?? fournisseur,
-    Number(deja?.garantie) === 1 ? 1 : 0,
-    maintenant.toISOString(),
-  );
+/** Le profil d'un compte de fournisseur, lu à sa création (avant que ses jetons soient effacés) et noté juste après. */
+const profilsEnCours = new Map<string, { profil: Record<string, unknown> | null; le: number }>();
+const cleProfil = (fournisseur: string, compte: string) => `${fournisseur}:${compte}`;
+
+/** À la création d'un compte de fournisseur (dans la transaction de Better Auth) : son profil, gardé le temps de l'écrire. */
+export function retenirProfil(fournisseur: string, compte: string, profil: Record<string, unknown> | null, maintenant = Date.now()): void {
+  for (const [k, v] of profilsEnCours) if (maintenant - v.le > 5 * 60_000) profilsEnCours.delete(k);
+  profilsEnCours.set(cleProfil(fournisseur, compte), { profil, le: maintenant });
 }
 
 /**
- * Un compte de fournisseur vient d'être créé ou lié : son adresse pour Comptes liés, la garantie de l'adresse pour un compte
- * qui attend « Presque fini », et la liaison demandée, consommée.
+ * Un compte de fournisseur vient d'être créé ou lié (après la transaction) : son adresse pour Comptes liés, et si le
+ * fournisseur la garantit. Rien n'est écrit sans le profil retenu à la création.
  */
-export async function apresCompteFournisseur(b: Base, utilisateur: string, fournisseur: Fournisseur, profil: Record<string, unknown> | null, maintenant = new Date()): Promise<void> {
-  const garantie = adresseGarantie(fournisseur, profil) ? 1 : 0;
+export async function apresCompteFournisseur(b: Base, utilisateur: string, fournisseur: Fournisseur, compte: string, maintenant = new Date()): Promise<void> {
+  const cle = cleProfil(fournisseur, compte);
+  const retenu = profilsEnCours.get(cle);
+  profilsEnCours.delete(cle);
+  if (!retenu) return;
   await b.ecrire(
     "INSERT INTO compte_fournisseur (utilisateur, fournisseur, adresse, garantie, lie_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (utilisateur, fournisseur) DO UPDATE SET adresse = excluded.adresse, garantie = excluded.garantie, lie_le = excluded.lie_le",
     utilisateur,
     fournisseur,
-    adresseDe(profil),
-    garantie,
+    adresseDe(retenu.profil),
+    adresseGarantie(fournisseur, retenu.profil) ? 1 : 0,
     maintenant.toISOString(),
   );
-  await b.ecrire("UPDATE compte_attente SET fournisseur = ?, garantie = ? WHERE utilisateur = ?", fournisseur, garantie, utilisateur);
-  await b.ecrire("DELETE FROM compte_lien_attendu WHERE utilisateur = ? AND fournisseur = ?", utilisateur, fournisseur);
-}
-
-export type Attente = { fournisseur: string; garantie: boolean; creeLe: string };
-
-/** Le compte attend-il « Presque fini » ? */
-export async function attenteDe(b: Base, utilisateur: string): Promise<Attente | null> {
-  const l = await b.un<{ fournisseur: string; garantie: unknown; cree_le: string }>("SELECT fournisseur, garantie, cree_le FROM compte_attente WHERE utilisateur = ?", utilisateur);
-  return l ? { fournisseur: l.fournisseur, garantie: Number(l.garantie) === 1, creeLe: l.cree_le } : null;
-}
-
-export async function finirAttente(b: Base, utilisateur: string): Promise<void> {
-  await b.ecrire("DELETE FROM compte_attente WHERE utilisateur = ?", utilisateur);
 }
 
 /**
- * Les comptes nés d'un fournisseur et pas finis depuis 24 heures, effacés avec tout ce qui va avec (aucun accord n'a été
- * donné). `effacer` efface un compte (lib/clone.ts, effacerCompte) ; un compte qui a entre-temps son clone n'est jamais touché.
+ * Les comptes nés d'un fournisseur et pas finis depuis 24 heures (attenteDe), effacés avec tout ce qui va avec (aucun accord
+ * n'a été donné). `effacer` efface un compte (lib/clone.ts, effacerCompte) ; un clone, l'équipe, une entreprise, un compte à
+ * mot de passe ne sont jamais touchés.
  */
 export async function purgerAttentes(b: Base, effacer: (utilisateur: string) => Promise<void>, maintenant = new Date()): Promise<number> {
-  const vieux = await b.tous<{ utilisateur: string }>("SELECT utilisateur FROM compte_attente WHERE cree_le < ?", new Date(maintenant.getTime() - ATTENTE_MS).toISOString());
+  const limite = maintenant.getTime() - ATTENTE_MS;
+  const candidats = await b.tous<{ id: string; createdAt: unknown }>(
+    `SELECT u.id, u."createdAt" FROM "user" u
+     WHERE EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" IN (${LISTE_FOURNISSEURS}))
+       AND NOT EXISTS (SELECT 1 FROM account a WHERE a."userId" = u.id AND a."providerId" NOT IN (${LISTE_FOURNISSEURS}))
+       AND NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = u.id)
+       AND NOT EXISTS (SELECT 1 FROM admin_membre m WHERE m.utilisateur = u.id)`,
+  );
   let n = 0;
-  for (const { utilisateur } of vieux) {
-    if (!(await b.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", utilisateur))) {
-      await effacer(utilisateur);
-      n++;
-    }
-    await finirAttente(b, utilisateur);
+  for (const c of candidats) {
+    const le = enMs(c.createdAt);
+    if (le === undefined || le >= limite || !(await attenteDe(b, c.id))) continue;
+    await effacer(c.id);
+    n++;
   }
   return n;
+}
+
+/** La dernière purge de ce serveur : une fois toutes les 10 minutes au plus, quelle que soit la page qui la demande. */
+let dernierePurge = 0;
+const PURGE_MS = 10 * 60_000;
+
+/**
+ * La purge des comptes pas finis (purgerAttentes), faite au passage par les pages d'entrée (connexion, inscription), au plus
+ * une fois toutes les 10 minutes ; une panne ne bloque jamais la page.
+ */
+export async function purgerAuPassage(b: Base, effacer: (utilisateur: string) => Promise<void>, maintenant = Date.now()): Promise<void> {
+  if (maintenant - dernierePurge < PURGE_MS) return;
+  dernierePurge = maintenant;
+  await purgerAttentes(b, effacer, new Date(maintenant)).catch(() => console.error("comptes pas finis : purge en panne"));
 }
 
 /** Les comptes liés d'un compte : le fournisseur, son adresse, la date de la liaison. */
@@ -271,8 +290,48 @@ export async function revoquerApple(jeton: string | null | undefined, env: Env =
   }
 }
 
-/** Un événement d'Apple sur un compte (notifications de serveur à serveur). */
-export type EvenementApple = { type: string; sub: string };
+/** Les champs du retour d'un fournisseur que Better Auth lit (api/routes/callback). */
+const CHAMPS_RETOUR = ["code", "state", "error", "error_description", "user", "iss", "device_id"];
+
+/**
+ * Apple revient par un POST depuis sa page (form_post). Better Auth le renverrait en GET sur son adresse de base (l'admin,
+ * BETTER_AUTH_URL), où le témoin de l'état du parcours n'existe pas : le retour échouerait. Il revient donc ici en GET sur
+ * l'espace client (APP_URL), avec ses seuls champs. Rend null pour toute autre requête (Better Auth la traite).
+ */
+export async function retourApple(requete: Request, env: Env = process.env): Promise<Response | null> {
+  const app = env.APP_URL?.replace(/\/+$/, "");
+  if (!app || requete.method !== "POST" || new URL(requete.url).pathname !== "/api/auth/callback/apple") return null;
+  if (!(requete.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return null;
+  const corps = await requete.clone().formData().catch(() => null);
+  if (!corps) return null;
+  const champs = new URLSearchParams();
+  for (const k of CHAMPS_RETOUR) {
+    const v = corps.get(k);
+    if (typeof v === "string" && v) champs.set(k, v);
+  }
+  return new Response(null, { status: 303, headers: { location: `${app}/api/auth/callback/apple?${champs}`, "cache-control": "no-store" } });
+}
+
+/** Un événement d'Apple sur un compte (notifications de serveur à serveur), et son heure (event_time, en ms) quand Apple la donne. */
+export type EvenementApple = { type: string; sub: string; le?: number };
+
+/** Les clés publiques d'Apple, gardées une heure (relues plus tôt si un kid inconnu arrive). */
+const CLES_APPLE_MS = 3600_000;
+let clesApple: { cles: (JsonWebKey & { kid?: string })[]; le: number } | null = null;
+
+async function cleApple(kid: string, f: typeof fetch, maintenant: number): Promise<(JsonWebKey & { kid?: string }) | undefined> {
+  const gardee = clesApple && maintenant - clesApple.le < CLES_APPLE_MS ? clesApple.cles.find((k) => k.kid === kid) : undefined;
+  if (gardee) return gardee;
+  const r = await f(`${AUD_APPLE}/auth/keys`, { signal: AbortSignal.timeout(10_000) });
+  const { keys } = (await r.json()) as { keys?: (JsonWebKey & { kid?: string })[] };
+  if (Array.isArray(keys)) clesApple = { cles: keys, le: maintenant };
+  return keys?.find((k) => k.kid === kid);
+}
+
+/** Pour les essais : oublier les clés d'Apple gardées. */
+export function oublierClesApple(): void {
+  clesApple = null;
+}
 
 /**
  * Une notification d'Apple ({"payload": "<JWT>"}), vérifiée : la signature RS256 avec la clé publique d'Apple de même kid,
@@ -285,18 +344,16 @@ export async function lireNotificationApple(payload: unknown, env: Env = process
   try {
     const t = JSON.parse(Buffer.from(tete, "base64url").toString()) as { alg?: unknown; kid?: unknown };
     if (t.alg !== "RS256" || typeof t.kid !== "string") return null;
-    const r = await f(`${AUD_APPLE}/auth/keys`, { signal: AbortSignal.timeout(10_000) });
-    const { keys } = (await r.json()) as { keys?: (JsonWebKey & { kid?: string })[] };
-    const cle = keys?.find((k) => k.kid === t.kid);
+    const cle = await cleApple(t.kid, f, maintenant);
     if (!cle) return null;
     if (!verificateur("RSA-SHA256", Buffer.from(`${tete}.${corps}`), createPublicKey({ key: cle, format: "jwk" }), Buffer.from(signature, "base64url"))) return null;
     const c = JSON.parse(Buffer.from(corps, "base64url").toString()) as { iss?: unknown; aud?: unknown; iat?: unknown; events?: unknown };
     const destinataires = [env.APPLE_CLIENT_ID, env.APPLE_APP_ID].filter((x): x is string => !!x);
     if (c.iss !== AUD_APPLE || typeof c.aud !== "string" || !destinataires.includes(c.aud)) return null;
     if (typeof c.iat !== "number" || c.iat * 1000 > maintenant + 60_000 || maintenant - c.iat * 1000 > 7 * 24 * 3600_000) return null;
-    const e = (typeof c.events === "string" ? JSON.parse(c.events) : c.events) as { type?: unknown; sub?: unknown } | null;
+    const e = (typeof c.events === "string" ? JSON.parse(c.events) : c.events) as { type?: unknown; sub?: unknown; event_time?: unknown } | null;
     if (!e || typeof e.type !== "string" || typeof e.sub !== "string") return null;
-    return { type: e.type, sub: e.sub };
+    return { type: e.type, sub: e.sub, ...(typeof e.event_time === "number" ? { le: e.event_time } : {}) };
   } catch {
     return null;
   }

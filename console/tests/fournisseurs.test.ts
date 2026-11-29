@@ -13,13 +13,14 @@ import {
   adresseGarantie,
   aUnMotDePasse,
   attenteDe,
-  attendreLien,
   comptesLiesDe,
+  LIEN_VOULU,
   lireNotificationApple,
-  noterAttente,
+  oublierClesApple,
   oublierSecretApple,
   politiqueFournisseur,
   purgerAttentes,
+  retourApple,
   revoquerApple,
   secretApple,
 } from "@/lib/fournisseurs";
@@ -210,17 +211,55 @@ describe("un compte neuf par un fournisseur", () => {
     expect(ok.status).toBe(201);
   });
 
-  it("pas fini en 24 heures, le compte est effacé ; un clone fini n'est jamais touché", async () => {
+  it("pas fini en 24 heures, le compte est effacé ; un clone, l'équipe ou une entreprise ne sont jamais touchés", async () => {
     await allerRetour("google", GMAIL);
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
     const effacer = (id: string) => effacerCompte(etat.db, id);
     expect(await purgerAttentes(etat.db, effacer)).toBe(0);
     expect(await purgerAttentes(etat.db, effacer, new Date(Date.now() + 25 * 3600_000))).toBe(1);
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', u.id)).toBeUndefined();
-    const { id } = await cloneParCourriel("lea@exemple.ch");
-    await noterAttente(etat.db, id, "google", new Date(Date.now() - 48 * 3600_000));
-    expect(await purgerAttentes(etat.db, effacer)).toBe(0);
+    // Un clone fini (lié à Google) ; un compte né de Microsoft devenu membre d'une entreprise.
+    const { id } = await cloneParCourriel("lea@gmail.com");
+    await allerRetour("google", { ...GMAIL, sub: "google-lea", email: "lea@gmail.com" });
+    expect(await comptes(id)).toEqual(["credential", "google"]);
+    await allerRetour("microsoft", { ...MICROSOFT, oid: "oid-ent", email: "ent@outlook.com" });
+    const ent = (await etat.db.un<{ id: string }>(`SELECT id FROM "user" WHERE email = 'ent@outlook.com'`))!;
+    await membre(etat.db, { utilisateur: ent.id, role: "administration", externe: true, perimetre: ["garage-essai"] });
+    expect(await attenteDe(etat.db, ent.id)).toBeNull();
+    expect(await purgerAttentes(etat.db, effacer, new Date(Date.now() + 48 * 3600_000))).toBe(0);
     expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id)).toBeTruthy();
+    expect(await etat.db.un('SELECT id FROM "user" WHERE id = ?', ent.id)).toBeTruthy();
+  });
+
+  it("un compte qui attend « Presque fini » ne lie rien : ni Google par l'adresse, ni depuis Comptes liés", async () => {
+    // Né de Microsoft avec une adresse Gmail (non garantie) : le code MEGGA sera demandé.
+    const { cookie } = await allerRetour("microsoft", MICROSOFT);
+    const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
+    expect(await attenteDe(etat.db, u.id)).toMatchObject({ garantie: false });
+    // Le vrai Gmail de cette adresse ne tombe pas dans ce compte ; la garantie ne bascule pas.
+    expect(erreurDe((await allerRetour("google", GMAIL)).lieu)).toBe("account_not_linked");
+    await prouver(u.id);
+    expect((await allerRetour("google", GMAIL, { cookie, liaison: true })).depart.status).toBe(403);
+    expect(await comptes(u.id)).toEqual(["microsoft"]);
+    expect(await attenteDe(etat.db, u.id)).toMatchObject({ garantie: false });
+  });
+
+  it("jamais un jeton donné directement : la connexion passe par le fournisseur", async () => {
+    const r = await auth().handler(
+      new Request(`${BASE}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE },
+        body: JSON.stringify({ provider: "google", idToken: { token: jetonIdentite(GMAIL) }, requestSignUp: true }),
+      }),
+    );
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(r.headers.getSetCookie().some((c) => c.includes("session_token="))).toBe(false);
+    expect(await etat.db.tous('SELECT id FROM "user"')).toEqual([]);
+    // Les jetons des fournisseurs et la déliaison directe sont fermés.
+    for (const chemin of ["/get-access-token", "/refresh-token", "/account-info", "/unlink-account"]) {
+      const f = await auth().handler(new Request(`${BASE}/api/auth${chemin}`, { method: "POST", headers: { "content-type": "application/json", origin: BASE }, body: "{}" }));
+      expect([chemin, f.status]).toEqual([chemin, 404]);
+    }
   });
 });
 
@@ -252,8 +291,19 @@ describe("une adresse déjà inscrite", () => {
     expect(lieu).toBe("/clone/securite?lie=microsoft");
     expect(await comptes(id)).toEqual(["credential", "microsoft"]);
     expect(await comptesLiesDe(etat.db, id)).toMatchObject([{ fournisseur: "microsoft", adresse: "autre@outlook.com" }]);
-    // La liaison demandée est consommée : le même Microsoft ne repasse pas par l'adresse.
-    expect(await etat.db.tous("SELECT * FROM compte_lien_attendu")).toEqual([]);
+    // La liaison voulue ne vaut que pour son parcours : un autre Microsoft de la même adresse ne se lie pas par l'adresse.
+    expect(erreurDe((await allerRetour("microsoft", { ...MICROSOFT, oid: "oid-2" })).lieu)).toBe("account_not_linked");
+    expect(await comptes(id)).toEqual(["credential", "microsoft"]);
+  });
+
+  it("une liaison refaite ne garde aucun jeton", async () => {
+    const { id, cookie } = await cloneParCourriel();
+    await allerRetour("google", GMAIL);
+    await prouver(id);
+    const { lieu } = await allerRetour("google", GMAIL, { cookie, liaison: true });
+    expect(lieu).toBe("/clone/securite?lie=google");
+    const a = await etat.db.un<Record<string, unknown>>(`SELECT "accessToken", "refreshToken", "idToken" FROM account WHERE "userId" = ? AND "providerId" = 'google'`, id);
+    expect(a).toEqual({ accessToken: null, refreshToken: null, idToken: null });
   });
 
   it("délier : la preuve, jamais le dernier moyen de se connecter", async () => {
@@ -272,8 +322,16 @@ describe("une adresse déjà inscrite", () => {
     const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
     const r = await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie));
     expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([409, TC.lienDernier]);
+    // Créer le mot de passe attend la preuve d'identité de moins de 10 minutes, puis l'activité le note.
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date(Date.now() - 3600_000).toISOString(), u.id);
+    const sans = await motDePasse(requete("/api/clone/mot-de-passe", { creer: true, nouveau: "un-bon-mot-de-passe" }, cookie));
+    expect([sans.status, ((await sans.json()) as { preuve?: boolean }).preuve]).toEqual([403, true]);
+    expect(await aUnMotDePasse(etat.db, u.id)).toBe(false);
+    await prouver(u.id);
+    reseau.porte.length = 0;
     expect((await motDePasse(requete("/api/clone/mot-de-passe", { creer: true, nouveau: "un-bon-mot-de-passe" }, cookie))).status).toBe(204);
     expect(await aUnMotDePasse(etat.db, u.id)).toBe(true);
+    expect(reseau.porte).toContain("/interne/activite");
     expect((await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie))).status).toBe(204);
   });
 });
@@ -290,21 +348,30 @@ describe("la double authentification et l'équipe", () => {
     expect(await etat.db.tous('SELECT id FROM session WHERE "userId" = ?', id)).toEqual([]);
   });
 
-  it("un membre de l'équipe n'entre jamais par un fournisseur", async () => {
+  it("un membre de l'équipe n'entre jamais par un fournisseur ; un membre d'une entreprise n'est pas pris pour l'équipe", async () => {
     const { id } = await cloneParCourriel("chef@gmail.com");
     await etat.db.ecrire("DELETE FROM clone_compte WHERE utilisateur = ?", id);
     await membre(etat.db, { utilisateur: id, role: "superadmin" });
     expect(erreurDe((await allerRetour("google", { ...GMAIL, email: "chef@gmail.com", sub: "google-chef" })).lieu)).toBe("connexion_equipe");
     expect(await comptes(id)).toEqual(["credential"]);
+    const client = await cloneParCourriel("client@gmail.com");
+    await etat.db.ecrire("DELETE FROM clone_compte WHERE utilisateur = ?", client.id);
+    await membre(etat.db, { utilisateur: client.id, role: "administration", externe: true, perimetre: ["garage-essai"] });
+    const connexion = { user: { id: client.id }, source: { method: "oauth", action: "sign-in", oauth: { providerId: "google", profile: {} } } };
+    expect(await politiqueFournisseur(etat.db, connexion)).toBeUndefined();
   });
 
-  it("le contrôle des comptes : la liaison demandée vaut 10 minutes", async () => {
+  it("le contrôle des comptes : seule la liaison voulue, inscrite côté serveur dans l'état du parcours, passe", async () => {
     const { id } = await cloneParCourriel();
     const lien = { user: { id }, source: { method: "oauth", action: "link-account", oauth: { providerId: "apple", profile: {} } } };
     expect(await politiqueFournisseur(etat.db, lien)).toEqual({ error: "account_not_linked" });
-    await attendreLien(etat.db, id, "apple");
-    expect(await politiqueFournisseur(etat.db, lien)).toBeUndefined();
-    expect(await politiqueFournisseur(etat.db, lien, new Date(Date.now() + 11 * 60_000))).toEqual({ error: "account_not_linked" });
+    expect(await politiqueFournisseur(etat.db, lien, { link: { userId: id }, serverContext: { [LIEN_VOULU]: id } })).toBeUndefined();
+    // Sans la marque du serveur, ou pour un autre compte : refusé.
+    expect(await politiqueFournisseur(etat.db, lien, { link: { userId: id } })).toEqual({ error: "account_not_linked" });
+    expect(await politiqueFournisseur(etat.db, lien, { link: { userId: id }, serverContext: { [LIEN_VOULU]: "autre" } })).toEqual({ error: "account_not_linked" });
+    // Jamais vers un compte sans clone (qui attend « Presque fini »).
+    await etat.db.ecrire("DELETE FROM clone_compte WHERE utilisateur = ?", id);
+    expect(await politiqueFournisseur(etat.db, lien, { link: { userId: id }, serverContext: { [LIEN_VOULU]: id } })).toEqual({ error: "account_not_linked" });
     // L'inscription par e-mail et un compte neuf passent.
     expect(await politiqueFournisseur(etat.db, { user: {}, source: { method: "oauth", action: "create-user", oauth: { providerId: "apple" } } })).toBeUndefined();
     expect(await politiqueFournisseur(etat.db, { user: { id }, source: { method: "email-password" } })).toBeUndefined();
@@ -336,10 +403,24 @@ describe("Apple", () => {
 
   it("s'allume avec ses quatre réglages ; Apple revient par un POST depuis sa page", () => {
     const o = optionsAuth(etat.db, { ...ENV, ...APPLE });
-    expect(o.socialProviders?.apple).toMatchObject({ clientId: "ai.megga.app.connexion", disableImplicitSignUp: true });
+    expect(o.socialProviders?.apple).toMatchObject({ clientId: "ai.megga.app.connexion", disableImplicitSignUp: true, disableIdTokenSignIn: true });
     expect((o.socialProviders?.apple as { clientSecret: string }).clientSecret.split(".")).toHaveLength(3);
     expect(o.trustedOrigins).toContain("https://appleid.apple.com");
     expect(optionsAuth(etat.db, ENV).trustedOrigins).not.toContain("https://appleid.apple.com");
+  });
+
+  it("le POST d'Apple revient en GET sur l'espace client, avec ses seuls champs", async () => {
+    const env = { APP_URL: "https://app.megga.test/" };
+    const post = (url: string, corps: Record<string, string>) =>
+      new Request(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(corps) });
+    const r = await retourApple(post(`${BASE}/api/auth/callback/apple`, { code: "c1", state: "s1", user: '{"name":{"firstName":"Léa"}}', autre: "x" }), env);
+    expect(r?.status).toBe(303);
+    const lieu = new URL(r!.headers.get("location")!);
+    expect(`${lieu.origin}${lieu.pathname}`).toBe("https://app.megga.test/api/auth/callback/apple");
+    expect(Object.fromEntries(lieu.searchParams)).toEqual({ code: "c1", state: "s1", user: '{"name":{"firstName":"Léa"}}' });
+    expect(await retourApple(post(`${BASE}/api/auth/callback/apple`, { code: "c1" }), {})).toBeNull();
+    expect(await retourApple(post(`${BASE}/api/auth/callback/google`, { code: "c1" }), env)).toBeNull();
+    expect(await retourApple(new Request(`${BASE}/api/auth/callback/apple?code=c1`), env)).toBeNull();
   });
 
   it("la révocation : le jeton gardé, avec le secret client", async () => {
@@ -360,6 +441,7 @@ describe("Apple", () => {
     beforeEach(() => {
       for (const [k, v] of Object.entries(APPLE)) vi.stubEnv(k, v);
       reseau.cles = [{ ...rsa.publicKey.export({ format: "jwk" }), kid: "cle-apple", alg: "RS256", use: "sig" }];
+      oublierClesApple();
     });
 
     it("vérifie la signature, l'émetteur, le destinataire et l'heure", async () => {
@@ -370,6 +452,11 @@ describe("Apple", () => {
       expect(await lireNotificationApple(signe({ ...bon, iat: maintenant() - 8 * 24 * 3600 }), APPLE)).toBeNull();
       expect(await lireNotificationApple(signe(bon, generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey), APPLE)).toBeNull();
       expect(await lireNotificationApple("pas.un.jeton", APPLE)).toBeNull();
+      // L'heure de l'événement suit ; les clés d'Apple ne sont lues qu'une fois l'heure.
+      const avecHeure = { ...bon, events: JSON.stringify({ type: "account-delete", sub: "apple-1", event_time: 1_795_000_000_000 }) };
+      expect(await lireNotificationApple(signe(avecHeure), APPLE)).toEqual({ type: "account-delete", sub: "apple-1", le: 1_795_000_000_000 });
+      const lectures = vi.mocked(fetch).mock.calls.filter(([u]) => u === "https://appleid.apple.com/auth/keys").length;
+      expect(lectures).toBe(1);
     });
 
     it("consent-revoked délie Apple ; le compte MEGGA reste", async () => {
@@ -385,6 +472,28 @@ describe("Apple", () => {
       expect(r.status).toBe(200);
       expect(await comptes(id)).toEqual(["credential"]);
       expect((await notifierApple(new Request(`${BASE}/api/clone/apple`, { method: "POST", body: JSON.stringify({ payload: "faux" }) }))).status).toBe(400);
+    });
+
+    it("account-delete délie aussi ; un événement plus ancien que la liaison ne touche à rien", async () => {
+      const { id } = await cloneParCourriel();
+      const lie = Date.now();
+      await etat.db.ecrire(
+        `INSERT INTO account (id, "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES ('a1', 'apple-1', 'apple', ?, ?, ?)`,
+        id,
+        new Date(lie).toISOString(),
+        new Date(lie).toISOString(),
+      );
+      const envoyer = (type: string, le: number) =>
+        notifierApple(
+          new Request(`${BASE}/api/clone/apple`, {
+            method: "POST",
+            body: JSON.stringify({ payload: signe({ iss: "https://appleid.apple.com", aud: "ai.megga.app.connexion", iat: maintenant(), events: { type, sub: "apple-1", event_time: le } }) }),
+          }),
+        );
+      expect((await envoyer("consent-revoked", lie - 3600_000)).status).toBe(200);
+      expect(await comptes(id)).toEqual(["apple", "credential"]);
+      expect((await envoyer("account-delete", lie + 1000)).status).toBe(200);
+      expect(await comptes(id)).toEqual(["credential"]);
     });
   });
 });

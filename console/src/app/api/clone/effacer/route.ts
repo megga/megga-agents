@@ -1,10 +1,8 @@
-import { decryptOAuthToken } from "better-auth/oauth2";
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, facteursDe, revoquerAppleDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
-import { revoquerApple } from "@/lib/fournisseurs";
 import { forteLe, recente } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
@@ -47,11 +45,7 @@ export async function POST(requete: Request): Promise<Response> {
     }
   }
   // Lié à Apple : l'accès de MEGGA chez Apple est coupé (le jeton gardé, révoqué) ; une panne ne retient pas la suppression.
-  const apple = await b.un<{ refreshToken: string | null }>(`SELECT "refreshToken" FROM account WHERE "userId" = ? AND "providerId" = 'apple'`, s.user.id);
-  if (apple?.refreshToken) {
-    const jeton = await Promise.resolve(decryptOAuthToken(apple.refreshToken, await auth().$context)).catch(() => null);
-    if (!(await revoquerApple(jeton))) console.error("révocation chez Apple non confirmée");
-  }
+  await revoquerAppleDe(b, s.user.id);
   // Tout le compte, lien compris, en une transaction : une panne laisse le compte entier, et un nouvel essai le retrouve.
   await effacerCompte(b, s.user.id);
   // Puis pourquoi, à part : une panne ici ne retient pas la suppression.

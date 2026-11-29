@@ -226,10 +226,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
-      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié, l'attente de « Presque fini », une liaison demandée.
+      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
       "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
-      "DELETE FROM compte_attente WHERE utilisateur = ?",
-      "DELETE FROM compte_lien_attendu WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',
     ])
       await tx.ecrire(sql, utilisateur);

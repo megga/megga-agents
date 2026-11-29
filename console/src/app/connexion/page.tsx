@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { adresseDeLEquipe } from "@/lib/admin/entree";
-import { fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
+import { effacerCompteEnAttente, fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
+import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
+import { purgerAuPassage } from "@/lib/fournisseurs";
 import { entetes, surApp } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
 import { Connexion } from "./connexion";
@@ -26,6 +28,11 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
   const erreur = p.error === undefined || p.error === "" || estAnnulation(p.error) ? null : messageErreur(p.error);
   // Sur l'espace client, avec la porte du clone branchée : le lien vers l'inscription d'un clone.
   const clone = surApp(await entetes()) && cloneBranche();
+  // Les comptes nés d'un fournisseur et pas finis depuis 24 heures partent au passage (lib/fournisseurs.ts).
+  if (clone) {
+    const b = await pret();
+    await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
+  }
   return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} />;
 }
 

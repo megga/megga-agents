@@ -2,13 +2,14 @@ import "server-only";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { addOAuthServerContext, APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
+import { decryptOAuthToken } from "better-auth/oauth2";
 import { getMigrations } from "better-auth/db/migration";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { cloneDe, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./clone";
+import { cloneDe, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, revoquerClone } from "./clone";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { invitationPour } from "./admin/invitations";
@@ -18,18 +19,21 @@ import { donnees, pret } from "./base";
 import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
 import type { Base } from "./donnees/base";
 import {
+  ADRESSE_DEJA_INSCRITE,
   apresCompteFournisseur,
   appleBranche,
-  attendreLien,
   EQUIPE_SANS_FOURNISSEUR,
   estFournisseur,
   estMembreEquipe,
+  type EtatParcours,
   type Fournisseur,
   FOURNISSEURS,
+  LIEN_VOULU,
   lireJeton,
-  noterAttente,
   politiqueFournisseur,
+  retenirProfil,
   RETOUR_FOURNISSEUR,
+  revoquerApple,
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
@@ -60,13 +64,15 @@ const INSCRIPTION_COURRIEL = "/sign-up/email";
  *   n'a pas d'adresse de retour.
  * - Un compte ne naît d'un fournisseur que si le bouton le demande (requestSignUp, connexion et inscription du clone).
  * - Seulement l'identité : openid, e-mail, profil ; ni la photo de Microsoft, ni ses autres accès.
+ * - Jamais un jeton de fournisseur donné directement (idToken à /sign-in/social ou /link-social) : toujours le parcours chez
+ *   le fournisseur, avec son état signé.
  * - Le secret d'Apple est fait ici depuis sa clé privée, à chaque besoin (secretApple), jamais posé à la main.
  */
 export function fournisseurs(env: Env = process.env): Fournisseurs {
   const f: Fournisseurs = {};
   const app = env.APP_URL ? env.APP_URL.replace(/\/+$/, "") : null;
   const retour = (id: Fournisseur) => (app ? { redirectURI: `${app}/api/auth/callback/${id}` } : {});
-  const commun = { disableImplicitSignUp: true } as const;
+  const commun = { disableImplicitSignUp: true, disableIdTokenSignIn: true } as const;
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
     f.google = {
       clientId: env.GOOGLE_CLIENT_ID,
@@ -101,6 +107,20 @@ export function fournisseurs(env: Env = process.env): Fournisseurs {
     };
   }
   return f;
+}
+
+/** Couper l'accès de MEGGA chez Apple pour un compte lié à Apple (le jeton gardé, déchiffré puis révoqué) ; une panne ne retient rien. */
+export async function revoquerAppleDe(b: Base, utilisateur: string): Promise<void> {
+  const apple = await b.un<{ refreshToken: string | null }>(`SELECT "refreshToken" FROM account WHERE "userId" = ? AND "providerId" = 'apple'`, utilisateur);
+  if (!apple?.refreshToken) return;
+  const jeton = await Promise.resolve(decryptOAuthToken(apple.refreshToken, await auth().$context)).catch(() => null);
+  if (!(await revoquerApple(jeton))) console.error("révocation chez Apple non confirmée");
+}
+
+/** Effacer un compte qui n'a pas fini « Presque fini » (aucun clone) : l'accès chez Apple coupé d'abord, puis tout le compte. */
+export async function effacerCompteEnAttente(b: Base, utilisateur: string): Promise<void> {
+  await revoquerAppleDe(b, utilisateur);
+  await effacerCompte(b, utilisateur);
 }
 
 export function fournisseursActifs(): Fournisseur[] {
@@ -152,6 +172,9 @@ function verifierImageEcrite(u: Record<string, unknown>, ctx: { context?: { sess
  */
 export const CHEMINS_ADMIN_FERMES: string[] = Object.values(admin().endpoints).map((e) => e.path);
 
+/** Les routes de Better Auth sur les comptes des fournisseurs qui ne s'ouvrent pas (lib/fournisseurs.ts). */
+export const CHEMINS_JETONS_FERMES = ["/refresh-token", "/get-access-token", "/account-info", "/unlink-account"];
+
 /** Les routes de Better Auth après lesquelles les sessions de la porte d'un clone sont révoquées. */
 const CHEMINS_REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions"];
 
@@ -192,7 +215,7 @@ export const CHEMINS_FACTEURS = [
  * passe (l'actuel à l'appui, en plus) et le nom d'une clé d'accès. Le prénom passe par la console (api/clone/nom), jamais par
  * /update-user. Déconnecter un appareil n'en demande pas : c'est le geste d'urgence de la personne.
  */
-export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/set-password", "/passkey/update-passkey"];
+export const CHEMINS_PREUVE_CLONE = [...CHEMINS_FACTEURS, "/change-password", "/passkey/update-passkey"];
 
 /** Ce qu'un compte a comme facteurs forts : au moins une clé d'accès, la double authentification posée. */
 export async function facteursDe(b: Base, utilisateur: string): Promise<Facteurs> {
@@ -295,7 +318,6 @@ const CHEMINS_CONNEXION = ["/sign-in/email", CONNEXION_CLE, ...CHEMINS_CODE, RET
 /** Les gestes de Better Auth qui s'écrivent à l'activité du clone, une fois réussis. */
 const GESTES_ACTIVITE: Record<string, GenreActivite> = {
   "/change-password": "mot_de_passe",
-  "/set-password": "mot_de_passe_cree",
   "/passkey/verify-registration": "cle_ajoutee",
   "/passkey/delete-passkey": "cle_retiree",
   "/two-factor/generate-backup-codes": "codes_secours",
@@ -409,22 +431,18 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       updateAccountOnSignIn: false,
       encryptOAuthTokens: true,
     },
-    user: { validateUserInfo: (d) => politiqueFournisseur(b, d as Parameters<typeof politiqueFournisseur>[1]) },
+    // L'état du parcours (signé, gardé côté serveur) dit si la liaison a été voulue depuis Comptes liés.
+    user: { validateUserInfo: async (d) => politiqueFournisseur(b, d as Parameters<typeof politiqueFournisseur>[1], (await getOAuthState()) as EtatParcours) },
     telemetry: { enabled: false },
     databaseHooks: {
       user: {
         // À la création, aucune image : celle d'un fournisseur (Google, Microsoft) ou d'un corps d'inscription n'est pas gardée,
         // sans refuser l'inscription ; la photo se pose ensuite depuis Mon compte. Un compte né d'un fournisseur attend
-        // « Presque fini » (lib/fournisseurs.ts).
+        // « Presque fini » (lib/fournisseurs.ts, attenteDe).
         create: {
           before: async (u, ctx) => {
             if (!ouverte && ctx?.path !== RETOUR_FOURNISSEUR) await verifierInvitation(b, u.email, ctx, env);
             return u.image ? { data: { ...u, image: null } } : undefined;
-          },
-          after: async (u, ctx) => {
-            if (ctx?.path !== RETOUR_FOURNISSEUR) return;
-            const f = (ctx.params as { id?: unknown } | undefined)?.id;
-            await noterAttente(b, u.id, typeof f === "string" ? f : "");
           },
         },
         update: {
@@ -439,12 +457,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       },
       account: {
         create: {
-          // Un compte de Google, Microsoft ou Apple : son adresse pour Comptes liés, la garantie de l'adresse pour « Presque
-          // fini » ; puis rien n'en est gardé que l'identité. D'Apple seulement, le jeton qui permet de couper l'accès à la
-          // suppression du compte (chiffré par Better Auth).
+          // Un compte de Google, Microsoft ou Apple, par quelque chemin qu'il arrive : rien n'en est gardé que l'identité. D'Apple
+          // seulement, le jeton qui permet de couper l'accès à la suppression du compte (chiffré par Better Auth). Au retour du
+          // fournisseur, son profil est retenu pour Comptes liés et « Presque fini », écrit une fois le compte créé (after).
           before: async (a, ctx) => {
-            if (ctx?.path !== RETOUR_FOURNISSEUR || !estFournisseur(a.providerId)) return;
-            await apresCompteFournisseur(b, a.userId, a.providerId, lireJeton(a.idToken));
+            if (!estFournisseur(a.providerId)) return;
+            if (ctx?.path === RETOUR_FOURNISSEUR) retenirProfil(a.providerId, a.accountId, lireJeton(a.idToken));
             return {
               data: {
                 ...a,
@@ -457,20 +475,21 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
               },
             };
           },
-          // À l'activité du clone, avec l'alerte par e-mail : Google, Microsoft ou Apple lié (un compte neuf n'a pas encore de clone).
+          // L'adresse du compte lié et sa garantie (lib/fournisseurs.ts) ; à l'activité du clone, avec l'alerte par e-mail :
+          // Google, Microsoft ou Apple lié (un compte neuf n'a pas encore de clone).
           after: async (a, ctx) => {
-            if (ctx?.path === RETOUR_FOURNISSEUR && estFournisseur(a.providerId)) await noterActivite(b, a.userId, `${a.providerId}_lie`, contexteDe(ctx.headers ?? ctx.request?.headers));
+            if (!estFournisseur(a.providerId)) return;
+            await apresCompteFournisseur(b, a.userId, a.providerId, a.accountId);
+            if (ctx?.path === RETOUR_FOURNISSEUR) await noterActivite(b, a.userId, `${a.providerId}_lie`, contexteDe(ctx.headers ?? ctx.request?.headers));
           },
         },
-        // Une liaison refaite (linkSocial sur un compte déjà lié) réécrirait les jetons : rien n'en est gardé non plus.
+        // Une liaison refaite (linkSocial sur un compte déjà lié) réécrirait les jetons : rien n'en est gardé non plus. Better
+        // Auth fusionne ce que rend ce contrôle avec la mise à jour : une clé retirée resterait, d'où les null écrits.
         update: {
           before: async (a) => {
             if (!("accessToken" in a || "idToken" in a || "refreshToken" in a)) return;
-            const data = { ...a };
-            delete data.accessToken;
-            delete data.idToken;
-            if (data.providerId !== "apple") delete data.refreshToken;
-            return { data };
+            const refreshToken = a.providerId === "apple" && "refreshToken" in a ? a.refreshToken : null;
+            return { data: { ...a, accessToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null, refreshToken } };
           },
         },
       },
@@ -502,15 +521,16 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        // Lier Google, Microsoft ou Apple (Comptes liés) : jamais un membre de l'équipe ; la preuve d'identité de moins de
-        // 10 minutes ; puis la liaison est attendue, la seule qui ouvre Microsoft et Apple sur ce compte (politiqueFournisseur).
+        // Lier Google, Microsoft ou Apple (Comptes liés) : un clone fini seulement, jamais un membre de l'équipe ni un compte
+        // qui attend « Presque fini » ; la preuve d'identité de moins de 10 minutes, toujours ; puis la liaison voulue est
+        // inscrite dans l'état du parcours, côté serveur : la seule qui ouvre Microsoft et Apple sur ce compte (politiqueFournisseur).
         if (ctx.path === "/link-social") {
           const s = await getSessionFromCtx(ctx).catch(() => null);
           if (!s) return;
           if (await estMembreEquipe(b, s.user.id)) throw new APIError("FORBIDDEN", { code: EQUIPE_SANS_FOURNISSEUR, message: T.connexionParMotDePasse });
-          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), !!(await cloneDe(b, s.user.id)));
-          const f = (ctx.body as { provider?: unknown } | undefined)?.provider;
-          if (estFournisseur(f)) await attendreLien(b, s.user.id, f);
+          if (!(await cloneDe(b, s.user.id))) throw new APIError("FORBIDDEN", { code: ADRESSE_DEJA_INSCRITE, message: TC.erreurGenerale });
+          await exigerPreuve(b, s as { user: { id: string }; session: Preuves }, ctx.path, Date.now(), true);
+          await addOAuthServerContext({ [LIEN_VOULU]: s.user.id });
           return;
         }
         if (CHEMINS_PREUVE_CLONE.includes(ctx.path) || ctx.path === "/update-user") {
@@ -558,7 +578,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         if (id) await revoquerClone(b, id);
       }),
     },
-    disabledPaths: CHEMINS_ADMIN_FERMES,
+    // Fermés aussi : les jetons des fournisseurs (aucun n'est gardé pour être lu ou rafraîchi) et la déliaison directe (elle
+    // passe par la console, preuve à l'appui, avec la révocation chez Apple : api/clone/comptes-lies).
+    disabledPaths: [...CHEMINS_ADMIN_FERMES, ...CHEMINS_JETONS_FERMES],
     // La double authentification (code à 6 chiffres d'une application) : proposée à un clone après l'inscription, facultative
     // (lib/clone-garde.ts) ; une fois posée, la connexion demande le code. Les entreprises la posent depuis Mon compte.
     // Les clés d'accès (WebAuthn) : la connexion préférée, sans mot de passe ni code ; elles se posent depuis Sécurité (clone)

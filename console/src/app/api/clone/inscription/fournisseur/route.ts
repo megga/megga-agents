@@ -1,9 +1,9 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, sessionDe } from "@/lib/auth";
+import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, cloneDe, effacerALaPorte, effacerCompte, lier, naitre, RefusPorte } from "@/lib/clone";
+import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
-import { attenteDe, finirAttente } from "@/lib/fournisseurs";
+import { attenteDe } from "@/lib/fournisseurs";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
@@ -59,7 +59,6 @@ export async function POST(requete: Request): Promise<Response> {
     if (!lien.deja) await effacerALaPorte(lien.titulaire).catch(() => console.error("titulaire à effacer :", lien.titulaire));
     return refus(500, TC.erreurGenerale);
   }
-  await finirAttente(b, s.user.id);
   const ctx = await auth().$context;
   // Le prénom choisi, et l'adresse prouvée (par le fournisseur, ou le code) ; la session naît prouvée, comme après le code.
   await ctx.internalAdapter.updateUser(s.user.id, { name: prenom, emailVerified: true }).catch(() => console.error("prénom du compte non écrit"));
@@ -76,7 +75,7 @@ export async function DELETE(requete: Request): Promise<Response> {
   if ((await cloneDe(b, s.user.id)) || !(await attenteDe(b, s.user.id))) return refus(409, TC.erreurGenerale);
   // La session d'abord (ses cookies repartent avec la réponse), puis tout le compte.
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
-  await effacerCompte(b, s.user.id);
+  await effacerCompteEnAttente(b, s.user.id);
   const r = repondre(204);
   for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
   return r;
