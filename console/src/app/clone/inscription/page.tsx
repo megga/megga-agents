@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -18,6 +19,7 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
   const e = await etapeClone();
   if (e.etape === "pret") redirect("/clone");
   const b = await pret();
+  await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
   const attente = e.etape === "sans-clone" ? await attenteDe(b, e.utilisateur) : null;
   if (attente && e.etape === "sans-clone") {

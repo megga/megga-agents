@@ -5,11 +5,12 @@ import { authClient } from "@/lib/auth-client";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { T } from "@/lib/textes";
 
-// Google, Microsoft et Apple sur l'espace client (décisions de Julien du 29.11.2026 ; toile Connexion) : trois boutons blancs
-// en pilule de 36 px, le style clair des trois marques (celui qu'Apple demande sur fond sombre), avec leurs logos officiels en
-// couleurs. « Continuer avec … » sert à se connecter comme à créer son clone : un nouveau compte passe par « Presque fini ».
+// Google, Microsoft et Apple sur l'espace client (décisions de Julien du 29.11.2026 ; toile Connexion) : trois boutons en
+// pilule de 36 px, le gris des boutons secondaires de l'entrée (plus de tuile blanche, Julien, 29.11.2026), avec les logos
+// officiels en couleurs ; la pomme d'Apple prend la couleur du texte. « Continuer avec … » sert à se connecter comme à créer son
+// clone : un nouveau compte passe par « Presque fini ».
 
-/** Les logos officiels : le G de Google en quatre couleurs, les quatre carrés de Microsoft, la pomme d'Apple en noir. */
+/** Les logos officiels : le G de Google en quatre couleurs, les quatre carrés de Microsoft, la pomme d'Apple à la couleur du texte. */
 export function LogoFournisseur({ fournisseur, className = "size-[18px]" }: { fournisseur: Fournisseur; className?: string }) {
   if (fournisseur === "google")
     return (
@@ -32,7 +33,7 @@ export function LogoFournisseur({ fournisseur, className = "size-[18px]" }: { fo
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
       <path
-        fill="#000"
+        fill="currentColor"
         d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
       />
     </svg>
@@ -41,9 +42,9 @@ export function LogoFournisseur({ fournisseur, className = "size-[18px]" }: { fo
 
 const TEXTE: Record<Fournisseur, string> = { google: T.avecGoogle, microsoft: T.avecMicrosoft, apple: T.avecApple };
 
-/** Le bouton blanc d'un fournisseur ; aux mesures des boutons MEGGA (36 px, Poppins 500 en 14 px, arrondi 40 px). */
+/** Le bouton d'un fournisseur, gris comme les boutons secondaires ; aux mesures des boutons MEGGA (36 px, Poppins 500 en 14 px). */
 export const BOUTON_FOURNISSEUR =
-  "trait flex h-9 w-full items-center justify-center gap-2.5 rounded-full bg-white px-3 text-[14px] font-medium whitespace-nowrap text-[#1F1F1F] hover:bg-[#F2F2F2] disabled:opacity-60";
+  "flex h-9 w-full items-center justify-center gap-2.5 rounded-full bg-champ px-3 text-[14px] font-medium whitespace-nowrap text-ink hover:bg-hover disabled:opacity-60";
 
 /**
  * Les boutons des fournisseurs allumés. Un départ à la fois : les boutons restent pris le temps que la page parte. `retour` :

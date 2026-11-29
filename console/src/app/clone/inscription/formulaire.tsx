@@ -204,7 +204,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
         {/* Le compte choisi : son adresse, avec le logo de son fournisseur. */}
         <div className="flex h-9 max-w-full items-center gap-2.5 self-start rounded-full bg-champ pr-3.5 pl-1.5 text-[14px] font-medium text-ink" data-testid="compte-choisi">
           {compte?.fournisseur ? (
-            <span className="grid size-6 flex-none place-items-center rounded-full bg-white">
+            <span className="grid size-6 flex-none place-items-center">
               <LogoFournisseur fournisseur={compte.fournisseur} className="size-3.5" />
             </span>
           ) : (
