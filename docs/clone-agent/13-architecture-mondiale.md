@@ -151,7 +151,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 | **Injection** | contenus lus balisés comme données, contrôle de cohérence séparé, sorties bornées, banc d'attaques à chaque PR (05) | C4 |
 | **Détection** | journaux sans contenu, signaux d'anomalie (volume, destinataires nouveaux, refus de la passerelle), canaris et faux identifiants piégés (12), alertes (déjà dans l'atelier) | C1 |
 | **Réponse aux incidents** | procédure écrite et répétée, notification à l'autorité sous 72 heures, information des titulaires concernés ([22](22-incidents-et-signalement.md), avec la coupure générale) | avant la version publique |
-| **Preuves** | test d'intrusion par un prestataire en phase 1 puis chaque année, programme de signalement des failles, page publique de sécurité (sous-traitants, chiffrement, résultats résumés des tests) | phase 1 |
+| **Preuves** | test d'intrusion en boîte noire par un prestataire en phase 1 puis chaque année, programme de signalement des failles, page publique de sécurité : nos engagements, sans nom de partenaire, détail technique ni résultat de test (décision de Julien, 27.11.2026, voir [12](12-confidentialite.md)) | phase 1 |
 | **Certifications** | ISO 27001, puis SOC 2 type II quand les clients américains le demandent ; à vérifier : l'hébergement de données de santé (HDS en France) si le clone garde des documents médicaux | voir la feuille de route |
 
 ## La trésorerie : le client paie avant nous
