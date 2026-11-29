@@ -11,22 +11,34 @@
 #    ou demandée en saisie masquée ; vide, elle passe son tour. Workers AI passe par la liaison AI, sans jeton.
 #  - Le relais (megga-clone-relais, lot C2.2) : GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET, le client OAuth de MEGGA chez
 #    Google, demandés en saisie masquée ; vides, ils passent leur tour.
+#  - La porte : STRIPE_SIGNATURE, le secret du point d'arrivée des événements de Stripe (docs/clone-agent/22), saisi en
+#    masqué ; vide, il passe son tour (sans lui, /stripe n'existe pas).
+# --beta : les mêmes secrets pour la beta (docs/clone-agent/22) : megga-clone-beta, sa passerelle, son relais (--env beta)
+# et la console beta (megga-console-beta). Des clés à elle, jamais celles de la production ; Stripe en mode test.
+# --sans-console : tout sauf la paire de la console (CLE_CONSOLE et CLE_ADMIN), quand la console n'est pas encore déployée. La
+# paire se pose plus tard, des deux côtés ensemble, en relançant le script sans cette option.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
 
 nouvelles=0
+beta=0
+sans_console=0
 for a in "$@"; do
   case "$a" in
     --nouvelles-cles-console) nouvelles=1 ;;
-    *) echo "usage : secrets.sh [--nouvelles-cles-console]" >&2; exit 2 ;;
+    --beta) beta=1 ;;
+    --sans-console) sans_console=1 ;;
+    *) echo "usage : secrets.sh [--beta] [--sans-console] [--nouvelles-cles-console]" >&2; exit 2 ;;
   esac
 done
 
 cd "$(dirname "$0")"
-PORTE=(-c wrangler.jsonc)
-PASSERELLE=(-c passerelle/wrangler.jsonc)
-CONSOLE=(--name megga-console)
+# La production est l'environnement du haut des fichiers de wrangler (--env ""), la beta leur environnement « beta ».
+if [ "$beta" = 1 ]; then CIBLE=(--env beta); CONSOLE=(--name megga-console-beta); echo "→ la beta"
+else CIBLE=(--env ""); CONSOLE=(--name megga-console); fi
+PORTE=(-c wrangler.jsonc "${CIBLE[@]}")
+PASSERELLE=(-c passerelle/wrangler.jsonc "${CIBLE[@]}")
 
 # Les noms des secrets déjà posés sur un Worker (jamais leurs valeurs).
 lister() {
@@ -37,10 +49,15 @@ lister() {
   fi
   printf '%s' "$l"
 }
-RELAIS=(-c relais/wrangler.jsonc)
+RELAIS=(-c relais/wrangler.jsonc "${CIBLE[@]}")
 porte=$(lister "${PORTE[@]}")
 passerelle=$(lister "${PASSERELLE[@]}")
-console=$(lister "${CONSOLE[@]}")
+if [ "$sans_console" = 1 ]; then
+  [ "$nouvelles" = 1 ] && { echo "--sans-console et --nouvelles-cles-console ne vont pas ensemble." >&2; exit 2; }
+  console=""
+else
+  console=$(lister "${CONSOLE[@]}")
+fi
 relais=$(lister "${RELAIS[@]}")
 pose() { grep -Eq "\"name\": *\"$2\"" <<<"$1"; }
 
@@ -75,8 +92,12 @@ paire() {
   unset valeur
   echo "→ $porte_nom (porte) et $console_nom (console) tirés ensemble et posés"
 }
-paire CLE_CONSOLE CLONE_JETON
-paire CLE_ADMIN CLONE_ADMIN_JETON
+if [ "$sans_console" = 1 ]; then
+  echo "→ CLE_CONSOLE et CLE_ADMIN : pas posées (--sans-console). Une fois la console déployée, relancez sans cette option."
+else
+  paire CLE_CONSOLE CLONE_JETON
+  paire CLE_ADMIN CLONE_ADMIN_JETON
+fi
 
 # La clé de Claude : de l'environnement ou saisie masquée ; vide, elle passe son tour.
 valeur=${ANTHROPIC_API_KEY-}
@@ -134,4 +155,15 @@ read -rsp "$invite" valeur || true
 [ -t 0 ] && echo >&2
 if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
 else printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"; echo "→ $nom posé"; fi
+
+# Le secret du point d'arrivée des événements de Stripe, pour la porte : saisi, jamais tiré au hasard ; vide, il passe son
+# tour. Stripe le montre une fois créé le point d'arrivée (https://clone.megga.ai/stripe, ou clone-beta.megga.ai en mode test).
+nom=STRIPE_SIGNATURE
+if pose "$porte" "$nom"; then invite="$nom (déjà posé : vide pour le garder) : "
+else invite="$nom (le secret du point d'arrivée de Stripe, vide pour passer) : "; fi
+valeur=""
+read -rsp "$invite" valeur || true
+[ -t 0 ] && echo >&2
+if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"
+else printf '%s' "$valeur" | poser "$nom" "${PORTE[@]}"; echo "→ $nom posé"; fi
 unset valeur porte passerelle console relais

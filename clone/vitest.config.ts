@@ -54,6 +54,8 @@ export default defineConfig(async () => ({
               PRIX_MAISON_GRAND: "0.35,0.75,0",
               PLAFOND_JOUR_ANTHROPIC: "50",
               PLAFOND_JOUR_MAISON: "20",
+              PART_RECETTE_ANTHROPIC: "0.5",
+              PART_RECETTE_MAISON: "0.2",
             },
             durableObjects: { TRESORERIE: "Tresorerie" },
             outboundService: "faux-modeles",

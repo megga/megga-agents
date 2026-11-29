@@ -122,3 +122,40 @@ test("la console ne reçoit pas sa clé : arrêt, avec ce qu'il faut faire, sans
   rienAffiche(r);
 });
 
+
+test("le secret de Stripe, saisi pour la porte, jamais affiché ; vide, il passe son tour", () => {
+  // Après la clé de Claude (de l'environnement) : Google (2), Microsoft (2), Composio, puis Stripe.
+  const r = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE }, entree: "\n\n\n\n\nwhsec_secret_des_essais\n" });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.equal(r.poses["porte-STRIPE_SIGNATURE"], "whsec_secret_des_essais");
+  assert.ok(!r.sortie.includes("whsec_secret_des_essais"));
+  assert.match(lancer({ env: { ANTHROPIC_API_KEY: CLAUDE } }).sortie, /STRIPE_SIGNATURE : rien posé, passé/);
+});
+
+test("--beta : chaque commande vise la beta, la console beta reçoit la paire ; sans lui, la production est nommée", () => {
+  const r = lancer({ args: ["--beta"], env: { ANTHROPIC_API_KEY: CLAUDE } });
+  assert.equal(r.statut, 0, r.sortie);
+  const lignes = r.journal.trim().split("\n");
+  for (const l of lignes.filter((x) => !x.includes("megga-console"))) assert.match(l, /--env beta/, l);
+  assert.ok(lignes.some((l) => l.includes("--name megga-console-beta")));
+  assert.ok(!lignes.some((l) => /--name megga-console( |$)/.test(l)));
+  assert.equal(r.poses["console-CLONE_JETON"], r.poses["porte-CLE_CONSOLE"]);
+  const p = lancer({ env: { ANTHROPIC_API_KEY: CLAUDE } });
+  assert.ok(!p.journal.includes("beta"));
+  assert.ok(p.journal.trim().split("\n").filter((l) => l.includes("-c ")).every((l) => l.includes("--env")));
+});
+
+test("--sans-console : la console n'existe pas encore ; tout est posé sauf la paire, qui viendra ensemble plus tard", () => {
+  const r = lancer({ args: ["--beta", "--sans-console"], env: { ANTHROPIC_API_KEY: CLAUDE, LISTE_EN_PANNE_console: "1" } });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.ok(!r.journal.includes("megga-console"));
+  for (const nom of ["CLE_SESSION", "CLE_ANNUAIRE", "CLE_ZONE_EUROPE"]) assert.ok(r.poses[`porte-${nom}`], nom);
+  assert.equal(r.poses["porte-CLE_CONSOLE"], undefined);
+  assert.equal(r.poses["porte-CLE_ADMIN"], undefined);
+  assert.equal(r.poses["passerelle-ANTHROPIC_API_KEY"], CLAUDE);
+  assert.match(r.sortie, /relancez sans cette option/);
+  rienAffiche(r);
+  // Sans l'option, la console absente arrête tout, comme avant.
+  assert.equal(lancer({ args: ["--beta"], env: { LISTE_EN_PANNE_console: "1" } }).statut, 1);
+  assert.equal(lancer({ args: ["--sans-console", "--nouvelles-cles-console"] }).statut, 2);
+});

@@ -126,4 +126,20 @@ export interface PasserelleRpc {
    * l'instance, parmi les vecteurs du seul titulaire. Le coût en millionièmes de dollar.
    */
   vecteurs(d: { titulaire: string; textes: string[]; gratuit?: boolean }): Promise<{ vecteurs: number[][]; cout: number }>;
+  /** La dépense du jour, caisse par caisse (docs/clone-agent/22). */
+  caisses(): Promise<CaissesDuJour>;
+  /** La recette du jour des payants, en millionièmes de dollar, posée par la porte chaque heure. */
+  poserRecette(micro: number): Promise<void>;
 }
+
+/**
+ * La caisse d'un fournisseur, pour le jour en cours (UTC), en millionièmes de dollar : la dépense réglée, les réservations
+ * en cours, le plafond en vigueur, et la part de la dépense faite pour les titulaires gratuits.
+ */
+export interface Caisse {
+  depense: number;
+  reserve: number;
+  plafond: number;
+  gratuits: number;
+}
+export type CaissesDuJour = Record<"anthropic" | "maison", Caisse>;

@@ -10,6 +10,11 @@
 // factures ; l'écriture du cache compte 1,25 fois l'entrée. Le coût se compte en millionièmes de dollar, en entiers.
 // Une seule trésorerie par déploiement de la passerelle : si la passerelle est un jour déployée par zone, le plafond
 // devient un plafond par zone.
+//
+// Le plafond grandit avec la clientèle (docs/clone-agent/22) : la porte pose chaque heure la recette du jour des payants
+// (posee). Le plafond d'un fournisseur est alors le plus grand de son plafond fixe (le plancher) et de sa part de la recette
+// (PART_RECETTE_*). Une recette pas reposée depuis deux jours ne compte plus : le plafond retombe au plancher. La part des
+// gratuits reste calculée sur le plancher : elle ne grandit pas avec les payants.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -30,6 +35,9 @@ export interface EnvTresorerie {
   PLAFOND_JOUR_MAISON: string;
   /** La part du plafond de chaque fournisseur que les titulaires gratuits peuvent prendre à eux tous (0,3 par défaut). */
   PART_GRATUIT?: string;
+  /** La part de la recette du jour des payants que chaque fournisseur peut prendre (0 par défaut : le plafond reste fixe). */
+  PART_RECETTE_ANTHROPIC?: string;
+  PART_RECETTE_MAISON?: string;
 }
 
 export interface Usage {
@@ -65,6 +73,8 @@ export function coutMaximal(prix: Prix, caracteres: number, sortieMax: number): 
 
 /** Une réservation oubliée (un appel interrompu sans règlement) expire au bout de vingt minutes, plus que le pire appel. */
 const EXPIRATION_MS = 20 * 60_000;
+/** Une recette pas reposée par la porte depuis ce temps ne compte plus (la porte la pose chaque heure). */
+const RECETTE_VALIDE_MS = 48 * 3600_000;
 
 const jour = () => new Date().toISOString().slice(0, 10);
 
@@ -85,10 +95,28 @@ export class Tresorerie extends DurableObject {
     return { ...c, reservations: vivantes };
   }
 
-  /** Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond : l'identifiant de la réservation, ou null. */
-  async reserver(estimation: number, plafond: number): Promise<string | null> {
+  /** La recette du jour des payants, en millionièmes de dollar, posée par la porte ; 0 si elle est trop ancienne. */
+  private async recette(): Promise<number> {
+    const r = await this.ctx.storage.get<{ micro: number; le: number }>("recette");
+    return r && Date.now() - r.le < RECETTE_VALIDE_MS && Number.isFinite(r.micro) && r.micro > 0 ? r.micro : 0;
+  }
+
+  async poserRecette(micro: number): Promise<void> {
+    await this.ctx.storage.put("recette", { micro: Number.isFinite(micro) && micro > 0 ? Math.floor(micro) : 0, le: Date.now() });
+  }
+
+  /** Le plafond en vigueur : le plancher, ou la part de la recette quand elle est plus haute. */
+  private async plafondEnVigueur(plancher: number, partRecette: number): Promise<number> {
+    return partRecette > 0 ? Math.max(plancher, Math.floor(partRecette * (await this.recette()))) : plancher;
+  }
+
+  /**
+   * Réserver `estimation` si la dépense, les réservations et elle restent sous le plafond (le plancher, ou la part de la
+   * recette) : l'identifiant de la réservation, ou null.
+   */
+  async reserver(estimation: number, plafond: number, partRecette = 0): Promise<string | null> {
     const c = await this.compte();
-    if (c.depense + reserve(c) + estimation > plafond) return null;
+    if (c.depense + reserve(c) + estimation > (await this.plafondEnVigueur(plafond, partRecette))) return null;
     const id = crypto.randomUUID();
     await this.ctx.storage.put("compte", { ...c, reservations: [...c.reservations, { id, montant: estimation, le: Date.now() }] });
     return id;
@@ -104,9 +132,9 @@ export class Tresorerie extends DurableObject {
     return n.depense;
   }
 
-  async etat(): Promise<{ depense: number; reserve: number }> {
+  async etat(plancher = 0, partRecette = 0): Promise<{ depense: number; reserve: number; recette: number; plafond: number }> {
     const c = await this.compte();
-    return { depense: c.depense, reserve: reserve(c) };
+    return { depense: c.depense, reserve: reserve(c), recette: await this.recette(), plafond: await this.plafondEnVigueur(plancher, partRecette) };
   }
 }
 
@@ -130,16 +158,25 @@ const partGratuit = (env: EnvTresorerie) => {
   return Number.isFinite(p) && p >= 0 && p <= 1 ? p : 0;
 };
 
+/** La part de la recette qu'un fournisseur peut prendre : illisible ou hors de 0 à 1, aucune (le plafond reste fixe). */
+export const partRecette = (env: EnvTresorerie, f: Fournisseur) => {
+  const p = Number((f === "anthropic" ? env.PART_RECETTE_ANTHROPIC : env.PART_RECETTE_MAISON) ?? "0");
+  return Number.isFinite(p) && p >= 0 && p <= 1 ? p : 0;
+};
+
+/** Le plancher d'un fournisseur : son plafond fixe du jour, en millionièmes de dollar. */
+export const plancher = (env: EnvTresorerie, f: Fournisseur) => plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON);
+
 /** Réserver sans jamais lever : une trésorerie injoignable vaut un plafond atteint. */
 export async function reserverSur(env: EnvTresorerie, f: Fournisseur, estimation: number, gratuit = false): Promise<Reservation> {
-  const plafond = plafondMicro(f === "anthropic" ? env.PLAFOND_JOUR_ANTHROPIC : env.PLAFOND_JOUR_MAISON);
+  const plafond = plancher(env, f);
   let part: string | null = null;
   try {
     if (gratuit) {
       part = await tresorerie(env, `${f}:gratuit`).reserver(estimation, Math.floor(plafond * partGratuit(env)));
       if (!part) return null;
     }
-    const principal = await tresorerie(env, f).reserver(estimation, plafond);
+    const principal = await tresorerie(env, f).reserver(estimation, plafond, partRecette(env, f));
     if (principal) return { principal, ...(part ? { gratuit: part } : {}) };
   } catch {
     console.log(JSON.stringify({ passerelle: "tresorerie-injoignable", fournisseur: f, temps: "lecture" }));
