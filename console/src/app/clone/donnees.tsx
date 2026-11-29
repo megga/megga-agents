@@ -4,20 +4,22 @@ import { Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CHAMP, ETIQUETTE, Erreur } from "@/components/clone/carte";
+import { ETIQUETTE, Erreur } from "@/components/clone/carte";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
-// Mes données (lot C1.4c) : télécharger tout ce que le clone garde (le mot de passe redemandé), ou supprimer le compte
-// (parcours de Julien du 27.11.2026) : pourquoi (un choix, « Autre » en dernier, et des précisions facultatives), la
-// confirmation, puis l'identité au plancher : la clé d'accès ou le code de l'application (FenetrePreuve, jamais un code de
-// secours), ou un code reçu par e-mail pour un compte qui n'a ni l'une ni l'autre. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
+// Mes données (lot C1.4c) : télécharger tout ce que le clone garde, ou supprimer le compte. Télécharger se confirme, puis
+// attend la preuve d'identité, comme toute modification du compte (lot 4 de l'audit, B4) : la clé d'accès, le code de
+// l'application ou un code de secours, ou un code reçu par e-mail pour un compte sans l'une ni l'autre ; jamais le mot de
+// passe, qu'un compte né de Google, Microsoft ou Apple n'a pas. Supprimer (parcours de Julien du 27.11.2026) : pourquoi (un
+// choix, « Autre » en dernier, et des précisions facultatives), la confirmation, puis l'identité au plancher : la clé d'accès
+// ou le code de l'application (FenetrePreuve, jamais un code de secours), ou un code reçu par e-mail pour un compte qui n'a
+// ni l'une ni l'autre. Fermer la preuve ramène à la confirmation. Les fenêtres s'ouvrent depuis le menu (menu.tsx).
 
 export type GesteDonnees = "telecharger" | "effacer";
 
@@ -37,31 +39,39 @@ function Fenetre({ ouvert, fermer, titre, children }: { ouvert: boolean; fermer:
 
 export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste: GesteDonnees | null; fermer: () => void; facteurs: Facteurs }) {
   const router = useRouter();
-  const [motDePasse, setMotDePasse] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  // Supprimer le compte : l'étape, la raison choisie, les précisions, et la fenêtre de la preuve.
+  // Supprimer le compte : l'étape, la raison choisie, les précisions.
   const [etape, setEtape] = useState<"raison" | "confirmer">("raison");
   const [raison, setRaison] = useState<Raison | null>(null);
   const [precisions, setPrecisions] = useState("");
-  const [preuve, setPreuve] = useState(false);
+  // La fenêtre de la preuve, et le geste qui l'attend.
+  const [preuve, setPreuve] = useState<GesteDonnees | null>(null);
   const fort = facteurs.cle || facteurs.code;
   const fermer = () => {
     fermerMenu();
     setErreur(null);
-    setMotDePasse("");
     setEtape("raison");
     setRaison(null);
     setPrecisions("");
+    setPreuve(null);
   };
 
-  async function telecharger(e: React.FormEvent) {
-    e.preventDefault();
+  /** Le refus d'une route : la fenêtre de la preuve quand elle la demande, sinon la phrase dite. */
+  async function refuse(r: Response | null, g: GesteDonnees) {
+    const c = ((await r?.json().catch(() => null)) as { erreur?: string; preuve?: unknown } | null) ?? {};
+    if (r?.status === 403 && c.preuve === true) return setPreuve(g);
+    setErreur(c.erreur ?? TC.erreurGenerale);
+  }
+
+  async function telecharger(e?: React.FormEvent) {
+    e?.preventDefault();
     setEnvoi(true);
     setErreur(null);
-    const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ motDePasse }) }).catch(() => null);
+    const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
     setEnvoi(false);
-    if (!r?.ok) return setErreur(((await r?.json().catch(() => null)) as { erreur?: string } | null)?.erreur ?? TC.erreurGenerale);
+    // Sans preuve récente : « Confirmez votre identité », puis le téléchargement repart de lui-même.
+    if (!r?.ok) return refuse(r, "telecharger");
     const url = URL.createObjectURL(await r.blob());
     const lien = Object.assign(document.createElement("a"), { href: url, download: "mon-clone.json" });
     document.body.append(lien);
@@ -79,35 +89,25 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
     const corps = { raison, precisions };
     const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
-    if (!r?.ok) {
-      const c = ((await r?.json().catch(() => null)) as { erreur?: string; preuve?: unknown } | null) ?? {};
-      // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
-      if (c.preuve === true) return setPreuve(true);
-      return setErreur(c.erreur ?? TC.erreurGenerale);
-    }
+    // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
+    if (!r?.ok) return refuse(r, "effacer");
     router.replace("/connexion");
     router.refresh();
   }
 
-  const champMotDePasse = (id: string) => (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id} className={ETIQUETTE}>{TC.confirmerMotDePasse}</Label>
-      <Input id={id} type="password" required autoComplete="current-password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
-    </div>
-  );
-
   return (
     <>
-      <Fenetre ouvert={geste === "telecharger"} fermer={fermer} titre={TC.telechargerConfirmer}>
+      <Fenetre ouvert={geste === "telecharger" && preuve === null} fermer={fermer} titre={TC.telechargerConfirmer}>
         <form onSubmit={telecharger} className="flex flex-col gap-3">
-          {champMotDePasse("telecharger-mot-de-passe")}
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-            <Button type="submit" disabled={envoi || !motDePasse} className="h-10 flex-1 rounded-full font-bold">{TC.telechargerBouton}</Button>
+            <Button type="submit" disabled={envoi} className="h-10 flex-1 rounded-full font-bold">{TC.telechargerBouton}</Button>
           </div>
         </form>
       </Fenetre>
+
+      <FenetrePreuve facteurs={facteurs} ouvert={geste === "telecharger" && preuve === "telecharger"} fermer={() => setPreuve(null)} fait={() => telecharger()} parCourriel />
 
       <Fenetre ouvert={geste === "effacer" && etape === "raison"} fermer={fermer} titre={TC.pourquoiPartir}>
         <form
@@ -149,7 +149,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
         </form>
       </Fenetre>
 
-      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && !preuve} fermer={fermer} titre={TC.supprimerConfirmer}>
+      <Fenetre ouvert={geste === "effacer" && etape === "confirmer" && preuve === null} fermer={fermer} titre={TC.supprimerConfirmer}>
         <form onSubmit={supprimer} className="flex flex-col gap-3">
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
@@ -161,8 +161,8 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
 
       <FenetrePreuve
         facteurs={facteurs}
-        ouvert={geste === "effacer" && preuve}
-        fermer={() => setPreuve(false)}
+        ouvert={geste === "effacer" && preuve === "effacer"}
+        fermer={() => setPreuve(null)}
         fait={() => supprimer()}
         secours={false}
         parCourriel={!fort}

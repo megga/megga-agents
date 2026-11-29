@@ -1,3 +1,4 @@
+import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -7,24 +8,63 @@ import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
-// Voir les codes de secours encore valables d'un clone (docs/clone-agent/24, étape 1) : avec la double authentification, et
-// après la preuve d'identité de moins de 10 minutes (403 avec preuve: true sinon). Better Auth ne les lit que côté serveur
-// (viewBackupCodes). L'activité le note, et un courriel prévient. Les renouveler passe par Better Auth
-// (/two-factor/generate-backup-codes : le mot de passe et la preuve).
+// Les codes de secours d'un clone (docs/clone-agent/24, étape 1), avec la double authentification, après la preuve d'identité
+// de moins de 10 minutes (403 avec preuve: true sinon) :
+// - sans geste : les voir, ceux encore valables ; Better Auth ne les lit que côté serveur (viewBackupCodes) ;
+// - « renouveler » : dix nouveaux, les anciens ne valent plus (lot 4 de l'audit, B4). La preuve suffit, comme sur la toile
+//   (« Remplacer vos codes de secours ? ») : plus de mot de passe, qu'un compte né de Google, Microsoft ou Apple n'a pas.
+//   Better Auth le redemanderait à un compte qui en a un (/two-factor/generate-backup-codes) : la console fait donc les codes
+//   comme lui (dix codes de dix lettres et chiffres, chiffrés avec son secret), puis les fait relire par lui avant de les
+//   rendre ; s'il ne les relit pas, les anciens sont remis.
+// L'activité note chacun des deux, et un courriel prévient.
 
 const repondre = (statut: number, corps: unknown) => Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
 
 type Session = { user: { id: string }; session: { preuveLe?: unknown; forteLe?: unknown } };
+type ApiCodes = { viewBackupCodes: (o: { body: { userId: string } }) => Promise<{ backupCodes: string[] }> };
+
+const lire = async (utilisateur: string) => (await (auth().api as unknown as ApiCodes).viewBackupCodes({ body: { userId: utilisateur } })).backupCodes;
+
+/** Dix codes comme ceux de Better Auth (backupCode2fa) : dix lettres et chiffres, un tiret au milieu. */
+const nouveauxCodes = (): string[] =>
+  Array.from({ length: 10 }, () => generateRandomString(10, "a-z", "0-9", "A-Z")).map((c) => `${c.slice(0, 5)}-${c.slice(5)}`);
+
+/** Les codes d'un compte remplacés par dix nouveaux, relus par Better Auth ; sinon les anciens remis, et une erreur. */
+async function renouveler(utilisateur: string): Promise<string[]> {
+  const contexte = await auth().$context;
+  const ligne = await contexte.adapter.findOne<{ id: string; backupCodes: string }>({ model: "twoFactor", where: [{ field: "userId", value: utilisateur }] });
+  if (!ligne) throw new Error("double authentification absente");
+  const codes = nouveauxCodes();
+  const ecrire = (backupCodes: string) => contexte.adapter.update({ model: "twoFactor", update: { backupCodes }, where: [{ field: "id", value: ligne.id }] });
+  await ecrire(await symmetricEncrypt({ key: contexte.secretConfig, data: JSON.stringify(codes) }));
+  const relus = await lire(utilisateur).catch(() => null);
+  if (relus?.join("\n") !== codes.join("\n")) {
+    await ecrire(ligne.backupCodes);
+    throw new Error("codes de secours non relus");
+  }
+  return codes;
+}
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return repondre(403, { erreur: TC.erreurGenerale });
   const s = (await sessionDe(requete)) as Session | null;
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return repondre(401, { erreur: TC.erreurGenerale });
+  const c = (await requete.json().catch(() => null)) as { geste?: unknown } | null;
+  if (c?.geste !== undefined && c.geste !== "renouveler") return repondre(400, { erreur: TC.erreurChamps });
   if (!(await facteursDe(b, s.user.id)).code) return repondre(409, { erreur: TC.secoursSansDouble });
   if (!recente(s.session.preuveLe) && !recente(s.session.forteLe)) return repondre(403, { erreur: T.preuveAttendue, preuve: true });
-  const api = auth().api as unknown as { viewBackupCodes: (o: { body: { userId: string } }) => Promise<{ backupCodes: string[] }> };
-  const r = await api.viewBackupCodes({ body: { userId: s.user.id } });
+  if (c?.geste === "renouveler") {
+    try {
+      const codes = await renouveler(s.user.id);
+      await noterActivite(b, s.user.id, "codes_secours", contexteDe(requete.headers));
+      return repondre(200, { codes });
+    } catch (e) {
+      console.error("codes de secours renouvelés :", e instanceof Error ? e.message : "panne");
+      return repondre(503, { erreur: TC.erreurGenerale });
+    }
+  }
+  const codes = await lire(s.user.id);
   await noterActivite(b, s.user.id, "codes_secours_vus", contexteDe(requete.headers));
-  return repondre(200, { codes: r.backupCodes });
+  return repondre(200, { codes });
 }

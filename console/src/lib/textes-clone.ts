@@ -73,6 +73,9 @@ export const TC = {
   pasMoiConfirmer: (appareil: string) => `Déconnecter ${appareil} ?`,
   pasMoiEffet: "Cet appareil est déconnecté tout de suite. Changez ensuite votre mot de passe.",
   pasMoiFait: "Appareil déconnecté. Changez maintenant votre mot de passe : vos autres appareils seront déconnectés aussi.",
+  // Un compte né de Google, Microsoft ou Apple, sans mot de passe : il en crée un (lot 4 de l'audit)
+  pasMoiEffetCreer: "Cet appareil est déconnecté tout de suite. Créez ensuite un mot de passe.",
+  pasMoiFaitCreer: "Appareil déconnecté. Créez maintenant un mot de passe.",
   motDePasseChangeAutres: "Mot de passe changé. Vos autres appareils sont déconnectés.",
   alerteAppareilSujet: "Nouvelle connexion à votre compte MEGGA",
   alerteAppareilTexte: (appareil: string, ville: string | null, lien: string | null, contact: string | null = null) =>
@@ -128,8 +131,11 @@ export const TC = {
   lienAutreCompte: "Ce compte est déjà lié à un autre compte MEGGA.",
   secoursTitre: "Codes de secours",
   secoursVoir: "Voir les codes",
-  secoursRenouveler: "Renouveler les codes",
-  secoursRenouvelerConfirmer: "Renouveler vos codes de secours ? Les anciens ne vaudront plus.",
+  // Comme la toile (Réglages, Compte et sécurité) : de nouveaux codes, après la preuve, jamais le mot de passe (lot 4 de l'audit)
+  secoursNouveaux: "Nouveaux codes",
+  secoursRemplacerConfirmer: "Remplacer vos codes de secours ?",
+  secoursRemplacer: "Remplacer",
+  secoursCopies: "Copiés",
   secoursRestants: (n: number) => (n > 1 ? `${n} codes encore valables` : n === 1 ? "1 code encore valable" : "Aucun code encore valable"),
   secoursSansDouble: "Ils viennent avec la double authentification.",
   secoursMasquer: "Masquer",

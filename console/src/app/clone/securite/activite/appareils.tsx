@@ -13,7 +13,9 @@ import { ChangerMotDePasse } from "../mot-de-passe";
 
 // Les appareils connectés d'un clone (docs/clone-agent/24, étapes 1 et 3), par api/clone/activite : déconnecter un autre
 // appareil, ou tous les autres ; « Ce n'était pas moi » le déconnecte tout de suite, puis le changement de mot de passe
-// s'ouvre ici même. Chaque geste se confirme.
+// s'ouvre ici même, après la preuve d'identité (api/clone/mot-de-passe). Un compte né de Google, Microsoft ou Apple, sans mot
+// de passe (motDePasse à false), en crée un : jamais de « mot de passe actuel » qu'il n'a pas (lot 4 de l'audit, B4). Chaque
+// geste se confirme.
 
 export type AppareilClone = { id: string; nom: string; ville: string | null; depuis: string; courant: boolean };
 
@@ -22,9 +24,11 @@ async function poster(corps: Record<string, unknown>): Promise<void> {
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? TC.erreurGenerale);
 }
 
-export function AppareilsClone({ appareils, facteurs }: { appareils: AppareilClone[]; facteurs: Facteurs }) {
+export function AppareilsClone({ appareils, facteurs, motDePasse = true }: { appareils: AppareilClone[]; facteurs: Facteurs; motDePasse?: boolean }) {
   const router = useRouter();
-  const [motDePasse, setMotDePasse] = useState(false);
+  // Après « Ce n'était pas moi » : le formulaire du mot de passe, tel qu'il faut à ce moment-là (le créer, ou le changer), même
+  // une fois la page relue après sa création.
+  const [securiser, setSecuriser] = useState<{ existe: boolean } | null>(null);
   const [fait, setFait] = useState<string | null>(null);
   const geste = async (corps: Record<string, unknown>, texte: string | null) => {
     setFait(null);
@@ -59,11 +63,11 @@ export function AppareilsClone({ appareils, facteurs }: { appareils: AppareilClo
                   </Confirmation>
                   <Confirmation
                     titre={TC.pasMoiConfirmer(a.nom)}
-                    effet={TC.pasMoiEffet}
+                    effet={motDePasse ? TC.pasMoiEffet : TC.pasMoiEffetCreer}
                     bouton={TC.pasMoi}
                     onConfirmer={async () => {
                       await geste({ geste: "pas-moi", session: a.id }, null);
-                      setMotDePasse(true);
+                      setSecuriser({ existe: motDePasse });
                     }}
                   >
                     {TC.pasMoi}
@@ -87,7 +91,9 @@ export function AppareilsClone({ appareils, facteurs }: { appareils: AppareilClo
           </div>
         )}
       </section>
-      {motDePasse && <ChangerMotDePasse facteurs={facteurs} intro={TC.pasMoiFait} id="nouveau-mot-de-passe" />}
+      {securiser && (
+        <ChangerMotDePasse facteurs={facteurs} intro={securiser.existe ? TC.pasMoiFait : TC.pasMoiFaitCreer} id="nouveau-mot-de-passe" existe={securiser.existe} />
+      )}
     </>
   );
 }

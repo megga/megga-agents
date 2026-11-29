@@ -216,6 +216,45 @@ describe("les codes de secours", () => {
     expect(((await (await voir(double)).json()) as { codes: string[] }).codes).toEqual(secours.slice(1));
     expect(genres()).toContain("codes_secours_vus");
   });
+
+  const renouveler = (cookie: string) => poster(routeSecours, "/api/clone/codes-secours", cookie, { geste: "renouveler" });
+
+  it("de nouveaux codes : la preuve, jamais le mot de passe ; les anciens ne valent plus, les nouveaux oui ; l'activité et l'alerte", async () => {
+    const { cookie } = await inscrire();
+    await prouverParCourriel(cookie);
+    expect(await (await renouveler(cookie)).json()).toEqual({ erreur: TC.secoursSansDouble });
+    const { cookie: double, uri, secours } = await poserDouble(cookie);
+    expect(await (await poster(routeSecours, "/api/clone/codes-secours", double, { geste: "effacer" })).json()).toEqual({ erreur: TC.erreurChamps });
+    await sansPreuve();
+    expect(await (await renouveler(double)).json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
+    await api().verifyTOTP({ body: { code: await codeDe(uri) }, headers: entetes(double) });
+    porte.appels.length = 0;
+    etat.courriels.length = 0;
+    const r = await renouveler(double);
+    expect(r.status).toBe(200);
+    const { codes } = (await r.json()) as { codes: string[] };
+    expect(codes).toHaveLength(10);
+    for (const c of codes) expect(c).toMatch(/^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/);
+    expect(new Set(codes).size).toBe(10);
+    expect(codes.filter((c) => secours.includes(c))).toEqual([]);
+    expect(await (await voir(double)).json()).toEqual({ codes });
+    // Better Auth les lit lui-même : un ancien code ne vaut plus, un nouveau oui.
+    await expect(api().verifyBackupCode({ body: { code: secours[1] }, headers: entetes(double) })).rejects.toBeTruthy();
+    await expect(api().verifyBackupCode({ body: { code: codes[0] }, headers: entetes(double) })).resolves.toBeTruthy();
+    expect(genres()).toEqual(["codes_secours", "codes_secours_vus"]);
+    await vi.waitFor(() => expect(etat.courriels.filter((c) => c.sujet === TC.alerteModificationSujet)).toHaveLength(2));
+  });
+
+  it("un compte né de Google, Microsoft ou Apple, sans mot de passe, en a de nouveaux aussi", async () => {
+    const { cookie, id } = await inscrire();
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    await prouverParCourriel(cookie);
+    const r = (await api().enableTwoFactor({ body: {}, headers: entetes(cookie) })) as unknown as { totpURI: string };
+    const v = await api().verifyTOTP({ body: { code: await codeDe(r.totpURI) }, headers: entetes(cookie), asResponse: true });
+    const n = await renouveler(cookieDe(v) || cookie);
+    expect(n.status).toBe(200);
+    expect(((await n.json()) as { codes: string[] }).codes).toHaveLength(10);
+  });
 });
 
 describe("les appareils connectés", () => {
