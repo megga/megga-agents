@@ -1,6 +1,6 @@
 # Relecture des phases 1 à 3 par Mythos (29.11.2026)
 
-Code relu : la pointe de la phase 3 (`origin/megga/base-phase-3-455746`, `1bebc9c`), environ 6 000 lignes de production. Quatre relectures indépendantes, en lecture seule, puis les constats graves et importants relus dans le code par la session principale. « À HEAD » veut dire : encore présent à la pointe de la phase 4 (`megga/base-phase-4-2a313b`). Sur l'accord de Julien (« Oui, corrige les 9 »), le grave et les huit importants sont corrigés sur la PR 258, chacun avec un essai rouge sur le code d'avant : [phase-4.md](phase-4.md), 5.6. Les mineurs ensuite, sur son accord (« Les mineurs d'abord ») : tous corrigés, sauf la date des fichiers de Litestream, laissée et écrite (R43) : [phase-4.md](phase-4.md), 5.7.
+Code relu : la pointe de la phase 3 (`origin/megga/base-phase-3-455746`, `1bebc9c`), environ 6 000 lignes de production. Quatre relectures indépendantes, en lecture seule, puis les constats graves et importants relus dans le code par la session principale. « À HEAD » veut dire : encore présent à la pointe de la phase 4 (`megga/base-phase-4-2a313b`). Sur l'accord de Julien (« Oui, corrige les 9 »), le grave et les huit importants sont corrigés sur la PR 258 (fusionnée dans `main` le 29.11.2026 ; rien n'est déployé), chacun avec un essai rouge sur le code d'avant : [phase-4.md](phase-4.md), 5.6. Les mineurs ensuite, sur son accord (« Les mineurs d'abord ») : tous corrigés, sauf la date des fichiers de Litestream, laissée et écrite (R43) : [phase-4.md](phase-4.md), 5.7.
 
 ## Grave (1)
 

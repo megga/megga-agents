@@ -1,8 +1,8 @@
 # Phase 4 : la migration du plan de données, compte rendu
 
-28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Rien n'est fusionné, ni déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
+28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Fusionné dans `main` le 29.11.2026 (PR 258), sur l'ordre de Julien ; rien n'est déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
 
-**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : les seaux, la clé des sauvegardes, la chaîne des PR réglée, « Fusionne et déploie », le client des exercices et ses exercices. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
+**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : les seaux, la clé des sauvegardes, « Fusionne et déploie » (la chaîne des PR est fusionnée dans `main` depuis le 29.11.2026), le client des exercices et ses exercices. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
 
 ## 1. Ce qui est fait
 
@@ -282,7 +282,7 @@ Demandée par Julien avant toute fusion. Quatre relectures indépendantes du cod
 
 À la fin, les cellules du banc sont gelées, sans conteneur (`wrangler containers instances`).
 
-**Les mineurs** : traités ensuite (5.7). La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258.
+**Les mineurs** : traités ensuite (5.7). La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258 (les deux sont dans `main` depuis le 29.11.2026).
 
 Suites après les corrections, les deux lots réunis : SQLite avec Litestream 772 réussis, 24 sautés (765 et 22 avant) ; Postgres local avec Litestream 859 réussis, 4 sautés (848 et 4) ; la porte 178 réussis (170).
 
@@ -408,7 +408,7 @@ La cellule `p4-i1d` est gelée, sans conteneur.
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
-1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR (la 253 contient le commit `4bf5be6` de Thomas, tête de sa PR 251 : **décidé par Julien le 29.11.2026**, la 253 garde ce commit et remplace la 251 ; chaque PR relue avec Mythos avant sa fusion, faite par Julien ; je ne fusionne rien) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
+1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR (**fusionnée dans `main` le 29.11.2026**, sur l'ordre de Julien, après les deux relectures par Mythos : 253, 254, 255, 256, puis la 258, chaque PR avec sa CI verte d'abord ; la 253 garde le commit `4bf5be6` de Thomas, tête de sa PR 251, sur la décision de Julien, et GitHub a marqué la 251 « fusionnée » de lui-même ; puis une relecture générale de tout ce que `main` a reçu depuis le dernier déploiement, voulue par Julien avant le déploiement) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
 2. **L'essai sur le banc** (question 17) : **fait le 29.11.2026**, sur son accord (2.5).
 3. **Le canari** (question 9) : sa base Neon, son inscription, son numéro d'essai, sa clé d'API d'essai (deroules.md, 11).
 4. **La surveillance** (question 16, R41) : un incident gèle-t-il la cellule de lui-même, ou une alerte seulement (aujourd'hui) ?

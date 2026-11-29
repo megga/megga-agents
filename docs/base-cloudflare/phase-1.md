@@ -1,6 +1,6 @@
 # Phase 1 : le socle de l'option B, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée, rien n'est fusionné, aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
+28.11.2026. Plan : [README.md](README.md), sections 5.2 à 5.6 et 7. Prompt : [prompt.md](prompt.md). Seul le banc `megga-agents-banc` est déployé, deux fois, sur l'accord de Julien du 28.11.2026. La porte n'est pas déployée ; fusionné dans `main` le 29.11.2026 (PR 254), sur l'ordre de Julien ; aucune cellule de client n'est passée à l'option B, Neon n'est pas touché, Four Seasons Properties non plus.
 
 **État : fini, en attente du « go » de Julien pour la phase 2.** Tout est essayé sur ce poste (le vrai binaire de Litestream, l'image de production sous Linux, le banc en local), puis sur la vraie plateforme (section 2.5). Les critères de sortie sont tenus, sauf la création des seaux de production, qui attend Julien (section 4).
 
