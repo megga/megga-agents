@@ -613,3 +613,130 @@ def test_une_erreur_de_la_base_ne_cite_aucune_valeur(nouvelle):
         assert P1 not in texte and "UniqueViolation" in texte and "megga_contacts_pkey" in texte
     else:
         raise AssertionError("doublon accepté")
+
+
+# Ce que SQLite accepte et que Postgres refuse (relecture des phases 1 à 3, I7), et l'ordre des clés étrangères (I8).
+
+ASSAINIE = {"dernier": "coup�", "nul": "ab", "taux": None, "liste": [None, 1.5]}
+
+
+def semer_ce_que_postgres_refuse(url: str) -> None:
+    """Dans une base SQLite, ce qu'elle garde et que Postgres refuse, écrit comme avant la correction : un substitut
+    Unicode seul, un caractère NUL et des réels non finis dans un JSON d'Agno, un caractère NUL dans un texte du fil."""
+    stockage.preparer(url)
+    e = stockage.moteur(url)
+    tables = stockage._tables(e).tables
+    with stockage.ecriture(e) as c:
+        c.execute(insert(tables["agno_sessions"]).values(session_id="s-refus", session_type="agent", created_at=1, session_data={
+            "dernier": "coup\ud83d", "nul": "a\x00b", "taux": float("nan"), "liste": [float("inf"), 1.5]}))
+        c.execute(insert(tables["megga_fil"]).values(id="f-refus", personne=P1, quand=1.0, sens="recu", genre="texte", texte="bonjour\x00fin"))
+
+
+def lire_ce_qui_etait_refuse(url: str) -> tuple:
+    e = stockage.moteur(url)
+    tables = {t.name: t for t in stockage._tables(e).sorted_tables}
+    with e.connect() as c:
+        return (c.execute(select(tables["agno_sessions"].c.session_data).where(tables["agno_sessions"].c.session_id == "s-refus")).scalar(),
+                c.execute(select(tables["megga_fil"].c.texte).where(tables["megga_fil"].c.id == "f-refus")).scalar())
+
+
+def test_la_regle_d_assainissement():
+    """Une seule règle : le NUL retiré, un substitut seul en U+FFFD, un réel non fini en null dans un JSON seulement.
+    Une valeur saine revient telle quelle, la même."""
+    sain = {"a": ["é 🙂", 1.5, None, {"b": True}], "c": "texte"}
+    assert stockage.assainir(sain, True) == (sain, False) and stockage.assainir(sain, True)[0] is sain
+    assert stockage.assainir("a\x00b\ud83dc") == ("ab�c", True)
+    assert stockage.assainir({"k\x00": ["x\udc00", float("-inf")], "n": float("nan")}, True) == ({"k": ["x�", None], "n": None}, True)
+    nan = float("nan")
+    assert stockage.assainir(nan)[0] is nan and stockage.assainir(nan) == (nan, False)  # une colonne de nombres : laissée
+    assert stockage.assainir(b"\x00") == (b"\x00", False)
+    ligne, n = stockage.assainir_ligne({"j": float("inf"), "t": "a\x00", "n": 3, "v": None}, frozenset({"j"}))
+    assert ligne == {"j": stockage.JSON_NUL, "t": "a", "n": 3, "v": None} and n == 2
+
+
+def test_l_export_et_les_empreintes_ne_levent_pas_sur_ce_que_postgres_refuse(nouvelle, tmp_path):
+    """Un substitut seul dans un JSON d'Agno faisait lever l'export et les empreintes (UnicodeEncodeError). L'export reste
+    fidèle : relu, il rend les valeurs telles que la base les garde."""
+    a = nouvelle("sqlite")
+    remplir(a)
+    semer_ce_que_postgres_refuse(a)
+    assert stockage.empreintes(a)["agno_sessions"]["lignes"] == 2
+    stockage.exporter(a, tmp_path / "e.jsonl")
+    lignes = [json.loads(x) for x in (tmp_path / "e.jsonl").read_text(encoding="utf-8").splitlines()]
+    brute = next(x["ligne"]["session_data"] for x in lignes if x.get("table") == "agno_sessions" and x["ligne"]["session_id"] == "s-refus")
+    assert brute["dernier"] == "coup\ud83d" and brute["nul"] == "a\x00b" and math.isnan(brute["taux"]) and brute["liste"][0] == math.inf
+    assert next(x["ligne"]["texte"] for x in lignes if x.get("table") == "megga_fil" and x["ligne"]["id"] == "f-refus") == "bonjour\x00fin"
+
+
+@pytest.mark.parametrize("cible", MOTEURS)
+def test_aller_et_retour_avec_ce_que_postgres_refuse(nouvelle, tmp_path, caplog, cible):
+    """SQLite, la cible, puis SQLite : l'import assainit et compte (des tables et des nombres, jamais une valeur), les
+    empreintes et la comparaison ligne à ligne se font sur la forme assainie et ne montrent aucun écart."""
+    from noyau import migration
+
+    a = nouvelle("sqlite")
+    remplir(a)
+    semer_ce_que_postgres_refuse(a)
+    avant = stockage.empreintes(a)
+    n = stockage.exporter(a, tmp_path / "aller.jsonl")
+    b = cibler(nouvelle(cible))
+    assainies: dict = {}
+    with caplog.at_level("WARNING", logger="megga.stockage"):
+        assert stockage.importer(tmp_path / "aller.jsonl", b, assainies=assainies) == n
+    assert assainies == {"agno_sessions": 1, "megga_fil": 1}
+    journal = " ".join(r.getMessage() for r in caplog.records)
+    assert "agno_sessions 1" in journal and "megga_fil 1" in journal and "bonjour" not in journal and "coup" not in journal
+    assert lire_ce_qui_etait_refuse(b) == (ASSAINIE, "bonjourfin")
+    assert stockage.comparer(avant, stockage.empreintes(b)) == []
+    for nom in ("agno_sessions", "megga_fil"):
+        assert migration.lignes_au_hasard(a, b, nom)["ecarts"] == 0 and migration.lignes_au_hasard(b, a, nom)["ecarts"] == 0
+    stockage.exporter(b, tmp_path / "retour.jsonl")
+    c = cibler(nouvelle("sqlite"))
+    assainies = {}
+    stockage.importer(tmp_path / "retour.jsonl", c, assainies=assainies)
+    assert assainies == {} and lire_ce_qui_etait_refuse(c) == (ASSAINIE, "bonjourfin")
+    assert stockage.comparer(avant, stockage.empreintes(c)) == []
+    # Une vraie différence, elle, se voit toujours : la règle ne confond que ce que Postgres ne garde pas.
+    with stockage.ecriture(stockage.moteur(c)) as x:
+        x.execute(text("UPDATE megga_fil SET texte = 'bonjour fin' WHERE id = 'f-refus'"))
+    assert stockage.comparer(avant, stockage.empreintes(c)) == ["megga_fil"]
+    assert migration.lignes_au_hasard(a, c, "megga_fil")["ecarts"] == 1
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_fil_ne_garde_ni_caractere_nul_ni_substitut_seul(nouvelle, genre):
+    """Un texte venu d'un tiers est assaini à l'écriture, sur les deux moteurs."""
+    url = nouvelle(genre)
+    stockage.migrer(url)
+    stockage.Fil(url).noter(P1, "recu", "texte", "bonjour\x00fin\ud83d")
+    assert [m["texte"] for m in stockage.Fil(url).messages(P1)] == ["bonjourfin�"]
+
+
+@PG
+def test_un_export_sqlite_s_importe_dans_l_ordre_des_cles_etrangeres_de_postgres(nouvelle, tmp_path, monkeypatch):
+    """Sous SQLite, Agno ne pose pas la clé étrangère de agno_component_configs vers agno_components : l'export sort les
+    configurations avant leurs composants. L'import suit l'ordre de la cible, où cette clé existe."""
+    from atelier.versions import Versions
+    from noyau.config import Config
+    from test_lot5 import conf_exemple
+
+    sq = nouvelle("sqlite")
+    stockage.migrer(sq)
+    Versions(stockage.base_agno(sq)).creer(Config.model_validate(conf_exemple(id="exemple")), "megga")
+    n = stockage.exporter(sq, tmp_path / "e.jsonl")
+    lignes = (tmp_path / "e.jsonl").read_text(encoding="utf-8").splitlines()
+    annoncees = json.loads(lignes[0])["tables"]
+    assert annoncees.index("agno_component_configs") < annoncees.index("agno_components")  # le piège est bien là
+    pg = nouvelle("postgres")
+    assert stockage.importer(tmp_path / "e.jsonl", pg) == n
+    assert stockage.comparer(stockage.empreintes(sq), stockage.empreintes(pg)) == []
+    assert Versions(stockage.base_agno(pg)).historique("exemple") == Versions(stockage.base_agno(sq)).historique("exemple")
+    # Un export au format 1 n'annonce pas l'ordre de ses tables : le même résultat.
+    (tmp_path / "f1.jsonl").write_text("\n".join([json.dumps({"format": 1}), *lignes[1:-1]]) + "\n", encoding="utf-8")
+    assert stockage.importer(tmp_path / "f1.jsonl", pg, ancien_format=True) == n
+    assert stockage.comparer(stockage.empreintes(sq), stockage.empreintes(pg)) == []
+    # La mémoire de l'attente est bornée : au-delà, un refus, et rien n'est changé.
+    monkeypatch.setattr(stockage, "RETENUE_MAX", 10)
+    with pytest.raises(ValueError, match="ordre des clés étrangères"):
+        stockage.importer(tmp_path / "e.jsonl", pg)
+    assert stockage.comparer(stockage.empreintes(sq), stockage.empreintes(pg)) == []

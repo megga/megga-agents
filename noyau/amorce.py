@@ -18,7 +18,8 @@ Avec MEGGA_RECOPIE=1 (une cellule passée à l'option B), dans l'ordre :
 6. elle rejoue le registre d'effacements de la cellule sur la base restaurée (noyau/effacement.py), avant Litestream :
    une personne effacée ne revient jamais par une restauration ; un rejeu en échec est un refus ;
 7. elle lance litestream replicate -exec « python -m noyau », lui relaie SIGTERM, et l'arrête au premier refus de bail
-   (dans ses journaux, ou à la vérification du bail toutes les 10 secondes).
+   (dans ses journaux, ou à la vérification du bail toutes les 10 secondes) ; si Litestream meurt seul, elle arrête le
+   noyau, qui n'écrirait plus dans la recopie, et sort en échec.
 
 Le service « restauration » (phase 3 ; plan, 5.11), que l'objet lance sous le gel avec un bail sur une lignée neuve :
 1. il restaure la lignée source à l'instant demandé (restore -timestamp), ou il importe un export déchiffré avec la clé
@@ -81,6 +82,11 @@ SECRET = re.compile(r"^[0-9a-f]{32}$")
 REFUS_BAIL = "MEGGA-BAIL-RETIRE"
 # Le service « restauration » : le temps laissé à Litestream pour recopier toute la base dans la lignée neuve.
 ATTENTE_RECOPIE_S = float(os.environ.get("MEGGA_ATTENTE_RECOPIE_S", "900"))
+# Litestream mort seul : le temps laissé au noyau pour s'arrêter sous SIGTERM, avant SIGKILL. Court : ce qu'il écrirait
+# encore n'irait plus dans la recopie.
+DELAI_ORPHELINS_S = 5.0
+# Le code de sortie de l'amorce quand Litestream est mort seul et qu'il n'en a pas laissé un qui dise l'échec.
+ECHEC_LITESTREAM = 1
 ETAPES_MIGRATION = ("copie", "verification", "retour")
 IDENTIFIANT = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 # Le service « migration » : une copie, une vérification ou un retour d'une base de 1 Go, avec de la marge.
@@ -158,8 +164,9 @@ def lire_json(chemin: str, delai: float = 5.0, secret: str | None = None, corps:
         return json.load(r)
 
 
-def etat_reserve() -> dict:
-    """GET /_etat, réessayé jusqu'à ATTENTE_RESERVE_S. Une réserve muette ou qui refuse vaut refus."""
+def etat_reserve(arret: threading.Event | None = None) -> dict:
+    """GET /_etat, réessayé jusqu'à ATTENTE_RESERVE_S. Une réserve muette ou qui refuse vaut refus. Un SIGTERM (`arret`)
+    pendant l'attente lève Arret."""
     fin = time.monotonic() + ATTENTE_RESERVE_S
     derniere = "aucune réponse"
     while time.monotonic() < fin:
@@ -175,7 +182,10 @@ def etat_reserve() -> dict:
             derniere = f"réserve {err.code}"
         except (OSError, ValueError) as err:
             derniere = type(err).__name__
-        time.sleep(0.5)
+        if arret is None:
+            time.sleep(0.5)
+        elif arret.wait(0.5):
+            raise Arret()
     else:
         raise Refus(f"réserve muette ({derniere})")
     if e.get("v") not in PROTOCOLES or not e.get("ok"):
@@ -514,7 +524,7 @@ def migrer(action: str, base: str, proprietaire: str | None, entree: dict) -> di
 
 # Ce que le journal garde d'une étape de la migration : des comptes, des durées, des noms de tables ; jamais une empreinte.
 _JOURNAL_MIGRATION = ("lignes", "tables", "effacees", "touchees", "ecarts", "ecarts_neon", "ecarts_recopie", "ecarts_hasard",
-                      "ecarts_empreintes", "comparees", "durees")
+                      "ecarts_empreintes", "comparees", "durees", "assainies")
 
 
 def service_migration(base: str, etat: dict, arret: threading.Event) -> int:
@@ -566,8 +576,41 @@ def bail_valide() -> bool | None:
         return None
 
 
-def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
-    """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail."""
+def _groupe_vivant(groupe: int) -> bool:
+    """Reste-t-il un processus dans le groupe de Litestream ? Un orphelin fini que l'amorce a reçu en héritage (elle est
+    le premier processus du conteneur) est d'abord recueilli : il ne compte pas."""
+    with contextlib.suppress(ChildProcessError):
+        while os.waitpid(-groupe, os.WNOHANG)[0]:
+            pass
+    try:
+        os.killpg(groupe, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def arreter_orphelins(groupe: int) -> None:
+    """Ce qui reste du groupe de Litestream après sa mort (le noyau) : SIGTERM, puis SIGKILL après DELAI_ORPHELINS_S."""
+    with contextlib.suppress(OSError):
+        os.killpg(groupe, signal.SIGTERM)
+    fin = time.monotonic() + DELAI_ORPHELINS_S
+    while time.monotonic() < fin:
+        if not _groupe_vivant(groupe):
+            return
+        time.sleep(0.1)
+    with contextlib.suppress(OSError):
+        os.killpg(groupe, signal.SIGKILL)
+    fin = time.monotonic() + 2.0
+    while time.monotonic() < fin and _groupe_vivant(groupe):
+        time.sleep(0.1)
+
+
+def servir(base: str, etat: dict, restauration_s: float | None = None, arret: threading.Event | None = None) -> int:
+    """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail.
+    `arret` : l'événement que pose le SIGTERM de la préparation (principal), relu ici une fois le relais posé.
+    Si Litestream meurt seul, le noyau ne lui survit pas : l'amorce l'arrête et sort en échec."""
     socket, dossier_travail = _socket_de(base)
     arrete = threading.Event()
     proc: list = []
@@ -582,13 +625,22 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
 
     signal.signal(signal.SIGTERM, relayer)
     signal.signal(signal.SIGINT, relayer)
+    # Un SIGTERM reçu entre la fin de la restauration et la pose du relais (pendant la fermeture du /sante de la
+    # préparation) n'est pas perdu : rien n'est lancé, comme pendant la préparation.
+    if arret is not None and arret.is_set():
+        journal("arret", raison="SIGTERM avant le service")
+        return 0
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     env = {**os.environ, "MEGGA_LITESTREAM_SOCKET": socket}
     if restauration_s is not None:  # un SLI du relevé (plan, 5.12)
         env["MEGGA_RESTAURATION_S"] = f"{restauration_s:.2f}"
+    # Litestream dans un groupe de processus à lui, que le noyau (lancé par -exec) hérite : si Litestream meurt seul,
+    # l'amorce atteint encore le noyau par ce groupe. Les signaux, eux, ne vont qu'à Litestream, qui arrête le noyau puis
+    # fait sa dernière recopie.
     proc.append(subprocess.Popen(
         [LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}", "-exec", f"{sys.executable} -m noyau"],
         pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, cwd=dossier_travail,
+        start_new_session=True,
     ))
     os.close(fd)
     p = proc[0]
@@ -607,7 +659,21 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
                 arreter("bail retiré : un autre conteneur a pris la base")
             # une réserve injoignable ne coupe pas le service : Litestream réessaie, l'écart de recopie alerte
 
+    mort: list = []
+
+    def veiller_litestream() -> None:
+        # Litestream sorti alors qu'il reste un processus dans son groupe : le noyau lui a survécu. Il garderait le tube
+        # des journaux ouvert et acquitterait des tours qui n'iraient plus dans la recopie : l'amorce l'arrête.
+        code = p.wait()
+        if _groupe_vivant(p.pid):
+            mort.append(arrete.is_set())
+            arrete.set()
+            journal("litestream_mort", code=code, arret_demande=mort[0])
+            arreter_orphelins(p.pid)
+
     threading.Thread(target=veiller_bail, daemon=True).start()
+    veille = threading.Thread(target=veiller_litestream, daemon=True)
+    veille.start()
     for ligne in p.stdout:
         sys.stdout.write(ligne)
         sys.stdout.flush()
@@ -615,7 +681,11 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
         # message pourrait la contenir. Elle fait seulement vérifier le bail tout de suite (constat 10).
         if REFUS_BAIL in ligne and not arrete.is_set() and bail_valide() is False:
             arreter("la réserve refuse le bail de ce conteneur")
-    return p.wait()
+    code = p.wait()
+    veille.join()
+    if mort and not mort[0] and code <= 0:  # Litestream mort seul, sans arrêt demandé : jamais un code de réussite
+        code = ECHEC_LITESTREAM
+    return code
 
 
 def principal() -> None:
@@ -627,7 +697,7 @@ def principal() -> None:
     try:
         debut = time.monotonic()
         base = chemin_base(os.environ.get("DATABASE_URL", ""))
-        etat = etat_reserve()
+        etat = etat_reserve(arret)
         if etat.get("service") == "restauration":
             code = service_restauration(base, etat, arret)
             if code:
@@ -657,7 +727,7 @@ def principal() -> None:
     if arret.is_set():
         sys.exit(0)
     sante.fermer()
-    sys.exit(servir(base, etat, restauration_s))
+    sys.exit(servir(base, etat, restauration_s, arret))
 
 
 if __name__ == "__main__":

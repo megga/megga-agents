@@ -166,7 +166,7 @@ def test_exercice_panne_brutale_sous_ecriture(banc):
     time.sleep(12.0)
     ecart = banc.sante()[1].get("base", {})
     tue = time.time()
-    os.killpg(p.pid, signal.SIGKILL)  # l'amorce, Litestream et le noyau d'un coup : une machine qui s'éteint
+    banc.tuer(p)  # l'amorce, Litestream et le noyau d'un coup : une machine qui s'éteint
     arret.set()
     for f in fils:
         f.join(timeout=30)

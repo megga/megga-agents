@@ -245,7 +245,7 @@ class Banc:
                       "DATABASE_URL", "PORT", *env_en_plus)
             env = {k: v for k, v in env.items() if k in garder}
         self.journal = open(self.dossier / f"amorce-{d['port']}.log", "w")
-        # Un groupe de processus à lui (l'amorce, Litestream, le noyau) : la panne brutale les tue tous d'un coup.
+        # Une session à elle : la panne brutale (tuer) la tue avec le groupe de Litestream, sans toucher à l'essai.
         p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT, start_new_session=True)
         self.processus.append(p)
         if attendre_sante:
@@ -290,12 +290,21 @@ class Banc:
         code = p.wait(timeout=delai)
         return code, time.monotonic() - t0
 
+    def enfants(self, p) -> list[int]:
+        """Les enfants directs de l'amorce : Litestream en service, qui mène son propre groupe (avec le noyau)."""
+        return [int(x) for x in subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()]
+
+    def tuer(self, p) -> None:
+        """La panne brutale : l'amorce, Litestream et le noyau d'un coup, comme une machine qui s'éteint."""
+        for groupe in [p.pid, *self.enfants(p)]:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(groupe, signal.SIGKILL)
+
     def fermer(self):
         # Un essai en échec ne laisse rien tourner : chaque démarrage (l'amorce, Litestream, le noyau) est arrêté.
         for p in self.processus:
             if p.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)
+                self.tuer(p)
         self.reserve.terminate()
         self.claude.shutdown()
 
@@ -351,6 +360,31 @@ def test_un_conteneur_perime_s_arrete(banc):
         assert s.connect_ex(("127.0.0.1", port_ancien)) != 0, "l'ancien noyau ne sert plus"
     assert duree < 30
     banc.arreter(nouveau)
+
+
+def test_litestream_mort_seul_le_noyau_ne_sert_plus(banc):
+    """Relecture des phases 1 à 3 (G1) : si Litestream meurt seul, le noyau qu'il a lancé lui survivait, gardait le tube
+    des journaux et acquittait des tours qui n'allaient plus dans la recopie. L'amorce l'arrête et sort en échec."""
+    p = banc.demarrer()
+    assert banc.message("Bonjour")[0] == 200
+    litestream = banc.enfants(p)
+    assert len(litestream) == 1, litestream
+    t0 = time.monotonic()
+    os.kill(litestream[0], signal.SIGKILL)
+    code = p.wait(timeout=15)
+    duree = time.monotonic() - t0
+    assert code == amorce.ECHEC_LITESTREAM and duree < 10, (code, duree)
+    assert not banc._ouvert(), "le noyau ne sert plus"
+    banc.journal.flush()
+    journal = (banc.dossier / os.path.basename(banc.journal.name)).read_text()
+    assert '"evt": "amorce_litestream_mort"' in journal and '"arret_demande": false' in journal
+    # Un arrêt doux, lui, ne passe pas pour une mort de Litestream : la dernière recopie, le code 0.
+    p = banc.demarrer()
+    banc.cle = None  # la clé d'essai, écrite juste avant la mort de Litestream, n'était peut-être pas recopiée
+    assert banc.message("Encore là ?")[0] == 200
+    assert banc.arreter(p)[0] == 0
+    banc.journal.flush()
+    assert "amorce_litestream_mort" not in (banc.dossier / os.path.basename(banc.journal.name)).read_text()
 
 
 def test_une_recopie_tronquee_ou_une_reserve_muette_n_ouvrent_jamais_la_base(banc):
@@ -433,3 +467,51 @@ def test_un_service_de_restauration_qui_ne_rend_pas_compte_n_arrete_rien_d_autre
         fausse_reserve.reponse = {**base, "restauration": r}
         with pytest.raises(amorce.Refus, match=raison):
             amorce.etat_reserve()
+
+
+LITESTREAM_TEMOIN = """#!{python}
+import os
+open(os.environ["TEMOIN"], "w").write("lancé")
+"""
+
+
+def test_un_sigterm_juste_avant_le_service_n_est_pas_perdu(tmp_path, monkeypatch):
+    """Relecture des phases 1 à 3 (I1) : un SIGTERM reçu après la restauration, pendant la fermeture du /sante de la
+    préparation, était perdu : Litestream et le noyau démarraient quand même. Rien n'est lancé, l'amorce sort."""
+    faux = tmp_path / "litestream"
+    faux.write_text(LITESTREAM_TEMOIN.format(python=sys.executable))
+    faux.chmod(0o755)
+    temoin = tmp_path / "temoin"
+    monkeypatch.setenv("TEMOIN", str(temoin))
+    monkeypatch.setenv("MEGGA_RECOPIE", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/base.db")
+    monkeypatch.setenv("PORT", str(port_libre()))
+    monkeypatch.setattr(amorce, "DOSSIER", str(tmp_path))
+    monkeypatch.setattr(amorce, "LITESTREAM", str(faux))
+    monkeypatch.setattr(amorce, "etat_reserve", lambda *_: {"ok": True, "v": 1, "lignee": 1, "temoin": 0, "source": None, "secret": "a" * 32})
+    monkeypatch.setattr(amorce, "restaurer", lambda *_, **__: {"txid": 0})
+    fermer = amorce.Sante.fermer
+
+    def fermer_sous_sigterm(self):
+        fermer(self)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    monkeypatch.setattr(amorce.Sante, "fermer", fermer_sous_sigterm)
+    avant = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+    try:
+        with pytest.raises(SystemExit) as sortie:
+            amorce.principal()
+    finally:
+        signal.signal(signal.SIGTERM, avant[0])
+        signal.signal(signal.SIGINT, avant[1])
+    assert sortie.value.code == 0
+    assert not temoin.exists(), "Litestream a été lancé après le SIGTERM"
+
+
+def test_un_sigterm_pendant_l_attente_de_la_reserve(fausse_reserve):
+    """Même famille (I1) : une réserve muette n'est pas attendue jusqu'au bout sous SIGTERM."""
+    fausse_reserve.statut = 503
+    arret = threading.Event()
+    arret.set()
+    with pytest.raises(amorce.Arret):
+        amorce.etat_reserve(arret)

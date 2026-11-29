@@ -153,10 +153,11 @@ def _chemin_sqlite(url: str) -> str:
     return url[len("sqlite:///"):]
 
 
-def copier_au_fil(source: str, cible: str, proprietaire: str) -> int:
+def copier_au_fil(source: str, cible: str, proprietaire: str, assainies: dict | None = None) -> int:
     """L'export de `source` importé dans `cible` au fil, par un tube : rien en clair sur le disque, et la place d'une seule
     base. L'import vérifie la ligne de fin (un export interrompu est refusé, et rien n'est changé dans la cible) et le
-    propriétaire (ADR-010). Rend le nombre de lignes."""
+    propriétaire (ADR-010). Rend le nombre de lignes ; `assainies` reçoit le compte des valeurs assainies, par table
+    (stockage.assainir)."""
     lecture, ecriture = os.pipe()
     resultat: dict = {}
 
@@ -171,7 +172,7 @@ def copier_au_fil(source: str, cible: str, proprietaire: str) -> int:
     fil.start()
     try:
         with os.fdopen(lecture, "r", encoding="utf-8") as f:
-            importees = stockage.importer(f, cible, proprietaire=proprietaire)
+            importees = stockage.importer(f, cible, proprietaire=proprietaire, assainies=assainies)
     except BaseException:
         # Le tube fermé, l'export s'arrête (BrokenPipeError). Une erreur de l'export est la vraie cause : elle passe devant.
         fil.join(timeout=120)
@@ -192,7 +193,8 @@ def _table_nommee(e, c, nom: str):
 
 
 def _ligne(c, table, cle: list, valeurs: tuple) -> dict | None:
-    """Une ligne lue par sa clé primaire ; un null JSON rendu JSON_NUL, comme l'export et les empreintes."""
+    """Une ligne lue par sa clé primaire ; un null JSON rendu JSON_NUL, comme l'export et les empreintes. Elle est
+    assainie (stockage.assainir), comme pour les empreintes : la comparaison ne signale pas un écart qu'elles ne voient pas."""
     json_cols = stockage._colonnes_json(table)
     q = select(table, *[col.is_(None).label(f"__nul_{col.name}") for col in json_cols]).where(and_(*[col == v for col, v in zip(cle, valeurs)]))
     r = c.execute(q).mappings().first()
@@ -202,7 +204,7 @@ def _ligne(c, table, cle: list, valeurs: tuple) -> dict | None:
     for col in json_cols:
         if ligne[col.name] is None and not r[f"__nul_{col.name}"]:
             ligne[col.name] = stockage.JSON_NUL
-    return ligne
+    return stockage.assainir_ligne(ligne, frozenset(col.name for col in json_cols))[0]
 
 
 def _valeur_egale(x, y) -> bool:
@@ -256,7 +258,8 @@ def lignes_au_hasard(url_a: str, url_b: str, nom: str, n: int = LIGNES_AU_HASARD
         tirees = tirage(ca.execute(select(*cle_a).execution_options(yield_per=10_000)), n, hasard)
         ecarts = 0
         for k in tirees:
-            la, lb = _ligne(ca, ta, cle_a, k), _ligne(cb, tb, cle_b, k)
+            # La clé cherchée dans `url_b` est assainie, comme l'import l'a écrite (stockage.assainir).
+            la, lb = _ligne(ca, ta, cle_a, k), _ligne(cb, tb, cle_b, tuple(stockage.assainir(v)[0] for v in k))
             if la is None or lb is None or not egales(la, lb):
                 ecarts += 1
     return {"comparees": len(tirees), "ecarts": ecarts}
@@ -288,8 +291,9 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
         raise Refus(f"base Neon à la version {version} des tables, image à la {stockage.SCHEMA_VERSION} : la laisser démarrer sur cette image avant la copie")
     with chrono(durees, "empreintes_neon"):
         neon = stockage.empreintes(source)
+    assainies: dict = {}
     with chrono(durees, "copie"):
-        lignes = copier_au_fil(source, local, proprietaire)
+        lignes = copier_au_fil(source, local, proprietaire, assainies)
     with chrono(durees, "empreintes_copie"):
         copie = stockage.empreintes(local)
     ecarts = stockage.comparer(neon, copie)
@@ -308,7 +312,8 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
         rejeu = _rejouer(local, registre)
     attendu = stockage.empreintes(local) if rejeu["lignes"] else copie
     return {"ok": True, "lignes": lignes, "tables": len(neon), "neon": neon, "attendu": attendu, "touchees": stockage.comparer(copie, attendu),
-            "effacees": rejeu.get("effacees", 0), "ecarts": [], "comparees": sum(h["comparees"] for h in hasard.values()), "durees": durees}
+            "effacees": rejeu.get("effacees", 0), "ecarts": [], "comparees": sum(h["comparees"] for h in hasard.values()), "durees": durees,
+            "assainies": assainies}
 
 
 def verifier(local: str, neon_attendu: dict, attendu: dict, touchees: list[str]) -> dict:
@@ -350,8 +355,9 @@ def revenir(local: str, proprietaire: str, registre: dict) -> dict:
         raise Refus("aucune de nos tables dans la base Neon")
     with chrono(durees, "empreintes_locale"):
         source = stockage.empreintes(local)
+    assainies: dict = {}
     with chrono(durees, "copie"):
-        lignes = copier_au_fil(local, cible, proprietaire)
+        lignes = copier_au_fil(local, cible, proprietaire, assainies)
     with chrono(durees, "rejeu"):
         rejeu = _rejouer(cible, registre)
     lecture = en_lecture_seule(cible)
@@ -365,7 +371,7 @@ def revenir(local: str, proprietaire: str, registre: dict) -> dict:
     ecarts_hasard = sorted(n for n, h in hasard.items() if h["ecarts"])
     return {"ok": True, "ecarts": sorted(set(ecarts) | set(ecarts_hasard)), "ecarts_empreintes": ecarts, "ecarts_hasard": ecarts_hasard,
             "comparees": sum(h["comparees"] for h in hasard.values()), "lignes": lignes, "tables": len(source),
-            "effacees": rejeu.get("effacees", 0), "touchees": [], "durees": durees}
+            "effacees": rejeu.get("effacees", 0), "touchees": [], "durees": durees, "assainies": assainies}
 
 
 def _raison(e: BaseException) -> str:

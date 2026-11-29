@@ -348,3 +348,23 @@ test("le XML d'une suppression se lit en temps linéaire (revue, constat 14)", a
   assert.equal(r.status, 400);
   assert.ok(Date.now() - debut < 1000, `${Date.now() - debut} ms`);
 });
+
+test("un instantané ou un compactage au TXID bien au-dessus du témoin de niveau 0 : refusé, alerté ; les vrais passent toujours (relecture, I4)", async () => {
+  const c = await cellule();
+  const alertes = [];
+  c.etat.alerter = async (quoi, m) => void alertes.push([quoi, m]);
+  const mettre = (cle) => c.envoyer(`/recopie/${cle}?x-id=PutObject`, { methode: "PUT", corps: `ltx ${cle}` });
+  for (const txid of [1, 2, 3]) assert.equal((await mettre(cleLtx(1, 0, txid))).status, 200);
+  // Avec le secret du bail, un faux instantané au TXID énorme : il empoisonnerait le témoin du niveau 9.
+  const faux = await mettre("1/0009/0000000000000001-001fffffffffffff.ltx");
+  assert.equal(faux.status, 409);
+  assert.match(await faux.text(), /MEGGA-TEMOIN/);
+  assert.equal((await mettre(cleLtx(1, 1, 1, 104))).status, 409, "un compactage de même");
+  assert.equal(c.r2.objets.size, 3, "rien d'écrit");
+  assert.deepEqual(alertes.map((a) => a[0]), ["recopie_temoin"], "une alerte, une fois par heure");
+  assert.match(alertes[0][1], /niveau 9 : TXID 9007199254740991 bien au-dessus du témoin 3/);
+  // Le compactage et l'instantané de Litestream, eux, passent : jusqu'au témoin, ou à peine en avance sur lui.
+  assert.equal((await mettre(cleLtx(1, 1, 1, 3))).status, 200);
+  assert.equal((await mettre(cleLtx(1, 9, 1, 3))).status, 200);
+  assert.equal((await mettre(cleLtx(1, 9, 1, 103))).status, 200);
+});

@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { servirExports } from "../src/exports.js";
+import { PARTIE_MAX, servirExports } from "../src/exports.js";
 import { EXPORTS_PAR_JOUR, EtatRecopie } from "../src/recopie.js";
+import { servirReserve } from "../src/reserve.js";
 import { R2Simule } from "./outils/r2.js";
 
 const sha = (d) => createHash("sha256").update(d).digest("hex");
@@ -22,15 +23,17 @@ async function cellule(service = "normal") {
   const r2 = new R2Simule();
   const objet = { reserveBail: (a) => etat.bail(a), reserveDebut: (a) => etat.debut(a), reserveFin: (a) => etat.fin(a) };
   const journal = [];
-  const envoyer = (chemin, { methode = "GET", corps, somme, entetes = {} } = {}) => {
+  const requete = (chemin, { methode = "GET", corps, somme, entetes = {} } = {}) => {
     const h = new Headers(entetes);
     if (corps !== undefined) {
       if (!h.has("content-length")) h.set("content-length", String(Buffer.byteLength(corps)));
       if (somme !== null) h.set("x-megga-sha256", somme ?? sha(corps));
     }
-    return servirExports(new Request(`http://exports.megga.internal${chemin}`, { method: methode, headers: h, body: corps }), { props, r2, objet, journal: (e) => journal.push(e) });
+    return new Request(`http://exports.megga.internal${chemin}`, { method: methode, headers: h, body: corps, duplex: "half" });
   };
-  return { etat, props, r2, envoyer, journal };
+  const servir = (r) => servirExports(r, { props, r2, objet, journal: (e) => journal.push(e) });
+  const envoyer = (chemin, options) => servir(requete(chemin, options));
+  return { etat, props, r2, objet, requete, servir, envoyer, journal };
 }
 
 test("un export s'écrit, la clé choisie par l'entrée, sous le dossier du propriétaire ; jamais relu par le service normal", async () => {
@@ -120,4 +123,62 @@ test("les budgets des exports sont à part : un abus d'exports ne bloque jamais 
   assert.equal(suivant.lignee_neuve, true, "le put de la recopie, lui, est encore en cours");
   const e = await c.etat.charger();
   assert.ok(Object.values(e.tickets).every((t) => t.operation === "export"), "le ticket d'export reste, sans retenir");
+});
+
+test("le bail et les plafonds passent avant le corps : un export refusé n'est jamais lu (relecture, I6)", async () => {
+  const c = await cellule();
+  for (let i = 0; i < EXPORTS_PAR_JOUR; i++) assert.equal((await c.envoyer("/mensuel", { methode: "PUT", corps: `e${i}` })).status, 201);
+  // Le plafond du jour est atteint : le refus part sans que le corps soit lu ni haché.
+  const export_ = c.requete("/mensuel", { methode: "PUT", corps: "un de trop" });
+  assert.equal((await c.servir(export_)).status, 429);
+  assert.equal(export_.bodyUsed, false, "le corps de l'export n'a pas été lu");
+  // De même pour une partie, et pour un bail retiré.
+  const { envoi } = await (await c.envoyer("/quotidien/envois", { methode: "POST" })).json();
+  const debut = c.objet.reserveDebut;
+  c.objet.reserveDebut = async (a) => (a.operation === "partie_export" ? { ok: false, code: "debit" } : debut(a));
+  const partie = c.requete(`/envois/${envoi}/1`, { methode: "PUT", corps: "une partie" });
+  assert.equal((await c.servir(partie)).status, 429);
+  assert.equal(partie.bodyUsed, false, "le corps de la partie n'a pas été lu");
+  await c.etat.retirerBail();
+  const retire = c.requete("/quotidien", { methode: "PUT", corps: "x" });
+  assert.equal((await c.servir(retire)).status, 403);
+  assert.equal(retire.bodyUsed, false);
+});
+
+test("les corps des exports comptent dans la mémoire de l'isolat, avec ceux de la réserve : au-delà, 503 sans lire (relecture, I6)", async () => {
+  const c = await cellule();
+  // Un export de 32 Mio annoncés, dont le corps tarde : sa mémoire est prise dès que l'objet a dit oui.
+  let fermer;
+  const flux = new ReadableStream({ start: (controleur) => void (fermer = () => controleur.close()) });
+  let declare;
+  const pris = new Promise((r) => (declare = r));
+  const debut = c.objet.reserveDebut;
+  c.objet.reserveDebut = (a) => (declare(), debut(a));
+  const lent = c.servir(c.requete("/quotidien", { methode: "PUT", corps: flux, somme: sha(""), entetes: { "content-length": String(PARTIE_MAX) } }));
+  const attendu = await Promise.race([pris.then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
+  assert.ok(attendu, "l'objet est consulté avant que le corps soit lu");
+  // Pendant ce temps, un second corps de 32 Mio dépasserait le budget (48 Mio) : refusé avant toute lecture, sans rien compter.
+  const exportsAvant = (await c.etat.charger()).compteur_exports.exports;
+  const second = c.requete("/quotidien", { methode: "PUT", corps: "x", entetes: { "content-length": String(PARTIE_MAX) } });
+  const r = await c.servir(second);
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get("retry-after"), "1");
+  assert.equal(second.bodyUsed, false);
+  assert.equal((await c.etat.charger()).compteur_exports.exports, exportsAvant);
+  // Le budget est celui de la réserve : une partie de Litestream de 32 Mio attend aussi.
+  const partie = new Request(`http://r2.megga.internal/recopie/1/0001/${"0".repeat(15)}1-${"0".repeat(15)}2.ltx?partNumber=1&uploadId=envoi~${"a".repeat(32)}&x-id=UploadPart`, {
+    method: "PUT",
+    body: "x",
+    headers: { authorization: `AWS4-HMAC-SHA256 Credential=${c.props.secret}/20261128/auto/s3/aws4_request`, "x-amz-content-sha256": sha("x"), "content-length": String(PARTIE_MAX) },
+  });
+  const reserve = await servirReserve(partie, { props: c.props, r2: c.r2, objet: c.objet });
+  assert.equal(reserve.status, 503);
+  assert.match(await reserve.text(), /SlowDown/);
+  // Un petit export passe toujours.
+  assert.equal((await c.envoyer("/quotidien", { methode: "PUT", corps: "petit" })).status, 201);
+  // Le premier finit (ici, plus court qu'annoncé : refusé) : sa mémoire est rendue, un corps de 32 Mio est lu de nouveau.
+  fermer();
+  assert.equal((await lent).status, 400);
+  const apres = await c.envoyer("/quotidien", { methode: "PUT", corps: "x", entetes: { "content-length": String(PARTIE_MAX) } });
+  assert.equal(apres.status, 400, "lu, puis refusé pour sa longueur fausse : plus de 503");
 });

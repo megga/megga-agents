@@ -132,14 +132,27 @@ function longueurDe(requete, plafond) {
 }
 
 /**
- * Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. `memoire` : le compte des octets
- * tenus par la requête, rendus à la fin (servirReserve).
+ * La mémoire de l'isolat, partagée par la réserve et l'entrée des exports (src/exports.js) : prend `octets` pour un corps
+ * qui sera tenu en entier, ou rend faux si le budget est dépassé. `memoire` : le compte de la requête ({ octets }), à
+ * rendre à sa fin (rendreMemoire).
  */
-async function lireCorps(requete, plafond, memoire) {
-  const longueur = longueurDe(requete, plafond);
-  if (enMemoire + longueur > MEMOIRE_MAX) throw new ErreurS3(503, "SlowDown", "trop de corps en mémoire : réessayer");
-  enMemoire += longueur;
-  memoire.octets += longueur;
+export function prendreMemoire(octets, memoire) {
+  if (enMemoire + octets > MEMOIRE_MAX) return false;
+  enMemoire += octets;
+  memoire.octets += octets;
+  return true;
+}
+
+export function rendreMemoire(memoire) {
+  enMemoire -= memoire.octets;
+  memoire.octets = 0;
+}
+
+/**
+ * Le corps lu en flux dans un tampon de `longueur` octets, jamais plus : rend { corps }, ou { erreur } (« long » dès
+ * qu'il dépasse la longueur annoncée, « court » s'il s'arrête avant).
+ */
+export async function lireExactement(requete, longueur) {
   const sortie = new Uint8Array(longueur);
   let position = 0;
   if (requete.body) {
@@ -149,14 +162,25 @@ async function lireCorps(requete, plafond, memoire) {
       if (done) break;
       if (position + value.byteLength > longueur) {
         await lecteur.cancel().catch(() => {});
-        throw new ErreurS3(400, "IncompleteBody", "corps plus long que sa longueur annoncée");
+        return { erreur: "long" };
       }
       sortie.set(value, position);
       position += value.byteLength;
     }
   }
-  if (position !== longueur) throw new ErreurS3(400, "IncompleteBody", "corps plus court que sa longueur annoncée");
-  return sortie;
+  return position === longueur ? { corps: sortie } : { erreur: "court" };
+}
+
+/**
+ * Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. `memoire` : le compte des octets
+ * tenus par la requête, rendus à la fin (servirReserve).
+ */
+async function lireCorps(requete, plafond, memoire) {
+  const longueur = longueurDe(requete, plafond);
+  if (!prendreMemoire(longueur, memoire)) throw new ErreurS3(503, "SlowDown", "trop de corps en mémoire : réessayer");
+  const { corps, erreur } = await lireExactement(requete, longueur);
+  if (erreur) throw new ErreurS3(400, "IncompleteBody", `corps plus ${erreur} que sa longueur annoncée`);
+  return corps;
 }
 
 const TABLE_CRC32 = (() => {
@@ -389,7 +413,9 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       }
       if (!egalConstant(requete.headers.get("x-megga-secret"), props.secret)) throw new ErreurS3(403, "AccessDenied", "secret du bail exigé");
       if (op.nom === "_effacements") {
+        // Le registre porte sa clé en clair : remis une seule fois par bail, à l'amorce (relecture des phases 1 à 3, I5).
         const e = await appeler(() => objet.reserveEffacements({ bail: props.bail }));
+        if (!e.ok && e.code === "remis") throw new ErreurS3(403, "AccessDenied", "MEGGA-REGISTRE-REMIS : le registre d'effacements est déjà remis à ce bail");
         if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
         return (reponse = json({ cle: e.cle, entrees: e.entrees }));
       }
@@ -562,7 +588,7 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     reponse = reponseErreur(err, url.pathname, idRequete);
     return reponse;
   } finally {
-    enMemoire -= memoire.octets;
+    rendreMemoire(memoire);
     journal({ evt: "reserve", op: op.nom, statut: reponse?.status ?? 0, octets, ms: Date.now() - debut, niveau, famille: props?.famille ?? null, identifiant: props?.identifiant ?? null });
   }
 }

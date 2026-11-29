@@ -26,12 +26,15 @@ const GEL_REESSAI_S = 60;
 // (plan, 2.2). Revue de sécurité de la phase 1, constat 3.
 const GEL_GARDES_MAX = 5000;
 const GARDES_ALERTE = 100;
+// Un webhook du gel auquel le noyau répond une erreur passagère (5xx) est réessayé, en tête, à autant d'alarmes ; au-delà,
+// il est retiré avec une alerte : il ne retient pas les suivants pour toujours (relecture des phases 1 à 3, I3).
+const REJEU_ESSAIS_MAX = 5;
 // Après un refus de l'amorce, le prochain démarrage attend, de plus en plus : une recopie abîmée ne fait pas restaurer
 // la base à chaque requête (constat 11).
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
-  "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
+  "recopie_effacements", "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
 // La surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : 24 heures, un export juste après la bascule puis
 // chaque heure ; un export en échec se réessaie 5 minutes plus tard.
 const SURVEILLANCE_MS = 24 * 3_600_000;
@@ -135,7 +138,8 @@ class Conteneur extends DurableObject {
 
   /** L'état de la recopie de la base (src/recopie.js) : incarnation, lignée, bail, témoin. */
   recopie() {
-    this.etatRecopie ??= new EtatRecopie(this.ctx.storage, { alerter: (quoi, m) => this.noterAlerte(`recopie_${quoi}`, m) });
+    // Une alerte déjà nommée en entier (recopie_temoin, exports_plafond) garde son nom : celui de ALERTES_A_ACQUITTER.
+    this.etatRecopie ??= new EtatRecopie(this.ctx.storage, { alerter: (quoi, m) => this.noterAlerte(/^(recopie|exports)_/.test(quoi) ? quoi : `recopie_${quoi}`, m) });
     return this.etatRecopie;
   }
 
@@ -145,10 +149,10 @@ class Conteneur extends DurableObject {
     return this.registreEffacements;
   }
 
-  /** GET /_effacements de la réserve : le registre, au titulaire du bail seul. */
+  /** GET /_effacements de la réserve : le registre, au titulaire du bail seul, une seule fois par bail. */
   async reserveEffacements({ bail }) {
-    await this.recopie().charger();
-    if (!this.recopie().bailValide(bail)) return { ok: false };
+    const r = await this.recopie().remettreRegistre({ bail });
+    if (!r.ok) return r;
     return { ok: true, ...(await this.registre().tout()) };
   }
 
@@ -1211,70 +1215,126 @@ class AgentClient extends Conteneur {
     return ((await this.ctx.storage.get("webhooks")) ?? []).length + n - debut;
   }
 
-  /** Les webhooks gardés pendant un gel, rejoués dans l'ordre ; le premier qui échoue arrête le rejeu (gardé avec les suivants). */
-  async rejouerWebhooksGel(jeton) {
-    let debut = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
-    const n = (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
-    for (; debut < n; debut++) {
-      const w = await this.ctx.storage.get(`gel_webhook_${debut}`);
-      if (w) {
-        let ok = false;
-        try {
-          const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
-            method: "POST",
-            body: w.corps,
-            headers: await this.entetesDeRejeu(w, jeton),
-          });
-          await r.body?.cancel();
-          ok = r.ok;
-        } catch {
-          ok = false;
-        }
-        if (!ok) {
-          await this.ctx.storage.put("gel_webhooks_debut", debut);
-          throw new Error(`${n - debut} webhook(s) du gel pas encore rejoué(s)`);
-        }
-        await this.ctx.storage.delete(`gel_webhook_${debut}`);
-      }
+  /**
+   * Un webhook gardé, rejoué au conteneur. Rend { issue, statut } : « ok » ; « refus » si le noyau le refuse pour de bon
+   * (4xx : une signature d'un ancien secret, un corps illisible ; le rejouer n'y changera rien) ; « echec » s'il répond
+   * autre chose (5xx, 408, 429 : à réessayer) ; « muet » si le conteneur ne répond pas.
+   */
+  async rejouerUn(w, jeton) {
+    try {
+      const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
+        method: "POST",
+        body: w.corps,
+        headers: await this.entetesDeRejeu(w, jeton),
+      });
+      await r.body?.cancel();
+      if (r.ok) return { issue: "ok", statut: r.status };
+      const definitif = r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429;
+      return { issue: definitif ? "refus" : "echec", statut: r.status };
+    } catch {
+      return { issue: "muet", statut: 0 };
     }
-    await this.ctx.storage.delete("gel_webhooks_debut");
-    await this.ctx.storage.delete("gel_webhooks_n");
+  }
+
+  /**
+   * Les webhooks gardés pendant un gel, rejoués dans l'ordre. Un webhook que le noyau refuse pour de bon (4xx) est retiré,
+   * avec une alerte à acquitter, et le rejeu continue : il ne bloque plus les suivants (relecture des phases 1 à 3, I3).
+   * Un conteneur muet, ou un noyau qui répond autre chose, arrête le rejeu (gardé avec les suivants, l'ordre tenu) ; après
+   * REJEU_ESSAIS_MAX réponses de ce genre au même webhook, il est retiré de même. Si un gel revient pendant le rejeu, le
+   * rejeu s'arrête sans rien lever et le reste attend le dégel. Le nombre gardé se relit à chaque tour, et les compteurs
+   * ne repartent jamais de zéro : un webhook gardé pendant le rejeu n'est ni oublié ni écrasé (I2).
+   */
+  async rejouerWebhooksGel(jeton) {
+    const depart = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
+    const gardes = async () => (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
+    let debut = depart;
+    let retires = 0;
+    let dernier = 0;
+    let arret = null;
+    for (; debut < (await gardes()); debut++) {
+      if (await this.gel()) {
+        arret = "gel";
+        break;
+      }
+      const cle = `gel_webhook_${debut}`;
+      const w = await this.ctx.storage.get(cle);
+      if (!w) continue;
+      const { issue, statut } = await this.rejouerUn(w, jeton);
+      if (issue === "muet") {
+        arret = "muet";
+        break;
+      }
+      if (issue === "echec") {
+        const essais = (w.essais ?? 0) + 1;
+        if (essais < REJEU_ESSAIS_MAX) {
+          // Relu avant d'être récrit : un effacement a pu le retirer pendant l'appel au conteneur.
+          const encore = await this.ctx.storage.get(cle);
+          if (encore) await this.ctx.storage.put(cle, { ...encore, essais });
+          arret = "echec";
+          break;
+        }
+      }
+      if (issue !== "ok") {
+        retires++;
+        dernier = statut;
+      }
+      await this.ctx.storage.delete(cle);
+    }
+    if (debut !== depart) await this.ctx.storage.put("gel_webhooks_debut", debut);
+    if (retires) await this.noterAlerte("webhooks", `gel : ${retires} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier}), retiré(s) du rejeu`);
+    if (arret === "muet" || arret === "echec") {
+      throw Object.assign(new Error(`${(await gardes()) - debut} webhook(s) du gel pas encore rejoué(s)`), { muet: arret === "muet" });
+    }
   }
 
   /** Les webhooks gardés, rejoués au conteneur qui répond de nouveau (marqués : il les lit même plus vieux que 15 minutes). */
   async rejouerWebhooks(jeton) {
-    await this.rejouerWebhooksGel(jeton);
+    // Un webhook du gel que le noyau n'accepte pas encore ne retient pas la liste ordinaire (I3) ; un conteneur muet, si :
+    // rien ne passerait, et l'ordre est tenu.
+    let gel = null;
+    try {
+      await this.rejouerWebhooksGel(jeton);
+    } catch (e) {
+      if (e.muet) throw e;
+      gel = e;
+    }
     const gardes = (await this.ctx.storage.get("webhooks")) ?? [];
-    if (!gardes.length) return;
+    if (!gardes.length) {
+      if (gel) throw gel;
+      return;
+    }
     // Les webhooks traités (rejoués, ou trop vieux) sont retirés de la liste relue à la fin, pas remplacés par la liste
     // du début : un webhook gardé pendant le rejeu (les appels au conteneur laissent passer d'autres requêtes) n'est
     // jamais écrasé, ni un webhook retiré par un effacement remis (troisième relecture).
     const id = (w) => `${w.quand}:${w.signature}:${w.corps.length}`;
     const traites = new Set();
     let restants = 0;
+    let perdus = 0;
+    let refuses = 0;
+    let dernier = 0;
     for (const w of gardes) {
+      // Un gel revenu pendant le rejeu : le reste attend le dégel.
+      if (await this.gel()) break;
       if (Date.now() - w.quand > GARDE_MS) {
         traites.add(id(w));
+        perdus++;
         continue;
       }
-      let ok = false;
-      try {
-        const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
-          method: "POST",
-          body: w.corps,
-          headers: await this.entetesDeRejeu(w, jeton),
-        });
-        await r.body?.cancel();
-        ok = r.ok;
-      } catch {
-        ok = false;
-      }
-      if (ok) traites.add(id(w));
+      const { issue, statut } = await this.rejouerUn(w, jeton);
+      if (issue === "ok" || issue === "refus") traites.add(id(w));
       else restants++;
+      if (issue === "refus") {
+        refuses++;
+        dernier = statut;
+      }
     }
     const suite = ((await this.ctx.storage.get("webhooks")) ?? []).filter((w) => !traites.has(id(w)));
     if (suite.length) await this.ctx.storage.put("webhooks", suite);
     else await this.ctx.storage.delete("webhooks");
+    // Un webhook retiré du rejeu laisse une trace, jusqu'à ce qu'une personne l'acquitte.
+    if (refuses) await this.noterAlerte("webhooks", `${refuses} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier}), retiré(s) du rejeu`);
+    if (perdus) await this.noterAlerte("webhooks", `${perdus} webhook(s) gardé(s) depuis plus de 24 heures, retiré(s) du rejeu`);
+    if (gel) throw gel;
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
   }
 

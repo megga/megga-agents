@@ -878,3 +878,59 @@ test("troisième relecture : les exercices, la fenêtre garantie, l'image du der
   const liste = await (await appel("/admin/clients/exercices/base/exports", undefined, { ...env("exercices"), EXPORTS_EU: s.a.env.EXPORTS_EU, AGENTS_EUROPE: { jurisdiction: () => ({ getByName: () => s.a }) } }, "GET")).json();
   assert.deepEqual(liste.exports.map((x) => x.cle), ["quotidien/20261128T020000Z-0123456789abcdef.export"]);
 });
+
+test("relecture des phases 1 à 3 : le registre d'effacements n'est remis qu'une fois par bail ; un second appel est refusé et alerté (I5)", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await o.a.registre().inscrire("+41790000001");
+  const identite = { famille: "clients", identifiant: "exercices", juridiction: "eu", objet: "f".repeat(64) };
+  const appel = (props) => servirReserve(new Request("http://r2.megga.internal/_effacements", { headers: { "x-megga-secret": props.secret } }), { props, r2: new R2Simule(), objet: o.a });
+  const props = await o.a.recopie().props(identite);
+  // L'amorce, au démarrage : le registre et sa clé.
+  const premier = await appel(props);
+  assert.equal(premier.status, 200);
+  const { cle, entrees } = await premier.json();
+  assert.match(cle, /^[0-9a-f]{64}$/);
+  assert.equal(entrees.length, 1);
+  assert.equal((await o.stock.get("recopie")).bail.registre_remis, true, "enregistré");
+  // Ensuite, sous le même bail, plus personne : pas même avec le secret.
+  const second = await appel(props);
+  assert.equal(second.status, 403);
+  const texte = await second.text();
+  assert.match(texte, /MEGGA-REGISTRE-REMIS/);
+  assert.ok(!texte.includes(cle));
+  const alertes = () => (o.stock.m.get("alertes") ?? []).filter((a) => a.quoi === "recopie_effacements" && !a.resolue);
+  assert.equal(alertes().length, 1);
+  await o.a.resoudreAlertes();
+  assert.equal(alertes().length, 1, "l'alerte reste jusqu'à son acquittement");
+  // Un démarrage suivant (un bail neuf) le reçoit de nouveau, une fois. La remise est enregistrée avant la réponse :
+  // un registre qui ne se lit pas n'ouvre pas un second appel.
+  await o.a.recopie().nouveauBail("normal");
+  const suivant = await o.a.recopie().props(identite);
+  const tout = o.a.registre().tout;
+  o.a.registre().tout = async () => {
+    throw new Error("stockage");
+  };
+  assert.equal((await appel(suivant)).status, 503);
+  o.a.registre().tout = tout;
+  assert.equal((await appel(suivant)).status, 403);
+  await o.a.recopie().nouveauBail("normal");
+  assert.equal((await appel(await o.a.recopie().props(identite))).status, 200);
+});
+
+test("relecture des phases 1 à 3 : l'objet garde l'alerte d'un TXID refusé sous son nom, recopie_temoin, jusqu'à son acquittement (I4)", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await ecrire(o.a.recopie(), 1);
+  const { bail } = await o.a.recopie().charger();
+  // Un saut au niveau 0, déjà refusé avant : son alerte portait un nom en double, qu'un /sante sain levait.
+  assert.equal((await o.a.reserveDebut({ bail: bail.id, operation: "put", niveau: 0, max: 5000 })).code, "temoin");
+  await o.a.resoudreAlertes();
+  const alertes = (o.stock.m.get("alertes") ?? []).filter((a) => !a.resolue);
+  assert.deepEqual(alertes.map((a) => a.quoi), ["recopie_temoin"]);
+  // Un faux instantané : refusé de même.
+  const d = await o.a.reserveDebut({ bail: bail.id, operation: "put", niveau: 9, max: 2 ** 50 });
+  assert.deepEqual([d.ok, d.code], [false, "temoin"]);
+});

@@ -69,8 +69,8 @@ const objet = {
   },
   reserveFin: (a) => etat.fin(a),
   reserveEffacements: async ({ bail }) => {
-    await etat.charger();
-    return etat.bailValide(bail) ? { ok: true, ...(await registre.tout()) } : { ok: false };
+    const r = await etat.remettreRegistre({ bail });
+    return r.ok ? { ok: true, ...(await registre.tout()) } : r;
   },
   reserveRestauration: (a) => etat.compteRenduRestauration(a),
   reserveMigration: (a) => etat.compteRenduMigration(a),

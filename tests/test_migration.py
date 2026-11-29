@@ -229,6 +229,28 @@ def test_le_retour_arriere_refuse_sans_le_droit_d_ecriture_puis_ramene_tout(neon
     assert nouvelle > plus_grande
 
 
+def test_le_retour_arriere_ramene_ce_que_postgres_refuse_et_suit_ses_cles_etrangeres(neon, tmp_path):
+    """Relecture des phases 1 à 3 (I7, I8) : sur l'option B, la cellule a écrit ce que SQLite garde et que Postgres refuse
+    (un substitut seul, un caractère NUL, des réels non finis) et un composant d'Agno avec sa configuration. Le retour
+    passe : les valeurs assainies sont comptées, les empreintes et les lignes au hasard ne montrent aucun écart."""
+    from atelier.versions import Versions
+    from noyau.config import Config
+    from test_lot5 import conf_exemple
+    from test_portabilite import ASSAINIE, lire_ce_qui_etait_refuse, semer_ce_que_postgres_refuse
+
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    assert migration.copier(local, "essai-recopie", {})["assainies"] == {}
+    semer_ce_que_postgres_refuse(local)
+    Versions(stockage.base_agno(local)).creer(Config.model_validate(conf_exemple(id="exemple")), "megga")
+    neon.droit_ecriture(True)
+    r = migration.revenir(local, "essai-recopie", {})
+    assert r["ecarts"] == [] and r["assainies"] == {"agno_sessions": 1, "megga_fil": 1}, r
+    assert lire_ce_qui_etait_refuse(neon.url) == (ASSAINIE, "bonjourfin")
+    assert len(Versions(stockage.base_agno(neon.url)).historique("exemple")) == 1
+
+
 def test_une_raison_ne_cite_jamais_l_adresse(monkeypatch, tmp_path):
     secret = "motdepasse-qui-ne-doit-pas-sortir"
     monkeypatch.setenv("DATABASE_URL_NEON", f"postgresql://role:{secret}@127.0.0.1:1/base_inconnue")

@@ -62,7 +62,8 @@ export const ENVOIS_EXPORT_PAR_JOUR = 64;
 export const EXPORTS_ECRITURES_PAR_MINUTE = 120;
 export const EXPORTS_OCTETS_PAR_JOUR = 20 * 1024 ** 3;
 // Un fichier de niveau 0 ne saute jamais plus loin que cette fenêtre au-dessus du témoin : les TXID de Litestream se
-// suivent, et le témoin ne retarde que d'une fin d'écriture perdue. Un saut empoisonnerait le témoin (constat 5).
+// suivent, et le témoin ne retarde que d'une fin d'écriture perdue. Un saut empoisonnerait le témoin (constat 5). Les
+// niveaux 1 à 9 ont la même borne, au-dessus du témoin de niveau 0.
 export const FENETRE_TXID = 100;
 // La fenêtre de restauration à un instant donné : la rétention des instantanés de Litestream (noyau/amorce.py, 192 h,
 // soit 7 à 8 jours selon l'heure du dernier instantané). Une lignée abandonnée se garde jusqu'à ce que son dernier
@@ -648,9 +649,27 @@ export class EtatRecopie {
   }
 
   /**
-   * Une écriture va commencer : le bail, le témoin (niveau 0 : au-dessus du dernier accepté, dans la fenêtre ; niveaux
-   * suivants : au-dessus du dernier de son niveau, ce qui interdit de recréer un fichier effacé) et les plafonds, ceux
-   * de la recopie et ceux des exports à part. Rend un ticket.
+   * GET /_effacements : le registre d'effacements, qui porte sa clé en clair, n'est remis qu'une fois par bail, comme le
+   * secret (au premier appel, celui de l'amorce), et c'est enregistré avant de répondre. Un second appel est refusé,
+   * avec une alerte : seul un code qui aurait pris le secret du bail peut le faire (relecture des phases 1 à 3, I5).
+   */
+  async remettreRegistre({ bail }) {
+    const e = await this.charger();
+    if (!this.bailValide(bail)) return { ok: false, code: "bail" };
+    if (e.bail.registre_remis) {
+      await this.alerterUneFois("recopie_effacements", "registre d'effacements redemandé sous le même bail : refusé");
+      await this.enregistrer();
+      return { ok: false, code: "remis" };
+    }
+    e.bail.registre_remis = true;
+    await this.enregistrer();
+    return { ok: true };
+  }
+
+  /**
+   * Une écriture va commencer : le bail, le témoin (niveau 0 : au-dessus du dernier accepté ; niveaux suivants :
+   * au-dessus du dernier de son niveau, ce qui interdit de recréer un fichier effacé ; tous : dans la fenêtre au-dessus
+   * du témoin de niveau 0) et les plafonds, ceux de la recopie et ceux des exports à part. Rend un ticket.
    */
   async debut({ bail, operation, niveau = null, max = null, octets = 0 }) {
     const e = await this.charger();
@@ -659,8 +678,12 @@ export class EtatRecopie {
     if (ECRIT.has(operation) && Number.isInteger(niveau)) {
       const temoin = niveau === 0 ? (e.temoins[lignee] ?? 0) : (e.niveaux?.[lignee]?.[niveau] ?? 0);
       if (!Number.isSafeInteger(max) || max <= temoin) return { ok: false, code: "temoin", temoin };
-      if (niveau === 0 && max > temoin + FENETRE_TXID) {
-        await this.alerterUneFois("recopie_temoin", `niveau 0 : TXID ${max} bien au-dessus du témoin ${temoin}, refusé`);
+      // La borne haute vaut pour tous les niveaux, comptée depuis le témoin de niveau 0 : un compactage ou un instantané
+      // ne porte que des TXID déjà recopiés au niveau 0, ou à peine en avance (relecture des phases 1 à 3, I4 : sans elle,
+      // un seul fichier de niveau 9 au TXID énorme faisait refuser tout instantané suivant).
+      const temoin0 = e.temoins[lignee] ?? 0;
+      if (max > temoin0 + FENETRE_TXID) {
+        await this.alerterUneFois("recopie_temoin", `niveau ${niveau} : TXID ${max} bien au-dessus du témoin ${temoin0}, refusé`);
         await this.enregistrer();
         return { ok: false, code: "temoin", temoin };
       }

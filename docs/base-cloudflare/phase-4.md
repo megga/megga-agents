@@ -247,6 +247,36 @@ Mis à jour dans le plan (section 9) : R9, R10, R11 et R15 modifiés ; R37 (la s
 - **Le coût caché** : l'objet de la cellule `megga-estates` du banc garde l'adresse de la branche ; le seau du banc garde 192 heures une recopie de données réelles (une copie de la base de `megga-estates`).
 - **La contradiction** : le scénario fait la mesure que je voulais prouver (le retrait du droit) dans le cas où il n'y a rien à fermer ; il a fallu le rejouer à part pour voir la faille du regroupement.
 
+### 5.6 La relecture des phases 1 à 3 par Mythos, et ses corrections (29.11.2026)
+
+Demandée par Julien avant toute fusion. Quatre relectures indépendantes du code à la pointe de la phase 3, par axes (l'objet ; la réserve et les exports ; l'amorce et les sauvegardes ; le stockage), puis les constats graves et importants relus dans le code. Le rapport : [relecture-phases-1-3.md](relecture-phases-1-3.md) : 1 grave, 8 importants, 20 mineurs. Sur l'accord de Julien, le grave et les importants sont corrigés ici, chacun avec un essai rouge sur `80f8a5d` (prouvé dans une copie) ; les corrections relues comme du code neuf.
+
+| N° | Constat | Correction | Essai (rouge avant) |
+|---|---|---|---|
+| G1 | **Grave.** Litestream mort seul, le noyau lui survit et sert sans recopie : des tours acquittés perdus au redémarrage, sans erreur | `noyau/amorce.py` : Litestream dans son propre groupe de processus, que le noyau hérite ; un fil attend sa fin ; s'il reste quelqu'un dans le groupe, SIGTERM, SIGKILL après 5 s, et l'amorce sort en échec (`litestream_mort` au journal). L'arrêt normal est inchangé | `test_litestream_mort_seul_le_noyau_ne_sert_plus`, avec le vrai Litestream (avant : l'amorce ne sort pas en 15 s) |
+| I1 | Un SIGTERM entre la restauration et le service était perdu | `servir` relit l'événement de `principal` une fois son relais posé ; `etat_reserve` regarde l'arrêt pendant son attente | deux essais de `tests/test_amorce.py` |
+| I2 | Un gel revenu pendant le rejeu des webhooks du gel perdait ceux gardés pendant ce rejeu | `porte/src/agent.js` : le nombre gardé relu à chaque tour, les compteurs jamais remis à zéro, le rejeu arrêté dès que le gel revient | `gel.test.js` |
+| I3 | Un webhook du gel toujours refusé bloquait tous les autres | un refus définitif du noyau (4xx, sauf 408 et 429) : retiré, avec une alerte à acquitter, et le rejeu continue ; une erreur passagère : réessayé en tête cinq alarmes, puis retiré de même, la liste ordinaire rejouée pendant ce temps ; un conteneur muet : rien n'est retiré. Un webhook jeté à 24 heures lève aussi une alerte | deux essais de `gel.test.js` |
+| I4 | Aucune borne haute pour les témoins des niveaux 1 à 9 | `porte/src/recopie.js` : à tout niveau, un TXID au-dessus du témoin de niveau 0 plus la fenêtre est refusé, avec l'alerte `recopie_temoin` | `reserve.test.js`, `restauration.test.js` |
+| I5 | `/_effacements` rendait la clé du registre à chaque appel | le registre n'est remis qu'une fois par bail, enregistré avant de répondre ; un second appel : 403 et l'alerte `recopie_effacements` (l'amorce ne l'appelle qu'une fois par démarrage : vérifié) | `restauration.test.js` |
+| I6 | Les corps des exports lus avant le bail et les plafonds, hors du budget de mémoire | `porte/src/exports.js` : l'annonce, le budget de 48 Mio partagé avec la réserve, le bail et les plafonds, puis le corps lu en flux | deux essais de `exports.test.js` |
+| I7 | Des valeurs que SQLite accepte et que Postgres refuse bloquaient l'export, les empreintes ou le retour arrière | `noyau/stockage.py` : une seule règle (`assainir`) : le caractère NUL retiré, un substitut Unicode seul en U+FFFD, NaN et l'infini d'un JSON en null ; l'export reste fidèle et ne lève plus ; l'import l'applique et compte par table ; les empreintes et la comparaison ligne à ligne se font sur cette forme ; `Fil.noter` l'applique à l'écriture | `tests/test_portabilite.py` (les deux moteurs, un aller et retour), `tests/test_migration.py` |
+| I8 | L'import insérait dans l'ordre des tables de la source | l'import insère dans l'ordre des clés étrangères de la cible (les tables arrivées trop tôt gardées en mémoire, 64 Mio au plus) | `tests/test_portabilite.py`, vers Postgres |
+
+**Trouvé en corrigeant** : les alertes `recopie_temoin`, `recopie_plafond` et `exports_plafond` étaient notées sous un nom doublé (`recopie_recopie_…`), hors de la liste à acquitter : un `/sante` sain les levait. Corrigé avec I4.
+
+**Les compromis, écrits** :
+- I7 : deux valeurs qui ne diffèrent que par ces caractères ont la même empreinte ; une clé primaire qui en porte un peut changer à l'import, et l'écart est alors signalé. Seul `Fil.noter` assainit à l'écriture ; les autres textes venus d'un tiers le sont à l'import.
+- I3 : le corps d'un webhook retiré n'est pas gardé, seule l'alerte reste.
+- I6 : un corps qui dément son annonce compte dans les exports du jour ; `noyau/sauvegarde.py` ne réessaie pas sur un 503 (l'export repart 30 minutes plus tard).
+- I5 : sous un bail où l'amorce n'appelle jamais la route (la vérification), le premier appel reste ouvert à qui aurait le secret.
+
+**À vérifier sur le banc** (un redéploiement, sur l'accord de Julien) : G1 sous Linux, l'amorce premier processus du conteneur (prouvé sur le Mac seulement) ; I4 : qu'un instantané de Litestream ne dépasse jamais le témoin de niveau 0 de plus de 100 TXID (sinon il est refusé une fois, avec une alerte à tort).
+
+**Non traité** : les 20 mineurs du rapport, dont les quatorze gardes de sécurité qu'aucun essai ne couvre. La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258.
+
+Suites après les corrections, les deux lots réunis : SQLite avec Litestream 772 réussis, 24 sautés (765 et 22 avant) ; Postgres local avec Litestream 859 réussis, 4 sautés (848 et 4) ; la porte 178 réussis (170).
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
