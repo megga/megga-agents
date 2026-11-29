@@ -278,9 +278,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not url:
             raise RuntimeError("DATABASE_URL manquante")
         version_base = stockage.migrer(url)  # avant toute table : une base neuve se reconnaît à ce qu'elle n'en a aucune
-        # La base garde son propriétaire (le premier client qui l'a servie) : l'export le porte, l'import le compare.
-        if (garde := stockage.poser_proprietaire(url, fichier.id)) not in (None, fichier.id):
-            log.error("la base garde un autre propriétaire que ce client : vérifier DATABASE_URL")
+        # La base garde son propriétaire (le premier client qui l'a servie) : l'export le porte, l'import le compare. Une
+        # base qui en garde un autre n'est pas celle de ce client : le noyau ne démarre pas, il y écrirait. Une base qui
+        # n'en garde aucun (une base d'avant, une base neuve) reçoit celui-ci.
+        if stockage.poser_proprietaire(url, fichier.id) not in (None, fichier.id):
+            raise RuntimeError("la base garde un autre propriétaire que ce client : vérifier DATABASE_URL")
     # La dernière configuration poussée par MEGGA et acceptée, revérifiée ; sinon le fichier.
     ordres = stockage.Ordres(url) if pilotage_actif and url else None
     conf, pilotee, refus = fichier, None, None

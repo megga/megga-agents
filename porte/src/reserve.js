@@ -370,6 +370,8 @@ function refusDebut(r) {
   if (r.code === "bail") return new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
   if (r.code === "temoin") return new ErreurS3(409, "OperationAborted", `MEGGA-TEMOIN : TXID déjà dépassé (témoin ${r.temoin})`);
   if (r.code === "debit") return new ErreurS3(503, "SlowDown", "plafond d'écriture atteint");
+  // Une autre écriture de la même clé est en cours : à réessayer, sa fin dira laquelle est gardée.
+  if (r.code === "concurrent") return new ErreurS3(503, "ServiceUnavailable", "MEGGA-CONCURRENT : une autre écriture de cette clé est en cours");
   return new ErreurS3(403, "AccessDenied", "écriture refusée");
 }
 
@@ -525,10 +527,18 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       return (reponse = await ecrire({ props, r2, objet, pleine, a, octets, somme, operation: "put", faire: () => r2.put(pleine, corps, options) }));
     }
     if (op.nom === "CreateMultipartUpload") {
-      const b = await appeler(() => objet.reserveBail({ bail: props.bail }));
-      if (!b.valide) throw refusDebut({ code: "bail" });
       const jeton = hexa(crypto.getRandomValues(new Uint8Array(16)));
-      const envoi = await r2.createMultipartUpload(pleine, { customMetadata: { ...metadonnees(requete), "megga-envoi": jeton } });
+      const customMetadata = { ...metadonnees(requete), "megga-envoi": jeton };
+      // L'ouverture d'un envoi est déclarée à l'objet, comme une partie : le bail vérifié, l'ouverture comptée dans le débit
+      // (relecture des phases 1 à 3 : sans compte, des milliers d'envois s'ouvraient de suite).
+      const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation: "envoi", octets: 0 }));
+      if (!d.ok) throw refusDebut(d);
+      let envoi = null;
+      try {
+        envoi = await r2.createMultipartUpload(pleine, { customMetadata });
+      } finally {
+        await objet.reserveFin({ ticket: d.ticket, succes: Boolean(envoi), operation: "envoi", lignee: d.lignee }).catch(() => {});
+      }
       return (reponse = xml(`<InitiateMultipartUploadResult xmlns="${XMLNS}"><Bucket>${SEAU}</Bucket><Key>${xmlEchapper(cle)}</Key><UploadId>${xmlEchapper(`${envoi.uploadId}~${jeton}`)}</UploadId></InitiateMultipartUploadResult>`));
     }
     const brut = p.get("uploadId") ?? "";
@@ -568,7 +578,8 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     reponse = await ecrire({
       props, r2, objet, pleine, a, octets: 0, somme: null, envoi: jeton, operation: "complete",
       faire: async () => {
-        // La liaison n'offre pas de condition sur un envoi en plusieurs parties : la création seule se vérifie avant.
+        // La liaison n'offre pas de condition sur un envoi en plusieurs parties : la création seule se vérifie avant, et
+        // l'objet refuse toute autre écriture de cette clé tant que celle-ci est en cours (src/recopie.js, debut).
         if (await r2.head(pleine)) return null;
         try {
           return await r2.resumeMultipartUpload(pleine, uploadId).complete(parties);
@@ -595,7 +606,7 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
 
 /** Une écriture (envoi simple ou fin d'un envoi en plusieurs parties) : déclarée avant et après, en création seule. */
 async function ecrire({ props, r2, objet, pleine, a, octets, somme, envoi = null, operation, faire, apresRefus = async () => {} }) {
-  const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation, niveau: a.niveau, max: a.max, octets }));
+  const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation, niveau: a.niveau, max: a.max, octets, envoi }));
   if (!d.ok) {
     // Une écriture déjà faite, rejouée à l'identique (réponse perdue, nouvel essai du SDK) : acceptée sans rien changer.
     if (d.code === "temoin") {

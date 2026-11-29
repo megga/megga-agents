@@ -1,7 +1,7 @@
 // L'état de la recopie dans l'objet (src/recopie.js) : incarnation, bail, lignée, témoin, plafonds.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ECRITURES_PAR_MINUTE, EtatRecopie, RefusRecopie, TICKET_MS, dossierDe, identifiantReserve } from "../src/recopie.js";
+import { ECRITURES_PAR_MINUTE, EtatRecopie, RETENTION_LIGNEE_MS, RefusRecopie, TICKET_MS, dossierDe, identifiantReserve } from "../src/recopie.js";
 
 function horloge(depart = Date.UTC(2026, 10, 28, 12)) {
   const h = { t: depart };
@@ -118,7 +118,7 @@ test("un nouveau bail attend la fin des écritures en cours de l'ancien titulair
   assert.equal((await e.charger()).temoins[1], 1);
 });
 
-test("au-delà du délai, une lignée neuve en préparation, alertée ; elle est complète au premier fichier de niveau 0", async () => {
+test("au-delà du délai, une lignée neuve en préparation, alertée ; seul le premier fichier de niveau 0 du successeur la complète, pas l'écriture tardive de l'ancien", async () => {
   const { e, alertes } = etatEssai();
   await e.incarnation(undefined);
   const { bail } = await e.nouveauBail();
@@ -136,10 +136,99 @@ test("au-delà du délai, une lignée neuve en préparation, alertée ; elle est
   // L'écriture tardive de l'ancien finit : elle compte dans la lignée 1, jamais dans la 2.
   await e.fin({ ticket: bloquee.ticket, succes: true, operation: "put", niveau: 0, max: 8, lignee: 1 });
   assert.deepEqual((await e.charger()).temoins, { 1: 8, 2: 0 });
+  // La lignée 2 reste en préparation : sa source, la 1, n'est ni oubliée ni abandonnée par cette écriture.
+  assert.deepEqual([(await e.charger()).source, (await e.charger()).abandonnees], [1, []]);
   // Le successeur recopie son premier fichier (un instantané entier, TXID 1) : la lignée 2 est complète.
   const d = await e.debut({ bail: suivant.bail, operation: "put", niveau: 0, max: 1 });
   await e.fin({ ticket: d.ticket, succes: true, operation: "put", niveau: 0, max: 1, lignee: d.lignee });
   assert.equal((await e.charger()).source, null);
+  assert.deepEqual((await e.charger()).abandonnees.map((a) => a.lignee), [1], "la source devient une lignée abandonnée");
+});
+
+test("une lignée en préparation fermée par une attente expirée est abandonnée : l'écriture tardive y arrive, et elle est supprimée après 192 heures (relecture)", async () => {
+  const { e, h } = etatEssai();
+  await e.incarnation(undefined);
+  const premier = await e.nouveauBail();
+  const d0 = await e.debut({ bail: premier.bail, operation: "put", niveau: 0, max: 5 });
+  await e.fin({ ticket: d0.ticket, succes: true, operation: "put", niveau: 0, max: 5, lignee: 1 });
+  await e.debut({ bail: premier.bail, operation: "put", niveau: 0, max: 6 }); // une écriture qui ne finit pas
+  const deuxieme = await e.nouveauBail("normal", { attenteMs: 1000 });
+  assert.deepEqual([deuxieme.lignee, deuxieme.source], [2, 1]);
+  // Le deuxième titulaire envoie son premier fichier (un instantané entier), pas encore fini quand le troisième arrive.
+  const tardive = await e.debut({ bail: deuxieme.bail, operation: "put", niveau: 0, max: 1 });
+  const troisieme = await e.nouveauBail("normal", { attenteMs: 1000 });
+  // La lignée 2, jamais écrite, n'est la source de rien : la 3 repart de la 1.
+  assert.deepEqual([troisieme.lignee, troisieme.source, troisieme.lignee_neuve], [3, 1, true]);
+  const etat = await e.charger();
+  assert.deepEqual(etat.abandonnees.map((a) => a.lignee), [2], "abandonnée dès sa fermeture");
+  // L'écriture tardive arrive dans la lignée 2 : toute la base, qui ne doit pas rester dans R2 sans limite.
+  await e.fin({ ticket: tardive.ticket, succes: true, operation: "put", niveau: 0, max: 1, lignee: 2 });
+  assert.equal(etat.temoins[2], 1);
+  assert.equal(etat.source, 1, "la source de la 3 reste la 1");
+  assert.deepEqual(await e.ligneesASupprimer(), [], "gardée le temps de la fenêtre");
+  h.t += RETENTION_LIGNEE_MS;
+  assert.deepEqual(await e.ligneesASupprimer(), [2], "puis supprimée comme les autres ; jamais la source ni la courante");
+  // Une cellule neuve dont la première écriture traîne : la lignée suivante n'a pas de source, rien n'a été écrit.
+  const { e: neuve } = etatEssai();
+  await neuve.incarnation(undefined);
+  const b = await neuve.nouveauBail();
+  await neuve.debut({ bail: b.bail, operation: "put", niveau: 0, max: 1 });
+  const suivant = await neuve.nouveauBail("normal", { attenteMs: 1000 });
+  assert.deepEqual([suivant.lignee, suivant.source], [2, null]);
+  assert.deepEqual((await neuve.charger()).abandonnees.map((a) => a.lignee), [1]);
+});
+
+test("un bail tiré pendant l'attente d'un autre démarrage n'est jamais écrasé : le démarrage qui attendait est refusé", async () => {
+  const { e, h } = etatEssai();
+  await e.incarnation(undefined);
+  const { bail } = await e.nouveauBail();
+  const d = await e.debut({ bail, operation: "put", niveau: 0, max: 1 });
+  // Pendant l'attente du premier démarrage : l'écriture finit, et un second démarrage tire son bail.
+  const attendre = h.attendre;
+  let second = null;
+  e.attendre = async (ms) => {
+    await attendre(ms);
+    if (second) return;
+    second = "en cours";
+    await e.fin({ ticket: d.ticket, succes: true, operation: "put", niveau: 0, max: 1, lignee: d.lignee });
+    second = await e.nouveauBail();
+  };
+  await assert.rejects(() => e.nouveauBail(), /un autre bail a été tiré pendant l'attente/);
+  const etat = await e.charger();
+  assert.equal(etat.bail.id, second.bail, "le bail du second démarrage reste le seul");
+  assert.equal(etat.retires.some((r) => r.id === second.bail), false, "et il n'est pas retiré");
+});
+
+test("la fin d'un envoi en cours ne retient que les autres écritures de sa clé : un autre TXID, un autre niveau, une autre lignée passent", async () => {
+  const { e, h } = etatEssai();
+  await e.incarnation(undefined);
+  const { bail } = await e.nouveauBail();
+  for (const txid of [1, 2, 3]) {
+    const d = await e.debut({ bail, operation: "put", niveau: 0, max: txid });
+    await e.fin({ ticket: d.ticket, succes: true, operation: "put", niveau: 0, max: txid, lignee: 1 });
+  }
+  // Un instantané (niveau 9, TXID 1 à 3) finit son envoi en plusieurs parties : sa clé seule est retenue.
+  assert.equal((await e.debut({ bail, operation: "complete", niveau: 9, max: 3, envoi: "a".repeat(32) })).ok, true);
+  assert.equal((await e.debut({ bail, operation: "put", niveau: 9, max: 3 })).code, "concurrent");
+  // Litestream continue pendant ce temps : le fichier de niveau 0 suivant, un compactage au même TXID, l'instantané d'après.
+  assert.equal((await e.debut({ bail, operation: "put", niveau: 0, max: 4 })).ok, true);
+  assert.equal((await e.debut({ bail, operation: "put", niveau: 1, max: 3 })).ok, true);
+  assert.equal((await e.debut({ bail, operation: "complete", niveau: 9, max: 4, envoi: "b".repeat(32) })).ok, true);
+  // Le ticket d'une autre lignée (une écriture tardive d'un ancien titulaire) ne retient rien dans celle du bail.
+  (await e.charger()).tickets.tardif = { bail: "ancien", depuis: h.t, operation: "complete", niveau: 0, max: 5, lignee: 7, envoi: "c".repeat(32) };
+  assert.equal((await e.debut({ bail, operation: "put", niveau: 0, max: 5 })).ok, true);
+});
+
+test("une fin d'envoi déclarée sans son jeton (une réserve d'avant le contrôle des écritures croisées) passe comme avant", async () => {
+  const { e } = etatEssai();
+  await e.incarnation(undefined);
+  const { bail } = await e.nouveauBail();
+  // Une version d'écart entre la réserve et l'objet, un moment après un déploiement : la fin d'un envoi arrive sans jeton.
+  assert.equal((await e.debut({ bail, operation: "complete", niveau: 0, max: 1 })).ok, true);
+  // Son ticket resté (une fin perdue), la même fin rejouée ne se reconnaît pas : elle passe quand même, comme avant.
+  assert.equal((await e.debut({ bail, operation: "complete", niveau: 0, max: 1 })).ok, true);
+  // Un envoi simple de la même clé, lui, attend toujours la fin de l'envoi en cours.
+  assert.equal((await e.debut({ bail, operation: "put", niveau: 0, max: 1 })).code, "concurrent");
 });
 
 test("une écriture déclarée il y a plus de TICKET_MS ne retient pas le successeur et ne change pas la lignée", async () => {

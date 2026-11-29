@@ -51,6 +51,9 @@ const DEMARRAGE_RESTAURATION_MS = 30_000;
 const EXPORT_HEURE_UTC = 1;
 const EXPORT_REESSAI_MS = 30 * 60_000;
 const EXPORT_MS = 10 * 60_000;
+// Une demande d'export ouvre un envoi de son genre à l'entrée des exports, un seul. Elle tombe à la réponse du conteneur ;
+// sans réponse (un export plus long que l'attente de la porte, qui s'envoie quand même), après une heure.
+const EXPORT_DEMANDE_MS = 3_600_000;
 // La suppression des lignées abandonnées (plan, 5.9) : une fois par jour, 10 000 fichiers au plus par passage.
 const PURGE_MS = 24 * 3_600_000;
 const PURGE_FICHIERS_MAX = 10_000;
@@ -196,7 +199,25 @@ class Conteneur extends DurableObject {
   }
 
   reserveDebut(a) {
+    // Le début d'un export (src/exports.js, qui passe son genre) : seulement si l'objet l'a demandé (exporter). Le
+    // conteneur ne choisit pas « mensuel », gardé un an sous verrou (relecture des phases 1 à 3).
+    if (a?.genre !== undefined && !this.servirDemandeExport(a.genre)) return { ok: false, code: "genre" };
     return this.recopie().debut(a);
+  }
+
+  /** Les demandes d'export encore en attente (exporter), gardées en mémoire ; les trop vieilles tombent ici. */
+  demandesEnAttente() {
+    const maintenant = Date.now();
+    this.demandesExport = (this.demandesExport ?? []).filter((d) => d.jusqua > maintenant);
+    return this.demandesExport;
+  }
+
+  /** Retire la plus ancienne demande d'export de ce genre encore en attente ; rend faux s'il n'y en a pas. */
+  servirDemandeExport(genre) {
+    const demandes = this.demandesEnAttente();
+    const i = demandes.findIndex((d) => d.genre === genre);
+    if (i >= 0) demandes.splice(i, 1);
+    return i >= 0;
   }
 
   reserveFin(a) {
@@ -655,7 +676,9 @@ class AgentClient extends Conteneur {
       try {
         if (c.running) await this.arreterEnDouceur("restauration");
         await this.demarrerRestauration(c);
-        rest.lance = maintenant;
+        // L'heure du lancement, pas celle du début de l'alarme : l'arrêt doux et l'attente des écritures ont pu prendre
+        // des minutes, et la garde « jeune » plus bas se compte depuis le lancement (relecture des phases 1 à 3).
+        rest.lance = Date.now();
         await r.enregistrer();
       } catch (err) {
         await r.abandonnerRestauration(`service de restauration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
@@ -829,7 +852,7 @@ class AgentClient extends Conteneur {
       try {
         if (c.running) await this.arreterEnDouceur("migration");
         await this.demarrerMigration(c);
-        m.lance = maintenant;
+        m.lance = Date.now(); // l'heure du lancement, comme pour la restauration
         await r.enregistrer();
       } catch (err) {
         await r.echouerMigration(`service de migration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
@@ -1050,14 +1073,21 @@ class AgentClient extends Conteneur {
     if (!["quotidien", "mensuel"].includes(genre)) throw new Error("genre : quotidien ou mensuel");
     if (!(await this.recopie().active())) throw new Error("la cellule n'est pas sur l'option B");
     await this.pret();
+    const jeton = await this.jeton();
+    // Le registre joint à l'export sans sa clé en clair (le noyau, le processus le plus exposé, ne la voit pas) : la clé
+    // scellée pour la clé publique des sauvegardes, que seule la clé privée ouvre (relecture de la phase 3).
+    const effacements = await this.registre().pourExport(this.env.SAUVEGARDES_CLE_PUBLIQUE);
+    // La demande, notée juste avant de partir : l'entrée des exports n'ouvre qu'un envoi de ce genre (reserveDebut).
+    const demande = { genre, jusqua: Date.now() + EXPORT_DEMANDE_MS };
+    this.demandesEnAttente().push(demande);
     const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/exporter", {
-      method: "POST", headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
-      // Le registre joint à l'export sans sa clé en clair (le noyau, le processus le plus exposé, ne la voit pas) : la clé
-      // scellée pour la clé publique des sauvegardes, que seule la clé privée ouvre (relecture de la phase 3).
+      method: "POST", headers: { "x-megga-interne": jeton, "content-type": "application/json" },
       // La clé publique part avec la demande : l'enveloppe et le sceau suivent la même clé, même après un changement de
       // clé, avant que le conteneur ne redémarre (seconde relecture de la phase 3).
-      body: JSON.stringify({ genre, cle_publique: this.env.SAUVEGARDES_CLE_PUBLIQUE, effacements: await this.registre().pourExport(this.env.SAUVEGARDES_CLE_PUBLIQUE) }), signal: AbortSignal.timeout(EXPORT_MS),
+      body: JSON.stringify({ genre, cle_publique: this.env.SAUVEGARDES_CLE_PUBLIQUE, effacements }), signal: AbortSignal.timeout(EXPORT_MS),
     });
+    // Le conteneur a répondu : sa demande est finie, servie ou non.
+    this.demandesExport = this.demandesExport.filter((x) => x !== demande);
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.cle) throw new Error(`export ${genre} refusé (${r.status}) : ${String(d.erreur ?? "").slice(0, 120)}`);
     const exports = (await this.ctx.storage.get("exports")) ?? {};

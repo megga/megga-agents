@@ -176,6 +176,29 @@ def test_le_registre_rejoue_sur_la_copie_avant_la_recopie(neon, tmp_path):
     assert v["ecarts"] == [], v
 
 
+def test_le_rejeu_sur_la_copie_ne_depend_pas_de_l_heure(neon, tmp_path):
+    """Les identifiants de messages (megga_vus) : ceux d'une personne effacée sont voilés par le rejeu, une table touchée
+    de plus. Un identifiant qui a passé son délai de garde, lui, reste : le rejeu ne dépend pas de l'heure, et les
+    empreintes attendues sont celles de la base copiée, même quand plus personne du registre n'y est (la vérification et
+    le retour arrière comparent deux bases)."""
+    from test_effacement import wamid
+
+    remplir(neon.url)
+    vus = stockage.Vus(neon.url)
+    assert vus.nouveau(wamid("+41790000005", "A1" * 10), time.time() - 600)
+    assert vus.nouveau(wamid("+41790000006", "B2" * 10), time.time() - stockage.Vus.GARDE - 600)
+    neon.droit_ecriture(False)
+    cle = "c" * 64
+    # Une personne du registre absente de la base, puis une que ses identifiants de messages désignent.
+    for personne, touchees in (("+41790000009", []), ("+41790000005", ["megga_vus"])):
+        registre = {"cle": cle, "entrees": [{"e": effacement.empreinte(cle, personne), "quand": int(time.time() * 1000)}]}
+        local = f"sqlite:///{tmp_path}/{len(touchees)}.db"
+        r = migration.copier(local, "essai-recopie", registre)
+        assert r["touchees"] == touchees and r["effacees"] == len(touchees), r
+        assert stockage.comparer(r["attendu"], stockage.empreintes(local)) == []
+        assert migration.verifier(local, r["neon"], r["attendu"], r["touchees"])["ecarts"] == []
+
+
 def test_la_verification_voit_neon_change_et_une_copie_retouchee(neon, tmp_path):
     remplir(neon.url)
     neon.droit_ecriture(False)

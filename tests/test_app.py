@@ -4,6 +4,7 @@ import hmac
 import json
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from noyau import config as configuration
@@ -198,3 +199,45 @@ def test_au_rejeu_les_messages_d_une_personne_effacee_depuis_ne_sont_ni_lus_ni_r
         assert t.post("/whatsapp", content=c, headers={**rejeu, "x-megga-effaces": "+41799999999"}).text == "reçu 1"
         t.portal.call(attendre(app))
     assert len(agent.appels) >= 1
+
+
+def test_le_webhook_d_une_personne_effacee_renvoye_par_meta_reste_un_doublon(tmp_path):
+    """Relecture des phases 1 à 3 (mineurs) : megga_vus garde l'identifiant de chaque message de Meta, qui porte le numéro
+    de son expéditeur. À l'effacement, il est voilé : le numéro n'est plus dans la base, et le même webhook, renvoyé par
+    Meta, n'a pas de seconde réponse (retiré, il ferait revenir la personne dans la base)."""
+    from test_effacement import identifiants, porte_le_numero, wamid
+
+    url = f"sqlite:///{tmp_path}/client.db"
+    stockage.migrer(url)
+    agent = FauxAgent()
+    app = creer({"CLIENT_CONFIG": CONF, "META_APP_SECRET": SECRET, "INTERNE_TOKEN": "interne", "DATABASE_URL": url}, agent=agent,
+                expediteur=FauxExpediteur(), attente=0.01, seuil_regard=30)
+    ident = wamid("+41790000000", "A1" * 10)
+    with TestClient(app) as t:
+        c = corps(ident=ident)
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 1"
+        t.portal.call(attendre(app))
+        assert [i for i in identifiants(url) if porte_le_numero(i, "+41790000000")] == [ident]
+        r = t.post("/interne/effacer", json={"personne": "+41790000000"}, headers={"x-megga-interne": "interne"})
+        assert r.status_code == 200, r.text
+        assert not [i for i in identifiants(url) if porte_le_numero(i, "+41790000000")], "son numéro reste dans megga_vus"
+        assert r.json()["tables"]["megga_vus"] == 1
+        assert t.post("/whatsapp", content=c, headers=signe(c)).text == "reçu 0"
+        t.portal.call(attendre(app))
+    assert len(agent.appels) == 1
+
+
+def test_le_noyau_ne_demarre_pas_sur_la_base_d_un_autre_client(tmp_path):
+    """Relecture des phases 1 à 3 (mineurs) : sur une base qui garde un autre propriétaire (une adresse mal réglée), le
+    noyau écrivait une erreur au journal, puis servait et écrivait dans la base de l'autre. Il ne démarre pas. Une base
+    sans propriétaire reçoit celui du client, qui redémarre ensuite dessus."""
+    url = f"sqlite:///{tmp_path}/client.db"
+    env = {"CLIENT_CONFIG": CONF, "META_APP_SECRET": SECRET, "DATABASE_URL": url, "ANTHROPIC_API_KEY": "cle-d-essai"}
+    creer(env, expediteur=FauxExpediteur())
+    assert stockage.proprietaire(url) == "exemple"
+    creer(env, expediteur=FauxExpediteur())
+    autre = json.dumps({**json.loads(CONF), "id": "autre-client"})
+    with pytest.raises(RuntimeError, match="autre propriétaire") as refus:
+        creer({**env, "CLIENT_CONFIG": autre}, expediteur=FauxExpediteur())
+    assert "client.db" not in str(refus.value) and "sqlite" not in str(refus.value)  # l'erreur ne cite pas l'adresse
+    assert stockage.proprietaire(url) == "exemple"

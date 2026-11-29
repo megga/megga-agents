@@ -1,9 +1,12 @@
 """L'effacement d'une personne et le rejeu du registre (phase 3 de la base chez Cloudflare, docs/base-cloudflare/README.md,
 5.9), sur SQLite et sur Postgres."""
 
+import base64
+import contextlib
 import json
 import subprocess
 import sys
+import time
 
 import pytest
 from agno.run.agent import RunOutput
@@ -117,12 +120,16 @@ def test_l_empreinte_depend_de_la_cle_et_refuse_une_cle_invalide():
 def test_le_rejeu_par_la_ligne_de_commande_lit_le_registre_sur_l_entree_standard(tmp_path):
     url = f"sqlite:///{tmp_path}/b.db"
     remplir(url, atelier=False)
+    passe, garde = wamid(P2, "A1" * 10), wamid(P2, "B2" * 10)
+    assert stockage.Vus(url).nouveau(passe, time.time() - stockage.Vus.GARDE - 60) and stockage.Vus(url).nouveau(garde, time.time() - 86400)
     r = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", url], input=json.dumps({"cle": CLE, "empreintes": [effacement.empreinte(CLE, P1)]}),
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     sortie = json.loads(r.stdout.strip().splitlines()[-1])
     assert sortie["evt"] == "effacements_rejoues" and sortie["effacees"] == 1
     assert P1 not in r.stdout and P1 not in valeurs(url)
+    # À la fin du rejeu au démarrage, les identifiants de messages qui ont passé leur délai de garde s'en vont.
+    assert passe not in identifiants(url) and garde in identifiants(url)
 
 
 @pytest.mark.parametrize("genre", MOTEURS)
@@ -212,3 +219,95 @@ def test_une_regle_qui_nomme_la_personne_part_avec_elle(nouvelle, genre):
     stockage.Regles(url2).apprendre(P2, "Lui parler de la villa", "personne", "Jean Dupont")
     assert effacement.effacer(url2, P1, avant=time.time() - 3600).get("megga_regles") is None
     assert "Lui parler de la villa" in valeurs(url2)
+
+
+# Les identifiants des messages de Meta gardés contre les webhooks renvoyés (megga_vus) portent le numéro de l'expéditeur
+# (relecture des phases 1 à 3, mineurs).
+
+
+def wamid(numero: str, alea: str) -> str:
+    """Un identifiant de message comme ceux de Meta : en base64, le numéro de l'expéditeur précédé de sa longueur, puis
+    l'aléa tiré par son téléphone."""
+    chiffres = numero.lstrip("+").encode()
+    octets = b"\x1c\x18" + bytes([len(chiffres)]) + chiffres + b"\x15\x02\x00\x12\x18" + bytes([len(alea)]) + alea.encode() + b"\x00"
+    return "wamid." + base64.b64encode(octets).decode()
+
+
+def porte_le_numero(ident: str, numero: str) -> bool:
+    """Le numéro se lit-il dans l'identifiant, une fois son base64 ouvert ? Cherché ici sans le code du noyau."""
+    corps = ident.partition(".")[2]
+    with contextlib.suppress(ValueError):
+        return numero.lstrip("+").encode() in base64.b64decode(corps + "=" * (-len(corps) % 4))
+    return False
+
+
+def identifiants(url: str) -> set[str]:
+    """Les identifiants de messages que la base garde (megga_vus)."""
+    v = stockage.Vus(url)
+    with v._e.connect() as c:
+        return {i for (i,) in c.execute(select(v._t.c.id))}
+
+
+def test_le_numero_se_lit_dans_un_identifiant_de_meta():
+    exemple = "wamid.HBgLMTY1MDM4Nzk0MzkVAgASGBQzQTRBNjU5OUFFRTAzODEwMTQ0RgA="  # la forme des exemples de la documentation de Meta
+    assert wamid("+16503879439", "3A4A6599AEE03810144F") == exemple
+    assert stockage.Vus.numeros(exemple) == {"+16503879439"} and porte_le_numero(exemple, "+16503879439")
+    assert stockage.Vus.numeros(wamid(P1, "A1" * 10)) == {P1}
+    assert stockage.Vus.numeros(wamid(P1, "A1" * 10)[:40]) == {P1}  # coupé : le numéro est au début
+    # Un identifiant qui porterait deux numéros (un groupe et son membre, par exemple) : les deux se lisent.
+    deux = "wamid." + base64.b64encode(b"\x1c\x18\x12120363000000000001\x18\x0b41790000001\x15\x02\x00").decode()
+    assert stockage.Vus.numeros(deux) == {"+120363000000000001", P1}
+    for autre in ("", "wamid.", "wamid.1", "wamid.pendant", "wamid.@@@@", "wamid." + "ab" * 16, "msg-1", stockage.Vus.voile(exemple)):
+        assert stockage.Vus.numeros(autre) == set(), autre
+    # Le voile ne dit plus rien du numéro, et tient dans la colonne.
+    assert not porte_le_numero(stockage.Vus.voile(exemple), "+16503879439") and len(stockage.Vus.voile(exemple)) <= 100
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_l_effacement_ne_laisse_pas_le_numero_dans_les_identifiants_de_messages(nouvelle, genre):
+    """À l'effacement d'une personne : ses identifiants de messages sont voilés (son numéro n'y est plus, un webhook
+    renvoyé reste un doublon) ; ceux qui ont passé leur délai de garde s'en vont, les siens comme ceux des autres (la
+    purge ordinaire ne passe qu'une insertion sur 200) ; les autres identifiants restent tels quels."""
+    url = nouvelle(genre)
+    stockage.migrer(url)
+    vus = stockage.Vus(url)
+    maintenant = time.time()
+    recent, ancien, autre, vieux = wamid(P1, "A1" * 10), wamid(P1, "B2" * 10), wamid(P2, "C3" * 10), wamid(P2, "D4" * 10)
+    for ident, age in ((recent, 60), (ancien, 2 * 86400), (autre, 60), (vieux, stockage.Vus.GARDE + 60)):
+        assert vus.nouveau(ident, maintenant - age)
+    assert vus.nouveau(wamid(P1, "F6" * 10), maintenant - stockage.Vus.GARDE - 60)
+    comptes = effacement.effacer(url, P1)
+    restes = identifiants(url)
+    assert not [i for i in restes if porte_le_numero(i, P1)], "le numéro de la personne effacée reste dans megga_vus"
+    # Deux voilés (celui de deux jours aussi) ; les deux de plus de trois jours partis ; celui de l'autre personne intact.
+    assert comptes == {"megga_vus": 2} and restes == {stockage.Vus.voile(recent), stockage.Vus.voile(ancien), autre}
+    assert P1 not in effacement.personnes(url) and P2 in effacement.personnes(url)
+    # Le webhook de son dernier message, renvoyé par Meta après l'effacement : toujours un doublon. Un message neuf passe.
+    assert not vus.nouveau(recent) and not stockage.Vus(url).nouveau(ancien) and identifiants(url) == restes
+    assert not vus.nouveau(autre) and vus.nouveau(wamid(P1, "E5" * 10))
+    # Effacée de nouveau (le second passage, une minute après) : son message neuf est voilé à son tour.
+    assert effacement.effacer(url, P1) == {"megga_vus": 1} and effacement.effacer(url, P1) == {}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_le_rejeu_du_registre_voile_les_identifiants_d_avant_la_demande(nouvelle, genre):
+    """Au rejeu (une base restaurée d'avant l'effacement, ou effacée par une image d'avant) : une personne que seuls ses
+    identifiants de messages désignent encore est retrouvée par eux ; ceux d'avant la demande sont voilés, ceux des
+    messages qu'elle a envoyés en revenant restent. Le rejeu ne dépend pas de l'heure qu'il est : la migration compare
+    deux bases après deux rejeux du même registre, et un identifiant qui a passé son délai de garde n'y part pas."""
+    url = nouvelle(genre)
+    stockage.migrer(url)
+    vus = stockage.Vus(url)
+    demande = time.time() - 3600
+    d_avant, d_apres, autre, vieux = wamid(P1, "A1" * 10), wamid(P1, "B2" * 10), wamid(P2, "C3" * 10), wamid(P2, "D4" * 10)
+    for ident, quand in ((d_avant, demande - 600), (d_apres, demande + 1800), (autre, demande - 600), (vieux, demande - stockage.Vus.GARDE)):
+        assert vus.nouveau(ident, quand)
+    entree = {"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}
+    assert effacement.rejouer(url, CLE, [entree]) == {"personnes": 2, "effacees": 1, "lignes": 1}
+    restes = identifiants(url)
+    assert [i for i in restes if porte_le_numero(i, P1)] == [d_apres] and {autre, vieux} <= restes and len(restes) == 4
+    assert not vus.nouveau(d_avant) and not vus.nouveau(d_apres)
+    # Rejoué à chaque démarrage, et deux fois par une migration : plus rien, et la même base.
+    empreinte = stockage.empreintes(url)["megga_vus"]
+    assert effacement.rejouer(url, CLE, [entree]) == {"personnes": 2, "effacees": 0, "lignes": 0}
+    assert stockage.empreintes(url)["megga_vus"] == empreinte and identifiants(url) == restes

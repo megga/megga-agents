@@ -15,6 +15,14 @@ demande (plus une marge de 5 minutes) : une personne effacée qui revient plus t
 Une règle apprise « pour une personne » la nomme (packs/immobilier/travail.py) : elle part quand ce nom est l'un de
 ceux que la base lui donne (contact, partenaire), sans tenir compte de la casse ni des espaces.
 
+Les identifiants des messages de Meta déjà traités (megga_vus, contre les webhooks renvoyés) ne nomment personne par une
+colonne, mais chacun porte le numéro de son expéditeur. À l'effacement et au rejeu, ceux de la personne sont voilés
+(stockage.Vus.voile) : son numéro n'y est plus, et un webhook renvoyé reste reconnu. Les retirer rouvrirait la porte à
+un doublon de son dernier message, qui la ferait revenir dans la base. Ceux qui ont passé leur délai de garde, les siens
+comme ceux des autres, s'en vont à l'effacement et à la fin du rejeu par la ligne de commande (la purge ordinaire ne
+passe qu'une insertion sur 200). Le rejeu lui-même (rejouer) ne dépend jamais de l'heure : la migration compare deux
+bases après deux rejeux du même registre (noyau/migration.py).
+
 Limite écrite : une mention de la personne dans le texte d'un autre (un gestionnaire qui cite son numéro dans un
 message), ou une règle qui la nomme autrement (un surnom), n'est pas cherchée ; seules les colonnes qui la désignent
 le sont.
@@ -31,8 +39,9 @@ import hmac
 import json
 import re
 import sys
+import time
 
-from sqlalchemy import Float, Integer, Numeric, delete, func, or_, select, update
+from sqlalchemy import Float, Integer, Numeric, delete, func, insert, or_, select, update
 
 from noyau import stockage
 
@@ -67,6 +76,7 @@ HEURES: dict[str, str] = {
     "megga_contacts": "dernier_entrant", "megga_bloques": "quand", "megga_partenaires": "ajoute", "megga_differes": "quand",
     "megga_etats": "quand", "megga_fil": "quand", "megga_medias": "quand", "megga_rappels": "cree", "megga_regles": "cree",
     "megga_veilles": "cree", "megga_demandes": "cree", "megga_recherches": "cree", "megga_questions": "cree", "megga_releves": "note",
+    "megga_vus": "quand",
 }
 # Les lignes écrites juste après la demande (un tour en route, un message regroupé) comptent encore comme d'avant.
 MARGE_S = 300.0
@@ -115,9 +125,32 @@ def _noms(c, tables: dict, personne: str) -> set[str]:
     return {n for n in noms if len(n) >= 2}
 
 
-def effacer(url: str, personne: str, avant: float | None = None) -> dict[str, int]:
-    """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées ou
-    vidées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure (le rejeu)."""
+def _oublier_vus(c, vus) -> None:
+    """Les identifiants de messages qui ont passé leur délai de garde s'en vont, ceux de tout le monde."""
+    if vus is not None:
+        c.execute(delete(vus).where(vus.c.quand < time.time() - stockage.Vus.GARDE))
+
+
+def _voiler_vus(c, vus, personne: str, avant: float | None) -> int:
+    """Les identifiants des messages de la personne (son numéro s'y lit : stockage.Vus.numeros) remplacés par leur voile,
+    à la même heure. Rend leur nombre."""
+    if vus is None:
+        return 0
+    q = select(vus.c.id, vus.c.quand)
+    if (borne := _avant(vus, avant)) is not None:
+        q = q.where(borne)
+    siens = [(i, quand) for i, quand in c.execute(q) if personne in stockage.Vus.numeros(i)]
+    for i, quand in siens:
+        voile = stockage.Vus.voile(i)
+        c.execute(delete(vus).where(vus.c.id.in_([i, voile])))
+        c.execute(insert(vus).values(id=voile, quand=quand))
+    return len(siens)
+
+
+def effacer(url: str, personne: str, avant: float | None = None, rejeu: bool = False) -> dict[str, int]:
+    """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées,
+    vidées ou voilées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure.
+    `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas purgée)."""
     personne = _valide(personne)
     e = stockage.moteur(url)
     comptes: dict[str, int] = {}
@@ -175,11 +208,15 @@ def effacer(url: str, personne: str, avant: float | None = None) -> dict[str, in
                     if (borne := _avant(t, avant)) is not None:
                         q = q.where(borne)
                     compter(nom, c.execute(q.values({col: ""})).rowcount)
+        if not rejeu:
+            _oublier_vus(c, tables.get("megga_vus"))
+        compter("megga_vus", _voiler_vus(c, tables.get("megga_vus"), personne, avant))
     return comptes
 
 
 def personnes(url: str) -> set[str]:
-    """Toutes les personnes que la base désigne (les colonnes de A_EFFACER et A_VIDER, et `user_id` chez Agno)."""
+    """Toutes les personnes que la base désigne (les colonnes de A_EFFACER et A_VIDER, `user_id` chez Agno, et le numéro
+    que portent les identifiants de messages de megga_vus)."""
     e = stockage.moteur(url)
     vues: set[str] = set()
     with e.connect() as c:
@@ -191,13 +228,16 @@ def personnes(url: str) -> set[str]:
             for col in colonnes:
                 if col in t.c:
                     vues.update(v for (v,) in c.execute(select(t.c[col]).distinct()) if isinstance(v, str) and v)
+            if t.name == "megga_vus":
+                vues.update(n for (i,) in c.execute(select(t.c.id)) for n in stockage.Vus.numeros(i))
     return vues
 
 
 def rejouer(url: str, cle: str, entrees) -> dict:
     """Le registre rejoué sur une base restaurée : chaque personne dont l'empreinte est au registre est effacée, dans ses
     lignes d'avant la demande (plus MARGE_S). `entrees` : [{e, quand (ms)}] ; une empreinte seule (sans heure) efface tout.
-    Rend {personnes: combien de la base, effacees: combien au registre, lignes: le total des lignes touchées}."""
+    Rend {personnes: combien de la base, effacees: combien au registre, lignes: le total des lignes touchées}.
+    Le même registre rejoué sur la même base donne la même base, à toute heure."""
     registre: dict[str, float | None] = {}
     for x in entrees or []:
         e, quand = (x.get("e"), x.get("quand")) if isinstance(x, dict) else (x, None)
@@ -209,7 +249,7 @@ def rejouer(url: str, cle: str, entrees) -> dict:
     for p in sorted(toutes):
         e = empreinte(cle, p)
         if e in registre:
-            n = sum(effacer(url, p, registre[e]).values())
+            n = sum(effacer(url, p, registre[e], rejeu=True).values())
             effacees += 1 if n else 0
             lignes += n
     return {"personnes": len(toutes), "effacees": effacees, "lignes": lignes}
@@ -222,6 +262,10 @@ def principal(argv: list[str]) -> int:
     registre = json.loads(sys.stdin.read() or "{}")
     stockage.preparer(argv[2])
     resume = rejouer(argv[2], str(registre.get("cle") or ""), registre.get("entrees") or registre.get("empreintes") or [])
+    # Après le rejeu, qui ne dépend pas de l'heure : les identifiants de messages qui ont passé leur délai de garde.
+    e = stockage.moteur(argv[2])
+    with stockage.ecriture(e) as c:
+        _oublier_vus(c, next((t for t in stockage._tables(e, c).sorted_tables if t.name == "megga_vus"), None))
     print(json.dumps({"evt": "effacements_rejoues", **resume}), flush=True)
     return 0
 

@@ -7,8 +7,9 @@ import { test } from "node:test";
 import { AgentEurope } from "../src/agent.js";
 import { ALERTES_BASE, SEUILS_BASE, alertesDeLaBase } from "../src/alertes.js";
 import { Registre, empreinte } from "../src/effacements.js";
+import { servirExports } from "../src/exports.js";
 import { recevoir } from "../src/index.js";
-import { EtatRecopie, RETENTION_LIGNEE_MS, dossierDe } from "../src/recopie.js";
+import { EtatRecopie, RESTAURATION_MAX_MS, RETENTION_LIGNEE_MS, dossierDe } from "../src/recopie.js";
 import { nettoyer, nettoyerBase } from "../src/releves.js";
 import { crc32Base64, servirReserve } from "../src/reserve.js";
 import { R2Simule } from "./outils/r2.js";
@@ -419,16 +420,20 @@ test("la suppression des lignées abandonnées : seulement après la fenêtre, j
   await ecrire(r, 1);
   const e = await r.charger();
   const dossier = dossierDe({ famille: "clients", identifiant: "exercices", incarnation: e.incarnation });
-  for (const n of [1, 2]) for (let i = 1; i <= 3; i++) await o.seau.put(`${dossier}/${n}/0000/${String(i).padStart(16, "0")}-${String(i).padStart(16, "0")}.ltx`, "x");
+  for (const n of [1, 2, 3]) for (let i = 1; i <= 3; i++) await o.seau.put(`${dossier}/${n}/0000/${String(i).padStart(16, "0")}-${String(i).padStart(16, "0")}.ltx`, "x");
   await o.seau.put(`clients/autre/${"0".repeat(32)}/1/0000/x.ltx`, "x");
-  // La lignée 1 abandonnée il y a plus de 192 h, la 2 courante.
-  Object.assign(e, { lignee: 2, temoins: { 1: 1, 2: 1 }, abandonnees: [{ lignee: 1, fermee: Date.now() - RETENTION_LIGNEE_MS - 1 }] });
-  e.bail.lignee = 2;
+  // La lignée 1 abandonnée il y a plus de 192 h ; la 2, la courante, portée abandonnée elle aussi et depuis aussi longtemps
+  // (un état abîmé) ; la 3 abandonnée il y a une heure. Le conteneur est arrêté : aucun bail ne tient la courante.
+  const vieux = Date.now() - RETENTION_LIGNEE_MS - 1;
+  Object.assign(e, { lignee: 2, bail: null, temoins: { 1: 1, 2: 1, 3: 1 },
+    abandonnees: [{ lignee: 1, fermee: vieux }, { lignee: 2, fermee: vieux }, { lignee: 3, fermee: Date.now() - 3_600_000 }] });
   await r.enregistrer();
   const p = await o.a.purgerLignees();
   assert.deepEqual(p, { fichiers: 3, supprimees: [1] });
   const restantes = [...o.seau.objets.keys()];
-  assert.equal(restantes.filter((k) => k.startsWith(`${dossier}/2/`)).length, 3);
+  assert.equal(restantes.filter((k) => k.startsWith(`${dossier}/1/`)).length, 0);
+  assert.equal(restantes.filter((k) => k.startsWith(`${dossier}/2/`)).length, 3, "jamais la courante, même portée abandonnée");
+  assert.equal(restantes.filter((k) => k.startsWith(`${dossier}/3/`)).length, 3, "ni une lignée encore dans la fenêtre");
   assert.ok(restantes.includes(`clients/autre/${"0".repeat(32)}/1/0000/x.ltx`));
   assert.equal(await o.a.purgerLignees(), null, "une fois par jour");
 });
@@ -933,4 +938,182 @@ test("relecture des phases 1 à 3 : l'objet garde l'alerte d'un TXID refusé sou
   // Un faux instantané : refusé de même.
   const d = await o.a.reserveDebut({ bail: bail.id, operation: "put", niveau: 9, max: 2 ** 50 });
   assert.deepEqual([d.ok, d.code], [false, "temoin"]);
+});
+
+// Les mineurs de la relecture des phases 1 à 3 : les gardes qu'aucun essai ne tenait, et leurs corrections.
+
+test("la purge épargne chaque lignée tenue : la courante, sa source, celles du bail, d'une restauration et d'une migration en cours", async () => {
+  const { etat, h } = etatRecopie();
+  await etat.incarnation(undefined);
+  const e = await etat.charger();
+  // Huit lignées portées abandonnées, toutes sorties de la fenêtre ; sept sont encore tenues par quelque chose.
+  Object.assign(e, {
+    lignee: 2, source: 1, bail: { id: "b", lignee: 3, source: 4 },
+    restauration: { etape: "service", cible: 5, source: 6 }, migration: { etape: "copie", lignee: 7 },
+    abandonnees: [1, 2, 3, 4, 5, 6, 7, 8].map((lignee) => ({ lignee, fermee: h.t - RETENTION_LIGNEE_MS - 1 })),
+  });
+  assert.deepEqual(await etat.ligneesASupprimer(), [8]);
+  // La restauration et la migration finies : leurs lignées ne sont plus tenues.
+  e.restauration.etape = "echec";
+  e.migration.etape = "echec";
+  assert.deepEqual(await etat.ligneesASupprimer(), [5, 6, 7, 8]);
+  // Le bail retiré : les siennes non plus.
+  e.bail = null;
+  assert.deepEqual(await etat.ligneesASupprimer(), [3, 4, 5, 6, 7, 8]);
+});
+
+test("un instant ne se cherche jamais dans une lignée dont les fichiers sont supprimés", async () => {
+  const { etat, h } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 3);
+  const quand = h.t + 1000;
+  h.t += 60_000;
+  // Une restauration bascule sur la lignée 2 : la 1, abandonnée, contient encore l'instant.
+  await etat.ouvrirRestauration({ quand });
+  const b = await etat.nouveauBail("restauration");
+  const p = await etat.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2] });
+  await ecrire(etat, 1);
+  await etat.compteRenduRestauration({ bail: b.bail, secret: p.secret, compte_rendu: { ok: true, txid: 1 } });
+  await etat.retirerBail();
+  assert.equal((await etat.terminerRestauration()).bascule, true);
+  h.t += 60_000;
+  assert.equal(etat.ligneeA(quand), 1);
+  // Ses fichiers supprimés (ici à la main, avant l'heure) : l'instant, encore dans la fenêtre, n'est plus dans aucune lignée.
+  await etat.ligneeSupprimee(1);
+  assert.throws(() => etat.ligneeA(quand), /aucune lignée ne contient cet instant/);
+  await assert.rejects(etat.ouvrirRestauration({ quand }), /aucune lignée ne contient cet instant/);
+});
+
+test("l'heure du lancement du service « restauration » est celle de son démarrage, pas celle du début de l'alarme (relecture)", async () => {
+  const o = cellule();
+  const r = o.a.recopie();
+  await r.activer();
+  await o.a.pret();
+  await ecrire(r, 1);
+  // L'arrêt doux du service normal passe avant le lancement : 60 ms ici, jusqu'à trois minutes sur la plateforme.
+  o.c.signal = async () => {
+    await new Promise((f) => setTimeout(f, 60));
+    o.c.running = false;
+  };
+  const demarrer = o.c.start;
+  let depart = null;
+  o.c.start = (options) => {
+    depart = Date.now();
+    demarrer(options);
+  };
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  const debut = Date.now();
+  await o.a.alarm();
+  const lance = (await r.charger()).restauration.lance;
+  assert.ok(depart - debut >= 50, "l'arrêt doux a pris son temps avant le lancement");
+  assert.ok(lance >= depart, `lancé à ${depart}, noté à ${lance}`);
+  // Le conteneur ne paraît pas encore allumé, et rien n'est rendu : 30 s moins 10 ms après le lancement, rien n'est conclu.
+  o.c.running = false;
+  await o.a.avancerRestauration(depart + 29_990);
+  assert.equal((await r.charger()).restauration.etape, "service");
+  // Passé les 30 s, l'arrêt se constate.
+  await o.a.avancerRestauration(lance + 30_000);
+  assert.equal((await r.charger()).restauration.etape, "echec");
+});
+
+test("un service de restauration qui tourne encore après deux heures, sans compte rendu, est arrêté : la restauration échoue, la cellule reste gelée", async () => {
+  const o = cellule();
+  const r = o.a.recopie();
+  await r.activer();
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  const lance = (await r.charger()).restauration.lance;
+  // Il tourne, sans compte rendu : suivi sans rien conclure jusqu'au délai.
+  await o.a.avancerRestauration(lance + RESTAURATION_MAX_MS - 1000);
+  assert.deepEqual([o.c.running, (await r.charger()).restauration.etape], [true, "service"]);
+  await o.a.avancerRestauration(lance + RESTAURATION_MAX_MS);
+  const e = await r.charger();
+  assert.equal(o.c.running, false, "arrêté");
+  assert.deepEqual([e.restauration.etape, e.lignee], ["echec", 1]);
+  assert.match(e.restauration.raison, /aucun compte rendu/);
+  assert.ok(await o.a.gel(), "la cellule reste gelée : une personne décide");
+});
+
+test("le bail du service de restauration est retiré avant la bascule : relancé par la plateforme, il n'écrit pas dans la lignée devenue la courante", async () => {
+  const o = cellule();
+  const r = o.a.recopie();
+  await r.activer();
+  await o.a.pret();
+  await ecrire(r, 1);
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  const props = o.journal.filter((j) => j[0] === "interception").at(-1)[2].exports;
+  await ecrire(r, 1);
+  await o.a.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu: { ok: true, txid: 1 } });
+  o.c.running = false;
+  await o.a.alarm();
+  assert.equal((await r.charger()).lignee, props.lignee, "basculée sur la lignée du service");
+  // Un conteneur relancé garde son interception, donc ce bail : la réserve le refuse.
+  assert.deepEqual(await o.a.reserveBail({ bail: props.bail }), { valide: false });
+  assert.equal((await o.a.reserveDebut({ bail: props.bail, operation: "put", niveau: 0, max: 2 })).code, "bail");
+});
+
+test("l'entrée des exports n'ouvre qu'un export du genre que l'objet a demandé, un seul par demande (relecture)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T01:02:00Z") });
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  const props = await o.a.recopie().props({ famille: "clients", identifiant: "exercices", juridiction: "eu", objet: "f".repeat(64) });
+  const seau = o.a.env.EXPORTS_EU;
+  const genres = () => [...seau.objets.keys()].map((k) => k.split("/")[0]);
+  // Ce que le conteneur envoie à l'entrée des exports : un export simple, ou l'ouverture d'un envoi en plusieurs parties.
+  const exporter = (genre) => {
+    const corps = "export chiffré";
+    const entetes = { "content-length": String(Buffer.byteLength(corps)), "x-megga-sha256": createHash("sha256").update(corps).digest("hex") };
+    return servirExports(new Request(`http://exports.megga.internal/${genre}`, { method: "PUT", body: corps, headers: entetes }), { props, r2: seau, objet: o.a });
+  };
+  const ouvrir = (genre) => servirExports(new Request(`http://exports.megga.internal/${genre}/envois`, { method: "POST" }), { props, r2: seau, objet: o.a });
+  // Sans demande de l'objet : rien, ni mensuel (gardé un an sous verrou), ni quotidien.
+  const refus = await exporter("mensuel");
+  assert.equal(refus.status, 403);
+  assert.deepEqual(await refus.json(), { erreur: "genre d'export non demandé" });
+  assert.equal((await exporter("quotidien")).status, 403);
+  assert.equal((await ouvrir("mensuel")).status, 403);
+  assert.deepEqual([seau.objets.size, seau.envois.size], [0, 0]);
+  // L'objet demande un quotidien. Le conteneur tente d'abord un mensuel, envoie son quotidien, puis un second quotidien.
+  const port = o.c.getTcpPort();
+  let noyau = async (genre) => {
+    const statuts = [(await exporter(genre === "quotidien" ? "mensuel" : "quotidien")).status];
+    const r = await exporter(genre);
+    statuts.push(r.status, (await exporter(genre)).status);
+    return Response.json({ ...(await r.json()), statuts });
+  };
+  const vus = [];
+  o.c.getTcpPort = () => ({
+    fetch: async (u, options = {}) => {
+      if (new URL(u).pathname !== "/interne/exporter") return port.fetch(u, options);
+      const r = await noyau(JSON.parse(options.body).genre);
+      const d = await r.clone().json().catch(() => ({}));
+      if (d.statuts) vus.push(d.statuts);
+      return r;
+    },
+  });
+  const dernier = await o.a.exporter("quotidien");
+  assert.deepEqual(vus, [[403, 201, 403]]);
+  assert.match(dernier.cle, /^quotidien\//);
+  assert.deepEqual(genres(), ["quotidien"]);
+  // Un conteneur qui répond sans avoir rien envoyé : sa demande est finie, elle ne sert plus après coup.
+  noyau = async () => Response.json({ erreur: "export en échec" }, { status: 503 });
+  await assert.rejects(o.a.exporter("mensuel"), /export mensuel refusé/);
+  assert.equal((await exporter("mensuel")).status, 403);
+  // Un export plus long que l'attente de la porte (aucune réponse) s'envoie quand même, une fois ; en plusieurs parties ici.
+  noyau = async () => {
+    throw new Error("délai dépassé");
+  };
+  await assert.rejects(o.a.exporter("mensuel"), /délai dépassé/);
+  assert.equal((await ouvrir("mensuel")).status, 201);
+  assert.equal((await ouvrir("mensuel")).status, 403);
+  // Une heure après une demande restée sans réponse, elle ne vaut plus.
+  await assert.rejects(o.a.exporter("mensuel"), /délai dépassé/);
+  t.mock.timers.tick(3_600_000);
+  assert.equal((await exporter("mensuel")).status, 403);
+  assert.deepEqual(genres(), ["quotidien"]);
 });

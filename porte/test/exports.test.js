@@ -1,13 +1,15 @@
 // L'entrée des exports (src/exports.js) avec un R2 simulé et l'état de recopie de l'objet en mémoire.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { test } from "node:test";
-import { PARTIE_MAX, servirExports } from "../src/exports.js";
+import { EXPORT_MAX, PARTIE_MAX, servirExports } from "../src/exports.js";
 import { EXPORTS_PAR_JOUR, EtatRecopie } from "../src/recopie.js";
 import { servirReserve } from "../src/reserve.js";
 import { R2Simule } from "./outils/r2.js";
 
 const sha = (d) => createHash("sha256").update(d).digest("hex");
+// Le sceau de l'entrée (src/exports.js, sceau) : seul le détenteur du secret du bail le refait.
+const sceau = (secret, texte) => createHmac("sha256", `exports:${secret}`).update(texte).digest("base64url").slice(0, 32);
 
 async function cellule(service = "normal") {
   const stockage = new Map();
@@ -181,4 +183,60 @@ test("les corps des exports comptent dans la mémoire de l'isolat, avec ceux de 
   assert.equal((await lent).status, 400);
   const apres = await c.envoyer("/quotidien", { methode: "PUT", corps: "x", entetes: { "content-length": String(PARTIE_MAX) } });
   assert.equal(apres.status, 400, "lu, puis refusé pour sa longueur fausse : plus de 503");
+});
+
+test("le plafond de taille d'un export tient : chaque partie rend un reçu scellé avec sa taille ; au-delà, la fin est refusée et l'envoi abandonné (relecture)", async () => {
+  const c = await cellule();
+  const ouvrir = async () => (await (await c.envoyer("/quotidien/envois", { methode: "POST" })).json()).envoi;
+  const partie = async (envoi, n, corps) => (await (await c.envoyer(`/envois/${envoi}/${n}`, { methode: "PUT", corps })).json()).etag;
+  const finir = (envoi, parties) => c.envoyer(`/envois/${envoi}/fin`, { methode: "POST", corps: JSON.stringify({ parties }) });
+  const envoi = await ouvrir();
+  // Le reçu d'une partie : l'ETag de R2, la taille lue par l'entrée, un sceau.
+  const recu = await partie(envoi, 1, "abc");
+  const [etag, octets, signe] = recu.split(":");
+  assert.equal(etag, createHash("md5").update("abc").digest("hex"));
+  assert.equal(octets, "3");
+  assert.match(signe, /^[A-Za-z0-9_-]{32}$/);
+  // Un reçu retouché, l'ETag seul, le reçu d'un autre numéro ou d'un autre envoi : la fin est refusée, rien n'est écrit.
+  const autre = await ouvrir();
+  const ailleurs = await partie(autre, 1, "abc");
+  for (const faux of [`${etag}:1:${signe}`, etag, ailleurs]) assert.equal((await finir(envoi, [{ n: 1, etag: faux }])).status, 400, faux);
+  assert.equal((await finir(envoi, [{ n: 2, etag: recu }])).status, 400);
+  assert.equal(c.r2.objets.size, 0);
+  // Des parties dont les tailles scellées dépassent le plafond (ici scellées par l'essai, qui a le secret du bail, pour ne
+  // pas envoyer 4 Gio) : la fin est refusée avant d'écrire, et l'envoi abandonné.
+  const [, uploadId] = JSON.parse(Buffer.from(envoi.split(".")[0], "base64url").toString());
+  const sceller = (n, taille) => `${etag}:${taille}:${sceau(c.props.secret, `partie\n${uploadId}\n${n}\n${etag}\n${taille}`)}`;
+  assert.equal(sceller(1, 3), recu, "le sceau de l'essai est celui de l'entrée");
+  const trop = await finir(envoi, [{ n: 1, etag: sceller(1, EXPORT_MAX - 2) }, { n: 2, etag: sceller(2, 3) }]);
+  assert.equal(trop.status, 413);
+  assert.equal(c.r2.objets.size, 0);
+  assert.equal(c.r2.envois.has(uploadId), false, "l'envoi trop gros est abandonné");
+  // Au plafond juste, la fin passe (la partie, ici, ne pèse que trois octets).
+  const juste = await ouvrir();
+  const [, autreId] = JSON.parse(Buffer.from(juste.split(".")[0], "base64url").toString());
+  await partie(juste, 1, "abc");
+  const plein = `${etag}:${EXPORT_MAX}:${sceau(c.props.secret, `partie\n${autreId}\n1\n${etag}\n${EXPORT_MAX}`)}`;
+  assert.equal((await finir(juste, [{ n: 1, etag: plein }])).status, 201);
+});
+
+test("le jeton d'un envoi ne vaut que dans le dossier du propriétaire, même scellé avec le secret de son bail", async () => {
+  const c = await cellule();
+  const jeton = (cle, uploadId) => {
+    const corps = Buffer.from(JSON.stringify([cle, uploadId])).toString("base64url");
+    return `${corps}.${sceau(c.props.secret, corps)}`;
+  };
+  // Un jeton refait par l'essai pour le dossier du propriétaire : accepté, le sceau est le bon.
+  const chezSoi = `quotidien/${c.props.dossier}/20261129T010000Z-0123456789abcdef.export`;
+  const sien = await c.r2.createMultipartUpload(chezSoi);
+  assert.equal((await c.envoyer(`/envois/${jeton(chezSoi, sien.uploadId)}/1`, { methode: "PUT", corps: "abc" })).status, 200);
+  // Le même sceau sur une clé du dossier d'un autre : ni partie, ni fin, ni abandon.
+  const chezAutre = `quotidien/clients/autre/${"b".repeat(32)}/20261129T010000Z-0123456789abcdef.export`;
+  const autre = await c.r2.createMultipartUpload(chezAutre);
+  const intrus = jeton(chezAutre, autre.uploadId);
+  assert.equal((await c.envoyer(`/envois/${intrus}/1`, { methode: "PUT", corps: "abc" })).status, 403);
+  assert.equal((await c.envoyer(`/envois/${intrus}/fin`, { methode: "POST", corps: JSON.stringify({ parties: [{ n: 1, etag: "x" }] }) })).status, 403);
+  assert.equal((await c.envoyer(`/envois/${intrus}`, { methode: "DELETE" })).status, 403);
+  assert.equal(c.r2.envois.get(autre.uploadId).parties.size, 0, "rien n'est écrit dans l'envoi d'un autre");
+  assert.equal(c.r2.envois.has(autre.uploadId), true, "et il n'est pas abandonné");
 });

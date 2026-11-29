@@ -286,6 +286,39 @@ test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail 
 test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, constat 2)", async () => {
   const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
   o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  // Le démarrage lit le gel une dernière fois (rien), puis il est retenu juste avant start() : le gel arrive à ce moment.
+  let lacher;
+  const retenue = new Promise((r) => (lacher = r));
+  let retenu;
+  const justeAvant = new Promise((r) => (retenu = r));
+  let lectures = 0;
+  const lire = o.a.ctx.storage.get;
+  o.a.ctx.storage.get = async (k) => {
+    const v = await lire(k);
+    if (k === "gel" && ++lectures === 2) {
+      retenu();
+      await retenue;
+    }
+    return v;
+  };
+  const demarrage = o.a.pret();
+  await justeAvant;
+  let rendu = false;
+  const gel = o.a.geler("bascule").finally(() => (rendu = true));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(rendu, false, "le gel attend le démarrage en cours avant de rendre « fait »");
+  lacher();
+  const { arret } = await gel;
+  await demarrage;
+  // Le conteneur a démarré pendant l'appel du gel, qui l'a arrêté avant de rendre la main.
+  assert.deepEqual(o.journal.filter((j) => ["start", "signal"].includes(j[0])).map((j) => j[0]), ["start", "signal"]);
+  assert.equal(arret.tournait, true);
+  assert.equal(o.c.running, false, "aucun conteneur ne tourne quand le gel rend « fait »");
+});
+
+test("un démarrage qui attend encore l'annuaire quand le gel arrive échoue sur le gel : rien ne démarre", async () => {
+  const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
   let lacher;
   const retenue = new Promise((r) => (lacher = r));
   const environnement = o.a.environnement.bind(o.a);
@@ -304,14 +337,20 @@ test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, co
   assert.equal(arret.tournait, false);
 });
 
-test("le gel au plafond : 503, et Meta renvoie ; une alerte à 100 gardés", async () => {
+test("le gel au plafond : l'objet refuse le webhook (503) sans le garder, et l'alerte le dit perdu ; une alerte à 100 gardés", async () => {
   const o = objet();
   await o.a.geler("bascule");
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks").map((a) => a.message);
   for (let i = 0; i < 100; i++) await o.a.garderWebhookGel(`{"n":${i}}`, "s");
-  assert.equal((o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks").length, 1);
+  assert.deepEqual(alertes(), ["gel : 100 webhooks gardés"]);
   o.stock.set("gel_webhooks_n", 5000);
   const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: "{}" }));
   assert.equal(r.status, 503);
+  // Rien n'est gardé au-delà du plafond. La porte a déjà répondu à Meta, qui ne renvoie pas ce webhook (plan, R35) :
+  // seule l'alerte en garde la trace.
+  assert.equal(o.stock.get("gel_webhooks_n"), 5000);
+  assert.equal(o.stock.has("gel_webhook_5000"), false);
+  assert.deepEqual(alertes().slice(1), ["gel : 5000 webhooks gardés, les suivants sont perdus"]);
 });
 
 test("une recopie existe déjà alors que l'objet n'a pas d'incarnation : refus, jamais une base vide (revue, constat 4)", async () => {
@@ -420,4 +459,79 @@ test("un webhook du gel en erreur passagère : réessayé en tête, la liste ord
   assert.equal(essais.length, 8);
   assert.equal(await muet.a.webhooksGardes(), 2);
   assert.deepEqual(alertesWebhooks(muet), []);
+});
+
+// Les gardes du démarrage et de l'arrêt qu'aucun essai ne tenait (relecture des phases 1 à 3, les mineurs).
+
+test("une cellule gelée ne démarre pas, et son démarrage ne touche à rien : ni l'annuaire, ni l'incarnation, ni un bail", async () => {
+  const lus = [];
+  const ligne = async (sql) => (lus.push(sql), { id: "essai", zone: "europe", config: '{"id":"essai"}', incarnation: null });
+  const D1 = { prepare: (sql) => ({ bind: () => ({ first: () => ligne(sql), run: async () => (lus.push(sql), { meta: { changes: 1 } }) }) }) };
+  const o = objet({ env: { ANNUAIRE: D1 }, running: false });
+  await o.a.recopie().activer();
+  o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+  await assert.rejects(() => o.a.demarrer(), /gelée/);
+  assert.deepEqual(lus, [], "l'annuaire n'est pas consulté");
+  const e = await o.a.recopie().charger();
+  assert.deepEqual([e.incarnation, e.bail, e.retires], [null, null, []]);
+  assert.deepEqual(o.journal, []);
+});
+
+test("sous l'option B, un gel arrivé pendant l'attente du bail : rien ne démarre, et le bail tiré est retiré", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const r = o.a.recopie();
+  await r.activer();
+  const tirer = r.nouveauBail.bind(r);
+  r.nouveauBail = async (...a) => {
+    const bail = await tirer(...a);
+    // Pendant l'attente des écritures de l'ancien titulaire, une personne gèle la cellule.
+    o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+    return bail;
+  };
+  await assert.rejects(() => o.a.demarrer(), /gelée/);
+  assert.equal(o.journal.some((j) => j[0] === "start" || j[0] === "interception"), false, "rien ne démarre");
+  const e = await r.charger();
+  assert.equal(e.bail, null, "le bail tiré ne reste pas");
+  assert.equal(e.retires.length, 1, "il est retiré : la réserve le refuse");
+});
+
+test("sous l'option B, l'arrêt doux retire le bail une fois le conteneur arrêté, pas avant sa dernière recopie", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const r = o.a.recopie();
+  await r.activer();
+  await o.a.demarrer();
+  const bail = (await r.charger()).bail.id;
+  const signal = o.c.signal;
+  let pendant = null;
+  o.c.signal = async (n) => {
+    pendant = r.bailValide(bail); // sous SIGTERM, Litestream fait sa dernière recopie : son bail vaut encore
+    return signal(n);
+  };
+  const arret = await o.a.arreterEnDouceur("essai");
+  assert.equal(arret.doux, true);
+  assert.equal(pendant, true);
+  assert.equal(r.bailValide(bail), false, "retiré une fois le conteneur arrêté");
+  assert.deepEqual((await r.charger()).retires.map((x) => x.id), [bail]);
+});
+
+test("un démarrage attend la fin d'un arrêt doux en cours, puis relance : jamais « prêt » sur un conteneur qui s'arrête", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://x" });
+  let lacher;
+  const retenue = new Promise((f) => (lacher = f));
+  o.c.signal = async (n) => {
+    await retenue; // le conteneur met du temps à s'arrêter
+    o.journal.push(["signal", n]);
+    o.c.running = false;
+  };
+  const arret = o.a.arreterEnDouceur("essai");
+  let pret = false;
+  const demarrage = o.a.pret().then(() => (pret = true));
+  await new Promise((f) => setTimeout(f, 10));
+  assert.equal(pret, false, "pas prêt tant que l'arrêt est en cours");
+  lacher();
+  await demarrage;
+  await arret;
+  assert.deepEqual(o.journal.filter((j) => ["signal", "start"].includes(j[0])).map((j) => j[0]), ["signal", "start"]);
+  assert.equal(o.c.running, true, "prêt : le conteneur relancé tourne");
 });

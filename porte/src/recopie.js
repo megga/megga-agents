@@ -331,7 +331,11 @@ export class EtatRecopie {
       }
       for (const [id] of this.ticketsDe(retires)) delete e.tickets[id];
       const ancienne = e.lignee;
+      // Écrite, la lignée fermée devient la source de la neuve. Jamais écrite (en préparation), elle n'est la source de
+      // rien : elle est abandonnée, l'écriture tardive y arrive, et la porte la supprime à la fin de la fenêtre comme les
+      // autres (relecture des phases 1 à 3 : fermée sans être abandonnée, elle restait dans R2 sans limite).
       if ((e.temoins[ancienne] ?? 0) > 0) e.source = ancienne;
+      else this.abandonner(ancienne);
       e.lignee = this.ligneeSuivante();
       e.temoins[e.lignee] = 0;
       this.fermerLignee(ancienne);
@@ -670,8 +674,9 @@ export class EtatRecopie {
    * Une écriture va commencer : le bail, le témoin (niveau 0 : au-dessus du dernier accepté ; niveaux suivants :
    * au-dessus du dernier de son niveau, ce qui interdit de recréer un fichier effacé ; tous : dans la fenêtre au-dessus
    * du témoin de niveau 0) et les plafonds, ceux de la recopie et ceux des exports à part. Rend un ticket.
+   * `envoi` : le jeton d'un envoi en plusieurs parties, à sa fin ; il fait reconnaître la même fin, rejouée.
    */
-  async debut({ bail, operation, niveau = null, max = null, octets = 0 }) {
+  async debut({ bail, operation, niveau = null, max = null, octets = 0, envoi = null }) {
     const e = await this.charger();
     if (!this.bailValide(bail)) return { ok: false, code: "bail" };
     const lignee = e.bail.lignee;
@@ -687,6 +692,15 @@ export class EtatRecopie {
         await this.enregistrer();
         return { ok: false, code: "temoin", temoin };
       }
+      // La fin d'un envoi en plusieurs parties n'a pas de création seule dans R2 : la réserve regarde la clé, puis finit.
+      // Une autre écriture de la même clé, glissée entre les deux, serait écrasée, les deux acquittées (relecture des
+      // phases 1 à 3). Tant que l'une est en cours, l'autre est refusée. Deux envois simples se croisent sans risque (la
+      // création seule de R2) ; la même fin d'envoi, rejouée, passe ; une écriture déclarée depuis plus de TICKET_MS ne
+      // compte plus ; une fin sans jeton (une réserve d'avant ce contrôle, un moment après un déploiement) passe comme avant.
+      const limite = this.maintenant() - TICKET_MS;
+      const enCours = Object.values(e.tickets).filter((t) => ECRIT.has(t.operation) && t.lignee === lignee && t.niveau === niveau && t.max === max && t.depuis >= limite);
+      const croisee = operation === "complete" ? Boolean(envoi) && enCours.some((t) => t.envoi !== envoi) : enCours.some((t) => t.operation === "complete");
+      if (croisee) return { ok: false, code: "concurrent" };
     }
     const maintenant = this.maintenant();
     const minute = Math.floor(maintenant / 60_000);
@@ -709,7 +723,7 @@ export class EtatRecopie {
     if (operation === "export") c.exports = (c.exports ?? 0) + 1;
     if (operation === "envoi_export") c.envois = (c.envois ?? 0) + 1;
     const ticket = aleatoire(8);
-    e.tickets[ticket] = { bail, depuis: maintenant, operation, niveau, max, lignee };
+    e.tickets[ticket] = { bail, depuis: maintenant, operation, niveau, max, lignee, ...(envoi ? { envoi } : {}) };
     await this.enregistrer();
     return { ok: true, ticket, lignee };
   }

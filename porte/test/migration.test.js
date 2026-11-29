@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { AgentEurope } from "../src/agent.js";
 import { recevoir } from "../src/index.js";
-import { CLE_EMPREINTES, EtatRecopie } from "../src/recopie.js";
+import { CLE_EMPREINTES, EtatRecopie, MIGRATION_MAX_MS } from "../src/recopie.js";
 import { servirReserve } from "../src/reserve.js";
 import { R2Simule } from "./outils/r2.js";
 
@@ -636,4 +636,69 @@ test("relecture 2 : les alertes en cours se lisent dans GET …/base avant d'acq
   const r = await recevoir(new Request("https://porte/admin/clients/canari/base/migrer", { method: "POST", headers: { authorization: "Bearer admin" } }), env);
   assert.equal(r.status, 409);
   assert.ok((await o.a.base()).audit.some((x) => x.action === "migrer" && /refusé/.test(x.resultat)));
+});
+
+// La relecture des phases 1 à 3, les mineurs.
+
+test("l'heure du lancement du service « migration » est celle de son démarrage, pas celle du début de l'alarme (relecture)", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  await o.a.migrer();
+  // Un conteneur encore allumé à l'alarme (relancé par la plateforme) : son arrêt doux passe avant le lancement.
+  o.c.running = true;
+  o.c.signal = async () => {
+    await new Promise((f) => setTimeout(f, 60));
+    o.c.running = false;
+  };
+  const demarrer = o.c.start;
+  let depart = null;
+  o.c.start = (options) => {
+    depart = Date.now();
+    demarrer(options);
+  };
+  const debut = Date.now();
+  await o.a.alarm();
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  assert.ok(depart - debut >= 50, "l'arrêt doux a pris son temps avant le lancement");
+  assert.ok(lance >= depart, `lancé à ${depart}, noté à ${lance}`);
+  // Le conteneur ne paraît pas encore allumé, et rien n'est rendu : 30 s moins 10 ms après le lancement, rien n'est conclu.
+  o.c.running = false;
+  await o.a.avancerMigration(depart + 29_990);
+  assert.equal((await o.a.recopie().charger()).migration.etape, "copie");
+});
+
+test("le bail du service « migration » est retiré à la fin de chaque étape, avant sa conclusion : relancé par la plateforme, il ne vaut plus rien", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const copie = dernierService(o).props;
+  await servirEtape(o, copieReussie(1), { txid: 1 });
+  await o.a.alarm(); // la copie conclue ; la vérification n'est pas encore lancée
+  assert.equal((await o.a.recopie().charger()).migration.etape, "verification");
+  assert.deepEqual(await o.a.reserveBail({ bail: copie.bail }), { valide: false });
+  await o.a.alarm(); // la vérification lancée
+  const verification = dernierService(o).props;
+  await servirEtape(o, verificationReussie());
+  await o.a.alarm(); // la bascule
+  assert.equal((await o.a.recopie().charger()).migration.etape, "basculee");
+  assert.deepEqual(await o.a.reserveBail({ bail: verification.bail }), { valide: false });
+});
+
+test("un service de migration qui tourne encore après deux heures, sans compte rendu, est arrêté : l'étape échoue", async () => {
+  const o = cellule();
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  // Le service a appelé la réserve (il n'est pas muet), puis ne rend jamais compte.
+  const { props } = dernierService(o);
+  await o.a.recopie().pourReserve({ bail: props.bail, remettre: true, protocoles: [1, 2, 3] });
+  const lance = (await o.a.recopie().charger()).migration.lance;
+  await o.a.avancerMigration(lance + MIGRATION_MAX_MS - 1000);
+  assert.deepEqual([o.c.running, (await o.a.recopie().charger()).migration.etape], [true, "copie"]);
+  await o.a.avancerMigration(lance + MIGRATION_MAX_MS);
+  const m = (await o.a.recopie().charger()).migration;
+  assert.equal(o.c.running, false, "arrêté");
+  assert.deepEqual([m.etape, m.echouee_a], ["echec", "copie"]);
+  assert.match(m.raison, /aucun compte rendu/);
 });

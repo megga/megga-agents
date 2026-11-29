@@ -215,7 +215,17 @@ def _valeur_egale(x, y) -> bool:
             return decimal.Decimal(str(x)) == decimal.Decimal(str(y))
         except decimal.InvalidOperation:
             return False
-    return x == y
+    if x == y:
+        return True
+    # Dans un JSON, un réel d'au moins 1e16 relu par SQLite et l'entier que JSONB garde à sa place (stockage._canon) : le
+    # même nombre, que l'égalité de Python sépare. La comparaison ne signale pas un écart que les empreintes ne voient pas.
+    if isinstance(x, dict) and isinstance(y, dict):
+        return x.keys() == y.keys() and all(_valeur_egale(x[k], y[k]) for k in x)
+    if isinstance(x, list) and isinstance(y, list):
+        return len(x) == len(y) and all(map(_valeur_egale, x, y))
+    if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+        return stockage._canon(x) == stockage._canon(y)
+    return False
 
 
 def egales(a: dict, b: dict) -> bool:

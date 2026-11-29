@@ -93,6 +93,12 @@ IDENTIFIANT = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 DELAI_MIGRATION_S = float(os.environ.get("MEGGA_DELAI_MIGRATION_S", "3600"))
 INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$")
 CLE_DONNEES = re.compile(r"^[0-9a-f]{64}$")
+# Les services que l'objet demande (porte/src/recopie.js, SERVICES) ; sans service nommé, le service normal.
+SERVICES = (None, "normal", "restauration", "migration")
+# La sortie d'un sous-processus (Litestream, le noyau) se lit en texte sans jamais lever : un octet hors UTF-8 y devient
+# U+FFFD. Lu en strict, il tuait l'amorce au milieu du relais des journaux, ou le fil du relais en silence, et Litestream
+# restait bloqué sur son tube plein.
+EN_TEXTE = {"text": True, "errors": "replace"}
 
 
 def journal(evt: str, **champs) -> None:
@@ -190,6 +196,8 @@ def etat_reserve(arret: threading.Event | None = None) -> dict:
         raise Refus(f"réserve muette ({derniere})")
     if e.get("v") not in PROTOCOLES or not e.get("ok"):
         raise Refus("réserve d'une version d'échange inconnue")
+    if e.get("service") not in SERVICES:  # jamais servi comme le service normal : rien n'est ouvert
+        raise Refus("réserve : service inconnu")
     for k in ("lignee", "temoin"):
         if not isinstance(e.get(k), int) or e[k] < 0:
             raise Refus(f"réserve : {k} invalide")
@@ -253,7 +261,7 @@ def rejouer_effacements(base: str, registre: dict) -> dict:
         return {"effacees": 0, "duree_s": 0.0}
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", f"sqlite:///{base}"], input=json.dumps(registre),
-                       capture_output=True, text=True, timeout=600, env=_sans_recopie())
+                       capture_output=True, **EN_TEXTE, timeout=600, env=_sans_recopie())
     if p.returncode != 0:
         journal("effacements_echec", code=p.returncode)
         raise Refus("le registre d'effacements n'a pas pu être rejoué")
@@ -326,7 +334,7 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
         args += ["-timestamp", quand]
     fd = tube(configuration(base, lecture, secret))
     try:
-        proc = subprocess.Popen(args + ["-config", f"/dev/fd/{fd}", base], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        proc = subprocess.Popen(args + ["-config", f"/dev/fd/{fd}", base], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **EN_TEXTE,
                                 env=_sans_neon())
     finally:
         os.close(fd)
@@ -381,7 +389,7 @@ def importer_export(base: str, r: dict) -> dict:
     clé de données (par l'entrée standard, jamais en argument ni dans un environnement) et l'importe dans la base vide."""
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.sauvegarde", "restaurer", f"sqlite:///{base}", str(r["export"]), str(r.get("proprietaire") or "")],
-                       input=str(r["cle_donnees"]) + "\n", capture_output=True, text=True, timeout=3600, env=_sans_recopie())
+                       input=str(r["cle_donnees"]) + "\n", capture_output=True, **EN_TEXTE, timeout=3600, env=_sans_recopie())
     if p.returncode != 0:
         raison = "?"
         for ligne in reversed(p.stderr.strip().splitlines()):
@@ -416,7 +424,7 @@ def recopier_et_finir(base: str, etat: dict, arret: threading.Event) -> int:
     socket, dossier = _socket_de(base)
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     p = subprocess.Popen([LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}"], pass_fds=(fd,), cwd=dossier,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, env=_sans_neon())
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **EN_TEXTE, bufsize=1, env=_sans_neon())
     os.close(fd)
     def relayer_journal():
         for ligne in p.stdout:
@@ -504,7 +512,7 @@ def migrer(action: str, base: str, proprietaire: str | None, entree: dict) -> di
     remonte (jamais la sortie d'erreur entière : une trace peut citer l'adresse de Neon)."""
     args = [sys.executable, "-m", "noyau.migration", action, f"sqlite:///{base}"] + ([proprietaire] if proprietaire else [])
     try:
-        p = subprocess.run(args, input=json.dumps(entree), capture_output=True, text=True, timeout=DELAI_MIGRATION_S, env=_sans_recopie(neon=True))
+        p = subprocess.run(args, input=json.dumps(entree), capture_output=True, **EN_TEXTE, timeout=DELAI_MIGRATION_S, env=_sans_recopie(neon=True))
     except subprocess.TimeoutExpired:
         raise Refus(f"migration ({action}) trop longue") from None
     if p.returncode != 0:
@@ -639,7 +647,7 @@ def servir(base: str, etat: dict, restauration_s: float | None = None, arret: th
     # fait sa dernière recopie.
     proc.append(subprocess.Popen(
         [LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}", "-exec", f"{sys.executable} -m noyau"],
-        pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, cwd=dossier_travail,
+        pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **EN_TEXTE, bufsize=1, cwd=dossier_travail,
         start_new_session=True,
     ))
     os.close(fd)

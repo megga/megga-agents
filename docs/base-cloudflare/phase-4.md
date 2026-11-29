@@ -273,9 +273,52 @@ Demandée par Julien avant toute fusion. Quatre relectures indépendantes du cod
 
 **À vérifier sur le banc** (un redéploiement, sur l'accord de Julien) : G1 sous Linux, l'amorce premier processus du conteneur (prouvé sur le Mac seulement) ; I4 : qu'un instantané de Litestream ne dépasse jamais le témoin de niveau 0 de plus de 100 TXID (sinon il est refusé une fois, avec une alerte à tort).
 
-**Non traité** : les 20 mineurs du rapport, dont les quatorze gardes de sécurité qu'aucun essai ne couvre. La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258.
+**Les mineurs** : traités ensuite (5.7). La PR 256 seule porte deux défauts déjà corrigés ici : elle ne se déploie pas sans la 258.
 
 Suites après les corrections, les deux lots réunis : SQLite avec Litestream 772 réussis, 24 sautés (765 et 22 avant) ; Postgres local avec Litestream 859 réussis, 4 sautés (848 et 4) ; la porte 178 réussis (170).
+
+### 5.7 Les mineurs de la même relecture, et leurs corrections (29.11.2026)
+
+Sur l'accord de Julien (« Les mineurs d'abord »), avant de confirmer G1 et I4 sur le banc. En deux lots (la porte ; le noyau), chaque correction avec un essai rouge sur le code d'avant (`8bf2205`), prouvé dans une copie ; les gardes qui n'avaient pas d'essai, prouvées par mutation (la garde retirée, l'essai échoue). Une consigne : un mineur dont la correction pourrait refuser une opération légitime est laissé et écrit, plutôt qu'une régression.
+
+**La porte**
+
+| Constat | Correction |
+|---|---|
+| Une fin d'envoi en plusieurs parties pouvait écraser un fichier LTX déjà accepté | tant qu'une fin d'envoi est en cours sur une clé, toute autre écriture de cette clé reçoit 503 (`MEGGA-CONCURRENT`), et inversement ; la même fin rejouée passe ; deux envois simples se croisent toujours (la création seule de R2) |
+| L'horodatage d'un fichier de Litestream accepté même antidaté | **laissé** : Litestream date un compactage de son dernier fichier source, donc légitimement dans le passé, sans limite après un long arrêt ; aucune borne n'est sûre (R43) |
+| L'ouverture d'un envoi en plusieurs parties n'était pas comptée | déclarée à l'objet : le bail vérifié, comptée dans le débit des écritures |
+| Le plafond de taille d'un export seulement journalisé ; le conteneur choisissait le genre (« mensuel », un an sous verrou) | chaque partie rend un reçu scellé (son ETag et sa taille) : à la fin, une somme au-delà de 4 Gio est refusée (413) et l'envoi abandonné ; l'entrée n'ouvre qu'un export du genre que l'objet a demandé (`exporter`), une fois par demande |
+| Une lignée en préparation fermée par une attente expirée n'était jamais supprimée de R2 | abandonnée tout de suite, donc supprimée après 192 heures comme les autres |
+| L'heure de lancement d'un service (restauration, migration) était celle du début de l'alarme | l'heure réelle du lancement |
+| Quatorze gardes de sécurité sans essai (l'objet, la réserve, les exports) | un essai chacune, rouge quand la garde est retirée |
+| Six titres d'essais qui disaient plus que l'essai | les essais prouvent leur titre |
+
+**Le noyau**
+
+| Constat | Correction |
+|---|---|
+| Un octet hors UTF-8 dans les journaux relayés tuait l'amorce | la sortie des sous-processus se lit sans jamais lever (un octet illisible devient U+FFFD), aux six lectures de l'amorce |
+| Un service inconnu était servi comme le service normal | refusé avant tout effacement local (seuls `normal`, `restauration`, `migration`, ou aucun) |
+| `megga_vus` gardait l'identifiant des messages d'une personne effacée, qui porte son numéro | à l'effacement et au rejeu, ses identifiants sont voilés (leur SHA-256) : son numéro n'y est plus, et un webhook renvoyé par Meta reste reconnu comme un doublon ; ce qui a passé ses trois jours part à l'effacement et après le rejeu. Le rejeu ne dépend jamais de l'heure (la migration compare deux rejeux) |
+| Un réel d'au moins 1e16 dans un JSON : deux empreintes pour deux bases égales après un passage par Postgres | un réel entier vaut l'entier de son écriture la plus courte (celui que JSONB garde) ; un entier reste exact ; la comparaison ligne à ligne suit |
+| Une donnée qui ressemblait aux marques de l'export ou des empreintes | enveloppée (la marque `tel` à l'export, `$e` dans l'empreinte) : elle fait l'aller et retour telle quelle ; les autres valeurs sortent comme avant |
+| `journal_mode=WAL` posé avant `busy_timeout` | `busy_timeout` en premier |
+| Au format 1, l'import ignorait le propriétaire de la cible | la garde de la cible vaut pour tous les formats |
+| La migration des tables sans `lock_timeout` sous Postgres | 30 s ; au-delà, rien n'est changé, le démarrage échoue, et la migration se rejoue au démarrage suivant |
+| `Questions.repondre` lisait hors de la transaction | lecture et écriture dans la même `ecriture`, la ligne verrouillée |
+| Un autre propriétaire dans la base n'arrêtait pas le démarrage | le noyau refuse de démarrer |
+| Trois essais qui ne prouvaient pas leur titre | ils le prouvent (dont le registre rejoué par le service de restauration lui-même) |
+
+**Ce qui change en production, à savoir avant « Fusionne et déploie »**
+- Le premier démarrage de chaque cellule sur la nouvelle image pose son propriétaire dans sa base Neon. Une cellule dont la base garde déjà un autre propriétaire **ne démarre plus** (avant : une erreur au journal, et elle servait). Deux cellules qui partageraient une base, un client renommé ou une base copiée d'un autre client pour un essai : à vérifier avant le déploiement.
+- Une migration des tables qui n'obtient pas un verrou en 30 s fait échouer le démarrage ; il se rejoue au suivant (avant : elle attendait, et toutes les requêtes derrière elle).
+- L'atelier (phase 5) n'a pas encore de demande d'export : sur l'option B, ses exports seraient refusés ; à faire avec sa phase.
+- Un export à cheval sur un redémarrage de l'objet échoue une fois et repart 30 minutes plus tard (la demande est gardée en mémoire).
+
+**Laissé, et écrit** : la date des fichiers de Litestream (R43) ; l'identifiant d'un message de Meta d'une autre forme n'est pas reconnu (un format que Meta ne décrit pas) : il reste ses trois jours ; seul `Fil.noter` assainit à l'écriture (I7) ; `_completer` (les colonnes ajoutées) n'a pas le `lock_timeout` ; une écriture rejouée reconnue identique n'avance pas le témoin (rattrapé au fichier suivant).
+
+Suites, les deux lots réunis : SQLite avec Litestream 790 réussis, 27 sautés (772 et 24 avant) ; Postgres local avec Litestream 889 réussis, 4 sautés (859 et 4) ; la porte 203 réussis (178).
 
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 

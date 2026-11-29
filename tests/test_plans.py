@@ -1,12 +1,14 @@
 """Les plans des requêtes d'un tour sous SQLite (plan de la base chez Cloudflare, 5.8) : aucune ne parcourt une table
 entière ; et les index de 5.8 posés dans une base d'avant par la migration de la version 3, sur les deux moteurs."""
 
+import threading
+
 import pytest
 from sqlalchemy import inspect, text
 
 from noyau import stockage
 from plans_du_tour import COMME_FSP, jouer, parcours, plans
-from test_portabilite import MOTEURS, nouvelle  # noqa: F401 (fixture)
+from test_portabilite import MOTEURS, PG, nouvelle  # noqa: F401 (fixture)
 
 
 def test_aucune_requete_d_un_tour_ne_parcourt_une_table(tmp_path, monkeypatch):
@@ -49,3 +51,50 @@ def test_la_version_3_remplace_les_index_d_une_base_d_avant(nouvelle, genre):
     # Les classes s'en servent comme avant.
     stockage.Fil(url).noter("+41790000000", "recu", "texte", "bonjour")
     assert stockage.Fil(url).messages("+41790000000")[0]["texte"] == "bonjour"
+
+
+@PG
+def test_la_migration_n_attend_pas_sans_fin_derriere_une_lecture_longue(nouvelle, monkeypatch):
+    """Sous Postgres, la version 3 retire des index (DROP INDEX : un verrou exclusif sur la table). Derrière une lecture
+    longue elle attendait sans limite, et toutes les requêtes de la table derrière elle. Passé le délai, elle échoue en
+    entier : rien n'est changé, le démarrage échoue, et elle se rejoue au démarrage suivant."""
+    url = nouvelle("postgres")
+    stockage.migrer(url)
+    stockage.Fil(url)
+    e = stockage.moteur(url)
+    with e.begin() as c:  # la base telle que la laissait la version 2 : l'index d'une colonne, que la version 3 retire
+        c.execute(text('CREATE INDEX "ix_ai_megga_fil_personne" ON "ai"."megga_fil" (personne)'))
+        c.execute(text('UPDATE "ai".megga_schema SET version = 2'))
+
+    def etat():
+        with e.connect() as c:
+            version = c.execute(text('SELECT version FROM "ai".megga_schema')).scalar()
+            return version, {i["name"] for i in inspect(c).get_indexes("megga_fil", schema="ai")}
+
+    avant = etat()
+    assert avant[0] == 2 and "ix_ai_megga_fil_personne" in avant[1]
+    monkeypatch.setattr(stockage, "VERROU_MIGRATION", "300ms", raising=False)
+    issue: dict = {}
+
+    def migrer():
+        try:
+            issue["version"] = stockage.migrer(url)
+        except Exception as err:  # remontée au fil principal
+            issue["erreur"] = err
+
+    fil = threading.Thread(target=migrer)
+    lecteur = e.connect()
+    lecteur.execute(text('SELECT count(*) FROM "ai"."megga_fil"'))  # une lecture longue : sa transaction garde la table
+    fil.start()
+    try:
+        fil.join(10)
+        attend = fil.is_alive()
+        if not attend:
+            assert etat() == avant, "rien n'est changé : ni la version, ni un index"
+    finally:
+        lecteur.close()
+        fil.join(30)
+    assert not attend, "la migration attend derrière la lecture longue, sans délai"
+    assert isinstance(issue.get("erreur"), RuntimeError) and "verrou" in str(issue["erreur"]), issue
+    # Au démarrage suivant, la lecture finie : la migration se rejoue en entier.
+    assert stockage.migrer(url) == 3 and etat() == (3, {"ix_megga_fil_personne_quand"})

@@ -103,7 +103,10 @@ _VERROU = threading.Lock()
 # Les réglages de SQLite, posés sur chaque connexion dès la création du moteur (plan de la base chez Cloudflare,
 # docs/base-cloudflare/README.md, section 5.5). Avant, Agno posait les clés étrangères et le WAL à la création de sa
 # base seulement : les connexions ouvertes avant (stockage.migrer) n'avaient pas les clés étrangères.
-REGLAGES_SQLITE = ("PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA busy_timeout=5000",
+# busy_timeout en premier : le passage en WAL d'une base neuve demande un verrou, et sans délai déjà posé une connexion
+# qui arrive pendant l'écriture d'une autre échoue tout de suite (« database is locked »). Le pilote en pose un de
+# lui-même à l'ouverture (5 s) ; les réglages ne comptent pas sur lui.
+REGLAGES_SQLITE = ("PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL",
                    "PRAGMA foreign_keys=ON", "PRAGMA secure_delete=ON")
 
 
@@ -295,6 +298,12 @@ def base_agno(url: str):
     return PostgresDb(db_engine=e)
 
 
+# Les marques de l'export, pour ce que le JSON n'écrit pas : {"$t": genre, "v": valeur}. Un JSON de la base qui a lui-même
+# cette forme (une colonne JSON d'Agno) sort enveloppé dans la marque « tel », et l'import le rend tel quel : sans elle,
+# il devenait un null, une date ou des octets, ou faisait refuser l'import. Les autres valeurs sortent comme avant.
+_GENRES = frozenset({"jnull", "date", "decimal", "octets", "tel"})
+
+
 def _en_json(v: Any) -> Any:
     if v is JSON_NUL:
         return {"$t": "jnull", "v": None}
@@ -306,11 +315,15 @@ def _en_json(v: Any) -> Any:
         return str(v)
     if isinstance(v, (bytes, bytearray, memoryview)):
         return {"$t": "octets", "v": base64.b64encode(bytes(v)).decode()}
+    if isinstance(v, dict) and set(v) == {"$t", "v"} and isinstance(v["$t"], str) and v["$t"] in _GENRES:
+        return {"$t": "tel", "v": v}
     return v
 
 
 def _depuis_json(v: Any) -> Any:
     if isinstance(v, dict) and set(v) == {"$t", "v"}:
+        if v["$t"] == "tel":
+            return v["v"]
         if v["$t"] == "date":
             return dt.datetime.fromisoformat(v["v"])
         if v["$t"] == "decimal":
@@ -610,6 +623,12 @@ def _ecrire_export(f, e: Engine, c, meta: MetaData, ignorees: list[str], proprie
 # Les empreintes des tables (plan, 6.2, étape 4) : identiques sur SQLite et sur Postgres pour les mêmes données.
 
 
+# Les marques de _canon, pour ce qui n'est pas du JSON : un dictionnaire d'une seule clé, parmi celles-ci. Un dictionnaire
+# de la base qui a cette forme est enveloppé ({"$e": …}) : une colonne JSON qui vaut {"$j": null} n'a pas l'empreinte
+# d'un null JSON.
+_MARQUES = frozenset({"$j", "$d", "$t", "$o", "$e"})
+
+
 def _canon(v: Any, racine: bool = True) -> Any:
     """Une valeur sous une forme qui ne dépend pas du moteur : un booléen de colonne en 0 ou 1 (BOOLEAN sous Postgres,
     INTEGER sous SQLite), mais un booléen dans un JSON reste un booléen (true n'est pas 1) ; un nombre entier en entier
@@ -621,13 +640,19 @@ def _canon(v: Any, racine: bool = True) -> Any:
     if isinstance(v, bool):
         return int(v) if racine else v
     if isinstance(v, float):
-        return int(v) if math.isfinite(v) and v.is_integer() and abs(v) < 2**53 else v
+        if not (math.isfinite(v) and v.is_integer()):
+            return v
+        # Un réel entier vaut l'entier de son écriture la plus courte : sa valeur exacte sous 2**53. À partir de 1e16, cette
+        # écriture passe en puissance de dix (1e+16), et JSONB la garde en entier (2.0**60 y devient 1152921504606847000)
+        # quand SQLite relit un réel : les deux ont la même empreinte. Un entier, lui, reste exact.
+        return int(v) if abs(v) < 2**53 else int(decimal.Decimal(repr(v)))
     if isinstance(v, decimal.Decimal):
         if v == v.to_integral_value():
             return int(v)
         return _canon(float(v)) if decimal.Decimal(repr(float(v))) == v else {"$d": str(v)}
     if isinstance(v, dict):
-        return {str(k): _canon(x, False) for k, x in v.items()}
+        d = {str(k): _canon(x, False) for k, x in v.items()}
+        return {"$e": d} if len(d) == 1 and next(iter(d)) in _MARQUES else d
     if isinstance(v, (list, tuple)):
         return [_canon(x, False) for x in v]
     if isinstance(v, (dt.datetime, dt.date, dt.time)):
@@ -724,6 +749,8 @@ def migree(url: str) -> bool:
 
 # La version des tables d'avant les migrations (lot 6) : une base qui les a sans megga_schema en est là.
 VERSION_DE_DEPART = 1
+# Sous Postgres, le temps laissé à une étape de migration pour obtenir un verrou (le même que pour l'import).
+VERROU_MIGRATION = "30s"
 
 
 def migrer(url: str, version: int | None = None, etapes: dict | None = None, _relu: bool = False) -> int:
@@ -731,6 +758,8 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
 
     Refuse une base migrée au-delà de la version suivante : deux versions sont soutenues à la fois.
     `version` et `etapes` remplacent SCHEMA_VERSION et ETAPES (essais).
+    Sous Postgres, une étape qui n'obtient pas un verrou en VERROU_MIGRATION fait échouer toute la migration : rien n'est
+    changé (une seule transaction), le démarrage échoue, et elle se rejoue au démarrage suivant.
     """
     from sqlalchemy import inspect
 
@@ -756,6 +785,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
             actuelle = int(actuelle)
             if actuelle > cible + 1:
                 raise BaseTropRecente(f"base à la version {actuelle}, image à la {cible} : trop ancienne pour cette base")
+            if cible > actuelle and e.dialect.name == "postgresql":
+                # Une étape demande des verrous exclusifs sur des tables en service (DROP INDEX, ALTER TABLE) : derrière
+                # une lecture longue elle attendrait, et toutes les requêtes de la table derrière elle. Posé après le
+                # verrou consultatif : un démarrage attend sans limite la migration qu'un autre mène.
+                c.execute(text(f"SET LOCAL lock_timeout = '{VERROU_MIGRATION}'"))
             for n in range(actuelle + 1, cible + 1):
                 etapes[n](c, schema)
             if cible > actuelle:
@@ -766,6 +800,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
         if _relu:
             raise
         return migrer(url, version, etapes, _relu=True)
+    except DBAPIError as err:
+        if getattr(getattr(err, "orig", None), "sqlstate", None) != "55P03":  # lock_not_available : le délai du verrou
+            raise
+        raise RuntimeError(f"migration des tables : un verrou n'a pas été obtenu en {VERROU_MIGRATION} ; rien n'est changé, "
+                           "elle se rejoue au démarrage suivant") from None
 
 
 def preparer(url: str) -> None:
@@ -857,7 +896,8 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
 
     Les gardes, puisque l'import efface la cible :
       - le propriétaire : celui de l'export (lu dans la base source) doit être celui que garde la cible, et celui que
-        donne l'appelant (`proprietaire`) ; un export d'un autre client est refusé ;
+        donne l'appelant (`proprietaire`) ; un export d'un autre client est refusé ; un export au format 1 ne dit pas
+        le sien : celui que garde la cible doit alors être celui que donne l'appelant ;
       - un export sans aucune ligne de données (les versions des tables et le propriétaire n'en sont pas) ne remplace
         pas une base qui en a (une source mal tapée, ou une base démarrée sans rien), sauf `forcer` ;
       - un export au format 1 (sans ligne de fin, sa complétude ne se vérifie pas) seulement avec `ancien_format`.
@@ -879,6 +919,7 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
             raise ValueError("export d'un format inconnu")
         if format_ == 1 and not ancien_format:
             raise ValueError("export au format 1 : sa complétude ne se vérifie pas (ancien_format=True pour le recharger)")
+        de_la_cible = _proprietaire_lu(c, meta)
         if format_ >= 2:
             annoncees = entete.get("tables")
             if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
@@ -888,11 +929,15 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
                     raise ValueError(f"table hors de la liste dans l'export : {nom}")
                 if nom not in tables:
                     raise ValueError(f"table absente de la base cible : {nom}")
-            de_l_export, de_la_cible = entete.get("proprietaire"), _proprietaire_lu(c, meta)
+            de_l_export = entete.get("proprietaire")
             if proprietaire is not None and de_l_export != proprietaire:
                 raise ValueError("export d'un autre propriétaire que la base cible")
             if de_la_cible is not None and de_l_export != de_la_cible:
                 raise ValueError("export d'un autre propriétaire que celui de la base cible")
+        # La garde de la cible vaut pour tous les formats : un export au format 1 ne dit pas son propriétaire, mais la
+        # base qu'il viderait garde le sien, et l'appelant dit pour qui il importe.
+        if proprietaire is not None and de_la_cible is not None and de_la_cible != proprietaire:
+            raise ValueError("la base cible garde un autre propriétaire que celui donné")
         if e.dialect.name == "postgresql":  # aucune écriture pendant l'import ; une session oubliée ne le bloque pas sans fin
             c.execute(text("SET LOCAL lock_timeout = '30s'"))
             noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
@@ -1559,18 +1604,20 @@ class Questions:
         return dict(l._mapping) if l else None
 
     def repondre(self, ident: str, reponse: str | None, prise: bool = False) -> None:
-        """La réponse du gestionnaire (ajoutée à la précédente, pour un complément), ou sa prise en charge : plus de suivi."""
+        """La réponse du gestionnaire (ajoutée à la précédente, pour un complément), ou sa prise en charge : plus de suivi.
+        La réponse d'avant est lue et complétée dans une même transaction, la ligne verrouillée (ADR-009) : deux
+        compléments au même instant restent tous les deux."""
         t = self._t
-        q = self.lire(ident)
-        if q is None:
-            return
-        valeurs: dict = {"prevenir": None}
-        if prise:
-            valeurs["prise"] = time.time()
-        if reponse:
-            valeurs["reponse"] = f"{q['reponse']}\n{reponse}" if q["reponse"] else reponse
         with ecriture(self._e) as c:
-            c.execute(update(t).where(t.c.id == q["id"]).values(**valeurs))
+            q = c.execute(select(t.c.id, t.c.reponse).where(t.c.id == str(ident).upper()).with_for_update()).first()
+            if q is None:
+                return
+            valeurs: dict = {"prevenir": None}
+            if prise:
+                valeurs["prise"] = time.time()
+            if reponse:
+                valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
+            c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
 
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
         t = self._t
@@ -2480,7 +2527,10 @@ class Installations:
 
 class Vus:
     """Les identifiants des messages de Meta déjà traités (table megga_vus) : Meta renvoie un webhook en cas de doute,
-    et un message déjà lu avant un redémarrage du conteneur ne reçoit pas deux réponses. Gardés trois jours."""
+    et un message déjà lu avant un redémarrage du conteneur ne reçoit pas deux réponses. Gardés trois jours.
+
+    Un identifiant de Meta porte le numéro de son expéditeur (numeros). À l'effacement d'une personne
+    (noyau/effacement.py), les siens sont voilés (voile) : le numéro n'y est plus, et un webhook renvoyé reste un doublon."""
 
     GARDE = 3 * 86400
 
@@ -2488,16 +2538,43 @@ class Vus:
         self._e, self._t = _table(url, "megga_vus", Column("id", String(100), primary_key=True), Column("quand", Float, nullable=False, index=True))
         self._n = 0
 
+    @staticmethod
+    def numeros(ident: str) -> set[str]:
+        """Les numéros (« +41… ») que porte l'identifiant d'un message de Meta : après « wamid. », du base64 où le numéro
+        de la personne est écrit en chiffres, précédé de leur nombre. Meta ne décrit pas ce format : il est lu sur ses
+        identifiants, et peut changer ; un identifiant d'une autre forme ne rend rien."""
+        if not isinstance(ident, str) or not ident.startswith("wamid."):
+            return set()
+        corps = ident[len("wamid."):].rstrip("=")
+        try:
+            octets = base64.b64decode(corps[: len(corps) // 4 * 4], validate=True)
+        except ValueError:
+            return set()
+        champs = ((n, octets[i + 1:i + 1 + n]) for i, n in enumerate(octets) if 6 <= n <= 20)
+        return {"+" + chiffres.decode() for n, chiffres in champs if len(chiffres) == n and chiffres.isdigit()}
+
+    @staticmethod
+    def voile(ident: str) -> str:
+        """Un identifiant sous une forme qui ne dit plus rien de son expéditeur et que nouveau reconnaît encore : son
+        SHA-256. L'identifiant porte aussi un aléa tiré par le téléphone : le numéro ne s'y retrouve pas par essais."""
+        return "sha256:" + hashlib.sha256(ident.encode("utf-8", "replace")).hexdigest()
+
     def nouveau(self, ident: str, maintenant: float | None = None) -> bool:
         if not ident:
             return True
         maintenant = time.time() if maintenant is None else maintenant
         self._n += 1
+        ident = ident[:100]
         try:
             with ecriture(self._e) as c:
                 if self._n % 200 == 1:
                     c.execute(delete(self._t).where(self._t.c.quand < maintenant - self.GARDE))
-                c.execute(insert(self._t).values(id=ident[:100], quand=maintenant))
+                c.execute(insert(self._t).values(id=ident, quand=maintenant))
+                # Déjà traité, puis voilé à l'effacement de son expéditeur : un doublon. Cherché après l'insertion, qui
+                # attend sous Postgres la fin d'un effacement en cours : aucun doublon ne passe entre les deux.
+                if c.execute(select(self._t.c.id).where(self._t.c.id == self.voile(ident))).first() is not None:
+                    c.execute(delete(self._t).where(self._t.c.id == ident))
+                    return False
             return True
         except IntegrityError:
             return False
