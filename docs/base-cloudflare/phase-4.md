@@ -1,8 +1,8 @@
 # Phase 4 : la migration du plan de données, compte rendu
 
-28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Fusionné dans `main` le 29.11.2026 (PR 258), sur l'ordre de Julien ; rien n'est déployé en production. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché.
+28.11.2026 ; l'essai sur le banc le 29.11.2026 (2.5). Plan : [README.md](README.md), sections 6.1 à 6.3 et 7 ; ADR-017 et 018. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 11. Fusionné dans `main` le 29.11.2026 (PR 258) et déployé le même jour, sur l'ordre de Julien (5.12) ; aucune cellule n'est passée à l'option B. Chez Neon, en production : deux lectures du seul catalogue (2.3), puis un `SELECT 1` (2.5), chaque fois en session en lecture seule. Les écritures de l'essai sont toutes sur la branche `base-phase-2-megga-estates`, sur l'accord de Julien (2.5). Four Seasons Properties n'est pas touché par la phase ; le déploiement a migré sa base Neon (5.12).
 
-**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : la fusion de la PR 266 (la clé des sauvegardes), la relecture générale voulue par Julien, « Fusionne et déploie », le client des exercices et ses exercices. La chaîne des PR est fusionnée dans `main` et les seaux créés depuis le 29.11.2026. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
+**État : l'outillage de la phase est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, puis sur la vraie plateforme (le banc, depuis la branche Neon gardée : la migration et le retour arrière sans écart, 2.5) ; la migration elle-même (le canari, puis les vagues) attend les étapes de Julien** (section 6). L'essai sur le banc a trouvé une faille de l'ADR-018 : une connexion par le regroupement de Neon écrit encore après le retrait du droit (2.5, question 18). La migration demande d'abord ce que la phase 3 attend encore : le client des exercices et ses exercices. La chaîne des PR et la clé sont fusionnées, les seaux créés et tout est déployé depuis le 29.11.2026 (5.12) ; Julien a remis la relecture générale à la toute fin. Les critères de sortie de la phase sont tous non tenus, avec ce qui les attend (section 4).
 
 ## 1. Ce qui est fait
 
@@ -328,10 +328,10 @@ Sur l'accord de Julien (« Les mineurs d'abord »), avant de confirmer G1 et I4 
   - leur conteneur ne dort jamais (R23) : il ne prend la nouvelle image qu'à un redémarrage. Juste après le déploiement, `scripts/apres_deploiement.sh` lui fait finir ses tours (120 s au plus), puis l'arrête (60 s au plus) ; la veille ou le message suivant le relance. Un démarrage peut encore recevoir l'ancienne image un moment (plan, 1.3) ; sans le script, elle reste jusqu'à un redémarrage par la plateforme ;
   - dans leur base Neon, la nouvelle image joue la migration 3, ajoute la colonne `reserve_le` à `megga_rappels` (au premier usage de la table) et pose la ligne du propriétaire ;
   - le démarrage à froid prend d'une dizaine de secondes à deux minutes, parfois plus ; les webhooks sont gardés, puis rejoués ; les appels par API attendent le conteneur, ou échouent ;
-  - les correctifs d'Alix des 26 et 27.11 (PR 223) partent avec ;
-  - le retour se fait par l'image du 22.11, qui accepte une base à la version 3 et ignore la colonne et la ligne.
+  - les correctifs d'Alix (PR 223) ne partaient pas avec : ils étaient en production depuis le 26.11 (5.12) ;
+  - le retour se fait par l'image du 26.11 (5.12), qui accepte une base à la version 3 et ignore la colonne et la ligne.
 
-  Son accord (« D'accord ») portait sur une première version, qui se trompait sur le moment et oubliait la colonne : à confirmer sur celle-ci avant le déploiement. Il ne vaut pas ordre de déployer.
+  Son accord (« D'accord ») portait sur une première version, qui se trompait sur le moment et oubliait la colonne ; **confirmé par Julien sur celle-ci le 29.11.2026** (« Je confirme »). Le déploiement a suivi, sur son ordre exprès (5.12).
 
 **Laissé, et écrit** : la date des fichiers de Litestream (R43) ; l'identifiant d'un message de Meta d'une autre forme n'est pas reconnu (un format que Meta ne décrit pas) : il reste ses trois jours ; seul `Fil.noter` assainit à l'écriture (I7) ; `_completer` (les colonnes ajoutées) n'a pas le `lock_timeout` ; une écriture rejouée reconnue identique n'avance pas le témoin (rattrapé au fichier suivant).
 
@@ -413,10 +413,30 @@ Suites : SQLite avec Litestream 805 réussis, 32 sautés ; Postgres local avec L
 
 La cellule `p4-i1d` est gelée, sans conteneur.
 
+### 5.12 Le déploiement du 29.11.2026
+
+Sur l'ordre exprès de Julien (« Oui, déploie »), après les préalables (phase-3.md, 6) et l'annonce de ce que le déploiement ferait à Four Seasons Properties et à `megga-estates`, confirmée par lui (5.7). Julien a remis la relecture générale à la toute fin (« On fera la relecture après, tout à la fin »).
+
+**Ce qui tournait avant.** La porte `80bbaaf5`, étiquetée `e9268f765e61` : la fusion de la PR 223 (Alix), déployée le 26.11.2026 à 23 h 32 UTC hors du flux « Fusionne et déploie ». La production n'était donc pas sur `f804e087` (22.11), comme l'écrivaient ces documents. Ce commit est dans `main` : rien de ce qui tournait ne manquait à `main`. Le retour arrière se ferait vers cette version du 26.11, qui accepte aussi une base à la version 3 (`SCHEMA_VERSION = 2`, un refus seulement au-delà de 3).
+
+**Ce qui est parti.** `main` à `790b1a05` : les PR 233 (le parrainage), 254 à 258 (les phases 1 à 4) et 266 (la clé publique, `CLIENT_EXERCICES`) ; 45 fichiers dans `porte`, `noyau`, `atelier`, `socle`, `packs` et `clients` depuis `e9268f76`.
+
+**Le flux** (run 46302516410, lancé à 19 h 43 UTC) : les essais de la porte, la migration 0005 de l'annuaire (plus aucune en attente), puis `wrangler deploy`. La porte `faa20433`, étiquetée `790b1a055ce8`, sert 100 % du trafic dès 19 h 45 UTC. Une seule image, `sha256:eb9a945c7bb0…`, pour les trois applications de conteneurs : l'Europe en version 62, les États-Unis en version 62, l'atelier en version 59.
+
+**Ce que la plateforme a fait.** Pendant le déploiement progressif de l'image, elle a arrêté les conteneurs actifs des deux cellules, entre 19 h 46 et 19 h 48 UTC, sans l'arrêt doux de la porte. La veille les a relancés sur la nouvelle image : `megga-estates` à 19 h 46, Four Seasons Properties à 19 h 47. La cause : `rollout_active_grace_period` vaut 0 (le défaut ; `porte/wrangler.jsonc` ne le règle pas), donc aucun délai de grâce pour un conteneur actif. Le plan disait que nos conteneurs gardaient leur image jusqu'à leur redémarrage (1.3) : c'est démenti. Sur Neon, l'effet est d'une à deux minutes sans conteneur, les webhooks gardés. Sur l'option B, l'effet reste à mesurer : R45, question 20.
+
+**Le redémarrage en douceur** (`scripts/apres_deploiement.sh`, de 19 h 46 à 19 h 48 UTC) : `/admin/redemarrer` a trouvé Four Seasons Properties éteint, relancé ensuite par sa veille, et `megga-estates` allumé, redémarré en douceur.
+
+**Vérifié**, sans adresse ni contenu affichés :
+- les deux cellules tournent sur la nouvelle image (leurs instances sont en version 62), sans alerte ;
+- leur premier relevé sur la nouvelle image, à 20 h 01 et 20 h 02 UTC : la révision `790b1a055ce8`, aucune panne sur 24 heures. Le nouveau noyau a donc démarré : la migration 3 et la pose du propriétaire ont réussi dans les deux bases Neon (il refuse de démarrer sinon) ;
+- l'atelier tourne sur la nouvelle image ; ses évaluations des alertes et des recharges réussissent ;
+- près de sept minutes d'écoute de la porte (`wrangler tail`, de 19 h 51 à 19 h 58 UTC) : 8 événements, tous réussis, aucune exception, erreur ni avertissement.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
-1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord. La chaîne des PR : **fusionnée dans `main` le 29.11.2026**, sur l'ordre de Julien, après les deux relectures par Mythos (plan, section 12). Les quatre seaux, leurs verrous et leurs règles : **posés le 29.11.2026**, sur son accord. La clé des sauvegardes et `CLIENT_EXERCICES` : la paire tirée le 29.11.2026 ; la clé publique et la variable dans la PR 266, à fusionner avant le déploiement. Puis la relecture générale de tout ce que `main` a reçu depuis le déploiement du 22.11.2026, voulue par Julien ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
+1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord. La chaîne des PR : **fusionnée dans `main` le 29.11.2026**, sur l'ordre de Julien, après les deux relectures par Mythos (plan, section 12). Les quatre seaux, leurs verrous et leurs règles : **posés le 29.11.2026**, sur son accord. La clé des sauvegardes et `CLIENT_EXERCICES` : la paire tirée le 29.11.2026 ; la clé publique et la variable dans la PR 266, à fusionner avant le déploiement. Puis « Fusionne et déploie » : **fait le 29.11.2026** (5.12), sur l'ordre de Julien, qui a remis la relecture générale à la toute fin. Puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
 2. **L'essai sur le banc** (question 17) : **fait le 29.11.2026**, sur son accord (2.5).
 3. **Le canari** (question 9) : sa base Neon, son inscription, son numéro d'essai, sa clé d'API d'essai (deroules.md, 11).
 4. **La surveillance** (question 16, R41) : un incident gèle-t-il la cellule de lui-même, ou une alerte seulement (aujourd'hui) ?

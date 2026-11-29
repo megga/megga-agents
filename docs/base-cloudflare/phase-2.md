@@ -1,6 +1,6 @@
 # Phase 2 : la portabilité et les outils de migration, compte rendu
 
-28.11.2026. Plan : [README.md](README.md), sections 5.7, 5.8, 6.2 et 7. Prompt : [prompt.md](prompt.md). Fusionné dans `main` le 29.11.2026 (PR 255), sur l'ordre de Julien ; rien n'est déployé. Neon : une branche de `megga-estates` créée sur l'accord de Julien (section 2.6) ; la production n'est pas touchée, Four Seasons Properties non plus (sa base est copiée dans la branche par Neon, personne ne s'y est connecté).
+28.11.2026. Plan : [README.md](README.md), sections 5.7, 5.8, 6.2 et 7. Prompt : [prompt.md](prompt.md). Fusionné dans `main` le 29.11.2026 (PR 255) et déployé le même jour, sur l'ordre de Julien ([phase-4.md](phase-4.md), 5.12). Neon : une branche de `megga-estates` créée sur l'accord de Julien (section 2.6) ; pendant la phase, la production n'est pas touchée, Four Seasons Properties non plus (sa base est copiée dans la branche par Neon, personne ne s'y est connecté).
 
 **État : fini** ; la phase 3 a suivi, sur le « go » de Julien du 28.11.2026. Les trois critères de sortie sont tenus (section 4).
 
