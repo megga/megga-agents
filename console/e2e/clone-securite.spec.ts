@@ -1,6 +1,7 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
+import { connexion } from "./connexion";
 
 // La sécurité d'un clone (décision de Thomas du 26.11.2026, le plancher) : le titulaire pose une clé d'accès juste après
 // l'inscription, se connecte avec elle, pose la double authentification (le code lu dans l'application, calculé ici d'après
@@ -79,21 +80,23 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // L'inscription, puis la sécurité : la clé d'accès d'abord.
   await page.goto(`${APP}/clone/inscription`);
-  await page.getByLabel("Votre prénom").fill("Camille");
-  await page.getByLabel("Courriel").fill(COURRIEL);
+  await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   await page.getByText("J'ai 18 ans ou plus").click();
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
-  await page.getByText("J'accepte que mon clone lise les comptes que je brancherai").click();
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await confirmer(page, "Créer mon clone");
-  await page.getByLabel("Code reçu par courriel").fill(await codeRecu());
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
-  await page.getByRole("button", { name: "Ajouter une clé d'accès" }).click();
+  await page.getByRole("button", { name: /^Clé d'accès/ }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Sécurité, depuis le menu : la clé est là.
@@ -122,9 +125,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // La connexion par le mot de passe, puis le code.
   await seDeconnecter(page);
-  await page.getByLabel("Courriel").fill(COURRIEL);
-  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
-  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(/\/connexion\/code$/);
   await page.getByLabel("Le code de votre application").fill(await codeDe(cle));
   await page.getByRole("button", { name: "Vérifier" }).click();

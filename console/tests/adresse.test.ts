@@ -25,7 +25,10 @@ vi.mock("@/lib/auth", async (original) => {
   const o = await original<typeof import("@/lib/auth")>();
   return { ...o, auth: () => etat.auth, sessionDe: (r: Request) => (etat.auth as A).api.getSession({ headers: r.headers }) };
 });
-vi.mock("@/lib/courriel", () => ({ envoyer: async (m: Courriel) => void etat.courriels.push(m) }));
+vi.mock("@/lib/courriel", async (original) => ({
+  ...(await original<typeof import("@/lib/courriel")>()),
+  envoyer: async (m: Courriel) => void etat.courriels.push(m),
+}));
 
 const porte = { appels: [] as { chemin: string; corps: Record<string, unknown> }[], refus: null as { statut: number; erreur: string } | null };
 

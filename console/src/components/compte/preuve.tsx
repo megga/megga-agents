@@ -8,15 +8,17 @@ import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import type { Facteurs } from "@/lib/preuve";
+import { TC } from "@/lib/textes-clone";
 
 // La preuve d'identité (décision de Thomas du 26.11.2026, docs/clone-agent/05) : la clé d'accès, ou le code de la double
 // authentification, dans une session déjà ouverte. Better Auth marque alors la session (lib/auth.ts) : une clé d'accès s'ajoute
 // ou se retire. La clé ou le code de l'application la marquent forte aussi : un engagement au plancher du clone se valide. Un
 // code de secours, jamais : au plancher (`secours` à false), la fenêtre ne le propose pas et dit à quoi il sert. Une clé
 // d'accès ouvre une session neuve ; un code marque la session en cours. `fait` suit une preuve réussie (refaire le geste,
-// relire la page).
+// relire la page). Un compte de clone sans clé ni application (`parCourriel`) la donne par un code reçu à son courriel
+// (api/clone/preuve, docs/clone-agent/24) ; jamais au plancher.
 
-export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours: secoursPermis = true }: {
+export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours: secoursPermis = true, parCourriel = false }: {
   facteurs: Facteurs;
   ouvert: boolean;
   fermer: () => void;
@@ -25,18 +27,50 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
   sansFacteur?: React.ReactNode;
   /** Un code de secours vaut-il ici ? Pas au plancher : il ne pose jamais l'authentification forte. */
   secours?: boolean;
+  /** Un compte de clone sans clé ni application : un code reçu à son courriel. */
+  parCourriel?: boolean;
 }) {
   const [secours, setSecours] = useState(false);
   const [code, setCode] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // Le courriel où le code de la preuve vient de partir (parCourriel).
+  const [parti, setParti] = useState<string | null>(null);
 
   const reussie = async () => {
     setCode("");
     setSecours(false);
+    setParti(null);
     fermer();
     await fait();
   };
+
+  /** Le code de la preuve par courriel : l'envoyer, ou le vérifier. */
+  async function courriel(corps: Record<string, unknown>): Promise<Response | null> {
+    setErreur(null);
+    setEnvoi(true);
+    try {
+      const r = await fetch("/api/clone/preuve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) });
+      if (r.ok) return r;
+      setErreur(((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? TS.erreurCode);
+      return null;
+    } catch {
+      setErreur(TS.erreurCode);
+      return null;
+    } finally {
+      setEnvoi(false);
+    }
+  }
+
+  async function envoyerCode() {
+    const r = await courriel({ geste: "envoyer" });
+    if (r) setParti(((await r.json()) as { courriel: string }).courriel);
+  }
+
+  async function avecCodeCourriel(e: React.FormEvent) {
+    e.preventDefault();
+    if (await courriel({ geste: "verifier", code })) await reussie();
+  }
 
   async function avecCle() {
     setErreur(null);
@@ -94,7 +128,37 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
               )}
             </form>
           )}
-          {!facteurs.cle && !facteurs.code && <p className="m-0 text-[14px] text-muted-ink">{sansFacteur}</p>}
+          {!facteurs.cle && !facteurs.code && parCourriel && !parti && (
+            <Button type="button" className="h-11 rounded-full text-[15px] font-bold" disabled={envoi} onClick={envoyerCode}>
+              {TC.preuveParCourriel}
+            </Button>
+          )}
+          {!facteurs.cle && !facteurs.code && parCourriel && parti && (
+            <form onSubmit={avecCodeCourriel} className="flex flex-col gap-2.5">
+              <p role="status" className="m-0 text-[14px] text-muted-ink">{TC.preuveCodeParti(parti)}</p>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="preuve-code-courriel" className="text-[13px] font-semibold text-muted-ink">{TC.codeCourrielTitre}</Label>
+                <Input
+                  id="preuve-code-courriel"
+                  required
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={7}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="h-11 rounded-xl bg-bg px-3.5 text-[15px] text-ink"
+                />
+              </div>
+              <Button type="submit" className="h-11 rounded-full text-[15px] font-bold" disabled={envoi || !code.trim()}>
+                {TS.confirmer}
+              </Button>
+              <button type="button" disabled={envoi} className="text-center text-[13.5px] font-bold text-ink hover:underline" onClick={envoyerCode}>
+                {TC.renvoyer}
+              </button>
+            </form>
+          )}
+          {!facteurs.cle && !facteurs.code && !parCourriel && <p className="m-0 text-[14px] text-muted-ink">{sansFacteur}</p>}
           {erreur && (
             <p role="alert" className="m-0 text-[13.5px] font-semibold text-marque">
               {erreur}

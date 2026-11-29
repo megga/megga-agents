@@ -1,10 +1,12 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
+import { cartesConnexion } from "@/lib/clone-outils";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Un message du titulaire à son clone (lot C1.5b) : remis à la porte, au nom du titulaire seul ; seule la réponse revient
-// (ni la route ni le détail des actions). La console n'en garde rien. Un tour peut prendre du temps : 2 minutes au plus.
+// (ni la route ni le détail des actions), avec ses cartes d'applications à connecter, relues (lib/clone-outils.ts). La
+// console n'en garde rien. Un tour peut prendre du temps : 2 minutes au plus.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 
@@ -16,8 +18,9 @@ export async function POST(requete: Request): Promise<Response> {
   const texte = typeof c?.texte === "string" ? c.texte.trim() : "";
   if (!texte || texte.length > 4000) return refus(400, TC.erreurChamps);
   try {
-    const r = await auClone<{ reponse?: string }>(t.lien.titulaire, "/messages", { texte }, process.env, 120_000);
-    return Response.json({ reponse: r.reponse ?? "" }, { headers: { "cache-control": "no-store" } });
+    const r = await auClone<{ reponse?: string; cartes?: unknown }>(t.lien.titulaire, "/messages", { texte }, process.env, 120_000);
+    const cartes = cartesConnexion(r.cartes).map((c) => ({ genre: "connexion" as const, ...c }));
+    return Response.json({ reponse: r.reponse ?? "", ...(cartes.length ? { cartes } : {}) }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("message au clone :", statut);

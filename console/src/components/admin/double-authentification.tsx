@@ -21,7 +21,16 @@ import { FenetrePreuve } from "@/components/compte/preuve";
 
 const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
 
-export function DoubleAuthentification({ active, facteurs = { cle: false, code: active } }: { active: boolean; facteurs?: Facteurs }) {
+/**
+ * motDePasse à false : un compte sans mot de passe (né de Google, Microsoft ou Apple) active ou retire la double authentification
+ * sans en donner (lib/auth.ts, allowPasswordless) ; la preuve d'identité reste demandée.
+ */
+export function DoubleAuthentification({ active, facteurs = { cle: false, code: active }, parCourriel = false, motDePasse: avecMotDePasse = true }: {
+  active: boolean;
+  facteurs?: Facteurs;
+  parCourriel?: boolean;
+  motDePasse?: boolean;
+}) {
   const router = useRouter();
   const { avant, demander, fenetre } = useDemande();
   const [motDePasse, setMotDePasse] = useState("");
@@ -45,7 +54,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
 
   const commencer = (): Promise<void> =>
     geste(async () => {
-      const { data, error } = await authClient.twoFactor.enable({ password: motDePasse });
+      const { data, error } = await authClient.twoFactor.enable(avecMotDePasse ? { password: motDePasse } : {});
       if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => commencer), null);
       if (error || !data || !("totpURI" in data)) return TS.erreurMotDePasse;
       setMotDePasse("");
@@ -66,7 +75,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
 
   const retirer = (): Promise<void> =>
     geste(async () => {
-      const { error } = await authClient.twoFactor.disable({ password: motDePasse });
+      const { error } = await authClient.twoFactor.disable(avecMotDePasse ? { password: motDePasse } : {});
       if (error?.code === PREUVE_ATTENDUE) return (setApresPreuve(() => retirer), null);
       if (error) return TS.erreurMotDePasse;
       setMotDePasse("");
@@ -134,11 +143,11 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
   else
     corps = (
       <form onSubmit={active ? avant(TS.retirerConfirmer, TS.retirer, retirer) : avant(TS.activerConfirmer, TS.activer, commencer)} className="flex flex-col gap-3">
-        {champMotDePasse}
+        {avecMotDePasse && champMotDePasse}
         <ErreursChamps erreur={erreur} />
         <Fait texte={fait} />
         <div>
-          <button type="submit" disabled={envoi || !motDePasse} className={bouton}>{active ? TS.retirer : TS.activer}</button>
+          <button type="submit" disabled={envoi || (avecMotDePasse && !motDePasse)} className={bouton}>{active ? TS.retirer : TS.activer}</button>
         </div>
       </form>
     );
@@ -150,6 +159,7 @@ export function DoubleAuthentification({ active, facteurs = { cle: false, code: 
       {corps}
       <FenetrePreuve
         facteurs={facteurs}
+        parCourriel={parCourriel}
         ouvert={apresPreuve !== null}
         fermer={() => setApresPreuve(null)}
         fait={async () => {

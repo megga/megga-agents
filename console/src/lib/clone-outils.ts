@@ -22,16 +22,79 @@ const CONNEXIONS = [
   "https://mcp.atlassian.com",
 ];
 
-/** Un lien vers l'écran de connexion d'un éditeur du catalogue, et rien d'autre : la même origine exacte, en HTTPS. */
-export function connexionAdmise(u: unknown): string | null {
+/** L'écran de connexion de Composio (lot C4.6c du clone), seul admis pour une application de Composio. */
+const COMPOSIO = "https://connect.composio.dev";
+
+/**
+ * Un lien vers l'écran de connexion d'un éditeur du catalogue, ou, pour une application de Composio, vers celui de
+ * Composio ; et rien d'autre : la même origine exacte, en HTTPS.
+ */
+export function connexionAdmise(u: unknown, composio = false): string | null {
   if (typeof u !== "string" || u.length > 4000) return null;
   try {
     const x = new URL(u);
-    const admises = [...CONNEXIONS, ...(process.env.OUTILS_CONNEXIONS_ESSAI ?? "").split(",").filter(Boolean)];
+    const admises = [...(composio ? [COMPOSIO] : CONNEXIONS), ...(process.env.OUTILS_CONNEXIONS_ESSAI ?? "").split(",").filter(Boolean)];
     return x.protocol === "https:" && admises.includes(x.origin) ? x.toString() : null;
   } catch {
     return null;
   }
+}
+
+/** Une application de Composio, telle que le clone la nomme : « c- » puis son nom court chez Composio. */
+export const slugComposio = (id: string): string | null => {
+  const s = id.startsWith("c-") ? id.slice(2) : "";
+  return /^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(s) ? s : null;
+};
+
+/** L'identifiant d'un serveur ou d'une application, tel que la porte le donne. */
+export const ID_OUTIL = /^[a-z0-9_-]{1,100}$/;
+
+/**
+ * Le témoin qui ramène dans la conversation après l'écran de connexion, quand c'est de là qu'on est parti (la carte de
+ * l'application, dont il garde l'identifiant : le retour s'y affiche) ; sinon, le retour mène à Mes comptes. Posé pour
+ * 10 minutes ou effacé, sur le chemin du retour seulement.
+ */
+export const RETOUR_OUTILS = "clone-retour-outils";
+export const temoinOutils = (carte: string | null) =>
+  `${RETOUR_OUTILS}=${carte ? `conversation.${carte}` : ""}; Path=/api/clone/outils; Max-Age=${carte ? 600 : 0}; HttpOnly; Secure; SameSite=Lax`;
+
+/** La carte d'où l'on est parti, lue dans le témoin de retour ; null si l'on n'est pas parti de la conversation. */
+export function carteDuRetour(cookie: string | null): string | null {
+  const v = (cookie ?? "").split(/;\s*/).find((x) => x.startsWith(`${RETOUR_OUTILS}=conversation.`));
+  const id = v?.slice(`${RETOUR_OUTILS}=conversation.`.length) ?? "";
+  return ID_OUTIL.test(id) ? id : null;
+}
+
+/**
+ * Une application à connecter, proposée par le clone dans la conversation : ce que la carte montre, et rien d'autre.
+ * chezApplication : le titulaire s'identifie chez l'application (la fenêtre le dit).
+ */
+export type CarteConnexion = { service: string; nom: string; logo?: string; chezApplication?: true };
+
+/** Le logo officiel d'une application, servi par Composio ; d'ailleurs, aucun (la carte montre alors l'initiale). */
+export function logoAdmis(u: unknown): string | null {
+  if (typeof u !== "string" || u.length > 500) return null;
+  try {
+    const x = new URL(u);
+    return x.protocol === "https:" && x.origin === "https://logos.composio.dev" && !x.username && !x.password ? x.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Les cartes « connexion » d'une réponse du clone ; toute autre carte, ou une carte mal formée, est laissée. */
+export function cartesConnexion(v: unknown): CarteConnexion[] {
+  if (!Array.isArray(v)) return [];
+  const l: CarteConnexion[] = [];
+  for (const x of v.slice(0, 10)) {
+    const c = (x ?? {}) as Record<string, unknown>;
+    if (c.genre !== "connexion" || typeof c.service !== "string" || !ID_OUTIL.test(c.service)) continue;
+    const nom = typeof c.nom === "string" ? c.nom.trim().slice(0, 60) : "";
+    if (!nom || l.some((y) => y.service === c.service)) continue;
+    const logo = logoAdmis(c.logo);
+    l.push({ service: c.service, nom, ...(logo ? { logo } : {}), ...(c.chezApplication === true ? { chezApplication: true as const } : {}) });
+  }
+  return l;
 }
 
 const texte = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");

@@ -2,9 +2,10 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte } from "@/lib/clone";
+import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "@/lib/clone-adresse";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
-import { envoyer } from "@/lib/courriel";
+import { contactSecurite, envoyer } from "@/lib/courriel";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -124,7 +125,9 @@ export async function POST(requete: Request): Promise<Response> {
   // Les autres sessions se ferment, comme après un changement de mot de passe ; celles de la porte aussi.
   for (const autre of await contexte.internalAdapter.listSessions(utilisateur)) if (autre.id !== s.session.id) await contexte.internalAdapter.deleteSession(autre.token);
   await revoquerClone(b, utilisateur);
-  await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: TC.adresseAlerteTexte(masquer(nouvelle)), html: html(echapper(TC.adresseAlerteTexte(masquer(nouvelle)))) });
+  await noterActivite(b, utilisateur, "courriel", contexteDe(requete.headers));
+  const alerte = TC.adresseAlerteTexte(masquer(nouvelle), contactSecurite());
+  await envoyerSansBruit({ a: actuelle, sujet: TC.adresseAlerteSujet, texte: alerte, html: html(echapper(alerte)) });
   return repondre(200, { courriel: nouvelle });
 }
 

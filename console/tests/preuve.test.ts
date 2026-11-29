@@ -167,6 +167,7 @@ describe("la session forte, dans Better Auth", () => {
   it("cinq mauvais codes d'affilée dans une session ouverte la ferment, avec les sessions de la porte", async () => {
     const inscrit = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
     const { cookie, uri } = await poserDouble(inscrit.cookie);
     const mauvais = () => expect(api().verifyTOTP({ body: { code: "000000" }, headers: entetes(cookie) })).rejects.toThrow();
     for (let i = 0; i < ECHECS_PREUVE_MAX - 1; i++) await mauvais();
@@ -258,6 +259,7 @@ describe("forte_le, dit à la porte du clone", () => {
   it("la validation d'une proposition dit l'heure de la preuve de la session, si elle a moins de 12 heures", async () => {
     const { cookie, id } = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
     // Le mot de passe seul : pas de forte_le.
     expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
     expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
@@ -278,6 +280,7 @@ describe("forte_le, dit à la porte du clone", () => {
   it("une session prouvée par un code de secours ne dit jamais forte_le à la porte", async () => {
     const inscrit = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), inscrit.id);
     const { cookie, secours } = await poserDouble(inscrit.cookie);
     await etat.db.ecrire('UPDATE session SET "forteLe" = NULL, "preuveLe" = NULL');
     await api().verifyBackupCode({ body: { code: secours[0] }, headers: entetes(cookie) });
@@ -290,6 +293,7 @@ describe("forte_le, dit à la porte du clone", () => {
   it("le refus du plancher devient une demande de preuve que l'écran reconnaît", async () => {
     const { cookie, id } = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
     porte.refus = "preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau";
     const r = await ecrit(cookie, { geste: "oui", id: 7 });
     expect(r.status).toBe(403);
