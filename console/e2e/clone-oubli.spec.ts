@@ -54,13 +54,13 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(d).toHaveCount(0);
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
   // Un autre navigateur : le mot de passe oublié, depuis la connexion.
   const oubli = await (await browser.newContext({ locale: "fr-FR", extraHTTPHeaders: { "x-forwarded-for": "198.51.100.72" } })).newPage();
   oubli.on("pageerror", (e) => erreurs.push(e.message));
   await oubli.goto(`${APP}/connexion`);
-  await oubli.getByRole("link", { name: "Mot de passe oublié ?" }).click();
+  await oubli.getByRole("link", { name: "Mot de passe oublié", exact: true }).click();
   await expect(oubli.getByRole("heading", { name: "Mot de passe oublié" })).toBeVisible();
   await oubli.getByLabel("E-mail").fill(COURRIEL);
   await oubli.getByRole("button", { name: "Recevoir un code" }).click();

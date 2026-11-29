@@ -29,6 +29,10 @@ export const TC = {
   // Après Google, Microsoft ou Apple (toile Connexion, « Presque fini », 29.11.2026)
   presqueFini: "Presque fini",
   changerDeCompte: "Changer de compte",
+  verificationTitre: "Vérification",
+  codeEnvoyeA: "Code envoyé à",
+  huitCaracteres: "8 caractères au moins",
+  pasDeClone: "Pas encore de clone ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
   securite: "Sécurité",
@@ -141,7 +145,7 @@ export const TC = {
   preuveCodeParti: (courriel: string) => `Un code vient de partir à ${courriel}.`,
   preuveCourrielTexte: (code: string) => `Votre code pour confirmer votre identité sur MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   // Le mot de passe oublié (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
-  oubliLien: "Mot de passe oublié ?",
+  oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
   oubliTitre: "Mot de passe oublié",
   oubliRecevoir: "Recevoir un code",
   oubliCodeParti: (courriel: string) => `Si ${courriel} a un compte, un code vient d'y partir.`,
@@ -153,6 +157,11 @@ export const TC = {
     `Le mot de passe de votre compte MEGGA vient d'être changé avec un code envoyé à cet e-mail. Tous vos appareils sont déconnectés. Si vous n'êtes pas à l'origine de ce changement, contactez MEGGA sans attendre${contact ? ` : ${contact}` : ""}.`,
   securiteTitre: "Double authentification",
   avecAppli: "Utiliser une application de codes",
+  // La première protection, dans la nouvelle DA (toile Connexion, E. Double authentification, 29.11.2026)
+  premiereTitre: "Sécurisez votre compte",
+  premiereCle: "Clé d'accès",
+  premiereAppli: "Application d'authentification",
+  recommande: "Recommandé",
   confirmerMotDePasse: "Votre mot de passe",
   continuer: "Continuer",
   cle: "Clé",

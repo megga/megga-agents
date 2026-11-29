@@ -65,7 +65,7 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await page.context().clearCookies({ name: /session/ });
   await seConnecter(page);
   await expect(page).toHaveURL(`${APP}/clone`);

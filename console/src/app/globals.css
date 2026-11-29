@@ -454,3 +454,60 @@
 @media (prefers-reduced-motion: reduce) {
   .kd-pousse, .kd-entre { animation: none; }
 }
+
+/*
+ * Les écrans d'entrée des clients (connexion, création du clone, « Presque fini », codes, mot de passe oublié, première
+ * protection) : la nouvelle DA de la toile « Logiciel du clone », page Connexion (29.11.2026). Sombre seulement, comme la
+ * toile (le clair abîme les mascottes détourées) : fond #121416, cartes #1E2023, champs #27292D, bleu #0866FF, Poppins. La
+ * tête GG (l'ancienne DA) n'y est plus. .entree-clone : la page ; html.entree-actif : posé tant qu'elle est ouverte, pour
+ * les fenêtres et les listes qui s'ouvrent hors d'elle (portails).
+ */
+.entree-clone,
+:root.entree-actif {
+  --bg: #121416;
+  --side: #121416;
+  --eleve: #1e2023;
+  --carte: #1e2023;
+  --champ: #27292d;
+  --hover: #2f3135;
+  --line: #37393e;
+  --ink: #ecedef;
+  --muted: #a0a3aa;
+  --faint: #7c7f87;
+  --accent: #0866ff;
+  --on-accent: #ffffff;
+  --bleu: #0866ff;
+  --on-bleu: #ffffff;
+  --rouge: #ff8e85;
+  --coupe: #e5484d;
+  --trait: rgba(255, 255, 255, 0.075);
+  --trait-fort: rgba(255, 255, 255, 0.16);
+  --shadow: none;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: #232528;
+  --card-foreground: var(--ink);
+  --popover: #232528;
+  --popover-foreground: var(--ink);
+  --primary: var(--bleu);
+  --primary-foreground: var(--on-bleu);
+  --secondary: var(--champ);
+  --secondary-foreground: var(--ink);
+  --muted-foreground: var(--muted);
+  --accent-foreground: var(--ink);
+  --border: var(--trait);
+  --input: var(--trait);
+  --ring: var(--ink);
+  color-scheme: dark;
+}
+.entree-clone,
+:root.entree-actif body {
+  font-family: var(--font-poppins), system-ui, sans-serif;
+}
+:root.entree-actif body {
+  background: var(--bg);
+}
+:is(.entree-clone, :root.entree-actif) .font-extrabold { font-weight: 500; }
+:is(.entree-clone, :root.entree-actif) .font-bold { font-weight: 500; }
+:is(.entree-clone, :root.entree-actif) .font-semibold { font-weight: 500; }
+:is(.entree-clone, :root.entree-actif) .text-marque { color: var(--rouge); }

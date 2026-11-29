@@ -94,9 +94,9 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
-  await page.getByRole("button", { name: "Ajouter une clé d'accès" }).click();
+  await page.getByRole("button", { name: /^Clé d'accès/ }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Sécurité, depuis le menu : la clé est là.

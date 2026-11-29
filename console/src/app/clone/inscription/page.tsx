@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
-import { CarteClone } from "@/components/clone/carte";
 import { fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { effacerCompte } from "@/lib/clone";
@@ -9,7 +8,8 @@ import { attenteDe, estFournisseur, purgerAttentes } from "@/lib/fournisseurs";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
 
-// L'inscription d'un clone (lot C1.4b), sur l'espace client (app.megga.ai). Un compte qui a déjà son clone va plus loin. Un
+// L'inscription d'un clone (lot C1.4b), sur l'espace client (app.megga.ai), dans la nouvelle DA (formulaire.tsx : chaque temps
+// a sa scène de la toile). Un compte qui a déjà son clone va plus loin. Un
 // compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec son adresse et son prénom.
 // Les comptes pas finis depuis 24 heures partent ici (lib/fournisseurs.ts).
 export default async function PageInscriptionClone({ searchParams }: PageProps<"/clone/inscription">) {
@@ -26,17 +26,9 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
     const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
     const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
-    return (
-      <CarteClone>
-        <FormulaireClone key="attente" pays={paysTries()} compte={compte} />
-      </CarteClone>
-    );
+    return <FormulaireClone key="attente" pays={paysTries()} compte={compte} />;
   }
-  return (
-    <CarteClone>
-      <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} />
-    </CarteClone>
-  );
+  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} />;
 }
 
 export const instant = false;

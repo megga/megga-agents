@@ -61,7 +61,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   const codeInscription = await codeA(AVANT);
   await page.getByLabel("Code reçu par e-mail").fill(codeInscription);
   await page.getByRole("button", { name: "Créer mon clone" }).click();
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
   // Changer de courriel, depuis Sécurité.
   await page.goto(`${APP}/clone/securite`);

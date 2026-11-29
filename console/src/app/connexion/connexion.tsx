@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
-import { Tete } from "@/components/console/tete";
+import { EntreeClone } from "@/components/clone/entree";
+import { Actions, BOUTON, BOUTON2, CHAMP, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +16,16 @@ import { TC } from "@/lib/textes-clone";
 import { messageErreur } from "./erreurs";
 
 export { messageErreur } from "./erreurs";
+
+/** La clé, l'icône de la toile (A. Connexion), à la couleur du texte. */
+function IconeCle() {
+  return (
+    <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" className="size-[18px]">
+      <path d="M232,98.36C230.73,136.92,198.67,168,160.09,168a71.68,71.68,0,0,1-26.92-5.17h0L120,176H96v24H72v24H40a8,8,0,0,1-8-8V187.31a8,8,0,0,1,2.34-5.65l58.83-58.83h0A71.68,71.68,0,0,1,88,95.91c0-38.58,31.08-70.64,69.64-71.87A72,72,0,0,1,232,98.36Z" opacity="0.2" />
+      <path d="M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z" />
+    </svg>
+  );
+}
 export { retourSur } from "./retour";
 
 /** L'adresse où Google, Microsoft ou Apple renvoient une erreur (?error=<code>, dite par messageErreur dans page.tsx). */
@@ -79,87 +90,87 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
     router.replace(retour);
   }
 
-  const champ = "h-11 rounded-xl bg-bg px-3.5 text-[15px] text-ink placeholder:text-faint";
+  const titre = inscription ? T.inscriptionTitre : T.connexionTitre;
+  const bas = clone && !inscription ? (
+    <>
+      {TC.pasDeClone}{" "}
+      <a href="/clone/inscription" className="font-medium text-ink no-underline hover:underline">{TC.titre}</a>
+    </>
+  ) : inscriptionPossible ? (
+    <>
+      {inscription ? T.dejaUnCompte : T.pasDeCompte}{" "}
+      <button
+        type="button"
+        className="font-medium text-ink no-underline hover:underline"
+        onClick={() => {
+          setMode(inscription ? "connexion" : "inscription");
+          setErreur(null);
+        }}
+      >
+        {inscription ? T.seConnecter : T.inscriptionTitre}
+      </button>
+    </>
+  ) : undefined;
 
+  // La nouvelle DA (toile Logiciel du clone, A. Connexion : Nilo et Brio) : Google, Microsoft, Apple d'abord (décisions de Julien
+  // du 29.11.2026), puis « ou » et l'e-mail ; « Mot de passe oublié » à gauche, « Se connecter » à droite ; la clé d'accès en bas.
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-side px-4 py-10">
-      <div className="trait w-full max-w-[400px] rounded-[28px] bg-bg px-7 pt-6 pb-7 shadow-doux">
-        <Tete couleur={0} yeux={0} className="flotte mx-auto w-[120px]" />
-        <h1 className="mt-3 mb-5 text-center text-[24px] font-extrabold tracking-[-0.02em]">{inscription ? T.inscriptionTitre : T.connexionTitre}</h1>
+    <EntreeClone scene="connexion" titre={inscription ? titre : undefined} bas={bas}>
+      {!inscription && <h1 className="sr-only">{titre}</h1>}
+      {!inscription && fournisseurs.length > 0 && (
+        <>
+          <BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR} desactive={etape !== "repos"} />
+          <Ou />
+        </>
+      )}
 
-        {/* Google, Microsoft, Apple d'abord (décisions de Julien du 29.11.2026), puis « ou » et l'e-mail ; la clé d'accès en bas. */}
-        {!inscription && fournisseurs.length > 0 && (
-          <div className="mb-4 flex flex-col gap-4">
-            <BoutonsFournisseurs fournisseurs={fournisseurs} retour={RETOUR_ERREUR} desactive={etape !== "repos"} />
-            <Ou />
+      <form onSubmit={valider} className="flex flex-col gap-5">
+        {inscription && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="entreprise" className={ETIQUETTE}>{T.entreprise}</Label>
+            <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={CHAMP} />
           </div>
         )}
-
-        <form onSubmit={valider} className="flex flex-col gap-3.5">
-          {inscription && (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="entreprise" className="text-[13px] font-semibold text-muted-ink">{T.entreprise}</Label>
-              <Input id="entreprise" required maxLength={120} autoComplete="organization" value={entreprise} onChange={(e) => setEntreprise(e.target.value)} className={champ} />
-            </div>
-          )}
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="courriel" className="text-[13px] font-semibold text-muted-ink">{T.courriel}</Label>
-            <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={champ} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="mot-de-passe" className="text-[13px] font-semibold text-muted-ink">{T.motDePasse}</Label>
-            <Input
-              id="mot-de-passe"
-              type="password"
-              required
-              autoComplete={inscription ? "new-password" : "current-password"}
-              value={motDePasse}
-              onChange={(e) => setMotDePasse(e.target.value)}
-              className={champ}
-            />
-          </div>
-          {clone && !inscription && (
-            <a href="/connexion/oublie" className="-mt-1.5 self-end text-[13px] font-semibold text-muted-ink hover:text-ink hover:underline">
-              {TC.oubliLien}
-            </a>
-          )}
-          {erreur && (
-            <p role="alert" className="m-0 text-[13.5px] font-semibold text-marque">
-              {erreur}
-            </p>
-          )}
-          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className="mt-1 h-11 rounded-full text-[15px] font-bold disabled:opacity-100">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="courriel" className={ETIQUETTE}>{T.courriel}</Label>
+          <Input id="courriel" type="email" required autoComplete="email" value={courriel} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{T.motDePasse}</Label>
+          <Input
+            id="mot-de-passe"
+            type="password"
+            required
+            autoComplete={inscription ? "new-password" : "current-password"}
+            value={motDePasse}
+            onChange={(e) => setMotDePasse(e.target.value)}
+            className={CHAMP}
+          />
+        </div>
+        <Erreur texte={erreur} />
+        <Actions
+          lien={
+            clone && !inscription ? (
+              <a href="/connexion/oublie" className={LIEN}>
+                {TC.oubliLien}
+              </a>
+            ) : undefined
+          }
+        >
+          <Button type="submit" disabled={etape !== "repos"} aria-live="polite" className={BOUTON}>
             {etape === "connecte" ? T.connecte : etape === "envoi" ? (inscription ? T.creationEnCours : T.connexionEnCours) : inscription ? T.creerCompte : T.seConnecter}
           </Button>
-        </form>
+        </Actions>
+      </form>
 
-        {!inscription && (
-          <Button type="button" variant="outline" disabled={etape !== "repos"} className="mt-3 h-11 w-full rounded-full text-[14.5px] font-semibold" onClick={avecCle}>
+      {!inscription && (
+        <div className="flex justify-center">
+          <Button type="button" disabled={etape !== "repos"} className={`${BOUTON2} gap-2`} onClick={avecCle}>
+            <IconeCle />
             {T.avecCle}
           </Button>
-        )}
-
-        {clone && !inscription && (
-          <p className="mt-5 mb-0 text-center text-[13.5px] text-muted-ink">
-            <a href="/clone/inscription" className="font-bold text-ink hover:underline">{TC.titre}</a>
-          </p>
-        )}
-        {inscriptionPossible && (
-          <p className="mt-5 mb-0 text-center text-[13.5px] text-muted-ink">
-            {inscription ? T.dejaUnCompte : T.pasDeCompte}{" "}
-            <button
-              type="button"
-              className="font-bold text-ink hover:underline"
-              onClick={() => {
-                setMode(inscription ? "connexion" : "inscription");
-                setErreur(null);
-              }}
-            >
-              {inscription ? T.seConnecter : T.inscriptionTitre}
-            </button>
-          </p>
-        )}
-      </div>
-    </main>
+        </div>
+      )}
+    </EntreeClone>
   );
 }

@@ -1,19 +1,20 @@
 import { redirect } from "next/navigation";
-import { CarteClone } from "@/components/clone/carte";
+import { EntreeClone } from "@/components/clone/entree";
 import { session } from "@/lib/auth";
 import { cloneBranche } from "@/lib/clone";
 import { entetes, surApp } from "@/lib/hotes";
 import { TC } from "@/lib/textes-clone";
 import { Oubli } from "./oubli";
 
-// Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) : sur l'espace client, la porte branchée.
+// Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) : sur l'espace client, la porte branchée ; dans la nouvelle
+// DA (toile Logiciel du clone, C. Mot de passe oublié : Kumo et Brio).
 export default async function PageOubli() {
   if (await session()) redirect("/");
   if (!(surApp(await entetes()) && cloneBranche())) redirect("/connexion");
   return (
-    <CarteClone titre={TC.oubliTitre}>
+    <EntreeClone scene="oubli" titre={TC.oubliTitre}>
       <Oubli />
-    </CarteClone>
+    </EntreeClone>
   );
 }
 
