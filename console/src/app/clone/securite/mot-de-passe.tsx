@@ -17,7 +17,7 @@ import { TC } from "@/lib/textes-clone";
 // (api/clone/mot-de-passe). Un compte né de Google, Microsoft ou Apple, sans mot de passe (existe à false), en crée un : le
 // nouveau deux fois, la confirmation et la même preuve.
 
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 
 export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe = true }: { facteurs: Facteurs; intro?: string; id?: string; existe?: boolean }) {
   const router = useRouter();
@@ -81,7 +81,7 @@ export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe
         </div>
         {existe && (
           <label htmlFor={`${id}-autres`} className="flex items-center gap-2.5 text-[14px] text-ink">
-            <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-[#D2372D]" />
+            <input id={`${id}-autres`} type="checkbox" checked={autres} onChange={(e) => setAutres(e.target.checked)} className="size-4 shrink-0 accent-bleu" />
             {TC.motDePasseAutres}
           </label>
         )}

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { TS } from "@/lib/admin/textes-securite";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { BLEU } from "./gestes";
 
 // Mes données (lot C1.4c) : télécharger tout ce que le clone garde, ou supprimer le compte. Télécharger se confirme, puis
 // attend la preuve d'identité, comme toute modification du compte (lot 4 de l'audit, B4) : la clé d'accès, le code de
@@ -102,7 +103,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-            <Button type="submit" disabled={envoi} className="h-10 flex-1 rounded-full font-bold">{TC.telechargerBouton}</Button>
+            <Button type="submit" disabled={envoi} className={`h-10 flex-1 rounded-full font-bold ${BLEU}`}>{TC.telechargerBouton}</Button>
           </div>
         </form>
       </Fenetre>
@@ -144,7 +145,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
           </div>
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-            <Button type="submit" disabled={!raison} className="h-10 flex-1 rounded-full font-bold">{TC.continuer}</Button>
+            <Button type="submit" disabled={!raison} className={`h-10 flex-1 rounded-full font-bold ${BLEU}`}>{TC.continuer}</Button>
           </div>
         </form>
       </Fenetre>
@@ -154,7 +155,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
           <Erreur texte={erreur} />
           <div className="mt-1 flex gap-2">
             <Button type="button" variant="outline" className="h-10 flex-1 rounded-full" onClick={fermer}>{TC.annuler}</Button>
-            <Button type="submit" disabled={envoi} className="h-10 flex-1 rounded-full font-bold">{TC.supprimerBouton}</Button>
+            <Button type="submit" disabled={envoi} className={`h-10 flex-1 rounded-full font-bold ${BLEU}`}>{TC.supprimerBouton}</Button>
           </div>
         </form>
       </Fenetre>

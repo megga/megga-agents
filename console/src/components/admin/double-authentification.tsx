@@ -19,7 +19,7 @@ import { FenetrePreuve } from "@/components/compte/preuve";
 // n'a pas donné de code). Retirer : le mot de passe. Chaque geste se confirme. Un compte qui a déjà un facteur fort (une clé
 // d'accès, ce code) donne d'abord sa preuve, si la dernière a plus de 10 minutes (lib/auth.ts, exigerPreuve).
 
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 
 /**
  * motDePasse à false : un compte sans mot de passe (né de Google, Microsoft ou Apple) active ou retire la double authentification

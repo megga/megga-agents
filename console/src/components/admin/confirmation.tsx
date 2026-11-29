@@ -14,7 +14,8 @@ const ANCIEN = {
   erreur: "m-0 text-[13.5px] font-semibold text-marque",
   bas: "mt-1 flex justify-end gap-2",
   annuler: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
-  oui: "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60",
+  // Le bouton plein en bleu, jamais le rouge d'avant (règle de Julien du 29.11.2026).
+  oui: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60",
 };
 
 /**

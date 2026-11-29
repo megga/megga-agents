@@ -13,7 +13,8 @@ const ANCIEN = {
   titre: "text-[17px] font-extrabold",
   bas: "flex justify-end gap-2",
   annuler: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
-  oui: "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque",
+  // Le bouton plein en bleu, jamais le rouge d'avant (règle de Julien du 29.11.2026).
+  oui: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu",
 };
 /** Dans l'admin, celui de la toile (.fen) : le titre en 22, Annuler et le geste à droite (lot D6). */
 const TOILE = { fenetre: FENETRE, titre: TITRE, bas: RANGEE_BAS, annuler: GRIS, oui: PLEIN };

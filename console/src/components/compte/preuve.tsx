@@ -18,6 +18,9 @@ import { TC } from "@/lib/textes-clone";
 // relire la page). Un compte de clone sans clé ni application (`parCourriel`) la donne par un code reçu à son courriel
 // (api/clone/preuve, docs/clone-agent/24) ; jamais au plancher.
 
+/** Le bouton plein : le bleu de la toile, jamais le rouge d'avant (règle de Julien du 29.11.2026). */
+const PLEIN = "h-11 rounded-full bg-bleu text-[15px] font-bold text-on-bleu hover:bg-[color-mix(in_srgb,var(--bleu)_86%,#000)]";
+
 export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours: secoursPermis = true, parCourriel = false }: {
   facteurs: Facteurs;
   ouvert: boolean;
@@ -99,7 +102,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
         <DialogTitle className="pr-6 text-[17px] font-bold">{TS.preuveTitre}</DialogTitle>
         <div className="mt-2 flex flex-col gap-3">
           {facteurs.cle && (
-            <Button type="button" className="h-11 rounded-full text-[15px] font-bold" disabled={envoi} onClick={avecCle}>
+            <Button type="button" className={PLEIN} disabled={envoi} onClick={avecCle}>
               {TS.avecCle}
             </Button>
           )}
@@ -117,7 +120,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
                   className="h-11 rounded-xl bg-bg px-3.5 text-[15px] text-ink"
                 />
               </div>
-              <Button type="submit" variant={facteurs.cle ? "outline" : "default"} className="h-11 rounded-full text-[15px] font-bold" disabled={envoi || !code.trim()}>
+              <Button type="submit" variant={facteurs.cle ? "outline" : "default"} className={facteurs.cle ? "h-11 rounded-full text-[15px] font-bold" : PLEIN} disabled={envoi || !code.trim()}>
                 {TS.confirmer}
               </Button>
               {!secoursPermis && <p className="m-0 text-center text-[13px] text-muted-ink">{TS.secoursHorsPlancher}</p>}
@@ -129,7 +132,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
             </form>
           )}
           {!facteurs.cle && !facteurs.code && parCourriel && !parti && (
-            <Button type="button" className="h-11 rounded-full text-[15px] font-bold" disabled={envoi} onClick={envoyerCode}>
+            <Button type="button" className={PLEIN} disabled={envoi} onClick={envoyerCode}>
               {TC.preuveParCourriel}
             </Button>
           )}
@@ -150,7 +153,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
                   className="h-11 rounded-xl bg-bg px-3.5 text-[15px] text-ink"
                 />
               </div>
-              <Button type="submit" className="h-11 rounded-full text-[15px] font-bold" disabled={envoi || !code.trim()}>
+              <Button type="submit" className={PLEIN} disabled={envoi || !code.trim()}>
                 {TS.confirmer}
               </Button>
               <button type="button" disabled={envoi} className="text-center text-[13.5px] font-bold text-ink hover:underline" onClick={envoyerCode}>
