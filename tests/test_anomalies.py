@@ -9,6 +9,9 @@ critique, deux écritures au même instant, et la garantie qui empêche l'anomal
   double réservation d'une proposition  les deux : un UPDATE conditionnel (choix IS NULL)
   double envoi d'un rappel              les deux : réservé dans la base avant l'envoi (attente vers envoi, conditionnel),
                                         d'un processus à l'autre
+  complément de réponse perdu           Postgres : la ligne verrouillée (FOR UPDATE) ; SQLite : BEGIN IMMEDIATE (ecriture)
+  doublon pendant un effacement         les deux : l'identifiant du message inséré, puis son voile cherché, dans la même
+                                        transaction (l'insertion attend l'effacement en cours)
 
 Les durées d'attente des verrous sont relevées par banc/mesure_verrous.py (docs/base-cloudflare/phase-2.md)."""
 
@@ -257,3 +260,70 @@ def test_un_envoi_en_echec_rend_sa_reservation(nouvelle, genre):
                       rappels=rappels, etats=stockage.Etats(url))
     asyncio.run(c.envoyer_rappels_echus(time.time()))
     assert rappels.etat(ident) == "attente" and [r["id"] for r in rappels.echus(time.time())] == [ident]
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_complement_de_reponse_n_efface_pas_celui_qui_s_ecrit(nouvelle, genre):
+    """Le gestionnaire complète sa réponse à une question en deux messages qui se suivent de près. Chaque complément lisait
+    la réponse d'avant hors de sa transaction, puis l'écrivait : le second effaçait le premier. Le premier est joué ici par
+    une transaction qui a écrit et n'a pas encore validé ; le second l'attend, puis complète ce qu'elle a écrit."""
+    url = nouvelle(genre)
+    q = stockage.Questions(url)
+    ident = q.poser(P2, P1, "Est-elle libre ?", "la villa", "fr", None)
+    q.repondre(ident, "Oui.")
+    ecrit, t = threading.Event(), q._t
+
+    def premier():
+        with stockage.ecriture(stockage.moteur(url)) as c:
+            c.execute(t.update().where(t.c.id == ident).values(reponse="Oui.\nVisite samedi."))
+            ecrit.set()
+            time.sleep(0.3)  # le premier complément tient sa transaction ouverte
+
+    fil = threading.Thread(target=premier)
+    fil.start()
+    assert ecrit.wait(5)
+    debut = time.perf_counter()
+    q.repondre(ident, "À 10 heures.")
+    attente = time.perf_counter() - debut
+    fil.join()
+    assert q.lire(ident)["reponse"] == "Oui.\nVisite samedi.\nÀ 10 heures."
+    assert attente >= 0.15  # il a attendu, au lieu de lire la réponse d'avant
+    # Et de vrais compléments au même instant : tous restent.
+    for tour in range(TOURS):
+        ensemble(lambda: q.repondre(ident, f"a{tour}"), lambda: q.repondre(ident, f"b{tour}"))
+    assert sorted(q.lire(ident)["reponse"].split("\n")[3:]) == sorted(f"{x}{tour}" for tour in range(TOURS) for x in "ab")
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_un_webhook_renvoye_pendant_l_effacement_de_son_expediteur_reste_un_doublon(nouvelle, genre, monkeypatch):
+    """L'effacement voile les identifiants de messages de la personne (megga_vus). Le webhook de son dernier message,
+    renvoyé par Meta au même instant, attend la fin de l'effacement, puis est reconnu : il n'a pas de seconde réponse,
+    qui ferait revenir la personne dans la base."""
+    from noyau import effacement
+    from test_effacement import wamid
+
+    url = nouvelle(genre)
+    vus = stockage.Vus(url)
+    ident = wamid(P1, "A1" * 10)
+    assert vus.nouveau(ident)
+    voile, vraie = threading.Event(), effacement._voiler_vus
+
+    def lent(*a, **k):
+        n = vraie(*a, **k)
+        voile.set()
+        time.sleep(0.3)  # l'effacement a voilé l'identifiant et n'a pas encore validé
+        return n
+
+    monkeypatch.setattr(effacement, "_voiler_vus", lent)
+    fil = threading.Thread(target=effacement.effacer, args=(url, P1))
+    fil.start()
+    assert voile.wait(5)
+    assert not vus.nouveau(ident)
+    fil.join()
+    assert not vus.nouveau(ident) and not [i for (i,) in _vus(url) if i == ident]
+
+
+def _vus(url: str) -> list:
+    v = stockage.Vus(url)
+    with v._e.connect() as c:
+        return c.execute(v._t.select().with_only_columns(v._t.c.id)).all()

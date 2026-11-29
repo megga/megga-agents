@@ -18,7 +18,8 @@ Avec MEGGA_RECOPIE=1 (une cellule passée à l'option B), dans l'ordre :
 6. elle rejoue le registre d'effacements de la cellule sur la base restaurée (noyau/effacement.py), avant Litestream :
    une personne effacée ne revient jamais par une restauration ; un rejeu en échec est un refus ;
 7. elle lance litestream replicate -exec « python -m noyau », lui relaie SIGTERM, et l'arrête au premier refus de bail
-   (dans ses journaux, ou à la vérification du bail toutes les 10 secondes).
+   (dans ses journaux, ou à la vérification du bail toutes les 10 secondes) ; si Litestream meurt seul, elle arrête le
+   noyau, qui n'écrirait plus dans la recopie, et sort en échec.
 
 Le service « restauration » (phase 3 ; plan, 5.11), que l'objet lance sous le gel avec un bail sur une lignée neuve :
 1. il restaure la lignée source à l'instant demandé (restore -timestamp), ou il importe un export déchiffré avec la clé
@@ -27,6 +28,15 @@ Le service « restauration » (phase 3 ; plan, 5.11), que l'objet lance sous le 
 3. il recopie la base dans la lignée neuve, attend que tout y soit (la socket de contrôle), arrête Litestream en douceur ;
 4. il rend compte à la réserve (POST /_restauration, le TXID recopié) puis s'arrête : l'objet ne bascule sur la lignée
    neuve qu'avec ce compte rendu, vérifié contre le témoin. Un échec, à toute étape, laisse la lignée en préparation.
+
+Le service « migration » (phase 4 ; plan, 6.2), que l'objet lance sous le gel avec un bail sur la lignée de la copie et
+l'adresse Neon de la cellule (DATABASE_URL_NEON), en trois étapes (noyau/migration.py) :
+- la copie : Neon, en lecture seule, copié dans une base vide, le registre d'effacements rejoué, puis la recopie dans la
+  lignée de la copie (la socket de contrôle), Litestream arrêté en douceur ; le compte rendu porte les empreintes ;
+- la vérification : une vraie restauration de cette lignée (vérifiée contre le témoin), puis les empreintes et des lignes
+  tirées au hasard comparées à Neon ; aucune écriture (la réserve refuse toute écriture à ce bail) ;
+- le retour arrière : la restauration de la lignée courante, le registre rejoué, puis la base ramenée dans Neon.
+Chaque étape rend compte (POST /_migration) ; l'objet ne bascule qu'après une copie et une vérification sans aucun écart.
 
 Le secret n'est jamais écrit sur le disque ni dans un environnement : la configuration de Litestream passe par un tube.
 Les journaux ne portent ni contenu, ni secret : des durées, des TXID, des tailles, des raisons.
@@ -51,7 +61,9 @@ import urllib.request
 # La version de l'échange avec la réserve (porte/src/recopie.js, PROTOCOLE) : 2 depuis la phase 3 (le registre
 # d'effacements, le service « restauration »). Une réserve en version 1 (un objet qui garde un moment l'ancien code après
 # un déploiement) n'a pas de registre : rien à rejouer.
-PROTOCOLES = (1, 2)
+# 3 (phase 4) : cette amorce sait servir la migration (le service « migration », /_migration) ; l'objet refuse le service
+# « migration » à une amorce qui ne l'annonce pas (une image d'avant), tout de suite, au lieu d'attendre son délai.
+PROTOCOLES = (1, 2, 3)
 RESERVE = os.environ.get("MEGGA_RESERVE_URL", "http://r2.megga.internal")
 # Le dossier de la base : /data dans l'image (à l'utilisateur agent) ; un autre pour les essais sur un poste.
 DOSSIER = os.environ.get("MEGGA_DOSSIER_BASE", "/data").rstrip("/")
@@ -70,8 +82,22 @@ SECRET = re.compile(r"^[0-9a-f]{32}$")
 REFUS_BAIL = "MEGGA-BAIL-RETIRE"
 # Le service « restauration » : le temps laissé à Litestream pour recopier toute la base dans la lignée neuve.
 ATTENTE_RECOPIE_S = float(os.environ.get("MEGGA_ATTENTE_RECOPIE_S", "900"))
+# Litestream mort seul : le temps laissé au groupe pour disparaître après SIGKILL.
+DELAI_ORPHELINS_S = 2.0
+# Le code de sortie de l'amorce quand Litestream est mort seul et qu'il n'en a pas laissé un qui dise l'échec.
+ECHEC_LITESTREAM = 1
+ETAPES_MIGRATION = ("copie", "verification", "retour")
+IDENTIFIANT = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+# Le service « migration » : une copie, une vérification ou un retour d'une base de 1 Go, avec de la marge.
+DELAI_MIGRATION_S = float(os.environ.get("MEGGA_DELAI_MIGRATION_S", "3600"))
 INSTANT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$")
 CLE_DONNEES = re.compile(r"^[0-9a-f]{64}$")
+# Les services que l'objet demande (porte/src/recopie.js, SERVICES) ; sans service nommé, le service normal.
+SERVICES = (None, "normal", "restauration", "migration")
+# La sortie d'un sous-processus (Litestream, le noyau) se lit en texte sans jamais lever : un octet hors UTF-8 y devient
+# U+FFFD. Lu en strict, il tuait l'amorce au milieu du relais des journaux, ou le fil du relais en silence, et Litestream
+# restait bloqué sur son tube plein.
+EN_TEXTE = {"text": True, "errors": "replace"}
 
 
 def journal(evt: str, **champs) -> None:
@@ -143,8 +169,9 @@ def lire_json(chemin: str, delai: float = 5.0, secret: str | None = None, corps:
         return json.load(r)
 
 
-def etat_reserve() -> dict:
-    """GET /_etat, réessayé jusqu'à ATTENTE_RESERVE_S. Une réserve muette ou qui refuse vaut refus."""
+def etat_reserve(arret: threading.Event | None = None) -> dict:
+    """GET /_etat, réessayé jusqu'à ATTENTE_RESERVE_S. Une réserve muette ou qui refuse vaut refus. Un SIGTERM (`arret`)
+    pendant l'attente lève Arret."""
     fin = time.monotonic() + ATTENTE_RESERVE_S
     derniere = "aucune réponse"
     while time.monotonic() < fin:
@@ -160,11 +187,16 @@ def etat_reserve() -> dict:
             derniere = f"réserve {err.code}"
         except (OSError, ValueError) as err:
             derniere = type(err).__name__
-        time.sleep(0.5)
+        if arret is None:
+            time.sleep(0.5)
+        elif arret.wait(0.5):
+            raise Arret()
     else:
         raise Refus(f"réserve muette ({derniere})")
     if e.get("v") not in PROTOCOLES or not e.get("ok"):
         raise Refus("réserve d'une version d'échange inconnue")
+    if e.get("service") not in SERVICES:  # jamais servi comme le service normal : rien n'est ouvert
+        raise Refus("réserve : service inconnu")
     for k in ("lignee", "temoin"):
         if not isinstance(e.get(k), int) or e[k] < 0:
             raise Refus(f"réserve : {k} invalide")
@@ -182,6 +214,18 @@ def etat_reserve() -> dict:
             raise Refus("restauration : instant ou source invalide")
         if r.get("export") and not CLE_DONNEES.match(str(r.get("cle_donnees") or "")):
             raise Refus("restauration : la clé de données de l'export manque")
+    if e.get("service") == "migration":
+        m = e.get("migration")
+        if e["v"] < 2 or not isinstance(m, dict) or m.get("etape") not in ETAPES_MIGRATION:
+            raise Refus("migration : demande invalide")
+        if not IDENTIFIANT.match(str(m.get("proprietaire") or "")):
+            raise Refus("migration : propriétaire invalide")
+        if m["etape"] == "verification" and (not isinstance(m.get("neon"), dict) or not isinstance(m.get("attendu"), dict)):
+            raise Refus("migration : les empreintes de la copie manquent")
+        if m["etape"] == "copie" and (e.get("temoin") or e.get("source")):
+            raise Refus("migration : la lignée de la copie n'est pas neuve")
+        if m["etape"] != "copie" and not e.get("temoin"):
+            raise Refus("migration : la lignée à restaurer est vide")
     return e
 
 
@@ -197,10 +241,16 @@ def lire_effacements(secret: str) -> dict:
     return {"cle": r.get("cle"), "entrees": r["entrees"]}
 
 
-def _sans_recopie() -> dict:
+def _sans_recopie(neon: bool = False) -> dict:
     """L'environnement des travaux de l'amorce sur la base avant Litestream (le rejeu, l'import) : sans MEGGA_RECOPIE,
-    SQLite garde ses points de contrôle (wal_autocheckpoint), Litestream ne tournant pas encore."""
-    return {k: v for k, v in os.environ.items() if k != "MEGGA_RECOPIE"}
+    SQLite garde ses points de contrôle (wal_autocheckpoint), Litestream ne tournant pas encore. L'adresse Neon du service
+    « migration » n'y passe que pour noyau.migration (`neon`)."""
+    return {k: v for k, v in os.environ.items() if k != "MEGGA_RECOPIE" and (neon or k != "DATABASE_URL_NEON")}
+
+
+def _sans_neon() -> dict:
+    """L'environnement de Litestream : jamais l'adresse Neon du service « migration »."""
+    return {k: v for k, v in os.environ.items() if k != "DATABASE_URL_NEON"}
 
 
 def rejouer_effacements(base: str, registre: dict) -> dict:
@@ -210,7 +260,7 @@ def rejouer_effacements(base: str, registre: dict) -> dict:
         return {"effacees": 0, "duree_s": 0.0}
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.effacement", "rejouer", f"sqlite:///{base}"], input=json.dumps(registre),
-                       capture_output=True, text=True, timeout=600, env=_sans_recopie())
+                       capture_output=True, **EN_TEXTE, timeout=600, env=_sans_recopie())
     if p.returncode != 0:
         journal("effacements_echec", code=p.returncode)
         raise Refus("le registre d'effacements n'a pas pu être rejoué")
@@ -283,7 +333,8 @@ def restaurer(base: str, lecture: int, temoin: int, secret: str, arret: threadin
         args += ["-timestamp", quand]
     fd = tube(configuration(base, lecture, secret))
     try:
-        proc = subprocess.Popen(args + ["-config", f"/dev/fd/{fd}", base], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(args + ["-config", f"/dev/fd/{fd}", base], pass_fds=(fd,), stdout=subprocess.PIPE, stderr=subprocess.PIPE, **EN_TEXTE,
+                                env=_sans_neon())
     finally:
         os.close(fd)
     sorties: list = []
@@ -337,7 +388,7 @@ def importer_export(base: str, r: dict) -> dict:
     clé de données (par l'entrée standard, jamais en argument ni dans un environnement) et l'importe dans la base vide."""
     debut = time.monotonic()
     p = subprocess.run([sys.executable, "-m", "noyau.sauvegarde", "restaurer", f"sqlite:///{base}", str(r["export"]), str(r.get("proprietaire") or "")],
-                       input=str(r["cle_donnees"]) + "\n", capture_output=True, text=True, timeout=3600, env=_sans_recopie())
+                       input=str(r["cle_donnees"]) + "\n", capture_output=True, **EN_TEXTE, timeout=3600, env=_sans_recopie())
     if p.returncode != 0:
         raison = "?"
         for ligne in reversed(p.stderr.strip().splitlines()):
@@ -372,7 +423,7 @@ def recopier_et_finir(base: str, etat: dict, arret: threading.Event) -> int:
     socket, dossier = _socket_de(base)
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     p = subprocess.Popen([LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}"], pass_fds=(fd,), cwd=dossier,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **EN_TEXTE, bufsize=1, env=_sans_neon())
     os.close(fd)
     def relayer_journal():
         for ligne in p.stdout:
@@ -415,14 +466,14 @@ def recopier_et_finir(base: str, etat: dict, arret: threading.Event) -> int:
     return txid
 
 
-def rapporter(secret: str, compte_rendu: dict) -> None:
-    """Le compte rendu du service « restauration » à l'objet (POST /_restauration) : le TXID recopié, ou la raison
-    d'un échec. Sans lui, l'objet ne bascule jamais sur la lignée neuve."""
+def rapporter(secret: str, compte_rendu: dict, chemin: str = "/_restauration") -> None:
+    """Le compte rendu du service « restauration » (ou « migration », /_migration) à l'objet : le TXID recopié, ou la
+    raison d'un échec. Sans lui, l'objet ne bascule jamais sur la lignée neuve."""
     try:
-        lire_json("/_restauration", delai=15.0, secret=secret, corps=compte_rendu)
+        lire_json(chemin, delai=15.0, secret=secret, corps=compte_rendu)
     except (OSError, ValueError) as err:
         journal("compte_rendu_echec", erreur=type(err).__name__)
-        raise Refus("compte rendu de la restauration refusé") from None
+        raise Refus("compte rendu refusé par la réserve") from None
 
 
 def service_restauration(base: str, etat: dict, arret: threading.Event) -> int:
@@ -454,6 +505,76 @@ def service_restauration(base: str, etat: dict, arret: threading.Event) -> int:
         return 3
 
 
+def migrer(action: str, base: str, proprietaire: str | None, entree: dict) -> dict:
+    """Une étape du service « migration » par noyau.migration, dans un processus à part (l'amorce n'a que la
+    bibliothèque standard). Le registre et les empreintes passent par l'entrée standard ; la raison d'un refus, seule,
+    remonte (jamais la sortie d'erreur entière : une trace peut citer l'adresse de Neon)."""
+    args = [sys.executable, "-m", "noyau.migration", action, f"sqlite:///{base}"] + ([proprietaire] if proprietaire else [])
+    try:
+        p = subprocess.run(args, input=json.dumps(entree), capture_output=True, **EN_TEXTE, timeout=DELAI_MIGRATION_S, env=_sans_recopie(neon=True))
+    except subprocess.TimeoutExpired:
+        raise Refus(f"migration ({action}) trop longue") from None
+    if p.returncode != 0:
+        raison = "?"
+        for ligne in reversed(p.stderr.strip().splitlines()):
+            try:
+                raison = str(json.loads(ligne).get("raison") or "?")[:200]
+                break
+            except (ValueError, AttributeError):
+                continue
+        raise Refus(f"migration ({action}) : {raison}")
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise Refus(f"migration ({action}) : résumé illisible") from None
+
+
+# Ce que le journal garde d'une étape de la migration : des comptes, des durées, des noms de tables ; jamais une empreinte.
+_JOURNAL_MIGRATION = ("lignes", "tables", "effacees", "touchees", "ecarts", "ecarts_neon", "ecarts_recopie", "ecarts_hasard",
+                      "ecarts_empreintes", "comparees", "durees", "assainies", "laissees")
+
+
+def service_migration(base: str, etat: dict, arret: threading.Event) -> int:
+    """Le service « migration » de bout en bout, pour une étape (plan, 6.2) ; rend le code de sortie du conteneur."""
+    m = etat["migration"]
+    etape, proprietaire = m["etape"], m["proprietaire"]
+    debut = time.monotonic()
+    try:
+        effacer_local(base)
+        if etape == "copie":
+            resume = migrer("copier", base, proprietaire, {"registre": lire_effacements(etat["secret"])})
+            journal("migration_copie", **{k: resume.get(k) for k in _JOURNAL_MIGRATION})
+            txid = recopier_et_finir(base, etat, arret)
+            compte_rendu = {"txid": txid, "neon": resume["neon"], "attendu": resume["attendu"]}
+        else:
+            restaure = restaurer(base, etat["lignee"], etat["temoin"], etat["secret"], arret)
+            journal("migration_restauration", **{k: v for k, v in restaure.items() if k in ("txid", "octets", "duree_s")})
+            if etape == "verification":
+                resume = migrer("verifier", base, None, {"neon": m["neon"], "attendu": m["attendu"], "touchees": m.get("touchees") or []})
+            else:
+                # Le retour : le registre rejoué sur la base restaurée (comme à tout démarrage), puis la base ramenée dans Neon,
+                # où le même registre est rejoué de nouveau (sans effet attendu ; il couvre une base d'avant un effacement).
+                registre = lire_effacements(etat["secret"])
+                rejouer_effacements(base, registre)
+                resume = migrer("revenir", base, proprietaire, {"registre": registre})
+            journal(f"migration_{etape}", **{k: resume.get(k) for k in _JOURNAL_MIGRATION})
+            compte_rendu = {}
+        compte_rendu.update({"ok": True, "etape": etape, "duree_s": round(time.monotonic() - debut, 2), "lignes": resume.get("lignes"),
+                             "tables": resume.get("tables"), "effacees": resume.get("effacees", 0), "touchees": resume.get("touchees") or [],
+                             "ecarts": resume.get("ecarts") or [], "comparees": resume.get("comparees")})
+        rapporter(etat["secret"], compte_rendu, "/_migration")
+        journal("migration_finie", etape=etape, ecarts=len(compte_rendu["ecarts"]), duree_s=compte_rendu["duree_s"])
+        return 0
+    except Arret:
+        journal("arret", raison="SIGTERM pendant la migration")
+        return 0
+    except Refus as refus:
+        journal("refus", raison=str(refus))
+        with contextlib.suppress(Refus):
+            rapporter(etat["secret"], {"ok": False, "etape": etape, "raison": str(refus)[:200]}, "/_migration")
+        return 3
+
+
 def bail_valide() -> bool | None:
     """Le bail de ce conteneur est-il encore le bon ? None si la réserve ne répond pas."""
     try:
@@ -462,8 +583,36 @@ def bail_valide() -> bool | None:
         return None
 
 
-def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
-    """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail."""
+def _groupe_vivant(groupe: int) -> bool:
+    """Reste-t-il un processus dans le groupe de Litestream ? Un orphelin fini que l'amorce a reçu en héritage (elle est
+    le premier processus du conteneur) est d'abord recueilli : il ne compte pas."""
+    with contextlib.suppress(ChildProcessError):
+        while os.waitpid(-groupe, os.WNOHANG)[0]:
+            pass
+    try:
+        os.killpg(groupe, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def arreter_orphelins(groupe: int) -> None:
+    """Ce qui reste du groupe de Litestream après sa mort (le noyau) : SIGKILL tout de suite. Sous SIGTERM, le noyau
+    finissait ses tours en cours pendant 5 s : un tour fini après la mort de Litestream était acquitté, puis perdu au
+    redémarrage (relecture de la phase 4, I1). Rien de ce qu'il écrit désormais n'irait dans la recopie : il n'écrit plus."""
+    with contextlib.suppress(OSError):
+        os.killpg(groupe, signal.SIGKILL)
+    fin = time.monotonic() + DELAI_ORPHELINS_S
+    while time.monotonic() < fin and _groupe_vivant(groupe):
+        time.sleep(0.05)
+
+
+def servir(base: str, etat: dict, restauration_s: float | None = None, arret: threading.Event | None = None) -> int:
+    """Litestream recopie la lignée courante et lance le noyau ; l'amorce relaie les signaux et surveille le bail.
+    `arret` : l'événement que pose le SIGTERM de la préparation (principal), relu ici une fois le relais posé.
+    Si Litestream meurt seul, le noyau ne lui survit pas : l'amorce l'arrête et sort en échec."""
     socket, dossier_travail = _socket_de(base)
     arrete = threading.Event()
     proc: list = []
@@ -478,13 +627,22 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
 
     signal.signal(signal.SIGTERM, relayer)
     signal.signal(signal.SIGINT, relayer)
+    # Un SIGTERM reçu entre la fin de la restauration et la pose du relais (pendant la fermeture du /sante de la
+    # préparation) n'est pas perdu : rien n'est lancé, comme pendant la préparation.
+    if arret is not None and arret.is_set():
+        journal("arret", raison="SIGTERM avant le service")
+        return 0
     fd = tube(configuration(base, etat["lignee"], etat["secret"], socket))
     env = {**os.environ, "MEGGA_LITESTREAM_SOCKET": socket}
     if restauration_s is not None:  # un SLI du relevé (plan, 5.12)
         env["MEGGA_RESTAURATION_S"] = f"{restauration_s:.2f}"
+    # Litestream dans un groupe de processus à lui, que le noyau (lancé par -exec) hérite : si Litestream meurt seul,
+    # l'amorce atteint encore le noyau par ce groupe. Les signaux, eux, ne vont qu'à Litestream, qui arrête le noyau puis
+    # fait sa dernière recopie.
     proc.append(subprocess.Popen(
         [LITESTREAM, "replicate", "-no-expand-env", "-config", f"/dev/fd/{fd}", "-exec", f"{sys.executable} -m noyau"],
-        pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, cwd=dossier_travail,
+        pass_fds=(fd,), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **EN_TEXTE, bufsize=1, cwd=dossier_travail,
+        start_new_session=True,
     ))
     os.close(fd)
     p = proc[0]
@@ -503,7 +661,21 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
                 arreter("bail retiré : un autre conteneur a pris la base")
             # une réserve injoignable ne coupe pas le service : Litestream réessaie, l'écart de recopie alerte
 
+    mort: list = []
+
+    def veiller_litestream() -> None:
+        # Litestream sorti alors qu'il reste un processus dans son groupe : le noyau lui a survécu. Il garderait le tube
+        # des journaux ouvert et acquitterait des tours qui n'iraient plus dans la recopie : l'amorce l'arrête.
+        code = p.wait()
+        if _groupe_vivant(p.pid):
+            mort.append(arrete.is_set())
+            arrete.set()
+            journal("litestream_mort", code=code, arret_demande=mort[0])
+            arreter_orphelins(p.pid)
+
     threading.Thread(target=veiller_bail, daemon=True).start()
+    veille = threading.Thread(target=veiller_litestream, daemon=True)
+    veille.start()
     for ligne in p.stdout:
         sys.stdout.write(ligne)
         sys.stdout.flush()
@@ -511,7 +683,11 @@ def servir(base: str, etat: dict, restauration_s: float | None = None) -> int:
         # message pourrait la contenir. Elle fait seulement vérifier le bail tout de suite (constat 10).
         if REFUS_BAIL in ligne and not arrete.is_set() and bail_valide() is False:
             arreter("la réserve refuse le bail de ce conteneur")
-    return p.wait()
+    code = p.wait()
+    veille.join()
+    if mort and not mort[0] and code <= 0:  # Litestream mort seul, sans arrêt demandé : jamais un code de réussite
+        code = ECHEC_LITESTREAM
+    return code
 
 
 def principal() -> None:
@@ -523,11 +699,16 @@ def principal() -> None:
     try:
         debut = time.monotonic()
         base = chemin_base(os.environ.get("DATABASE_URL", ""))
-        etat = etat_reserve()
+        etat = etat_reserve(arret)
         if etat.get("service") == "restauration":
             code = service_restauration(base, etat, arret)
             if code:
                 sante.etat = {"ok": False, "etat": "refus", "raison": "restauration en échec"}
+            sys.exit(code)
+        if etat.get("service") == "migration":
+            code = service_migration(base, etat, arret)
+            if code:
+                sante.etat = {"ok": False, "etat": "refus", "raison": "migration en échec"}
             sys.exit(code)
         source = etat.get("source")
         lecture, temoin = (source, etat["temoin_source"]) if source else (etat["lignee"], etat["temoin"])
@@ -548,7 +729,7 @@ def principal() -> None:
     if arret.is_set():
         sys.exit(0)
     sante.fermer()
-    sys.exit(servir(base, etat, restauration_s))
+    sys.exit(servir(base, etat, restauration_s, arret))
 
 
 if __name__ == "__main__":

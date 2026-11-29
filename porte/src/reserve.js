@@ -23,6 +23,10 @@ export const SEAU = "recopie";
 // Une requête porte au plus une partie (part-size de Litestream, 16 Mio dans noyau/amorce.py) ou un envoi simple.
 export const CORPS_MAX = 32 * 1024 * 1024;
 const XML_MAX = 1024 * 1024;
+// Le compte rendu du service « migration » : les empreintes de deux fois une centaine de tables au plus.
+const COMPTE_RENDU_MIGRATION_MAX = 64 * 1024;
+// Les opérations de lecture, seules permises à un bail en lecture seule (la vérification et le retour d'une migration).
+const LECTURES = new Set(["ListObjectsV2", "GetObject", "HeadObject"]);
 const LISTE_MAX = 1000;
 const LIGNEE = /^[1-9][0-9]{0,8}$/;
 const NIVEAU = /^000([0-9])$/;
@@ -128,14 +132,27 @@ function longueurDe(requete, plafond) {
 }
 
 /**
- * Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. `memoire` : le compte des octets
- * tenus par la requête, rendus à la fin (servirReserve).
+ * La mémoire de l'isolat, partagée par la réserve et l'entrée des exports (src/exports.js) : prend `octets` pour un corps
+ * qui sera tenu en entier, ou rend faux si le budget est dépassé. `memoire` : le compte de la requête ({ octets }), à
+ * rendre à sa fin (rendreMemoire).
  */
-async function lireCorps(requete, plafond, memoire) {
-  const longueur = longueurDe(requete, plafond);
-  if (enMemoire + longueur > MEMOIRE_MAX) throw new ErreurS3(503, "SlowDown", "trop de corps en mémoire : réessayer");
-  enMemoire += longueur;
-  memoire.octets += longueur;
+export function prendreMemoire(octets, memoire) {
+  if (enMemoire + octets > MEMOIRE_MAX) return false;
+  enMemoire += octets;
+  memoire.octets += octets;
+  return true;
+}
+
+export function rendreMemoire(memoire) {
+  enMemoire -= memoire.octets;
+  memoire.octets = 0;
+}
+
+/**
+ * Le corps lu en flux dans un tampon de `longueur` octets, jamais plus : rend { corps }, ou { erreur } (« long » dès
+ * qu'il dépasse la longueur annoncée, « court » s'il s'arrête avant).
+ */
+export async function lireExactement(requete, longueur) {
   const sortie = new Uint8Array(longueur);
   let position = 0;
   if (requete.body) {
@@ -145,14 +162,25 @@ async function lireCorps(requete, plafond, memoire) {
       if (done) break;
       if (position + value.byteLength > longueur) {
         await lecteur.cancel().catch(() => {});
-        throw new ErreurS3(400, "IncompleteBody", "corps plus long que sa longueur annoncée");
+        return { erreur: "long" };
       }
       sortie.set(value, position);
       position += value.byteLength;
     }
   }
-  if (position !== longueur) throw new ErreurS3(400, "IncompleteBody", "corps plus court que sa longueur annoncée");
-  return sortie;
+  return position === longueur ? { corps: sortie } : { erreur: "court" };
+}
+
+/**
+ * Le corps lu en flux, refusé dès qu'il dépasse la longueur annoncée ou le plafond. `memoire` : le compte des octets
+ * tenus par la requête, rendus à la fin (servirReserve).
+ */
+async function lireCorps(requete, plafond, memoire) {
+  const longueur = longueurDe(requete, plafond);
+  if (!prendreMemoire(longueur, memoire)) throw new ErreurS3(503, "SlowDown", "trop de corps en mémoire : réessayer");
+  const { corps, erreur } = await lireExactement(requete, longueur);
+  if (erreur) throw new ErreurS3(400, "IncompleteBody", `corps plus ${erreur} que sa longueur annoncée`);
+  return corps;
 }
 
 const TABLE_CRC32 = (() => {
@@ -342,6 +370,8 @@ function refusDebut(r) {
   if (r.code === "bail") return new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
   if (r.code === "temoin") return new ErreurS3(409, "OperationAborted", `MEGGA-TEMOIN : TXID déjà dépassé (témoin ${r.temoin})`);
   if (r.code === "debit") return new ErreurS3(503, "SlowDown", "plafond d'écriture atteint");
+  // Une autre écriture de la même clé est en cours : à réessayer, sa fin dira laquelle est gardée.
+  if (r.code === "concurrent") return new ErreurS3(503, "ServiceUnavailable", "MEGGA-CONCURRENT : une autre écriture de cette clé est en cours");
   return new ErreurS3(403, "AccessDenied", "écriture refusée");
 }
 
@@ -361,10 +391,11 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
   try {
     if (!props?.dossier || !props?.bail || !props?.secret || !LIGNEE.test(String(props.lignee ?? ""))) throw new ErreurS3(403, "AccessDenied", "props incomplètes");
     // Les routes de l'amorce : avant toute autre chose, sans identifiant de clé. /_etat et /_bail sans secret (l'amorce
-    // le reçoit de /_etat) ; /_effacements et /_restauration avec le secret du bail (x-megga-secret), que seule l'amorce a.
-    if (["/_etat", "/_bail", "/_effacements", "/_restauration"].includes(url.pathname)) {
+    // le reçoit de /_etat) ; /_effacements, /_restauration et /_migration avec le secret du bail (x-megga-secret), que
+    // seule l'amorce a.
+    if (["/_etat", "/_bail", "/_effacements", "/_restauration", "/_migration"].includes(url.pathname)) {
       op = { nom: url.pathname.slice(1) };
-      const methode = op.nom === "_restauration" ? "POST" : "GET";
+      const methode = ["_restauration", "_migration"].includes(op.nom) ? "POST" : "GET";
       if (requete.method !== methode || url.search) throw new ErreurS3(405, "MethodNotAllowed", `${methode} seul`);
       const fenetre = Math.floor(Date.now() / FENETRE_ETAT_MS);
       const compte = appelsEtat.get(props.bail);
@@ -384,20 +415,24 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       }
       if (!egalConstant(requete.headers.get("x-megga-secret"), props.secret)) throw new ErreurS3(403, "AccessDenied", "secret du bail exigé");
       if (op.nom === "_effacements") {
+        // Le registre porte sa clé en clair : remis une seule fois par bail, à l'amorce (relecture des phases 1 à 3, I5).
         const e = await appeler(() => objet.reserveEffacements({ bail: props.bail }));
+        if (!e.ok && e.code === "remis") throw new ErreurS3(403, "AccessDenied", "MEGGA-REGISTRE-REMIS : le registre d'effacements est déjà remis à ce bail");
         if (!e.ok) throw new ErreurS3(403, "AccessDenied", "MEGGA-BAIL-RETIRE : le bail de ce conteneur est retiré");
         return (reponse = json({ cle: e.cle, entrees: e.entrees }));
       }
-      // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}).
-      const corps = await lireCorps(requete, 4096, memoire);
+      // Le compte rendu du service « restauration » : un petit JSON ({ok, txid, ...} ou {ok: false, raison}) ; celui du
+      // service « migration » porte en plus les empreintes des tables (phase 4), d'où un plafond plus haut.
+      const corps = await lireCorps(requete, op.nom === "_migration" ? COMPTE_RENDU_MIGRATION_MAX : 4096, memoire);
       let compte_rendu;
       try {
         compte_rendu = JSON.parse(new TextDecoder().decode(corps));
       } catch {
         throw new ErreurS3(400, "MalformedJSON", "compte rendu illisible");
       }
-      const e = await appeler(() => objet.reserveRestauration({ bail: props.bail, secret: props.secret, compte_rendu }));
-      if (!e.ok) throw new ErreurS3(403, "AccessDenied", "compte rendu refusé : aucune restauration servie par ce bail");
+      const a = { bail: props.bail, secret: props.secret, compte_rendu };
+      const e = await appeler(() => (op.nom === "_migration" ? objet.reserveMigration(a) : objet.reserveRestauration(a)));
+      if (!e.ok) throw new ErreurS3(e.code === "forme" ? 400 : 403, "AccessDenied", `compte rendu refusé (${e.code ?? "?"}) : aucun service de ce genre servi par ce bail`);
       return (reponse = json({ ok: true }));
     }
     // Litestream seul : son identifiant de clé est le secret du bail.
@@ -408,6 +443,8 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     const cle = morceaux.map((m) => decodeURIComponent(m)).join("/");
     op = operationDe(requete.method, cle ? "objet" : "seau", url.searchParams);
     verifierEntetes(requete, op);
+    // La vérification et le retour arrière d'une migration (phase 4) ne font que lire la recopie : toute écriture refusée.
+    if (props.lecture && !LECTURES.has(op.nom)) throw new ErreurS3(403, "AccessDenied", "MEGGA-LECTURE : ce service ne fait que lire la recopie");
     // La lignée courante, et sa source quand elle est en préparation (posée par l'objet : une lignée neuve après une
     // attente expirée, ou une restauration) : la source en lecture seule, pour la restaurer.
     const lisibles = new Set([props.lignee, ...(props.source ? [props.source] : [])]);
@@ -490,10 +527,18 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
       return (reponse = await ecrire({ props, r2, objet, pleine, a, octets, somme, operation: "put", faire: () => r2.put(pleine, corps, options) }));
     }
     if (op.nom === "CreateMultipartUpload") {
-      const b = await appeler(() => objet.reserveBail({ bail: props.bail }));
-      if (!b.valide) throw refusDebut({ code: "bail" });
       const jeton = hexa(crypto.getRandomValues(new Uint8Array(16)));
-      const envoi = await r2.createMultipartUpload(pleine, { customMetadata: { ...metadonnees(requete), "megga-envoi": jeton } });
+      const customMetadata = { ...metadonnees(requete), "megga-envoi": jeton };
+      // L'ouverture d'un envoi est déclarée à l'objet, comme une partie : le bail vérifié, l'ouverture comptée dans le débit
+      // (relecture des phases 1 à 3 : sans compte, des milliers d'envois s'ouvraient de suite).
+      const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation: "envoi", octets: 0 }));
+      if (!d.ok) throw refusDebut(d);
+      let envoi = null;
+      try {
+        envoi = await r2.createMultipartUpload(pleine, { customMetadata });
+      } finally {
+        await objet.reserveFin({ ticket: d.ticket, succes: Boolean(envoi), operation: "envoi", lignee: d.lignee }).catch(() => {});
+      }
       return (reponse = xml(`<InitiateMultipartUploadResult xmlns="${XMLNS}"><Bucket>${SEAU}</Bucket><Key>${xmlEchapper(cle)}</Key><UploadId>${xmlEchapper(`${envoi.uploadId}~${jeton}`)}</UploadId></InitiateMultipartUploadResult>`));
     }
     const brut = p.get("uploadId") ?? "";
@@ -533,7 +578,8 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     reponse = await ecrire({
       props, r2, objet, pleine, a, octets: 0, somme: null, envoi: jeton, operation: "complete",
       faire: async () => {
-        // La liaison n'offre pas de condition sur un envoi en plusieurs parties : la création seule se vérifie avant.
+        // La liaison n'offre pas de condition sur un envoi en plusieurs parties : la création seule se vérifie avant, et
+        // l'objet refuse toute autre écriture de cette clé tant que celle-ci est en cours (src/recopie.js, debut).
         if (await r2.head(pleine)) return null;
         try {
           return await r2.resumeMultipartUpload(pleine, uploadId).complete(parties);
@@ -553,14 +599,14 @@ export async function servirReserve(requete, { props, r2, objet, journal = () =>
     reponse = reponseErreur(err, url.pathname, idRequete);
     return reponse;
   } finally {
-    enMemoire -= memoire.octets;
+    rendreMemoire(memoire);
     journal({ evt: "reserve", op: op.nom, statut: reponse?.status ?? 0, octets, ms: Date.now() - debut, niveau, famille: props?.famille ?? null, identifiant: props?.identifiant ?? null });
   }
 }
 
 /** Une écriture (envoi simple ou fin d'un envoi en plusieurs parties) : déclarée avant et après, en création seule. */
 async function ecrire({ props, r2, objet, pleine, a, octets, somme, envoi = null, operation, faire, apresRefus = async () => {} }) {
-  const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation, niveau: a.niveau, max: a.max, octets }));
+  const d = await appeler(() => objet.reserveDebut({ bail: props.bail, operation, niveau: a.niveau, max: a.max, octets, envoi }));
   if (!d.ok) {
     // Une écriture déjà faite, rejouée à l'identique (réponse perdue, nouvel essai du SDK) : acceptée sans rien changer.
     if (d.code === "temoin") {

@@ -103,7 +103,10 @@ _VERROU = threading.Lock()
 # Les réglages de SQLite, posés sur chaque connexion dès la création du moteur (plan de la base chez Cloudflare,
 # docs/base-cloudflare/README.md, section 5.5). Avant, Agno posait les clés étrangères et le WAL à la création de sa
 # base seulement : les connexions ouvertes avant (stockage.migrer) n'avaient pas les clés étrangères.
-REGLAGES_SQLITE = ("PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA busy_timeout=5000",
+# busy_timeout en premier : le passage en WAL d'une base neuve demande un verrou, et sans délai déjà posé une connexion
+# qui arrive pendant l'écriture d'une autre échoue tout de suite (« database is locked »). Le pilote en pose un de
+# lui-même à l'ouverture (5 s) ; les réglages ne comptent pas sur lui.
+REGLAGES_SQLITE = ("PRAGMA busy_timeout=5000", "PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL",
                    "PRAGMA foreign_keys=ON", "PRAGMA secure_delete=ON")
 
 
@@ -134,7 +137,12 @@ def moteur(url: str) -> Engine:
     with _VERROU:
         if url not in _MOTEURS:
             # hide_parameters : une erreur de la base ne cite jamais ses paramètres (des numéros, du texte de conversation).
-            e = create_engine(url, pool_pre_ping=True, hide_parameters=True)
+            # Une session en lecture seule (la copie depuis Neon, noyau/migration.py) n'a jamais de pool : SQLAlchemy remet
+            # read_only à False sur une connexion rendue au pool après un instantané en lecture seule (postgresql_readonly),
+            # et la transaction suivante, « BEGIN READ WRITE », passerait outre l'option de la session (trouvé par l'essai
+            # de la phase 4 ; tests/test_migration.py).
+            seule = {"poolclass": NullPool} if "default_transaction_read_only" in url else {}
+            e = create_engine(url, pool_pre_ping=True, hide_parameters=True, **seule)
             if e.dialect.name == "sqlite":
                 _regler_sqlite(e)
             _MOTEURS[url] = e
@@ -290,6 +298,12 @@ def base_agno(url: str):
     return PostgresDb(db_engine=e)
 
 
+# Les marques de l'export, pour ce que le JSON n'écrit pas : {"$t": genre, "v": valeur}. Un JSON de la base qui a lui-même
+# cette forme (une colonne JSON d'Agno) sort enveloppé dans la marque « tel », et l'import le rend tel quel : sans elle,
+# il devenait un null, une date ou des octets, ou faisait refuser l'import. Les autres valeurs sortent comme avant.
+_GENRES = frozenset({"jnull", "date", "decimal", "octets", "tel"})
+
+
 def _en_json(v: Any) -> Any:
     if v is JSON_NUL:
         return {"$t": "jnull", "v": None}
@@ -301,11 +315,15 @@ def _en_json(v: Any) -> Any:
         return str(v)
     if isinstance(v, (bytes, bytearray, memoryview)):
         return {"$t": "octets", "v": base64.b64encode(bytes(v)).decode()}
+    if isinstance(v, dict) and set(v) == {"$t", "v"} and isinstance(v["$t"], str) and v["$t"] in _GENRES:
+        return {"$t": "tel", "v": v}
     return v
 
 
 def _depuis_json(v: Any) -> Any:
     if isinstance(v, dict) and set(v) == {"$t", "v"}:
+        if v["$t"] == "tel":
+            return v["v"]
         if v["$t"] == "date":
             return dt.datetime.fromisoformat(v["v"])
         if v["$t"] == "decimal":
@@ -320,6 +338,62 @@ def _depuis_json(v: Any) -> Any:
 # Un null JSON (la valeur JSON « null ») dans une colonne JSON ou JSONB, qu'un NULL SQL ne doit pas remplacer : à la lecture,
 # les deux rendent None. L'export et les empreintes les distinguent (col IS NULL), l'import les remet tels quels.
 JSON_NUL = object()
+
+# Ce que Postgres ne peut pas garder et que SQLite accepte (relecture des phases 1 à 3, I7) : le caractère NUL dans un
+# texte ou dans un JSON, un substitut Unicode seul (une moitié de paire, qui ne s'écrit pas en UTF-8), NaN et l'infini
+# dans un JSON. Une seule règle, la même sur les deux moteurs (assainir) : le NUL est retiré (ce qu'Agno fait déjà sous
+# Postgres), un substitut seul devient U+FFFD, NaN et l'infini dans un JSON deviennent null. L'export, lui, reste fidèle.
+# L'import applique la règle et compte ; les empreintes et la comparaison ligne à ligne (noyau/migration.py) se font sur
+# cette forme : un aller et retour fidèle ne montre pas d'écart. Le compromis : deux valeurs qui ne diffèrent que par
+# ces caractères ont la même empreinte. Une clé primaire qui en porte un peut changer de valeur ou de rang à l'import :
+# l'écart est alors signalé (une clé en double, une empreinte différente), jamais caché.
+_SUBSTITUT = re.compile("[\ud800-\udfff]")
+_A_ASSAINIR = re.compile("[\x00\ud800-\udfff]")
+
+
+def assainir(v: Any, dans_json: bool = False) -> tuple[Any, bool]:
+    """La valeur sous la forme que les deux moteurs gardent, et si elle a changé. Un texte : sans NUL, un substitut seul
+    en U+FFFD. Dans un JSON (`dans_json`), ses textes et ses clés de même, et un réel non fini en null. Le reste, et un
+    réel d'une colonne de nombres, tels quels."""
+    if isinstance(v, str):
+        if not _A_ASSAINIR.search(v):
+            return v, False
+        return _SUBSTITUT.sub("\ufffd", v.replace("\x00", "")), True
+    if not dans_json:
+        return v, False
+    if isinstance(v, float):
+        return (v, False) if math.isfinite(v) else (None, True)
+    if isinstance(v, dict):
+        paires = [(assainir(k, True) if isinstance(k, str) else (k, False), assainir(x, True)) for k, x in v.items()]
+        if not any(ck or cx for (_, ck), (_, cx) in paires):
+            return v, False
+        return {k: x for (k, _), (x, _) in paires}, True
+    if isinstance(v, (list, tuple)):
+        elements = [assainir(x, True) for x in v]
+        if not any(c for _, c in elements):
+            return v, False
+        return [x for x, _ in elements], True
+    return v, False
+
+
+def assainir_ligne(ligne: dict, json_cols: frozenset, nul: Any = JSON_NUL) -> tuple[dict, int]:
+    """Une ligne assainie, et le nombre de ses valeurs changées. Un réel non fini seul dans une colonne JSON devient le
+    null JSON (`nul` : JSON_NUL pour une ligne lue, JSON.NULL pour une ligne à écrire), pas un NULL SQL."""
+    sortie, n = {}, 0
+    for k, v in ligne.items():
+        x, change = assainir(v, k in json_cols)
+        if change:
+            n += 1
+            if x is None:
+                x = nul
+        sortie[k] = x
+    return (sortie, n) if n else (ligne, 0)
+
+
+def _ecrivable(texte: str) -> str:
+    """Une ligne d'export qui s'écrit en UTF-8 : un substitut seul (dans un JSON écrit par Agno sous SQLite) passe en
+    échappement JSON (\\udxxx), que l'import relit tel quel. Le reste est déjà du JSON valide."""
+    return _SUBSTITUT.sub(lambda m: f"\\u{ord(m.group()):04x}", texte) if _SUBSTITUT.search(texte) else texte
 
 
 # Les tables d'un propriétaire, et elles seules, s'exportent, s'importent et se comptent (plan, 5.5) : les nôtres (megga_)
@@ -539,7 +613,7 @@ def _ecrire_export(f, e: Engine, c, meta: MetaData, ignorees: list[str], proprie
             l = brute if retouche is None else retouche(table.name, brute)
             if l is None:
                 continue
-            f.write(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str) + "\n")
+            f.write(_ecrivable(json.dumps({"table": table.name, "ligne": {k: _en_json(v) for k, v in l.items()}}, ensure_ascii=False, default=str)) + "\n")
             compte[table.name] += 1
             n += 1
     f.write(json.dumps({"fin": compte, "lignes": n}) + "\n")
@@ -549,24 +623,36 @@ def _ecrire_export(f, e: Engine, c, meta: MetaData, ignorees: list[str], proprie
 # Les empreintes des tables (plan, 6.2, étape 4) : identiques sur SQLite et sur Postgres pour les mêmes données.
 
 
+# Les marques de _canon, pour ce qui n'est pas du JSON : un dictionnaire d'une seule clé, parmi celles-ci. Un dictionnaire
+# de la base qui a cette forme est enveloppé ({"$e": …}) : une colonne JSON qui vaut {"$j": null} n'a pas l'empreinte
+# d'un null JSON.
+_MARQUES = frozenset({"$j", "$d", "$t", "$o", "$e"})
+
+
 def _canon(v: Any, racine: bool = True) -> Any:
     """Une valeur sous une forme qui ne dépend pas du moteur : un booléen de colonne en 0 ou 1 (BOOLEAN sous Postgres,
     INTEGER sous SQLite), mais un booléen dans un JSON reste un booléen (true n'est pas 1) ; un nombre entier en entier
     (5.0 et 5 se valent) ; un JSON lu par le moteur (JSONB, JSON) parcouru pour ses nombres (l'ordre de ses clés se fixe à
     l'écriture) ; un null JSON marqué, distinct d'un NULL SQL ; une date en ISO ; des octets en hexadécimal. Le texte
-    reste tel quel, en UTF-8."""
+    reste tel quel, en UTF-8 (la ligne est assainie avant : _ligne_canon)."""
     if v is JSON_NUL:
         return {"$j": None}
     if isinstance(v, bool):
         return int(v) if racine else v
     if isinstance(v, float):
-        return int(v) if math.isfinite(v) and v.is_integer() and abs(v) < 2**53 else v
+        if not (math.isfinite(v) and v.is_integer()):
+            return v
+        # Un réel entier vaut l'entier de son écriture la plus courte : sa valeur exacte sous 2**53. À partir de 1e16, cette
+        # écriture passe en puissance de dix (1e+16), et JSONB la garde en entier (2.0**60 y devient 1152921504606847000)
+        # quand SQLite relit un réel : les deux ont la même empreinte. Un entier, lui, reste exact.
+        return int(v) if abs(v) < 2**53 else int(decimal.Decimal(repr(v)))
     if isinstance(v, decimal.Decimal):
         if v == v.to_integral_value():
             return int(v)
         return _canon(float(v)) if decimal.Decimal(repr(float(v))) == v else {"$d": str(v)}
     if isinstance(v, dict):
-        return {str(k): _canon(x, False) for k, x in v.items()}
+        d = {str(k): _canon(x, False) for k, x in v.items()}
+        return {"$e": d} if len(d) == 1 and next(iter(d)) in _MARQUES else d
     if isinstance(v, (list, tuple)):
         return [_canon(x, False) for x in v]
     if isinstance(v, (dt.datetime, dt.date, dt.time)):
@@ -579,7 +665,9 @@ def _canon(v: Any, racine: bool = True) -> Any:
 def _ligne_canon(ligne: dict, json_cols: frozenset = frozenset()) -> bytes:
     """Une ligne en octets : ses colonnes non NULL, triées par nom. Une colonne NULL vaut une colonne absente : la colonne
     deleted_at qu'Agno 3.2 donne à agno_component_configs sous Postgres seulement ne change pas l'empreinte. Un null JSON,
-    lui, compte (JSON_NUL). Dans une colonne JSON (`json_cols`), même un booléen seul reste un booléen."""
+    lui, compte (JSON_NUL). Dans une colonne JSON (`json_cols`), même un booléen seul reste un booléen. La ligne est
+    d'abord assainie (assainir) : l'empreinte est celle de ce que les deux moteurs peuvent garder."""
+    ligne, _ = assainir_ligne(ligne, json_cols)
     return json.dumps({k: _canon(v, k not in json_cols) for k, v in ligne.items() if v is not None}, sort_keys=True,
                       ensure_ascii=False, separators=(",", ":"), allow_nan=True).encode("utf-8") + b"\n"
 
@@ -661,6 +749,8 @@ def migree(url: str) -> bool:
 
 # La version des tables d'avant les migrations (lot 6) : une base qui les a sans megga_schema en est là.
 VERSION_DE_DEPART = 1
+# Sous Postgres, le temps laissé à une étape de migration pour obtenir un verrou (le même que pour l'import).
+VERROU_MIGRATION = "30s"
 
 
 def migrer(url: str, version: int | None = None, etapes: dict | None = None, _relu: bool = False) -> int:
@@ -668,6 +758,8 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
 
     Refuse une base migrée au-delà de la version suivante : deux versions sont soutenues à la fois.
     `version` et `etapes` remplacent SCHEMA_VERSION et ETAPES (essais).
+    Sous Postgres, une étape qui n'obtient pas un verrou en VERROU_MIGRATION fait échouer toute la migration : rien n'est
+    changé (une seule transaction), le démarrage échoue, et elle se rejoue au démarrage suivant.
     """
     from sqlalchemy import inspect
 
@@ -693,6 +785,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
             actuelle = int(actuelle)
             if actuelle > cible + 1:
                 raise BaseTropRecente(f"base à la version {actuelle}, image à la {cible} : trop ancienne pour cette base")
+            if cible > actuelle and e.dialect.name == "postgresql":
+                # Une étape demande des verrous exclusifs sur des tables en service (DROP INDEX, ALTER TABLE) : derrière
+                # une lecture longue elle attendrait, et toutes les requêtes de la table derrière elle. Posé après le
+                # verrou consultatif : un démarrage attend sans limite la migration qu'un autre mène.
+                c.execute(text(f"SET LOCAL lock_timeout = '{VERROU_MIGRATION}'"))
             for n in range(actuelle + 1, cible + 1):
                 etapes[n](c, schema)
             if cible > actuelle:
@@ -703,6 +800,11 @@ def migrer(url: str, version: int | None = None, etapes: dict | None = None, _re
         if _relu:
             raise
         return migrer(url, version, etapes, _relu=True)
+    except DBAPIError as err:
+        if getattr(getattr(err, "orig", None), "sqlstate", None) != "55P03":  # lock_not_available : le délai du verrou
+            raise
+        raise RuntimeError(f"migration des tables : un verrou n'a pas été obtenu en {VERROU_MIGRATION} ; rien n'est changé, "
+                           "elle se rejoue au démarrage suivant") from None
 
 
 def preparer(url: str) -> None:
@@ -754,20 +856,48 @@ def _remettre_sequences(c, meta: MetaData, prochaines: dict[str, int]) -> list[s
     return faites
 
 
+# L'import garde en mémoire les lignes d'une table arrivée avant une table dont elle dépend dans la cible (_a_retenir) :
+# au plus ce volume de texte, au-delà l'import est refusé plutôt que de remplir la mémoire du conteneur.
+RETENUE_MAX = 64 * 1024 * 1024
+
+
+def _a_retenir(meta: MetaData, annoncees: list[str] | None) -> set[str]:
+    """Les tables de l'export dont les lignes attendent la fin de la lecture : celles qui arrivent avant une table dont
+    elles dépendent par une clé étrangère de la CIBLE (ou qui dépendent d'une table retenue). Sous SQLite, Agno ne pose
+    pas les clés étrangères de agno_component_configs et agno_component_links vers agno_components ; sous Postgres, si :
+    un export SQLite sort donc les configurations avant leurs composants (relecture des phases 1 à 3, I8). `annoncees` :
+    l'ordre des tables de l'export (son en-tête) ; un export au format 1 ne l'annonce pas, toute table qui dépend d'une
+    autre est alors retenue."""
+    depend = {t.name: {cle.column.table.name for cle in t.foreign_keys} - {t.name} for t in meta.sorted_tables}
+    if annoncees is None:
+        return {nom for nom, de in depend.items() if de}
+    rang = {nom: i for i, nom in enumerate(annoncees)}
+    retenues: set[str] = set()
+    for nom in annoncees:
+        if any(d in retenues or rang.get(d, -1) > rang[nom] for d in depend.get(nom, ())):
+            retenues.add(nom)
+    return retenues
+
+
 def importer(fichier: str | Path, url: str, proprietaire: str | None = None, forcer: bool = False,
-             ancien_format: bool = False) -> int:
+             ancien_format: bool = False, assainies: dict | None = None) -> int:
     """Charge un export dans une base (plan, 5.8 ; ADR-010) ; rend le nombre de lignes.
 
     Dans une seule transaction : les tables portables de la base (celles de l'export et les autres) vidées, puis remplies
     des lignes de l'export, puis les clés auto-incrémentées remises au-dessus de la plus grande et de celle de la base
     d'origine. La base finit égale à l'export, ni plus (aucune ligne d'avant ne reste, ni dans une table absente de
     l'export) ni moins (un export tronqué ou incomplet est refusé, et rien n'est changé). Les tables sont créées au besoin.
+    Les lignes s'insèrent dans l'ordre des clés étrangères de la cible, quel que soit l'ordre des tables de l'export
+    (_a_retenir). Chaque valeur est assainie (assainir : ce que Postgres ne peut pas garder, pareil vers les deux moteurs) ;
+    les valeurs changées sont comptées par table, journalisées, et rendues dans `assainies` s'il est donné (des noms de
+    tables et des comptes, jamais une valeur).
     Sous SQLite, la transaction prend le verrou d'écriture dès son début (ecriture) ; sous Postgres, elle verrouille les
     tables (ACCESS EXCLUSIVE) : aucune écriture ne passe pendant l'import.
 
     Les gardes, puisque l'import efface la cible :
       - le propriétaire : celui de l'export (lu dans la base source) doit être celui que garde la cible, et celui que
-        donne l'appelant (`proprietaire`) ; un export d'un autre client est refusé ;
+        donne l'appelant (`proprietaire`) ; un export d'un autre client est refusé ; un export au format 1 ne dit pas
+        le sien : celui que garde la cible doit alors être celui que donne l'appelant ;
       - un export sans aucune ligne de données (les versions des tables et le propriétaire n'en sont pas) ne remplace
         pas une base qui en a (une source mal tapée, ou une base démarrée sans rien), sauf `forcer` ;
       - un export au format 1 (sans ligne de fin, sa complétude ne se vérifie pas) seulement avec `ancien_format`.
@@ -789,6 +919,7 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
             raise ValueError("export d'un format inconnu")
         if format_ == 1 and not ancien_format:
             raise ValueError("export au format 1 : sa complétude ne se vérifie pas (ancien_format=True pour le recharger)")
+        de_la_cible = _proprietaire_lu(c, meta)
         if format_ >= 2:
             annoncees = entete.get("tables")
             if not isinstance(annoncees, list) or not all(isinstance(x, str) for x in annoncees):
@@ -798,11 +929,15 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
                     raise ValueError(f"table hors de la liste dans l'export : {nom}")
                 if nom not in tables:
                     raise ValueError(f"table absente de la base cible : {nom}")
-            de_l_export, de_la_cible = entete.get("proprietaire"), _proprietaire_lu(c, meta)
+            de_l_export = entete.get("proprietaire")
             if proprietaire is not None and de_l_export != proprietaire:
                 raise ValueError("export d'un autre propriétaire que la base cible")
             if de_la_cible is not None and de_l_export != de_la_cible:
                 raise ValueError("export d'un autre propriétaire que celui de la base cible")
+        # La garde de la cible vaut pour tous les formats : un export au format 1 ne dit pas son propriétaire, mais la
+        # base qu'il viderait garde le sien, et l'appelant dit pour qui il importe.
+        if proprietaire is not None and de_la_cible is not None and de_la_cible != proprietaire:
+            raise ValueError("la base cible garde un autre propriétaire que celui donné")
         if e.dialect.name == "postgresql":  # aucune écriture pendant l'import ; une session oubliée ne le bloque pas sans fin
             c.execute(text("SET LOCAL lock_timeout = '30s'"))
             noms = ", ".join(f'"{t.schema}"."{t.name}"' for t in meta.sorted_tables)
@@ -822,6 +957,18 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
                 c.execute(insert(lot_table), lot)
                 lot.clear()
 
+        def ajouter(table: Table, valeurs: dict) -> None:
+            nonlocal lot_table
+            if table is not lot_table or len(lot) >= 500 or (lot and lot[0].keys() != valeurs.keys()):
+                vider_lot()
+                lot_table = table
+            lot.append(valeurs)
+
+        colonnes_json = {t.name: frozenset(col.name for col in _colonnes_json(t)) for t in meta.sorted_tables}
+        changees: dict[str, int] = {}
+        a_retenir = _a_retenir(meta, entete.get("tables") if format_ >= 2 else None)
+        retenues: dict[str, list[dict]] = {}
+        retenu = 0
         fin = None
         for brut in f:
             l = json.loads(brut)
@@ -835,12 +982,21 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
             if table is None:
                 raise ValueError(f"table absente de la base cible : {nom}")
             valeurs = _vers_colonnes(table, {k: _depuis_json(v) for k, v in l["ligne"].items()})
-            if table is not lot_table or len(lot) >= 500 or (lot and lot[0].keys() != valeurs.keys()):
-                vider_lot()
-                lot_table = table
-            lot.append(valeurs)
+            valeurs, touchees = assainir_ligne(valeurs, colonnes_json[nom], JSON.NULL)
+            if touchees:
+                changees[nom] = changees.get(nom, 0) + touchees
+            if nom in a_retenir:
+                retenu += len(brut)
+                if retenu > RETENUE_MAX:
+                    raise ValueError(f"{nom} : trop de lignes à remettre dans l'ordre des clés étrangères de la base cible")
+                retenues.setdefault(nom, []).append(valeurs)
+            else:
+                ajouter(table, valeurs)
             compte[nom] = compte.get(nom, 0) + 1
             n += 1
+        for t in meta.sorted_tables:  # les tables retenues, dans l'ordre des clés étrangères de la cible
+            for valeurs in retenues.pop(t.name, ()):
+                ajouter(t, valeurs)
         vider_lot()
         if format_ >= 2:
             if fin is None:
@@ -853,6 +1009,11 @@ def importer(fichier: str | Path, url: str, proprietaire: str | None = None, for
         if avant and not forcer and _lignes_de_donnees(c, meta) == 0:
             raise ValueError(f"export sans données pour une base qui en a ({avant} lignes) : refusé sans forcer=True")
         _remettre_sequences(c, meta, entete.get("sequences") or {})
+    if changees:
+        log.warning("import : valeurs assainies (NUL, substitut seul, réel non fini dans un JSON) : %s",
+                    ", ".join(f"{nom} {k}" for nom, k in sorted(changees.items())))
+    if assainies is not None:
+        assainies.update(changees)
     return n
 
 
@@ -1443,18 +1604,20 @@ class Questions:
         return dict(l._mapping) if l else None
 
     def repondre(self, ident: str, reponse: str | None, prise: bool = False) -> None:
-        """La réponse du gestionnaire (ajoutée à la précédente, pour un complément), ou sa prise en charge : plus de suivi."""
+        """La réponse du gestionnaire (ajoutée à la précédente, pour un complément), ou sa prise en charge : plus de suivi.
+        La réponse d'avant est lue et complétée dans une même transaction, la ligne verrouillée (ADR-009) : deux
+        compléments au même instant restent tous les deux."""
         t = self._t
-        q = self.lire(ident)
-        if q is None:
-            return
-        valeurs: dict = {"prevenir": None}
-        if prise:
-            valeurs["prise"] = time.time()
-        if reponse:
-            valeurs["reponse"] = f"{q['reponse']}\n{reponse}" if q["reponse"] else reponse
         with ecriture(self._e) as c:
-            c.execute(update(t).where(t.c.id == q["id"]).values(**valeurs))
+            q = c.execute(select(t.c.id, t.c.reponse).where(t.c.id == str(ident).upper()).with_for_update()).first()
+            if q is None:
+                return
+            valeurs: dict = {"prevenir": None}
+            if prise:
+                valeurs["prise"] = time.time()
+            if reponse:
+                valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
+            c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
 
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
         t = self._t
@@ -1898,8 +2061,9 @@ class Fil:
         import time as _t
 
         with ecriture(self._e) as c:
+            # Un texte venu d'un tiers : assaini à l'écriture (assainir), Postgres ne garde pas un caractère NUL.
             c.execute(insert(self._t).values(id=uuid.uuid4().hex, personne=personne, quand=quand or _t.time(),
-                                             sens=sens, genre=genre, texte=texte or ""))
+                                             sens=sens, genre=genre, texte=assainir(texte or "")[0]))
 
     def vide(self) -> bool:
         with self._e.connect() as c:
@@ -2363,7 +2527,10 @@ class Installations:
 
 class Vus:
     """Les identifiants des messages de Meta déjà traités (table megga_vus) : Meta renvoie un webhook en cas de doute,
-    et un message déjà lu avant un redémarrage du conteneur ne reçoit pas deux réponses. Gardés trois jours."""
+    et un message déjà lu avant un redémarrage du conteneur ne reçoit pas deux réponses. Gardés trois jours.
+
+    Un identifiant de Meta porte le numéro de son expéditeur (numeros). À l'effacement d'une personne
+    (noyau/effacement.py), les siens sont voilés (voile) : le numéro n'y est plus, et un webhook renvoyé reste un doublon."""
 
     GARDE = 3 * 86400
 
@@ -2371,16 +2538,43 @@ class Vus:
         self._e, self._t = _table(url, "megga_vus", Column("id", String(100), primary_key=True), Column("quand", Float, nullable=False, index=True))
         self._n = 0
 
+    @staticmethod
+    def numeros(ident: str) -> set[str]:
+        """Les numéros (« +41… ») que porte l'identifiant d'un message de Meta : après « wamid. », du base64 où le numéro
+        de la personne est écrit en chiffres, précédé de leur nombre. Meta ne décrit pas ce format : il est lu sur ses
+        identifiants, et peut changer ; un identifiant d'une autre forme ne rend rien."""
+        if not isinstance(ident, str) or not ident.startswith("wamid."):
+            return set()
+        corps = ident[len("wamid."):].rstrip("=")
+        try:
+            octets = base64.b64decode(corps[: len(corps) // 4 * 4], validate=True)
+        except ValueError:
+            return set()
+        champs = ((n, octets[i + 1:i + 1 + n]) for i, n in enumerate(octets) if 6 <= n <= 20)
+        return {"+" + chiffres.decode() for n, chiffres in champs if len(chiffres) == n and chiffres.isdigit()}
+
+    @staticmethod
+    def voile(ident: str) -> str:
+        """Un identifiant sous une forme qui ne dit plus rien de son expéditeur et que nouveau reconnaît encore : son
+        SHA-256. L'identifiant porte aussi un aléa tiré par le téléphone : le numéro ne s'y retrouve pas par essais."""
+        return "sha256:" + hashlib.sha256(ident.encode("utf-8", "replace")).hexdigest()
+
     def nouveau(self, ident: str, maintenant: float | None = None) -> bool:
         if not ident:
             return True
         maintenant = time.time() if maintenant is None else maintenant
         self._n += 1
+        ident = ident[:100]
         try:
             with ecriture(self._e) as c:
                 if self._n % 200 == 1:
                     c.execute(delete(self._t).where(self._t.c.quand < maintenant - self.GARDE))
-                c.execute(insert(self._t).values(id=ident[:100], quand=maintenant))
+                c.execute(insert(self._t).values(id=ident, quand=maintenant))
+                # Déjà traité, puis voilé à l'effacement de son expéditeur : un doublon. Cherché après l'insertion, qui
+                # attend sous Postgres la fin d'un effacement en cours : aucun doublon ne passe entre les deux.
+                if c.execute(select(self._t.c.id).where(self._t.c.id == self.voile(ident))).first() is not None:
+                    c.execute(delete(self._t).where(self._t.c.id == ident))
+                    return False
             return True
         except IntegrityError:
             return False

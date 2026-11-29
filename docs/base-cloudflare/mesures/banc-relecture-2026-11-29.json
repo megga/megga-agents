@@ -1,0 +1,219 @@
+{
+ "date": "2026-11-29",
+ "lieu": "banc megga-agents-banc (Cloudflare, conteneurs basic, juridiction UE, amd64 natif), redéployé avec fc85de4 plus le tueur de Litestream du banc (version 981c5a78, image sha256:f4f1b126dd2c) ; commandes depuis le Mac de développement",
+ "image_servie": {
+  "application": "version 4 à 13:22:42 UTC",
+  "demarrages_temoins": [
+   "13:23:07 version 4",
+   "13:24:09 version 4",
+   "13:25:11 version 4",
+   "13:26:12 version 4"
+  ]
+ },
+ "g1_premier_passage": {
+  "cellule": "p4-g1a",
+  "tuer_apres_s": 40,
+  "demarrage": {
+   "demarre_ms": 10313,
+   "erreur": null,
+   "attente_s": 12.0
+  },
+  "coup_recu": true,
+  "apres_le_coup": {
+   "arret_du_conteneur_s": 31.0,
+   "releves": [
+    {
+     "apres_s": 31.0,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 31.7,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 32.3,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 33.0,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 33.7,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 34.4,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 38.5,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 39.1,
+     "conteneur": false,
+     "sante": 0
+    },
+    {
+     "apres_s": 39.8,
+     "conteneur": false,
+     "sante": 0
+    }
+   ],
+   "n_releves": 14
+  },
+  "tours": {
+   "envoyes": 19,
+   "acquittes": 18,
+   "dernier_compte": 13,
+   "acquittes_apres_le_coup": 0
+  },
+  "reprise": {
+   "statut": 500,
+   "compte": null,
+   "duree_s": 140.2,
+   "attendu_au_moins": 19,
+   "tours_perdus": null
+  },
+  "alertes": [
+   {
+    "quoi": "demarrage",
+    "message": "le conteneur ne répond pas"
+   }
+  ],
+  "gel_final": true
+ },
+ "g1_premier_passage_journaux_de_l_objet": {
+  "source": "tableau de bord de Cloudflare, Observability du Worker megga-agents-banc (les appels /_etat des conteneurs), lu le 29.11.2026",
+  "fil_utc": [
+   {
+    "instant": "13:27:10.2",
+    "quoi": "le conteneur de p4-g1a démarre (/_etat)"
+   },
+   {
+    "instant": "13:27:55.98",
+    "quoi": "Litestream tué (l'heure dite par le tueur)"
+   },
+   {
+    "instant": "13:28:35 à 13:30:55",
+    "quoi": "la relance demandée par un tour : aucun appel /_etat, donc aucun conteneur démarré ; le tour rend 500 après 140 s (alerte demarrage)"
+   },
+   {
+    "instant": "13:30:58.4",
+    "quoi": "le conteneur de p4-i4a démarre (l'essai I4)"
+   },
+   {
+    "instant": "13:39:01.8",
+    "quoi": "le conteneur de p4-g1a démarre enfin, sur une nouvelle demande : la reprise en 16 s"
+   }
+  ],
+  "reprise": {
+   "statut": 200,
+   "duree_s": 16,
+   "messages_dans_la_base": 19,
+   "attendus": 19,
+   "acquittes_avant_le_coup": 18
+  }
+ },
+ "g1_second_passage": {
+  "cellule": "p4-g1b",
+  "tuer_apres_s": 60,
+  "demarrage": {
+   "demarre_ms": 9810,
+   "erreur": null,
+   "attente_s": 11.6
+  },
+  "acquittes_avant": 20,
+  "coup_recu": true,
+  "arret_du_conteneur_s": 0.74,
+  "releves": [
+   {
+    "apres_s": 0.1,
+    "conteneur": true,
+    "sante": 200
+   },
+   {
+    "apres_s": 0.74,
+    "conteneur": false,
+    "sante": 0
+   },
+   {
+    "apres_s": 0.1,
+    "conteneur": true,
+    "sante": 200
+   },
+   {
+    "apres_s": 0.74,
+    "conteneur": false,
+    "sante": 0
+   }
+  ],
+  "tour_apres_le_coup": null,
+  "relances": [
+   {
+    "depuis_le_coup_s": 1.0,
+    "statut": 200,
+    "duree_s": 20.8
+   }
+  ],
+  "dans_la_base": {
+   "statut": 200,
+   "recus": 21,
+   "total": 42
+  },
+  "attendu": 21,
+  "alertes": [],
+  "gel_final": true
+ },
+ "i4": {
+  "cellule": "p4-i4a",
+  "duree_s": 390,
+  "demarrage": {
+   "demarre_ms": 19117,
+   "erreur": null,
+   "attente_s": 19.4
+  },
+  "tours": {
+   "envoyes": 218,
+   "statuts": {
+    "200": 218
+   }
+  },
+  "txid_par_s": 0.61,
+  "ecart_max_au_temoin_0": {
+   "9": -3,
+   "1": 0,
+   "2": -20
+  },
+  "borne": 100,
+  "inventaire": {
+   "1/0000": {
+    "fichiers": 195,
+    "octets": 4354152
+   },
+   "1/0001": {
+    "fichiers": 13,
+    "octets": 847991
+   },
+   "1/0002": {
+    "fichiers": 1,
+    "octets": 287458
+   },
+   "1/0009": {
+    "fichiers": 1,
+    "octets": 1665
+   }
+  },
+  "alertes": [],
+  "alerte_recopie_temoin": false,
+  "gel_final": true
+ }
+}

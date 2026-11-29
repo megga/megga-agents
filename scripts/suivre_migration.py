@@ -1,0 +1,98 @@
+"""Le journal de pilotage d'une migration (plan de la base chez Cloudflare, docs/base-cloudflare/README.md, 6.2 ; déroulé :
+docs/base-cloudflare/deroules.md, 11) : suit une migration ou un retour arrière par GET /admin/clients/<id>/base, note
+chaque étape avec son heure, puis écrit le compte rendu de réconciliation du client.
+
+    printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py <porte> <client> <id> <sortie.json> [délai en s]
+
+<id> : l'identifiant que la route a rendu (`…/base/migrer` ou `…/base/revenir`, champ `id`) : le journal ne suit que cette
+migration, jamais la précédente.
+
+Le jeton d'administration arrive sur l'entrée standard (jamais en argument : il serait dans `ps` et l'historique). Le
+compte rendu ne porte que ce que la route rend : des étapes, des heures, des comptes de lignes et de tables, des noms de
+tables, des durées, des raisons ; jamais une empreinte, une adresse ou un contenu. Il se range dans
+docs/base-cloudflare/mesures/ (migration-<client>-<date>.json).
+
+Sort 0 quand la migration est basculée ou le retour fait, sans écart ; 1 en échec ; 2 au délai (5 heures par défaut :
+une copie puis une vérification de deux heures chacune au plus), ou quand cet identifiant n'apparaît pas dans les 10
+premières minutes (un identifiant mal tapé).
+"""
+
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+import urllib.request
+
+FINIES = {"basculee", "revenue", "echec"}
+# Le pire cas d'une migration : la copie, puis la vérification, deux heures chacune au plus (MIGRATION_MAX_MS), avec de
+# la marge ; un identifiant qui n'apparaît pas dans ce délai est mal tapé.
+DELAI_S = 5 * 3600.0
+INCONNU_S = 600.0
+
+
+def lire_base(porte: str, client: str, jeton: str) -> dict:
+    req = urllib.request.Request(f"{porte.rstrip('/')}/admin/clients/{client}/base",
+                                 # Un user-agent nommé : Cloudflare refuse celui de urllib par défaut (erreur 1010, vu sur le banc le 29.11.2026).
+                                 headers={"authorization": f"Bearer {jeton}", "user-agent": "megga-suivre-migration"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def principal(argv: list[str]) -> int:
+    if len(argv) not in (5, 6):
+        print(__doc__.split("Le jeton")[0], file=sys.stderr)
+        return 2
+    porte, client, ident, sortie = argv[1], argv[2], argv[3], argv[4]
+    delai = float(argv[5]) if len(argv) == 6 else DELAI_S
+    jeton = sys.stdin.readline().strip()
+    if not jeton:
+        raise SystemExit("le jeton d'administration est attendu sur l'entrée standard")
+    journal: list[dict] = []
+    vu = None
+    debut = time.time()
+    base: dict = {}
+    while time.time() - debut < delai:
+        try:
+            base = lire_base(porte, client, jeton)
+        except OSError as e:
+            journal.append({"quand": time.time(), "lecture": f"en échec ({type(e).__name__})"})
+            time.sleep(10)
+            continue
+        m = (base.get("recopie") or {}).get("migration") or {}
+        if m.get("id") != ident:
+            # Une autre migration (la précédente, avant que la route ne réponde) : rien à noter.
+            m = {}
+            if time.time() - debut >= INCONNU_S:
+                print(json.dumps({"erreur": "cet identifiant de migration n'apparaît pas : mal tapé ?"}, ensure_ascii=False), file=sys.stderr)
+                break
+        etat = (m.get("id"), m.get("etape"), bool(m.get("lance")), bool(m.get("rapport")))
+        if etat != vu:
+            vu = etat
+            journal.append({"quand": time.time(), "etape": m.get("etape"), "lance": m.get("lance"), "conteneur": base.get("conteneur"),
+                            "gel": bool(base.get("gel")), "rapport": m.get("rapport")})
+            print(json.dumps(journal[-1], ensure_ascii=False), flush=True)
+        if m.get("etape") in FINIES and m.get("historise"):
+            break
+        time.sleep(5)
+    m = (base.get("recopie") or {}).get("migration") or {}
+    if m.get("id") != ident:
+        m = {}
+    derniere = next((h for h in reversed(base.get("migrations") or []) if h.get("id") == ident), None)
+    compte_rendu = {
+        "client": client, "id": ident, "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "porte": base.get("versions"),
+        "amorce": base.get("amorce"), "etape": m.get("etape"), "genre": m.get("genre"), "lignee": m.get("lignee"),
+        "copie": m.get("copie"), "verification": m.get("verification"), "retour": m.get("retour"), "raison": m.get("raison"),
+        "historique": derniere, "gel": base.get("gel"), "journal": journal,
+    }
+    with open(sortie, "w", encoding="utf-8") as f:
+        json.dump(compte_rendu, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    if m.get("etape") not in FINIES:
+        return 2
+    return 0 if m.get("etape") in ("basculee", "revenue") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(principal(sys.argv))

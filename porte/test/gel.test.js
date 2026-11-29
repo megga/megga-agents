@@ -286,6 +286,39 @@ test("un refus de l'amorce : alerté, le conteneur arrêté en douceur, un bail 
 test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, constat 2)", async () => {
   const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
   o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
+  // Le démarrage lit le gel une dernière fois (rien), puis il est retenu juste avant start() : le gel arrive à ce moment.
+  let lacher;
+  const retenue = new Promise((r) => (lacher = r));
+  let retenu;
+  const justeAvant = new Promise((r) => (retenu = r));
+  let lectures = 0;
+  const lire = o.a.ctx.storage.get;
+  o.a.ctx.storage.get = async (k) => {
+    const v = await lire(k);
+    if (k === "gel" && ++lectures === 2) {
+      retenu();
+      await retenue;
+    }
+    return v;
+  };
+  const demarrage = o.a.pret();
+  await justeAvant;
+  let rendu = false;
+  const gel = o.a.geler("bascule").finally(() => (rendu = true));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(rendu, false, "le gel attend le démarrage en cours avant de rendre « fait »");
+  lacher();
+  const { arret } = await gel;
+  await demarrage;
+  // Le conteneur a démarré pendant l'appel du gel, qui l'a arrêté avant de rendre la main.
+  assert.deepEqual(o.journal.filter((j) => ["start", "signal"].includes(j[0])).map((j) => j[0]), ["start", "signal"]);
+  assert.equal(arret.tournait, true);
+  assert.equal(o.c.running, false, "aucun conteneur ne tourne quand le gel rend « fait »");
+});
+
+test("un démarrage qui attend encore l'annuaire quand le gel arrive échoue sur le gel : rien ne démarre", async () => {
+  const o = objet({ running: false, env: { ANNUAIRE: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "essai", zone: "europe", config: "{}" }) }) }) } } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://neon" });
   let lacher;
   const retenue = new Promise((r) => (lacher = r));
   const environnement = o.a.environnement.bind(o.a);
@@ -304,14 +337,20 @@ test("le gel ne rend jamais « fait » avec un conteneur qui démarre (revue, co
   assert.equal(arret.tournait, false);
 });
 
-test("le gel au plafond : 503, et Meta renvoie ; une alerte à 100 gardés", async () => {
+test("le gel au plafond : l'objet refuse le webhook (503) sans le garder, et l'alerte le dit perdu ; une alerte à 100 gardés", async () => {
   const o = objet();
   await o.a.geler("bascule");
+  const alertes = () => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks").map((a) => a.message);
   for (let i = 0; i < 100; i++) await o.a.garderWebhookGel(`{"n":${i}}`, "s");
-  assert.equal((o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks").length, 1);
+  assert.deepEqual(alertes(), ["gel : 100 webhooks gardés"]);
   o.stock.set("gel_webhooks_n", 5000);
   const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: "{}" }));
   assert.equal(r.status, 503);
+  // Rien n'est gardé au-delà du plafond. La porte a déjà répondu à Meta, qui ne renvoie pas ce webhook (plan, R35) :
+  // seule l'alerte en garde la trace.
+  assert.equal(o.stock.get("gel_webhooks_n"), 5000);
+  assert.equal(o.stock.has("gel_webhook_5000"), false);
+  assert.deepEqual(alertes().slice(1), ["gel : 5000 webhooks gardés, les suivants sont perdus"]);
 });
 
 test("une recopie existe déjà alors que l'objet n'a pas d'incarnation : refus, jamais une base vide (revue, constat 4)", async () => {
@@ -333,4 +372,235 @@ test("les alertes de la base ne se résolvent pas seules : une personne les acqu
   assert.ok(transmission.resolue);
   assert.deepEqual(await o.a.acquitter(), { acquittees: 1 });
   assert.ok(o.stock.get("alertes")[0].acquittee);
+});
+
+// Le rejeu des webhooks gardés (relecture des phases 1 à 3, I2 et I3). `repondre(corps)` : la réponse du noyau.
+function rejeu(o, repondre) {
+  const vus = [];
+  o.c.running = true;
+  o.c.getTcpPort = () => ({
+    fetch: async (u, opts = {}) => {
+      vus.push(opts.body);
+      return repondre(opts.body, vus.length);
+    },
+  });
+  return vus;
+}
+const alertesWebhooks = (o) => (o.stock.get("alertes") ?? []).filter((a) => a.quoi === "webhooks" && !a.resolue).map((a) => a.message);
+
+test("un gel revenu pendant le rejeu : le rejeu s'arrête, et le webhook gardé pendant lui n'est ni perdu ni écrasé (relecture, I2)", async () => {
+  const o = objet();
+  for (const n of [0, 1, 2]) await o.a.garderWebhookGel(`{"n":${n}}`, "s");
+  const vus = rejeu(o, async (corps, appels) => {
+    if (appels === 1) {
+      // Pendant le rejeu du premier : la cellule est gelée de nouveau, et Meta envoie un webhook.
+      o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+      const r = await o.a.fetch(new Request("http://agent/whatsapp", { method: "POST", body: '{"n":3}', headers: { "x-hub-signature-256": "s" } }));
+      assert.equal(r.status, 202);
+    }
+    return new Response("ok");
+  });
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 3, "le webhook gardé pendant le rejeu compte encore, avec les deux pas encore rejoués");
+  assert.deepEqual(vus, ['{"n":0}'], "sous le gel revenu, plus rien ne part au conteneur");
+  // Un autre webhook sous ce gel : il ne prend la place d'aucun.
+  await o.a.garderWebhookGel('{"n":4}', "s");
+  // Au dégel, tout est rejoué, dans l'ordre.
+  o.stock.delete("gel");
+  await o.a.rejouerWebhooks("jeton");
+  assert.deepEqual(vus, [0, 1, 2, 3, 4].map((n) => `{"n":${n}}`));
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.ok(![...o.stock.keys()].some((k) => /^gel_webhook_\d+$/.test(k)), "aucun webhook orphelin");
+});
+
+test("un webhook du gel que le noyau refuse ne retient ni les suivants ni la liste ordinaire ; il part avec une alerte à acquitter (relecture, I3)", async () => {
+  const o = objet();
+  for (const nom of ["avant", "refusé", "après"]) await o.a.garderWebhookGel(`{"gel":"${nom}"}`, "s");
+  await o.a.garderWebhook('{"ordinaire":1}', "s", Date.now());
+  const vus = rejeu(o, async (corps) => (corps.includes("refusé") ? new Response("signature", { status: 401 }) : new Response("ok")));
+  await o.a.rejouerWebhooks("jeton");
+  assert.deepEqual(vus, ['{"gel":"avant"}', '{"gel":"refusé"}', '{"gel":"après"}', '{"ordinaire":1}']);
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.equal(alertesWebhooks(o).length, 1);
+  assert.match(alertesWebhooks(o)[0], /1 webhook\(s\) gardé\(s\) refusé\(s\) par le noyau \(statut 401\)/);
+  await o.a.resoudreAlertes();
+  assert.equal(alertesWebhooks(o).length, 1, "l'alerte reste jusqu'à son acquittement");
+  // De même dans la liste ordinaire.
+  await o.a.garderWebhook('{"ordinaire":"refusé"}', "s", Date.now());
+  await o.a.garderWebhook('{"ordinaire":2}', "s", Date.now());
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.equal(alertesWebhooks(o).length, 2);
+});
+
+test("un webhook du gel en erreur passagère : réessayé en tête, la liste ordinaire passe ; retiré avec une alerte après cinq essais ; jamais si le conteneur est muet (relecture, I3)", async () => {
+  const o = objet();
+  for (const nom of ["poison", "après"]) await o.a.garderWebhookGel(`{"gel":"${nom}"}`, "s");
+  await o.a.garderWebhook('{"ordinaire":1}', "s", Date.now());
+  const vus = rejeu(o, async (corps) => (corps.includes("poison") ? new Response("exception", { status: 500 }) : new Response("ok")));
+  // Quatre alarmes : le webhook reste en tête, celui d'après l'attend (l'ordre) ; la liste ordinaire est passée dès la première.
+  for (let i = 0; i < 4; i++) await assert.rejects(o.a.rejouerWebhooks("jeton"), /2 webhook\(s\) du gel pas encore rejoué/);
+  assert.deepEqual(vus, ['{"gel":"poison"}', '{"ordinaire":1}', '{"gel":"poison"}', '{"gel":"poison"}', '{"gel":"poison"}']);
+  assert.equal(await o.a.webhooksGardes(), 2);
+  assert.deepEqual(alertesWebhooks(o), []);
+  // La cinquième : retiré, avec une alerte ; le suivant part.
+  await o.a.rejouerWebhooks("jeton");
+  assert.deepEqual(vus.slice(-2), ['{"gel":"poison"}', '{"gel":"après"}']);
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.match(alertesWebhooks(o)[0], /refusé\(s\) par le noyau \(statut 500\)/);
+  // Un conteneur qui ne répond pas n'use aucun essai : rien n'est retiré, et la liste ordinaire attend aussi.
+  const muet = objet();
+  await muet.a.garderWebhookGel('{"gel":1}', "s");
+  await muet.a.garderWebhook('{"ordinaire":1}', "s", Date.now());
+  const essais = rejeu(muet, async () => {
+    throw new Error("le conteneur ne répond pas");
+  });
+  for (let i = 0; i < 8; i++) await assert.rejects(muet.a.rejouerWebhooks("jeton"), /1 webhook\(s\) du gel pas encore rejoué/);
+  assert.equal(essais.length, 8);
+  assert.equal(await muet.a.webhooksGardes(), 2);
+  assert.deepEqual(alertesWebhooks(muet), []);
+});
+
+// Les gardes du démarrage et de l'arrêt qu'aucun essai ne tenait (relecture des phases 1 à 3, les mineurs).
+
+test("une cellule gelée ne démarre pas, et son démarrage ne touche à rien : ni l'annuaire, ni l'incarnation, ni un bail", async () => {
+  const lus = [];
+  const ligne = async (sql) => (lus.push(sql), { id: "essai", zone: "europe", config: '{"id":"essai"}', incarnation: null });
+  const D1 = { prepare: (sql) => ({ bind: () => ({ first: () => ligne(sql), run: async () => (lus.push(sql), { meta: { changes: 1 } }) }) }) };
+  const o = objet({ env: { ANNUAIRE: D1 }, running: false });
+  await o.a.recopie().activer();
+  o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+  await assert.rejects(() => o.a.demarrer(), /gelée/);
+  assert.deepEqual(lus, [], "l'annuaire n'est pas consulté");
+  const e = await o.a.recopie().charger();
+  assert.deepEqual([e.incarnation, e.bail, e.retires], [null, null, []]);
+  assert.deepEqual(o.journal, []);
+});
+
+test("sous l'option B, un gel arrivé pendant l'attente du bail : rien ne démarre, et le bail tiré est retiré", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const r = o.a.recopie();
+  await r.activer();
+  const tirer = r.nouveauBail.bind(r);
+  r.nouveauBail = async (...a) => {
+    const bail = await tirer(...a);
+    // Pendant l'attente des écritures de l'ancien titulaire, une personne gèle la cellule.
+    o.stock.set("gel", { depuis: Date.now(), raison: "essai", restauration: false });
+    return bail;
+  };
+  await assert.rejects(() => o.a.demarrer(), /gelée/);
+  assert.equal(o.journal.some((j) => j[0] === "start" || j[0] === "interception"), false, "rien ne démarre");
+  const e = await r.charger();
+  assert.equal(e.bail, null, "le bail tiré ne reste pas");
+  assert.equal(e.retires.length, 1, "il est retiré : la réserve le refuse");
+});
+
+test("sous l'option B, l'arrêt doux retire le bail une fois le conteneur arrêté, pas avant sa dernière recopie", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", running: false, env: { PORTE_URL: "https://porte" } });
+  const r = o.a.recopie();
+  await r.activer();
+  await o.a.demarrer();
+  const bail = (await r.charger()).bail.id;
+  const signal = o.c.signal;
+  let pendant = null;
+  o.c.signal = async (n) => {
+    pendant = r.bailValide(bail); // sous SIGTERM, Litestream fait sa dernière recopie : son bail vaut encore
+    return signal(n);
+  };
+  const arret = await o.a.arreterEnDouceur("essai");
+  assert.equal(arret.doux, true);
+  assert.equal(pendant, true);
+  assert.equal(r.bailValide(bail), false, "retiré une fois le conteneur arrêté");
+  assert.deepEqual((await r.charger()).retires.map((x) => x.id), [bail]);
+});
+
+test("un démarrage attend la fin d'un arrêt doux en cours, puis relance : jamais « prêt » sur un conteneur qui s'arrête", async () => {
+  const o = objet({ classe: Atelier, nom: "megga", env: { PORTE_URL: "https://porte" } });
+  o.stock.set("secrets", { DATABASE_URL: "postgresql://x" });
+  let lacher;
+  const retenue = new Promise((f) => (lacher = f));
+  o.c.signal = async (n) => {
+    await retenue; // le conteneur met du temps à s'arrêter
+    o.journal.push(["signal", n]);
+    o.c.running = false;
+  };
+  const arret = o.a.arreterEnDouceur("essai");
+  let pret = false;
+  const demarrage = o.a.pret().then(() => (pret = true));
+  await new Promise((f) => setTimeout(f, 10));
+  assert.equal(pret, false, "pas prêt tant que l'arrêt est en cours");
+  lacher();
+  await demarrage;
+  await arret;
+  assert.deepEqual(o.journal.filter((j) => ["signal", "start"].includes(j[0])).map((j) => j[0]), ["signal", "start"]);
+  assert.equal(o.c.running, true, "prêt : le conteneur relancé tourne");
+});
+
+test("un refus commun à tous les webhooks gardés n'en retire aucun : il faut qu'un autre passe pour retirer un refusé (relecture de la phase 4)", async () => {
+  const o = objet();
+  for (let n = 0; n < 30; n++) await o.a.garderWebhookGel(`{"gel":${n}}`, "s");
+  for (let n = 0; n < 5; n++) await o.a.garderWebhook(`{"ordinaire":${n}}`, "s", Date.now());
+  // Le secret de Meta changé pendant le gel : le noyau refuse toutes les signatures gardées (401).
+  let secretRepare = false;
+  const vus = rejeu(o, async () => (secretRepare ? new Response("ok") : new Response("signature", { status: 401 })));
+  await assert.rejects(o.a.rejouerWebhooks("jeton"));
+  assert.equal(await o.a.webhooksGardes(), 35, "rien n'est retiré");
+  const gel = vus.filter((x) => x.includes('"gel"')).length;
+  assert.ok(gel <= 11, `le rejeu du gel s'arrête après une suite de refus (${gel} appels)`);
+  assert.equal(vus.filter((x) => x.includes('"ordinaire"')).length, 5, "la liste ordinaire a sa propre suite : elle est tentée (I3)");
+  assert.ok(alertesWebhooks(o).some((m) => /sans qu'aucun autre passe : gardés/.test(m)), alertesWebhooks(o).join(" | "));
+  // Le secret reposé : tout passe, dans l'ordre.
+  secretRepare = true;
+  vus.length = 0;
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.deepEqual(vus.slice(0, 2), ['{"gel":0}', '{"gel":1}']);
+  assert.equal(vus.length, 35);
+});
+
+// La signature d'un webhook de Meta, comme Meta la calcule (HMAC-SHA256 du corps avec le secret de l'application).
+async function signer(corps, secret) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(corps)));
+  return `sha256=${[...h].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+test("une rotation du secret de Meta pendant un gel : les webhooks signés avec l'ancien sont retirés sans bloquer les suivants (relecture de la phase 4)", async () => {
+  const o = objet({ env: { META_APP_SECRET: "nouveau-secret" } });
+  // Douze webhooks reçus avant la rotation (signés avec l'ancien secret), puis quatre après, sous le même gel.
+  for (let n = 0; n < 12; n++) await o.a.garderWebhookGel(`{"ancien":${n}}`, await signer(`{"ancien":${n}}`, "ancien-secret"));
+  for (let n = 0; n < 4; n++) await o.a.garderWebhookGel(`{"nouveau":${n}}`, await signer(`{"nouveau":${n}}`, "nouveau-secret"));
+  await o.a.garderWebhook('{"ordinaire":0}', await signer('{"ordinaire":0}', "nouveau-secret"), Date.now());
+  const vus = rejeu(o, async (corps) => (corps.includes("ancien") ? new Response("signature", { status: 401 }) : new Response("ok")));
+  await o.a.rejouerWebhooks("jeton");
+  assert.deepEqual(vus, [0, 1, 2, 3].map((n) => `{"nouveau":${n}}`).concat(['{"ordinaire":0}']), "les anciens ne partent pas au noyau ; les nouveaux, dans l'ordre");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.ok(![...o.stock.keys()].some((k) => /^gel_webhook_\d+$/.test(k)), "aucun webhook orphelin");
+  assert.ok(alertesWebhooks(o).some((m) => /12 webhook\(s\) gardé\(s\) signé\(s\) avec un ancien secret de Meta/.test(m)), alertesWebhooks(o).join(" | "));
+});
+
+test("les refus mis de côté : retirés à la première acceptation, la suite remise à zéro ; le début ne passe jamais un webhook de côté (relecture de la phase 4)", async () => {
+  const o = objet();
+  // Neuf refusés, un accepté, neuf refusés, un accepté : tout passe (la suite repart de zéro après chaque preuve).
+  const motif = [...Array(9).fill("r"), "a", ...Array(9).fill("r"), "a"];
+  for (const [n, x] of motif.entries()) await o.a.garderWebhookGel(`{"n":${n},"x":"${x}"}`, "s");
+  rejeu(o, async (corps) => (corps.includes('"r"') ? new Response("signature", { status: 401 }) : new Response("ok")));
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.ok(![...o.stock.keys()].some((k) => /^gel_webhook_\d+$/.test(k)), "les refusés prouvés sont bien retirés du stockage");
+  // Seulement des refusés au gel, aucune liste ordinaire : gardés, une alerte, et l'appel lève (l'alarme se repose).
+  const p = objet();
+  for (let n = 0; n < 3; n++) await p.a.garderWebhookGel(`{"n":${n}}`, "s");
+  rejeu(p, async () => new Response("pas de WhatsApp", { status: 404 }));
+  await assert.rejects(p.a.rejouerWebhooksGel("jeton", { attente: [], suite: 10, statut: 0 }), "un arrêt sur une suite de refus lève");
+  await assert.rejects(p.a.rejouerWebhooks("jeton"));
+  assert.equal(await p.a.webhooksGardes(), 3);
+  assert.equal(p.stock.get("gel_webhooks_debut") ?? 0, 0, "le début reste sur le premier webhook de côté");
+  assert.ok(alertesWebhooks(p).some((m) => /sans qu'aucun autre passe/.test(m)));
+  // Seulement des refusés dans la liste ordinaire : gardés, et l'appel lève.
+  const q = objet();
+  await q.a.garderWebhook('{"ordinaire":1}', "s", Date.now());
+  rejeu(q, async () => new Response("pas de WhatsApp", { status: 404 }));
+  await assert.rejects(q.a.rejouerWebhooks("jeton"));
+  assert.equal(await q.a.webhooksGardes(), 1);
 });

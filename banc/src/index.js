@@ -18,7 +18,7 @@ import { espaceB1, essaisR2 } from "./phase1.js";
 
 // La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
 // La phase 3 : l'entrée des exports (le vrai servirExports de la porte, sur le seau du banc).
-export { CelluleB1, Exports, FauxClaude, Mesure, Reserve } from "./phase1.js";
+export { CelluleB1, Exports, FauxClaude, Mesure, Reserve, Signal } from "./phase1.js";
 
 const HOTE_BASE = "base.megga";
 // Option B : la recopie de la base du conteneur vers R2 passe par cette adresse, interceptée (aucune clé dans le conteneur).
@@ -658,6 +658,11 @@ async function phase1(url, requete, env) {
       panne: () => c.panne(),
       compter: () => c.compter(corps.personne),
       base: () => c.base(),
+      // La phase 4 (docs/base-cloudflare/phase-4.md) : la migration depuis une branche Neon d'essai et son retour arrière,
+      // par les vraies méthodes de la porte. Le secret : l'adresse de la branche (jamais une base de production).
+      secrets: () => c.poserSecrets({ DATABASE_URL: String(corps.DATABASE_URL ?? "") }),
+      migrer: () => c.migrer(),
+      revenir: () => c.revenir(),
     };
     if (!actions[action]) return new Response("action inconnue", { status: 404 });
     return Response.json(await actions[action]());

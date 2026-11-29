@@ -278,9 +278,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not url:
             raise RuntimeError("DATABASE_URL manquante")
         version_base = stockage.migrer(url)  # avant toute table : une base neuve se reconnaît à ce qu'elle n'en a aucune
-        # La base garde son propriétaire (le premier client qui l'a servie) : l'export le porte, l'import le compare.
-        if (garde := stockage.poser_proprietaire(url, fichier.id)) not in (None, fichier.id):
-            log.error("la base garde un autre propriétaire que ce client : vérifier DATABASE_URL")
+        # La base garde son propriétaire (le premier client qui l'a servie) : l'export le porte, l'import le compare. Une
+        # base qui en garde un autre n'est pas celle de ce client : le noyau ne démarre pas, il y écrirait. Une base qui
+        # n'en garde aucun (une base d'avant, une base neuve) reçoit celui-ci.
+        if stockage.poser_proprietaire(url, fichier.id) not in (None, fichier.id):
+            raise RuntimeError("la base garde un autre propriétaire que ce client : vérifier DATABASE_URL")
     # La dernière configuration poussée par MEGGA et acceptée, revérifiée ; sinon le fichier.
     ordres = stockage.Ordres(url) if pilotage_actif and url else None
     conf, pilotee, refus = fichier, None, None
@@ -455,7 +457,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
         # Sous Litestream, les SLI de la base (plan, 5.12) : l'écart de recopie échantillonné, la boucle en retard (R24).
-        mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
+        mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         yield
         for m in mesures:
             m.cancel()
@@ -482,6 +484,18 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 base_locale.RELEVE.noter_ecart((await asyncio.to_thread(base_locale.ecart, socket_chemin, chemin))["ecart_s"])
             except Exception:  # Litestream occupé ou arrêté : un échantillon manqué, compté
                 base_locale.RELEVE.noter_ecart(None)
+
+    async def observer_txid(periode: float = 1.0):
+        """Le TXID local de Litestream, noté chaque seconde avec l'heure (base_locale.Apparitions) : l'âge de la plus
+        vieille écriture pas encore recopiée en dépend (relecture de la phase 4, R44). Une lecture, jamais une recopie."""
+        socket_chemin = env.get("MEGGA_LITESTREAM_SOCKET")
+        chemin = url[len("sqlite:///"):]
+        while True:
+            await asyncio.sleep(periode)
+            try:
+                await asyncio.to_thread(base_locale.observer, socket_chemin, chemin)
+            except Exception:  # noqa: BLE001 (Litestream occupé ou arrêté : une observation manquée, sans suite)
+                pass
 
     async def surveiller_boucle(periode: float = 0.25):
         """Le retard de la boucle asyncio (R24 : Agno écrit en synchrone, et peut attendre le verrou d'écriture)."""

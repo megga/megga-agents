@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { EtatRecopie } from "../src/recopie.js";
+import { ECRITURES_PAR_MINUTE, EtatRecopie, TICKET_MS } from "../src/recopie.js";
 import { CORPS_MAX, analyserCle, crc32Base64, identifiantDeCle, servirReserve, xmlTexte } from "../src/reserve.js";
 import { R2Simule } from "./outils/r2.js";
 
@@ -116,7 +116,7 @@ test("la liste blanche : toute opération ou tout en-tête hors capture répond 
   assert.equal(c.r2.objets.size, 0);
 });
 
-test("PutObject : écrit sous le dossier du propriétaire, en création seule, la somme vérifiée par R2 ; le témoin avance", async () => {
+test("PutObject : écrit sous le dossier du propriétaire, en création seule, rejoué à l'identique ; le témoin avance", async () => {
   const c = await cellule();
   const corps = "ltx-1";
   const r = await c.envoyer(`/recopie/${cleLtx(1, 0, 1)}?x-id=PutObject`, { methode: "PUT", corps, entetes: { "x-amz-meta-litestream-timestamp": "2026-11-28T02:47:49.898Z" } });
@@ -147,7 +147,8 @@ test("PutObject : écrit sous le dossier du propriétaire, en création seule, l
   assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 9, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "instantané" })).status, 200);
   await c.r2.delete(`${c.props.dossier}/${cleLtx(1, 9, 1, 1)}`);
   assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 9, 1, 1)}?x-id=PutObject`, { methode: "PUT", corps: "faux" })).status, 409);
-  // Un saut du TXID de niveau 0 au-delà de la fenêtre : refusé, le témoin ne s'empoisonne pas.
+  // Un saut du TXID de niveau 0 au-delà de la fenêtre : refusé, le témoin de niveau 0 ne s'empoisonne pas (ceux des niveaux
+  // 1 à 9 : l'essai de la relecture, I4, à la fin de ce fichier).
   assert.equal((await c.envoyer(`/recopie/${cleLtx(1, 0, 0x1fffffffffffff)}?x-id=PutObject`, { methode: "PUT", corps: "x" })).status, 409);
   assert.equal((await c.etat.pourReserve({ bail: c.props.bail })).temoin, 1);
 });
@@ -347,4 +348,207 @@ test("le XML d'une suppression se lit en temps linéaire (revue, constat 14)", a
   const r = await c.envoyer("/recopie?delete", { methode: "POST", corps: gros, entetes: { "content-md5": md5(gros), "x-amz-checksum-crc32": crc32Base64(Buffer.from(gros)) } });
   assert.equal(r.status, 400);
   assert.ok(Date.now() - debut < 1000, `${Date.now() - debut} ms`);
+});
+
+test("un instantané ou un compactage au TXID bien au-dessus du témoin de niveau 0 : refusé, alerté ; les vrais passent toujours (relecture, I4)", async () => {
+  const c = await cellule();
+  const alertes = [];
+  c.etat.alerter = async (quoi, m) => void alertes.push([quoi, m]);
+  const mettre = (cle) => c.envoyer(`/recopie/${cle}?x-id=PutObject`, { methode: "PUT", corps: `ltx ${cle}` });
+  for (const txid of [1, 2, 3]) assert.equal((await mettre(cleLtx(1, 0, txid))).status, 200);
+  // Avec le secret du bail, un faux instantané au TXID énorme : il empoisonnerait le témoin du niveau 9.
+  const faux = await mettre("1/0009/0000000000000001-001fffffffffffff.ltx");
+  assert.equal(faux.status, 409);
+  assert.match(await faux.text(), /MEGGA-TEMOIN/);
+  assert.equal((await mettre(cleLtx(1, 1, 1, 104))).status, 409, "un compactage de même");
+  assert.equal(c.r2.objets.size, 3, "rien d'écrit");
+  assert.deepEqual(alertes.map((a) => a[0]), ["recopie_temoin"], "une alerte, une fois par heure");
+  assert.match(alertes[0][1], /niveau 9 : TXID 9007199254740991 bien au-dessus du témoin 3/);
+  // Le compactage et l'instantané de Litestream, eux, passent : jusqu'au témoin, ou à peine en avance sur lui.
+  assert.equal((await mettre(cleLtx(1, 1, 1, 3))).status, 200);
+  assert.equal((await mettre(cleLtx(1, 9, 1, 3))).status, 200);
+  assert.equal((await mettre(cleLtx(1, 9, 1, 103))).status, 200);
+});
+
+test("PutObject en flux, comme dans un Worker : la somme vérifiée par R2 (un FixedLengthStream de remplacement)", async () => {
+  // Node n'a pas FixedLengthStream : dans les autres essais, la réserve lit le corps en entier et vérifie sa somme. Avec
+  // ce remplaçant, la branche de la production tourne : le corps part en flux, et R2 vérifie la somme annoncée.
+  globalThis.FixedLengthStream = class extends TransformStream {
+    constructor(longueur) {
+      let vus = 0;
+      super({
+        transform: (morceau, controleur) => {
+          vus += morceau.byteLength;
+          controleur.enqueue(morceau);
+        },
+        flush: (controleur) => {
+          if (vus !== longueur) controleur.error(new TypeError("longueur fausse"));
+        },
+      });
+    }
+  };
+  try {
+    const c = await cellule();
+    const k = cleLtx(1, 0, 1);
+    const faux = await c.envoyer(`/recopie/${k}?x-id=PutObject`, { methode: "PUT", corps: "abc", somme: sha("abd") });
+    assert.equal(faux.status, 400);
+    assert.match(await faux.text(), /BadDigest.*somme refusée par R2/);
+    assert.equal(c.r2.objets.size, 0);
+    assert.equal((await c.etat.pourReserve({ bail: c.props.bail })).temoin, 0);
+    assert.equal((await c.envoyer(`/recopie/${k}?x-id=PutObject`, { methode: "PUT", corps: "abc" })).status, 200);
+    assert.equal(new TextDecoder().decode(c.r2.objets.get(`${c.props.dossier}/${k}`).donnees), "abc");
+    assert.equal((await c.etat.pourReserve({ bail: c.props.bail })).temoin, 1);
+  } finally {
+    delete globalThis.FixedLengthStream;
+  }
+});
+
+// Un envoi en plusieurs parties d'une seule partie, prêt à finir, et les écritures d'une clé (relecture, les mineurs).
+function ecritures(c, k) {
+  const chemin = `/recopie/${k}`;
+  return {
+    ouvrir: async (corps) => {
+      const init = await corpsXml(await c.envoyer(`${chemin}?uploads`, { methode: "POST", corps: "" }));
+      const id = /<UploadId>([^<]+)<\/UploadId>/.exec(init)[1];
+      const etag = (await c.envoyer(`${chemin}?partNumber=1&uploadId=${encodeURIComponent(id)}&x-id=UploadPart`, { methode: "PUT", corps })).headers.get("etag");
+      return { id, r2: id.slice(0, id.lastIndexOf("~")), fin: `<CompleteMultipartUpload><Part><ETag>${etag}</ETag><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>` };
+    },
+    finir: (envoi) => c.envoyer(`${chemin}?uploadId=${encodeURIComponent(envoi.id)}`, { methode: "POST", corps: envoi.fin }),
+    mettre: (corps) => c.envoyer(`${chemin}?x-id=PutObject`, { methode: "PUT", corps }),
+    contenu: () => new TextDecoder().decode(c.r2.objets.get(`${c.props.dossier}/${k}`).donnees),
+  };
+}
+
+/** Au premier appel de `r2[operation]`, `glisser()` se joue en entier : après la réponse d'un « head », avant un « put ». */
+function glisserPendant(r2, operation, glisser) {
+  const vraie = r2[operation].bind(r2);
+  const glissee = { reponse: null };
+  let faite = false;
+  r2[operation] = async (...a) => {
+    const premiere = !faite;
+    faite = true;
+    // « head » répond d'abord (la clé est absente) : l'autre écriture arrive avant le « complete ».
+    const o = operation === "head" ? await vraie(...a) : null;
+    if (premiere) glissee.reponse = await glisser();
+    return operation === "head" ? o : vraie(...a);
+  };
+  return glissee;
+}
+
+test("la fin d'un envoi en plusieurs parties et une autre écriture de la même clé ne se croisent pas : la seconde est refusée, rien n'est écrasé (relecture)", async () => {
+  const c = await cellule();
+  // B finit son envoi ; A, un envoi simple de la même clé, arrive entre le « head » et le « complete » de B.
+  const un = ecritures(c, cleLtx(1, 0, 1));
+  const b = await un.ouvrir("contenu de B");
+  const a = glisserPendant(c.r2, "head", () => un.mettre("contenu de A"));
+  assert.equal((await un.finir(b)).status, 200);
+  assert.equal(a.reponse.status, 503, "A n'est pas acquitté : une réponse à réessayer");
+  assert.match(await a.reponse.text(), /MEGGA-CONCURRENT/);
+  assert.equal(un.contenu(), "contenu de B");
+  // A réessaie, B fini : le témoin le refuse, le contenu de B reste.
+  const encore = await un.mettre("contenu de A");
+  assert.equal(encore.status, 409);
+  assert.match(await encore.text(), /MEGGA-TEMOIN/);
+  assert.equal(un.contenu(), "contenu de B");
+  assert.equal((await c.etat.pourReserve({ bail: c.props.bail })).temoin, 1);
+  // De même pour la fin d'un autre envoi vers la même clé : refusée ; réessayée, elle est abandonnée.
+  const deux = ecritures(c, cleLtx(1, 0, 2));
+  const premier = await deux.ouvrir("premier envoi");
+  const second = await deux.ouvrir("second envoi");
+  const glissee = glisserPendant(c.r2, "head", () => deux.finir(second));
+  assert.equal((await deux.finir(premier)).status, 200);
+  assert.equal(glissee.reponse.status, 503);
+  assert.equal(deux.contenu(), "premier envoi");
+  assert.equal(c.r2.envois.has(second.r2), true, "l'envoi refusé reste ouvert : il peut réessayer");
+  assert.equal((await deux.finir(second)).status, 409);
+  assert.equal(c.r2.envois.has(second.r2), false, "refusé pour de bon, il est abandonné");
+  assert.equal(deux.contenu(), "premier envoi");
+  // Et dans l'autre sens : la fin d'un envoi arrive pendant un envoi simple de la même clé. Elle est refusée, l'envoi simple gardé.
+  const trois = ecritures(c, cleLtx(1, 0, 3));
+  const tard = await trois.ouvrir("envoi en plusieurs parties");
+  const pendant = glisserPendant(c.r2, "put", () => trois.finir(tard));
+  assert.equal((await trois.mettre("envoi simple")).status, 200);
+  assert.equal(pendant.reponse.status, 503);
+  assert.equal(trois.contenu(), "envoi simple");
+  assert.equal((await trois.finir(tard)).status, 409);
+  assert.equal(Object.keys((await c.etat.charger()).tickets).length, 0);
+  // Deux envois simples qui se croisent n'attendent pas : la création seule de R2 n'en garde qu'un, l'autre échoue.
+  const quatre = ecritures(c, cleLtx(1, 0, 4));
+  const croise = glisserPendant(c.r2, "put", () => quatre.mettre("le second, arrivé le premier dans R2"));
+  const lent = await quatre.mettre("le premier, encore en route");
+  assert.equal(croise.reponse.status, 200);
+  assert.equal(lent.status, 412);
+  assert.match(await lent.text(), /MEGGA-CREATION-SEULE/);
+  assert.equal(quatre.contenu(), "le second, arrivé le premier dans R2");
+});
+
+test("la même fin d'envoi, rejouée après une fin perdue, passe encore ; son ticket resté ne retient une autre écriture que deux minutes", async () => {
+  const c = await cellule();
+  const h = { t: Date.now() };
+  c.etat.maintenant = () => h.t;
+  const un = ecritures(c, cleLtx(1, 0, 1));
+  const b = await un.ouvrir("contenu de B");
+  // La fin de B arrive dans R2, mais l'objet ne l'apprend pas (la réserve disparaît avant de lui rendre compte).
+  const fin = c.objet.reserveFin;
+  c.objet.reserveFin = async (x) => {
+    if (x.operation !== "complete") return fin(x);
+    throw new Error("objet parti");
+  };
+  assert.equal((await un.finir(b)).status, 200);
+  c.objet.reserveFin = fin;
+  assert.equal(Object.values((await c.etat.charger()).tickets).filter((t) => t.operation === "complete").length, 1, "le ticket est resté");
+  // Litestream rejoue la même fin (il n'a pas eu la réponse) : reconnue par son jeton, acceptée sans rien changer.
+  assert.equal((await un.finir(b)).status, 200);
+  assert.equal(un.contenu(), "contenu de B");
+  // Une autre écriture de cette clé attend tant que le ticket peut encore être une écriture en cours.
+  assert.equal((await un.mettre("autre contenu")).status, 503);
+  h.t += TICKET_MS + 1;
+  // Au-delà, le ticket ne compte plus : l'écriture va jusqu'à R2, dont la création seule la refuse.
+  const apres = await un.mettre("autre contenu");
+  assert.equal(apres.status, 412);
+  assert.match(await apres.text(), /MEGGA-CREATION-SEULE/);
+  assert.equal(un.contenu(), "contenu de B");
+});
+
+test("l'ouverture d'un envoi en plusieurs parties est déclarée à l'objet : comptée dans le débit, refusée au plafond et sous un bail retiré (relecture)", async () => {
+  const c = await cellule();
+  const maintenant = Date.now();
+  c.etat.maintenant = () => maintenant; // la même minute pour tout l'essai
+  const ouvrir = (txid) => c.envoyer(`/recopie/${cleLtx(1, 1, 1, txid)}?uploads`, { methode: "POST", corps: "" });
+  for (const txid of [1, 2, 3]) assert.equal((await ouvrir(txid)).status, 200);
+  const e = await c.etat.charger();
+  assert.equal(e.compteur.n, 3, "chaque ouverture compte dans le débit du propriétaire");
+  assert.equal(Object.keys(e.tickets).length, 0, "et son ticket est rendu");
+  // Au plafond de la minute : 503, que Litestream réessaie ; rien n'est ouvert dans R2.
+  e.compteur.n = ECRITURES_PAR_MINUTE;
+  const plafond = await ouvrir(4);
+  assert.equal(plafond.status, 503);
+  assert.match(await plafond.text(), /SlowDown/);
+  assert.equal(c.r2.envois.size, 3);
+  // Sous un bail retiré : refusée, rien n'est ouvert.
+  e.compteur.n = 0;
+  await c.etat.retirerBail();
+  const retire = await ouvrir(5);
+  assert.equal(retire.status, 403);
+  assert.match(await retire.text(), /MEGGA-BAIL-RETIRE/);
+  assert.equal(c.r2.envois.size, 3);
+});
+
+test("ListObjectsV2 : une clé hors du dossier, si la liaison en rendait une, est écartée et signalée", async () => {
+  const c = await cellule();
+  await c.r2.put(`${c.props.dossier}/${cleLtx(1, 1, 1)}`, "x");
+  // La clé d'un autre propriétaire, que la liaison ne devrait jamais rendre sous ce préfixe.
+  const intruse = `clients/autre/${"b".repeat(32)}/${cleLtx(1, 1, 2)}`;
+  const lister = c.r2.list.bind(c.r2);
+  c.r2.list = async (options) => {
+    const l = await lister(options);
+    return { ...l, objects: [...l.objects, { key: intruse, uploaded: new Date(), httpEtag: '"0"', size: 1 }] };
+  };
+  const liste = await corpsXml(await c.envoyer("/recopie?list-type=2&prefix=1/0001/"));
+  assert.equal((liste.match(/<Contents>/g) ?? []).length, 1);
+  assert.match(liste, /<KeyCount>1<\/KeyCount>/);
+  assert.ok(liste.includes(`<Key>${cleLtx(1, 1, 1)}</Key>`));
+  // Sans le filtre, elle sortirait coupée à la longueur du dossier : le fichier d'un autre, rendu comme le sien.
+  assert.ok(!liste.includes(cleLtx(1, 1, 2)) && !liste.includes("autre"));
+  assert.deepEqual(c.journal.filter((j) => j.evt === "reserve_anomalie"), [{ evt: "reserve_anomalie", quoi: "cle_hors_dossier" }]);
 });

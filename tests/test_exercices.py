@@ -70,6 +70,18 @@ def servir_restauration(banc, delai: float = 120.0) -> tuple[int, float]:
     return code, time.monotonic() - t0
 
 
+def effacees_par_le_service(banc) -> int:
+    """Les personnes que le service « restauration » dit avoir effacées en rejouant le registre : son compte rendu, tel
+    que l'objet l'a reçu."""
+    return banc.harnais("etat", "GET")["restauration"]["rapport"]["effacees"]
+
+
+def effacees_au_demarrage(banc) -> int:
+    """Les personnes que le dernier démarrage normal a encore effacées en rejouant le registre (le journal de l'amorce)."""
+    lignes = (banc.dossier / os.path.basename(banc.journal.name)).read_text().splitlines()
+    return next(json.loads(l)["effacees"] for l in reversed(lignes) if l.startswith('{"evt": "amorce_restauration",'))
+
+
 def test_exercice_restauration_a_un_instant_donne(banc):
     p = banc.demarrer()
     for i in range(3):
@@ -126,11 +138,16 @@ def test_exercice_restauration_depuis_un_export(banc, tmp_path):
     assert ouverte["source"] is None, ouverte
     code, service_s = servir_restauration(banc)
     assert code == 0
+    # Le registre de l'objet, rejoué par le service lui-même après l'import : la base qu'il a recopiée est sans la
+    # personne, et son compte rendu la compte. (Le démarrage normal rejoue aussi le registre : il ne prouve rien du service.)
+    assert "api:essai:patient-efface" not in personnes(banc) and "api:essai:patient-1" in personnes(banc)
     assert banc.harnais("terminer")["bascule"] is True
+    assert effacees_par_le_service(banc) == 1
     p = banc.demarrer()
     retour_s = time.monotonic() - t0
     assert recus(banc) == 5, "l'état de l'export : rien d'après"
-    assert "api:essai:patient-efface" not in personnes(banc), "le registre de l'objet, rejoué après l'import"
+    assert "api:essai:patient-efface" not in personnes(banc)
+    assert effacees_au_demarrage(banc) == 0, "la lignée neuve est sans elle : le démarrage n'a plus rien à effacer"
     assert t_export_ms > 0
     assert banc.message("encore là ?")[0] == 200
     assert banc.arreter(p)[0] == 0
@@ -166,7 +183,7 @@ def test_exercice_panne_brutale_sous_ecriture(banc):
     time.sleep(12.0)
     ecart = banc.sante()[1].get("base", {})
     tue = time.time()
-    os.killpg(p.pid, signal.SIGKILL)  # l'amorce, Litestream et le noyau d'un coup : une machine qui s'éteint
+    banc.tuer(p)  # l'amorce, Litestream et le noyau d'un coup : une machine qui s'éteint
     arret.set()
     for f in fils:
         f.join(timeout=30)
@@ -255,8 +272,14 @@ def test_exercice_effacement_confirme_puis_rejoue_apres_une_restauration(banc):
     # Une restauration à un instant d'avant l'effacement : le registre rejoué l'efface de nouveau.
     banc.harnais(f"restaurer?quand={int(avant * 1000)}")
     code, _ = servir_restauration(banc)
-    assert code == 0 and banc.harnais("terminer")["bascule"] is True
+    assert code == 0
+    # Le service a restauré l'état d'avant l'effacement, puis rejoué le registre lui-même : la base qu'il a recopiée est
+    # sans elle, et son compte rendu la compte. (Le démarrage normal rejoue aussi le registre : il ne prouve rien du service.)
+    assert efface not in personnes(banc) and "api:essai:patient-1" in personnes(banc)
+    assert banc.harnais("terminer")["bascule"] is True
+    assert effacees_par_le_service(banc) == 1
     p = banc.demarrer()
     assert efface not in personnes(banc) and "api:essai:patient-1" in personnes(banc)
+    assert effacees_au_demarrage(banc) == 0, "la lignée neuve est sans elle : le démarrage n'a plus rien à effacer"
     assert banc.arreter(p)[0] == 0
     noter("effacement", effacement_confirme_ms=round(effacement_ms, 1), tables=len(r["tables"]))
