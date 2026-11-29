@@ -58,11 +58,16 @@ export interface RegleDure {
   id: number;
   domaine: string | null;
   motif: string | null;
+  /**
+   * Une règle dite en langage naturel, traduite mais pas encore confirmée par le titulaire (lot C4.3, regles.ts) : une
+   * action qu'elle toucherait attend son accord, jamais refusée sur une traduction qu'il n'a pas vue.
+   */
+  provisoire?: boolean;
 }
 
 export type Decision =
   | { decision: "agir"; raison: string }
-  | { decision: "proposer"; raison: string; renforcee?: boolean }
+  | { decision: "proposer"; raison: string; renforcee?: boolean; provisoire?: boolean }
   | { decision: "observer"; raison: string }
   | { decision: "refuser"; raison: string };
 
@@ -117,6 +122,7 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
   const texte = normaliser(a.texte);
   const compact = texte.replaceAll(" ", "");
   let illisible: number | undefined;
+  let provisoire: number | undefined;
   for (const r of regles) {
     if (r.domaine && r.domaine !== a.domaine) continue;
     if (!r.motif) continue;
@@ -127,9 +133,19 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
       illisible ??= r.id;
       continue;
     }
-    if (termes.some((t) => trouve(texte, compact, t))) return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
+    if (!termes.some((t) => trouve(texte, compact, t))) continue;
+    if (r.provisoire) {
+      provisoire ??= r.id;
+      continue;
+    }
+    return { decision: "refuser", raison: `Une de vos règles l'interdit (règle ${r.id}).` };
   }
   if (illisible !== undefined && a.genre !== "lire") return { decision: "observer", raison: `Une de vos règles est illisible (règle ${illisible}).` };
+  // Une règle pas encore confirmée qui toucherait l'action : elle attend l'accord du titulaire (ou rien, en observation).
+  if (provisoire !== undefined && a.genre !== "lire") {
+    if (autonomie[a.domaine]?.[a.genre] === "observer") return { decision: "observer", raison: "Vous m'avez demandé de seulement observer ici." };
+    return { decision: "proposer", raison: `Une règle que vous m'avez donnée pourrait l'interdire (règle ${provisoire}) : confirmez-la dans votre portrait.`, provisoire: true };
+  }
 
   // Le plancher de MEGGA en v1 : payer, signer, supprimer définitivement restent à valider, quoi qu'il arrive.
   // Un domaine en « observer » ne prépare rien, pas même un engagement.
@@ -146,7 +162,9 @@ export function decider(a: Action, autonomie: Autonomie, regles: RegleDure[], pa
     if (a.origine === "contenu") return { decision: "proposer", raison: "Cette demande vient d'un message reçu, pas de vous." };
     if (a.inconnus.length) return { decision: "proposer", raison: "Un destinataire est nouveau pour moi." };
   }
-  if (!a.dejaFait && a.genre === "envoyer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
+  // La première fois est toujours proposée (docs/clone-agent/05), pour tout ce qui change quelque chose : archiver, étiqueter,
+  // créer un événement, un outil tiers, pas seulement envoyer (décision de Thomas du 26.11.2026).
+  if (!a.dejaFait && a.genre !== "lire" && a.genre !== "preparer") return { decision: "proposer", raison: "C'est la première fois que je le fais pour vous." };
   return { decision: "agir", raison: "Dans ce que vous m'avez permis." };
 }
 

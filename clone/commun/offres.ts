@@ -49,6 +49,12 @@ export const SEUIL_ALERTE = 0.8;
 /** Une recharge achetée : 100 crédits. */
 export const RECHARGE = 100;
 
+/**
+ * Le parrainage (docs/parrainage.md) : les crédits du parrain et du filleul au premier abonnement payé du filleul, et le
+ * plafond de parrainages récompensés par parrain et par année civile. Les crédits offerts ne périment pas.
+ */
+export const PARRAINAGE = { creditsParrain: 100, creditsFilleul: 100, plafondAn: 10 } as const;
+
 export function estOffre(v: unknown): v is Offre {
   return typeof v === "string" && v in OFFRES;
 }

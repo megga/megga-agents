@@ -15,11 +15,12 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   // Sans clés, ni Google ni Microsoft.
   await expect(page.getByText("Continuer avec Google")).toHaveCount(0);
   await expect(page.getByText("Continuer avec Microsoft")).toHaveCount(0);
+  await expect(page.getByText("Continuer avec Apple")).toHaveCount(0);
   await page.screenshot({ path: "captures/connexion.png" });
 
   await page.getByRole("button", { name: "Créer un compte" }).click();
   await page.getByLabel("Nom de votre entreprise").fill(COMPTE_ESSAI.entreprise);
-  await page.getByLabel("Courriel").fill(COMPTE_ESSAI.courriel);
+  await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -63,10 +64,14 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   await expect(page.getByTestId("fil").getByText(/Bien reçu.*Anglet/)).toBeVisible();
   // Il se souvient de la conversation, même après la création de Léa (CopilotKit a redémarré entre-temps).
   await page.getByLabel("Écrivez à Alix").fill("Avec un balcon, si possible.");
+  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled();
   await page.getByLabel("Écrivez à Alix").press("Enter");
   await expect(page.getByTestId("fil").getByText(/Avec un balcon.*C'est votre 2e message\./)).toBeVisible();
   // Une panne du modèle se dit, sans rester muette.
+  // La réponse s'affiche avant que l'agent ait fini son tour ; tant qu'il tourne, la console ignore l'envoi (fil.tsx).
+  // Le bouton Envoyer, actif seulement quand l'agent est libre, dit quand le message part vraiment.
   await page.getByLabel("Écrivez à Alix").fill("ESSAI-PANNE");
+  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled();
   await page.getByLabel("Écrivez à Alix").press("Enter");
   await expect(page.getByText("Pas de réponse pour l'instant. Réessayez dans un instant.")).toBeVisible();
   await page.mouse.move(900, 400);
@@ -83,22 +88,23 @@ test("de l'inscription à la première réponse d'un agent", async ({ page }) =>
   // Déconnexion, puis connexion.
   await page.getByRole("button", { name: "Compte et réglages" }).click();
   await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Se déconnecter", exact: true }).click(); // chaque geste se confirme
   await expect(page).toHaveURL(/\/connexion$/);
-  await page.getByLabel("Courriel").fill(COMPTE_ESSAI.courriel);
+  await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe").fill("pas-le-bon-mot");
-  await page.getByRole("button", { name: "Se connecter" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Courriel" })).toHaveText("Courriel ou mot de passe incorrect.");
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "E-mail" })).toHaveText("E-mail ou mot de passe incorrect.");
   await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("navigation", { name: "Vos agents" }).getByText("Léa", { exact: true })).toBeVisible();
   expect(ailleurs).toEqual([]);
 });
 
 test("sur téléphone, un agent épinglé reste dans la liste", async ({ page }) => {
   await page.goto("/connexion");
-  await page.getByLabel("Courriel").fill(COMPTE_ESSAI.courriel);
+  await page.getByLabel("E-mail").fill(COMPTE_ESSAI.courriel);
   await page.getByLabel("Mot de passe").fill(COMPTE_ESSAI.motDePasse);
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   const rail = page.getByRole("navigation", { name: "Vos agents" });
   await expect(rail.getByRole("button", { name: /Léa/ })).toHaveCount(1);
   await page.setViewportSize({ width: 390, height: 844 });

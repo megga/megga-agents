@@ -9,6 +9,9 @@
 Le statut d'un abonnement suit Stripe : payé, actif ; échec de paiement, en retard ; résilié, parti. Une recharge n'est
 comptée qu'une fois sa facture payée (l'événement), une seule fois par facture. Garde-fous : une tentative par heure et par
 client, RECHARGES_MAX tentatives par mois d'abonnement, rien sans un seuil choisi ni une carte enregistrée.
+
+Le premier abonnement vraiment payé d'un client récompense son parrainage (atelier/parrainage.py) ; les courriels partent
+après, depuis la route du webhook, sans jamais la faire échouer. La fin du paiement garde l'adresse donnée à Stripe.
 """
 
 from __future__ import annotations
@@ -26,7 +29,9 @@ from fastapi.responses import JSONResponse
 
 from noyau import base_locale
 
+from .avertir import COURRIEL
 from .forfaits import Abonnements, lire_catalogue, prix_du_mois, vue
+from .parrainage import Parrainages, envoyer
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, verifier_signature
 
@@ -67,8 +72,24 @@ ATTENTES = 20  # un autre processus crée la session : on la guette 20 fois, tou
 RESILIES = 5  # les abonnements résiliés retenus : Stripe ne rejoue un événement que trois jours
 
 
-def traiter(evenement: dict, abonnements: Abonnements) -> str:
-    """Un événement de Stripe appliqué aux abonnements ; rend ce qui a été fait (pour le journal), sans rien de privé."""
+def adresse(o: dict) -> dict:
+    """L'adresse que l'entreprise a donnée à Stripe en payant, si elle en est une : les courriels du parrainage."""
+    a = (o.get("customer_details") or {}).get("email")
+    return {"courriel": a} if isinstance(a, str) and len(a) <= 254 and COURRIEL.fullmatch(a) else {}
+
+
+def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None,
+            a_prevenir: list | None = None) -> str:
+    """Un événement de Stripe appliqué aux abonnements ; rend ce qui a été fait (pour le journal), sans rien de privé.
+    Les courriels du parrainage à envoyer s'ajoutent à `a_prevenir` (envoyés par la route, hors de cette fonction)."""
+
+    def recompenser() -> None:
+        # Le premier abonnement payé : le parrainage du client, s'il en a un ; rejoué sans effet.
+        if parrainages is not None:
+            messages = parrainages.recompenser(client)
+            if a_prevenir is not None:
+                a_prevenir.extend(messages)
+
     genre = evenement.get("type") or ""
     o = (evenement.get("data") or {}).get("object") or {}
     meta = o.get("metadata") or {}
@@ -81,7 +102,8 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
             return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
-        relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None},
+        relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None,
+                                                      **adresse(o)},
                                              garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
                                              and sub not in (actuel.get("resilies") or []))
         if relie is None:
@@ -92,6 +114,8 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid.
         if o.get("payment_status") in ("paid", "no_payment_required"):
             abonnements.statut(client, "actif")
+        if o.get("payment_status") == "paid":  # jamais un essai gratuit
+            recompenser()
         return "abonnement relié"
     if genre == "invoice.paid" and recharge:
         if int(o.get("amount_paid") or 0) <= 0:  # une facture à zéro n'achète rien (un brouillon resté vide)
@@ -119,6 +143,10 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif")
+        # Une facture de l'abonnement relié, vraiment payée (pas un essai à zéro) : le paiement attendu d'une session
+        # « unpaid », ou le même premier paiement que la fin de session (rejoué sans effet).
+        if dorigine and dorigine == s.get("abonnement") and int(o.get("amount_paid") or 0) > 0:
+            recompenser()
         return "mois payé"
     if genre == "invoice.payment_failed":
         abonnements.statut(client, "retard")
@@ -145,7 +173,7 @@ def traiter(evenement: dict, abonnements: Abonnements) -> str:
 
 
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
-           stripe: Stripe | None, secret: str | None) -> None:
+           stripe: Stripe | None, secret: str | None, parrainages: Parrainages | None = None, porte=None) -> None:
     verrou = asyncio.Lock()
     sessions: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # par client, à part des recharges
 
@@ -352,15 +380,22 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         except ValueError as err:
             log.warning("événement Stripe refusé : %s", err)
             return JSONResponse({"erreur": "signature"}, status_code=400)
-        fait = await bd(traiter, e, abonnements)
+        a_prevenir: list[dict] = []
+        fait = await bd(traiter, e, abonnements, parrainages, a_prevenir)
         log.info("Stripe %s : %s", e.get("type"), fait)
         # Une écriture critique (plan de la base chez Cloudflare, 5.5) : sous l'option B, l'événement n'est acquitté
         # qu'après sa recopie confirmée dans R2. Sinon, 503 : Stripe le renvoie, et son traitement se rejoue sans
         # doublon (une recharge par facture, un abonnement relié une fois).
+        confirme = True
         try:
             await asyncio.to_thread(base_locale.confirmer)
         except base_locale.RecopieNonConfirmee as err:
             log.warning("Stripe %s traité mais %s : non acquitté", e.get("type"), err)
+            confirme = False
+        # Les e-mails du parrainage partent même sans la recopie confirmée : le rejeu ne les rendrait plus, les crédits
+        # étant déjà donnés. Si la base est perdue avant sa recopie, le rejeu les redonne et les renvoie une fois de plus.
+        await envoyer(porte, a_prevenir)
+        if not confirme:
             return JSONResponse({"erreur": "recopie non confirmée"}, status_code=503)
         o = (e.get("data") or {}).get("object") or {}
         second = o.get("subscription")

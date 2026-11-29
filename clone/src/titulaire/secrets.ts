@@ -5,6 +5,8 @@
 // Les mêmes clés et jetons que le noyau Python (noyau/garde.py) ; les mots du noyau (noyau/memoire.py), mais suivis d'une
 // valeur : un message entier est en jeu ici, pas un souvenir.
 
+import { suitesCarte } from "../../passerelle/src/classes";
+
 // Un mot de secret suivi de sa valeur : « mon mot de passe Gmail est Tournesol-8841 », « mdp : chat », « code PIN 4821 ».
 // Le mot seul n'est pas un secret : « je déteste réinitialiser mes mots de passe » est une corvée, « les mots de passe :
 // je les oublie » une plainte, « le Dr Pin à 14h30 » un rendez-vous, « le mot de passe est-il obligatoire ? » une question.
@@ -59,9 +61,9 @@ const ADRESSE = /(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\/[^\s?#]*/gi;
 
 /** Numéro de carte : 13 à 19 chiffres (comme la passerelle), commençant par 2 à 6 comme les cartes, et clé de Luhn. */
 function carte(t: string): boolean {
-  for (const m of t.matchAll(/\b(?:\d[ .-]?){12,18}\d\b/g)) {
-    const s = m[0].replace(/\D/g, "");
-    if (!/^[2-6]/.test(s)) continue;
+  // Chaque suite de groupes du passage trouvé : un code de trois chiffres collé au numéro (« … 1111 123 ») ne le cache pas.
+  for (const s of [...t.matchAll(/\b(?:\d[ .-]?){12,18}\d\b/g)].flatMap((m) => suitesCarte(m[0]))) {
+    if (!/^[2-6]\d{12,18}$/.test(s)) continue;
     let somme = 0;
     for (let i = 0; i < s.length; i++) {
       let d = Number(s[s.length - 1 - i]);

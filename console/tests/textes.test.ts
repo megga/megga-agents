@@ -1,15 +1,32 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TA } from "@/lib/admin/textes";
+import { TP } from "@/lib/admin/textes-parrainage";
 import { METIERS } from "@/lib/metiers";
 import { T } from "@/lib/textes";
+import { TC } from "@/lib/textes-clone";
+
+/** Des valeurs d'essai pleines, puis vides : un texte qui dépend d'une valeur facultative est lu dans ses deux branches. */
+const PLEINES = ["Alix", "à l'accueil de votre agence", "Lyon", "https://app.megga.ai", "securite@megga.ai"];
+const VIDES = PLEINES.map(() => "");
+
+/**
+ * Les textes d'un objet de textes, à toute profondeur (TA.genres, par exemple). Une fonction est appelée avec les valeurs
+ * d'essai, et son résultat est lu de la même façon : TC.droitsConnexion rend une liste de lignes, pas une chaîne.
+ */
+function textesDe(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (typeof v === "function") {
+    const f = v as (...a: unknown[]) => unknown;
+    return [...textesDe(f(...PLEINES)), ...textesDe(f(...VIDES))];
+  }
+  if (v && typeof v === "object") return Object.values(v).flatMap(textesDe);
+  return [];
+}
 
 function tousLesTextes(): string[] {
-  const t: string[] = [];
-  for (const v of Object.values(T)) {
-    if (typeof v === "string") t.push(v);
-    else t.push((v as (...a: unknown[]) => string)("Alix", "à l'accueil de votre agence"));
-  }
+  const t: string[] = [...textesDe(T), ...textesDe(TA), ...textesDe(TP), ...textesDe(TC)];
   for (const m of METIERS) t.push(m.nom, m.sous, m.qui);
   return t;
 }

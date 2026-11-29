@@ -1,0 +1,232 @@
+import "server-only";
+import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
+import { cache } from "react";
+import { Refus } from "@/lib/agents";
+import { session, sessionDe } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import type { Base } from "@/lib/donnees/base";
+import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
+import { cheminEspace } from "@/lib/espace";
+import { atelierBranche, RefusChamps } from "./atelier";
+import type { Droit } from "./droits";
+import { noter } from "./journal";
+import { accesDe } from "./membres";
+import { TA } from "./textes";
+import { entetes, surApp, versApp } from "@/lib/hotes";
+
+// Le seul point de contrôle de l'admin : chaque route de /api/admin est exportée par garde, gardeMembre ou gardeSession,
+// chaque page appelle gardePage. Rien n'est décidé par l'écran seul ; un droit retiré vaut à la requête suivante.
+
+/** La marque d'une route gardée (tests/admin/routes.test.ts vérifie que chaque route la porte). */
+export const GARDE = Symbol("garde");
+
+/**
+ * detail : ce que le journal garde du geste (puis nettoyé et coupé), au lieu du corps entier ; pour un corps qui porte ce
+ * qu'un autre membre ne doit pas lire au journal (les tarifs d'achat, réservés à couts.voir).
+ */
+export type Regle<P> = {
+  droit: Droit;
+  client?: (p: P) => string;
+  action?: string;
+  cible?: (p: P, corps: unknown) => string | null;
+  detail?: (corps: unknown, params: P) => unknown;
+};
+/**
+ * preciser : ce que le journal garde de ce geste, quand le traitement le sait mieux que la règle (la base réellement envoyée
+ * à l'atelier) ; appelé, il remplace regle.detail pour l'issue du geste, réussie ou refusée ensuite. Nettoyé et coupé comme lui.
+ */
+export type Contexte<P> = { acces: Acces; params: P; corps: unknown; requete: Request; db: Base; preciser: (detail: unknown) => void };
+export type Gestionnaire<P> = ((requete: Request, ctx: { params: Promise<P> }) => Promise<Response>) & { [GARDE]: true };
+
+type Compte = { id: string; email: string; name: string };
+
+/** Une écriture ne vient que de la console : l'origine de la requête, ou celle de BETTER_AUTH_URL (derrière un relais). */
+export function origineAdmise(requete: Request, env: Record<string, string | undefined> = process.env): boolean {
+  const origine = requete.headers.get("origin");
+  if (!origine) return false;
+  const admises = [new URL(requete.url).origin];
+  // L'admin (BETTER_AUTH_URL) et l'espace client (APP_URL, lib/hotes.ts) : les deux adresses de la même console.
+  for (const url of [env.BETTER_AUTH_URL, env.APP_URL]) {
+    try {
+      if (url) admises.push(new URL(url).origin);
+    } catch {
+      // une adresse illisible n'admet rien de plus
+    }
+  }
+  return admises.includes(origine);
+}
+
+const lecture = (requete: Request) => requete.method === "GET" || requete.method === "HEAD";
+
+async function lireCorps(requete: Request): Promise<unknown> {
+  return lecture(requete) ? null : requete.json().catch(() => null);
+}
+
+/** Un refus en JSON : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
+function reponseRefus(e: Refus): Response {
+  const champs = e instanceof RefusChamps && e.champs.length ? { champs: e.champs } : {};
+  return Response.json({ erreur: e.message, ...champs }, { status: e.statut });
+}
+
+/**
+ * traiter rend une Response (rendue telle quelle), une valeur (en JSON) ou rien (204, comme un retrait) ;
+ * un Refus, son statut ; le reste, 500 sans détail.
+ */
+async function issue(faire: () => Promise<unknown>, noterIssue: (resultat: string) => Promise<void>): Promise<Response> {
+  try {
+    const r = await faire();
+    const reponse = r instanceof Response ? r : r === undefined ? new Response(null, { status: 204 }) : Response.json(r);
+    await noterIssue(reponse.ok ? "ok" : `refuse ${reponse.status}`);
+    return reponse;
+  } catch (e) {
+    if (e instanceof Refus) {
+      await noterIssue(`refuse ${e.statut}`);
+      return reponseRefus(e);
+    }
+    console.error("admin :", e);
+    await noterIssue("erreur");
+    return Response.json({ erreur: TA.erreurInterne }, { status: 500 });
+  }
+}
+
+/** Note une issue ; une panne du journal part à console.error et ne change jamais la réponse du geste. */
+function journaliste(db: Base, compte: Compte, action: string | undefined, cible: string | null, detail: () => unknown) {
+  return async (resultat: string): Promise<void> => {
+    if (!action) return;
+    try {
+      await noter(db, { qui: compte.id, courriel: compte.email, action, cible, resultat, detail: detail() });
+    } catch (e) {
+      console.error("journal de l'admin :", e);
+    }
+  };
+}
+
+function cibleDe<P>(regle: Pick<Regle<P>, "cible" | "client">, params: P, corps: unknown): string | null {
+  try {
+    if (regle.cible) return regle.cible(params, corps);
+    return regle.client ? `client:${regle.client(params)}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const marquer = <P>(f: (requete: Request, ctx: { params: Promise<P> }) => Promise<Response>): Gestionnaire<P> =>
+  Object.assign(f, { [GARDE]: true as const });
+
+/** Ordre : session (401), membre en cours (404), hors GET l'origine (403), le droit (403), le client (404), puis traiter. */
+export function garde<P extends Record<string, string>>(regle: Regle<P>, traiter: (c: Contexte<P>) => Promise<unknown>): Gestionnaire<P> {
+  return gardeDe(regle, traiter);
+}
+
+/**
+ * Pour les gestes d'un membre sur son propre compte (Mon compte) : le même ordre que garde (session 401, membre en cours 404
+ * sans rien au journal, hors GET l'origine 403), sans exiger de droit ni de client.
+ */
+export function gardeMembre<P extends Record<string, string>>(
+  regle: Omit<Regle<P>, "droit" | "client">,
+  traiter: (c: Contexte<P>) => Promise<unknown>,
+): Gestionnaire<P> {
+  return gardeDe(regle, traiter);
+}
+
+/** garde et gardeMembre : le droit et le client ne sont vérifiés que si la règle les nomme. */
+function gardeDe<P extends Record<string, string>>(
+  regle: Omit<Regle<P>, "droit"> & { droit?: Droit },
+  traiter: (c: Contexte<P>) => Promise<unknown>,
+): Gestionnaire<P> {
+  return marquer<P>(async (requete, ctx) => {
+    const s = await sessionDe(requete);
+    if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
+    const db = await pret();
+    const params = await ctx.params;
+    const corps = await lireCorps(requete);
+    let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
+    let precis: { detail: unknown } | null = null;
+    const detail = () => (precis ? precis.detail : regle.detail ? regle.detail(corps, params) : corps);
+    const noterMembre = journaliste(db, s.user, regle.action, cibleDe(regle, params, corps), detail);
+    const noterIssue = async (resultat: string) => {
+      if (membre) await noterMembre(resultat);
+    };
+    return issue(async () => {
+      const acces = await accesDe(db, s.user);
+      if (!acces) throw new Refus(404, TA.introuvable);
+      membre = true;
+      if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
+      if (regle.droit) exiger(acces, regle.droit);
+      if (regle.client) exigerClient(acces, regle.client(params));
+      const preciser = (d: unknown) => {
+        precis = { detail: d };
+      };
+      return traiter({ acces, params, corps, requete, db, preciser });
+    }, noterIssue);
+  });
+}
+
+/**
+ * Pour qui n'est pas encore membre (rejoindre par une invitation) : une session et la bonne origine suffisent.
+ * Ouverte à tout compte : le journal ne note du corps que ce que regle.detail en garde, jamais le corps entier.
+ */
+export function gardeSession<P extends Record<string, string>>(
+  regle: { action: string; detail: (corps: unknown) => unknown },
+  traiter: (c: { compte: Compte; params: P; corps: unknown; db: Base }) => Promise<unknown>,
+): Gestionnaire<P> {
+  return marquer<P>(async (requete, ctx) => {
+    const s = await sessionDe(requete);
+    if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
+    const db = await pret();
+    const params = await ctx.params;
+    const corps = await lireCorps(requete);
+    const compte = { id: s.user.id, email: s.user.email, name: s.user.name };
+    return issue(async () => {
+      if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
+      return traiter({ compte, params, corps, db });
+    }, journaliste(db, compte, regle.action, null, () => regle.detail(corps)));
+  });
+}
+
+/**
+ * L'accès du compte, relu dans la base à chaque requête comme avant, mais une seule fois par rendu : la coquille de l'admin
+ * et sa page le demandent chacune (cache de React, vidé à la requête suivante).
+ */
+const accesDuRendu = cache(async (id: string, email: string, name: string) => accesDe(await pret(), { id, email, name }));
+
+/**
+ * Pour une page : sans session, la connexion puis retour à /admin ; sinon 404 pour qui n'a pas le droit ou le client.
+ * connection() d'abord : une page de l'admin ne se rend qu'à la requête, jamais dans un préchargement (la fin d'accès
+ * se compare à l'heure du moment, et un droit retiré doit valoir tout de suite).
+ */
+export async function gardePage(droit?: Droit, client?: string): Promise<Acces> {
+  const a = await gardeMembrePage(droit, client);
+  // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
+  const espace = espaceDArrivee(a);
+  if (espace) redirect(versApp(espace, await entetes()));
+  return a;
+}
+
+/** Le membre d'une page, sans le renvoi d'un client vers son espace : pour l'espace lui-même (gardeEspace). */
+export async function gardeMembrePage(droit?: Droit, client?: string): Promise<Acces> {
+  await connection();
+  const s = await session();
+  // Sur l'espace client, la connexion des clients ramène à « / », qui mène à l'espace ; sur l'admin, l'entrée de l'équipe
+  // mène à /admin.
+  if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
+  const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
+  if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
+  return a;
+}
+
+/** Le droit de l'espace du client, en plus de clients.voir : préparer ses versions (DROIT_ACCUEIL de lib/accueil.ts). */
+export const DROIT_ESPACE = "versions.preparer" as const;
+
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
+ * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
+ * null : l'admin, comme avant, plutôt qu'une page introuvable.
+ */
+export function espaceDArrivee(a: Acces): string | null {
+  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
+  const client = a.perimetre[0];
+  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return null;
+  return cheminEspace(client);
+}

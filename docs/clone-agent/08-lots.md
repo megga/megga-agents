@@ -92,6 +92,7 @@ flowchart LR
 - Les mesures de ressemblance (distance d'édition, taux sans retouche) dans le relevé, en nombres.
 - **Fini quand** : sur un mois d'essai, la distance d'édition baisse et le taux sans retouche monte, semaine après semaine.
 - **Essais** : une correction répétée devient une règle ; une contradiction devient une question, jamais un écrasement ; un oubli efface aussi ce qui en a été déduit.
+- **Fait le 26.11.2026** (`clone/src/titulaire/apprendre.ts`, `clone/test/c5.test.ts`) : les leçons, les décisions, les préférences d'écriture (toujours proposées au titulaire avant de s'appliquer : le brouillon retouché est écrit par le modèle), la proposition d'autonomie (40 « oui » sans retouche à la suite), la ressemblance par semaine dans le relevé. Les questions au titulaire passent par celles du point du jour (trois au plus) ; la banque de questions du mode Learning (PR #199) s'y ajoutera. Reste le « Fini quand » : un mois d'essai chez de vrais titulaires.
 
 **Version publique 1** : dès la production de C1, qui est ouverte (décision de Julien, [14-verifications-c1.md](14-verifications-c1.md)). Elle suit la phase 0 de [13-architecture-mondiale.md](13-architecture-mondiale.md) (décision de Julien du 22.11.2026) : Free seul, Gmail en mode non vérifié (100 utilisateurs au plus). Avant l'ouverture : AIPD faite, conditions d'utilisation relues. Les offres payantes viennent avec les crédits de C4, au prix recalé sur les coûts mesurés ; le test d'intrusion, avec une revue de sécurité à part pour la passerelle des modèles (décision de Thomas du 26.11.2026, [23-revue.md](23-revue.md)), et la validation Google des accès Gmail, en phase 1.
 
@@ -139,7 +140,7 @@ Tranchés le 22.11.2026 ([14-verifications-c1.md](14-verifications-c1.md)) : le 
 
 ### Avant C4 (Julien, Thomas, juriste)
 
-5. **Le plancher de MEGGA** en v1 : oui ou non, quelles actions ([05-actions.md](05-actions.md)) ?
+5. **Le plancher de MEGGA** en v1 : oui ou non, quelles actions ([05-actions.md](05-actions.md)) ? **Tranché par Thomas le 26.11.2026 : oui, comme proposé** (payer, signer, supprimer, changer un mot de passe ou un moyen de paiement, partager un document d'identité ; une authentification forte récente au « oui »).
 6. **La signature IA** des textes envoyés : réglage par défaut ([07-securite-conformite.md](07-securite-conformite.md)).
 7. **Le rôle de MEGGA** au sens du RGPD et la base légale pour les données des tiers ; l'AIPD.
 8. **MCP** : catalogue fermé ou serveurs ajoutés par le titulaire ?
