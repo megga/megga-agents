@@ -16,6 +16,7 @@ import shutil
 import socket
 import threading
 import time
+import urllib.parse
 
 
 class _ConnexionUnix(http.client.HTTPConnection):
@@ -55,21 +56,77 @@ def _iso(t: str | None) -> float | None:
         return None
 
 
-def ecart(socket_chemin: str, chemin: str, maintenant: float | None = None) -> dict:
-    """L'écart de recopie : en TXID (le local contre le dernier recopié), et en secondes, la plus vieille écriture
-    validée qui n'est peut-être pas encore dans R2 (plan, 2.2). Nul quand tout est recopié ; sinon le temps depuis la
-    dernière recopie réussie (Litestream la note à chaque passage réussi, une fois par seconde quand tout va bien)."""
+class Apparitions:
+    """L'heure (monotone) où chaque TXID local de Litestream a été vu pour la première fois (GET /txid chaque seconde, et
+    chaque relevé) : l'âge de la plus vieille écriture pas encore dans R2 est le temps écoulé depuis l'apparition du
+    premier TXID au-dessus du dernier recopié. Litestream donne un TXID par recopie locale du WAL (chaque seconde, et à
+    chaque POST /sync), qui porte les écritures validées depuis la précédente : une borne basse, à environ deux secondes
+    près. Dans la vie d'un noyau, la lignée ne change pas et le TXID local ne recule jamais : un TXID plus petit que le
+    dernier noté est une notation arrivée en retard (deux fils qui notent), ignorée (relecture de la correction : une
+    remise à zéro y effaçait l'historique en plein retard). Garde aussi le plus haut TXID recopié vu : pendant une panne
+    de R2, Litestream perd sa position de recopie et rend 0, alors que R2 garde ce qui y est déjà."""
+
+    GARDER = 4096
+
+    def __init__(self):
+        self._v = threading.Lock()
+        self._vus: list[tuple[int, float]] = []  # (TXID, première fois vu), croissants
+        self.recopie_max = 0
+
+    def noter(self, txid: int, quand: float) -> None:
+        if txid <= 0:
+            return
+        with self._v:
+            if not self._vus or txid > self._vus[-1][0]:
+                self._vus.append((txid, quand))
+                del self._vus[:-self.GARDER]
+
+    def recopie(self, recopie: int) -> int:
+        """Le plus haut TXID recopié vu par ce noyau, `recopie` compris."""
+        with self._v:
+            self.recopie_max = max(self.recopie_max, recopie)
+            return self.recopie_max
+
+    def age(self, recopie: int, maintenant: float) -> float | None:
+        """Le temps depuis l'apparition du premier TXID au-dessus de `recopie`, ou None s'il n'a pas été vu."""
+        with self._v:
+            for txid, quand in self._vus:
+                if txid > recopie:
+                    return max(0.0, maintenant - quand)
+        return None
+
+
+APPARITIONS = Apparitions()
+
+
+def observer(socket_chemin: str, chemin: str) -> None:
+    """Le TXID local de Litestream (GET /txid : une lecture, qui ne force aucune recopie), noté avec l'heure."""
+    r = litestream(socket_chemin, "GET", f"/txid?path={urllib.parse.quote(chemin)}", delai=2.0)
+    APPARITIONS.noter(int(r.get("txid") or 0), time.monotonic())
+
+
+def ecart(socket_chemin: str, chemin: str, maintenant: float | None = None, monotone: float | None = None) -> dict:
+    """L'écart de recopie : en TXID (le local contre le dernier recopié), et en secondes, l'âge de la plus vieille
+    écriture validée qui n'est peut-être pas encore dans R2 (plan, 2.2). Nul quand tout est recopié ; sinon le plus grand
+    de deux temps : depuis l'apparition du premier TXID pas encore recopié (Apparitions), et depuis la dernière recopie
+    réussie (Litestream la note à chaque passage réussi). Le second seul ne voyait pas une recopie qui réussit chaque
+    seconde en prenant du retard : sous une charge soutenue, l'écart restait sous 3 s quand un arrêt brutal perdait de
+    3,5 à 10 s de tours (relecture de la phase 4, R44)."""
     maintenant = time.time() if maintenant is None else maintenant
+    monotone = time.monotonic() if monotone is None else monotone
     # Une recopie demandée sans attendre : Litestream rend son TXID local (le WAL relu) et le dernier recopié.
     r = litestream(socket_chemin, "POST", "/sync", {"path": chemin, "wait": False, "timeout": 2})
-    local, recopie = int(r.get("txid") or 0), int(r.get("replicated_txid") or 0)
+    local = int(r.get("txid") or 0)
+    recopie = APPARITIONS.recopie(int(r.get("replicated_txid") or 0))
+    APPARITIONS.noter(local, monotone)
     d = {"txid": local, "txid_recopie": recopie, "ecart_txid": max(0, local - recopie), "ecart_s": 0.0}
     if local > recopie:
         derniere = None
         for b in litestream(socket_chemin, "GET", "/list").get("databases") or []:
             if b.get("path") == chemin:
                 derniere = _iso(b.get("last_sync_at"))
-        d["ecart_s"] = round(max(0.0, maintenant - derniere), 1) if derniere else None
+        mesures = [x for x in (maintenant - derniere if derniere else None, APPARITIONS.age(recopie, monotone)) if x is not None]
+        d["ecart_s"] = round(max(0.0, *mesures), 1) if mesures else None
     return d
 
 

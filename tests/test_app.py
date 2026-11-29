@@ -241,3 +241,21 @@ def test_le_noyau_ne_demarre_pas_sur_la_base_d_un_autre_client(tmp_path):
         creer({**env, "CLIENT_CONFIG": autre}, expediteur=FauxExpediteur())
     assert "client.db" not in str(refus.value) and "sqlite" not in str(refus.value)  # l'erreur ne cite pas l'adresse
     assert stockage.proprietaire(url) == "exemple"
+
+
+def test_sous_litestream_le_noyau_note_le_txid_chaque_seconde(tmp_path, monkeypatch):
+    """Relecture de la phase 4 (R44) : l'âge de la plus vieille écriture pas encore recopiée dépend de l'heure où chaque
+    TXID local apparaît ; le noyau le lit chaque seconde (GET /txid, sans forcer de recopie). Sans cette observation,
+    l'âge ne se lirait qu'aux relevés, toutes les 5 s, et sous-estimerait le retard d'autant."""
+    from noyau import base_locale
+
+    vus: list[float] = []
+    monkeypatch.setattr(base_locale, "observer", lambda s, c: vus.append(time.monotonic()))
+    monkeypatch.setattr(base_locale, "ecart", lambda s, c: {"ecart_s": 0.0})
+    env = {"CLIENT_CONFIG": CONF, "META_APP_SECRET": SECRET, "MEGGA_RECOPIE": "1", "MEGGA_LITESTREAM_SOCKET": str(tmp_path / "l.sock"),
+           "DATABASE_URL": f"sqlite:///{tmp_path}/base.db"}
+    app = creer(env, agent=FauxAgent(), expediteur=FauxExpediteur(), attente=0.01, seuil_regard=30)
+    with TestClient(app):
+        time.sleep(3.5)
+    assert len(vus) >= 3 and all(b - a < 1.6 for a, b in zip(vus, vus[1:])), vus
+

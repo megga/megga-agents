@@ -808,3 +808,103 @@ def test_litestream_est_lance_sans_l_adresse_neon(monkeypatch, tmp_path):
     with pytest.raises(Arreter):
         amorce.recopier_et_finir(str(tmp_path / "base.db"), {"lignee": 2, "secret": SECRET_ESSAI}, threading.Event())
     assert vus == [("restore", False), ("replicate", False)], vus
+
+
+def test_l_ecart_de_recopie_voit_une_recopie_qui_prend_du_retard(banc):
+    """Relecture de la phase 4 (R44) : sous une charge soutenue, Litestream réussit une recopie à chaque passage tout en
+    prenant du retard. L'écart en secondes mesurait le temps depuis la dernière recopie réussie : il restait sous 3 s
+    pendant que la plus vieille écriture pas encore dans R2 vieillissait (sur le banc, un arrêt brutal a perdu de 3,5 à
+    10 s de tours). Le régime du banc, sur le poste : la réserve retient chaque écriture 0,4 s ; des recopies locales
+    forcées toutes les 0,3 s par la socket de Litestream (sur le banc, des relevés de /sante), chacune un TXID ; deux
+    écrivains. L'essai note de son côté l'heure où chaque TXID apparaît : l'écart du noyau doit suivre l'âge vrai du
+    premier TXID pas encore recopié, à 1,5 s près (le noyau note les TXID chaque seconde)."""
+    from noyau import base_locale
+
+    banc.par_minute = 600
+    p = banc.demarrer()
+    arret = threading.Event()
+    base = str(banc.donnees / "base.db")
+
+    def socket_ls(methode, route, corps=None):
+        with contextlib.chdir(banc.donnees):  # le chemin de la socket est court, relatif à son dossier
+            return base_locale.litestream("litestream.sock", methode, route, corps)
+
+    def ecrire(qui):
+        i = 0
+        while not arret.is_set():
+            try:
+                banc.message(f"tour {i}", personne=f"retard-{qui}-{i // 15}")
+            except OSError:
+                return
+            i += 1
+            arret.wait(0.2)
+
+    banc.harnais("retenir?ms=400")
+    fils = [threading.Thread(target=ecrire, args=(q,)) for q in ("a", "b")]
+    apparus: dict[int, float] = {}
+    mesures = []
+    try:
+        for f in fils:
+            f.start()
+        t0 = prochaine = time.monotonic()
+        while time.monotonic() - t0 < 26:
+            time.sleep(0.3)
+            r = socket_ls("POST", "/sync", {"path": base, "wait": False, "timeout": 2})
+            apparus.setdefault(int(r.get("txid") or 0), time.time())
+            if time.monotonic() >= prochaine + 4:
+                prochaine = time.monotonic()
+                b = banc.sante()[1].get("base", {})
+                recopie = b.get("txid_recopie") or 0
+                vrai = time.time() - min((t for x, t in apparus.items() if x > recopie), default=time.time())
+                mesures.append((b.get("ecart_txid"), round(vrai, 1), b.get("ecart_s")))
+    finally:
+        arret.set()
+        for f in fils:
+            f.join(timeout=30)
+        banc.harnais("retenir?ms=0")
+    en_retard = [m for m in mesures if (m[0] or 0) >= 10]
+    assert len(en_retard) >= 3 and max(m[1] for m in en_retard) >= 4, f"la réserve retenue n'a pas fait prendre de retard à la recopie : {mesures}"
+    assert all((m[2] or 0) >= m[1] - 1.5 for m in en_retard), f"l'écart ne suit pas l'âge vrai (écart en TXID, âge vrai, écart du noyau) : {mesures}"
+    assert banc.arreter(p)[0] == 0
+
+
+def test_l_ecart_est_l_age_de_la_plus_vieille_ecriture_non_recopiee(monkeypatch):
+    """Le calcul, sans Litestream : la dernière recopie réussie date d'une demi-seconde, mais le premier TXID pas encore
+    recopié est apparu il y a 8 s : l'écart vaut 8 s, pas 0,5 s. Une base sans retard vaut 0. Une notation arrivée en
+    retard (un TXID plus petit que le dernier noté) est ignorée, l'historique gardé. Pendant une panne de R2, Litestream
+    rend 0 pour le TXID recopié : le plus haut vu reste la référence. Sans apparition au-dessus du recopié, le temps
+    depuis la dernière recopie reste la mesure. L'historique est borné."""
+    from datetime import datetime, timezone
+
+    from noyau import base_locale
+
+    a = base_locale.Apparitions()
+    monkeypatch.setattr(base_locale, "APPARITIONS", a)
+    maintenant, mono = 1_800_000_000.0, 50_000.0
+    for txid, il_y_a in ((3, 20), (4, 8), (5, 6), (9, 2)):
+        a.noter(txid, mono - il_y_a)
+    derniere = {"t": maintenant - 0.5}
+    reponses = {"POST": {"txid": 12, "replicated_txid": 3},
+                "GET": lambda: {"databases": [{"path": "/data/base.db", "last_sync_at": datetime.fromtimestamp(derniere["t"], timezone.utc).isoformat()}]}}
+    monkeypatch.setattr(base_locale, "litestream", lambda s, m, r, c=None, delai=3.0: reponses[m]() if callable(reponses[m]) else reponses[m])
+    ecart = lambda: base_locale.ecart("/x.sock", "/data/base.db", maintenant=maintenant, monotone=mono)  # noqa: E731
+    e = ecart()
+    assert (e["ecart_txid"], e["ecart_s"]) == (9, 8.0), e
+    # Une notation en retard (le TXID 7, après le 12) ne touche pas l'historique.
+    a.noter(7, mono)
+    assert ecart()["ecart_s"] == 8.0
+    # R2 en panne : Litestream perd sa position et rend 0 ; la référence reste le TXID 3, l'écart l'âge du 4.
+    reponses["POST"] = {"txid": 13, "replicated_txid": 0}
+    e = ecart()
+    assert (e["txid_recopie"], e["ecart_txid"], e["ecart_s"]) == (3, 10, 8.0), e
+    # Aucune apparition notée au-dessus du recopié (un noyau qui vient de démarrer) : le temps depuis la dernière recopie.
+    b = base_locale.Apparitions()
+    monkeypatch.setattr(base_locale, "APPARITIONS", b)
+    derniere["t"] = maintenant - 6.0
+    reponses["POST"] = {"txid": 20, "replicated_txid": 18}
+    assert ecart()["ecart_s"] == 6.0
+    reponses["POST"] = {"txid": 20, "replicated_txid": 20}
+    assert ecart()["ecart_s"] == 0.0
+    for txid in range(1, base_locale.Apparitions.GARDER + 100):
+        b.noter(txid, mono)
+    assert len(b._vus) == base_locale.Apparitions.GARDER, "l'historique est borné"
