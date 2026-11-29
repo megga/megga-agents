@@ -238,13 +238,26 @@ class Conteneur extends DurableObject {
     // Pendant une restauration, le conteneur qui tourne est le service « restauration » : le gel ne l'arrête pas (il
     // serait abandonné sans compte rendu) ; l'alarme le suit jusqu'au bout, reposée ici au cas où elle se serait perdue.
     // De même pour le service « migration » (phase 4).
-    if ((await this.restaurationEnCours()) || (await this.migrationEnCours())) {
+    const service = async () => {
+      if (await this.restaurationEnCours()) return { restauration: true };
+      if (await this.migrationEnCours()) return { migration: true };
+      return null;
+    };
+    const deja = await service();
+    if (deja) {
       await this.ctx.storage.setAlarm(Date.now());
-      return { gel, arret: null, ...((await this.restaurationEnCours()) ? { restauration: true } : { migration: true }) };
+      return { gel, arret: null, ...deja };
     }
     // Un démarrage en cours (il a passé le test du gel avant qu'il soit posé) va au bout ou échoue, puis l'arrêt doux
     // arrête ce qu'il a démarré : le gel ne rend jamais « fait » avec un conteneur qui démarre (constat 2).
     if (this.demarrage) await this.demarrage.catch(() => {});
+    // Une migration ou une restauration ouverte pendant cette attente (le gel était déjà visible) : ce qui tourne peut
+    // être son service, que l'alarme mène ; le gel ne l'arrête pas (relecture de la phase 4, I3).
+    const pendant = await service();
+    if (pendant) {
+      await this.ctx.storage.setAlarm(Date.now());
+      return { gel, arret: null, ...pendant };
+    }
     const arret = await this.arreterEnDouceur("gel");
     return { gel, arret };
   }
@@ -674,6 +687,9 @@ class AgentClient extends Conteneur {
     const c = this.ctx.container;
     if (!rest.lance) {
       try {
+        // Un arrêt doux en cours (celui d'un gel) va au bout avant tout lancement : sinon, il prendrait le conteneur du
+        // service pour celui qu'il arrête (relecture de la phase 4, I3).
+        if (this.arret) await this.arret;
         if (c.running) await this.arreterEnDouceur("restauration");
         await this.demarrerRestauration(c);
         // L'heure du lancement, pas celle du début de l'alarme : l'arrêt doux et l'attente des écritures ont pu prendre
@@ -850,6 +866,7 @@ class AgentClient extends Conteneur {
     const c = this.ctx.container;
     if (!m.lance) {
       try {
+        if (this.arret) await this.arret; // un arrêt doux en cours va au bout (comme pour la restauration)
         if (c.running) await this.arreterEnDouceur("migration");
         await this.demarrerMigration(c);
         m.lance = Date.now(); // l'heure du lancement, comme pour la restauration

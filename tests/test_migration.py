@@ -28,6 +28,7 @@ import time
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
 
 from noyau import effacement, migration, stockage
 
@@ -101,6 +102,17 @@ def remplir(url: str, proprietaire: str = "essai-recopie") -> None:
         fil.noter(p, "recu", "texte", f"message {i} « accentué » ✓", quand=time.time() + i / 10)
 
 
+def _executer(url: str, *ordres: str) -> None:
+    """Des ordres SQL dans une transaction, par une connexion fermée ensuite (aucune session ne reste ouverte)."""
+    e = create_engine(url, poolclass=NullPool)
+    try:
+        with e.begin() as c:
+            for o in ordres:
+                c.execute(text(o))
+    finally:
+        e.dispose()
+
+
 def _lignes(url: str) -> int:
     return sum(x["lignes"] for x in stockage.empreintes(url).values())
 
@@ -123,6 +135,27 @@ def test_la_copie_refusee_tant_que_le_role_peut_ecrire_puis_faite(neon, tmp_path
     with stockage.moteur(migration.en_lecture_seule(neon.url)).connect() as c, pytest.raises(Exception, match="read-only"):
         c.execute(text(f'DELETE FROM "{stockage.SCHEMA}".megga_regles'))
 
+
+
+def test_la_copie_refuse_une_table_pleine_qu_elle_laisserait_chez_neon(neon, tmp_path):
+    """Relecture de la phase 4 (I2) : la copie et sa vérification ne portent que sur les tables portables (megga_*, agno_*
+    du schéma d'Agno). Une autre table pleine, dans ce schéma ou dans un autre, restait chez Neon « sans aucun écart » et
+    partait au retrait de Neon. Elle fait refuser la copie, nommée ; une table vide est seulement nommée au résumé."""
+    remplir(neon.url)
+    _executer(neon.url, f'CREATE TABLE "{stockage.SCHEMA}".notes_du_client (id integer PRIMARY KEY, texte text)',
+              f"INSERT INTO \"{stockage.SCHEMA}\".notes_du_client VALUES (1, 'une'), (2, 'deux')",
+              "CREATE TABLE public.factures (id integer PRIMARY KEY)", "INSERT INTO public.factures VALUES (1)",
+              "CREATE TABLE public.vide (id integer PRIMARY KEY)")
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    with pytest.raises(migration.Refus, match=r"2 table\(s\) .* hors de la copie ont des lignes.*ai\.notes_du_client, public\.factures"):
+        migration.copier(local, "essai-recopie", {})
+    assert not (tmp_path / "base.db").exists(), "rien n'est copié"
+    neon.droit_ecriture(True)
+    _executer(neon.url, f'DELETE FROM "{stockage.SCHEMA}".notes_du_client', "DELETE FROM public.factures")
+    neon.droit_ecriture(False)
+    r = migration.copier(local, "essai-recopie", {})
+    assert r["ecarts"] == [] and r["laissees"] == ["ai.notes_du_client", "public.factures", "public.vide"], r
 
 def test_une_autre_session_ouverte_refuse_la_copie_et_un_role_qui_ecrit_partout_est_tenu_quand_meme(neon, tmp_path):
     """Chez Neon, le rôle des clients est membre de neon_superuser, qui tient pg_write_all_data (mesuré le 28.11.2026) : un
@@ -210,6 +243,8 @@ def test_la_verification_voit_neon_change_et_une_copie_retouchee(neon, tmp_path)
         c.execute("UPDATE megga_regles SET texte = 'retouchée' WHERE id = (SELECT min(id) FROM megga_regles)")
     v = migration.verifier(local, r["neon"], r["attendu"], [])
     assert v["ecarts_recopie"] == ["megga_regles"] and v["ecarts_hasard"] == ["megga_regles"], v
+    # Le champ « ecarts », le seul que l'objet lit pour basculer (relecture de la phase 4, I4).
+    assert v["ecarts"] == ["megga_regles"], v
     # Le droit d'écriture rendu pendant la migration : rien ne bascule.
     neon.droit_ecriture(True)
     with pytest.raises(migration.Refus, match="rendu pendant la migration"):
@@ -217,7 +252,8 @@ def test_la_verification_voit_neon_change_et_une_copie_retouchee(neon, tmp_path)
     # Neon changé après la copie : vu.
     stockage.Regles(neon.url).apprendre("+41790000009", "écrite après la copie", "personne")
     neon.droit_ecriture(False)
-    assert migration.verifier(local, r["neon"], r["attendu"], [])["ecarts_neon"] == ["megga_regles"]
+    v = migration.verifier(local, r["neon"], r["attendu"], [])
+    assert v["ecarts_neon"] == ["megga_regles"] and v["ecarts"] == ["megga_regles"], v
 
 
 def test_les_lignes_au_hasard_voient_ce_que_l_empreinte_normalise(neon, tmp_path):
@@ -250,6 +286,58 @@ def test_le_retour_arriere_refuse_sans_le_droit_d_ecriture_puis_ramene_tout(neon
     plus_grande = max(x["id"] for x in stockage.Regles(neon.url).de("+41790000001"))
     nouvelle = stockage.Regles(neon.url).apprendre("+41790000001", "écrite sur Neon après le retour", "personne")["id"]
     assert nouvelle > plus_grande
+
+
+def test_la_copie_refusee_quand_elle_differe_de_neon(neon, tmp_path, monkeypatch):
+    """Relecture de la phase 4 (I4) : la copie égale à Neon, par les empreintes puis par les lignes tirées au hasard (un
+    autre chemin), est le seul contrôle déterministe de la copie ; il n'avait aucun cas rouge. Une ligne retouchée dans
+    la base copiée : refusée par les empreintes ; et, les empreintes aveuglées, par les lignes au hasard."""
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    vraie = migration.copier_au_fil
+
+    def retouchee(source, cible, proprietaire, assainies=None):
+        n = vraie(source, cible, proprietaire, assainies)
+        with sqlite3.connect(cible.removeprefix("sqlite:///")) as c:
+            c.execute("UPDATE megga_regles SET texte = 'retouchée' WHERE id = (SELECT min(id) FROM megga_regles)")
+        return n
+
+    monkeypatch.setattr(migration, "copier_au_fil", retouchee)
+    with pytest.raises(migration.Refus, match="la copie diffère de Neon dans 1 table.*megga_regles"):
+        migration.copier(f"sqlite:///{tmp_path}/a.db", "essai-recopie", {})
+    vraies = stockage.empreintes
+    neon_vu: dict = {}
+
+    def aveugles(url):
+        e = vraies(url)
+        if url.startswith("sqlite"):
+            return dict(neon_vu)  # la copie a les empreintes de Neon : seules les lignes au hasard peuvent voir l'écart
+        neon_vu.update(e)
+        return e
+
+    monkeypatch.setattr(stockage, "empreintes", aveugles)
+    with pytest.raises(migration.Refus, match="des lignes de la copie diffèrent de Neon dans 1 table.*megga_regles"):
+        migration.copier(f"sqlite:///{tmp_path}/b.db", "essai-recopie", {})
+
+
+def test_le_retour_arriere_rend_ses_ecarts(neon, tmp_path, monkeypatch):
+    """Relecture de la phase 4 (I4) : le retour sans écart abandonne la lignée de l'option B ; avec écart, la cellule doit
+    y rester. Aucun essai ne faisait rendre un écart au retour : Neon retouché juste après l'import."""
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    migration.copier(local, "essai-recopie", {})
+    neon.droit_ecriture(True)
+    vraie = migration.copier_au_fil
+
+    def puis_retouche(source, cible, proprietaire, assainies=None):
+        n = vraie(source, cible, proprietaire, assainies)
+        _executer(neon.url, f'UPDATE "{stockage.SCHEMA}".megga_regles SET texte = \'retouchée\' WHERE id = (SELECT min(id) FROM "{stockage.SCHEMA}".megga_regles)')
+        return n
+
+    monkeypatch.setattr(migration, "copier_au_fil", puis_retouche)
+    r = migration.revenir(local, "essai-recopie", {})
+    assert r["ecarts"] == ["megga_regles"] and r["ecarts_empreintes"] == ["megga_regles"], r
 
 
 def test_le_retour_arriere_ramene_ce_que_postgres_refuse_et_suit_ses_cles_etrangeres(neon, tmp_path):
@@ -339,6 +427,12 @@ def banc_migration(tmp_path):
     b.fermer()
 
 
+def journal_du_service(banc) -> str:
+    """Le journal de l'amorce du dernier démarrage."""
+    banc.journal.flush()
+    return (banc.dossier / os.path.basename(banc.journal.name)).read_text()
+
+
 def personnes_sqlite(banc) -> set[str]:
     with sqlite3.connect(f"file:{banc.donnees}/base.db?mode=ro", uri=True) as c:
         return {r[0] for r in c.execute("SELECT DISTINCT personne FROM megga_fil")}
@@ -387,9 +481,13 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     assert b.harnais("terminer_migration") == {"suite": "verification"}
     copie = b.harnais("migration", "GET")["copie"]
     assert copie["effacees"] == 1 and copie["touchees"] and copie["ecarts"] == [], copie
-    # 4. La vérification, après une vraie restauration depuis R2 ; puis la bascule.
+    # 4. La vérification, après une vraie restauration depuis R2 ; puis la bascule. La base que la copie a laissée dans le
+    # dossier du conteneur est retouchée : la vérification doit lire la restauration, pas elle (relecture de la phase 4, I4).
+    with sqlite3.connect(b.donnees / "base.db") as c:
+        c.execute("DELETE FROM megga_fil")
     code, verification_s = b.service_migration(neon.url)
     assert code == 0
+    assert '"evt": "amorce_migration_restauration"' in journal_du_service(b)
     fin = b.harnais("terminer_migration")
     assert fin == {"bascule": True, "lignee": 2}, fin
     bascule_s = time.monotonic() - t0
@@ -420,6 +518,7 @@ def test_migration_de_bout_en_bout_puis_retour_arriere(banc_migration, neon, mon
     b.harnais("migrer?genre=retour")
     code, retour_s = b.service_migration(neon.url)
     assert code == 0
+    assert '"evt": "amorce_migration_restauration"' in journal_du_service(b), "le retour restaure la lignée depuis R2"
     fin = b.harnais("terminer_migration")
     assert fin == {"retour": True, "lignee": 2}, fin
     retour = b.harnais("migration", "GET")["retour"]

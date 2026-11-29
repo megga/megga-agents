@@ -82,9 +82,8 @@ SECRET = re.compile(r"^[0-9a-f]{32}$")
 REFUS_BAIL = "MEGGA-BAIL-RETIRE"
 # Le service « restauration » : le temps laissé à Litestream pour recopier toute la base dans la lignée neuve.
 ATTENTE_RECOPIE_S = float(os.environ.get("MEGGA_ATTENTE_RECOPIE_S", "900"))
-# Litestream mort seul : le temps laissé au noyau pour s'arrêter sous SIGTERM, avant SIGKILL. Court : ce qu'il écrirait
-# encore n'irait plus dans la recopie.
-DELAI_ORPHELINS_S = 5.0
+# Litestream mort seul : le temps laissé au groupe pour disparaître après SIGKILL.
+DELAI_ORPHELINS_S = 2.0
 # Le code de sortie de l'amorce quand Litestream est mort seul et qu'il n'en a pas laissé un qui dise l'échec.
 ECHEC_LITESTREAM = 1
 ETAPES_MIGRATION = ("copie", "verification", "retour")
@@ -532,7 +531,7 @@ def migrer(action: str, base: str, proprietaire: str | None, entree: dict) -> di
 
 # Ce que le journal garde d'une étape de la migration : des comptes, des durées, des noms de tables ; jamais une empreinte.
 _JOURNAL_MIGRATION = ("lignes", "tables", "effacees", "touchees", "ecarts", "ecarts_neon", "ecarts_recopie", "ecarts_hasard",
-                      "ecarts_empreintes", "comparees", "durees", "assainies")
+                      "ecarts_empreintes", "comparees", "durees", "assainies", "laissees")
 
 
 def service_migration(base: str, etat: dict, arret: threading.Event) -> int:
@@ -600,19 +599,14 @@ def _groupe_vivant(groupe: int) -> bool:
 
 
 def arreter_orphelins(groupe: int) -> None:
-    """Ce qui reste du groupe de Litestream après sa mort (le noyau) : SIGTERM, puis SIGKILL après DELAI_ORPHELINS_S."""
-    with contextlib.suppress(OSError):
-        os.killpg(groupe, signal.SIGTERM)
-    fin = time.monotonic() + DELAI_ORPHELINS_S
-    while time.monotonic() < fin:
-        if not _groupe_vivant(groupe):
-            return
-        time.sleep(0.1)
+    """Ce qui reste du groupe de Litestream après sa mort (le noyau) : SIGKILL tout de suite. Sous SIGTERM, le noyau
+    finissait ses tours en cours pendant 5 s : un tour fini après la mort de Litestream était acquitté, puis perdu au
+    redémarrage (relecture de la phase 4, I1). Rien de ce qu'il écrit désormais n'irait dans la recopie : il n'écrit plus."""
     with contextlib.suppress(OSError):
         os.killpg(groupe, signal.SIGKILL)
-    fin = time.monotonic() + 2.0
+    fin = time.monotonic() + DELAI_ORPHELINS_S
     while time.monotonic() < fin and _groupe_vivant(groupe):
-        time.sleep(0.1)
+        time.sleep(0.05)
 
 
 def servir(base: str, etat: dict, restauration_s: float | None = None, arret: threading.Event | None = None) -> int:

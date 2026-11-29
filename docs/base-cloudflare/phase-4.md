@@ -329,6 +329,23 @@ Sur l'accord de Julien (« Les mineurs d'abord »), avant de confirmer G1 et I4 
 
 Suites, les deux lots réunis : SQLite avec Litestream 790 réussis, 27 sautés (772 et 24 avant) ; Postgres local avec Litestream 889 réussis, 4 sautés (859 et 4) ; la porte 203 réussis (178).
 
+### 5.8 La relecture de la phase 4 par Mythos, et ses corrections (29.11.2026)
+
+Demandée par Julien avant toute fusion : le code propre à la phase 4, jamais relu par Mythos, et les corrections des 5.6 et 5.7 relues comme du code neuf. Six relectures indépendantes, par axes. Le rapport : [relecture-phase-4.md](relecture-phase-4.md) : aucun grave, 4 importants, 22 mineurs. Sur l'accord de Julien (« Les 4 importants »), les importants sont corrigés ici. I1 à I3 ont chacun un essai rouge sur `cb4fd023`, prouvé dans une copie. Pour I4, le code était juste : chaque essai est prouvé par mutation (la garde retirée dans la copie de `cb4fd023`, l'essai échoue ; sans mutation, il y est vert).
+
+| N° | Constat | Correction | Essai (rouge avant) |
+|---|---|---|---|
+| I1 | La correction de G1 laissait 5 s : le noyau, arrêté par SIGTERM après la mort de Litestream, finissait un tour en route, acquitté puis perdu | `noyau/amorce.py` : SIGKILL au groupe dès la mort de Litestream, plus de délai de grâce (rien de ce que le noyau écrirait n'irait dans la recopie) | `test_litestream_mort_pendant_un_tour_le_tour_n_est_pas_acquitte`, avec le vrai Litestream (avant : le tour rend 200, puis manque après la relance) |
+| I2 | Une table pleine hors des tables portables (un autre préfixe, un autre schéma) restait chez Neon, la bascule « sans aucun écart » | `noyau/migration.py` : `tables_laissees` liste toutes les tables de la base hors des catalogues et des extensions ; une table qui a des lignes fait refuser la copie, nommée (jusqu'à cinq) ; une table vide est nommée au résumé (`laissees`) | `test_la_copie_refuse_une_table_pleine_qu_elle_laisserait_chez_neon` (avant : « DID NOT RAISE ») |
+| I3 | Un gel qui n'avait pas rendu la main (un démarrage ou un arrêt doux en cours) arrêtait le service « migration » lancé entre-temps, ou le détruisait après 60 s ; de même pour le service « restauration » depuis la phase 3 | `porte/src/agent.js` : `geler` relit l'état après son attente et ne touche pas au service d'une migration ou d'une restauration ouverte entre-temps ; l'alarme attend un arrêt doux en cours avant de lancer un service | deux essais de `migration.test.js`, un de `restauration.test.js` |
+| I4 | Ce qui décide de la bascule n'avait pas d'essai rouge | des essais : le champ `ecarts` de la vérification, du retour et du relais de l'amorce ; la copie refusée quand elle diffère de Neon (par les empreintes, puis par les lignes au hasard) ; le bout en bout retouche la base laissée par la copie et exige la restauration au journal ; l'adresse Neon jamais remise à Litestream ni au rejeu ; les refus d'une demande de migration par l'amorce ; le registre rejoué au retour ; le retour refusé pendant une restauration ou une migration ; une copie jamais dans une lignée déjà écrite ; les envois en plusieurs parties refusés en lecture seule ; aucun autre secret pour le service | 21 mutations, toutes rouges |
+
+**Ce que la correction de I2 change** : une base Neon qui porte une table pleine hors de la copie ne se migre plus ; la raison la nomme, et Julien décide (la vider, la copier à part, ou l'ajouter aux tables portables) avant une nouvelle migration. La lecture des tables se fait dans la session en lecture seule ; une table que le rôle ne peut pas lire fait refuser la copie (une erreur, sans nom d'adresse).
+
+**Ce qui reste, écrit** : R42 garde ce que tout arrêt brutal perd (les tours acquittés dans la seconde d'avant la mort de Litestream, pas encore recopiés : le RPO de 2.2). Les 22 mineurs de la relecture restent, en attente d'une décision.
+
+Suites après les corrections : SQLite avec Litestream 801 réussis, 30 sautés (790 et 27 avant ; les trois de plus demandent Postgres) ; Postgres local avec Litestream 903 réussis, 4 sautés (889 et 4) ; la porte 208 réussis (203).
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :

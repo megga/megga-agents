@@ -343,7 +343,7 @@ porte -X POST "$PORTE/admin/clients/<id>/base/acquitter"
 porte -X POST "$PORTE/admin/clients/<id>/base/degeler"
 ```
 
-Le client repart sur Neon, ses webhooks gardés rejoués. Les effacements à redemander se refont maintenant (déroulé 6). Une analyse écrite avant de reprendre. Une nouvelle migration écrit une lignée neuve (la lignée d'une copie ratée est supprimée à la fin de la fenêtre, 192 heures).
+Le client repart sur Neon, ses webhooks gardés rejoués. Les effacements à redemander se refont maintenant (déroulé 6). Une copie refusée pour « table(s) de la base Neon hors de la copie » nomme ces tables : elles ont des lignes que l'option B ne garderait pas ; Julien décide de leur sort avant une nouvelle migration. Une analyse écrite avant de reprendre. Une nouvelle migration écrit une lignée neuve (la lignée d'une copie ratée est supprimée à la fin de la fenêtre, 192 heures).
 
 ### 4 à 6. Basculer, relancer, vérifier
 

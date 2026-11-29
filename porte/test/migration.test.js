@@ -221,6 +221,15 @@ test("la réserve : /_migration au seul détenteur du secret ; un bail en lectur
   assert.equal(ecriture.status, 403);
   assert.match(await ecriture.text(), /MEGGA-LECTURE/);
   assert.equal((await s3(`/recopie/?delete`, "POST", "<Delete></Delete>")).status, 403);
+  // Les envois en plusieurs parties aussi : au retour, ce bail porte sur la lignée vivante de la cellule (relecture de la
+  // phase 4, I4 ; la réserve est la seule garde, debut() ne regarde pas la lecture seule).
+  const id = encodeURIComponent(`envoi~${"a".repeat(32)}`);
+  for (const [chemin, methode, corps] of [[`/recopie/${cle}?uploads`, "POST", ""], [`/recopie/${cle}?partNumber=1&uploadId=${id}&x-id=UploadPart`, "PUT", "ltx"],
+    [`/recopie/${cle}?uploadId=${id}`, "POST", "<CompleteMultipartUpload></CompleteMultipartUpload>"], [`/recopie/${cle}?uploadId=${id}&x-id=AbortMultipartUpload`, "DELETE", undefined]]) {
+    const r = await s3(chemin, methode, corps);
+    assert.equal(r.status, 403, `${methode} ${chemin}`);
+    assert.match(await r.text(), /MEGGA-LECTURE/, `${methode} ${chemin}`);
+  }
   assert.equal((await s3(`/recopie/?list-type=2&prefix=1/`)).status, 200, "la lecture reste permise");
   const appel = (corps, secret = props.secret) => {
     const h = new Headers({ "content-length": String(Buffer.byteLength(corps)) });
@@ -701,4 +710,107 @@ test("un service de migration qui tourne encore après deux heures, sans compte 
   assert.equal(o.c.running, false, "arrêté");
   assert.deepEqual([m.etape, m.echouee_a], ["echec", "copie"]);
   assert.match(m.raison, /aucun compte rendu/);
+});
+
+test("un gel encore en attente d'un démarrage n'arrête pas le service « migration » lancé entre-temps (relecture de la phase 4, I3)", async () => {
+  const o = cellule();
+  // Un démarrage à froid du service normal sur Neon : le conteneur lancé, la sonde de santé qui attend.
+  let lacher;
+  const sonde = new Promise((r) => (lacher = r));
+  const demarrer = o.a.demarrer;
+  o.a.demarrer = async () => {
+    await demarrer();
+    await sonde;
+  };
+  const demarrage = o.a.pret().catch((e) => e);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(o.c.running, true, "le service normal démarre");
+  // Le gel est posé tout de suite, puis attend ce démarrage ; une personne voit le gel et lance la migration.
+  const gel = o.a.geler("migration");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(await o.a.gel(), "le gel est déjà posé");
+  await o.a.migrer();
+  await o.a.alarm(); // arrête le service normal, lance le service « migration »
+  assert.equal(dernierService(o).props.service, "migration");
+  assert.equal(o.c.running, true);
+  // Le démarrage d'avant rend la main : le gel reprend, mais n'arrête pas le service de la migration.
+  lacher();
+  const g = await gel;
+  await demarrage;
+  assert.deepEqual([g.arret, g.migration], [null, true]);
+  assert.equal(o.c.running, true, "le service « migration » tourne encore");
+  await servirEtape(o, copieReussie(1), { txid: 1 });
+  await o.a.alarm();
+  assert.equal((await o.a.recopie().charger()).migration.etape, "verification", "la copie conclue, pas en échec");
+});
+
+test("un arrêt doux encore dans son attente finit avant le lancement du service « migration », qu'il ne détruit pas (relecture de la phase 4, I3)", async () => {
+  // Une horloge d'essai : scheduler.wait avance le temps sans attendre.
+  const vraie = Date.now;
+  let decalage = 0;
+  Date.now = () => vraie() + decalage;
+  globalThis.scheduler = { wait: async (ms) => { decalage += ms; await new Promise((r) => setTimeout(r, 1)); } };
+  try {
+    const o = cellule();
+    await o.a.pret();
+    // Le conteneur met un instant à s'arrêter après SIGTERM.
+    let arreter;
+    o.c.signal = async (n) => { o.journal.push(["signal", n]); arreter = () => (o.c.running = false); };
+    const gel = o.a.geler("migration"); // dans la boucle d'attente de l'arrêt doux
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(arreter, "SIGTERM envoyé");
+    arreter(); // le conteneur normal est arrêté ; la boucle de l'arrêt doux ne l'a pas encore vu
+    o.c.signal = async (n) => (o.journal.push(["signal", n]), (o.c.running = false));
+    await o.a.migrer();
+    await o.a.alarm();
+    const g = await gel;
+    assert.equal(dernierService(o).props.service, "migration");
+    assert.equal(g.arret.doux, true, "l'arrêt du gel a vu l'arrêt du service normal");
+    assert.equal(o.journal.some((j) => j[0] === "destroy"), false, "rien n'est détruit");
+    assert.equal(o.c.running, true, "le service « migration » tourne");
+  } finally {
+    Date.now = vraie;
+    delete globalThis.scheduler;
+  }
+});
+
+test("le retour ne s'ouvre ni pendant une restauration ni pendant une migration ; une copie ne reprend jamais une lignée déjà écrite (relecture de la phase 4, I4)", async () => {
+  const { etat } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.activer(true);
+  await etat.nouveauBail("normal");
+  await ecrire(etat, 1);
+  await etat.retirerBail();
+  // Une restauration ouverte : le retour ramènerait dans Neon la lignée d'avant elle.
+  await etat.ouvrirRestauration({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "c".repeat(64) });
+  await assert.rejects(etat.ouvrirRetour({ proprietaire: "essai" }), /restauration est en cours/);
+  await etat.abandonnerRestauration("essai");
+  await etat.ouvrirRetour({ proprietaire: "essai" });
+  await assert.rejects(etat.ouvrirRetour({ proprietaire: "essai" }), /migration est déjà en cours/);
+  // Une cellule sur Neon dont la lignée courante a déjà reçu un fichier, un compactage, ou a été donnée à une copie.
+  for (const marque of [(e) => (e.temoins[e.lignee] = 3), (e) => (e.niveaux = { [e.lignee]: { 1: 2 } }), (e) => (e.lignees[e.lignee] = { ouverte: null, fermee: null, migration: true })]) {
+    const { etat: n } = etatRecopie();
+    await n.incarnation(undefined);
+    const e = await n.charger();
+    marque(e);
+    await n.enregistrer();
+    const avant = e.lignee;
+    const o = await n.ouvrirMigration({ proprietaire: "essai" });
+    assert.notEqual(o.lignee, avant, "une lignée neuve pour la copie");
+    assert.deepEqual((await n.charger()).abandonnees.map((a) => a.lignee), [avant]);
+    assert.equal((await n.charger()).temoins[o.lignee], 0);
+  }
+});
+
+test("le service « migration » ne reçoit que la réserve et l'adresse Neon : aucun autre secret du client ni de MEGGA (relecture de la phase 4, I4)", async () => {
+  const o = cellule({ secrets: { DATABASE_URL: NEON, GESTIONNAIRES: "+41790000000", GESTION_CLE: "g", SITE_CLE: "s", VOCAL_CLE: "v" },
+    env: { META_TOKEN: "meta", ANTHROPIC_API_KEY: "anthropic", COMPOSIO_API_KEY: "composio" } });
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const { env } = dernierService(o);
+  assert.deepEqual(Object.keys(env).sort(), ["DATABASE_URL", "DATABASE_URL_NEON", "MEGGA_RECOPIE"]);
+  assert.equal(env.DATABASE_URL_NEON, NEON);
+  assert.equal(o.journal.filter((j) => j[0] === "interception").length, 1, "la réserve seule, jamais l'entrée des exports");
 });

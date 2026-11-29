@@ -1117,3 +1117,34 @@ test("l'entrée des exports n'ouvre qu'un export du genre que l'objet a demandé
   assert.equal((await exporter("mensuel")).status, 403);
   assert.deepEqual(genres(), ["quotidien"]);
 });
+
+test("un arrêt doux du gel encore dans son attente finit avant le lancement du service « restauration », qu'il ne détruit pas (relecture de la phase 4, I3)", async () => {
+  const vraie = Date.now;
+  let decalage = 0;
+  Date.now = () => vraie() + decalage;
+  globalThis.scheduler = { wait: async (ms) => { decalage += ms; await new Promise((r) => setTimeout(r, 1)); } };
+  try {
+    const o = cellule();
+    await o.a.recopie().activer();
+    await o.a.pret();
+    await ecrire(o.a.recopie(), 1);
+    let arreter;
+    o.c.signal = async (n) => { o.journal.push(["signal", n]); arreter = () => (o.c.running = false); };
+    const gel = o.a.geler("enquête"); // dans la boucle d'attente de l'arrêt doux
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(arreter, "SIGTERM envoyé");
+    arreter();
+    o.c.signal = async (n) => (o.journal.push(["signal", n]), (o.c.running = false));
+    await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+    await o.a.alarm();
+    const g = await gel;
+    assert.equal(g.arret.doux, true);
+    assert.equal(o.journal.some((j) => j[0] === "destroy"), false, "rien n'est détruit");
+    assert.equal(o.c.running, true, "le service « restauration » tourne");
+    assert.equal((await o.a.recopie().charger()).bail?.service, "restauration", "son bail n'est pas retiré par l'arrêt du gel");
+  } finally {
+    Date.now = vraie;
+    delete globalThis.scheduler;
+  }
+});

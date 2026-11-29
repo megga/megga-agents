@@ -15,9 +15,9 @@ empreintes ne vont qu'à l'amorce, qui les remet à l'objet).
 
 - copier : la base Neon en lecture seule par défaut et aucune autre session de son rôle ouverte sur elle (vérifié : le
   plan, 6.2, étape 2, fait retirer le droit d'écriture au gel ; ADR-018), Neon lu en session `default_transaction_read_only`
-  (vérifiée), la version des tables égale à celle de l'image ; les empreintes de Neon,
-  puis l'export de Neon (un instantané REPEATABLE READ) importé au fil dans une base SQLite vide, sans rien en clair sur
-  le disque ; les empreintes de la copie, identiques à celles de Neon sur toutes les tables, et 100 lignes tirées au
+  (vérifiée), la version des tables égale à celle de l'image, aucune table pleine hors de la copie (tables_laissees) ;
+  les empreintes de Neon, puis l'export de Neon (un instantané REPEATABLE READ) importé au fil dans une base SQLite vide,
+  sans rien en clair sur le disque ; les empreintes de la copie, identiques à celles de Neon sur toutes les tables, et 100 lignes tirées au
   hasard par table, égales ; puis le registre d'effacements rejoué (avant Litestream : une personne effacée n'entre jamais dans la recopie), et les empreintes
   attendues de la recopie.
 - verifier : après une vraie restauration depuis R2 (l'amorce) : les empreintes de Neon, inchangées depuis la copie (la
@@ -145,6 +145,27 @@ def version_des_tables(url: str) -> int | None:
             return None
         v = c.execute(select(t.c.version).where(t.c.cle == "megga")).scalar()
     return int(v) if v is not None else None
+
+
+def tables_laissees(url: str) -> dict[str, bool]:
+    """Les tables de la base Neon que la copie ne prend pas (hors de nos préfixes ou du schéma d'Agno, dans tout schéma
+    sauf les catalogues et les extensions), et si chacune a des lignes : {"schéma.table": oui ou non}. La copie, ses
+    empreintes et la vérification ne portent que sur les tables portables ; une autre table pleine resterait chez Neon
+    sans aucun écart, et partirait à son retrait (relecture de la phase 4, I2). Des noms seulement, jamais une valeur."""
+    e = stockage.moteur(url)
+    with e.connect() as c:
+        lignes = c.execute(text(
+            "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%' "
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')"
+        )).all()
+        q = c.dialect.identifier_preparer.quote
+        sortie = {}
+        for schema, nom in lignes:
+            if schema == stockage.SCHEMA and stockage.portable(nom):
+                continue
+            sortie[f"{schema}.{nom}"] = bool(c.execute(text(f"SELECT EXISTS (SELECT 1 FROM {q(schema)}.{q(nom)})")).scalar())
+    return sortie
 
 
 def _chemin_sqlite(url: str) -> str:
@@ -299,6 +320,11 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
     version = version_des_tables(source)
     if version != stockage.SCHEMA_VERSION:
         raise Refus(f"base Neon à la version {version} des tables, image à la {stockage.SCHEMA_VERSION} : la laisser démarrer sur cette image avant la copie")
+    laissees = tables_laissees(source)
+    pleines = sorted(n for n, oui in laissees.items() if oui)
+    if pleines:
+        raise Refus(f"{len(pleines)} table(s) de la base Neon hors de la copie ont des lignes, qui resteraient chez Neon : "
+                    f"{', '.join(pleines[:5])}")
     with chrono(durees, "empreintes_neon"):
         neon = stockage.empreintes(source)
     assainies: dict = {}
@@ -323,7 +349,7 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
     attendu = stockage.empreintes(local) if rejeu["lignes"] else copie
     return {"ok": True, "lignes": lignes, "tables": len(neon), "neon": neon, "attendu": attendu, "touchees": stockage.comparer(copie, attendu),
             "effacees": rejeu.get("effacees", 0), "ecarts": [], "comparees": sum(h["comparees"] for h in hasard.values()), "durees": durees,
-            "assainies": assainies}
+            "assainies": assainies, "laissees": sorted(laissees)}
 
 
 def verifier(local: str, neon_attendu: dict, attendu: dict, touchees: list[str]) -> dict:

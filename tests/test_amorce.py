@@ -394,6 +394,42 @@ def test_litestream_mort_seul_le_noyau_ne_sert_plus(banc):
     assert "amorce_litestream_mort" not in (banc.dossier / os.path.basename(banc.journal.name)).read_text()
 
 
+def test_litestream_mort_pendant_un_tour_le_tour_n_est_pas_acquitte(banc):
+    """Relecture de la phase 4 (I1) : Litestream mort seul pendant un tour, le noyau recevait SIGTERM et avait 5 s pour
+    finir ses requêtes ; le tour en route finissait, écrit dans la base locale et acquitté (200), puis il manquait au
+    redémarrage, la recopie s'étant arrêtée avec Litestream. Le noyau est désormais arrêté sans délai : le tour n'est pas
+    acquitté, et ce qui est acquitté est ce qui revient."""
+    p = banc.demarrer()
+    assert banc.message("Un")[0] == 200
+    time.sleep(2.5)  # le premier tour est recopié (sync-interval : 1 s)
+    FauxClaude.attente = 1.5
+    issue: dict = {}
+
+    def tour():
+        try:
+            issue["r"] = banc.message("Deux")
+        except Exception as e:  # noqa: BLE001 (la connexion coupée est l'issue attendue)
+            issue["r"] = (0, type(e).__name__)
+
+    fil = threading.Thread(target=tour)
+    try:
+        fil.start()
+        time.sleep(0.5)  # le tour attend le faux Claude
+        litestream = banc.enfants(p)
+        assert len(litestream) == 1, litestream
+        os.kill(litestream[0], signal.SIGKILL)
+        assert p.wait(timeout=15) == amorce.ECHEC_LITESTREAM
+        fil.join(30)
+    finally:
+        FauxClaude.attente = 0.0
+    assert issue["r"][0] != 200, f"tour acquitté après la mort de Litestream : {issue['r']}"
+    p = banc.demarrer()
+    banc.cle = None
+    # « Un » est revenu, « Deux » n'a jamais été acquitté : la mémoire compte « Un » et « Trois ».
+    assert banc.message("Trois") == (200, {"reponse": "Reçu 2 message(s) de vous."})
+    banc.arreter(p)
+
+
 def test_une_recopie_tronquee_ou_une_reserve_muette_n_ouvrent_jamais_la_base(banc):
     p = banc.demarrer()
     assert banc.message("Bonjour")[0] == 200
@@ -678,3 +714,76 @@ def test_un_service_inconnu_n_ouvre_rien(tmp_path):
         p.kill()
         p.communicate()
         reserve.shutdown()
+
+
+# La relecture de la phase 4 (I4) : des gardes du service « migration » sans essai rouge.
+
+SECRET_ESSAI = "a" * 32
+
+
+def _etat_migration(etape: str, **m) -> dict:
+    return {"ok": True, "v": 2, "service": "migration", "lignee": 2, "temoin": 0 if etape == "copie" else 5, "source": None, "secret": SECRET_ESSAI,
+            "migration": {"id": "0123456789abcdef", "etape": etape, "proprietaire": "essai-recopie", **m}}
+
+
+@pytest.mark.parametrize("etat, raison", [
+    ({**_etat_migration("copie"), "v": 1}, "demande invalide"),
+    (_etat_migration("bascule"), "demande invalide"),
+    (_etat_migration("copie", proprietaire="../autre"), "propriétaire invalide"),
+    (_etat_migration("verification"), "empreintes de la copie manquent"),
+    ({**_etat_migration("copie"), "temoin": 3}, "pas neuve"),
+    ({**_etat_migration("copie"), "source": 1, "temoin_source": 4}, "pas neuve"),
+    ({**_etat_migration("retour"), "temoin": 0}, "lignée à restaurer est vide"),
+])
+def test_une_demande_de_migration_invalide_est_refusee(monkeypatch, etat, raison):
+    """L'amorce refuse une demande de migration mal formée, une copie dans une lignée déjà écrite (jamais une lignée d'une
+    autre copie), une vérification sans empreintes et une restauration d'une lignée vide."""
+    monkeypatch.setattr(amorce, "lire_json", lambda *_, **__: etat)
+    with pytest.raises(amorce.Refus, match=raison):
+        amorce.etat_reserve()
+
+
+def test_l_adresse_neon_n_est_remise_qu_a_noyau_migration(monkeypatch):
+    """L'adresse Neon du service « migration » : jamais à Litestream, ni au rejeu du registre, ni à l'import d'un export."""
+    monkeypatch.setenv("DATABASE_URL_NEON", "postgresql://role:secret@ep-essai.example.invalid/essai")
+    monkeypatch.setenv("MEGGA_RECOPIE", "1")
+    assert "DATABASE_URL_NEON" not in amorce._sans_neon() and "MEGGA_RECOPIE" in amorce._sans_neon()
+    assert "DATABASE_URL_NEON" not in amorce._sans_recopie() and "MEGGA_RECOPIE" not in amorce._sans_recopie()
+    assert amorce._sans_recopie(neon=True)["DATABASE_URL_NEON"].startswith("postgresql://")
+    vus: list = []
+
+    def faux_run(args, **k):
+        vus.append((args[2], "DATABASE_URL_NEON" in k["env"]))
+        return subprocess.CompletedProcess(args, 0, '{"effacees": 0}\n', "")
+
+    monkeypatch.setattr(amorce.subprocess, "run", faux_run)
+    amorce.rejouer_effacements("/tmp/base.db", {"cle": "c" * 64, "entrees": [{"e": "d" * 64}]})
+    amorce.migrer("verifier", "/tmp/base.db", None, {})
+    assert vus == [("noyau.effacement", False), ("noyau.migration", True)], vus
+
+
+@pytest.mark.parametrize("etape, action", [("verification", "verifier"), ("retour", "revenir")])
+def test_le_service_migration_rend_les_ecarts_a_l_objet(tmp_path, monkeypatch, etape, action):
+    """Le compte rendu porte les écarts que noyau.migration a trouvés : c'est le seul champ que l'objet lit pour basculer ou
+    revenir. Au retour, le registre est rejoué sur la base restaurée avant le retour, puis remis à noyau.migration."""
+    base = tmp_path / "base.db"
+    base.write_text("ancienne")
+    registre = {"cle": "c" * 64, "entrees": [{"e": "d" * 64, "quand": 1}]}
+    appels: list = []
+    monkeypatch.setattr(amorce, "restaurer", lambda b, *_, **__: (appels.append(("restaurer", os.path.exists(b))), {"txid": 5, "octets": 1, "duree_s": 0.1})[1])
+    monkeypatch.setattr(amorce, "lire_effacements", lambda s: (appels.append(("registre", s)), registre)[1])
+    monkeypatch.setattr(amorce, "rejouer_effacements", lambda b, r: (appels.append(("rejeu", r)), {"effacees": 1})[1])
+
+    def faux_migrer(a, b, proprietaire, entree):
+        appels.append((a, entree.get("registre")))
+        return {"ok": True, "ecarts": ["megga_regles"], "lignes": 3, "tables": 2, "comparees": 1}
+
+    monkeypatch.setattr(amorce, "migrer", faux_migrer)
+    rapports: list = []
+    monkeypatch.setattr(amorce, "rapporter", lambda s, c, chemin="/_restauration": rapports.append((chemin, c)))
+    etat = _etat_migration(etape, **({"neon": {}, "attendu": {}} if etape == "verification" else {}))
+    assert amorce.service_migration(str(base), etat, threading.Event()) == 0
+    assert appels[0] == ("restaurer", False), "la base locale effacée avant une vraie restauration"
+    assert rapports == [("/_migration", rapports[0][1])] and rapports[0][1]["ecarts"] == ["megga_regles"], rapports
+    if etape == "retour":
+        assert appels[1:] == [("registre", SECRET_ESSAI), ("rejeu", registre), ("revenir", registre)], appels
