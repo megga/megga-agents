@@ -162,6 +162,8 @@ export const TA = {
     "403": "Geste interdit.",
     "404": "Introuvable.",
     "409": "En conflit avec l'état du moment.",
+    identifiants: "Mot de passe incorrect.",
+    suspendu: "Compte suspendu.",
   } as Record<string, string>,
   codeRefus: (statut: string) => `Code ${statut}`,
   parQui: (nom: string, quand: string) => `${nom}, ${quand}`,
@@ -253,7 +255,11 @@ export const TA = {
     "compte.autresAppareils": "Déconnecter ses autres appareils",
     "compte.doubleAuthentification": "Activer sa double authentification",
     "compte.sansDoubleAuthentification": "Retirer sa double authentification",
+    "compte.connexion": "Se connecter",
+    "compte.connexionRefusee": "Se connecter",
   } as Record<string, string>,
+  // Comment un membre s'est connecté (le détail d'une connexion au journal)
+  moyensConnexion: { motDePasse: "Mot de passe seul", code: "Mot de passe et code", secours: "Mot de passe et code de secours", cle: "Clé d'accès" },
 
   // Les onglets d'un client
   suivi: "Suivi",

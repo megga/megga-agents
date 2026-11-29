@@ -1,3 +1,4 @@
+import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
@@ -19,6 +20,8 @@ async function supprimerCompte(id: string): Promise<void> {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!cloneBranche()) return refus(503, TC.erreurIndisponible);
+  // Seulement depuis la console, comme toute écriture du clone.
+  if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
   const c = (await requete.json().catch(() => null)) as Record<string, unknown> | null;
   if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
   const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
