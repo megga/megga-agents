@@ -1,0 +1,804 @@
+{
+ "date": "2026-11-29",
+ "lieu": "banc megga-agents-banc, version 89fcac99, image sha256:bb35dcce2af1 (code 243c54f8), conteneurs basic, juridiction UE",
+ "commande": ".venv/bin/python -I banc/scenario_relecture.py <banc> <fichier du jeton> d <sortie> tours_en_route",
+ "note": "fenetre_perdue_s recalculée après coup : les tours de l'ancien conteneur, partis avant le signal du tueur",
+ "passage_d": {
+  "date": "2026-11-29T17:34:41Z",
+  "tours_en_route": {
+   "cellule": "p4-i1d",
+   "tuer_apres_s": 40,
+   "attente_claude_ms": 4000,
+   "demarrage": {
+    "demarre_ms": 11375,
+    "erreur": null,
+    "attente_s": 12.3
+   },
+   "coup_recu": true,
+   "tours": {
+    "envoyes": 61,
+    "acquittes": 43,
+    "en_route_au_coup": 8,
+    "acquittes_parmi_en_route": 1,
+    "acquittes_apres_le_coup": 1,
+    "statuts_en_route": [
+     "0",
+     "200",
+     "500"
+    ]
+   },
+   "relances": [
+    {
+     "statut": 500,
+     "duree_s": 114.2
+    },
+    {
+     "statut": 200,
+     "duree_s": 23.1
+    }
+   ],
+   "par_personne": {
+    "attendus_au_moins": {
+     "0": 6,
+     "1": 6,
+     "2": 6,
+     "3": 5,
+     "4": 5,
+     "5": 5,
+     "6": 5,
+     "7": 5,
+     "8": 5,
+     "9": 5
+    },
+    "comptes": {
+     "0": 5,
+     "1": 5,
+     "2": 5,
+     "3": 5,
+     "4": 5,
+     "5": 5,
+     "6": 5,
+     "7": 5,
+     "8": 4,
+     "9": 4
+    }
+   },
+   "acquittes_perdus": 5,
+   "ecart_de_recopie": [
+    [
+     -29.9,
+     {
+      "txid": 8,
+      "txid_recopie": 6,
+      "ecart_txid": 2,
+      "ecart_s": 0.5,
+      "age_vrai_s": 0.0
+     }
+    ],
+    [
+     -28.0,
+     {
+      "txid": 11,
+      "txid_recopie": 9,
+      "ecart_txid": 2,
+      "ecart_s": 0.7,
+      "age_vrai_s": 0.0
+     }
+    ],
+    [
+     -26.8,
+     {
+      "txid": 15,
+      "txid_recopie": 10,
+      "ecart_txid": 5,
+      "ecart_s": 1.3,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -25.4,
+     {
+      "txid": 18,
+      "txid_recopie": 14,
+      "ecart_txid": 4,
+      "ecart_s": 1.4,
+      "age_vrai_s": 1.4
+     }
+    ],
+    [
+     -24.1,
+     {
+      "txid": 21,
+      "txid_recopie": 17,
+      "ecart_txid": 4,
+      "ecart_s": 1.3,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -22.9,
+     {
+      "txid": 24,
+      "txid_recopie": 20,
+      "ecart_txid": 4,
+      "ecart_s": 1.2,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -21.7,
+     {
+      "txid": 26,
+      "txid_recopie": 23,
+      "ecart_txid": 3,
+      "ecart_s": 1.4,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -20.5,
+     {
+      "txid": 29,
+      "txid_recopie": 26,
+      "ecart_txid": 3,
+      "ecart_s": 0.6,
+      "age_vrai_s": 0.0
+     }
+    ],
+    [
+     -19.3,
+     {
+      "txid": 31,
+      "txid_recopie": 29,
+      "ecart_txid": 2,
+      "ecart_s": 0.4,
+      "age_vrai_s": 0.0
+     }
+    ],
+    [
+     -18.0,
+     {
+      "txid": 35,
+      "txid_recopie": 31,
+      "ecart_txid": 4,
+      "ecart_s": 0.9,
+      "age_vrai_s": 0.0
+     }
+    ],
+    [
+     -16.8,
+     {
+      "txid": 38,
+      "txid_recopie": 34,
+      "ecart_txid": 4,
+      "ecart_s": 1.2,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -15.6,
+     {
+      "txid": 42,
+      "txid_recopie": 35,
+      "ecart_txid": 7,
+      "ecart_s": 1.7,
+      "age_vrai_s": 1.2
+     }
+    ],
+    [
+     -14.3,
+     {
+      "txid": 46,
+      "txid_recopie": 36,
+      "ecart_txid": 10,
+      "ecart_s": 2.9,
+      "age_vrai_s": 2.5
+     }
+    ],
+    [
+     -13.1,
+     {
+      "txid": 49,
+      "txid_recopie": 36,
+      "ecart_txid": 13,
+      "ecart_s": 4.1,
+      "age_vrai_s": 3.7
+     }
+    ],
+    [
+     -11.9,
+     {
+      "txid": 51,
+      "txid_recopie": 37,
+      "ecart_txid": 14,
+      "ecart_s": 4.9,
+      "age_vrai_s": 4.9
+     }
+    ],
+    [
+     -10.7,
+     {
+      "txid": 55,
+      "txid_recopie": 40,
+      "ecart_txid": 15,
+      "ecart_s": 5.3,
+      "age_vrai_s": 4.9
+     }
+    ],
+    [
+     -9.1,
+     {
+      "txid": 59,
+      "txid_recopie": 44,
+      "ecart_txid": 15,
+      "ecart_s": 5.7,
+      "age_vrai_s": 5.2
+     }
+    ],
+    [
+     -7.4,
+     {
+      "txid": 61,
+      "txid_recopie": 48,
+      "ecart_txid": 13,
+      "ecart_s": 5.3,
+      "age_vrai_s": 5.7
+     }
+    ],
+    [
+     -6.0,
+     {
+      "txid": 64,
+      "txid_recopie": 52,
+      "ecart_txid": 12,
+      "ecart_s": 5.2,
+      "age_vrai_s": 4.7
+     }
+    ],
+    [
+     -4.7,
+     {
+      "txid": 67,
+      "txid_recopie": 56,
+      "ecart_txid": 11,
+      "ecart_s": 5.2,
+      "age_vrai_s": 4.4
+     }
+    ],
+    [
+     -3.4,
+     {
+      "txid": 71,
+      "txid_recopie": 60,
+      "ecart_txid": 11,
+      "ecart_s": 4.7,
+      "age_vrai_s": 4.0
+     }
+    ],
+    [
+     -2.1,
+     {
+      "txid": 74,
+      "txid_recopie": 62,
+      "ecart_txid": 12,
+      "ecart_s": 4.5,
+      "age_vrai_s": 3.9
+     }
+    ],
+    [
+     -0.7,
+     {
+      "txid": 76,
+      "txid_recopie": 66,
+      "ecart_txid": 10,
+      "ecart_s": 4,
+      "age_vrai_s": 4.0
+     }
+    ],
+    [
+     0.5,
+     {
+      "txid": null,
+      "txid_recopie": null,
+      "ecart_txid": null,
+      "ecart_s": null,
+      "age_vrai_s": null
+     }
+    ]
+   ],
+   "dernier_ecart_avant_le_coup": [
+    -0.7,
+    {
+     "txid": 76,
+     "txid_recopie": 66,
+     "ecart_txid": 10,
+     "ecart_s": 4,
+     "age_vrai_s": 4.0
+    }
+   ],
+   "tours_detail": [
+    [
+     0,
+     0,
+     -32.75,
+     -27.75,
+     200
+    ],
+    [
+     1,
+     1,
+     -32.25,
+     -27.41,
+     200
+    ],
+    [
+     2,
+     2,
+     -31.56,
+     -27.03,
+     200
+    ],
+    [
+     3,
+     3,
+     -31.06,
+     -26.37,
+     200
+    ],
+    [
+     4,
+     4,
+     -29.86,
+     -25.35,
+     200
+    ],
+    [
+     5,
+     5,
+     -29.36,
+     -23.96,
+     200
+    ],
+    [
+     6,
+     6,
+     -28.0,
+     -23.11,
+     200
+    ],
+    [
+     7,
+     7,
+     -27.5,
+     -23.09,
+     200
+    ],
+    [
+     8,
+     8,
+     -26.77,
+     -21.88,
+     200
+    ],
+    [
+     9,
+     9,
+     -26.26,
+     -21.76,
+     200
+    ],
+    [
+     10,
+     0,
+     -25.35,
+     -20.97,
+     200
+    ],
+    [
+     11,
+     1,
+     -24.85,
+     -20.45,
+     200
+    ],
+    [
+     12,
+     2,
+     -24.14,
+     -19.54,
+     200
+    ],
+    [
+     13,
+     3,
+     -23.64,
+     -18.99,
+     200
+    ],
+    [
+     14,
+     4,
+     -22.91,
+     -18.51,
+     200
+    ],
+    [
+     15,
+     5,
+     -22.41,
+     -18.04,
+     200
+    ],
+    [
+     16,
+     6,
+     -21.67,
+     -17.29,
+     200
+    ],
+    [
+     17,
+     7,
+     -21.16,
+     -16.76,
+     200
+    ],
+    [
+     18,
+     8,
+     -20.45,
+     -16.01,
+     200
+    ],
+    [
+     19,
+     9,
+     -19.95,
+     -15.56,
+     200
+    ],
+    [
+     20,
+     0,
+     -19.25,
+     -14.86,
+     200
+    ],
+    [
+     21,
+     1,
+     -18.75,
+     -14.36,
+     200
+    ],
+    [
+     22,
+     2,
+     -18.02,
+     -13.49,
+     200
+    ],
+    [
+     23,
+     3,
+     -17.51,
+     -13.15,
+     200
+    ],
+    [
+     24,
+     4,
+     -16.8,
+     -12.44,
+     200
+    ],
+    [
+     25,
+     5,
+     -16.29,
+     -11.91,
+     200
+    ],
+    [
+     26,
+     6,
+     -15.58,
+     -11.23,
+     200
+    ],
+    [
+     27,
+     7,
+     -15.08,
+     -10.7,
+     200
+    ],
+    [
+     28,
+     8,
+     -14.33,
+     -9.95,
+     200
+    ],
+    [
+     29,
+     9,
+     -13.83,
+     -9.45,
+     200
+    ],
+    [
+     30,
+     0,
+     -13.13,
+     -8.68,
+     200
+    ],
+    [
+     31,
+     1,
+     -12.62,
+     -7.96,
+     200
+    ],
+    [
+     32,
+     2,
+     -11.88,
+     -7.49,
+     200
+    ],
+    [
+     33,
+     3,
+     -11.37,
+     -7.01,
+     200
+    ],
+    [
+     34,
+     4,
+     -10.68,
+     -6.27,
+     200
+    ],
+    [
+     35,
+     5,
+     -10.17,
+     -5.76,
+     200
+    ],
+    [
+     36,
+     6,
+     -9.1,
+     -4.67,
+     200
+    ],
+    [
+     37,
+     7,
+     -8.6,
+     -4.18,
+     200
+    ],
+    [
+     38,
+     8,
+     -7.42,
+     -2.98,
+     200
+    ],
+    [
+     39,
+     9,
+     -6.92,
+     -2.08,
+     200
+    ],
+    [
+     40,
+     0,
+     -6.01,
+     -1.6,
+     200
+    ],
+    [
+     41,
+     1,
+     -5.51,
+     -1.08,
+     200
+    ],
+    [
+     42,
+     2,
+     -4.73,
+     0.15,
+     200
+    ],
+    [
+     43,
+     3,
+     -4.22,
+     0.21,
+     500
+    ],
+    [
+     44,
+     4,
+     -3.39,
+     0.22,
+     500
+    ],
+    [
+     45,
+     5,
+     -2.89,
+     0.2,
+     500
+    ],
+    [
+     46,
+     6,
+     -2.14,
+     0.21,
+     500
+    ],
+    [
+     47,
+     7,
+     -1.64,
+     0.21,
+     500
+    ],
+    [
+     48,
+     8,
+     -0.73,
+     0.21,
+     500
+    ],
+    [
+     49,
+     9,
+     -0.23,
+     59.85,
+     0
+    ],
+    [
+     50,
+     0,
+     0.51,
+     60.56,
+     0
+    ],
+    [
+     51,
+     1,
+     1.01,
+     61.07,
+     0
+    ],
+    [
+     52,
+     2,
+     1.52,
+     61.57,
+     0
+    ],
+    [
+     53,
+     3,
+     2.02,
+     62.08,
+     0
+    ],
+    [
+     54,
+     4,
+     2.53,
+     62.59,
+     0
+    ],
+    [
+     55,
+     5,
+     3.03,
+     63.11,
+     0
+    ],
+    [
+     56,
+     6,
+     3.54,
+     63.62,
+     0
+    ],
+    [
+     57,
+     7,
+     4.04,
+     64.09,
+     0
+    ],
+    [
+     58,
+     8,
+     4.55,
+     64.6,
+     0
+    ],
+    [
+     59,
+     9,
+     5.05,
+     65.13,
+     0
+    ],
+    [
+     60,
+     0,
+     5.55,
+     65.62,
+     0
+    ]
+   ],
+   "acquittes_avant_le_coup": {
+    "dans_la_derniere_seconde": 0,
+    "dans_les_2_dernieres_s": 2,
+    "dans_les_3_dernieres_s": 4
+   },
+   "fenetre_perdue_s": -2.98,
+   "pertes_par_personne": {
+    "0": {
+     "perdus": 1,
+     "derniers_acquittes_avant_le_coup_s": [
+      -8.68,
+      -1.6
+     ]
+    },
+    "1": {
+     "perdus": 1,
+     "derniers_acquittes_avant_le_coup_s": [
+      -7.96,
+      -1.08
+     ]
+    },
+    "2": {
+     "perdus": 1,
+     "derniers_acquittes_avant_le_coup_s": [
+      -13.49,
+      -7.49
+     ]
+    },
+    "8": {
+     "perdus": 1,
+     "derniers_acquittes_avant_le_coup_s": [
+      -9.95,
+      -2.98
+     ]
+    },
+    "9": {
+     "perdus": 1,
+     "derniers_acquittes_avant_le_coup_s": [
+      -9.45,
+      -2.08
+     ]
+    }
+   },
+   "alertes": [
+    {
+     "quoi": "transmission",
+     "message": "Network connection lost."
+    },
+    {
+     "quoi": "demarrage",
+     "message": "le conteneur ne répond pas"
+    }
+   ],
+   "gel_final": true
+  }
+ }
+}

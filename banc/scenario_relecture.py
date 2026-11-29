@@ -263,12 +263,39 @@ def tours_en_route(b: Banc, cellule: str, tuer_apres_s: int = 40, attente_ms: in
     # Le détail, pour juger les pertes : chaque tour (son numéro, sa personne, son départ et sa fin comptés depuis le coup,
     # son statut). Une perte de tours acquittés juste avant le coup, pas encore recopiés, est celle du RPO (2.2) ; une
     # perte d'un tour acquitté après le coup serait le défaut I1.
-    r["ecart_de_recopie"] = [[round(t - coup, 1), x] for t, x in ecarts if t - coup > -30]
+    # L'âge vrai du premier TXID pas encore recopié, d'après les relevés eux-mêmes (l'heure où chaque TXID local y est vu
+    # pour la première fois, à une seconde près) : l'écart que dit le noyau doit le suivre (relecture de la phase 4, R44).
+    apparus: dict[int, float] = {}
+    serie = []
+    for t, x in ecarts:
+        if isinstance(x.get("txid"), int):
+            apparus.setdefault(x["txid"], t)
+        recopie = x.get("txid_recopie")
+        vrai = None
+        if isinstance(recopie, int) and isinstance(x.get("txid"), int) and x["txid"] > recopie:
+            vrai = round(t - min((u for y, u in apparus.items() if y > recopie), default=t), 1)
+        elif isinstance(recopie, int):
+            vrai = 0.0
+        serie.append([round(t - coup, 1), {**x, "age_vrai_s": vrai}])
+    r["ecart_de_recopie"] = [e for e in serie if e[0] > -30]
+    avant_le_coup = [e for e in serie if e[0] <= 0 and e[1].get("ecart_s") is not None]
+    r["dernier_ecart_avant_le_coup"] = avant_le_coup[-1] if avant_le_coup else None
     r["tours_detail"] = [[t["n"], t["personne"], round(t["debut"] - coup, 2), round(t["fin"] - coup, 2), t["statut"]] for t in sorted(tours, key=lambda t: t["n"])]
     avant = sorted(t["fin"] - coup for t in acquittes if t["fin"] <= coup)
     r["acquittes_avant_le_coup"] = {"dans_la_derniere_seconde": sum(1 for x in avant if x > -1), "dans_les_2_dernieres_s": sum(1 for x in avant if x > -2),
                                     "dans_les_3_dernieres_s": sum(1 for x in avant if x > -3)}
     # Par personne : la fin de ses derniers tours acquittés avant le coup (en secondes avant lui), autant que de pertes.
+    # La fenêtre perdue : pour chaque personne, ses k derniers tours acquittés par l'ancien conteneur (partis avant le
+    # signal du tueur, qui précède le coup de quelques dixièmes de seconde) sont ceux qui manquent : une restauration garde
+    # un préfixe, et les tours servis après la relance s'ajoutent après lui. La plus ancienne de leurs fins, en secondes
+    # depuis le signal.
+    debuts_perdus = []
+    for p in range(personnes):
+        k = max(0, attendus[p] - (vus[p] or 0)) if isinstance(vus[p], int) else 0
+        anciens = sorted(t["fin"] for t in acquittes if t["personne"] == p and t["debut"] < coup)
+        if k and len(anciens) >= k:
+            debuts_perdus.append(anciens[-k] - coup)
+    r["fenetre_perdue_s"] = round(min(debuts_perdus), 2) if debuts_perdus else 0.0
     r["pertes_par_personne"] = {p: {"perdus": max(0, attendus[p] - vus[p]), "derniers_acquittes_avant_le_coup_s": [
         round(t["fin"] - coup, 2) for t in sorted((t for t in acquittes if t["personne"] == p and t["fin"] <= coup), key=lambda t: t["fin"])[-2:]]}
         for p in range(personnes) if isinstance(vus[p], int) and attendus[p] > vus[p]}
