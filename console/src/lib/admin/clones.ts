@@ -17,7 +17,8 @@ export function clonesBranches(env: Env = process.env): boolean {
   return !!env.CLONE_URL && !!env.CLONE_ADMIN_JETON;
 }
 
-async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env): Promise<T | null> {
+/** conflit : la phrase d'un refus 409 de la porte (un parrainage qui n'est plus inscrit) ; sans elle, un 409 est une panne. */
+async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.env, conflit?: string): Promise<T | null> {
   if (!clonesBranches(env)) throw new Refus(503, TCA.porteAbsente);
   const r = await fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
     method: corps === undefined ? "GET" : "POST",
@@ -26,6 +27,7 @@ async function aLaPorte<T>(chemin: string, corps?: unknown, env: Env = process.e
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);
   if (r?.status === 404) return null;
+  if (r?.status === 409 && conflit) throw new Refus(409, conflit);
   if (!r?.ok) throw new Refus(502, TCA.porteMuette);
   return (await r.json()) as T;
 }
@@ -99,6 +101,25 @@ async function valable(b: Base, d: LigneRelance | undefined, maintenant: Date): 
   const acces = await accesDe(b, { id: d.demande_par, email: u.email, name: u.name ?? "" }, maintenant);
   if (!acces || !peut(acces, "clones.gerer")) return null;
   return { par: d.demande_par, le: d.demande_le };
+}
+
+/**
+ * Le parrainage des clones vu de MEGGA (docs/parrainage.md) : les totaux et les 200 derniers parrainages, des identifiants
+ * opaques seulement (lus avec vueAdmin, lib/parrainage.ts) ; refuser un parrainage encore inscrit ; suspendre ou rétablir le
+ * code d'un titulaire. Chaque geste est noté au journal par sa route.
+ */
+export async function parrainagesClones(env: Env = process.env): Promise<unknown> {
+  const v = await aLaPorte<unknown>("/interne/admin/parrainages", undefined, env);
+  if (!v) throw new Refus(502, TCA.porteMuette);
+  return v;
+}
+
+export async function refuserParrainageClone(filleul: string, env: Env = process.env): Promise<void> {
+  if (!(await aLaPorte("/interne/admin/parrainages/refuser", { filleul }, env, TCA.parrainageDejaPaye))) throw new Refus(404, TCA.parrainageIntrouvable);
+}
+
+export async function codeParrainageClone(titulaire: string, suspendu: boolean, env: Env = process.env): Promise<void> {
+  if (!(await aLaPorte("/interne/admin/parrainages/code", { titulaire, suspendu }, env))) throw new Refus(404, TCA.codeIntrouvable);
 }
 
 /** Couper un clone : une seule personne. Une demande de relance en cours ne vaut plus. */

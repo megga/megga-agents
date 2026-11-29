@@ -26,11 +26,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 vi.mock("@/lib/auth", async (original) => ({ ...(await original<typeof import("@/lib/auth")>()), auth: () => etat.auth, session: async () => etat.session }));
 
-const porte = { statut: 201, deja: false, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
+const porte = { statut: 201, deja: false, parrainage: undefined as string | undefined, appels: [] as { chemin: string; corps: Record<string, unknown> }[] };
 
 beforeEach(async () => {
   porte.statut = 201;
   porte.deja = false;
+  porte.parrainage = undefined;
   porte.appels.length = 0;
   vi.stubEnv("CONSOLE_INSCRIPTION", "invitation");
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
@@ -44,7 +45,7 @@ beforeEach(async () => {
       if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
       const courriel = String(JSON.parse(String(init.body)).courriel);
-      return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}) }, { status: porte.deja ? 200 : 201 });
+      return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}), ...(porte.parrainage ? { parrainage: porte.parrainage } : {}) }, { status: porte.deja ? 200 : 201 });
     }
     return Response.json({ efface: true });
   }));
@@ -111,6 +112,30 @@ describe("l'inscription d'un clone", () => {
     vi.stubEnv("CLONE_URL", "");
     expect((await envoyer(await avecCode({ ...CORPS, courriel: "autre@exemple.fr" }))).status).toBe(503);
     expect(await comptes()).toEqual(["ondine@exemple.fr"]);
+  });
+
+  it("le code de parrainage part avec la naissance ; ignoré, l'écran suivant le dit, et l'inscription se fait quand même", async () => {
+    porte.parrainage = "rattache";
+    let r = await envoyer(await avecCode({ ...CORPS, parrain: " abcd2345 " }));
+    expect([r.status, await r.json()]).toEqual([201, { suite: "/clone/securite/premiere" }]);
+    expect(porte.appels[0].corps.parrain).toBe("ABCD2345");
+    // Ignoré par la porte (inconnu, suspendu, le sien) : le compte est créé, la suite le dit.
+    porte.parrainage = "ignore";
+    porte.appels.length = 0;
+    r = await envoyer(await avecCode({ ...CORPS, courriel: "deux@exemple.fr", parrain: "ZZZZ2345" }));
+    expect([r.status, await r.json()]).toEqual([201, { suite: "/clone/securite/premiere?parrainage=ignore" }]);
+    // Mal formé : il ne part pas à la porte, et la suite le dit aussi.
+    porte.parrainage = undefined;
+    porte.appels.length = 0;
+    r = await envoyer(await avecCode({ ...CORPS, courriel: "trois@exemple.fr", parrain: "abc" }));
+    expect([r.status, await r.json()]).toEqual([201, { suite: "/clone/securite/premiere?parrainage=ignore" }]);
+    expect(porte.appels[0].corps).not.toHaveProperty("parrain");
+    // Sans code : rien ne part, rien n'est dit.
+    porte.appels.length = 0;
+    r = await envoyer(await avecCode({ ...CORPS, courriel: "quatre@exemple.fr", parrain: "" }));
+    expect(await r.json()).toEqual({ suite: "/clone/securite/premiere" });
+    expect(porte.appels[0].corps).not.toHaveProperty("parrain");
+    expect(await comptes()).toHaveLength(4);
   });
 
   it("la liste d'attente de la porte ne crée aucun compte", async () => {

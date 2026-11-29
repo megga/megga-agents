@@ -7,6 +7,7 @@ import { gardePage } from "@/lib/admin/garde";
 import { estObjet } from "@/lib/admin/champs";
 import { horsCloudflare, zoneClient } from "@/lib/admin/suivi";
 import { TA } from "@/lib/admin/textes";
+import { TP } from "@/lib/admin/textes-parrainage";
 import { numeroVersion } from "@/lib/admin/versions";
 import { Essai } from "./essai";
 import { Preparer } from "./preparer";
@@ -43,7 +44,7 @@ function Ouverte({ a, c, v, ordre }: { a: Acces; c: Client; v: Version; ordre: b
 export default async function PageVersions({ params, searchParams }: PageProps<"/admin/clients/[id]/versions">) {
   const { id } = await params;
   const a = await gardePage("clients.voir", id);
-  const v = (await searchParams).v;
+  const { v, parrainage } = await searchParams;
   const choisie = numeroVersion(Array.isArray(v) ? v[0] : v);
   const preparer = peut(a, "versions.preparer");
   const [c, h, catalogue] = await Promise.all([ouRefus(atelier.client(id)), ouRefus(atelier.versions(id)), ouRefus(atelier.catalogue())]);
@@ -69,6 +70,9 @@ export default async function PageVersions({ params, searchParams }: PageProps<"
     : lue?.config ? { numero: lue.version, config: lue.config, enService: lue.version === c.version_en_service } : null;
   return (
     <>
+      {/* Juste après la création (clients.tsx) : ce qu'est devenu le code de parrainage donné. */}
+      {parrainage === "rattache" && <Bandeau etat="faint">{TP.parrainageRattache}</Bandeau>}
+      {parrainage === "ignore" && <Bandeau etat="warn">{TP.parrainageIgnore}</Bandeau>}
       {vue instanceof RefusChamps ? <Bandeau>{vue.message}</Bandeau> : vue && <Ouverte a={a} c={c} v={vue} ordre={ordre} />}
       <h2 className="m-0 text-[18px] font-extrabold">{TA.versions}</h2>
       <Historique versions={h.versions} enService={c.version_en_service} choisie={choisie}

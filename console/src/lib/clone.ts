@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { Base } from "./donnees/base";
+import { issueParrainage, type IssueParrainage } from "./parrainage";
 
 // Le clone d'un compte (lot C1.4b). Le compte vit ici (Better Auth : mot de passe, double authentification) ; le clone vit
 // dans la porte du clone (clone/, Cloudflare), qui ne connaît qu'un identifiant opaque. La console seule lui parle, avec son
@@ -59,18 +60,25 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
   return { statut: r.status, corps: c };
 }
 
-/** La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). */
+/**
+ * La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). parrain : le code de
+ * parrainage (docs/parrainage.md), déjà bien formé ; la porte dit s'il a été rattaché ou ignoré (parrainage), sans jamais
+ * refuser la naissance pour lui.
+ */
 export async function naitre(
-  d: { courriel: string; prenom: string; pays: string; accordUe: boolean },
+  d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string },
   env: Env = process.env,
-): Promise<(Lien & { deja: boolean }) | { attente: string }> {
-  const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean }>(
+): Promise<(Lien & { deja: boolean; parrainage: IssueParrainage | null }) | { attente: string }> {
+  const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean; parrainage?: unknown }>(
     "/interne/titulaires",
-    { courriel: d.courriel, prenom: d.prenom, pays: d.pays, accord_ue: d.accordUe, consentements: { traitement: true, comptes: true } },
+    {
+      courriel: d.courriel, prenom: d.prenom, pays: d.pays, accord_ue: d.accordUe, consentements: { traitement: true, comptes: true },
+      ...(d.parrain ? { parrain: d.parrain } : {}),
+    },
     env,
   );
   if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
-  return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true };
+  return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true, parrainage: issueParrainage(corps.parrainage) };
 }
 
 /** Révoquer toutes les sessions de la porte d'un compte lié à un clone ; sans lien, rien. Une panne est consignée, jamais levée. */

@@ -87,4 +87,7 @@ export const TCA = {
   } as Record<string, string>,
   porteAbsente: "La porte des clones n'est pas branchée.",
   porteMuette: "La porte des clones ne répond pas.",
+  parrainageIntrouvable: "Aucun parrainage pour ce filleul.",
+  parrainageDejaPaye: "Ce parrainage n'est plus inscrit : il ne se refuse plus.",
+  codeIntrouvable: "Ce titulaire n'a pas de code de parrainage.",
 } as const;

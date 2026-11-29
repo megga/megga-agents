@@ -148,6 +148,11 @@ export const accueil = {
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>
     appel<{ url?: unknown }>(client, `/stripe/${quoi}`, "POST", retour ? { retour } : {}),
+  // Le parrainage (docs/parrainage.md) : son code et ses nombres, un nouveau code, le code de l'entreprise qui l'a
+  // recommandé ; au client seul, comme l'abonnement. Chacune rend la vue du client, lue avec vueAtelier (lib/parrainage.ts).
+  parrainage: (client: string) => appel<unknown>(client, "/parrainage", "GET"),
+  nouveauCodeParrainage: (client: string) => appel<unknown>(client, "/parrainage/code", "POST", {}),
+  saisirParrain: (client: string, code: string) => appel<unknown>(client, "/parrain", "PUT", { code }),
   // Les conversations (lot E4.2) : l'atelier ne les rend qu'au client ; la console n'ouvre l'écran qu'à ses comptes.
   conversations: (client: string) =>
     appel<{ conversations: { personne: string; messages: number; derniere: number | null }[] }>(client, `/conversations?limite=${LIMITE_CONVERSATIONS}`, "GET"),

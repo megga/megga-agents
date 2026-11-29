@@ -2,6 +2,7 @@ import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
+import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
@@ -25,6 +26,10 @@ export async function POST(requete: Request): Promise<Response> {
   const courriel = typeof c.courriel === "string" ? c.courriel.trim().toLowerCase() : "";
   const motDePasse = typeof c.motDePasse === "string" ? c.motDePasse : "";
   const code = typeof c.code === "string" ? c.code : "";
+  // Le code de parrainage (docs/parrainage.md), facultatif : mal formé, il ne part pas à la porte et l'écran suivant dit
+  // qu'il a été ignoré ; il n'empêche jamais l'inscription.
+  const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
+  const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !/^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(courriel) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
   if (motDePasse.length < 8 || motDePasse.length > 128) return refus(400, TC.erreurMotDePasseCourt);
   if (c.majeur !== true) return refus(400, TC.erreurMajeur);
@@ -38,7 +43,7 @@ export async function POST(requete: Request): Promise<Response> {
 
   let lien;
   try {
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true });
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
@@ -73,8 +78,11 @@ export async function POST(requete: Request): Promise<Response> {
   // Le code du courriel vient d'être vérifié : la session naît prouvée (lib/preuve.ts), et la première clé d'accès ou la double
   // authentification se posent sans rien redonner, dans les 10 minutes.
   if (compte.token) await (await auth().$context).internalAdapter.updateSession(compte.token, { preuveLe: new Date() }).catch(() => undefined);
-  // La session de Better Auth (ses cookies) suit la réponse ; la page enchaîne sur la première protection du compte.
-  const sortie = Response.json({ suite: "/clone/securite/premiere" }, { status: 201, headers: { "cache-control": "no-store" } });
+  // La session de Better Auth (ses cookies) suit la réponse ; la page enchaîne sur la première protection du compte, qui dit
+  // en un mot un code de parrainage ignoré (mal formé, ou ignoré par la porte).
+  const ignore = parrainDonne && (!codeValable(parrain) || lien.parrainage === "ignore");
+  const suite = ignore ? "/clone/securite/premiere?parrainage=ignore" : "/clone/securite/premiere";
+  const sortie = Response.json({ suite }, { status: 201, headers: { "cache-control": "no-store" } });
   for (const cookie of r.headers.getSetCookie()) sortie.headers.append("set-cookie", cookie);
   return sortie;
 }

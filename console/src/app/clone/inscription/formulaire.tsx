@@ -2,7 +2,7 @@
 
 import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
 import { Actions, BOUTON, BOUTON2_FEN, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Fournisseur } from "@/lib/fournisseurs";
+import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
 
 // L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
@@ -20,7 +21,11 @@ import { TC } from "@/lib/textes-clone";
 // 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis « Créer votre clone ? », le code reçu à l'adresse
 //    quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la naissance du clone.
 // Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
-// l'efface (aucun accord n'a été donné) et ramène au premier.
+// l'efface (aucun accord n'a été donné) et ramène au premier. Le code de parrainage (docs/parrainage.md), facultatif, est au
+// deuxième temps, commun aux deux chemins : prérempli par le lien d'un parrain (?parrain=CODE), il est gardé le temps de
+// l'aller-retour chez le fournisseur (l'onglet seulement), puis part avec l'inscription ; la porte décide.
+
+const CLE_PARRAIN = "megga-parrain";
 
 type Pays = { code: string; nom: string };
 
@@ -40,8 +45,10 @@ function Case({ id, coche, onChange, children }: { id: string; coche: boolean; o
   );
 }
 
-export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null }: {
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "" }: {
   pays: Pays[];
+  /** Le code de parrainage venu du lien, déjà normalisé. */
+  parrain?: string;
   fournisseurs?: Fournisseur[];
   compte?: CompteEnAttente | null;
   /** La phrase d'une erreur au retour d'un fournisseur. */
@@ -49,6 +56,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
 }) {
   const [prenom, setPrenom] = useState(compte?.prenom ?? "");
   const [courriel, setCourriel] = useState(compte?.courriel ?? "");
+  const [parrain, setParrain] = useState(depuisLien);
   const [motDePasse, setMotDePasse] = useState("");
   const [choix, setChoix] = useState<Pays | null>(null);
   const [majeur, setMajeur] = useState(false);
@@ -65,6 +73,20 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const router = useRouter();
   // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
   const avecCode = !compte || !compte.garantie;
+
+  // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour (« Presque fini »).
+  useEffect(() => {
+    try {
+      if (depuisLien) sessionStorage.setItem(CLE_PARRAIN, depuisLien);
+      else if (compte) {
+        const garde = normaliserCode(sessionStorage.getItem(CLE_PARRAIN) ?? "");
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- lu une fois au retour du fournisseur, après l'hydratation
+        if (garde) setParrain(garde);
+      }
+    } catch {
+      // stockage refusé : le champ reste à remplir à la main
+    }
+  }, [depuisLien, compte]);
 
   function suite(e: React.FormEvent) {
     e.preventDefault();
@@ -99,7 +121,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     if (!choix) return;
     setErreur(null);
     setEnvoi(true);
-    const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue };
+    const accords = { pays: choix.code, majeur, accordTraitement: traitement, accordComptes: comptes, accordUe: ue, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -115,6 +137,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
       return;
+    }
+    try {
+      sessionStorage.removeItem(CLE_PARRAIN);
+    } catch {
+      // rien à effacer
     }
     router.replace(corps.suite);
     router.refresh();
@@ -235,6 +262,19 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="parrain" className={ETIQUETTE}>{TC.codeParrainage}</Label>
+          <Input
+            id="parrain"
+            maxLength={LONGUEUR_CODE}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={parrain}
+            onChange={(e) => setParrain(normaliserCode(e.target.value))}
+            className={CHAMP + " tracking-[0.12em]"}
+          />
         </div>
         <div className="mt-1 flex flex-col gap-3">
           {choix?.code === "CH" && <Case id="ue" coche={ue} onChange={setUe}>{TC.accordUe}</Case>}

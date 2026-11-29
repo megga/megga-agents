@@ -300,7 +300,15 @@ export const atelier = {
   lienPaiement: (id: string) => ecrire<{ client: string; url: string }>(`${c(id)}/stripe/lien`, "POST"),
   portailPaiement: (id: string) => ecrire<{ client: string; url: string }>(`${c(id)}/stripe/portail`, "POST"),
   recharger: (id: string, corps: Corps) => ecrire<{ client: string; conversations: number; prix: number }>(`${c(id)}/recharges`, "POST", corps),
-  creerClient: (corps: Corps) => ecrire<Version & { client: string }>("/clients", "POST", corps),
+  creerClient: (corps: Corps) =>
+    ecrire<Version & { client: string; parrainage?: unknown; parrainage_motif?: unknown }>("/clients", "POST", corps),
+  // Le parrainage des entreprises (docs/parrainage.md) : la vue de MEGGA (lue avec vueAdmin, lib/parrainage.ts), le réglage,
+  // refuser un parrainage encore inscrit, suspendre ou rétablir le code d'un client.
+  parrainages: () => lire<Corps>("/parrainages"),
+  reglerParrainage: (corps: Corps) => ecrire<Corps>("/parrainage", "PUT", corps),
+  refuserParrainage: (filleul: string) => ecrire<Corps>(`/parrainages/${encodeURIComponent(filleul)}/refuser`, "POST", {}),
+  suspendreCodeParrainage: (client: string, suspendu: boolean) =>
+    ecrire<{ client: string; code: string; suspendu: boolean }>(`/parrainage/codes/${encodeURIComponent(client)}`, "PUT", { suspendu }),
 };
 
 /** Pour un écran : la réponse, ou le refus de l'atelier (sa phrase, son statut), que l'écran montre au lieu de lever. */

@@ -4,15 +4,18 @@ import { effacerCompteEnAttente, fournisseursActifs } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { courrielDe, etapeClone } from "@/lib/clone-garde";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
+import { normaliserCode } from "@/lib/parrainage";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
 
 // L'inscription d'un clone (lot C1.4b), sur l'espace client (app.megga.ai), dans la nouvelle DA (formulaire.tsx : chaque temps
 // a sa scène de la toile). Un compte qui a déjà son clone va plus loin. Un
 // compte né de Google, Microsoft ou Apple, pas encore fini, arrive à « Presque fini » avec son adresse et son prénom.
-// Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion (lib/fournisseurs.ts).
+// Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion (lib/fournisseurs.ts). Le lien d'un parrain
+// (?parrain=CODE, docs/parrainage.md) préremplit le code de parrainage de « Presque fini », que le formulaire garde.
 export default async function PageInscriptionClone({ searchParams }: PageProps<"/clone/inscription">) {
-  const { error } = await searchParams;
+  const { error, parrain: p } = await searchParams;
+  const parrain = normaliserCode(Array.isArray(p) ? p[0] : p);
   // Au retour d'un fournisseur : une phrase pour le code de l'erreur, jamais le texte reçu ; rien pour une connexion annulée.
   const erreur = typeof error === "string" && error && !estAnnulation(error) ? messageErreur(error) : null;
   const e = await etapeClone();
@@ -25,9 +28,9 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
     const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
     const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
-    return <FormulaireClone key="attente" pays={paysTries()} compte={compte} />;
+    return <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />;
   }
-  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} />;
+  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} />;
 }
 
 export const instant = false;

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TA } from "@/lib/admin/textes";
+import { TP } from "@/lib/admin/textes-parrainage";
 import { METIERS } from "@/lib/metiers";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -25,7 +26,7 @@ function textesDe(v: unknown): string[] {
 }
 
 function tousLesTextes(): string[] {
-  const t: string[] = [...textesDe(T), ...textesDe(TA), ...textesDe(TC)];
+  const t: string[] = [...textesDe(T), ...textesDe(TA), ...textesDe(TP), ...textesDe(TC)];
   for (const m of METIERS) t.push(m.nom, m.sous, m.qui);
   return t;
 }

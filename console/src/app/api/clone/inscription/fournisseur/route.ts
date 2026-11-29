@@ -4,6 +4,7 @@ import { pret } from "@/lib/base";
 import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { attenteDe } from "@/lib/fournisseurs";
+import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
 import { TC } from "@/lib/textes-clone";
 
@@ -32,6 +33,10 @@ export async function POST(requete: Request): Promise<Response> {
   if (!c || typeof c !== "object") return refus(400, TC.erreurChamps);
   const prenom = typeof c.prenom === "string" ? c.prenom.trim() : "";
   const code = typeof c.code === "string" ? c.code : "";
+  // Le code de parrainage (docs/parrainage.md), facultatif, comme par e-mail : mal formé, il ne part pas à la porte et l'écran
+  // suivant dit qu'il a été ignoré ; il n'empêche jamais l'inscription.
+  const parrainDonne = typeof c.parrain === "string" && c.parrain.trim() !== "";
+  const parrain = normaliserCode(c.parrain);
   if (!/^[\p{L}][\p{L}' -]{0,39}$/u.test(prenom) || !estPays(c.pays)) return refus(400, TC.erreurChamps);
   if (c.majeur !== true) return refus(400, TC.erreurMajeur);
   if (c.accordTraitement !== true || c.accordComptes !== true) return refus(400, TC.erreurAccords);
@@ -43,7 +48,7 @@ export async function POST(requete: Request): Promise<Response> {
 
   let lien;
   try {
-    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true });
+    lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: c.accordUe === true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
@@ -63,7 +68,8 @@ export async function POST(requete: Request): Promise<Response> {
   // Le prénom choisi, et l'adresse prouvée (par le fournisseur, ou le code) ; la session naît prouvée, comme après le code.
   await ctx.internalAdapter.updateUser(s.user.id, { name: prenom, emailVerified: true }).catch(() => console.error("prénom du compte non écrit"));
   await ctx.internalAdapter.updateSession(s.session.token, { preuveLe: new Date() }).catch(() => undefined);
-  return repondre(201, { suite: "/clone/securite/premiere" });
+  const ignore = parrainDonne && (!codeValable(parrain) || lien.parrainage === "ignore");
+  return repondre(201, { suite: ignore ? "/clone/securite/premiere?parrainage=ignore" : "/clone/securite/premiere" });
 }
 
 export async function DELETE(requete: Request): Promise<Response> {
