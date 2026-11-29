@@ -115,3 +115,60 @@ export async function evaluerRecharges(env, atelier) {
     return 0;
   }
 }
+
+// Les alertes de la base de l'option B (plan de la base chez Cloudflare, 2.2 et 5.12 ; ADR-016), évaluées par l'objet
+// d'une cellule à chaque relevé chiffré (15 minutes) : des seuils fixes, ceux du plan. Une alerte de la base devient une
+// panne en cours de la cellule (src/agent.js, noterAlerte), que la règle « Panne du conteneur » de la console envoie ; elle
+// se lève d'elle-même quand la mesure redescend.
+export const SEUILS_BASE = {
+  ecart_actuel_s: 10, // écart de recopie : alerte au-delà de 10 s
+  ecart_p95_s: 2, // et un p95 du jour au-dessus de 2 s
+  taille_alerte_octets: 1024 ** 3, // 1 Go
+  taille_action_octets: 2 * 1024 ** 3, // 2 Go : plan d'action (rétention plus courte, ou « standard-1 »)
+  disque_marge_octets: 256 * 1024 ** 2, // l'export copie la base (VACUUM INTO) : deux fois sa taille, plus une marge
+  verrou_ms: 1000, // une attente du verrou d'écriture, ou la boucle asyncio bloquée, de plus d'une seconde (R24)
+  restauration_s_par_go: 30, // la restauration au démarrage : 30 s pour 1 Go (au moins 30 s)
+  export_age_ms: 48 * 3_600_000, // un export manqué deux nuits de suite
+  echantillons_rates: 0.2, // plus d'un échantillon sur cinq de l'écart illisible : Litestream ne répond plus
+};
+export const ALERTES_BASE = new Set(["base_ecart", "base_taille", "base_disque", "base_verrou", "base_restauration", "base_export"]);
+
+const mo = (o) => `${Math.round(o / 1024 ** 2)} Mo`;
+
+/**
+ * Les alertes de la base d'une cellule. `base` : les SLI du relevé (noyau/base_locale.py, Releve.carte, et la taille) ;
+ * `dernierExport` : { quand } du dernier export réussi ; `active_depuis` : l'heure du passage à l'option B. Rend une
+ * liste de { quoi, message } (des chiffres, jamais un contenu).
+ */
+export function alertesDeLaBase({ base, dernierExport = null, active_depuis = null, maintenant = Date.now() } = {}) {
+  const s = SEUILS_BASE;
+  const sortie = [];
+  const b = base && typeof base === "object" ? base : null;
+  const nombre = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  if (b) {
+    const e = b.ecart_recopie_s ?? {};
+    const actuel = nombre(e.actuel);
+    const p95 = nombre(e.p95);
+    const n = nombre(e.echantillons) ?? 0;
+    const rates = nombre(e.rates) ?? 0;
+    if (actuel !== null && actuel > s.ecart_actuel_s) sortie.push({ quoi: "base_ecart", message: `écart de recopie de ${actuel} s (au-delà de ${s.ecart_actuel_s} s)` });
+    else if (p95 !== null && p95 > s.ecart_p95_s) sortie.push({ quoi: "base_ecart", message: `écart de recopie : p95 du jour à ${p95} s (cible ${s.ecart_p95_s} s)` });
+    else if (n + rates >= 20 && rates / (n + rates) > s.echantillons_rates) sortie.push({ quoi: "base_ecart", message: `écart de recopie illisible (${rates} échantillons sur ${n + rates})` });
+    const octets = nombre(b.octets);
+    if (octets !== null && octets >= s.taille_alerte_octets)
+      sortie.push({ quoi: "base_taille", message: octets >= s.taille_action_octets ? `base de ${mo(octets)} : plan d'action (rétention, ou instance plus grande)` : `base de ${mo(octets)} (alerte à 1 Go)` });
+    const libre = nombre(b.disque_libre_octets);
+    if (octets !== null && libre !== null && libre < 2 * octets + s.disque_marge_octets)
+      sortie.push({ quoi: "base_disque", message: `disque : ${mo(libre)} libres pour une base de ${mo(octets)} (l'export en demande deux fois la taille)` });
+    const verrou = nombre(b.verrou?.max_ms);
+    const boucle = nombre(b.boucle?.max_ms);
+    if ((verrou ?? 0) >= s.verrou_ms || (boucle ?? 0) >= s.verrou_ms)
+      sortie.push({ quoi: "base_verrou", message: `verrou d'écriture attendu ${verrou ?? 0} ms, boucle bloquée ${boucle ?? 0} ms au plus aujourd'hui (R24)` });
+    const restauration = nombre(b.restauration_s);
+    const limite = Math.max(1, (octets ?? 0) / 1024 ** 3) * s.restauration_s_par_go;
+    if (restauration !== null && restauration > limite) sortie.push({ quoi: "base_restauration", message: `restauration au démarrage en ${restauration} s (cible ${Math.round(limite)} s)` });
+  }
+  const depuis = dernierExport?.quand ?? active_depuis;
+  if (depuis && maintenant - depuis > s.export_age_ms) sortie.push({ quoi: "base_export", message: `aucun export réussi depuis ${Math.round((maintenant - depuis) / 3_600_000)} h` });
+  return sortie;
+}

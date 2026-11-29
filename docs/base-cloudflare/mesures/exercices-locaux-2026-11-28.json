@@ -1,0 +1,44 @@
+{
+  "quand": "2026-11-28",
+  "lieu": "le Mac de développement (Apple M, macOS), Python 3.12.13, Litestream 0.5.18 darwin-arm64 (empreinte vérifiée), la vraie réserve et l'entrée des exports (Node, R2 simulé), le vrai noyau et la vraie amorce ; le service « restauration » avec le seul environnement que l'objet lui donne ; le code après la troisième relecture (la panne brutale vraiment sous écriture : la clé à 600 messages par minute, une personne neuve tous les 15 messages, 4 tours par seconde et par écrivain)",
+  "commande": "MEGGA_EXERCICES_SORTIE=<fichier> MEGGA_LITESTREAM_ESSAI=<binaire> .venv/bin/python -m pytest -q tests/test_exercices.py",
+  "exercices": {
+    "instant_donne": {
+      "quand": "2026-11-28T14:39:48Z",
+      "service_s": 0.65,
+      "rto_s": 2.3,
+      "tours_avant": 3,
+      "tours_apres_ecartes": 2
+    },
+    "export": {
+      "quand": "2026-11-28T14:39:56Z",
+      "export_s": 0.04,
+      "octets": 4073,
+      "service_s": 1.36,
+      "rto_s": 3.4
+    },
+    "panne_brutale": {
+      "quand": "2026-11-28T14:40:12Z",
+      "tours_acquittes": 90,
+      "tours_gardes": 78,
+      "tours_perdus": 12,
+      "perte_s": 1.4,
+      "dernier_acquitte_avant_panne_s": 0.09,
+      "redemarrage_s": 2.25,
+      "ecart_avant": {
+        "ecart_txid": 3,
+        "ecart_s": 0.4
+      }
+    },
+    "bascule_interrompue": {
+      "quand": "2026-11-28T14:40:24Z",
+      "temoin_lignee_abandonnee": 1,
+      "reprise_s": 2.69
+    },
+    "effacement": {
+      "quand": "2026-11-28T14:40:33Z",
+      "effacement_confirme_ms": 31.6,
+      "tables": 4
+    }
+  }
+}

@@ -15,6 +15,8 @@ async function cellule(service = "normal") {
     { attendre: async () => {}, alerter: async () => {} },
   );
   await etat.incarnation(undefined);
+  // Le service restauration ne reçoit un bail que pour une restauration ouverte (phase 3).
+  if (service === "restauration") await etat.ouvrirRestauration({ export: "quotidien/20261128T020000Z-0123456789abcdef.export", cle_donnees: "ab".repeat(32) });
   await etat.nouveauBail(service);
   const props = await etat.props({ famille: "clients", identifiant: "essai", juridiction: "eu", objet: "a".repeat(64) });
   const r2 = new R2Simule();

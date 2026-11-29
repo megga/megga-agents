@@ -92,6 +92,11 @@ log = logging.getLogger("megga")
 # délai pour la veille et les tours ; avec les 5 s d'uvicorn, 20 s, plus les 15 s de la dernière recopie : sous les 45 s
 # de Litestream (noyau/amorce.py, SHUTDOWN_TIMEOUT).
 DELAI_ARRET_RECOPIE = 15.0
+# L'écart de recopie se relève toutes les 5 secondes sous Litestream (base_locale.RELEVE, plan 5.12).
+ECHANTILLON_S = 5.0
+# Le second passage d'un effacement (ce qui s'écrit encore pour la personne hors de son tour).
+EFFACEMENT_SECOND_S = 60.0
+EN_FOND: set = set()
 CLES = ("ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY")
 
 
@@ -265,6 +270,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     # pour laisser à Litestream sa dernière recopie dans son propre délai (noyau/amorce.py, SHUTDOWN_TIMEOUT).
     sous_litestream = env.get("MEGGA_RECOPIE") == "1"
     delai_arret = min(delai_vider, DELAI_ARRET_RECOPIE) if sous_litestream else delai_vider
+    if sous_litestream:  # la durée de la restauration au démarrage, mesurée par l'amorce (un SLI, plan 5.12)
+        with contextlib.suppress(ValueError):
+            base_locale.RELEVE.restauration_s = float(env.get("MEGGA_RESTAURATION_S") or "nan") if env.get("MEGGA_RESTAURATION_S") else None
     version_base = None
     if agent is None:
         if not url:
@@ -446,7 +454,11 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Sous Litestream, les SLI de la base (plan, 5.12) : l'écart de recopie échantillonné, la boucle en retard (R24).
+        mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         yield
+        for m in mesures:
+            m.cancel()
         if relus is not None and not relus.done():
             relus.cancel()
         # L'arrêt (SIGTERM : mise à jour, redémarrage) : ce qui est en route va au bout. La veille finit
@@ -459,6 +471,27 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
+
+    async def echantillonner(periode: float = ECHANTILLON_S):
+        """L'écart de recopie, relevé toutes les quelques secondes (base_locale.RELEVE) : un SLI, jamais un arrêt."""
+        socket_chemin = env.get("MEGGA_LITESTREAM_SOCKET")
+        chemin = url[len("sqlite:///"):]
+        while True:
+            await asyncio.sleep(periode)
+            try:
+                base_locale.RELEVE.noter_ecart((await asyncio.to_thread(base_locale.ecart, socket_chemin, chemin))["ecart_s"])
+            except Exception:  # Litestream occupé ou arrêté : un échantillon manqué, compté
+                base_locale.RELEVE.noter_ecart(None)
+
+    async def surveiller_boucle(periode: float = 0.25):
+        """Le retard de la boucle asyncio (R24 : Agno écrit en synchrone, et peut attendre le verrou d'écriture)."""
+        while True:
+            debut = time.monotonic()
+            await asyncio.sleep(periode)
+            retard = (time.monotonic() - debut - periode) * 1000
+            base_locale.RELEVE.noter_boucle(retard)
+            if retard >= 1000:
+                log.warning("boucle en retard de %.0f ms", retard)
 
     def a_relire() -> bool:
         """Une autre configuration est à servir : poussée et acceptée, retirée par le client, ou la précédente
@@ -542,11 +575,16 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return Response("corps", status_code=400)
         # Rejoué par la porte (un webhook qu'elle a gardé pendant une panne du conteneur) : lu jusqu'à 24 heures après.
         rejoue = requete.headers.get("x-megga-rejoue") == "1" and interne(requete)
+        # Au rejeu, les personnes effacées depuis que la porte a gardé ce webhook : leurs messages ne sont ni lus ni répondus
+        # (plan de la base chez Cloudflare, 5.9 ; seconde relecture de la phase 3).
+        effaces = {p for p in (requete.headers.get("x-megga-effaces") or "").split(",") if p} if rejoue else set()
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
             log.warning("envoi refusé par Meta : %s", echec)
             conversations.noter_journal("envoi_refuse", detail=echec)
         lus = 0
         for m in lire_entrants(evenement, conf.whatsapp.numero_id):
+            if m.de in effaces:
+                continue
             if not m.frais(limite=FENETRE_S if rejoue else FRAICHEUR_S):
                 log.warning("message ancien, sans réponse")
                 conversations.noter_journal("message_ancien", detail="rejoué" if rejoue else "")
@@ -738,6 +776,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
     # L'entretien d'une conversation, par la porte (jeton interne) : la repartir à neuf, voir et annuler ses rappels
     # (audit du 17.11.2026 : des affirmations fausses restées dans l'historique, un rappel en double).
     PERSONNE = re.compile(r"\+\d{6,20}")
+    # Une personne à effacer : un numéro, ou une personne d'un logiciel (noyau/api.py : api:<logiciel>:<identifiant>).
+    PERSONNE_OU_API = re.compile(r"\+\d{6,20}|api:[a-z0-9][a-z0-9-]{0,19}:[A-Za-z0-9._-]{1,40}")
 
     async def corps_json(requete: Request) -> dict:
         try:
@@ -745,6 +785,57 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         except ValueError:
             return {}
         return d if isinstance(d, dict) else {}
+
+    @app.post("/interne/effacer")
+    async def interne_effacer(requete: Request):
+        """L'effacement d'une personne (plan, 5.9), demandé par la porte, qui l'a déjà inscrite au registre
+        d'effacements : toutes ses lignes, dans toutes les tables, puis la recopie confirmée (une écriture critique)."""
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        personne = str((await corps_json(requete)).get("personne") or "")
+        if not PERSONNE_OU_API.fullmatch(personne):
+            return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
+        from . import effacement
+
+        # Un tour de cette personne en cours va au bout d'abord : il n'écrit rien après l'effacement.
+        async with conversations._a_son_tour(personne):
+            tables = await asyncio.to_thread(effacement.effacer, url, personne)
+        conversations.oublier_en_memoire(personne)
+        # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement) : un second
+        # passage, une minute après (relecture de la phase 3).
+        async def plus_tard():
+            await asyncio.sleep(EFFACEMENT_SECOND_S)
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(effacement.effacer, url, personne)
+        # Hors des tâches des tours : un arrêt n'attend pas ce second passage (au pire, le rejeu du registre s'en charge).
+        t = asyncio.create_task(plus_tard())
+        EN_FOND.add(t)
+        t.add_done_callback(EN_FOND.discard)
+        try:
+            confirme = await asyncio.to_thread(base_locale.confirmer, url)
+        except base_locale.RecopieNonConfirmee as e:
+            log.warning("effacement fait, %s", e)
+            return JSONResponse({"tables": tables, "confirme": False}, status_code=503)
+        return {"tables": tables, "confirme": confirme is not None}
+
+    @app.post("/interne/exporter")
+    async def interne_exporter(requete: Request):
+        """Un export chiffré de la base vers le seau des exports (plan, 5.4 et 5.11), demandé par la porte une fois par
+        jour : {genre, effacements} ; rend {cle, octets, lignes, duree_s}. Sous l'option B seulement."""
+        if not interne(requete):
+            return Response("refusé", status_code=401)
+        if not sous_litestream:
+            return erreur(409, "export chiffré : sous l'option B seulement")
+        corps = await corps_json(requete)
+        from . import sauvegarde
+
+        try:
+            # La clé publique de la demande (celle de la porte au moment de l'export), sinon celle du démarrage.
+            cle = str(corps.get("cle_publique") or env.get("MEGGA_SAUVEGARDES_CLE", ""))
+            return await asyncio.to_thread(sauvegarde.sauvegarder, url, str(corps.get("genre") or ""), cle, corps.get("effacements") or {}, conf.id)
+        except (sauvegarde.ErreurSauvegarde, ValueError, OSError) as e:
+            log.error("export en échec : %s", _message(e))
+            return erreur(503, f"export en échec : {_message(e)[:120]}")
 
     @app.post("/interne/oublier")
     async def interne_oublier(requete: Request):
@@ -814,7 +905,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         journaux = {j: await asyncio.to_thread(journal.totaux, debut, fin) for j, debut, fin in jours}
         valeurs = {j: {g: await asyncio.to_thread(journal.valeurs, g, debut, fin) for g in suivi_agent.DELAIS} for j, debut, fin in jours}
         attente = await asyncio.to_thread(rappels.en_attente) if rappels is not None else 0
-        return suivi_agent.releve(conf, tours, journaux, jours, attente, version_image.carte(), valeurs)
+        releve = suivi_agent.releve(conf, tours, journaux, jours, attente, version_image.carte(), valeurs)
+        if sous_litestream:  # les SLI de la base du jour (plan, 5.12) : des nombres seulement
+            base = base_locale.RELEVE.carte()
+            with contextlib.suppress(Exception):
+                d = await asyncio.to_thread(base_locale.etat, url, None)
+                base.update(octets=d["octets"], disque_libre_octets=d["disque_libre_octets"])
+            releve["base"] = base
+        return releve
 
     @app.get("/interne/suivi/conversations")
     async def interne_conversations(requete: Request):

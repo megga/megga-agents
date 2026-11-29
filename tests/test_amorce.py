@@ -10,6 +10,7 @@ Deux familles d'essais :
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -203,6 +204,9 @@ class FauxClaude(BaseHTTPRequestHandler):
 class Banc:
     """La réserve locale (Node), un faux Claude, et une amorce par démarrage, comme un conteneur."""
 
+    # Le débit de la clé d'essai (noyau/api.py) : 30 par défaut ; la panne brutale en prend plus, pour écrire jusqu'au coup.
+    par_minute = 30
+
     def __init__(self, dossier: Path):
         self.dossier = dossier
         self.donnees = dossier / "data"
@@ -218,19 +222,31 @@ class Banc:
         conf.update(id="essai-recopie", modeles={"principal": "claude-sonnet-5-5", "secours": None})
         self.conf = json.dumps(conf)
         self.cle = None
+        self.processus: list = []
 
     def harnais(self, action: str, methode: str = "POST"):
         return lire(f"http://127.0.0.1:{self.port_harnais}/_harnais/{action}", methode)[1]
 
-    def demarrer(self, attendre_sante: bool = True, **env_en_plus):
-        d = self.harnais("demarrer")
+    def demarrer(self, attendre_sante: bool = True, service: str = "normal", **env_en_plus):
+        d = self.harnais(f"demarrer?service={service}")
+        assert "port" in d, d
         self.port = port_libre()
+        self.port_exports = d["port_exports"]
         env = {**os.environ, "MEGGA_RECOPIE": "1", "MEGGA_RESERVE_URL": f"http://127.0.0.1:{d['port']}", "MEGGA_LITESTREAM": LITESTREAM,
+               "MEGGA_EXPORTS_URL": f"http://127.0.0.1:{d['port_exports']}",
                "MEGGA_DOSSIER_BASE": str(self.donnees), "DATABASE_URL": f"sqlite:///{self.donnees}/base.db", "PORT": str(self.port),
                "CLIENT_CONFIG": self.conf, "ANTHROPIC_API_KEY": "essai", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.claude.server_address[1]}",
                "AGNO_TELEMETRY": "false", "INTERNE_TOKEN": "interne", "MEGGA_VERIFICATION_BAIL_S": "1", **env_en_plus}
+        if service == "restauration":
+            # Le service « restauration » reçoit de l'objet MEGGA_RECOPIE et DATABASE_URL seulement (porte/src/agent.js) :
+            # ici de même, plus l'adresse locale de la réserve, de l'entrée des exports et du binaire (relecture de la phase 3).
+            garder = ("PATH", "HOME", "MEGGA_RECOPIE", "MEGGA_RESERVE_URL", "MEGGA_EXPORTS_URL", "MEGGA_LITESTREAM", "MEGGA_DOSSIER_BASE",
+                      "DATABASE_URL", "PORT", *env_en_plus)
+            env = {k: v for k, v in env.items() if k in garder}
         self.journal = open(self.dossier / f"amorce-{d['port']}.log", "w")
-        p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT)
+        # Un groupe de processus à lui (l'amorce, Litestream, le noyau) : la panne brutale les tue tous d'un coup.
+        p = subprocess.Popen([sys.executable, "-m", "noyau.amorce"], cwd=RACINE, env=env, stdout=self.journal, stderr=subprocess.STDOUT, start_new_session=True)
+        self.processus.append(p)
         if attendre_sante:
             for _ in range(150):
                 statut, _ = self.sonder()
@@ -261,7 +277,7 @@ class Banc:
             from noyau.api import nouvelle_cle
 
             ident, self.cle, empreinte = nouvelle_cle()
-            statut, _ = lire(f"http://127.0.0.1:{self.port}/interne/cles", "POST", {"id": ident, "logiciel": "essai", "empreinte": empreinte, "par_minute": 30},
+            statut, _ = lire(f"http://127.0.0.1:{self.port}/interne/cles", "POST", {"id": ident, "logiciel": "essai", "empreinte": empreinte, "par_minute": self.par_minute},
                              {"x-megga-interne": "interne"})
             assert statut == 200
         return lire(f"http://127.0.0.1:{self.port}/api/messages", "POST", {"personne": personne, "texte": texte},
@@ -274,6 +290,11 @@ class Banc:
         return code, time.monotonic() - t0
 
     def fermer(self):
+        # Un essai en échec ne laisse rien tourner : chaque démarrage (l'amorce, Litestream, le noyau) est arrêté.
+        for p in self.processus:
+            if p.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
         self.reserve.terminate()
         self.claude.shutdown()
 
@@ -363,3 +384,51 @@ def test_une_recopie_tronquee_ou_une_reserve_muette_n_ouvrent_jamais_la_base(ban
     p = banc.demarrer()
     assert banc.message("Encore là ?")[0] == 200
     banc.arreter(p)
+
+
+class ReserveEnregistree(BaseHTTPRequestHandler):
+    """Une réserve qui rend une réponse fixée et garde les chemins et les en-têtes demandés."""
+
+    reponse: dict = {}
+    vus: list = []
+
+    def do_GET(self):  # noqa: N802
+        ReserveEnregistree.vus.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+        corps = json.dumps(ReserveEnregistree.reponse if self.path == "/_etat" else {"cle": None, "entrees": []}).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def log_message(self, *_):
+        pass
+
+
+def test_l_amorce_annonce_ses_versions_et_lit_une_reserve_de_la_version_1(monkeypatch, tmp_path):
+    """Relecture de la phase 3 : l'amorce annonce les versions qu'elle lit (x-megga-protocoles) ; face à une réserve en
+    version 1 (un objet qui garde un moment l'ancien code), elle ne demande pas le registre, qui n'y existe pas."""
+    serveur = ThreadingHTTPServer(("127.0.0.1", 0), ReserveEnregistree)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    monkeypatch.setattr(amorce, "RESERVE", f"http://127.0.0.1:{serveur.server_address[1]}")
+    try:
+        ReserveEnregistree.vus = []
+        ReserveEnregistree.reponse = {"ok": True, "v": 1, "lignee": 1, "temoin": 0, "source": None, "temoin_source": None, "service": "normal", "secret": "a" * 32}
+        e = amorce.etat_reserve()
+        assert e["v"] == 1
+        assert ReserveEnregistree.vus[-1][1].get("x-megga-protocoles") == "1,2"
+        # Le service « restauration » face à une réserve en version 1 : refus, jamais une restauration à moitié comprise.
+        ReserveEnregistree.reponse = {**ReserveEnregistree.reponse, "service": "restauration", "restauration": {"quand": "2026-11-28T10:00:00Z"}, "source": 1, "temoin_source": 3}
+        with pytest.raises(amorce.Refus, match="trop ancienne"):
+            amorce.etat_reserve()
+    finally:
+        serveur.shutdown()
+
+
+def test_un_service_de_restauration_qui_ne_rend_pas_compte_n_arrete_rien_d_autre(fausse_reserve):
+    """L'amorce refuse une demande de restauration mal formée (ni instant ni export, les deux, une clé de données absente)."""
+    base = {"ok": True, "v": 2, "lignee": 2, "temoin": 0, "source": 1, "temoin_source": 5, "service": "restauration", "secret": "a" * 32}
+    for r, raison in [({}, "l'un des deux"), ({"quand": "2026-11-28T10:00:00Z", "export": "quotidien/x"}, "l'un des deux"),
+                      ({"export": "quotidien/20261128T020000Z-0123456789abcdef.export"}, "clé de données"), ({"quand": "hier"}, "instant")]:
+        fausse_reserve.reponse = {**base, "restauration": r}
+        with pytest.raises(amorce.Refus, match=raison):
+            amorce.etat_reserve()

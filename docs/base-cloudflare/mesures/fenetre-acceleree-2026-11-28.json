@@ -1,0 +1,110 @@
+{
+  "quand": "2026-11-28T12:17:46Z",
+  "lieu": "le Mac de développement, la vraie réserve (Node, R2 simulé), Litestream 0.5.18",
+  "reglages_acceleres": {
+    "l1": "5s",
+    "l2": "20s",
+    "l3": "60s",
+    "instantane": "60s",
+    "retention": "150s",
+    "l0": "10s"
+  },
+  "duree_ecriture_s": 420.0,
+  "fichiers_par_niveau": {
+    "0001": 45,
+    "0002": 11,
+    "0009": 3,
+    "0003": 3,
+    "0000": 11
+  },
+  "restaurations": [
+    {
+      "age_s": 5,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.17,
+      "retard_s": 1.05
+    },
+    {
+      "age_s": 10,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.17
+    },
+    {
+      "age_s": 20,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.17
+    },
+    {
+      "age_s": 40,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.12
+    },
+    {
+      "age_s": 60,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.1
+    },
+    {
+      "age_s": 90,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.07
+    },
+    {
+      "age_s": 120,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 3.06
+    },
+    {
+      "age_s": 150,
+      "dans_la_fenetre": true,
+      "restauration_s": 0.05,
+      "retard_s": 2.1
+    },
+    {
+      "age_s": 180,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.04,
+      "erreur": "Error: no matching backup files available"
+    },
+    {
+      "age_s": 210,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.04,
+      "erreur": "Error: no matching backup files available"
+    },
+    {
+      "age_s": 240,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.05,
+      "erreur": "Error: no matching backup files available"
+    },
+    {
+      "age_s": 300,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.04,
+      "erreur": "Error: no matching backup files available"
+    },
+    {
+      "age_s": 360,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.04,
+      "erreur": "Error: no matching backup files available"
+    },
+    {
+      "age_s": 415.0,
+      "dans_la_fenetre": false,
+      "restauration_s": 0.04,
+      "erreur": "Error: no matching backup files available"
+    }
+  ],
+  "fenetre_s": 150,
+  "retard_max_s_niveau0": 3.17,
+  "retard_max_s_au_dela": 3.17,
+  "commande": ".venv/bin/python -I banc/mesure_fenetre.py <litestream> <dossier neuf> <sortie.json> 420"
+}

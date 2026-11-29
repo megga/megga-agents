@@ -1,0 +1,138 @@
+{
+  "quand": "2026-11-28",
+  "lieu": "le Mac de développement : wrangler dev --local (workerd), le vrai code de la porte (CelluleB1 hérite d'AgentEurope), l'image de production construite par Docker sous colima (aarch64), donc en amd64 émulé",
+  "commande": "ETAPES=… .venv/bin/python banc/scenario_phase3.py http://127.0.0.1:8799 <jeton> <clé privée d'essai> <sortie.json> <cellule>",
+  "lecture": "La porte mène chaque restauration comme prévu (bascule sur compte rendu, abandon sans compte rendu, la règle des 30 s, le gel gardé, le dégel). Litestream, émulé, plante (fatal error: fault ; found pointer to free object ; une lecture du WAL aux numéros de page faux) et prend un retard de recopie de 17 à 19 s sous deux écrivains : ces mesures de recopie ne valent pas pour la plateforme (R34). En natif (tests/test_exercices.py), aucune de ces pannes.",
+  "pannes_de_litestream_vues": [
+    "fatal error: fault (deux restaurations sur cinq)",
+    "fatal error: found pointer to free object (une restauration)",
+    "sync error: encode ltx frame: out-of-order page numbers: 4278190607,15 (une recopie)"
+  ],
+  "executions": {
+    "p3-local-3": {
+      "cellule": "p3-local-3",
+      "debut": "2026-11-28T12:20:52Z",
+      "0_demarrage": {
+        "attente_s": 15.6,
+        "demarre_ms": 14684
+      },
+      "1_instant_donne": {
+        "restauration": {
+          "id": "f8de9c0c6c5aa804",
+          "genre": "instant",
+          "demandee": 1795868478927,
+          "finie": 1795868484447,
+          "duree_s": 5.5,
+          "service_s": 1.16,
+          "ok": true,
+          "lignee": 2,
+          "raison": null
+        },
+        "fini_s": 6.6,
+        "rto_s": 21.7,
+        "recus": 3,
+        "recopie": 2
+      },
+      "2_export": {
+        "export": {
+          "octets": 3817,
+          "lignes": 22,
+          "duree_s": 0.23
+        },
+        "export_appel_s": 0.2,
+        "restauration": {
+          "id": "c9f23c7971f615ea",
+          "genre": "export",
+          "demandee": 1795868501589,
+          "finie": 1795868512111,
+          "duree_s": 10.5,
+          "service_s": 6.24,
+          "ok": true,
+          "lignee": 3,
+          "raison": null
+        },
+        "fini_s": 12.5,
+        "rto_s": 24.6,
+        "recus": 5
+      },
+      "3_panne_brutale": {
+        "acquittes": 40,
+        "gardes": {
+          "a": 5,
+          "b": 4
+        },
+        "perdus": 31,
+        "perte_s": 18.73,
+        "redemarrage_s": 15.2
+      },
+      "echec": "restauration : {'id': 'de6d3326d023826b', 'genre': 'instant', 'demandee': 1795868607672, 'finie': 1795868613186, 'duree_s': 5.5, 'service_s': None, 'ok': False, 'lignee': None, 'raison': 'restauration en échec (code 2)'}"
+    },
+    "p3-local-4": {
+      "cellule": "p3-local-4",
+      "debut": "2026-11-28T12:24:34Z",
+      "0_demarrage": {
+        "attente_s": 15.5,
+        "demarre_ms": 12897
+      },
+      "3_panne_brutale": {
+        "acquittes": 40,
+        "gardes": {
+          "a": 6,
+          "b": 6
+        },
+        "perdus": 28,
+        "perte_s": 18.52,
+        "redemarrage_s": 15.3,
+        "ecart_avant": {
+          "txid": null,
+          "txid_recopie": null,
+          "ecart_txid": null,
+          "ecart_s": null
+        }
+      },
+      "echec": "restauration : {'id': 'cadf6d9fbe7874ce', 'genre': 'instant', 'demandee': 1795868771860, 'finie': 1795868777380, 'duree_s': 5.5, 'service_s': None, 'ok': False, 'lignee': None, 'raison': 'restauration en échec (code 2)'}"
+    },
+    "p3-local-5 (GODEBUG=asyncpreemptoff=1)": {
+      "cellule": "p3-local-5",
+      "debut": "2026-11-28T12:27:35Z",
+      "0_demarrage": {
+        "attente_s": 12.5,
+        "demarre_ms": 11667
+      },
+      "1_instant_donne": {
+        "restauration": {
+          "id": "a3d40bee0ae09b0e",
+          "genre": "instant",
+          "demandee": 1795868878560,
+          "finie": 1795868884074,
+          "duree_s": 5.5,
+          "service_s": 1.17,
+          "ok": true,
+          "lignee": 2,
+          "raison": null
+        },
+        "fini_s": 6.5,
+        "rto_s": 18.6,
+        "recus": 3,
+        "recopie": 2
+      },
+      "3_panne_brutale": {
+        "acquittes": 40,
+        "gardes": {
+          "a": 14,
+          "b": 14
+        },
+        "perdus": 12,
+        "perte_s": 17.73,
+        "redemarrage_s": 171.9,
+        "ecart_avant": {
+          "txid": null,
+          "txid_recopie": null,
+          "ecart_txid": null,
+          "ecart_s": null
+        }
+      },
+      "echec": "restauration : {'id': '69b766ca9b2ad218', 'genre': 'instant', 'demandee': 1795869149160, 'finie': 1795869179703, 'duree_s': 30.5, 'service_s': None, 'ok': False, 'lignee': None, 'raison': 'aucun compte rendu du service de restauration'}"
+    }
+  }
+}

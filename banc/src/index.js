@@ -17,7 +17,8 @@ import PROGRAMME_B from "../conteneur/b.py";
 import { espaceB1, essaisR2 } from "./phase1.js";
 
 // La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
-export { CelluleB1, FauxClaude, Mesure, Reserve } from "./phase1.js";
+// La phase 3 : l'entrée des exports (le vrai servirExports de la porte, sur le seau du banc).
+export { CelluleB1, Exports, FauxClaude, Mesure, Reserve } from "./phase1.js";
 
 const HOTE_BASE = "base.megga";
 // Option B : la recopie de la base du conteneur vers R2 passe par cette adresse, interceptée (aucune clé dans le conteneur).
@@ -648,6 +649,15 @@ async function phase1(url, requete, env) {
       mesures: () => c.mesures(),
       r2: () => essaisR2(env),
       inventaire: () => inventaireB1(env, nom),
+      // La phase 3 (docs/base-cloudflare/phase-3.md) : les exercices de reprise, par les vraies méthodes de la porte.
+      restaurer: () => c.restaurer(corps.quand !== undefined ? { quand: Date.parse(corps.quand) } : { export: corps.export, cle_donnees: corps.cle_donnees }),
+      effacer: () => c.effacerPersonne(corps.personne),
+      exporter: () => c.exporter(corps.genre ?? "quotidien"),
+      exports: () => exportsB1(env, c),
+      entete: () => enteteB1(env, c, corps.cle),
+      panne: () => c.panne(),
+      compter: () => c.compter(corps.personne),
+      base: () => c.base(),
     };
     if (!actions[action]) return new Response("action inconnue", { status: 404 });
     return Response.json(await actions[action]());
@@ -674,4 +684,28 @@ async function inventaireB1(env, nom) {
     curseur = l.truncated ? l.cursor : undefined;
   } while (curseur);
   return { fichiers: n, par_niveau: parNiveau };
+}
+
+/** Les exports d'une cellule de la phase 3, dans le seau du banc. */
+async function exportsB1(env, c) {
+  const incarnation = (await c.base()).recopie?.incarnation;
+  const sortie = [];
+  for (const genre of ["quotidien", "mensuel"]) {
+    const l = await env.EXPORTS_EU.list({ prefix: `${genre}/clients/` });
+    for (const o of l.objects) if (incarnation && o.key.includes(`/${incarnation}/`)) sortie.push({ cle: `${genre}/${o.key.split("/").at(-1)}`, octets: o.size });
+  }
+  return { exports: sortie };
+}
+
+/** L'en-tête d'un export (en base64), comme la route de la porte : la clé de données s'ouvre sur le poste qui garde la clé privée. */
+async function enteteB1(env, c, cle) {
+  const m = /^(quotidien|mensuel)\/([0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export)$/.exec(String(cle ?? ""));
+  const incarnation = (await c.base()).recopie?.incarnation;
+  if (!m || !incarnation) return { erreur: "export inconnu" };
+  const l = await env.EXPORTS_EU.list({ prefix: `${m[1]}/clients/` });
+  const o = l.objects.find((x) => x.key.endsWith(`/${incarnation}/${m[2]}`));
+  if (!o) return { erreur: "export inconnu" };
+  const debut = new Uint8Array(await (await env.EXPORTS_EU.get(o.key, { range: { offset: 0, length: 16384 } })).arrayBuffer());
+  const fin = debut.indexOf(10, debut.indexOf(10) + 1);
+  return { entete: btoa(String.fromCharCode(...debut.slice(0, fin + 1))) };
 }

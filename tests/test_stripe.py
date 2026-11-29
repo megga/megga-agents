@@ -3,7 +3,9 @@
 import hashlib
 import hmac
 import json
+import os
 import time
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs
 
 import httpx
@@ -340,3 +342,57 @@ def test_les_ecritures_gardees(atelier, tmp_path):
     assert base.stripe("exemple")["recharge_en_cours"]["facture"] == "in_neuve"
     evenement(t, "invoice.payment_failed", {"id": "in_neuve", "customer": "cus_1", "metadata": {"type": "recharge", "client": "exemple"}})
     assert base.stripe("exemple")["recharge_en_cours"] is None
+
+
+class _Litestream(BaseHTTPRequestHandler):
+    """La socket de contrôle de Litestream, réduite à POST /sync (noyau/base_locale.py, confirmer)."""
+
+    reponse: dict = {}
+    appels: list = []
+
+    def do_POST(self):  # noqa: N802
+        _Litestream.appels.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        corps = json.dumps(_Litestream.reponse).encode()
+        self.send_response(200)
+        self.send_header("content-length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def log_message(self, *_):
+        pass
+
+
+def test_sous_l_option_b_un_evenement_n_est_acquitte_qu_apres_sa_recopie(atelier, tmp_path, monkeypatch):
+    """Phase 3 de la base (ADR-015) : sous l'option B, un événement de Stripe n'est acquitté qu'après sa recopie confirmée
+    dans R2 ; sinon 503, et Stripe le renvoie."""
+    import socketserver
+    import tempfile
+    import threading
+
+    chemin = os.path.join(tempfile.mkdtemp(prefix="ls"), "l.sock")  # un chemin de socket court (104 octets sur macOS)
+
+    class Serveur(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+        def get_request(self):  # BaseHTTPRequestHandler attend une adresse de client
+            requete, _ = super().get_request()
+            return requete, ("litestream", 0)
+
+    monkeypatch.setenv("MEGGA_RECOPIE", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/a.db")
+    monkeypatch.setenv("MEGGA_LITESTREAM_SOCKET", chemin)
+    # Litestream injoignable : refusé.
+    assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+    serveur = Serveur(chemin, _Litestream)
+    threading.Thread(target=serveur.serve_forever, daemon=True).start()
+    try:
+        _Litestream.appels = []
+        _Litestream.reponse = {"txid": 9, "replicated_txid": 7}  # pas encore dans R2
+        assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+        _Litestream.reponse = {"txid": 9, "replicated_txid": 9}
+        r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
+        assert r.status_code == 200 and r.json() == {"recu": True}
+        assert _Litestream.appels[-1]["wait"] is True and _Litestream.appels[-1]["path"] == f"{tmp_path}/a.db"
+    finally:
+        serveur.shutdown()
+        serveur.server_close()

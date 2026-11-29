@@ -15,9 +15,20 @@
 //   POST /_harnais/retenir?ms=N              chaque écriture attend N ms avant R2 (essai d'une écriture en cours)
 //   POST /_harnais/muette?oui=1              la réserve ne répond plus à /_etat (essai d'une réserve muette)
 //   GET  /_harnais/objets                    les clés du R2 simulé et leur taille
+// Et pour la phase 3 (la restauration, le registre, les exports ; docs/base-cloudflare/phase-3.md) :
+//   POST /_harnais/demarrer?service=restauration   le bail du service « restauration » (une restauration ouverte)
+//   POST /_harnais/restaurer?quand=<ms>       ouvre une restauration à un instant donné (une lignée neuve)
+//   POST /_harnais/restaurer?export=<clé>&cle_donnees=<hex>   ouvre une restauration depuis un export
+//   POST /_harnais/terminer                  le service arrêté : son bail retiré, la bascule ou l'abandon
+//   POST /_harnais/retirer                   retire le bail courant (un conteneur arrêté)
+//   POST /_harnais/effacer?personne=…        inscrit une personne au registre d'effacements
+//   GET  /_harnais/exports                   les clés du seau des exports simulé
+// Chaque démarrage a aussi son entrée des exports (src/exports.js) sur un second port : { port_exports }.
 import { createServer } from "node:http";
 import { appendFileSync } from "node:fs";
 import { Readable } from "node:stream";
+import { Registre } from "../../src/effacements.js";
+import { servirExports } from "../../src/exports.js";
 import { EtatRecopie } from "../../src/recopie.js";
 import { servirReserve } from "../../src/reserve.js";
 import { R2Simule } from "./r2.js";
@@ -28,13 +39,20 @@ const fichierCapture = process.argv[3] || null;
 const ADRESSE = process.env.RESERVE_ADRESSE ?? "127.0.0.1";
 
 const stockage = new Map();
-const etat = new EtatRecopie(
-  { get: async (k) => structuredClone(stockage.get(k)), put: async (k, v) => void stockage.set(k, structuredClone(v)) },
-  { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`) },
-);
+const stock = {
+  get: async (k) => structuredClone(stockage.get(k)),
+  put: async (k, v) => void stockage.set(k, structuredClone(v)),
+  list: async ({ prefix = "" } = {}) => new Map([...stockage].filter(([k]) => k.startsWith(prefix))),
+};
+const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`) });
+const registre = new Registre(stock);
 const r2 = new R2Simule();
+const r2Exports = new R2Simule();
 let retenirMs = 0;
 let muette = false;
+// Le compte rendu du service « restauration » retenu (essai d'une bascule interrompue) : un conteneur tué pendant ce
+// temps ne le remet jamais.
+let retenirRapportMs = 0;
 const objet = {
   reserveEtat: (a) => etat.pourReserve(a),
   reserveBail: (a) => etat.bail(a),
@@ -44,6 +62,11 @@ const objet = {
     return d;
   },
   reserveFin: (a) => etat.fin(a),
+  reserveEffacements: async ({ bail }) => {
+    await etat.charger();
+    return etat.bailValide(bail) ? { ok: true, ...(await registre.tout()) } : { ok: false };
+  },
+  reserveRestauration: (a) => etat.compteRenduRestauration(a),
 };
 const IDENTITE = { famille: "clients", identifiant: "essai-local", juridiction: "eu", objet: "0".repeat(64) };
 
@@ -77,6 +100,10 @@ async function servir(req, res, props) {
     res.writeHead(503);
     return res.end();
   }
+  if (url.pathname === "/_restauration" && retenirRapportMs) {
+    await new Promise((r) => setTimeout(r, retenirRapportMs));
+    if (req.socket.destroyed) return; // le conteneur est mort avant que son compte rendu n'arrive
+  }
   const sansCorps = req.method === "GET" || req.method === "HEAD";
   const requete = new Request(url, { method: req.method, headers: req.headers, body: sansCorps ? undefined : Readable.toWeb(req), duplex: "half" });
   let octets = 0;
@@ -88,20 +115,35 @@ async function servir(req, res, props) {
   res.end();
 }
 
-/** Un démarrage : un bail neuf, et une interception (un port) qui garde ses props. */
-async function demarrer(service) {
-  await etat.incarnation(undefined);
-  const b = await etat.nouveauBail(service, { attenteMs: 5000 });
-  const props = await etat.props(IDENTITE);
+async function servirEntree(req, res, props) {
+  const url = new URL(req.url, "http://exports.megga.internal");
+  const sansCorps = req.method === "GET" || req.method === "HEAD";
+  const requete = new Request(url, { method: req.method, headers: req.headers, body: sansCorps ? undefined : Readable.toWeb(req), duplex: "half" });
+  const reponse = await servirExports(requete, { props, r2: r2Exports, objet });
+  res.writeHead(reponse.status, Object.fromEntries(reponse.headers));
+  if (!reponse.body) return res.end();
+  for await (const morceau of reponse.body) res.write(morceau);
+  res.end();
+}
+
+async function ecouter(servirUne, props) {
   const serveur = createServer((req, res) =>
-    servir(req, res, props).catch((e) => {
-      console.error("réserve :", e);
+    servirUne(req, res, props).catch((e) => {
+      console.error("harnais :", e);
       res.writeHead(500);
       res.end();
     }),
   );
   await new Promise((r) => serveur.listen(0, ADRESSE, r));
-  return { port: serveur.address().port, ...b };
+  return serveur.address().port;
+}
+
+/** Un démarrage : un bail neuf, et deux interceptions (deux ports) qui gardent leurs props : la réserve, les exports. */
+async function demarrer(service) {
+  await etat.incarnation(undefined);
+  const b = await etat.nouveauBail(service, { attenteMs: 5000 });
+  const props = await etat.props(IDENTITE);
+  return { port: await ecouter(servir, props), port_exports: await ecouter(servirEntree, props), ...b };
 }
 
 async function harnais(url, methode) {
@@ -121,6 +163,10 @@ async function harnais(url, methode) {
     await etat.enregistrer();
     return { lignee: e.lignee, source: e.source };
   }
+  if (action === "retenir_rapport" && methode === "POST") {
+    retenirRapportMs = Number(url.searchParams.get("ms") ?? 0);
+    return { retenir_rapport_ms: retenirRapportMs };
+  }
   if (action === "retenir" && methode === "POST") {
     retenirMs = Number(url.searchParams.get("ms") ?? 0);
     return { retenir_ms: retenirMs };
@@ -130,6 +176,30 @@ async function harnais(url, methode) {
     return { muette };
   }
   if (action === "objets") return [...r2.objets.values()].map((o) => ({ cle: o.key, octets: o.size }));
+  if (action === "restaurer" && methode === "POST") {
+    const quand = url.searchParams.get("quand");
+    return etat.ouvrirRestauration(quand ? { quand: Number(quand), proprietaire: "essai-recopie" } : { export: url.searchParams.get("export"), cle_donnees: url.searchParams.get("cle_donnees"), proprietaire: "essai-recopie" });
+  }
+  if (action === "terminer" && methode === "POST") {
+    await etat.retirerBail();
+    return etat.terminerRestauration();
+  }
+  if (action === "retirer" && methode === "POST") return { retire: await etat.retirerBail() };
+  if (action === "effacer" && methode === "POST") {
+    const r = await registre.inscrire(url.searchParams.get("personne") ?? "");
+    return { nouvelle: r.nouvelle };
+  }
+  if (action === "exports") return [...r2Exports.objets.values()].map((o) => ({ cle: o.key, octets: o.size }));
+  // L'en-tête d'un export (ce que GET /admin/clients/:id/base/exports/<clé> rend), en base64 : sa clé de données s'ouvre
+  // avec la clé privée, sur le poste qui la garde.
+  if (action === "entete") {
+    const [genre, nom] = (url.searchParams.get("cle") ?? "").split("/");
+    const o = [...r2Exports.objets.values()].find((x) => x.key.startsWith(`${genre}/`) && x.key.endsWith(`/${nom}`));
+    if (!o) return { erreur: "export inconnu" };
+    const corps = Buffer.from(await (await r2Exports.get(o.key)).arrayBuffer());
+    const fin = corps.indexOf(10, corps.indexOf(10) + 1);
+    return { entete: corps.subarray(0, fin + 1).toString("base64") };
+  }
   return { erreur: "action inconnue" };
 }
 

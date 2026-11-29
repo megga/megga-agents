@@ -130,6 +130,8 @@ function objet(env, reponse = () => Response.json(RELEVE)) {
       get: async (k) => stock.get(k),
       put: async (k, v) => stock.set(k, v),
       delete: async (k) => stock.delete(k),
+      // Comme le stockage d'un objet : lister par préfixe (le registre d'effacements, phase 3).
+      list: async ({ prefix = "" } = {}) => new Map([...stock].filter(([k]) => k.startsWith(prefix))),
     },
     container: { running: true, setInactivityTimeout: async () => {}, getTcpPort: () => port },
   };

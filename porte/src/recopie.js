@@ -14,9 +14,16 @@
 // - Le témoin : le plus grand TXID de niveau 0 accepté dans chaque lignée. La réserve refuse un fichier de niveau 0
 //   qui ne le dépasse pas ; l'amorce refuse une restauration qui reste en dessous.
 //
+// - Les lignées (phase 3) : chaque lignée garde l'heure où elle est devenue la courante et celle où elle a cessé de
+//   l'être. Une restauration (à un instant donné, ou depuis un export) écrit toujours une lignée neuve, sous le gel,
+//   et l'objet ne bascule dessus qu'avec le compte rendu du service « restauration », vérifié contre le témoin. Une
+//   lignée abandonnée se garde le temps de la fenêtre de restauration, puis la porte la supprime.
+//
 // Rien ici n'écrit dans R2 : la réserve le fait, après avoir demandé à l'objet (debut) et avant de lui rendre compte (fin).
 
-export const PROTOCOLE = 1;
+// 2 (phase 3) : /_etat rend la restauration demandée au service « restauration », et la réserve sert le registre
+// d'effacements (/_effacements) et le compte rendu de restauration (/_restauration). L'amorce lit les deux versions.
+export const PROTOCOLE = 2;
 export const HOTE_RESERVE = "r2.megga.internal";
 export const HOTE_EXPORTS = "exports.megga.internal";
 export const CHEMIN_BASE = "/data/base.db";
@@ -48,6 +55,19 @@ export const EXPORTS_OCTETS_PAR_JOUR = 20 * 1024 ** 3;
 // Un fichier de niveau 0 ne saute jamais plus loin que cette fenêtre au-dessus du témoin : les TXID de Litestream se
 // suivent, et le témoin ne retarde que d'une fin d'écriture perdue. Un saut empoisonnerait le témoin (constat 5).
 export const FENETRE_TXID = 100;
+// La fenêtre de restauration à un instant donné : la rétention des instantanés de Litestream (noyau/amorce.py, 192 h,
+// soit 7 à 8 jours selon l'heure du dernier instantané). Une lignée abandonnée se garde jusqu'à ce que son dernier
+// point en sorte, puis la porte la supprime (plan, 5.9).
+export const RETENTION_LIGNEE_MS = 192 * 3_600_000;
+// La fenêtre garantie : un instantané par jour, gardé 192 heures, donne au moins 168 heures (phase-3.md, 2.3). Un instant
+// plus ancien est refusé avant tout gel (troisième relecture : accepté, il gelait la cellule pour un échec probable de
+// Litestream, « no matching backup files »). Au-delà, un export.
+export const FENETRE_RESTAURATION_MS = 168 * 3_600_000;
+// Le service « restauration » : au-delà, il est arrêté et la restauration est un échec (la lignée reste abandonnée).
+// Une base de 1 Go : l'import (jusqu'à une heure) puis la recopie (15 minutes au plus) ; avec de la marge.
+export const RESTAURATION_MAX_MS = 2 * 60 * 60_000;
+const CLE_DONNEES = /^[0-9a-f]{64}$/;
+const CLE_EXPORT = /^(quotidien|mensuel)\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export$/;
 // Les opérations qui rendent un fichier visible dans la recopie : elles seules retiennent un successeur.
 const VISIBLES = new Set(["put", "complete", "delete"]);
 const ECRIT = new Set(["put", "complete"]);
@@ -83,7 +103,7 @@ function etatNeuf() {
   return {
     v: PROTOCOLE, active: false, incarnation: null, inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, niveaux: {}, bail: null, retires: [],
     tickets: {}, compteur: { minute: 0, n: 0, jour: "", octets: 0 }, compteur_exports: { minute: 0, n: 0, jour: "", octets: 0, exports: 0, envois: 0 },
-    alertees: {},
+    alertees: {}, lignees: {}, abandonnees: [], restauration: null,
   };
 }
 
@@ -139,7 +159,7 @@ export class EtatRecopie {
     if (annuaire === undefined) {
       // L'atelier : l'objet seul fait foi.
       if (!objet) {
-        Object.assign(e, { incarnation: aleatoire(), inscrite: true, lignee: 1, source: null, temoins: { 1: 0 } });
+        Object.assign(e, { incarnation: aleatoire(), inscrite: true, lignee: 1, source: null, temoins: { 1: 0 }, lignees: { 1: { ouverte: this.maintenant(), fermee: null } } });
         await this.enregistrer();
       }
       return { incarnation: e.incarnation, a_inscrire: false };
@@ -155,7 +175,7 @@ export class EtatRecopie {
     }
     if (objet && !e.inscrite) return { incarnation: objet, a_inscrire: true };
     if (objet) throw new RefusRecopie("incarnation", "incarnation absente de l'annuaire : client recréé, ou annuaire abîmé");
-    Object.assign(e, { incarnation: aleatoire(), inscrite: false, lignee: 1, source: null, temoins: { 1: 0 } });
+    Object.assign(e, { incarnation: aleatoire(), inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, lignees: { 1: { ouverte: this.maintenant(), fermee: null } } });
     await this.enregistrer();
     return { incarnation: e.incarnation, a_inscrire: true };
   }
@@ -175,7 +195,8 @@ export class EtatRecopie {
   async reinitialiser() {
     const e = await this.charger();
     const ancienne = e.incarnation;
-    Object.assign(e, { incarnation: aleatoire(), inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, bail: null, tickets: {} });
+    Object.assign(e, { incarnation: aleatoire(), inscrite: false, lignee: 1, source: null, temoins: { 1: 0 }, bail: null, tickets: {},
+      lignees: { 1: { ouverte: this.maintenant(), fermee: null } }, abandonnees: [], restauration: null, niveaux: {} });
     await this.enregistrer();
     return { ancienne, incarnation: e.incarnation };
   }
@@ -216,6 +237,11 @@ export class EtatRecopie {
     if (!SERVICES.has(service)) throw new Error("service inconnu");
     const e = await this.charger();
     if (!e.incarnation) throw new RefusRecopie("incarnation", "incarnation absente");
+    // Une restauration en cours : seul le service « restauration » écrit, et dans sa lignée neuve ; le service normal
+    // attend qu'elle soit finie ou abandonnée (le gel le retient déjà ; ceci le garantit).
+    const r = e.restauration;
+    if (service === "restauration" && r?.etape !== "service") throw new RefusRecopie("restauration", "aucune restauration à servir");
+    if (service !== "restauration" && r && !["finie", "echec"].includes(r.etape)) throw new RefusRecopie("restauration", "une restauration est en cours");
     const debut = this.maintenant();
     if (e.bail) {
       e.retires = [...e.retires, { id: e.bail.id, retire: debut }].slice(-RETIRES_MAX);
@@ -229,22 +255,45 @@ export class EtatRecopie {
       await this.attendre(100);
       this.purgerTickets();
     }
+    // L'attente laisse passer d'autres événements : une restauration ouverte, ou un autre bail tiré pendant elle, se
+    // revérifie avant de tirer le bail (troisième relecture : le second bail écrasait le premier sans le retirer).
+    if (this.attendu(r, service) || e.bail) {
+      throw new RefusRecopie("restauration", e.bail ? "un autre bail a été tiré pendant l'attente" : "la restauration a changé pendant l'attente");
+    }
     const encore = this.ticketsDe(retires).length;
     const attente_ms = this.maintenant() - debut;
     let lignee_neuve = false;
     if (encore) {
       // Une écriture de l'ancien titulaire peut encore arriver : le successeur écrit ailleurs.
       for (const [id] of this.ticketsDe(retires)) delete e.tickets[id];
+      if (service === "restauration") {
+        // Une écriture tardive de l'ancien titulaire pourrait encore tomber dans la lignée de la restauration : elle est
+        // abandonnée, et la restauration échoue (une personne la relance sur une lignée neuve).
+        await this.abandonnerRestauration("attente des écritures expirée avant le service de restauration");
+        await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : restauration abandonnée`);
+        throw new RefusRecopie("restauration", "attente des écritures expirée");
+      }
       const ancienne = e.lignee;
       if ((e.temoins[ancienne] ?? 0) > 0) e.source = ancienne;
-      e.lignee = ancienne + 1;
+      e.lignee = this.ligneeSuivante();
       e.temoins[e.lignee] = 0;
+      this.fermerLignee(ancienne);
+      e.lignees[e.lignee] = { ouverte: this.maintenant(), fermee: null };
       lignee_neuve = true;
       await this.alerter("bail", `attente des écritures expirée (${encore} en cours) : lignée ${e.lignee} ouverte`);
     }
-    e.bail = { id: aleatoire(), secret: aleatoire(), remis: false, depuis: this.maintenant(), service, lignee: e.lignee };
+    const restaurer = service === "restauration";
+    const lignee = restaurer ? r.cible : e.lignee;
+    e.bail = { id: aleatoire(), secret: aleatoire(), remis: false, depuis: this.maintenant(), service, lignee, source: restaurer ? r.source : e.source };
     await this.enregistrer();
-    return { bail: e.bail.id, lignee: e.lignee, source: e.source, attente_ms, lignee_neuve };
+    return { bail: e.bail.id, lignee, source: e.bail.source, attente_ms, lignee_neuve };
+  }
+
+  /** Vrai si l'état de la restauration ne permet plus de tirer ce bail (`r` : la restauration vue avant l'attente). */
+  attendu(r, service) {
+    const maintenant = this.etat.restauration;
+    if (service === "restauration") return maintenant !== r || maintenant?.etape !== "service";
+    return Boolean(maintenant) && !["finie", "echec"].includes(maintenant.etape);
   }
 
   /** Retire le bail courant (après l'arrêt du conteneur, ou pour couper un conteneur périmé). */
@@ -274,7 +323,7 @@ export class EtatRecopie {
       secret: e.bail.secret,
       service: e.bail.service,
       lignee: e.bail.lignee,
-      source: e.source,
+      source: e.bail.source ?? null,
     };
   }
 
@@ -284,26 +333,65 @@ export class EtatRecopie {
 
   // Les appels de la réserve (src/reserve.js).
 
-  /** GET /_etat : la lignée et les témoins ; le secret une seule fois par bail (au premier appel, celui de l'amorce). */
-  async pourReserve({ bail, remettre = false }) {
+  /**
+   * GET /_etat : la lignée et les témoins ; le secret une seule fois par bail (au premier appel, celui de l'amorce).
+   * `protocoles` : les versions que l'amorce annonce (x-megga-protocoles) ; sans annonce, une amorce d'avant la phase 3,
+   * à qui l'échange répond en version 1. Le service « restauration » exige la version 2 : sur une image trop ancienne,
+   * la restauration échoue tout de suite (au lieu d'attendre son délai), avec la raison. La version ne se juge que pour
+   * l'amorce (/_etat passe toujours la liste, vide pour une ancienne) : le témoin lu avant un DeleteObjects de
+   * Litestream, qui n'annonce rien, ne fait jamais échouer une restauration (troisième relecture).
+   */
+  async pourReserve({ bail, remettre = false, protocoles = null }) {
     const e = await this.charger();
     if (!this.bailValide(bail)) return { ok: false, code: "bail" };
+    const v = Array.isArray(protocoles) && protocoles.includes(PROTOCOLE) ? PROTOCOLE : 1;
+    if (Array.isArray(protocoles) && v < 2 && e.bail.service === "restauration") {
+      const r = e.restauration;
+      if (r?.etape === "service" && !r.rapport) {
+        r.rapport = { ok: false, raison: "image trop ancienne pour le service de restauration (échange en version 1)", quand: this.maintenant() };
+        await this.enregistrer();
+      }
+      return { ok: false, code: "version" };
+    }
     let secret = null;
     if (remettre && !e.bail.remis) {
       secret = e.bail.secret;
       e.bail.remis = true;
       await this.enregistrer();
     }
-    return {
+    const source = e.bail.source ?? null;
+    const sortie = {
       ok: true,
-      v: PROTOCOLE,
+      v,
       lignee: e.bail.lignee,
       temoin: e.temoins[e.bail.lignee] ?? 0,
-      source: e.source,
-      temoin_source: e.source ? (e.temoins[e.source] ?? 0) : null,
+      source,
+      temoin_source: source ? (e.temoins[source] ?? 0) : null,
       service: e.bail.service,
       secret,
     };
+    // Le service « restauration » reçoit ce qu'il doit restaurer ; la clé de données d'un export, avec le secret, une
+    // seule fois (au premier appel, celui de l'amorce).
+    const r = e.restauration;
+    if (e.bail.service === "restauration" && r) {
+      sortie.restauration = { quand: r.quand ? new Date(r.quand).toISOString().replace(/\.\d{3}Z$/, "Z") : null, export: r.export ?? null, proprietaire: r.proprietaire ?? null };
+      if (secret && r.cle_donnees) sortie.restauration.cle_donnees = r.cle_donnees;
+    }
+    return sortie;
+  }
+
+  /** Le compte rendu du service « restauration » (POST /_restauration, réserve), avec le secret de son bail. */
+  async compteRenduRestauration({ bail, secret, compte_rendu }) {
+    const e = await this.charger();
+    const r = e.restauration;
+    if (!this.bailValide(bail) || e.bail.service !== "restauration" || !r || r.etape !== "service") return { ok: false, code: "bail" };
+    if (!secret || secret !== e.bail.secret) return { ok: false, code: "secret" };
+    const c = compte_rendu ?? {};
+    r.rapport = c.ok === true && Number.isSafeInteger(c.txid) && c.txid >= 1
+      ? { ok: true, txid: c.txid, duree_s: Number(c.duree_s) || null, effacees: Number(c.effacees) || 0, quand: this.maintenant() }
+      : { ok: false, raison: String(c.raison ?? "échec").slice(0, 200), quand: this.maintenant() };
+    await this.enregistrer();
+    return { ok: true };
   }
 
   async bail({ bail }) {
@@ -364,8 +452,12 @@ export class EtatRecopie {
     if (succes && ECRIT.has(operation) && Number.isInteger(niveau) && Number.isSafeInteger(max) && l !== undefined) {
       if (niveau === 0) {
         if (max > (e.temoins[l] ?? 0)) e.temoins[l] = max;
-        // Une lignée en préparation est complète dès son premier fichier de niveau 0 (un instantané entier, TXID 1).
-        if (l === e.lignee && e.source && e.temoins[l] > 0) e.source = null;
+        // Une lignée en préparation (après une attente expirée) est complète dès son premier fichier de niveau 0 (un
+        // instantané entier) : sa source devient une lignée abandonnée. Une restauration attend son compte rendu.
+        if (l === e.lignee && e.source && e.temoins[l] > 0) {
+          this.abandonner(e.source);
+          e.source = null;
+        }
       } else {
         e.niveaux ??= {};
         e.niveaux[l] ??= {};
@@ -376,9 +468,137 @@ export class EtatRecopie {
     return { ok: true, temoin: e.temoins[l] ?? 0 };
   }
 
-  /** Ce que l'administration voit (sans le secret). */
+  // Les lignées (phase 3 ; plan, 5.9 et 5.11).
+
+  /** Le prochain numéro de lignée : jamais un numéro déjà donné (ses fichiers, même abandonnés, peuvent être dans R2). */
+  ligneeSuivante() {
+    const e = this.etat;
+    const pris = [e.lignee, ...Object.keys(e.temoins ?? {}).map(Number), ...Object.keys(e.lignees ?? {}).map(Number)];
+    return Math.max(...pris.filter(Number.isSafeInteger)) + 1;
+  }
+
+  /** L'heure de fermeture d'une lignée (elle cesse d'être la courante). */
+  fermerLignee(n) {
+    const e = this.etat;
+    e.lignees ??= {};
+    e.lignees[n] ??= { ouverte: 0, fermee: null };
+    e.lignees[n].fermee ??= this.maintenant();
+  }
+
+  /** Une lignée abandonnée : supprimée par la porte à la fin de la fenêtre de restauration (lignéesASupprimer). */
+  abandonner(n) {
+    const e = this.etat;
+    this.fermerLignee(n);
+    e.abandonnees ??= [];
+    if (!e.abandonnees.some((a) => a.lignee === n)) e.abandonnees.push({ lignee: n, fermee: e.lignees[n].fermee });
+  }
+
+  /**
+   * La lignée qui contient l'état de la base à l'instant `quand` (ms) : la courante si elle l'était déjà, sinon une
+   * lignée abandonnée encore dans R2 qui l'était à cet instant. Refus hors de la fenêtre ou dans le futur.
+   */
+  ligneeA(quand) {
+    const e = this.etat;
+    const m = this.maintenant();
+    if (!Number.isFinite(quand) || quand > m) throw new RefusRecopie("restauration", "instant invalide ou dans le futur");
+    if (quand < m - FENETRE_RESTAURATION_MS) throw new RefusRecopie("restauration", "instant hors de la fenêtre de restauration (7 jours)");
+    const candidates = Object.entries(e.lignees ?? {})
+      .map(([n, l]) => ({ n: Number(n), ...l }))
+      // Seule une lignée qui a été la courante (ouverte) : la lignée d'une restauration abandonnée n'a jamais servi, et ses
+      // fichiers, écrits pendant la restauration, sont tous datés d'après l'instant qu'elle restaurait (vu à l'exercice).
+      .filter((l) => !l.supprimee && Number.isFinite(l.ouverte) && (e.temoins[l.n] ?? 0) > 0 && l.ouverte <= quand && (l.fermee === null || l.fermee === undefined || quand < l.fermee));
+    // Une cellule d'avant la phase 3 n'a pas d'historique : sa lignée courante l'est depuis toujours.
+    if (!candidates.length && !e.lignees?.[e.lignee] && (e.temoins[e.lignee] ?? 0) > 0) return e.lignee;
+    if (!candidates.length) throw new RefusRecopie("restauration", "aucune lignée ne contient cet instant");
+    return candidates.sort((a, b) => b.n - a.n)[0].n;
+  }
+
+  /**
+   * Ouvre une restauration (sous le gel, la cellule arrêtée) : une lignée neuve, en préparation, que seul le service
+   * « restauration » écrit. `quand` (ms) : un instant ; `export` : la clé d'un export et `cle_donnees` (sa clé de données,
+   * ouverte hors de la plateforme). Rend { id, cible, source }.
+   */
+  async ouvrirRestauration({ quand = null, export: cleExport = null, cle_donnees = null, proprietaire = null } = {}) {
+    const e = await this.charger();
+    if (!e.incarnation) throw new RefusRecopie("incarnation", "incarnation absente");
+    if (e.restauration && !["finie", "echec"].includes(e.restauration.etape)) throw new RefusRecopie("restauration", "une restauration est déjà en cours");
+    if ((quand === null) === (cleExport === null)) throw new RefusRecopie("restauration", "un instant ou un export, l'un des deux");
+    let source = null;
+    if (quand !== null) source = this.ligneeA(quand);
+    else {
+      if (!CLE_EXPORT.test(String(cleExport))) throw new RefusRecopie("restauration", "clé d'export invalide");
+      if (!CLE_DONNEES.test(String(cle_donnees))) throw new RefusRecopie("restauration", "clé de données de l'export invalide");
+    }
+    const cible = this.ligneeSuivante();
+    e.temoins[cible] = 0;
+    e.lignees ??= {};
+    e.lignees[cible] = { ouverte: null, fermee: null };
+    e.restauration = {
+      id: aleatoire(8), cible, source, quand, export: cleExport, cle_donnees, proprietaire, demandee: this.maintenant(), etape: "service", rapport: null,
+      historise: false,
+    };
+    await this.enregistrer();
+    return { id: e.restauration.id, cible, source };
+  }
+
+  /**
+   * La fin du service « restauration » (son conteneur arrêté, son bail retiré) : la bascule sur la lignée neuve, si et
+   * seulement si le compte rendu dit qu'elle est complète et que le témoin y est. Sinon, la lignée est abandonnée et la
+   * courante ne change pas. Rend { bascule, raison }.
+   */
+  async terminerRestauration() {
+    const e = await this.charger();
+    const r = e.restauration;
+    if (!r || r.etape !== "service") return { bascule: false, raison: "aucune restauration en cours" };
+    const rapport = r.rapport;
+    const temoin = e.temoins[r.cible] ?? 0;
+    if (!rapport?.ok || !(temoin >= rapport.txid)) {
+      const raison = rapport?.ok === false ? rapport.raison : !rapport ? "aucun compte rendu du service de restauration" : `témoin ${temoin} sous le TXID annoncé ${rapport.txid}`;
+      await this.abandonnerRestauration(raison);
+      return { bascule: false, raison };
+    }
+    const ancienne = e.lignee;
+    this.abandonner(ancienne);
+    if (e.source) this.abandonner(e.source);
+    e.lignee = r.cible;
+    e.source = null;
+    e.lignees[r.cible] = { ouverte: this.maintenant(), fermee: null };
+    Object.assign(r, { etape: "finie", finie: this.maintenant(), ancienne, cle_donnees: null });
+    await this.enregistrer();
+    return { bascule: true, lignee: r.cible, ancienne };
+  }
+
+  /** Une restauration qui échoue : sa lignée est abandonnée (supprimée à la fin de la fenêtre), la courante reste. */
+  async abandonnerRestauration(raison) {
+    const e = await this.charger();
+    const r = e.restauration;
+    if (!r || ["finie", "echec"].includes(r.etape)) return false;
+    this.abandonner(r.cible);
+    Object.assign(r, { etape: "echec", finie: this.maintenant(), raison: String(raison ?? "").slice(0, 200), cle_donnees: null });
+    await this.enregistrer();
+    return true;
+  }
+
+  /** Les lignées abandonnées sorties de la fenêtre de restauration, jamais la courante, sa source ni une restauration en cours. */
+  async ligneesASupprimer() {
+    const e = await this.charger();
+    const m = this.maintenant();
+    const protegees = new Set([e.lignee, e.source, e.bail?.lignee, e.bail?.source, ...(e.restauration && !["finie", "echec"].includes(e.restauration.etape) ? [e.restauration.cible, e.restauration.source] : [])]);
+    return (e.abandonnees ?? []).filter((a) => !protegees.has(a.lignee) && a.fermee + RETENTION_LIGNEE_MS <= m).map((a) => a.lignee);
+  }
+
+  /** Une lignée abandonnée dont tous les fichiers sont supprimés. */
+  async ligneeSupprimee(n) {
+    const e = await this.charger();
+    e.abandonnees = (e.abandonnees ?? []).filter((a) => a.lignee !== n);
+    if (e.lignees?.[n]) e.lignees[n].supprimee = this.maintenant();
+    await this.enregistrer();
+  }
+
+  /** Ce que l'administration voit (sans le secret ni la clé de données). */
   async resume() {
     const e = await this.charger();
+    const r = e.restauration;
     return {
       active: e.active,
       incarnation: e.incarnation,
@@ -386,6 +606,9 @@ export class EtatRecopie {
       source: e.source,
       temoins: e.temoins,
       niveaux: e.niveaux ?? {},
+      lignees: e.lignees ?? {},
+      abandonnees: e.abandonnees ?? [],
+      restauration: r ? { id: r.id, cible: r.cible, source: r.source, quand: r.quand, export: r.export, etape: r.etape, demandee: r.demandee, finie: r.finie ?? null, raison: r.raison ?? null, rapport: r.rapport } : null,
       bail: e.bail ? { depuis: e.bail.depuis, service: e.bail.service, remis: e.bail.remis } : null,
       ecritures_en_cours: Object.keys(e.tickets).length,
     };

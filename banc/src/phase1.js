@@ -12,6 +12,7 @@
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { AgentEurope, jetonInterne } from "../../porte/src/agent.js";
+import { servirExports } from "../../porte/src/exports.js";
 import { servirReserve } from "../../porte/src/reserve.js";
 import CLIENT from "../conteneur/client-banc.json";
 import MESURES from "../conteneur/mesures.py";
@@ -55,10 +56,17 @@ export class Reserve extends WorkerEntrypoint {
     const options = await objet.optionsBanc();
     const url = new URL(requete.url);
     if (options.muette && url.pathname === "/_etat") return new Response(null, { status: 503 });
+    // Phase 3 : un compte rendu de restauration perdu (la bascule interrompue) ; la réserve répond, l'objet n'apprend rien.
+    if (options.perdre_rapport && url.pathname === "/_restauration") {
+      await this.ctx.waitUntil?.(objet.regler({ rapports_perdus: (options.rapports_perdus ?? 0) + 1 }));
+      return Response.json({ ok: true });
+    }
     const retenue = options.retenir_ms
       ? {
           reserveEtat: (a) => objet.reserveEtat(a),
           reserveBail: (a) => objet.reserveBail(a),
+          reserveEffacements: (a) => objet.reserveEffacements(a),
+          reserveRestauration: (a) => objet.reserveRestauration(a),
           reserveFin: (a) => objet.reserveFin(a),
           reserveDebut: async (a) => {
             const d = await objet.reserveDebut(a);
@@ -72,6 +80,16 @@ export class Reserve extends WorkerEntrypoint {
     // La forme se lit sur la méthode, l'adresse et les en-têtes : jamais sur le corps, déjà lu.
     this.ctx.waitUntil(objet.capter({ ...forme(requete, reponse.status), octets }).catch(() => {}));
     return reponse;
+  }
+}
+
+/** L'entrée des exports du banc (phase 3) : la vraie (servirExports), l'objet retrouvé comme la réserve du banc. */
+export class Exports extends WorkerEntrypoint {
+  async fetch(requete) {
+    const props = this.ctx.props ?? {};
+    const espace = espaceB1(this.env);
+    const objet = espace.get(espace.idFromString(props.objet));
+    return servirExports(requete, { props, r2: this.env.EXPORTS_EU, objet, journal: (e) => console.log(JSON.stringify(e)) });
   }
 }
 
@@ -100,7 +118,25 @@ export class Mesure extends WorkerEntrypoint {
 export class CelluleB1 extends AgentEurope {
   // Un banc sans client : la configuration fabriquée, sans annuaire ni secret de MEGGA.
   async environnement() {
-    return { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: this.ctx.id.name }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
+    const env = { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: this.ctx.id.name }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
+    // Le banc local seulement (phase 3) : sous l'émulation amd64 d'un Mac, la préemption asynchrone de Go fait planter
+    // Litestream (« fatal error: fault ») ; la couper départage l'émulation d'un défaut du code.
+    const { godebug } = await this.optionsBanc();
+    if (godebug) env.GODEBUG = godebug;
+    return env;
+  }
+
+  /** Le service « restauration » de la porte, avec la même option du banc local (GODEBUG). */
+  async demarrerRestauration(c) {
+    const { godebug } = await this.optionsBanc();
+    if (!godebug) return super.demarrerRestauration(c);
+    const depart = c.start.bind(c);
+    c.start = (o) => depart({ ...o, env: { ...o.env, GODEBUG: godebug } });
+    try {
+      return await super.demarrerRestauration(c);
+    } finally {
+      c.start = depart;
+    }
   }
 
   jeton() {
@@ -324,6 +360,22 @@ export class CelluleB1 extends AgentEurope {
 
   async eteindre() {
     return this.arreterEnDouceur("banc");
+  }
+
+  /** Phase 3 : la panne brutale, l'équivalent d'une machine qui s'éteint (destroy(), sans SIGTERM ni dernière recopie). */
+  async panne() {
+    const t = Date.now();
+    await this.ctx.container.destroy();
+    await this.recopie().retirerBail();
+    return { tue: t };
+  }
+
+  /** Phase 3 : les messages reçus d'une personne dans la base (le fil, par la route de suivi du noyau). */
+  async compter(personne = "patient-banc") {
+    this.cacheSuivi?.clear(); // la base vient peut-être d'être restaurée : pas de lecture gardée d'avant
+    const { statut, donnees } = await this.suivre(`/conversations/api:banc:${personne}`, "?limite=200");
+    const messages = Array.isArray(donnees?.messages) ? donnees.messages : Array.isArray(donnees) ? donnees : [];
+    return { statut, recus: messages.filter((m) => m.sens === "recu").length, total: messages.length };
   }
 }
 
