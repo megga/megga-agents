@@ -701,7 +701,8 @@ export function objetDe(env, props) {
   if (!espace || !props?.objet) throw new Error("objet introuvable");
   // R46 : par son nom, jamais par idFromString. Un objet joint par idFromString n'a pas de nom (ctx.id.name : documentation de
   // Cloudflare, Durable Objects, api/id) ; et sur le banc, l'instance est restée sans nom toute sa vie quand c'était son
-  // premier appel (phase-4.md, 5.13). Le nom des props doit redonner leur identifiant : sinon, refus (jamais un autre objet).
+  // premier appel (phase-4.md, 5.13). Le nom des props (props.identifiant) doit redonner props.objet : sinon, refus
+  // (jamais un autre objet).
   const id = typeof props.identifiant === "string" && props.identifiant ? espace.idFromName(props.identifiant) : null;
   if (!id || id.toString() !== props.objet) throw new Error("objet introuvable");
   return espace.get(id);

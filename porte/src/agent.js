@@ -155,10 +155,10 @@ class Conteneur extends DurableObject {
 
   /**
    * Le nom de l'objet : l'identifiant du client, ou « megga » pour l'atelier. `ctx.id.name` manque quand l'objet est joint
-   * par idFromString, et pour toute la vie de l'instance si c'était son premier appel (R46 ; documentation de Cloudflare,
-   * Durable Objects, api/id) : après un redéploiement, le premier appel d'une cellule de l'option B peut venir de
-   * Litestream. Le nom est gardé dans le stockage dès qu'un appel le porte, puis relu ; undefined s'il n'a jamais été
-   * connu (ce qui en a besoin refuse alors).
+   * par idFromString (documentation de Cloudflare, Durable Objects, api/id) ; sur le banc, il a manqué pour toute la vie
+   * de l'instance quand c'était son premier appel (R46). Avant R46, la réserve joignait l'objet ainsi : après un
+   * redéploiement, le premier appel d'une cellule de l'option B pouvait venir de Litestream. Le nom est gardé dans le
+   * stockage dès qu'un appel le porte, puis relu ; undefined s'il n'a jamais été connu (voir nomConnu).
    */
   async nom() {
     const n = this.ctx.id?.name;
@@ -171,6 +171,13 @@ class Conteneur extends DurableObject {
     }
     this.nomGarde ??= (await this.ctx.storage.get("nom")) ?? undefined;
     return this.nomGarde;
+  }
+
+  /** Le nom exigé (R46) : ce qui ouvre une lignée, tire un bail ou un jeton interne le demande d'abord, avant tout effet. */
+  async nomConnu(message = "nom de l'objet inconnu") {
+    const n = await this.nom();
+    if (!n) throw new Error(message);
+    return n;
   }
 
   /** L'état de la recopie de la base (src/recopie.js) : incarnation, lignée, bail, témoin. */
@@ -592,8 +599,7 @@ class Conteneur extends DurableObject {
       // l'objet a été perdu (l'atelier n'a pas d'annuaire pour le dire) : refus, jamais une base vide (constat 4).
       const seau = this.env[LIAISONS[juridiction].recopies];
       if (!seau) throw new Error("seau des recopies absent");
-      const nom = await this.nom();
-      if (!nom) throw new Error("nom de l'objet inconnu");
+      const nom = await this.nomConnu();
       const deja = await seau.list({ prefix: `${famille}/${nom}/`, limit: 1 });
       if (deja.objects.length) {
         await this.noterAlerte("recopie_incarnation", "une recopie existe déjà pour ce propriétaire alors que l'objet n'a pas d'incarnation : intervention requise");
@@ -609,6 +615,7 @@ class Conteneur extends DurableObject {
   }
 
   async demarrerRecopie(c, env) {
+    const identifiant = await this.nomConnu();
     const r = this.recopie();
     const { famille, juridiction } = this.constructor;
     await this.assurerIncarnation();
@@ -618,7 +625,7 @@ class Conteneur extends DurableObject {
       await r.retirerBail();
       throw new Error("cellule gelée");
     }
-    const props = await r.props({ famille, identifiant: await this.nom(), juridiction, objet: this.ctx.id.toString() });
+    const props = await r.props({ famille, identifiant, juridiction, objet: this.ctx.id.toString() });
     env.MEGGA_RECOPIE = "1";
     env.DATABASE_URL = `sqlite:///${CHEMIN_BASE}`;
     delete env.DATABASE_URL_NEON;
@@ -640,9 +647,7 @@ class AgentClient extends Conteneur {
   async jeton() {
     if (!this.env.ADMIN_TOKEN) throw new Error("ADMIN_TOKEN manquant : pas de jeton interne");
     // R46 : jamais un jeton tiré du nom vide (le même pour tout objet sans nom).
-    const nom = await this.nom();
-    if (!nom) throw new Error("nom de l'objet inconnu : pas de jeton interne");
-    return jetonInterne(this.env.ADMIN_TOKEN, nom);
+    return jetonInterne(this.env.ADMIN_TOKEN, await this.nomConnu("nom de l'objet inconnu : pas de jeton interne"));
   }
 
   /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
@@ -687,7 +692,7 @@ class AgentClient extends Conteneur {
    */
   async restaurer({ quand = null, export: cleExport = null, cle_donnees = null } = {}) {
     // R46 : jamais une lignée, un bail ou un gel ouverts sous un nom inconnu.
-    if (!(await this.nom())) throw new Error("nom de l'objet inconnu");
+    const proprietaire = await this.nomConnu();
     const r = this.recopie();
     if (!(await r.active())) throw new Error("la cellule n'est pas sur l'option B");
     const gel = await this.gel();
@@ -696,7 +701,7 @@ class AgentClient extends Conteneur {
     // objet évincé entre les deux le retrouve posé par l'alarme (avancerRestauration).
     // Le gel de la restauration porte sa raison : à la fin, seul celui-là est levé (un gel posé avant par une personne
     // reste ; celui d'une restauration ratée est levé par la suivante, réussie).
-    const o = await r.ouvrirRestauration({ quand, export: cleExport, cle_donnees, proprietaire: await this.nom() });
+    const o = await r.ouvrirRestauration({ quand, export: cleExport, cle_donnees, proprietaire });
     if (!gel) await this.ctx.storage.put("gel", { depuis: Date.now(), raison: "restauration", restauration: true });
     // L'arrêt doux et le service se font à l'alarme : la route rend tout de suite.
     await this.ctx.storage.setAlarm(Date.now());
@@ -706,10 +711,11 @@ class AgentClient extends Conteneur {
 
   /** Le service « restauration » : un conteneur sans secret ni configuration, avec la réserve et l'entrée des exports. */
   async demarrerRestauration(c) {
+    const identifiant = await this.nomConnu();
     const r = this.recopie();
     const { famille, juridiction } = this.constructor;
     await r.nouveauBail("restauration");
-    const props = await r.props({ famille, identifiant: await this.nom(), juridiction, objet: this.ctx.id.toString() });
+    const props = await r.props({ famille, identifiant, juridiction, objet: this.ctx.id.toString() });
     const env = { MEGGA_RECOPIE: "1", DATABASE_URL: `sqlite:///${CHEMIN_BASE}` };
     if (this.env.VERSION_PORTE?.tag) env.MEGGA_REVISION = this.env.VERSION_PORTE.tag;
     c.start({ enableInternet: true, env });
@@ -852,7 +858,7 @@ class AgentClient extends Conteneur {
    */
   async migrer() {
     // R46 : jamais une lignée, un bail ou un gel ouverts sous un nom inconnu.
-    if (!(await this.nom())) throw new Error("nom de l'objet inconnu");
+    const proprietaire = await this.nomConnu();
     const r = this.recopie();
     if (await r.active()) throw new Error("la cellule est déjà sur l'option B");
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
@@ -862,7 +868,7 @@ class AgentClient extends Conteneur {
     await this.assurerIncarnation();
     // L'annuaire (D1) laisse passer d'autres requêtes : un dégel a pu lever le gel pendant l'appel (première relecture).
     if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler) : le gel a été levé pendant l'ouverture");
-    const o = await r.ouvrirMigration({ proprietaire: await this.nom() });
+    const o = await r.ouvrirMigration({ proprietaire });
     await this.ctx.storage.setAlarm(Date.now());
     await this.auditer("migrer", `copie depuis Neon vers la lignée ${o.lignee}`);
     return { ...o, etape: "copie" };
@@ -875,13 +881,13 @@ class AgentClient extends Conteneur {
    */
   async revenir() {
     // R46 : jamais une lignée, un bail ou un gel ouverts sous un nom inconnu.
-    if (!(await this.nom())) throw new Error("nom de l'objet inconnu");
+    const proprietaire = await this.nomConnu();
     const r = this.recopie();
     if (!(await r.active())) throw new Error("la cellule n'est pas sur l'option B");
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
     if (!secrets.DATABASE_URL_NEON) throw new Error("aucune adresse Neon gardée pour cette cellule : pas de retour arrière");
     if (!(await this.gelDUnePersonne())) throw new Error("geler d'abord la cellule (…/base/geler), puis rendre le droit d'écriture du rôle Neon");
-    const o = await r.ouvrirRetour({ proprietaire: await this.nom() });
+    const o = await r.ouvrirRetour({ proprietaire });
     await this.ctx.storage.setAlarm(Date.now());
     await this.auditer("revenir", `retour arrière depuis la lignée ${o.lignee}`);
     return { ...o, etape: "retour" };
@@ -892,6 +898,7 @@ class AgentClient extends Conteneur {
    * cellule (la copie la lit en lecture seule ; le retour y écrit). Jamais l'entrée des exports.
    */
   async demarrerMigration(c) {
+    const identifiant = await this.nomConnu();
     const r = this.recopie();
     const m = (await r.charger()).migration;
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
@@ -899,7 +906,7 @@ class AgentClient extends Conteneur {
     if (!neon) throw new Error("adresse Neon absente des secrets de la cellule");
     const { famille, juridiction } = this.constructor;
     await r.nouveauBail("migration");
-    const props = await r.props({ famille, identifiant: await this.nom(), juridiction, objet: this.ctx.id.toString() });
+    const props = await r.props({ famille, identifiant, juridiction, objet: this.ctx.id.toString() });
     const env = { MEGGA_RECOPIE: "1", DATABASE_URL: `sqlite:///${CHEMIN_BASE}`, DATABASE_URL_NEON: neon };
     if (this.env.VERSION_PORTE?.tag) env.MEGGA_REVISION = this.env.VERSION_PORTE.tag;
     c.start({ enableInternet: true, env });

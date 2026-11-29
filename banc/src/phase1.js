@@ -431,12 +431,16 @@ export class CelluleB1 extends AgentEurope {
     return { tue: t };
   }
 
-  /** Phase 3 : les messages reçus d'une personne dans la base (le fil, par la route de suivi du noyau). */
+  /**
+   * Phase 3 : les messages reçus d'une personne dans la base (le fil, par la route de suivi du noyau). Leurs textes servent
+   * au compte tour par tour de R45 (scenario_r45.py) : des personnes du banc seulement (api:banc:…), jamais un client.
+   */
   async compter(personne = "patient-banc") {
     this.cacheSuivi?.clear(); // la base vient peut-être d'être restaurée : pas de lecture gardée d'avant
     const { statut, donnees } = await this.suivre(`/conversations/api:banc:${personne}`, "?limite=200");
     const messages = Array.isArray(donnees?.messages) ? donnees.messages : Array.isArray(donnees) ? donnees : [];
-    return { statut, recus: messages.filter((m) => m.sens === "recu").length, total: messages.length };
+    const recus = messages.filter((m) => m.sens === "recu");
+    return { statut, recus: recus.length, total: messages.length, textes: recus.map((m) => String(m.texte ?? "").slice(0, 80)) };
   }
 }
 
