@@ -59,7 +59,7 @@ export interface Utilisation {
    * renouvellement ; aujourd'hui, le jour du titulaire dans son fuseau, ramené dans la période.
    */
   periode: { debut: string; fin: string; renouvellement: string; aujourdhui: string };
-  jauge: { inclus: number; recharges: number; utilises: number; reste: number };
+  jauge: { inclus: number; recharges: number; offerts: number; utilises: number; reste: number };
   /**
    * Les jours où des crédits ont été dépensés (le jour du titulaire, dans son fuseau), avec leur part par application et
    * par agent. Les crédits d'une tâche d'avant le suivi des applications ne sont dans aucune part par application.

@@ -23,7 +23,7 @@ L'application est notée quand la tâche s'en sert vraiment : une lecture faite,
 | Champ | Contenu |
 |---|---|
 | `periode` | `debut`, `fin` (le dernier jour), `renouvellement` (le premier jour de la période suivante) et `aujourdhui` (le jour du titulaire, ramené dans la période), en AAAA-MM-JJ |
-| `jauge` | la jauge du mois, telle que `GET /moi` la rend : `inclus`, `recharges`, `utilises`, `reste` |
+| `jauge` | la jauge du mois, telle que `GET /moi` la rend : `inclus`, `recharges`, `offerts` (les crédits du parrainage, docs/parrainage.md), `utilises`, `reste` |
 | `jours` | les jours où des crédits ont été dépensés : `jour`, `credits`, `services` (la part de chaque application) et `agents` (la part de chaque agent) |
 | `services` | les applications de la période, de la plus dépensière à la moins : `id`, `nom`, `credits`, et `logo` pour un service tiers |
 | `agents` | les agents : aujourd'hui le clone seul (`clone`, son nom, ses crédits) ; vide sans tâche |

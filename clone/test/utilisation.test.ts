@@ -256,7 +256,7 @@ describe("la lecture de la période", () => {
     const u = (await appel("/utilisation", jeton)).corps as Json;
     expect(u).toEqual({
       periode: { debut: `${periode()}-01`, fin: expect.any(String), renouvellement: expect.any(String), aujourdhui: expect.any(String) },
-      jauge: { inclus: 25, recharges: 0, utilises: 0, reste: 25 },
+      jauge: { inclus: 25, recharges: 0, offerts: 0, utilises: 0, reste: 25 },
       jours: [],
       services: [],
       agents: [],
