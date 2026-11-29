@@ -135,10 +135,19 @@ export class Magasin {
     if (prochaine && (!actuelle || prochaine < actuelle)) await this.ctx.storage.setAlarm(prochaine);
   }
 
-  /** Un nouveau mois remet les compteurs du mois à zéro. */
+  /**
+   * Un nouveau mois remet les compteurs du mois à zéro. Les crédits offerts (le parrainage) ne périment pas : ils servent
+   * après ceux du mois et les recharges, et seul ce qui en a été pris s'en retire.
+   */
   periode(): void {
     const mois = new Date().toISOString().slice(0, 7);
     if (this.reglage("periode") !== mois) {
+      const offerts = Number(this.reglage("credits_offerts") ?? 0);
+      if (offerts > 0) {
+        const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
+        const pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0));
+        this.poser("credits_offerts", Math.max(0, offerts - pris));
+      }
       this.poser("periode", mois);
       this.poser("credits_utilises", 0);
       this.poser("recharges", 0);
@@ -146,12 +155,14 @@ export class Magasin {
     }
   }
 
-  jauge(): { inclus: number; recharges: number; utilises: number; reste: number } {
+  /** offerts : le stock des crédits offerts au début du mois, qui ne périme pas (periode). */
+  jauge(): { inclus: number; recharges: number; offerts: number; utilises: number; reste: number } {
     this.periode();
     const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
     const recharges = Number(this.reglage("recharges") ?? 0);
+    const offerts = Number(this.reglage("credits_offerts") ?? 0);
     const utilises = Number(this.reglage("credits_utilises") ?? 0);
-    return { inclus, recharges, utilises, reste: Math.max(0, inclus + recharges - utilises) };
+    return { inclus, recharges, offerts, utilises, reste: Math.max(0, inclus + recharges + offerts - utilises) };
   }
 
   /**
@@ -160,7 +171,7 @@ export class Magasin {
    */
   async alerteCredits(): Promise<boolean> {
     const j = this.jauge();
-    const total = j.inclus + j.recharges;
+    const total = j.inclus + j.recharges + j.offerts;
     if (!total || j.utilises < total * SEUIL_ALERTE) return false;
     const periode = this.reglage("periode") ?? "";
     if (this.reglage("alerte_credits") === periode) return false;
