@@ -390,7 +390,7 @@ Les cellules `p4-i1a` à `c` sont gelées, sans conteneur ; leurs recopies reste
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :
-1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR et la PR de Thomas (la 253 contient le commit `4bf5be6` de Thomas, tête de sa PR 251 : à régler avec lui avant toute fusion ; je ne fusionne rien) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
+1. **Tout ce que la phase 3 attend encore** (phase-3.md, 6), d'abord : la chaîne des PR (la 253 contient le commit `4bf5be6` de Thomas, tête de sa PR 251 : **décidé par Julien le 29.11.2026**, la 253 garde ce commit et remplace la 251 ; chaque PR relue avec Mythos avant sa fusion, faite par Julien ; je ne fusionne rien) ; les quatre seaux, leurs verrous et leurs règles ; la clé des sauvegardes et `CLIENT_EXERCICES` ; puis « Fusionne et déploie » ; puis le client des exercices et ses exercices. Rien de la phase 4 ne peut toucher la production avant.
 2. **L'essai sur le banc** (question 17) : **fait le 29.11.2026**, sur son accord (2.5).
 3. **Le canari** (question 9) : sa base Neon, son inscription, son numéro d'essai, sa clé d'API d'essai (deroules.md, 11).
 4. **La surveillance** (question 16, R41) : un incident gèle-t-il la cellule de lui-même, ou une alerte seulement (aujourd'hui) ?
