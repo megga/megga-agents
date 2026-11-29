@@ -23,7 +23,7 @@ import { FenetrePreuve } from "./preuve";
 
 export type Cle = { id: string; nom: string | null; creeLe: string };
 
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 
 export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: { cles: Cle[]; facteurs: Facteurs; sansFacteur?: React.ReactNode; parCourriel?: boolean }) {
   const router = useRouter();

@@ -14,7 +14,7 @@ import { TC } from "@/lib/textes-clone";
 // Le prénom d'un clone (docs/clone-agent/24, étape 1) : celui du compte et celui que le clone emploie (api/clone/nom). Il se
 // confirme, puis attend la preuve d'identité.
 
-const bouton = "rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60";
+const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
 
 export function Prenom({ prenom: actuel, facteurs }: { prenom: string; facteurs: Facteurs }) {
   const router = useRouter();

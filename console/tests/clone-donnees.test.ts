@@ -74,18 +74,37 @@ const prouver = (marque: "preuveLe" | "forteLe", il_y_a = 60_000) => etat.db.ecr
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
-  it("l'export : au titulaire seul, même origine, mot de passe, double authentification facultative ; tout ce que garde le clone", async () => {
-    const bon = { motDePasse: MOT_DE_PASSE };
-    expect((await appel(exporter, "/api/clone/export", bon, { origin: "https://ailleurs.test" })).status).toBe(403);
-    expect((await appel(exporter, "/api/clone/export", bon, { cookie: "" })).status).toBe(401);
-    expect((await appel(exporter, "/api/clone/export", { motDePasse: "faux-mot-de-passe" })).status).toBe(400);
-    expect((await appel(exporter, "/api/clone/export")).status).toBe(400);
+  it("l'export : au titulaire seul, même origine, après la preuve d'identité de moins de 10 minutes ; tout ce que garde le clone", async () => {
+    // Le mot de passe ne suffit plus (lot 4 de l'audit, B4) : la fenêtre « Confirmez votre identité » s'ouvre.
+    const sans = await appel(exporter, "/api/clone/export", { motDePasse: MOT_DE_PASSE });
+    expect(sans.status).toBe(403);
+    expect(await sans.json()).toEqual({ erreur: T.preuveAttendue, preuve: true });
+    await prouver("preuveLe", 11 * 60_000);
+    expect((await appel(exporter, "/api/clone/export")).status).toBe(403);
+    // Le code reçu par e-mail ou un code de secours (preuveLe), comme la clé ou l'application (forteLe). Même prouvé : jamais
+    // depuis un autre site, ni sans session.
+    await prouver("preuveLe");
+    const ailleurs = await appel(exporter, "/api/clone/export", {}, { origin: "https://ailleurs.test" });
+    expect([ailleurs.status, await ailleurs.json()]).toEqual([403, { erreur: TC.erreurGenerale }]);
+    expect((await appel(exporter, "/api/clone/export", {}, { cookie: "" })).status).toBe(401);
     expect(porte.appels).toEqual([]);
-    const r = await appel(exporter, "/api/clone/export", bon);
+    const r = await appel(exporter, "/api/clone/export");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-disposition")).toContain("mon-clone.json");
     expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
     expect(porte.appels.map(({ chemin, entete }) => ({ chemin, entete }))).toEqual([{ chemin: "/interne/session", entete: expect.stringMatching(/^Bearer jeton-de-la-console/) }, { chemin: "/export", entete: "Bearer jeton-court" }]);
+    await etat.db.ecrire('UPDATE session SET "preuveLe" = NULL');
+    await prouver("forteLe");
+    expect((await appel(exporter, "/api/clone/export")).status).toBe(200);
+  });
+
+  it("l'export d'un compte né de Google, Microsoft ou Apple, sans mot de passe : la preuve suffit ; 5 par heure", async () => {
+    await etat.db.ecrire(`DELETE FROM account WHERE "userId" = ? AND "providerId" = 'credential'`, id);
+    expect((await appel(exporter, "/api/clone/export")).status).toBe(403);
+    await prouver("preuveLe");
+    for (let i = 0; i < 5; i++) expect((await appel(exporter, "/api/clone/export")).status).toBe(200);
+    const trop = await appel(exporter, "/api/clone/export");
+    expect([trop.status, await trop.json()]).toEqual([429, { erreur: TC.erreurTropDeDemandes }]);
   });
 
   it("la suppression : la porte d'abord, puis tout le compte ; la session se ferme", async () => {
