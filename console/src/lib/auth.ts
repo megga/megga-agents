@@ -306,6 +306,35 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
   }
 }
 
+/** La session attend-elle le code reçu par e-mail (un membre de l'équipe entré par son mot de passe seul) ? */
+export const codeMailAttendu = (s: { session: unknown } | null | undefined): boolean => !!(s?.session as { codeAttendu?: unknown } | undefined)?.codeAttendu;
+
+/** Le refus d'un geste sur le compte tant que la session attend le code reçu par e-mail. */
+export const CODE_MAIL_ATTENDU = "CODE_MAIL_ATTENDU";
+
+/** La page où un membre de l'équipe entre le code reçu par e-mail. */
+export const PAGE_CODE_MAIL = "/admin/connexion/code-mail";
+
+/**
+ * Une session d'un membre de l'équipe (interne) attend le code reçu par e-mail, sauf si elle s'ouvre par un facteur fort (la
+ * clé d'accès, le code de l'application ou un code de secours) ou si elle remplace une session qui l'a déjà donné (un mot de
+ * passe changé ferme les autres sessions et en ouvre une neuve). Un client, un titulaire de clone : jamais.
+ */
+async function attendCodeMail(b: Base, utilisateur: string, ctx: { path?: string; context?: { session?: unknown } }): Promise<boolean> {
+  if (!ctx.path || [CONNEXION_CLE, CODE_APPLI, CODE_SECOURS].includes(ctx.path)) return false;
+  if (!(await estMembreEquipe(b, utilisateur))) return false;
+  const actuelle = ctx.context?.session as { session?: { codeAttendu?: unknown } } | null | undefined;
+  if (ctx.path === "/change-password" && actuelle?.session && !actuelle.session.codeAttendu) return false;
+  return true;
+}
+
+/**
+ * Ce qu'une session qui attend le code reçu par e-mail ne peut pas faire sur le compte : poser ou retirer un facteur fort (sinon
+ * le mot de passe seul en poserait un, puis entrerait par lui sans code), changer le mot de passe, le nom ou l'adresse, fermer
+ * des sessions, lier un fournisseur. Se déconnecter reste permis.
+ */
+const CHEMINS_SANS_CODE_MAIL = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions", "/link-social"];
+
 /** Comment une connexion s'est faite, selon la route qui l'a finie. */
 const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
   "/sign-in/email": "motDePasse",
@@ -391,7 +420,8 @@ async function activiteApres(b: Base, ctx: CtxApres, env: Env = process.env): Pr
     if (ctx.path === "/sign-in/email" && nouvelle.user.twoFactorEnabled) return;
     const contexte = contexteDe(entetes);
     await noterActivite(b, nouvelle.user.id, "connexion", contexte, env);
-    await noterConnexionMembre(b, nouvelle.user, ctx.path, contexte.ville);
+    // Une session qui attend le code reçu par e-mail se note quand le code est bon (api/equipe/code-mail).
+    if (!codeMailAttendu(ctx.context.newSession as { session: unknown } | null)) await noterConnexionMembre(b, nouvelle.user, ctx.path, contexte.ville);
     const temoin = temoinDe(entetes);
     const r = await appareilALaConnexion(b, nouvelle.user, temoin, contexte, env);
     if (r.temoin !== temoin)
@@ -454,6 +484,9 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
         // avec elle. L'adresse IP, elle, n'est jamais gardée (ipAddress vidé à la création).
         ville: { type: "string", required: false, input: false },
         echecsPreuve: { type: "number", required: false, input: false },
+        // Un membre de l'équipe entré par son mot de passe seul : sa session attend le code reçu par e-mail (décision de
+        // Julien du 29.11.2026). Tant qu'elle l'attend, l'admin ne s'ouvre pas (lib/admin/garde.ts, api/equipe/code-mail).
+        codeAttendu: { type: "boolean", required: false, input: false },
       },
     },
     // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4) passe par /reset-password, appelé par la console seule
@@ -552,7 +585,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
               throw new APIError("FORBIDDEN", { code: "MOT_DE_PASSE_ET_CODE", message: T.connexionParMotDePasse });
             // Les marques de la preuve, la ville de l'appareil ; jamais l'adresse IP (la limite de débit la lit dans la requête).
             const { ville } = contexteDe(ctx.headers ?? ctx.request?.headers);
-            return { data: { ...s, ...marquesDeSession(ctx.path), ipAddress: null, ...(ville ? { ville } : {}) } };
+            const attente = (await attendCodeMail(b, s.userId, ctx)) ? { codeAttendu: true } : {};
+            return { data: { ...s, ...marquesDeSession(ctx.path), ipAddress: null, ...(ville ? { ville } : {}), ...attente } };
           },
           after: async (s) => noterSansBloquer(b, s.userId),
         },
@@ -566,6 +600,11 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Une session qui attend le code reçu par e-mail ne touche pas au compte (CHEMINS_SANS_CODE_MAIL).
+        if (CHEMINS_SANS_CODE_MAIL.includes(ctx.path)) {
+          const attente = await getSessionFromCtx(ctx).catch(() => null);
+          if (codeMailAttendu(attente)) throw new APIError("FORBIDDEN", { code: CODE_MAIL_ATTENDU, message: TA.codeMailAttendu });
+        }
         // Lier Google, Microsoft ou Apple (Comptes liés) : un clone fini seulement, jamais un membre de l'équipe ni un compte
         // qui attend « Presque fini » ; la preuve d'identité de moins de 10 minutes, toujours ; puis la liaison voulue est
         // inscrite dans l'état du parcours, côté serveur : la seule qui ouvre Microsoft et Apple sur ce compte (politiqueFournisseur).

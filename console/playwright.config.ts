@@ -41,6 +41,13 @@ const CLONE: Record<string, string> = CLONE_DIR
     }
   : {};
 
+/**
+ * Sans le clone, un faux service d'e-mails (e2e/faux-courriel.mjs) : le code reçu par e-mail de l'équipe (api/equipe/code-mail)
+ * s'y lit. Avec le clone, celui du clone (port 8788) sert à tout.
+ */
+const FAUX_COURRIEL = { command: "node e2e/faux-courriel.mjs", url: "http://127.0.0.1:8789/sante", reuseExistingServer: false, timeout: 30_000 };
+const COURRIEL: Record<string, string> = CLONE_DIR ? {} : { COURRIEL_URL: "http://127.0.0.1:8789/courriel/envoyer" };
+
 /** Le serveur d'agents et l'atelier d'essai (Python) : pour les parcours des entreprises et de l'admin. */
 const AGENTS: Extract<PlaywrightTestConfig["webServer"], unknown[]> = [
   {
@@ -70,7 +77,7 @@ export default defineConfig({
   webServer: [
     ...(CLONE_DIR
       ? [{ command: `${CLONE_DIR}/e2e/demarrer.sh`, url: "http://127.0.0.1:8787/moi", reuseExistingServer: false, timeout: 120_000 }]
-      : []),
+      : [FAUX_COURRIEL]),
     // E2E_CLONE_SEUL : le parcours du clone seul (npx playwright test e2e/clone.spec.ts), sans le serveur d'agents ni l'atelier.
     ...(process.env.E2E_CLONE_SEUL ? [] : AGENTS),
     {
@@ -89,6 +96,7 @@ export default defineConfig({
         ATELIER_JETON: JETON_ATELIER,
         NEXT_DIST_DIR: ".next-e2e",
         ...CLONE,
+        ...COURRIEL,
         ...(BASE_POSTGRES ? { CONSOLE_BASE_URL: BASE_POSTGRES } : {}),
       },
       reuseExistingServer: false,

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { messageErreur } from "@/app/connexion/erreurs";
 import { retourSur } from "@/app/connexion/retour";
 import { CadreEquipe } from "@/components/admin/cadre-equipe";
-import { session } from "@/lib/auth";
+import { codeMailAttendu, session } from "@/lib/auth";
 import { erreurDuCode } from "@/lib/admin/entree";
 import { entetes, surApp, versConsole } from "@/lib/hotes";
 import { EntreeEquipe } from "./entree";
@@ -16,7 +16,9 @@ export default async function PageEntreeEquipe({ searchParams }: PageProps<"/adm
   const h = await entetes();
   if (surApp(h)) redirect(versConsole("/admin/connexion", h));
   const retour = retourSur(p.retour, "/admin");
-  if (await session()) redirect(retour);
+  // Une session qui attend encore le code reçu par e-mail ne compte pas : on peut se reconnecter, avec un autre compte aussi.
+  const s = await session();
+  if (s && !codeMailAttendu(s)) redirect(retour);
   // ?error= vide : comme sans paramètre. Le refus de l'étape du code (code.tsx).
   const erreur = p.error === undefined || p.error === "" ? null : (erreurDuCode(p.error) ?? messageErreur(p.error));
   return (

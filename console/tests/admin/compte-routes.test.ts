@@ -50,6 +50,14 @@ async function connecter(courriel: string, motDePasse = "ancien-mot-de-passe"): 
   return cookieDe(headers);
 }
 
+/** Une session d'un membre, son code reçu par e-mail déjà donné (api/equipe/code-mail, essayé dans code-mail.test.ts). */
+async function connecterAvecCode(courriel: string): Promise<string> {
+  const cookie = await connecter(courriel);
+  const s = await etat.auth.api.getSession({ headers: new Headers({ cookie }) });
+  await etat.db.ecrire('UPDATE session SET "codeAttendu" = ? WHERE token = ?', false, s!.session.token);
+  return cookie;
+}
+
 const reussit = async (courriel: string, motDePasse: string) => connecter(courriel, motDePasse).then(() => true, () => false);
 
 /** Un membre de l'admin, inscrit par Better Auth. */
@@ -218,14 +226,13 @@ describe("le mot de passe de son compte", () => {
     expect(await reussit("chef@megga.test", "nouveau-mot-de-passe")).toBe(true);
     expect(await reussit("chef@megga.test", "ancien-mot-de-passe")).toBe(false);
     expect(await etat.auth.api.getSession({ headers: new Headers({ cookie: c.cookie }) })).not.toBeNull(); // la session reste
-    // Les deux essais de connexion sont notés aussi, du plus récent au plus ancien, après le changement.
+    // Le mot de passe refusé est noté aussi ; la connexion réussie attend encore le code reçu par e-mail (code-mail.test.ts).
     const lignes = await journal();
-    expect(lignes.slice(0, 3).map((l) => [l.action, l.resultat])).toEqual([
+    expect(lignes.slice(0, 2).map((l) => [l.action, l.resultat])).toEqual([
       ["compte.connexionRefusee", "refuse identifiants"],
-      ["compte.connexion", "ok"],
       ["compte.motDePasse", "ok"],
     ]);
-    expect(lignes[2]).toMatchObject({ qui: c.id, action: "compte.motDePasse", resultat: "ok", detail: null });
+    expect(lignes[1]).toMatchObject({ qui: c.id, action: "compte.motDePasse", resultat: "ok", detail: null });
   });
 
   it("refuse un ancien mot de passe faux", async () => {
@@ -256,8 +263,8 @@ describe("le mot de passe de son compte", () => {
 describe("les autres appareils", () => {
   it("déconnecte seulement les autres sessions de ce compte", async () => {
     const c = await membreInscrit();
-    const deux = await connecter("chef@megga.test");
-    const trois = await connecter("chef@megga.test");
+    const deux = await connecterAvecCode("chef@megga.test");
+    const trois = await connecterAvecCode("chef@megga.test");
     const autre = await inscrire("autre@megga.test");
     const valide = async (cookie: string) => (await etat.auth.api.getSession({ headers: new Headers({ cookie }) })) !== null;
     expect(await Promise.all([c.cookie, deux, trois, autre.cookie].map(valide))).toEqual([true, true, true, true]);
