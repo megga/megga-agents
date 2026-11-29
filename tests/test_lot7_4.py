@@ -405,8 +405,8 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     # La fiche : composée par le service de fiche (remplacé ici), déposée chez Meta, envoyée au partenaire
     vus = []
 
-    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=11, choisir=True):
-        vus.append((compte, slug, version, sans_prix))
+    async def fiche(s, compte, slug, version, langue, sans_prix, maximum=None, choisir=True):
+        vus.append((compte, slug, version, sans_prix, maximum))
         return b"%PDF", "villa.pdf", {}
 
     monkeypatch.setattr(reseau_mod, "fiche_du_site", fiche)
@@ -414,7 +414,8 @@ def test_le_choix_du_courtier_part_au_partenaire(monde, monkeypatch):
     _, _, _, ids = monde.exp.pour(GREG)[-1]
     r = run(toucher(next(i for i in ids if i.endswith(":0:partenaire"))))
     assert r == "Envoyé à Marc Dupont : la fiche partenaire (sans prix, anonyme), pour la référence MBOL1E00."
-    assert vus == [("greg@agence.ch", "marbella-villa-olie", "anonyme", True)]
+    # 11 photos au plus, comme avant le 26.11.2026 : la fiche du courtier porte désormais toutes les photos du bien
+    assert vus == [("greg@agence.ch", "marbella-villa-olie", "anonyme", True, 11)]
     assert monde.exp.pour(MARC, "document")[-1][2:] == ("villa.pdf", "MEDIA1")
     assert "le courtier lui a fait envoyer la fiche du bien" in run(monde.relations.reseau.contexte_partenaire(MARC))
     # Un partenaire retiré entre-temps ne reçoit rien

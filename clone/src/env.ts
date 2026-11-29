@@ -17,6 +17,10 @@ export interface Env {
   ZONES_OUVERTES: string;
   PLACES_GRATUITES: string;
   MODE: string;
+  /** L'envoi des courriels (Cloudflare Email Service) : ceux du parrainage. Absent (les essais), rien ne part. */
+  COURRIEL?: SendEmail;
+  /** L'expéditeur des courriels, sur notifications.megga.ai. */
+  COURRIEL_DE?: string;
   /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */
   COMPOSIO?: string;
   COMPOSIO_TITULAIRES?: string;

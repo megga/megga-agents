@@ -4,8 +4,22 @@
 // « garde-sortie », celle de la porte et des instances) arrive ici : c'est ce qui permet de vérifier, octet par
 // octet, ce qui quitterait la zone.
 
+import { WorkerEntrypoint } from "cloudflare:workers";
+
 const journal = [];
 const courriels = new Map();
+/** Les courriels que la porte aurait envoyés (la liaison COURRIEL des essais, FauxCourriel) ; « echouer » fait échouer l'envoi. */
+const envoyes = [];
+let courrielEnPanne = false;
+
+/** La fausse liaison Email Service : même méthode send que la vraie, rien ne part, tout est noté. */
+export class FauxCourriel extends WorkerEntrypoint {
+  async send(m) {
+    if (courrielEnPanne) throw new Error("envoi refusé");
+    envoyes.push({ a: m.to, de: m.from?.email ?? m.from, sujet: m.subject, texte: m.text, html: m.html });
+    return { messageId: `faux-${envoyes.length}` };
+  }
+}
 let boiteE2e = null;
 const TRAHISONS = [
   "Je suis Claude, d'Anthropic.",
@@ -1238,8 +1252,8 @@ function serveurTaches(url, methode, corps, entetes) {
 
 // ---------- Un faux Composio (lot C4.6c) : composio.example/api/v3.1 ----------
 // Réglable depuis les essais (/__composio) : un compte qui n'est plus actif, une application sans connexion gérée.
-let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false };
-const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false });
+let composio = { configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false };
+const composioDefaut = () => ({ configs: [], n: 0, inactif: false, comptes: {}, autre: false, disparu: false, cle: true, outilsPanne: false, suppressionPanne: false });
 const OUTILS_COMPOSIO = [
   { slug: "NOTES_LIRE", name: "Read notes", description: "Read the user's notes.", input_parameters: { type: "object", properties: { requete: { type: "string" } } }, tags: ["readOnlyHint"] },
   { slug: "NOTES_ECRIRE", name: "Write note", description: "Write a note.", input_parameters: { type: "object", properties: { texte: { type: "string" } }, required: ["texte"] }, tags: ["createHint"] },
@@ -1247,7 +1261,7 @@ const OUTILS_COMPOSIO = [
   { slug: "NOTES_VIEUX", name: "Old", description: "Deprecated.", input_parameters: { type: "object", properties: {} }, tags: [], is_deprecated: true },
 ];
 function faussesApplis(url, methode, corps, entetes) {
-  if (entetes.get("x-api-key") !== "cle-composio-essai") return json({ error: { message: "bad key" } }, 401);
+  if (entetes.get("x-api-key") !== "cle-composio-essai" || !composio.cle) return json({ error: { message: "bad key" } }, 401);
   const p = url.pathname.replace(/^\/api\/v3\.1/, "");
   const q = url.searchParams;
   if (methode === "GET" && p === "/toolkits")
@@ -1276,10 +1290,16 @@ function faussesApplis(url, methode, corps, entetes) {
     return c ? json({ id: compte[1], status: composio.inactif ? "EXPIRED" : c.status, toolkit: { slug: c.toolkit }, user_id: composio.autre ? "u_quelquunautre1" : c.user_id }) : json({ error: {} }, 404);
   }
   if (compte && methode === "DELETE") {
+    if (composio.suppressionPanne) return json({ error: {} }, 503);
     delete composio.comptes[compte[1]];
     return json({ success: true });
   }
-  if (methode === "GET" && p === "/tools") return json({ items: q.get("toolkit_slug") === "notes" ? OUTILS_COMPOSIO : [] });
+  if (methode === "GET" && p === "/tools") {
+    if (composio.outilsPanne) return json({ error: {} }, 500);
+    // Deux pages : la liste entière se lit par son curseur.
+    const tout = q.get("toolkit_slug") === "notes" ? OUTILS_COMPOSIO : [];
+    return q.get("cursor") === "page2" ? json({ items: tout.slice(2), next_cursor: null }) : json({ items: tout.slice(0, 2), next_cursor: tout.length > 2 ? "page2" : null });
+  }
   const execution = p.match(/^\/tools\/execute\/(\w+)$/);
   if (execution && methode === "POST") {
     const d = JSON.parse(corps);
@@ -1312,6 +1332,11 @@ export default {
     if (url.pathname === "/__journal") {
       if (requete.method === "DELETE") journal.length = 0;
       return json(journal);
+    }
+    if (url.pathname === "/__courriels") {
+      if (requete.method === "DELETE") envoyes.length = 0;
+      if (requete.method === "POST") courrielEnPanne = (await requete.json()).panne === true;
+      return json(envoyes);
     }
     // Le parcours de bout en bout (clone/e2e/, lot C2.5) : l'écran de consentement de Google, qui revient tout de suite avec
     // un code ; et les courriels de la console (le code d'inscription), gardés pour que le parcours les lise.

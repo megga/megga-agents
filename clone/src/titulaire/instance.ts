@@ -60,6 +60,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
 import * as regles from "./regles";
@@ -178,7 +179,7 @@ export class Titulaire extends DurableObject<Env> {
       titulaire: t,
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
-      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges) * 0.2 },
+      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts) * 0.2 },
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
@@ -263,6 +264,20 @@ export class Titulaire extends DurableObject<Env> {
     if (f.offre) m.poser("offre", f.offre);
     if (f.recharge) m.poser("recharges", Number(m.reglage("recharges") ?? 0) + RECHARGE);
     return (m.reglage("offre") ?? "free") as Offre;
+  }
+
+  /**
+   * Des crédits offerts par le parrainage (docs/parrainage.md), qui ne périment pas : une seule fois par clé
+   * (« parrainage:<filleul>:filleul », « parrainage:<filleul>:parrain »), avec une notification et un courriel. 0 crédit pour
+   * le plafond atteint : le mot seul. Rend faux si la clé était déjà vue.
+   */
+  async offrirCredits(cle: string, credits: number, raison: "filleul" | "parrain" | "plafond", extra: { restants?: number } = {}): Promise<boolean> {
+    return parrainage.offrir(this.m, cle, credits, raison, extra);
+  }
+
+  /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
+  async annoncerFilleul(filleul: string): Promise<boolean> {
+    return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");
   }
 
   /** Pendant une rotation de la clé de zone : réenvelopper la clé de données tout de suite (route d'administration). */

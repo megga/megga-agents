@@ -393,6 +393,7 @@ export async function retirer(m: Magasin, id: string): Promise<{ attente: number
   if (!l) throw new Error("serveur inconnu");
   let acces: boolean | null = null;
   if (estComposio(id)) {
+    await reessayerSuppressions(m);
     const compte = await compteDe(m, l);
     if (compte) await supprimerCompte(m, compte);
   } else {
@@ -799,11 +800,30 @@ async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde
   }
 }
 
-/** Retirer un compte chez Composio, au mieux : une panne est comptée, jamais bloquante. */
+/**
+ * Retirer un compte chez Composio. Une panne n'est jamais bloquante : le compte attend dans une liste et le retrait est
+ * réessayé à la prochaine occasion (le catalogue, un branchement, un retrait, l'effacement).
+ */
 async function supprimerCompte(m: Magasin, compte: string): Promise<boolean> {
   const ok = await m.env.RELAIS.supprimerCompteComposio({ compte }).catch(() => false);
-  if (!ok) m.compter("composio_suppressions_perdues");
+  if (!ok) {
+    m.compter("composio_suppressions_perdues");
+    const l = aRetirer(m);
+    if (!l.includes(compte) && l.length < 200) m.poser("composio_a_retirer", JSON.stringify([...l, compte]));
+  }
   return ok;
+}
+
+const aRetirer = (m: Magasin): string[] => JSON.parse(m.reglage("composio_a_retirer") ?? "[]") as string[];
+
+/** Les comptes dont le retrait a échoué : réessayés ; vrai si plus rien n'attend. */
+async function reessayerSuppressions(m: Magasin): Promise<boolean> {
+  const l = aRetirer(m);
+  if (!l.length) return true;
+  const restent: string[] = [];
+  for (const c of l) if (!(await m.env.RELAIS.supprimerCompteComposio({ compte: c }).catch(() => false))) restent.push(c);
+  m.poser("composio_a_retirer", JSON.stringify(restent));
+  return !restent.length;
 }
 
 /** Les essais de connexion en cours (un par application), avec leur clé de réglage. */
@@ -822,9 +842,10 @@ export async function toutRetirerComposio(m: Magasin): Promise<boolean | null> {
     if (c) comptes.add(c);
   }
   for (const { a } of essaisComposio(m)) comptes.add(a.compte);
+  for (const c of aRetirer(m)) comptes.add(c);
   if (!comptes.size) return null;
   let tout = true;
-  for (const c of comptes) tout = (await supprimerCompte(m, c)) && tout;
+  for (const c of comptes) tout = !!(await m.env.RELAIS.supprimerCompteComposio({ compte: c }).catch(() => false)) && tout;
   return tout;
 }
 
@@ -832,6 +853,7 @@ export async function toutRetirerComposio(m: Magasin): Promise<boolean | null> {
 export async function applications(m: Magasin, recherche?: string, curseur?: string) {
   if (!permis(m)) throw new Error("application : Composio fermé");
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
+  await reessayerSuppressions(m);
   const r = await m.env.RELAIS.applicationsComposio({ ...(recherche ? { recherche } : {}), ...(curseur ? { curseur } : {}) });
   const etats = new Map(m.sql<{ id: string; etat: string }>("SELECT id, etat FROM serveurs WHERE id LIKE 'c-%'").map((x) => [x.id, x.etat]));
   return { applications: r.applications.map((a) => ({ ...a, etat: etats.get(`${COMPOSIO}${a.slug}`) ?? "non_branche" })), ...(r.suivant ? { suivant: r.suivant } : {}) };
@@ -844,6 +866,7 @@ export async function brancherApplication(m: Magasin, slug: string): Promise<{ u
   if (!/^(?=.{1,40}$)[a-z0-9]+(?:_[a-z0-9]+)*$/.test(slug)) throw new Error("application inconnue");
   const l = ligne(m, `${COMPOSIO}${slug}`);
   if (l && l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+  await reessayerSuppressions(m);
   // Les connexions commencées et laissées (échues, ou remplacées par ce nouveau lien) : leur compte est retiré chez Composio,
   // pour qu'aucun accès n'y reste sans que le titulaire le voie.
   for (const { cle, a } of essaisComposio(m))
@@ -876,21 +899,31 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
   if (!permis(m)) return refuser("application : Composio fermé");
   if (strict(m)) return refuser("niveau strict : aucun outil tiers");
   if (statut !== "success" || !egales(compte, a.compte)) return refuser("application : connexion refusée");
-  const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
-  if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) return refuser("application : connexion refusée");
-  const id = `${COMPOSIO}${a.slug}`;
-  const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);
-  const l = ligne(m, id);
-  if (l) {
-    if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
-    // L'ancien compte retiré chez Composio (au mieux) : ses jetons n'y restent pas.
-    const ancien = await compteDe(m, l);
-    if (ancien && ancien !== a.compte) await supprimerCompte(m, ancien);
-    m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), id);
-    return { outils: (JSON.parse(l.outils) as OutilGarde[]).length };
+  // Jusqu'à ce que le compte soit gardé ici, toute panne le retire chez Composio : jamais un accès qu'aucune ligne ne montre.
+  let garde = false;
+  try {
+    const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
+    if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) throw new Error("application : connexion refusée");
+    const id = `${COMPOSIO}${a.slug}`;
+    const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);
+    const l = ligne(m, id);
+    if (l) {
+      if (l.etat !== "a_rebrancher") throw new Error("serveur déjà branché");
+      const ancien = await compteDe(m, l);
+      m.sql("UPDATE serveurs SET connexion_c = ?, etat = ?, maj_le = ? WHERE id = ?", connexion, l.attente ? "pause" : "actif", Date.now(), id);
+      garde = true;
+      // L'ancien compte retiré chez Composio (au mieux) : ses jetons n'y restent pas.
+      if (ancien && ancien !== a.compte) await supprimerCompte(m, ancien);
+      return { outils: (JSON.parse(l.outils) as OutilGarde[]).length };
+    }
+    const { outils } = await m.env.RELAIS.outilsComposio({ toolkit: a.slug });
+    const r = await inscrire(m, { id, nom: a.nom, url: `composio:${a.slug}`, composio: true }, outils, connexion);
+    garde = true;
+    m.compter("composio_branchements");
+    return r;
+  } catch (x) {
+    if (!garde) await supprimerCompte(m, a.compte);
+    throw x;
   }
-  const { outils } = await m.env.RELAIS.outilsComposio({ toolkit: a.slug });
-  m.compter("composio_branchements");
-  return inscrire(m, { id, nom: a.nom, url: `composio:${a.slug}`, composio: true }, outils, connexion);
 }
 

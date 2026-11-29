@@ -28,8 +28,8 @@ Demande de Thomas (21.11.2026), qui remplace l'offre Local de la première versi
 | Obligation | Où on la remplit, hors de l'interface principale |
 |---|---|
 | Dire que c'est une IA (AI Act) | toujours, dans le produit |
-| Nommer les sous-traitants qui traitent les données (RGPD, nLPD) | la politique de confidentialité, qui liste les fournisseurs de modèles et leurs pays de traitement |
-| Les licences des modèles ouverts installés sur la machine (Apache 2.0 pour gpt-oss, Qwen3, Mistral Small) | une page « Licences » de l'app, comme pour toute bibliothèque libre |
+| Informer des destinataires des données (RGPD art. 13, nLPD art. 19) | la politique de confidentialité, qui donne les catégories de sous-traitants et leurs pays, sans les nommer (décision de Julien, 27.11.2026). Les noms restent dus en privé à qui les demande et aux clients entreprises dans leur contrat |
+| Les licences des modèles ouverts installés sur la machine (Apache 2.0 pour gpt-oss, Qwen3, Mistral Small) | une copie de chaque licence jointe aux fichiers du modèle installé, comme Apache 2.0 l'exige, sans page dans l'interface (rien de visible de l'extérieur, décision de Julien du 27.11.2026) |
 | Les conditions des fournisseurs de modèles | à relire par Julien : aucune n'oblige, à notre connaissance, à afficher le nom du modèle dans le produit |
 
 **On écarte les modèles dont la licence impose une mention visible dans le produit** (la licence des modèles Llama, par exemple, demande d'afficher « Built with Llama ») : ils casseraient l'identité unique.
@@ -136,6 +136,6 @@ Le prix annuel (48) fait baisser la marge au plafond à environ 45 % : à survei
 
 ## Questions pour Julien
 
-1. L'identité unique (aucun modèle nommé dans le produit) : d'accord, avec la liste des sous-traitants dans la politique de confidentialité ?
+1. Tranchée le 27.11.2026 : aucun modèle ni partenaire IA nommé, ni dans le produit ni dans la politique de confidentialité, qui n'en donne que les catégories et les pays ([12](12-confidentialite.md)).
 2. Le budget de renfort de Local à 1,50 $ par mois : d'accord, ou plus serré pour garder plus de marge ?
 3. Le réglage « Tout sur ma machine » : le proposer, ou le garder pour plus tard ?

@@ -154,25 +154,48 @@ def lire_choix(texte: str, n: int, maximum: int) -> list[int] | None:
 class Choisisseuse(Redactrice):
     """Claude choisit la couverture et les plus belles photos d'une fiche ; sans réponse lisible, l'ordre d'origine."""
 
-    async def choisir(self, photos: list[bytes], maximum: int = 11) -> list[bytes]:
-        lisibles = [p for p in photos if p and type_image(p)]
+    async def _ordre(self, lisibles: list[bytes], maximum: int) -> tuple[list[int] | None, list[int]]:
+        """(les rangs, dans `lisibles`, que Claude choisit, la couverture d'abord, au plus `maximum`, ou None sans réponse
+        lisible ; les rangs des photos qu'il a vues). Il ne voit que les CANDIDATES premières photos, sous POIDS_PHOTO
+        chacune et POIDS_TOTAL ensemble."""
         candidates, poids = [], 0
-        for p in lisibles[:CANDIDATES]:
+        for i, p in enumerate(lisibles[:CANDIDATES]):
             if len(p) > POIDS_PHOTO or poids + len(p) > POIDS_TOTAL:
                 continue
-            candidates.append(p)
+            candidates.append(i)
             poids += len(p)
         if len(candidates) <= 1:
-            return lisibles[:maximum]
-        contenu = [{"type": "image", "source": {"type": "base64", "media_type": type_image(p), "data": base64.b64encode(p).decode()}}
-                   for p in candidates]
+            return None, candidates
+        contenu = [{"type": "image", "source": {"type": "base64", "media_type": type_image(lisibles[i]),
+                                                "data": base64.b64encode(lisibles[i]).decode()}} for i in candidates]
         contenu.append({"type": "text", "text": CONSIGNE_CHOIX.format(max=maximum)})
         try:
             r = await self._le_client().messages.create(model=self.modele, max_tokens=500, messages=[{"role": "user", "content": contenu}])
             ordre = lire_choix("".join(getattr(b, "text", "") for b in r.content), len(candidates), maximum)
         except Exception:
             ordre = None
-        return [candidates[i - 1] for i in ordre] if ordre else lisibles[:maximum]
+        return ([candidates[n - 1] for n in ordre] if ordre else None), candidates
+
+    async def choisir(self, photos: list[bytes], maximum: int = 11) -> list[bytes]:
+        """Les plus belles, au plus `maximum` : les autres sont écartées (les photos d'une plaquette)."""
+        lisibles = [p for p in photos if p and type_image(p)]
+        ordre, _ = await self._ordre(lisibles, maximum)
+        return [lisibles[i] for i in ordre] if ordre else lisibles[:maximum]
+
+    async def ordonner(self, photos: list[bytes], maximum: int | None = None) -> list[bytes]:
+        """Les photos d'une fiche, sans en écarter aucune (vocal de Greg du 26.11.2026 : « il manque des photos ») : toutes
+        les lisibles, ou les `maximum` premières de cet ordre si moins sont demandées. D'abord la couverture et l'ordre
+        que Claude choisit, puis celles qu'il n'a pas vues (au-delà des vingt premières, ou trop lourdes pour lui être
+        montrées), dans leur ordre, et enfin celles qu'il a écartées (floues, plans), dans leur ordre. Sans réponse
+        lisible, l'ordre d'origine."""
+        lisibles = [p for p in photos if p and type_image(p)]
+        n = min(maximum or len(lisibles), len(lisibles))
+        choix, vues = await self._ordre(lisibles, n)
+        if not choix:
+            return lisibles[:n]
+        non_vues = [i for i in range(len(lisibles)) if i not in vues]
+        ecartees = [i for i in vues if i not in choix]
+        return [lisibles[i] for i in choix + non_vues + ecartees][:n]
 
 
 # Le rapprochement et les demandes du site (lot 7.4, repris de rapprochement.js et demandes.js d'Alix FSP)
