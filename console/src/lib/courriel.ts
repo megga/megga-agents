@@ -6,6 +6,15 @@ import "server-only";
 
 type Env = Record<string, string | undefined>;
 
+/**
+ * L'adresse où écrire à MEGGA si une alerte de sécurité surprend la personne (CONTACT_SECURITE, posée au déploiement). Une
+ * adresse mal formée ne s'écrit jamais dans un courriel : sans elle, l'alerte dit seulement de contacter MEGGA.
+ */
+export function contactSecurite(env: Env = process.env): string | null {
+  const v = env.CONTACT_SECURITE?.trim() ?? "";
+  return /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[a-z]{2,}$/i.test(v) ? v : null;
+}
+
 export function courrielBranche(env: Env = process.env): boolean {
   return !!env.COURRIEL_URL;
 }

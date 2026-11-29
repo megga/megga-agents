@@ -213,8 +213,8 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 }
 
 /**
- * Le compte d'un clone, effacé de la console : ses sessions, ses accès, sa double authentification, ses clés d'accès, sa photo, son lien au
- * clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
+ * authentification, ses clés d'accès, sa photo, son lien au clone et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
  */
 export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
   await b.transaction(async (tx) => {
@@ -226,6 +226,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
+      // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
+      "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',
     ])
       await tx.ecrire(sql, utilisateur);
@@ -233,6 +235,19 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
 }
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
+/**
+ * La nouvelle adresse du titulaire, à la porte (docs/clone-agent/24) : l'annuaire, puis l'instance qui le reconnaît dans ses
+ * mails. RefusPorte 409 : l'adresse est déjà prise, et rien n'a changé. Rejouée avec la même adresse, rien ne change.
+ */
+export async function changerCourrielALaPorte(titulaire: string, courriel: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/courriel", { titulaire, courriel }, env);
+}
+
+/** Le nouveau prénom du titulaire, à la porte (docs/clone-agent/24, étape 1) : celui que son clone emploie. Rejouable. */
+export async function changerPrenomALaPorte(titulaire: string, prenom: string, env: Env = process.env): Promise<void> {
+  await porte("/interne/prenom", { titulaire, prenom }, env);
+}
+
 export async function effacerALaPorte(titulaire: string, env: Env = process.env): Promise<void> {
   oublierSession(titulaire);
   await porte("/interne/effacer", { titulaire }, env);

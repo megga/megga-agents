@@ -138,9 +138,9 @@ describe("les membres, par la route", () => {
     expect((await journal())[0]).toMatchObject({ qui: "m", action: "membres.modifier", cible: "membre:m", resultat: "refuse 403" });
   });
 
-  it("le seul superadmin ne se retire pas : 409", async () => {
+  it("le superadmin ne se retire pas lui-même : 403 (comme l'écran)", async () => {
     const r = await appel(retirerMembre, "DELETE", { qui: "s", params: { id: "s" } });
-    expect([r.status, await r.json()]).toEqual([409, { erreur: TA.dernierSuperadmin }]);
+    expect([r.status, await r.json()]).toEqual([403, { erreur: TA.escalade }]);
     expect(await membreEnCours(etat.db, "s")).toBeDefined();
   });
 });

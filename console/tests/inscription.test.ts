@@ -103,20 +103,21 @@ describe("l'inscription sur invitation", () => {
     expect(await comptes()).toEqual(["chef@megga.test"]);
   });
 
-  it("Google et Microsoft ne créent pas de compte et ne se lient jamais d'eux-mêmes, même jeton à l'appui", async () => {
+  it("Google, Microsoft, Apple : un compte ne naît qu'au retour d'un fournisseur, demandé par le bouton ; jamais par un autre chemin", async () => {
     const jeton = await inviter("chef@megga.test");
     const env = { ...INVITATION, GOOGLE_CLIENT_ID: "a", GOOGLE_CLIENT_SECRET: "b", MICROSOFT_CLIENT_ID: "c", MICROSOFT_CLIENT_SECRET: "d" };
     const o = optionsAuth(db, env);
-    expect(o.account?.accountLinking?.enabled).toBe(false);
-    expect(o.socialProviders?.google).toMatchObject({ disableSignUp: true });
-    expect(o.socialProviders?.microsoft).toMatchObject({ disableSignUp: true });
-    // Le crochet de création refuse tout ce qui ne vient pas de l'inscription par courriel, avec ou sans en-tête.
+    // La liaison passe par le contrôle des comptes (lib/fournisseurs.ts, politiqueFournisseur) : jamais par l'adresse seule.
+    expect(o.user?.validateUserInfo).toBeTypeOf("function");
+    expect(o.socialProviders?.google).toMatchObject({ disableImplicitSignUp: true });
+    expect(o.socialProviders?.microsoft).toMatchObject({ disableImplicitSignUp: true });
     const avant = o.databaseHooks!.user!.create!.before!;
     const utilisateur = { id: "u", name: "Chef", email: "chef@megga.test", emailVerified: true, createdAt: new Date(), updatedAt: new Date() };
-    for (const path of ["/callback/:id", "/sign-in/social"]) {
-      const ctx = { path, headers: new Headers({ [ENTETE_INVITATION]: jeton }) } as unknown as Parameters<typeof avant>[1];
-      await expect(avant(utilisateur, ctx), path).rejects.toMatchObject({ status: "FORBIDDEN" });
-    }
+    // Au retour d'un fournisseur (un clone à finir, « Presque fini ») : permis.
+    await expect(avant(utilisateur, { path: "/callback/:id", headers: new Headers() } as unknown as Parameters<typeof avant>[1])).resolves.toBeUndefined();
+    // Un jeton de fournisseur donné directement, ou rien : refusé, avec ou sans en-tête.
+    const ctx = { path: "/sign-in/social", headers: new Headers({ [ENTETE_INVITATION]: jeton }) } as unknown as Parameters<typeof avant>[1];
+    await expect(avant(utilisateur, ctx)).rejects.toMatchObject({ status: "FORBIDDEN" });
     await expect(avant(utilisateur, null)).rejects.toMatchObject({ status: "FORBIDDEN" });
   });
 

@@ -21,6 +21,9 @@ export function FenetreDeconnexion({ ouvert, fermer }: { ouvert: boolean; fermer
             onClick={async () => {
               await fetch("/api/clone/deconnexion", { method: "POST" }).catch(() => null);
               await authClient.signOut();
+              // Fermée avant de partir : la console garde l'état de l'écran du clone (cacheComponents), et la fenêtre se
+              // rouvrirait à la connexion suivante.
+              fermer();
               router.replace("/connexion");
               router.refresh();
             }}

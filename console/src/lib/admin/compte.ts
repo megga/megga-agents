@@ -70,18 +70,32 @@ export function refusMotDePasse(e: unknown): never {
   throw e;
 }
 
-/** Un appareil connecté : une session ouverte du compte, sans jeton ni adresse IP. */
-export type Appareil = { id: string; ouverteLe: string; vueLe: string; agent: string | null; courant: boolean };
+/** Un appareil connecté : une session ouverte du compte, sans jeton ni adresse IP ; sa ville, si Cloudflare l'a vue à l'ouverture. */
+export type Appareil = { id: string; ouverteLe: string; vueLe: string; agent: string | null; ville: string | null; courant: boolean };
 
 /**
  * Les sessions ouvertes d'un compte, celle en cours d'abord, puis la plus récemment vue. Lues dans la table de Better Auth
  * plutôt que par listSessions : celle-ci refuse une session ouverte depuis plus d'un jour (freshAge), le cas ordinaire ici.
  */
 export async function appareilsDe(b: Base, utilisateur: string, courante: string | null, maintenant = new Date()): Promise<Appareil[]> {
-  const lignes = await b.tous<{ id: string; createdAt: string; updatedAt: string; userAgent: string | null }>(
-    'SELECT id, "createdAt", "updatedAt", "userAgent" FROM session WHERE "userId" = ? AND "expiresAt" > ? ORDER BY "updatedAt" DESC, id',
+  const lignes = await b.tous<{ id: string; createdAt: string; updatedAt: string; userAgent: string | null; ville: string | null }>(
+    'SELECT id, "createdAt", "updatedAt", "userAgent", ville FROM session WHERE "userId" = ? AND "expiresAt" > ? ORDER BY "updatedAt" DESC, id',
     utilisateur, maintenant.toISOString(),
   );
-  const appareils = lignes.map((l) => ({ id: l.id, ouverteLe: l.createdAt, vueLe: l.updatedAt, agent: l.userAgent || null, courant: l.id === courante }));
+  const appareils = lignes.map((l) => ({ id: l.id, ouverteLe: l.createdAt, vueLe: l.updatedAt, agent: l.userAgent || null, ville: l.ville || null, courant: l.id === courante }));
   return [...appareils.filter((x) => x.courant), ...appareils.filter((x) => !x.courant)];
+}
+
+/**
+ * Le mot de passe du compte, s'il en a un (la ligne credential de Better Auth) : quand il a été posé, et quand la ligne a changé
+ * pour la dernière fois (Better Auth met updatedAt à jour à chaque changement de mot de passe). Jamais le mot de passe lui-même.
+ */
+export async function motDePasseDe(b: Base, utilisateur: string): Promise<{ creeLe: string; majLe: string } | null> {
+  const l = await b.un<{ createdAt: unknown; updatedAt: unknown }>(
+    'SELECT "createdAt", "updatedAt" FROM account WHERE "userId" = ? AND "providerId" = \'credential\'',
+    utilisateur,
+  );
+  // Un texte ISO sous SQLite, une date sous Postgres.
+  const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+  return l ? { creeLe: iso(l.createdAt), majLe: iso(l.updatedAt) } : null;
 }

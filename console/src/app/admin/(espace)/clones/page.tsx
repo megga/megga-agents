@@ -4,19 +4,22 @@ import { ChoixPopulation } from "@/components/admin/population";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
 import { Input } from "@/components/ui/input";
-import { peut } from "@/lib/admin/acces";
+import { peut, type Acces } from "@/lib/admin/acces";
 import { clonesBranches, demandeDeRelance, ficheClone, identifiant, totauxClones, type Fiche } from "@/lib/admin/clones";
+import { gestesDuClone } from "@/lib/admin/comptes";
 import { gardePage } from "@/lib/admin/garde";
 import { nomPays } from "@/lib/admin/pays";
 import { TA } from "@/lib/admin/textes";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
+import { GestesCompte } from "./compte";
 import { GestesClone } from "./gestes";
 
 // Les clones vus de MEGGA (lot C1.6, docs/clone-agent/10-console.md) : des totaux, jamais une liste de personnes ; la fiche
 // d'un titulaire seulement par son identifiant opaque, pour le support, en nombres (son état, son relevé), jamais son
-// portrait ni son journal. Couper (une personne) et relancer (deux) avec clones.gerer.
+// portrait ni son journal. Couper (une personne) et relancer (deux) avec clones.gerer ; les gestes sur son compte avec
+// comptes.gerer (lot D5).
 
 const ZONES: Record<string, string> = { europe: "Europe", "etats-unis": "États-Unis", autres: "Autres" };
 const parNombre = (o: Record<string, number>) => Object.entries(o).sort((a, b) => b[1] - a[1]);
@@ -54,8 +57,13 @@ function Repartition({ titre, colonne, valeurs, nom, vide = TCA.vide }: { titre:
   );
 }
 
-async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: string }) {
+async function FicheClone({ f, a }: { f: Fiche; a: Acces }) {
+  const gerer = peut(a, "clones.gerer");
+  const moi = a.utilisateur;
   const b = await pret();
+  // Le compte du titulaire (suspendre, déconnecter, retirer sa double authentification) : ici depuis que l'écran Comptes est
+  // fondu (lot D5), avec comptes.gerer.
+  const compte = peut(a, "comptes.gerer") ? await gestesDuClone(b, a, f.titulaire) : null;
   // Une demande ne compte que pour un clone encore coupé (une relance faite mais dont la réponse s'est perdue la laisse).
   const d = gerer && f.coupe ? await demandeDeRelance(b, f.titulaire) : null;
   const qui = d && d.par !== moi ? ((await b.un<{ name: string | null; email: string }>('SELECT name, email FROM "user" WHERE id = ?', d.par)) ?? null) : null;
@@ -84,6 +92,7 @@ async function FicheClone({ f, gerer, moi }: { f: Fiche; gerer: boolean; moi: st
       />
       {d && <p className="m-0 text-[13.5px] font-semibold text-muted-ink">{TCA.demandeePar(d.par === moi ? TCA.vous : qui?.name || qui?.email || d.par)}</p>}
       {gerer && <GestesClone id={f.titulaire} coupe={f.coupe} demandeParAutre={!!d && d.par !== moi} demandeParMoi={!!d && d.par === moi} />}
+      {compte && <GestesCompte {...compte} />}
     </section>
   );
 }
@@ -132,9 +141,19 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
       </form>
       {typeof brut === "string" && brut && !id && <Bandeau etat="warn">{TCA.identifiantInvalide}</Bandeau>}
       {id && !souci && !f && <Bandeau etat="faint">{TCA.introuvable}</Bandeau>}
-      {f && <FicheClone f={f} gerer={peut(a, "clones.gerer")} moi={a.utilisateur} />}
+      {f && <FicheClone f={f} a={a} />}
+      {id && !f && <CompteSansFiche titulaire={id} a={a} />}
     </>
   );
+}
+
+/**
+ * La fiche ne se lit pas (la porte muette, ou le clone introuvable chez elle) : les gestes sur le compte du titulaire restent,
+ * lus dans la base de la console seule, comme l'ancien écran Comptes (un compte à suspendre n'attend pas la porte).
+ */
+async function CompteSansFiche({ titulaire, a }: { titulaire: string; a: Acces }) {
+  const compte = peut(a, "comptes.gerer") ? await gestesDuClone(await pret(), a, titulaire) : null;
+  return compte ? <GestesCompte {...compte} /> : null;
 }
 
 export const instant = false;
