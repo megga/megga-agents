@@ -1,0 +1,11 @@
+{
+  "name": "megga-agents-banc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787"
+  },
+  "devDependencies": {
+    "wrangler": "4.162.0"
+  }
+}

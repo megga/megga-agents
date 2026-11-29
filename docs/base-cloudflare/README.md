@@ -1,0 +1,575 @@
+# La base de MEGGA Agents chez Cloudflare : architecture cible et migration depuis Neon
+
+Proposé le 27.11.2026 par Thomas, réécrit le 28.11.2026 pour l'option B, puis corrigé après une relecture en trois parties (sûreté des données, sécurité, cohérence). L'historique est en section 12. Rien n'est construit en production : chaque phase s'ouvre et se ferme sur un point d'arrêt de Julien, et la mise en production reste sur « Fusionne et déploie ».
+
+- Le prompt d'exécution : [prompt.md](prompt.md).
+- Les mesures et les preuves : [phase-0.md](phase-0.md), seule source des chiffres mesurés. Le plan y renvoie.
+
+**Méthode.** Les exigences avant la technologie, la charge mesurée, chaque décision structurante écrite en ADR, chaque affirmation vérifiée par un essai. **Mesuré** : vient du code, de la documentation lue ou du banc. **Estimé** : une hypothèse à remplacer par une mesure. **À vérifier** : une affirmation de documentation ou de code tiers pas encore essayée.
+
+**Vocabulaire.**
+- **RPO** : ce qu'une panne peut faire perdre, en temps d'écritures. **RTO** : le temps pour revenir en service. **SLI** : un indicateur mesuré.
+- **Propriétaire** : le client, l'atelier ou la console à qui appartient une base.
+- **Recopie** : la copie continue de la base dans R2, par Litestream.
+- **Lignée** : une suite de recopies sans retour en arrière ; une restauration à un instant donné en ouvre une neuve.
+- **Bail** : le droit d'écrire la recopie, donné par l'objet à un seul conteneur à la fois.
+- **Témoin** : le dernier numéro de transaction de Litestream (TXID) accepté dans une lignée, gardé par l'objet.
+
+## 0. En bref
+
+- **Aujourd'hui** : des bases Postgres chez Neon (projet `calm-king-39242423`) : `four_seasons_properties`, `megga_estates`, `neondb` (un ancien client d'essai, inactif) et `megga_atelier`. Celle de la console est à une autre adresse. Cloudflare porte déjà les annuaires (D1), un objet par client (Durable Object) et un conteneur par client.
+- **La cible, l'option B** : chaque base est un fichier SQLite sur le disque du conteneur de son propriétaire. Litestream la recopie en continu vers R2, dans la juridiction du propriétaire, et la restaure à chaque démarrage. La recopie passe par **la réserve**, une interception sortante servie par l'objet : le conteneur n'a aucune clé, ne voit que son dossier, et seul le titulaire du bail peut écrire.
+- **Pourquoi** : chaque instruction est locale, les vraies transactions de SQLite restent, la résidence est garantie par les juridictions du conteneur et du seau, aucune base n'est plus à créer à la main, le coût est faible, et le format (un fichier SQLite, des fichiers LTX) part n'importe où ([phase-0.md](phase-0.md), sections 7 et 8).
+- **Le prix, accepté par Julien le 28.11.2026** : une panne brutale d'un conteneur peut faire perdre environ la dernière seconde d'écritures (2.2). Un arrêt doux ne perd rien.
+- **La migration** : client par client, avec une bascule hors ligne de quelques minutes (gel, webhooks gardés par la porte), une réconciliation par empreintes faite après une vraie restauration depuis R2, et un retour arrière par la copie inverse. Four Seasons Properties passe en dernier, sur l'accord de Julien.
+- **Ce qui ne change pas** : l'installation chez le client et la zone suisse restent sur Postgres ; le code reste bi-moteur.
+
+## 1. Le point de départ
+
+### 1.1 Les familles de données
+
+| Famille | Où aujourd'hui | Écrivain | Contenu principal | Particularités |
+|---|---|---|---|---|
+| **Plan de données** : une base par client | Neon, une base par client | le seul conteneur du client | une vingtaine de tables `megga_*` et celles d'Agno (`agno_sessions`, `agno_runs`, `agno_memories`) | la base est le locataire ; `personne` sépare les interlocuteurs |
+| **Plan de contrôle** : la base de l'atelier | Neon (`megga_atelier`) | le seul conteneur de l'atelier, dont l'objet s'appelle `megga` | jetons, réglages, ordres et pilotage des installations, abonnements et recharges Stripe, alertes, versions des configurations | multi-client par une colonne `client` ; un relevé de pilote par minute ; les événements de Stripe |
+| **Console** | Postgres chez Neon (`CONSOLE_BASE_URL`, hors de la branche mesurée), SQLite en local | son unique conteneur (`max_instances: 1`), endormi après 15 minutes sans visite | Better Auth (comptes, sessions, double authentification), administration, compteurs d'usage, photos en base64 | faits de la branche `megga/console-connecter-bleu` ; migre en dernier |
+| **Annuaires** | D1, juridiction UE | les Workers `megga-agents` et `megga-clone` | clients, relevés chiffrés, titulaires du clone | inchangés |
+| **État de chaque objet** | stockage de l'objet | la porte | secrets du client, webhooks gardés, alertes | s'y ajoutent l'incarnation, le bail, la lignée, le témoin et le registre d'effacements |
+
+### 1.2 Les faits qui comptent (mesuré dans le code)
+
+- **Le module de la base** : `noyau/stockage.py`, par SQLAlchemy 2.1, en `postgresql+psycopg` ou `sqlite`. `atelier/alertes.py` et `atelier/forfaits.py` ouvrent aussi leurs transactions sur ce moteur. Sous SQLite, Agno passe par `SqliteDb`, qui pose `foreign_keys = ON` et `journal_mode = WAL` sur le moteur partagé, mais seulement à sa création, après `stockage.migrer` (`noyau/app.py`) : les connexions ouvertes avant n'ont pas les clés étrangères.
+- **Le chemin SQLite existe** : la suite tourne sur SQLite et sur Postgres ; `stockage.exporter` et `stockage.importer` copient une base en JSONL typé. Trois limites : `importer` remplace les lignes de l'export sans effacer celles qui en sont absentes ; sous SQLite, l'export lit toutes les tables, donc aussi celles que Litestream ajoutera ; et il n'est pas un instantané, car pysqlite n'ouvre pas de transaction pour une lecture.
+- **Ce que Postgres fait pour nous** : un verrou consultatif à la migration du schéma (le chemin SQLite se rattrape sur `IntegrityError`) ; un `SELECT ... FOR UPDATE` sur les abonnements, ignoré par SQLite ; un verrou d'Agno sur le numéro de tour d'une session (`pg_advisory_xact_lock`), que sous SQLite seul un `BEGIN IMMEDIATE` remplace ; un instantané `REPEATABLE READ` pour l'export ; une lecture JSONB dans le suivi ; trois clés auto-incrémentées (`megga_releves`, `megga_regles`, et `megga_recharges` dans l'atelier).
+- **L'arrêt d'un conteneur** : la porte appelle `/interne/vider`, puis `destroy()`, un arrêt brutal (`porte/src/agent.js`, trois endroits). Sous SIGTERM, le noyau attend jusqu'à 100 s la fin des tours et de sa veille (`delai_vider`, `noyau/app.py`).
+- **Les webhooks** : la porte ne garde un webhook que si le conteneur est arrêté ou si l'envoi lève une exception. Une réponse en erreur, un 404 par exemple, n'est pas gardée.
+- **L'atelier acquitte les événements de Stripe** (`atelier/routes_stripe.py`) et les applique sans comparer leurs dates.
+- **Les identifiants** : un client peut s'appeler `megga`, `atelier`, `console` ou `neon` (`porte/src/annuaire.js`) ; l'objet de l'atelier s'appelle `megga`.
+- **L'image** est construite par `wrangler deploy` depuis `socle/Dockerfile` ; la copie signée de `scripts/vers_cloudflare.sh` ne sert pas encore. En intégration continue, elle démarre avec `DATABASE_URL=sqlite:////tmp/essai.db` sur un disque en lecture seule (`.github/workflows/tests.yml`).
+- **Ce qui grossit sans limite** : `agno_runs.run_data`, `agno_sessions`, `agno_memories`, `megga_fil`. Aucune purge.
+- **Les volumes** : [phase-0.md](phase-0.md), section 4.
+
+### 1.3 Ce que la plateforme et Litestream offrent (documentation lue les 27 et 28.11.2026)
+
+**Les conteneurs**
+- Un disque éphémère, neuf à chaque démarrage : 2 Go en `lite`, 4 Go en `basic`, 8 Go en `standard-1`.
+- Placés dans la juridiction de leur objet, jamais garantis à côté de lui.
+- Les interceptions sortantes : HTTP et HTTPS vers un nom d'hôte choisi, servies par un `WorkerEntrypoint` sur la machine du conteneur, avec les liaisons du Worker et des props fixées par l'objet. Une interception dure jusqu'à l'arrêt du conteneur, se repose à chaque démarrage et survit au redémarrage de l'objet (mesuré). 128 entrées au plus. Une requête interceptée est limitée à 100 Mio (à vérifier).
+- Depuis l'objet : `start()`, `signal()`, `monitor()`, `destroy()`, `setInactivityTimeout()`.
+- Le mode de placement `default` est déprécié ; `durable_object` est en bêta.
+- Un déploiement laisse jusqu'à 15 minutes à un conteneur après SIGTERM (à vérifier).
+
+**Les Durable Objects**
+- Une seule alarme par objet, 15 minutes par passage. Juridictions `eu`, `us` et `fedramp`.
+- Après un déploiement, un objet peut garder un moment l'ancienne version du code (mesuré) ; un conteneur allumé garde son image jusqu'à son redémarrage.
+
+**R2**
+- Les juridictions `eu` et `us` (et `fedramp` pour les comptes Enterprise) garantissent le lieu de stockage.
+- La liaison Workers : écriture vérifiée par MD5 ou SHA, conditions (`onlyIf`), liste par préfixe et curseur (1 000 au plus par page ; `startAfter` n'est pas documenté), envoi en plusieurs parties.
+- Les verrous de seau se posent par préfixe (1 000 règles au plus) ; un administrateur du compte peut les retirer. Un verrou empêche d'effacer mais n'efface rien : ce sont les règles de cycle de vie qui effacent.
+
+**Litestream 0.5.18**
+- La recopie par fichiers LTX numérotés par TXID, chaque seconde par défaut (`sync-interval`) ; compactage à 30 s, 5 min et 1 h ; un instantané quotidien ; une rétention réglable.
+- `restore` avec `-if-db-not-exists`, `-if-replica-exists` (qui rend 0 s'il ne trouve rien), `-timestamp`, `-integrity-check` et `-dry-run`.
+- `replicate -exec` lance le programme et s'arrête avec lui. À l'arrêt, un délai global (`shutdown-timeout`, 30 s) couvre l'attente du programme, puis la dernière recopie (`shutdown-sync-timeout`).
+- Sa position se lit sur le plus grand TXID présent dans la recopie : deux processus qui recopient au même endroit la rendent irrécupérable, et la protection est à la charge de l'utilisateur.
+- Il crée ses tables `_litestream_seq` et `_litestream_lock` dans la base.
+- Une socket de contrôle permet de demander une recopie et de lire le TXID recopié (à vérifier en 0.5.18).
+- L'empreinte SHA-256 de chaque binaire est publiée par GitHub.
+
+**D1** : inchangé, les annuaires.
+
+## 2. Les exigences
+
+### 2.1 Fonctionnelles
+
+1. Garder toutes les données de chaque client, sans doublon, avec la même sémantique qu'aujourd'hui (unicité, échanges conditionnels, purges).
+2. Garder le même code pour Cloudflare, la zone suisse et l'installation chez le client (bi-moteur Postgres et SQLite).
+3. Exporter et importer un client entier (changement de zone, mode 2, sauvegarde, droit à la portabilité).
+4. Effacer une personne sur demande, y compris dans les copies de sauvegarde, au plus tard à leur expiration.
+5. Un seul écrivain par base, à tout instant.
+
+### 2.2 Non fonctionnelles
+
+La seule source des cibles du plan ; à valider par Julien.
+
+| Exigence | Cible | Mesure (SLI) |
+|---|---|---|
+| Durabilité, arrêt doux | aucune écriture validée perdue | essais d'arrêt sous écriture, dont un tour long |
+| Durabilité, panne brutale | RPO de 2 s au plus (environ 1 s mesuré, accepté par Julien le 28.11.2026) ; à tout instant, le RPO réel est le plus grand de cette valeur et de l'écart de recopie | essais de panne ; écart de recopie |
+| Écritures critiques (événements de Stripe, sécurité de la console) | RPO nul : acquittées après recopie confirmée | essai de panne juste après l'acquittement |
+| Écart de recopie | p95 de 2 s au plus ; alerte au-delà de 10 s | TXID local contre témoin ; heure du dernier commit contre heure de la dernière recopie acceptée |
+| Restauration au démarrage | 30 s au plus pour une base de 1 Go, en plus du démarrage à froid | durée relevée à chaque démarrage |
+| Restauration à un instant donné | à la minute près sur 7 jours ; RTO de 15 minutes | exercice mensuel chronométré |
+| Sauvegarde logique, hors Litestream | quotidienne, gardée 35 jours ; mensuelle, gardée 12 mois ; restaurée en 1 heure au plus | âge du dernier export réussi ; exercice |
+| Rétention chaude (proposition) | tours et fil gardés 180 jours dans la base | âge des plus vieilles lignes |
+| Temps de base par tour | p95 de 10 ms au plus | instrumentation par tour |
+| Taille d'une base | alerte à 1 Go, plan d'action à 2 Go ; à ajuster à la place libre mesurée en phase 1 | relevé quotidien |
+| Webhooks gardés | alerte à 100 (la garde en tient 200, pendant 24 heures) | relevé |
+| Isolation | aucun accès à la recopie ni aux exports d'un autre propriétaire, par construction | essai d'intrusion |
+| Un seul écrivain | aucune recopie acceptée hors du titulaire du bail ; un conteneur dont le bail est retiré cesse de servir | essai du conteneur périmé |
+| Résidence | données d'un client de l'UE dans l'UE, idem pour les États-Unis | juridiction du conteneur et du seau |
+| Provisionnement | aucune étape manuelle de base pour un nouveau client | parcours « nouveau client » |
+| Coût | plus bas que Neon à 10 comme à 100 clients | facture |
+
+### 2.3 Les inconnues
+
+À lever en phase 1, sauf mention :
+- la place libre sur le disque d'un conteneur `basic` qui tourne l'image de production ;
+- la pagination de la réserve au-delà de 1 000 fichiers, sur le vrai R2 ;
+- l'envoi en plusieurs parties de Litestream à travers la réserve, jamais réussi sur le banc ([phase-0.md](phase-0.md), section 8) ;
+- la taille maximale d'une requête interceptée, et celle des envois de Litestream ;
+- ce qu'envoie Litestream pour l'intégrité (Content-MD5, sommes de contrôle), relevé par une capture ;
+- la socket de contrôle de Litestream (recopie à la demande, TXID recopié), et la lecture du TXID d'une base restaurée ;
+- `onlyIf` de R2 pour une écriture en création seule ;
+- l'arrêt d'un conteneur par la plateforme (déploiement, maintenance d'un hôte) : SIGTERM, et le délai réellement laissé ;
+- en phase 2 : l'effet de `BEGIN IMMEDIATE` sur la boucle asyncio, puisqu'Agno appelle sa base en synchrone ;
+- en phase 3 : la fenêtre réelle de restauration à un instant donné avec la rétention de Litestream.
+
+## 3. La charge
+
+| Famille | Profil | Croissance |
+|---|---|---|
+| Plan de données | OLTP (des transactions courtes), un seul écrivain, rafales au rythme des messages ; de 3 à 5 lectures par écriture (**estimé**) ; 15 à 30 instructions par tour (**estimé**), dont 7 pour Agno (**mesuré**) | linéaire avec les conversations, dominée par `agno_runs` et `megga_fil` |
+| Plan de contrôle | OLTP faible, multi-client ; un relevé de pilote par minute, des alertes toutes les 5 minutes | faible |
+| Console | OLTP faible, surtout des lectures | faible |
+
+Modèle de capacité : `taille ≈ tours par jour × octets par tour × jours gardés + fil`. La limite est le disque du conteneur, et la durée de restauration au démarrage, qui croît avec la taille ([phase-0.md](phase-0.md), sections 4 et 8).
+
+## 4. Le choix
+
+| Option | Verdict | Source |
+|---|---|---|
+| A. SQLite dans l'objet du client, par une passerelle SQL | écartée : chaque instruction paie le trajet entre le conteneur et son objet, plus lent que Neon dans tous les placements mesurés | [phase-0.md](phase-0.md), sections 5 et 6 |
+| **B. SQLite dans le conteneur, recopié en continu vers R2** | **choisie par Julien le 28.11.2026** | [phase-0.md](phase-0.md), sections 7 et 8 |
+| C. D1, une base par client | écartée : une liaison par base dans la configuration du Worker, donc un déploiement par client ; API REST limitée en débit | plan du 27.11.2026 |
+| D. Postgres de PlanetScale, facturé par Cloudflare | écartée : hors de l'infrastructure de Cloudflare, latence réseau par instruction comme Neon | plan du 27.11.2026 |
+| E. Rester sur Neon | écartée par Julien le 28.11.2026 | |
+
+## 5. L'architecture cible
+
+### 5.1 Les principes
+
+1. **Un écrivain par base**, garanti par le bail (5.4), pas par l'habitude d'un conteneur par client.
+2. **L'objet est la source de vérité de la recopie** : incarnation, lignée, bail et témoin.
+3. **Des cellules** : un propriétaire, un objet, un conteneur, une base, un dossier dans le seau. Une panne, une migration ou une corruption reste dans sa cellule.
+4. **Le stockage suit le calcul** : la base est sur le disque de la machine qui l'emploie.
+5. **Aucune clé dans un conteneur** : tout accès à R2 passe par une entrée servie par l'objet, qui décide de ce qui est permis.
+6. **Un moteur, deux hébergements** : SQLite chez Cloudflare, Postgres en Suisse et chez le client, derrière le même module.
+7. **L'intégrité dans la base** : clés, unicité, `CHECK`, `NOT NULL` dans le schéma.
+8. **Deux sauvegardes indépendantes** : la recopie de Litestream, et un export logique dans un autre seau, verrouillé.
+9. **Aucun texte de conversation dans les journaux** : des noms de tables, des durées, des tailles, des comptes.
+
+### 5.2 Les noms et la carte des données
+
+**Le nom d'un propriétaire** est `<famille>/<identifiant>/<incarnation>` :
+- la famille, `clients`, `atelier` ou `console`, est fixée par la classe de l'objet ;
+- l'identifiant est celui de l'annuaire pour un client, `megga` pour l'atelier, le nom de l'objet pour la console ; un identifiant manquant fait refuser le démarrage ;
+- l'incarnation est un identifiant aléatoire tiré au premier démarrage de la cellule, gardé dans l'objet et dans l'annuaire, et comparé à chaque démarrage : un client supprimé puis recréé sous le même identifiant ne retrouve jamais l'ancienne recopie ;
+- `megga`, `atelier`, `console` et `neon` deviennent des identifiants réservés dans l'annuaire ;
+- la juridiction est une constante de la classe de l'objet (`AgentEurope` : `eu`, `AgentEtatsUnis` : `us`), traduite en liaison R2 par une table fermée.
+
+| Données | Magasin | Juridiction | Écrit par | Lu par |
+|---|---|---|---|---|
+| Tables d'un propriétaire | `/data/base.db` dans son conteneur | celle du conteneur | le noyau | le noyau |
+| Recopie | seau `megga-recopies-<juridiction>`, dossier `<propriétaire>/<lignée>/` | celle du seau | Litestream, par la réserve | Litestream, à la restauration |
+| Exports logiques | seau `megga-exports-<juridiction>`, dossiers `quotidien/<propriétaire>/` et `mensuel/<propriétaire>/`, chiffrés, verrouillés, effacés à terme | celle du seau | le noyau, par l'entrée des exports | le service `restauration`, la portabilité |
+| Incarnation, bail, lignée, témoin, registre d'effacements, secrets, webhooks gardés, alertes | stockage de l'objet | celle de l'objet | la porte | la porte |
+| Annuaires | D1 (inchangé) | `eu` | les Workers | les Workers, la console |
+
+Les noms des seaux sont proposés ; leur création demande l'accord de Julien (phase 1).
+
+### 5.3 Le schéma d'ensemble
+
+```mermaid
+flowchart LR
+  Meta[Meta, API des logiciels] --> Porte[Worker megga-agents<br/>la porte]
+  Porte --> D1[(D1 annuaire)]
+  subgraph Cellule["Cellule d'un client (juridiction eu ou us)"]
+    Objet[Objet du client<br/>AgentEurope ou AgentEtatsUnis<br/>incarnation, bail, lignée, témoin]
+    subgraph Conteneur[Conteneur]
+      Noyau[Noyau, Agno]
+      Base[(SQLite<br/>/data/base.db)]
+      LS[Litestream]
+      Noyau --- Base
+      LS --- Base
+    end
+    Reserve[Réserve<br/>r2.megga.internal]
+    Exports[Entrée des exports<br/>exports.megga.internal]
+    Objet -->|démarre, arrête en douceur| Conteneur
+    LS --> Reserve
+    Noyau --> Exports
+    Reserve -->|bail, témoin| Objet
+  end
+  Porte --> Objet
+  Reserve --> R2r[(R2 recopies)]
+  Exports --> R2e[(R2 exports verrouillés)]
+```
+
+### 5.4 La réserve et le bail
+
+**Les interceptions.** À chaque `start()`, l'objet pose deux interceptions, dont il fixe seul les props :
+
+```js
+const props = { famille: FAMILLE, identifiant: this.ctx.id.name, incarnation, juridiction: JURIDICTION, objet: this.ctx.id.toString(), bail };
+await this.ctx.container.interceptOutboundHttp("r2.megga.internal", this.ctx.exports.Reserve({ props }));
+await this.ctx.container.interceptOutboundHttp("exports.megga.internal", this.ctx.exports.Exports({ props }));
+```
+
+Les noms sont sous `.internal`, un domaine réservé à l'usage privé : sans interception, ils n'aboutissent nulle part.
+
+**Le bail.**
+- À chaque démarrage, l'objet tire un bail neuf et le met dans les props. Le conteneur ne peut ni le changer, ni en demander un autre.
+- La réserve déclare chaque écriture à l'objet, avant et après : l'objet refuse un bail retiré, compte les écritures en cours et tient le témoin.
+- Avant de démarrer un successeur, l'objet retire le bail courant, puis attend la fin des écritures en cours de l'ancien titulaire (délai borné, à mesurer en phase 1). Au-delà, il alerte et donne au successeur une lignée neuve : une écriture tardive de l'ancien ne peut plus se mêler à la sienne.
+- **Le témoin** : pour un fichier de niveau 0, l'objet refuse un TXID qui ne dépasse pas le dernier accepté dans la lignée, et note le nouveau après l'écriture. Il sert aussi à vérifier chaque restauration (5.5).
+- Les fichiers LTX s'écrivent en création seule (`onlyIf`, à vérifier) : deux écrivains qui visent la même clé échouent au lieu de s'écraser.
+- Un conteneur dont le bail est retiré cesse de servir : au premier refus, l'amorce arrête le noyau, et `/sante` répond 503.
+- Sur le banc, une époque posée par l'objet a été essayée ([phase-0.md](phase-0.md), section 8). Le bail y ajoute l'attente des écritures en cours, le témoin et l'arrêt du conteneur périmé.
+
+**La réserve** (`http://r2.megga.internal`) sert à Litestream, sur le seau des recopies, le sous-ensemble exact de S3 qu'il emploie, relevé en phase 1 par une capture :
+- une liste blanche d'opérations, de sous-ressources et d'en-têtes ; tout le reste répond 501 ;
+- des clés limitées à la forme de celles de Litestream, sous `<propriétaire>/<lignée courante>/` ; les anciennes lignées en lecture seule, pour le seul service `restauration` ;
+- en sortie de liste, toute clé hors du dossier écartée et signalée ; des curseurs scellés par un HMAC ;
+- des corps lus en flux, de longueur connue et plafonnée ; `aws-chunked` refusé, puisque Litestream ne l'emploie plus ; une somme de contrôle exigée et vérifiée par R2, parties comprises ;
+- des erreurs au format S3, avec les bons codes (503 pour une erreur passagère de R2) ;
+- un débit et un volume plafonnés par propriétaire ;
+- des journaux qui gardent la méthode, la taille, la durée et le résultat, jamais un contenu ni l'en-tête `authorization`.
+
+**Ce que peut un processus du conteneur.** L'interception autorise le conteneur, pas Litestream seul. Un processus du noyau ou d'un outil pourrait lire ou effacer la recopie courante. Les parades : les clients HTTP du noyau refusent les noms en `.internal` ; la forme des clés et la lignée courante bornent ce qui est atteignable ; les exports, ailleurs et verrouillés, restent. La phase 1 décide en ADR s'il faut aller plus loin : Litestream sous un utilisateur à lui, un secret par démarrage, et la signature des requêtes vérifiée.
+
+**L'entrée des exports** (`http://exports.megga.internal`) :
+- elle n'accepte que l'écriture d'un export, dont elle choisit elle-même la clé (`quotidien/<propriétaire>/<horodatage>-<aléa>`), en création seule, avec un plafond de taille et de nombre par jour ; un export plus gros qu'une requête part en plusieurs parties ;
+- elle ne rend un export en lecture qu'au service `restauration`, désigné par l'objet dans les props ;
+- les exports sont chiffrés dans le conteneur par enveloppe, avec la seule clé publique de MEGGA ; la clé privée reste hors de la plateforme (question 7).
+
+### 5.5 Le conteneur : l'amorce, Litestream et SQLite
+
+**L'image.** Litestream 0.5.18 est installé à la construction de l'image et vérifié par son empreinte publiée (`ADD --checksum=sha256:d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea`). Le dossier `/data` appartient à l'utilisateur `agent`.
+
+**L'amorce** (`python -m noyau.amorce`, la commande du conteneur) :
+1. Sans `MEGGA_RECOPIE=1`, que seul l'objet pose, elle lance le noyau tel quel : Postgres, essais, intégration continue, installation chez le client.
+2. Elle attend que la réserve réponde (`GET /_etat`), qui rend la lignée et le témoin. Une réserve muette vaut refus.
+3. Elle efface `/data/base.db*` et l'état local de Litestream.
+4. Elle restaure :
+   - témoin nul (lignée jamais écrite) : `restore -if-replica-exists` ; si quelque chose est restauré quand même, c'est un refus ;
+   - témoin non nul : `restore -integrity-check quick`, sans `-if-replica-exists` ; refus si rien n'est restauré, ou si le TXID restauré est plus petit que le témoin.
+5. Un refus n'ouvre pas la base : `/sante` répond 503 avec la raison, l'objet garde les webhooks et alerte. Repartir d'une base vide ferait d'elle la recopie la plus récente.
+6. Elle lance `litestream replicate -exec "python -m noyau"`, relaie SIGTERM à Litestream, et arrête le noyau au premier refus de la réserve.
+
+**La configuration de Litestream** : `sync-interval` et `monitor-interval` d'une seconde ; un instantané quotidien ; une rétention réglée sur la fenêtre de restauration (2.2) ; `path` égal à la lignée ; `shutdown-timeout` au-dessus de l'attente du noyau à l'arrêt plus `shutdown-sync-timeout` ; la socket de contrôle ouverte pour les écritures critiques.
+
+**SQLite**, réglé dans `stockage.moteur` dès la création du moteur, sous SQLite seulement : `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `secure_delete=ON` et `wal_autocheckpoint=0`, puisque Litestream mène les points de contrôle. Les transactions d'écriture commencent par `BEGIN IMMEDIATE` (la recette de SQLAlchemy pour pysqlite) ; les lectures longues par `BEGIN DEFERRED`, qui ne bloque pas les écritures. L'export se fait depuis une copie prise par `VACUUM INTO`.
+
+**Les écritures critiques** : l'atelier n'acquitte un événement de Stripe, et la console une écriture de sécurité (session révoquée, mot de passe, double authentification, clé d'accès), qu'après une recopie confirmée par la socket de contrôle. À défaut : 6.4 et 6.5.
+
+**La santé** (`/sante`) : 503 pendant la restauration ou en cas de refus ; sinon la version des tables, la révision de l'image, la taille de la base, l'heure du dernier commit et l'écart de recopie.
+
+**Les tables de Litestream** (`_litestream_*`) ne sont jamais exportées, importées ni comptées : l'export, l'import et les empreintes suivent une liste explicite de tables (`megga_*`, `agno_*`).
+
+### 5.6 La porte
+
+- **Le gel** : un état `gel` dans le stockage de l'objet, testé en tête de `fetch`, de l'alarme et de toutes les routes, avant de regarder si un conteneur tourne. Pendant le gel, aucun service normal ne démarre, l'alarme se repose sans réveil, tous les webhooks sont gardés (même quand un conteneur `migration` ou `restauration` tourne), et les autres routes répondent 503 avec `Retry-After`.
+- **L'arrêt doux**, à la place des trois `destroy()` : `POST /interne/vider`, puis SIGTERM, puis l'attente de la fin par `monitor()`, bornée au-dessus du `shutdown-timeout` de Litestream. Le noyau borne son attente sous SIGTERM, puisque `/interne/vider` a déjà fini les tours. `destroy()` ne sert plus qu'en dernier recours, avec une alerte.
+- **L'état de la recopie** (incarnation, bail, lignée, témoin, registre d'effacements) vit dans le stockage de l'objet ; les liaisons R2 sont par juridiction (`RECOPIES_EU`, `RECOPIES_US`, `EXPORTS_EU`, `EXPORTS_US`).
+- **Les versions** : avant tout gel, bascule ou restauration, la route d'administration vérifie la version du code de l'objet (`VERSION_PORTE`) et la révision de l'image du conteneur (`/sante`). L'échange entre la réserve, l'objet et l'amorce est versionné, et reste compatible sur une version d'écart.
+- **L'environnement du conteneur** : `MEGGA_RECOPIE=1` et `DATABASE_URL=sqlite:////data/base.db` pour une cellule passée à l'option B ; l'adresse Neon gardée à part (`DATABASE_URL_NEON`) jusqu'au retrait de Neon, jamais donnée au service normal.
+
+### 5.7 Cohérence et concurrence
+
+Sous SQLite local, une transaction est atomique, sérialisable (un seul écrivain à la fois), durable sur le disque, puis dans R2.
+
+Restent à essayer sur SQLite et sur Postgres (phase 2) : la mise à jour perdue sur les abonnements (`forfaits.py`) ; deux tours d'une même session au même instant (le numéro de tour d'Agno) ; la double prise d'un différé ; la double réservation d'une proposition ; le double envoi d'un rappel. Et la durée des attentes de verrou, puisqu'Agno appelle sa base en synchrone depuis la boucle asyncio.
+
+### 5.8 Le schéma physique
+
+**La correspondance des types**, pour l'import depuis Postgres :
+
+| Postgres | SQLite | Garde |
+|---|---|---|
+| `VARCHAR(n)` | `TEXT` | SQLite ne vérifie pas la longueur : `CHECK (length(col) <= n)` sur les colonnes à invariant (`personne` à 80, textes bornés) |
+| `FLOAT`, `DOUBLE` | `REAL` | |
+| `BIGINT`, `INTEGER` | `INTEGER` | |
+| `BOOLEAN` | `INTEGER` 0 ou 1 | `CHECK (col IN (0, 1))` |
+| `JSONB` (Agno) | `TEXT` | `CHECK (json_valid(col))` sur nos colonnes JSON |
+| `SERIAL` | `INTEGER PRIMARY KEY` | |
+
+**Les écarts de sémantique** : `LIKE` ignore la casse ASCII sous SQLite, pas sous Postgres ; le tri du texte suit l'ordre binaire sous SQLite, la collation sous Postgres (les noms accentués).
+
+**L'import** se fait toujours dans une base vide ou dans des tables vidées, dans la même transaction. Sous Postgres, chaque séquence est remise au-dessus de la plus grande clé (`setval`, pour les trois tables de 1.2). Sous SQLite, les clés étrangères actives et `agno_runs` en `ON DELETE CASCADE` l'imposent de toute façon.
+
+**Les tables strictes** : nos tables `megga_*` en `STRICT` si SQLAlchemy le permet, sinon par un DDL écrit à la main ; les tables d'Agno restent telles qu'Agno les crée.
+
+**Les index des requêtes d'un tour** : un index composé `(personne, quand)` sur `megga_fil` à la place des deux index séparés ; un index partiel `(quand) WHERE etat = 'attente'` sur `megga_rappels` ; `(quand, genre)` sur `megga_journal`. Vérification par `EXPLAIN QUERY PLAN` dans les essais : aucune requête d'un tour ne parcourt une table entière. `PRAGMA optimize` après chaque migration de schéma.
+
+**Les migrations de schéma** : toujours en deux temps, compatibles avec le code précédent et le suivant (ajouter, déployer, remplir, puis retirer dans une version ultérieure). La version vit dans `megga_schema`. Une migration est une transaction.
+
+### 5.9 Cycle de vie et effacement
+
+- **La rétention chaude** (2.2) : au-delà, les tours et le fil sont versés dans l'export mensuel, puis supprimés. La mémoire d'Agno reste en base.
+- **La taille** : seuils de 2.2 ; le plan d'action est une rétention plus courte, ou `standard-1`.
+- **L'effacement d'une personne** : une procédure unique, dans toutes les tables (`personne`, `user_id`, `session_id`) ; `secure_delete` efface aussi les pages libérées. La demande entre au registre d'effacements de l'objet, sous une empreinte HMAC à clé, jamais sous le numéro. Le registre est rejoué après toute restauration et tout retour arrière, et joint aux exports.
+- **Les copies plus anciennes** : la recopie dans sa fenêtre de rétention ; les lignées abandonnées, que la porte supprime à la fin de cette fenêtre ; les exports, effacés par les règles de cycle de vie à la fin de leur verrou ; les copies Neon, au retrait de Neon. Ces durées vont dans la politique de confidentialité.
+
+### 5.10 Sécurité
+
+- **L'isolation par construction** : les props posées par l'objet, les familles, l'incarnation, la juridiction par une table fermée. Aucun chemin public vers une base ni vers un seau (accès public de R2 coupé).
+- **Aucun secret dans un conteneur** : ni adresse de base, ni clé R2. La seule clé qu'il porte est la clé publique des exports.
+- **Un seul écrivain** : le bail (5.4).
+- **Ce qu'un processus du conteneur peut atteindre** : 5.4.
+- **La chaîne d'approvisionnement** : Litestream épinglé par version et par empreinte. L'image est encore construite par `wrangler deploy` ; elle sera signée et vérifiée quand la porte tirera l'image publiée (`scripts/vers_cloudflare.sh`).
+- **Les verrous** : le seau des exports porte deux règles de verrou (`quotidien/` et `mensuel/`, aux durées de 2.2) et les mêmes règles de cycle de vie, posées avant le premier export. Elles protègent d'une erreur ou d'un conteneur compromis, pas d'un administrateur du compte, qui peut les retirer (question 7). Le seau des recopies n'a pas de verrou : Litestream doit compacter et supprimer.
+- **L'audit** : chaque restauration, export à la demande, effacement et bascule passe par une route d'administration journalisée (qui, quand, quel propriétaire, sans contenu).
+
+### 5.11 Fiabilité, sauvegarde et reprise
+
+| Mécanisme | Ce qu'il couvre |
+|---|---|
+| Recopie continue (Litestream vers R2) | panne de machine, redémarrage, déploiement |
+| Restauration à un instant donné (Litestream, dans la fenêtre de rétention) | erreur humaine, mauvaise migration, corruption logique récente |
+| Export logique (chiffré, verrouillé) | au-delà de la fenêtre, recopie perdue ou abîmée, défaut de Litestream, changement de zone, portabilité |
+| Neon en lecture seule, jusqu'à son retrait | retour arrière d'une bascule (6.2) |
+
+Leurs RPO et RTO sont en 2.2.
+
+**Restaurer un propriétaire à un instant donné** (`POST /admin/clients/:id/base/restaurer { quand }`) :
+1. Vérifier les versions, geler, arrêter en douceur.
+2. Ouvrir la lignée L+1, « en préparation ».
+3. Démarrer le service `restauration` : il restaure L à l'instant donné, rejoue le registre d'effacements, recopie dans L+1, puis s'arrête en douceur.
+4. Basculer sur L+1 seulement après un état complet accepté (témoin non nul) et la fin du service ; sinon, rejouer la restauration.
+5. Relancer le service normal, lever le gel, rejouer les webhooks gardés.
+
+**Restaurer depuis un export** : le même déroulé ; le service `restauration` lit l'export par l'entrée des exports et l'importe dans une base vide.
+
+**Les exercices** : chaque mois, sur le client des exercices (6.3), une restauration à un instant donné, une restauration depuis un export et une panne brutale sous écriture, chronométrées. Une sauvegarde jamais restaurée ne compte pas.
+
+**Les modes de défaillance**
+
+| Défaillance | Effet | Parade |
+|---|---|---|
+| Panne brutale du conteneur | une perte dans le RPO de 2.2 | RPO accepté ; écritures critiques confirmées ; webhooks gardés tant que le conteneur ne répond pas |
+| Arrêt doux (déploiement, veille) | aucun | `/interne/vider`, SIGTERM, dernière recopie, attente par `monitor()` |
+| Écriture en cours quand le bail change | recopie mêlée de deux histoires | attente des écritures en cours, témoin, création seule, lignée neuve si l'attente expire |
+| Conteneur dont le bail est retiré | il continuerait de servir | arrêt du noyau au premier refus |
+| Restauration vide, tronquée ou en échec | base vide ouverte, puis recopiée | refus d'ouvrir (5.5) ; réserve muette vaut refus ; alerte ; webhooks gardés |
+| Bascule de lignée interrompue | lignée neuve vide | « en préparation » tant que le témoin est nul ; restauration rejouée |
+| R2 indisponible | la recopie prend du retard, la base locale continue | Litestream réessaie ; alerte sur l'écart de recopie |
+| Objet redémarré (déploiement de la porte) | aucun pour le conteneur | l'interception survit ; vérification des versions avant toute opération |
+| Disque plein | écritures refusées | seuils de 2.2, alerte |
+| Mauvaise migration de schéma | base incohérente | une migration par transaction, essai sur une copie avant, restauration à un instant donné |
+| Défaut de Litestream | recopie inutilisable | version épinglée ; exports logiques indépendants |
+| Erreur humaine (suppression) | données perdues | restauration à un instant donné, exports verrouillés |
+
+### 5.12 Observabilité
+
+- **Les SLI suivis** : l'écart de recopie (en TXID et en secondes), la durée de restauration au démarrage, la taille de chaque base, le temps de base par tour, les refus de bail, les refus de restauration, les attentes de bail, les webhooks gardés, l'âge du dernier export réussi, les opérations de R2 par propriétaire, la durée du dernier exercice.
+- **Les alertes**, dans `porte/src/alertes.js` : les seuils de 2.2 ; tout refus de bail ; tout refus de restauration ; toute attente de bail expirée ; tout `destroy()` de dernier recours ; un export manqué deux nuits de suite ; des opérations de R2 anormales.
+- **Le relevé chiffré** : `base_octets`, `restauration_s` et `ecart_recopie_s` rejoignent les chiffres du jour de chaque client, sans contenu.
+
+### 5.13 Coûts (estimé)
+
+| | Neon aujourd'hui | Cible |
+|---|---|---|
+| 10 clients | environ 15 $ par mois (`docs/plan.md`), plus le calcul de l'atelier tenu éveillé | quelques dollars par mois |
+| 100 clients à 500 Mo | à chiffrer selon le calcul Neon | une dizaine de dollars par mois, surtout les exports gardés (environ 47 copies compressées par base), plus les écritures de R2 et deux appels à l'objet par recopie |
+
+Le coût caché de Neon, la création à la main d'une base par client, disparaît. À vérifier sur la première facture après la vague 1.
+
+## 6. La migration de Neon vers Cloudflare
+
+### 6.1 La stratégie
+
+**Client par client, par vagues, avec une bascule hors ligne courte.** Ni double écriture ni capture des changements : aucun outil sûr ne réplique Postgres vers SQLite, et la double écriture crée des divergences difficiles à réconcilier. La bascule hors ligne est possible parce que la porte garde les webhooks pendant le gel et les rejoue ensuite. La fenêtre visée par client : moins de 10 minutes.
+
+Limite connue : l'entrée par API (`/api/<client>/messages`) n'est pas gardée ; pendant le gel, elle répond 503 avec `Retry-After`. Prévenir les clients branchés par API, ou basculer dans leur créneau creux.
+
+### 6.2 Le déroulé de bascule d'un client
+
+Chaque étape écrit son résultat dans le journal de pilotage. Un incident, c'est une alerte de 5.12, un tour sans réponse ou une écriture perdue.
+
+1. **Préparer** : une branche Neon de l'instant (`avant-cloudflare-<client>`), créée sans expiration sur l'accord de Julien ; la porte et l'image de l'option B déployées ; les versions vérifiées ; l'incarnation tirée, la lignée prête, le témoin nul.
+2. **Geler** : le gel ; l'arrêt doux du conteneur ; puis le retrait du droit d'écriture du rôle Neon du client, que Julien fait ou ordonne. Plus rien ne peut écrire chez Neon.
+3. **Copier** : le service `migration` (variable `MEGGA_SERVICE`) lit Neon en session `default_transaction_read_only`, avec un instantané `REPEATABLE READ`, et importe dans une base locale vide (liste explicite de tables), sous Litestream. Un arrêt doux fait la dernière recopie.
+4. **Réconcilier, après une vraie restauration** : le service `migration` redémarre et l'amorce restaure depuis R2, comme à tout démarrage (témoin non nul). Pour chaque table, le nombre de lignes et une empreinte SHA-256 des lignes triées par clé primaire, valeurs normalisées (nombres, JSON trié, textes en UTF-8), sur Neon et sur la base restaurée. Empreintes identiques exigées sur toutes les tables, et une comparaison complète de 100 lignes tirées au hasard par table.
+5. **Basculer** : `DATABASE_URL` devient la base locale ; l'adresse Neon est gardée à part.
+6. **Relancer et vérifier** : démarrage, `/sante` (dont la révision de l'image), rejeu des webhooks gardés, un message d'essai de bout en bout si le client a un numéro d'essai.
+7. **Surveiller 24 heures** : un export pris juste après la bascule, puis chaque heure ; l'écart de recopie, les erreurs, la taille, les tours sans réponse.
+
+**Avant l'étape 5**, un échec arrête tout : le droit d'écriture est rendu au rôle Neon, le gel est levé et le client repart sur Neon. Rien d'autre n'est écrit chez Neon.
+
+8. **Retour arrière**, après l'étape 5, si un incident survient : geler ; rendre le droit d'écriture au rôle Neon ; prendre le dernier état (la base locale, sinon le dernier export) ; vider les tables Neon et importer, dans la même transaction ; remettre les séquences (5.8) ; rejouer le registre d'effacements ; comparer les empreintes ; remettre l'adresse Neon ; relancer. Les écritures et les suppressions faites sur Cloudflare sont gardées.
+
+L'accord de Julien pour une bascule vaut accord pour son retour arrière pendant les 24 heures de surveillance ; au-delà, le retour arrière se fait sur son ordre. **Le retour arrière est joué en entier, suppressions comprises, sur le canari, avant la vague 0.**
+
+### 6.3 L'ordre des vagues
+
+| Vague | Clients | Condition d'entrée |
+|---|---|---|
+| 0 (canari) | un client d'essai créé sur Neon pour l'occasion, sans donnée réelle, avec un numéro d'essai | phase 3 terminée ; exercices réussis sur le client des exercices ; retour arrière joué sur le canari |
+| 1 | `megga-estates` | 7 jours sans incident sur la vague 0 |
+| 2 | `four-seasons-properties` | 14 jours sans incident ; une répétition chronométrée réussie, aller et retour arrière, depuis une branche Neon de sa base vers une cellule d'essai ; un créneau convenu avec le client ; l'accord de Julien |
+| Nouveaux clients | directement sur l'option B | dès la fin de la vague 1 |
+
+**Le canari et le client des exercices** sont deux cellules de `megga-agents` sans donnée réelle, créées sur l'accord de Julien. Le client des exercices naît directement sur l'option B, dès la phase 3 ; le canari naît sur Neon, pour être basculé.
+
+**Four Seasons Properties** : toute action qui touche directement ce client est annoncée à Julien et attend son accord : la lecture de sa base, la branche de répétition, la bascule, un retour arrière. Pendant la bascule, l'agent ne répond pas (la répétition donne la durée réelle) : les messages WhatsApp sont gardés puis rejoués, les rappels partent au redémarrage, les appels par API reçoivent une erreur.
+
+La base `neondb` (client inactif) n'est pas migrée : son export final est archivé au retrait de Neon. La zone États-Unis n'a pas de base chez Neon : ses premiers clients naissent directement dans `AgentEtatsUnis`, avec les seaux `us`.
+
+### 6.4 L'atelier
+
+Les mêmes outils et le même déroulé, après la phase 4. Ses préalables :
+- la colonne `deleted_at` d'Agno 3.2 dans `agno_component_configs` existe sous Postgres et pas sous SQLite (`docs/atelier.md`) : à corriger dans l'import, après lecture du code d'Agno ;
+- `forfaits.py` : le `FOR UPDATE` est remplacé sous SQLite par `BEGIN IMMEDIATE` (5.5), avec l'essai de la mise à jour perdue ;
+- **Stripe** : un événement n'est acquitté qu'après recopie confirmée (5.5). À chaque démarrage, l'atelier relit en plus les événements depuis le dernier traité (`GET /v1/events`), dans l'ordre chronologique, avant d'ouvrir sa route : chaque événement est traité une seule fois (par son identifiant), et jamais un statut plus ancien n'écrase un plus récent ;
+- le bail (5.4) couvre le cas déjà vu de l'atelier : un démarrage qui chevauche l'arrêt du conteneur précédent.
+
+Pendant son gel, la porte répond 503 aux webhooks de Stripe, qui les renvoie de lui-même, et aux relevés des pilotes, qui réessaient à la minute suivante.
+
+### 6.5 La console
+
+Elle passe en dernier, après l'atelier, quand ses lots sont dans `main` et que Julien a levé avec Thomas l'objection posée sur la console. Les faits ci-dessous viennent de la branche `megga/console-connecter-bleu`. Sa réserve, son bail et son amorce s'écrivent dans son propre Worker, `console/hebergement`. Points à traiter :
+- son conteneur unique s'endort après 15 minutes sans visite : chaque réveil restaure sa base, et une visite pendant l'arrêt du conteneur précédent attend la fin du bail au lieu de recevoir une erreur ;
+- ses écritures de sécurité sont confirmées par la recopie (5.5), ou gardées dans D1 : à décider en phase 6 (question 4) ;
+- son code a déjà un chemin SQLite ; son verrou consultatif devient inutile ; ses identités `GENERATED ALWAYS AS IDENTITY` deviennent `INTEGER PRIMARY KEY` ; ses photos en base64 partent dans R2 (proposition) ;
+- Litestream entre dans `console/Dockerfile`, et l'amorce s'y écrit en Node ou en shell ;
+- sa base Neon est retrouvée et mesurée en lecture seule au début de la phase 6.
+
+### 6.6 Le retrait de Neon
+
+1. Tous les clients, l'atelier et la console sur Cloudflare depuis 30 jours, sans retour arrière.
+2. Un export final de chaque base Neon (`neondb` comprise) dans le seau des exports, sous `neon/`, avec un verrou et une règle de cycle de vie de 12 mois.
+3. La révocation des rôles, puis la suppression des branches, du projet `calm-king-39242423` et de la base de la console : **irréversible**, seulement sur l'accord écrit de Julien.
+4. Le retrait de `neon.ts`, de `@neon/config` et `@neon/env`, du pilote `pg` de la console, des mentions de Neon dans `docs/plan.md` et `docs/deploiement.md`, et de `DATABASE_URL_NEON` dans le stockage de chaque objet.
+
+## 7. Les phases
+
+Chaque phase se termine par un compte rendu (`docs/base-cloudflare/phase-N.md`) et un point d'arrêt de Julien.
+
+| Phase | Objet | Livrables | Critères de sortie |
+|---|---|---|---|
+| **0 et 0 bis. Mesure et preuve** | faites le 28.11.2026 | [phase-0.md](phase-0.md) | option A écartée ; option B prouvée sur le banc et choisie par Julien |
+| **1. Le socle de l'option B** | 5.2 à 5.6 | l'image avec Litestream épinglé ; `noyau/amorce.py` ; les réglages de SQLite, `/sante`, le refus des noms en `.internal` par les clients HTTP du noyau ; dans la porte : `Reserve` et `Exports`, le bail, le témoin, l'incarnation, la lignée, le gel et sa route, l'arrêt doux, la vérification des versions, les identifiants réservés ; les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie ; les essais `node --test` de la porte avec un R2 simulé, et un aller et retour réel avec le binaire de Litestream sur le seau du banc | sans effet sur les données des clients (seul l'arrêt doux change pour tous les conteneurs, essayé d'abord sur le banc) ; la suite au vert sur SQLite et sur Postgres ; la capture des opérations de Litestream ; un envoi en plusieurs parties de plus de 5 Mio ; la pagination au-delà de 1 000 fichiers sur le vrai R2 ; les essais du bail (écriture en cours pendant un changement de bail, conteneur périmé arrêté), du refus (recopie vide, tronquée, réserve muette), de l'arrêt doux pendant un tour long (aucune perte) et du gel ; l'arrêt par la plateforme mesuré ; la place libre sur le disque mesurée ; une revue de sécurité écrite sans constat ouvert |
+| **2. Portabilité et outils de migration** | 5.7, 5.8, 6.2 | `importer` (tables vidées, séquences, liste explicite de tables, `deleted_at`) ; l'export par `VACUUM INTO` ; `stockage.empreintes` (comptes et SHA-256 par table, valeurs normalisées, identiques sur les deux moteurs) ; les essais d'anomalies ; contraintes, index, `EXPLAIN QUERY PLAN` ; les écarts de sémantique | un aller et retour Neon, SQLite, Neon, sur une branche Neon de `megga-estates` créée sans expiration sur l'accord de Julien : empreintes identiques sur toutes les tables, suivi d'une insertion dans chaque table à clé auto-incrémentée ; les essais d'anomalies au vert sur les deux moteurs, attentes de verrou mesurées ; aucune requête d'un tour qui parcourt une table entière |
+| **3. Fiabilité et exploitation** | 5.9 à 5.12 | les lignées et la route de restauration ; l'entrée des exports, leur chiffrement, les seaux des exports, leurs verrous et leurs règles de cycle de vie ; le registre d'effacements et la suppression des lignées abandonnées ; les écritures critiques confirmées ; les SLI, les alertes, le relevé chiffré ; le client des exercices ; les déroulés écrits (restaurer, effacer une personne, disque plein, conteneur périmé, retour arrière) | trois exercices réussis et chronométrés sur le client des exercices (instant donné, export, panne brutale), plus une bascule de lignée interrompue ; les cibles de 2.2 tenues ; la fenêtre réelle de restauration mesurée |
+| **4. Migration du plan de données** | 6.2, 6.3 | la route de migration et le service `migration` ; le canari ; un compte rendu de réconciliation par client | le retour arrière joué sur le canari ; tous les clients sur l'option B ; 0 écart de réconciliation ; 14 jours sans incident |
+| **5. Atelier** | 6.4 | l'atelier sur l'option B, avec Stripe confirmé et rattrapé | 14 jours sans incident ; pilotage et abonnements inchangés |
+| **6. Console** | 6.5 | la console sur l'option B | 14 jours sans incident ; connexion, double authentification et administration inchangées |
+| **7. Retrait de Neon** | 6.6 | les exports finaux archivés ; le projet supprimé sur accord | plus aucune dépendance à Neon dans le dépôt |
+
+## 8. Les décisions (ADR)
+
+Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajoute ici (ADR-008, et ainsi de suite).
+
+### ADR-001 : le magasin des données
+
+- **Décision** : une base SQLite sur le disque du conteneur de chaque propriétaire, recopiée en continu par Litestream vers R2 (option B).
+- **Contexte** : une base par client, un seul écrivain, données de personnes, juridictions UE et États-Unis, croissance par les conversations.
+- **Hypothèses** : la place libre sur le disque suffit, avec la rétention ; le RPO de 2.2 est acceptable.
+- **Alternatives** : A (mesurée et écartée), C, D, E (section 4).
+- **Justification** : instructions locales, vraies transactions, résidence par juridiction, aucun provisionnement, coût faible, format ouvert.
+- **Compromis** : le RPO de 2.2 en panne brutale ; une taille bornée par le disque ; une restauration à chaque démarrage ; une dépendance à Litestream.
+- **Risques** : section 9.
+- **Validation** : phase 0 bis ; essais de la phase 1 ; exercices de la phase 3.
+- **Conséquences** : la base n'est lisible que par son conteneur ; toute lecture d'administration passe par une route du noyau.
+
+### ADR-002 : l'accès à R2
+
+- **Décision** : une réserve servie par l'objet, par interception sortante, sans aucune clé dans le conteneur.
+- **Alternatives** : un seau et un jeton R2 par client (cloisonnés, mais une clé dans chaque conteneur et un jeton à créer par client) ; un jeton commun (aucun cloisonnement) ; l'API S3 de R2 en direct (les mêmes défauts).
+- **Justification** : cloisonnement par construction, aucun provisionnement, le bail au même endroit ; prouvée sur le banc.
+- **Compromis** : un sous-ensemble de S3 à maintenir, strict, lié à ce qu'emploie Litestream ; l'interception autorise le conteneur, pas Litestream seul (5.4).
+- **Validation** : la capture des opérations de Litestream, puis un aller et retour réel en intégration continue, à chaque mise à jour de Litestream.
+
+### ADR-003 : la stratégie de migration
+
+- **Décision** : une bascule hors ligne client par client, avec webhooks gardés, une réconciliation par empreintes après une vraie restauration depuis R2, et un retour arrière par la copie inverse dans des tables vidées.
+- **Alternatives** : double écriture ; capture des changements de Postgres ; bascule de tous les clients d'un coup.
+- **Justification** : le plus simple qui ne perde rien ; l'outil d'export et d'import existe ; le rayon d'impact reste d'un client.
+- **Compromis** : quelques minutes sans réponse par client (messages gardés, réponses différées).
+- **Validation** : le retour arrière joué sur le canari ; une réconciliation à zéro écart à chaque vague.
+
+### ADR-004 : l'atelier et la console
+
+- **Décision** : le même modèle que les clients, chacun dans son conteneur, sa recopie dans son dossier.
+- **Alternatives** : D1 pour l'atelier (la lecture directe par les Workers, dont personne n'a besoin aujourd'hui) ; garder Neon (écarté par Julien).
+- **Justification** : un seul modèle, un seul outil, les mêmes exercices.
+- **Réexamen** : si un Worker doit lire les données de l'atelier, ou si les écritures de sécurité de la console ne peuvent pas être confirmées par la recopie, D1 redevient candidat.
+
+### ADR-005 : sauvegardes et archives
+
+- **Décision** : la recopie continue de Litestream pour la reprise et la restauration à un instant donné ; un export logique quotidien et mensuel, chiffré, dans un seau verrouillé, indépendant de Litestream.
+- **Alternatives** : Litestream seul (un seul format, un seul outil) ; les instantanés de conteneur (en bêta, pas continus).
+- **Justification** : deux mécanismes indépendants ; l'export couvre aussi la portabilité et le changement de zone.
+- **Compromis** : les deux vivent dans le même compte Cloudflare (question 7).
+- **Validation** : les exercices mensuels.
+
+### ADR-006 : Litestream et sa version
+
+- **Décision** : Litestream 0.5.18, épinglé par son empreinte SHA-256 publiée par GitHub, installé à la construction de l'image.
+- **Alternatives** : Litestream 0.3.13 (aucune empreinte publiée, ancienne lignée) ; LiteFS (un système de fichiers FUSE et un service de bail, inadaptés à ces conteneurs) ; une recopie écrite par nous (risquée) ; les instantanés de conteneur (en bêta, pas continus).
+- **Mise à jour** : lire les notes de version, refaire la capture des opérations et l'aller et retour de l'intégration continue, un exercice sur le banc, puis épingler la nouvelle empreinte.
+
+### ADR-007 : un seul écrivain, le bail
+
+- **Décision** : un bail tiré par l'objet à chaque démarrage et posé dans les props des interceptions ; l'attente des écritures en cours avant tout nouveau bail ; le témoin ; l'arrêt du conteneur dont le bail est retiré (5.4).
+- **Alternatives** : un mandat demandé par l'amorce et porté dans l'identifiant de clé (écarté à la relecture : tout processus du conteneur peut le demander ou le falsifier) ; une époque seule, comme sur le banc (une écriture en cours au moment du changement passe encore) ; compter sur un conteneur par objet (aucune garantie écrite de la plateforme) ; un fichier de verrou dans R2 (des écritures conditionnelles à gérer, alors que la réserve passe déjà par l'objet).
+- **Validation** : les essais du bail en phase 1.
+
+## 9. Le registre des risques
+
+| N° | Risque | Probabilité | Impact | Parade | Responsable |
+|---|---|---|---|---|---|
+| R1 | Panne brutale : une perte dans le RPO de 2.2 | certaine à long terme | faible à moyen | RPO accepté ; arrêt doux en routine ; écritures critiques confirmées | Julien |
+| R2 | Restauration refusée au démarrage, donc conteneur indisponible | faible | fort | alerte, webhooks gardés, déroulé de reprise, exercices | Julien |
+| R3 | Deux écrivains, ou une écriture en cours au changement de bail | faible | fort | le bail (5.4) et ses essais | Julien |
+| R4 | Base plus grosse que le disque, ou restauration trop longue | faible | moyen | seuils, rétention, `standard-1` | Julien |
+| R5 | Écarts de sémantique entre SQLite et Postgres | moyenne | moyen | contraintes `CHECK` ; essais sur les deux moteurs | Julien |
+| R6 | Bascule de lignée mal faite après une restauration | moyenne | moyen | lignée « en préparation », témoin, exercice d'interruption | Julien |
+| R7 | Bascule pendant un appel par API | faible | faible | prévenir ; créneau creux | Julien |
+| R8 | Dépendance à une seule plateforme | certaine | moyen | format ouvert (SQLite, LTX), export JSONL, code bi-moteur ; zone suisse et installation chez le client sur Postgres | Thomas |
+| R9 | Un conteneur repart sur Neon pendant la copie | certaine sans parade | fort | gel testé en premier ; droit d'écriture Neon retiré dès le gel | Julien |
+| R10 | Retour arrière qui fait revenir des lignes supprimées, ou qui casse une séquence | certaine sans parade | fort | import dans des tables vidées, séquences, registre d'effacements ; joué sur le canari | Julien |
+| R11 | Versions différentes de l'objet, de la réserve et de l'image | certaine | moyen | vérification des versions ; échange compatible sur une version d'écart | Julien |
+| R12 | Base Neon de la console supprimée avant sa migration | faible | fort | console en phase 6, avant le retrait | Julien |
+| R13 | Dépendance à Litestream, ou écart entre la réserve et ses opérations après une mise à jour | certaine | moyen | version épinglée ; capture et aller et retour en intégration continue ; exports indépendants | Julien |
+| R14 | Le mode de placement `default`, déprécié, sert la porte et la console | certaine | moyen | suivre les annonces de Cloudflare ; passage au mode `durable_object` dans un chantier à part | Julien |
+| R15 | Effacement d'une personne défait par une restauration ou un retour arrière | moyenne | fort | registre d'effacements rejoué | Julien |
+| R16 | Un processus du conteneur atteint la réserve | faible | moyen | refus des noms internes, clés bornées, exports verrouillés ; ADR de phase 1 | Julien |
+| R17 | Arrêt par la plateforme sans SIGTERM, ou trop court | faible | moyen | mesure en phase 1 ; RPO de 2.2 dans le pire cas | Julien |
+| R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | recopie confirmée, ou D1 (question 4) | Julien |
+
+## 10. Les questions pour Julien
+
+1. Les cibles de 2.2 conviennent-elles ? Le RPO est accepté ; restent les autres lignes.
+2. Les rétentions de 2.2, à écrire dans la politique de confidentialité : 180 jours dans la base pour les tours et le fil, 7 jours de restauration à un instant donné, 35 jours d'exports quotidiens, 12 mois d'exports mensuels ?
+3. Le créneau de bascule de Four Seasons, et faut-il prévenir les clients branchés par API ?
+4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ?
+5. La date de suppression du projet Neon et de la base de la console.
+6. La création des seaux de production (`megga-recopies-eu`, `megga-recopies-us`, `megga-exports-eu`, `megga-exports-us`), de leurs verrous et de leurs règles de cycle de vie.
+7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ?
+8. Le banc sert aux mesures de la phase 1 : le supprimer à la fin de celle-ci ?
+9. La création du client des exercices et du canari, deux cellules de `megga-agents` sans donnée réelle.
+
+## 11. Références
+
+Consultées les 27 et 28.11.2026.
+
+- Litestream : configuration, restauration, recopie, socket de contrôle, conseils, stockages compatibles S3, fonctionnement : https://litestream.io/reference/config/ , https://litestream.io/reference/restore/ , https://litestream.io/reference/replicate/ , https://litestream.io/reference/ipc/ , https://litestream.io/tips/ , https://litestream.io/guides/s3-compatible/ , https://litestream.io/how-it-works/
+- Litestream, release v0.5.18, empreintes de ses binaires et code source : https://github.com/benbjohnson/litestream/releases/tag/v0.5.18
+- Cloudflare, conteneurs : trafic sortant et interceptions, accès aux liaisons, limites, placement, mode de placement, API du conteneur dans l'objet, images, déploiements progressifs : https://developers.cloudflare.com/containers/configuration/outbound-traffic/ , https://developers.cloudflare.com/containers/configuration/workers-connections/ , https://developers.cloudflare.com/containers/platform/limits/ , https://developers.cloudflare.com/containers/concepts/placement/ , https://developers.cloudflare.com/containers/configuration/scheduling-policy/ , https://developers.cloudflare.com/containers/api/durable-object-container/ , https://developers.cloudflare.com/containers/guides/image-management/ , https://developers.cloudflare.com/containers/platform-details/rollouts/
+- Cloudflare, Durable Objects : stockage, limites, tarifs, alarmes, lieu des données : https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/ , https://developers.cloudflare.com/durable-objects/platform/limits/ , https://developers.cloudflare.com/durable-objects/platform/pricing/ , https://developers.cloudflare.com/durable-objects/api/alarms/ , https://developers.cloudflare.com/durable-objects/reference/data-location/
+- Cloudflare, R2 : lieu des données, API des Workers, verrous de seau : https://developers.cloudflare.com/r2/reference/data-location/ , https://developers.cloudflare.com/r2/api/workers/workers-api-reference/ , https://developers.cloudflare.com/r2/buckets/bucket-locks/
+- Cloudflare, D1, limites : https://developers.cloudflare.com/d1/platform/limits/
+- Martin Kleppmann et Chris Riccomini, *Designing Data-Intensive Applications*, 2e édition, O'Reilly (réplication, cohérence, transactions).
+- Alex Petrov, *Database Internals*, O'Reilly (journal d'écriture anticipée).
+- AWS Well-Architected Framework, pilier Fiabilité, et l'architecture en cellules : https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html
+- Google, *Site Reliability Engineering* (SLI, SLO, budget d'erreur).
+- Référentiel interne : *Database Architect Knowledge Base* (Thomas, 2026).
+
+## 12. Historique
+
+- **27.11.2026** : le plan de Thomas, option A, une passerelle SQL vers l'objet de chaque client (PR 251).
+- **28.11.2026, première relecture** : banc séparé de la production, gel étanche, retour arrière, console comprise, Four Seasons sur l'accord de Julien.
+- **28.11.2026, phase 0** : l'option A écartée sur la mesure ; Julien choisit l'option B. **Phase 0 bis** : l'option B prouvée sur le banc ; le plan est réécrit pour elle.
+- **28.11.2026, relecture en trois parties** (sûreté des données, sécurité, cohérence) : le mandat devient le bail, avec l'attente des écritures en cours et le témoin ; la restauration se vérifie contre le témoin ; l'arrêt doux passe par `/interne/vider` et un délai d'arrêt réglé ; les noms des propriétaires prennent une famille et une incarnation ; la juridiction vient de la classe ; les exports sont rangés pour deux règles de verrou, avec des règles de cycle de vie ; le retour arrière importe dans des tables vidées ; les tables de Litestream sont écartées ; les écritures critiques sont confirmées ; la réserve devient une liste blanche stricte.

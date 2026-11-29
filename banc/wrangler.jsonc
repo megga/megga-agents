@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Le banc de la base (phase 0 et 0 bis, docs/base-cloudflare/phase-0.md). Jamais le Worker « megga-agents ».
+  // Aucun client réel. Déployé sur l'accord de Julien (28.11.2026).
+  "name": "megga-agents-banc",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  // L'adresse workers.dev sert seulement les commandes du banc, derrière le jeton BANC_JETON (secret).
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Les programmes du conteneur partent dans son environnement : ils sont lus comme du texte.
+  "rules": [{ "type": "Text", "globs": ["**/*.py"], "fallthrough": true }],
+  // Une image publique : aucun Docker sur la machine qui déploie. « basic », comme les conteneurs des clients.
+  "containers": [
+    {
+      "class_name": "Cellule",
+      "image": "docker.io/library/python:3.12-slim",
+      "instance_type": "basic",
+      "max_instances": 3,
+      "constraints": { "jurisdiction": "eu" }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "CELLULES", "class_name": "Cellule" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cellule"] }],
+  // Option B (phase 0 bis) : la recopie de la base du conteneur, dans un seau en juridiction UE, un dossier par client.
+  // Le conteneur n'a aucune clé : il passe par l'interception http://r2.megga, que sert l'entrée « Reserve ».
+  "r2_buckets": [{ "binding": "RESERVE", "bucket_name": "megga-agents-banc", "jurisdiction": "eu" }],
+  // Litestream, vérifié par son empreinte publiée par GitHub (release v0.5.18, linux-x86_64) avant d'être exécuté.
+  "vars": {
+    "LITESTREAM_VERSION": "0.5.18",
+    "LITESTREAM_SHA256": "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea"
+  }
+  // Secrets : BANC_JETON (le jeton des commandes), NEON_HOTE (hôte et port de Neon, sans identifiant, pour la
+  // comparaison de latence). Variable : BANC_REENREGISTRER=0 pour l'essai de l'interception après un déploiement.
+}
