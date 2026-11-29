@@ -160,6 +160,44 @@
       "title": "Clone",
       "type": "object"
     },
+    "Collegue": {
+      "additionalProperties": false,
+      "description": "Un collègue de l'agent (Config.collegues) : un agent du même client, avec son prénom et son métier, à qui\nl'agent pose des questions (noyau/echanges.py). Il n'a pas de numéro et n'écrit à personne.",
+      "properties": {
+        "consignes": {
+          "default": "",
+          "maxLength": 8000,
+          "title": "Consignes",
+          "type": "string"
+        },
+        "metier": {
+          "maxLength": 200,
+          "minLength": 3,
+          "title": "Metier",
+          "type": "string"
+        },
+        "outils": {
+          "default": [],
+          "items": {
+            "const": "immobilier",
+            "type": "string"
+          },
+          "title": "Outils",
+          "type": "array"
+        },
+        "prenom": {
+          "pattern": "^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’ -]{0,39}$",
+          "title": "Prenom",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prenom",
+        "metier"
+      ],
+      "title": "Collegue",
+      "type": "object"
+    },
     "Gestion": {
       "additionalProperties": false,
       "description": "La gestion du site du client (son API /api/gestion), que les outils des packs appellent au nom d'un\ngestionnaire. La clé est un secret (GESTION_CLE), jamais ici. `sites` : les biens dont l'identifiant\ncommence par ce préfixe ont leur propre site.",
@@ -686,7 +724,8 @@
               "accueil",
               "marche",
               "travail",
-              "connecteurs"
+              "connecteurs",
+              "collegues"
             ],
             "type": "string"
           },
@@ -923,6 +962,15 @@
         }
       ],
       "default": null
+    },
+    "collegues": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Collegue"
+      },
+      "default": {},
+      "maxProperties": 8,
+      "title": "Collegues",
+      "type": "object"
     },
     "composio": {
       "anyOf": [
