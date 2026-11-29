@@ -309,6 +309,9 @@ async function noterDoubleAuthentification(b: Base, u: { id: string; email: stri
 /** La session attend-elle le code reçu par e-mail (un membre de l'équipe entré par son mot de passe seul) ? */
 export const codeMailAttendu = (s: { session: unknown } | null | undefined): boolean => !!(s?.session as { codeAttendu?: unknown } | undefined)?.codeAttendu;
 
+/** Le refus d'un geste sur le compte tant que la session attend le code reçu par e-mail. */
+export const CODE_MAIL_ATTENDU = "CODE_MAIL_ATTENDU";
+
 /** La page où un membre de l'équipe entre le code reçu par e-mail. */
 export const PAGE_CODE_MAIL = "/admin/connexion/code-mail";
 
@@ -324,6 +327,13 @@ async function attendCodeMail(b: Base, utilisateur: string, ctx: { path?: string
   if (ctx.path === "/change-password" && actuelle?.session && !actuelle.session.codeAttendu) return false;
   return true;
 }
+
+/**
+ * Ce qu'une session qui attend le code reçu par e-mail ne peut pas faire sur le compte : poser ou retirer un facteur fort (sinon
+ * le mot de passe seul en poserait un, puis entrerait par lui sans code), changer le mot de passe, le nom ou l'adresse, fermer
+ * des sessions, lier un fournisseur. Se déconnecter reste permis.
+ */
+const CHEMINS_SANS_CODE_MAIL = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions", "/link-social"];
 
 /** Comment une connexion s'est faite, selon la route qui l'a finie. */
 const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
@@ -590,6 +600,11 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Une session qui attend le code reçu par e-mail ne touche pas au compte (CHEMINS_SANS_CODE_MAIL).
+        if (CHEMINS_SANS_CODE_MAIL.includes(ctx.path)) {
+          const attente = await getSessionFromCtx(ctx).catch(() => null);
+          if (codeMailAttendu(attente)) throw new APIError("FORBIDDEN", { code: CODE_MAIL_ATTENDU, message: TA.codeMailAttendu });
+        }
         // Lier Google, Microsoft ou Apple (Comptes liés) : un clone fini seulement, jamais un membre de l'équipe ni un compte
         // qui attend « Presque fini » ; la preuve d'identité de moins de 10 minutes, toujours ; puis la liaison voulue est
         // inscrite dans l'état du parcours, côté serveur : la seule qui ouvre Microsoft et Apple sur ce compte (politiqueFournisseur).

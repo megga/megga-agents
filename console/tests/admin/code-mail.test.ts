@@ -2,9 +2,10 @@ import { betterAuth } from "better-auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as changerNom } from "@/app/api/admin/compte/route";
 import { POST as codeMail } from "@/app/api/equipe/code-mail/route";
+import { accesAccueil } from "@/lib/accueil";
 import { gardePage } from "@/lib/admin/garde";
 import { TA } from "@/lib/admin/textes";
-import { codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
+import { CODE_MAIL_ATTENDU, codeMailAttendu, optionsAuth, PAGE_CODE_MAIL } from "@/lib/auth";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./aides";
@@ -107,6 +108,35 @@ describe("le code reçu par e-mail de l'équipe", () => {
     // L'admin s'ouvre ; le code ne vaut plus une seconde fois, la session ne l'attend plus.
     expect((await nom(cookie)).status).toBe(200);
     expect((await appel(cookie, { geste: "verifier", code })).status).toBe(409);
+  });
+
+  it("en attente du code : ni facteur fort, ni mot de passe, ni nom, ni l'espace d'un client", async () => {
+    const id = await inscrire("chef@megga.test");
+    await membre(etat.db, { utilisateur: id, role: "superadmin" });
+    const cookie = await connecter("chef@megga.test");
+    const geste = async (chemin: string, corps: unknown) => {
+      const r = await auth.handler(new Request(`http://localhost/api/auth${chemin}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost", cookie },
+        body: JSON.stringify(corps),
+      }));
+      return { statut: r.status, code: ((await r.json().catch(() => ({}))) as { code?: string }).code };
+    };
+    // Sinon, le mot de passe seul poserait l'application ou une clé, puis entrerait par elle sans code.
+    for (const [chemin, corps] of [
+      ["/two-factor/enable", { password: MDP }],
+      ["/change-password", { currentPassword: MDP, newPassword: "un-autre-mot-de-passe" }],
+      ["/update-user", { name: "Intrus" }],
+      ["/revoke-other-sessions", {}],
+    ] as const) expect(await geste(chemin, corps), chemin).toEqual({ statut: 403, code: CODE_MAIL_ATTENDU });
+    const cle = await auth.handler(new Request("http://localhost/api/auth/passkey/generate-register-options", { headers: { origin: "http://localhost", cookie } }));
+    expect([cle.status, ((await cle.json()) as { code?: string }).code]).toEqual([403, CODE_MAIL_ATTENDU]);
+    expect(codeMailAttendu(await lireSession(cookie))).toBe(true);
+    // Les routes de l'espace d'un client, comme celles de l'admin.
+    await expect(accesAccueil(new Request("http://localhost/api/accueil/garage-essai", { headers: { cookie } }), "garage-essai")).rejects.toMatchObject({
+      statut: 401,
+      message: TA.codeMailAttendu,
+    });
   });
 
   it("refuse un autre site, une session absente, et un compte qui n'est pas membre", async () => {
