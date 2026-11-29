@@ -6,18 +6,19 @@ quand on déploie une nouvelle image pendant qu'elle écrit.
 Un tour court environ toutes les 1,4 s (une pause de 1,2 s, plus le relevé), chacun d'une personne parmi soixante (sous
 les limites de la clé du banc et par personne), pendant que l'opérateur déploie le banc avec une image changée (wrangler
 deploy). L'état de la cellule est relevé à chaque tour : la santé du noyau (le statut, la révision, l'écart de recopie) et
-l'heure de son dernier démarrage. Le scénario note chaque coupure (la santé muette, puis revenue) ; un relevé que le banc
-lui-même n'a pas servi n'en est pas une. Avec « arrêt doux après », il demande à cet instant l'arrêt doux de la porte : la
-coupure d'un redémarrage voulu. Il s'arrête à la durée maximale, ou 90 s après la fin d'une coupure d'au moins deux
-relevés.
+l'heure de son dernier démarrage. Le scénario note chaque coupure (la santé muette, puis revenue), avec les statuts vus ;
+un relevé que le banc lui-même n'a pas servi (une erreur de réseau, 401 ou 404) n'en est pas une, mais un 500 rendu par
+l'objet de la cellule, ou un délai dépassé, en est une. Avec « arrêt doux après », il demande à cet instant l'arrêt doux
+de la porte : la coupure d'un redémarrage voulu, comptée depuis la fin de l'arrêt doux. Il s'arrête à la durée maximale,
+ou 90 s après la fin d'une coupure d'au moins cinq relevés (un accroc plus court ne l'arrête pas).
 
-À la fin, chaque personne relit ses messages dans la base : chaque tour acquitté doit y être, tour par tour (le texte
-porte l'étiquette du passage et le numéro du tour). Un banc qui ne rend pas encore les textes (compter, avant la PR 269)
-ne permet qu'un compte par personne, depuis les comptes du début : un tour acquitté perdu et un tour en échec écrit, pour
-la même personne, s'y annulent (« compte » le dit).
+À la fin, chaque personne relit ses messages dans la base : chaque tour acquitté doit y être, une seule fois, tour par
+tour (le texte porte l'étiquette du passage et le numéro du tour). Un banc qui ne rend pas encore les textes (compter,
+avant la PR 269) ne permet qu'un compte par personne, depuis les comptes du début : un tour acquitté perdu et un tour en
+échec écrit, pour la même personne, s'y annulent (« compte » le dit).
 
 Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes, des numéros de tours, des statuts. Le jeton ne
-part que vers le banc (https, megga-agents-banc.….workers.dev).
+part que vers un Worker nommé megga-agents-banc, en https, sur workers.dev.
 """
 
 from __future__ import annotations
@@ -30,10 +31,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 PERSONNES = 60
 LIMITE_COMPTER = 200  # compter lit au plus 200 messages par personne (banc/src/phase1.js)
+COUPURE_MIN = 5  # relevés muets de suite pour une coupure qui compte (environ 7 s)
 
 
 def adresse_du_banc(url: str) -> str:
@@ -81,13 +84,19 @@ class Banc:
 
 
 def releve(b: Banc, cellule: str) -> dict:
-    """La santé de la cellule. « banc » : le banc lui-même n'a pas répondu (pas une coupure de la cellule)."""
+    """La santé de la cellule. « banc » : le banc lui-même n'a pas répondu (une erreur de réseau, 401 ou 404) ; un autre
+    relevé raté (un 500 de l'objet de la cellule, un délai dépassé) garde son statut et compte comme une coupure."""
     debut = time.time()
     e = b.appel(cellule, "etat", delai=8)
-    sante = e.get("sante") or {}
+    if "sante" in e:
+        sante, banc = e.get("sante") or {}, False
+        statut = sante.get("statut")
+    else:
+        sante, statut = {}, e.get("statut")
+        banc = e.get("erreur") == "URLError" or statut in (401, 404)
     corps = sante.get("corps") or {}
     base = corps.get("base") or {}
-    return {"debut": debut, "banc": "sante" not in e, "statut": sante.get("statut"), "revision": corps.get("revision"),
+    return {"debut": debut, "banc": banc, "statut": statut, "revision": corps.get("revision"),
             "demarre_ms": (e.get("options") or {}).get("demarre_ms"), "ecart_s": base.get("ecart_s"), "txid": base.get("txid"),
             "txid_recopie": base.get("txid_recopie")}
 
@@ -115,7 +124,7 @@ def principal(argv: list[str]) -> dict:
         with verrou:
             tours.append({"n": n, "personne": n % PERSONNES, "debut": debut, "fin": time.time(), "statut": m.get("statut")})
 
-    # Les coupures : [début (le départ du premier relevé muet), fin (le premier relevé revenu), relevés muets].
+    # Les coupures : [début (le départ du premier relevé muet), fin (le premier relevé revenu), relevés muets, statuts vus].
     fils, n, coupures, doux_fait = [], 0, [], None
     while time.time() - t0 < duree:
         f = threading.Thread(target=tour, args=(n,), daemon=True)
@@ -134,11 +143,12 @@ def principal(argv: list[str]) -> dict:
             if x["statut"] != 200:
                 if ouverte:
                     coupures[-1][2] += 1
+                    coupures[-1][3].add(x["statut"])
                 else:
-                    coupures.append([x["debut"], None, 1])
+                    coupures.append([x["debut"], None, 1, {x["statut"]}])
             elif ouverte:
                 coupures[-1][1] = time.time()
-        finies = [c for c in coupures if c[1] is not None and c[2] >= 2]
+        finies = [c for c in coupures if c[1] is not None and c[2] >= COUPURE_MIN]
         if finies and time.time() - finies[0][1] > 90:
             break
         time.sleep(1.2)  # un tour toutes les 1,4 s environ : sous la limite de la clé du banc (60 par minute)
@@ -147,12 +157,15 @@ def principal(argv: list[str]) -> dict:
     r["fin"] = time.strftime("%H:%M:%S", time.gmtime())
     fin_doux = doux_fait.pop("fin") if doux_fait else None
     r["arret_doux"] = doux_fait
-    r["coupures"] = [{"debut_s": round(c[0] - t0, 1), "fin_s": round(c[1] - t0, 1) if c[1] else None, "releves_muets": c[2]} for c in coupures]
+    r["coupures"] = [{"debut_s": round(c[0] - t0, 1), "fin_s": round(c[1] - t0, 1) if c[1] else None, "releves_muets": c[2],
+                      "statuts": sorted(c[3], key=str)} for c in coupures]
     r["releves_du_banc_rates"] = sum(1 for _, x in etats if x["banc"])
-    longue = next((c for c in coupures if c[2] >= 2), coupures[0] if coupures else None)
+    longue = next((c for c in coupures if c[2] >= COUPURE_MIN), coupures[0] if coupures else None)
     r["coupure"] = {"debut_s": round(longue[0] - t0, 1) if longue else None, "fin_s": round(longue[1] - t0, 1) if longue and longue[1] else None}
-    if longue and longue[1] and fin_doux:
-        r["coupure"]["depuis_fin_arret_doux_s"] = round(longue[1] - fin_doux, 1)
+    if fin_doux:
+        # La coupure de l'arrêt doux : la première qui commence après lui, jamais une coupure d'avant.
+        apres = next((c for c in coupures if c[2] >= COUPURE_MIN and c[1] and c[0] >= fin_doux), None)
+        r["arret_doux"]["coupure_depuis_fin_s"] = round(apres[1] - fin_doux, 1) if apres else None
     acquittes = [t for t in tours if t["statut"] == 200]
     r["tours"] = {"envoyes": len(tours), "acquittes": len(acquittes),
                   "statuts": {s: sum(1 for t in tours if t["statut"] == s) for s in sorted({t["statut"] for t in tours}, key=str)}}
@@ -175,11 +188,12 @@ def principal(argv: list[str]) -> dict:
         r["compte"] = "impossible"
     elif par_tour:
         r["compte"] = "tour par tour"
-        ecrits = {int(t.split()[2]) for p in range(PERSONNES) if p not in illisibles for t in lus[p]["textes"]
-                  if len(t.split()) == 3 and t.split()[:2] == ["r45", etiquette] and t.split()[2].isdigit()}
+        ecrits = Counter(int(t.split()[2]) for p in range(PERSONNES) if p not in illisibles for t in lus[p]["textes"]
+                         if len(t.split()) == 3 and t.split()[:2] == ["r45", etiquette] and t.split()[2].isdigit())
         lisibles = [t for t in tours if t["personne"] not in illisibles]
         r["acquittes_perdus"] = sorted(t["n"] for t in lisibles if t["statut"] == 200 and t["n"] not in ecrits)
         r["ecrits_sans_acquittement"] = sorted(t["n"] for t in lisibles if t["statut"] != 200 and t["n"] in ecrits)
+        r["ecrits_en_double"] = sorted(n for n, k in ecrits.items() if k > 1)
     else:
         r["compte"] = "par personne (des pertes et des surplus d'une même personne s'annulent)"
         vus = {p: lus[p]["recus"] - avant[p] for p in range(PERSONNES) if p not in illisibles}
@@ -200,5 +214,6 @@ def principal(argv: list[str]) -> dict:
 if __name__ == "__main__":
     resultat = principal(sys.argv)
     print(json.dumps({k: resultat.get(k) for k in ("debut", "fin", "demarrage", "deja_la", "arret_doux", "coupure", "coupures", "tours", "compte",
-                                                   "acquittes_perdus", "ecrits_sans_acquittement", "en_trop", "comptes_illisibles", "alertes", "gel_final")},
+                                                   "acquittes_perdus", "ecrits_sans_acquittement", "ecrits_en_double", "en_trop",
+                                                   "comptes_illisibles", "alertes", "gel_final")},
                      ensure_ascii=False))

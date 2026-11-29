@@ -1230,13 +1230,16 @@ class AgentClient extends Conteneur {
    */
   async purgerLignees(maintenant = Date.now()) {
     if (maintenant - ((await this.ctx.storage.get("purge_le")) ?? 0) < PURGE_MS) return null;
-    await this.ctx.storage.put("purge_le", maintenant);
     const r = this.recopie();
     const e = await r.charger();
     const { famille, juridiction } = this.constructor;
     const seau = this.env[LIAISONS[juridiction].recopies];
+    // R46 : le nom exigé avant de marquer le passage ; sans lui, le passage est refait à l'alarme suivante, pas un jour
+    // plus tard.
+    const identifiant = seau && e.incarnation ? await this.nomConnu() : null;
+    await this.ctx.storage.put("purge_le", maintenant);
     if (!seau || !e.incarnation) return null;
-    const dossier = dossierDe({ famille, identifiant: await this.nom(), incarnation: e.incarnation });
+    const dossier = dossierDe({ famille, identifiant, incarnation: e.incarnation });
     let fichiers = 0;
     const supprimees = [];
     // Au plafond, la lignée commencée finit le lendemain ; le passage entre quand même au journal, avec les lignées

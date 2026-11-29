@@ -3,13 +3,14 @@
 // premier appel. La réserve et l'entrée des exports joignaient l'objet ainsi : après un redéploiement de la porte, le
 // premier appel d'une cellule de l'option B pouvait venir de Litestream, et la cellule ne savait plus relancer son
 // conteneur (vu sur le banc le 29.11.2026). L'objet garde désormais son nom dans son stockage dès un appel qui le porte, la
-// réserve le joint par son nom, et ce qui a besoin du nom le demande d'abord (nomConnu). Chaque usage du nom et chaque
-// garde a ici son essai (relecture de la PR 269).
+// réserve le joint par son nom, et ce qui a besoin du nom le demande d'abord (nomConnu). Chaque usage du nom, chaque
+// garde et les deux points d'entrée (la réserve, les exports) ont ici leur essai (relectures de la PR 269).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AgentEurope, Atelier } from "../src/agent.js";
 import { releverSiDu } from "../src/releves.js";
-import { objetDe } from "../src/reserve.js";
+import { Reserve, objetDe } from "../src/reserve.js";
+import { Exports } from "../src/exports.js";
 import { clientParId, incarnationDe, inscrireIncarnation } from "../src/annuaire.js";
 
 const AUJOURDHUI = new Date().toISOString().slice(0, 10);
@@ -218,6 +219,23 @@ test("R46 : la réserve et l'entrée des exports joignent l'objet par son nom, v
   assert.throws(() => objetDe(env, { famille: "clients", juridiction: "eu", objet: "id-client-a" }), /objet introuvable/);
 });
 
+test("R46 : les points d'entrée eux-mêmes (Reserve.fetch, Exports.fetch) joignent l'objet par son nom, jamais par idFromString", async () => {
+  const props = { v: 3, famille: "clients", juridiction: "eu", identifiant: "client-a", objet: "id-client-a", dossier: `clients/client-a/${"0".repeat(32)}`, bail: "b", secret: "s".repeat(32), lignee: 1 };
+  for (const [Classe, hote] of [[Reserve, "r2.megga.internal"], [Exports, "exports.megga.internal"]]) {
+    const appels = [];
+    const espace = {
+      idFromName: (n) => (appels.push(["nom", n]), { name: n, toString: () => `id-${n}` }),
+      idFromString: (s) => (appels.push(["chaine", s]), { name: undefined, toString: () => s }),
+      get: (id) => (appels.push(["get", id.name ?? null]), { id }),
+    };
+    const vide = { get: async () => null, head: async () => null, list: async () => ({ objects: [] }), put: async () => null, delete: async () => {} };
+    const r = await new Classe({ props }, { AGENTS_EUROPE: { jurisdiction: () => espace }, RECOPIES_EU: vide, EXPORTS_EU: vide }).fetch(new Request(`http://${hote}/recopie?list-type=2`));
+    await r.body?.cancel();
+    assert.ok(!appels.some(([k]) => k === "chaine"), `${Classe.name} : jamais idFromString`);
+    assert.ok(appels.some(([k, n]) => k === "get" && n === "client-a"), `${Classe.name} : l'objet joint porte son nom`);
+  }
+});
+
 test("R46 : l'atelier et la zone États-Unis passent le contrôle de objetDe ; une famille inconnue et une juridiction croisée sont refusées", () => {
   const ns = (prefixe) => ({ jurisdiction: (j) => ({ idFromName: (n) => ({ name: n, toString: () => `${prefixe}-${j}-${n}` }), get: (id) => ({ id }) }) });
   const env = { AGENTS_EUROPE: ns("eu"), AGENTS_ETATS_UNIS: ns("us"), ATELIER: ns("at") };
@@ -325,6 +343,16 @@ test("R46 : la purge d'une instance sans nom (nom gardé) parcourt le dossier du
   const { a } = cellule(undefined, stock, db, { s });
   assert.deepEqual(await a.purgerLignees(Date.now()), { fichiers: 0, supprimees: [7] });
   assert.deepEqual(s.listes, [`clients/client-a/${INC}/7/`]);
+});
+
+test("R46 : sans nom connu, la purge ne marque pas son passage : l'alarme suivante la refait", async () => {
+  const stock = stockageMemoire();
+  await stock.put("recopie", { active: true, incarnation: INC, inscrite: true, lignee: 8, source: null, temoins: { 8: 3 }, abandonnees: [{ lignee: 7, fermee: 1 }], lignees: { 7: { ouverte: 0, fermee: 1 }, 8: { ouverte: 1, fermee: null } } });
+  const s = seau();
+  const { a } = cellule(undefined, stock, annuaire(INC), { s });
+  await assert.rejects(() => a.purgerLignees(Date.now()), /nom de l'objet inconnu/);
+  assert.equal(stock.m.get("purge_le"), undefined, "le passage n'est pas marqué");
+  assert.deepEqual(s.listes, [], "aucun dossier parcouru");
 });
 
 test("R46 : sans nom connu, restaurer, migrer et revenir refusent d'eux-mêmes, avant d'ouvrir une lignée, un bail ou un gel", async () => {
