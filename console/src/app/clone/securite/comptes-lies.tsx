@@ -77,7 +77,7 @@ export function ComptesLies({ lies, actifs, facteurs, retour }: {
           const l = lies.find((x) => x.fournisseur === f);
           return (
             <li key={f} className="flex items-center gap-3 py-1.5" data-testid={`compte-${f}`}>
-              <span className="trait grid size-10 flex-none place-items-center rounded-[10px] bg-white">
+              <span className="grid size-10 flex-none place-items-center text-ink">
                 <LogoFournisseur fournisseur={f} className="size-5" />
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
