@@ -535,3 +535,72 @@ test("un démarrage attend la fin d'un arrêt doux en cours, puis relance : jama
   assert.deepEqual(o.journal.filter((j) => ["signal", "start"].includes(j[0])).map((j) => j[0]), ["signal", "start"]);
   assert.equal(o.c.running, true, "prêt : le conteneur relancé tourne");
 });
+
+test("un refus commun à tous les webhooks gardés n'en retire aucun : il faut qu'un autre passe pour retirer un refusé (relecture de la phase 4)", async () => {
+  const o = objet();
+  for (let n = 0; n < 30; n++) await o.a.garderWebhookGel(`{"gel":${n}}`, "s");
+  for (let n = 0; n < 5; n++) await o.a.garderWebhook(`{"ordinaire":${n}}`, "s", Date.now());
+  // Le secret de Meta changé pendant le gel : le noyau refuse toutes les signatures gardées (401).
+  let secretRepare = false;
+  const vus = rejeu(o, async () => (secretRepare ? new Response("ok") : new Response("signature", { status: 401 })));
+  await assert.rejects(o.a.rejouerWebhooks("jeton"));
+  assert.equal(await o.a.webhooksGardes(), 35, "rien n'est retiré");
+  const gel = vus.filter((x) => x.includes('"gel"')).length;
+  assert.ok(gel <= 11, `le rejeu du gel s'arrête après une suite de refus (${gel} appels)`);
+  assert.equal(vus.filter((x) => x.includes('"ordinaire"')).length, 5, "la liste ordinaire a sa propre suite : elle est tentée (I3)");
+  assert.ok(alertesWebhooks(o).some((m) => /sans qu'aucun autre passe : gardés/.test(m)), alertesWebhooks(o).join(" | "));
+  // Le secret reposé : tout passe, dans l'ordre.
+  secretRepare = true;
+  vus.length = 0;
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.deepEqual(vus.slice(0, 2), ['{"gel":0}', '{"gel":1}']);
+  assert.equal(vus.length, 35);
+});
+
+// La signature d'un webhook de Meta, comme Meta la calcule (HMAC-SHA256 du corps avec le secret de l'application).
+async function signer(corps, secret) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const h = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(corps)));
+  return `sha256=${[...h].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+test("une rotation du secret de Meta pendant un gel : les webhooks signés avec l'ancien sont retirés sans bloquer les suivants (relecture de la phase 4)", async () => {
+  const o = objet({ env: { META_APP_SECRET: "nouveau-secret" } });
+  // Douze webhooks reçus avant la rotation (signés avec l'ancien secret), puis quatre après, sous le même gel.
+  for (let n = 0; n < 12; n++) await o.a.garderWebhookGel(`{"ancien":${n}}`, await signer(`{"ancien":${n}}`, "ancien-secret"));
+  for (let n = 0; n < 4; n++) await o.a.garderWebhookGel(`{"nouveau":${n}}`, await signer(`{"nouveau":${n}}`, "nouveau-secret"));
+  await o.a.garderWebhook('{"ordinaire":0}', await signer('{"ordinaire":0}', "nouveau-secret"), Date.now());
+  const vus = rejeu(o, async (corps) => (corps.includes("ancien") ? new Response("signature", { status: 401 }) : new Response("ok")));
+  await o.a.rejouerWebhooks("jeton");
+  assert.deepEqual(vus, [0, 1, 2, 3].map((n) => `{"nouveau":${n}}`).concat(['{"ordinaire":0}']), "les anciens ne partent pas au noyau ; les nouveaux, dans l'ordre");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.ok(![...o.stock.keys()].some((k) => /^gel_webhook_\d+$/.test(k)), "aucun webhook orphelin");
+  assert.ok(alertesWebhooks(o).some((m) => /12 webhook\(s\) gardé\(s\) signé\(s\) avec un ancien secret de Meta/.test(m)), alertesWebhooks(o).join(" | "));
+});
+
+test("les refus mis de côté : retirés à la première acceptation, la suite remise à zéro ; le début ne passe jamais un webhook de côté (relecture de la phase 4)", async () => {
+  const o = objet();
+  // Neuf refusés, un accepté, neuf refusés, un accepté : tout passe (la suite repart de zéro après chaque preuve).
+  const motif = [...Array(9).fill("r"), "a", ...Array(9).fill("r"), "a"];
+  for (const [n, x] of motif.entries()) await o.a.garderWebhookGel(`{"n":${n},"x":"${x}"}`, "s");
+  rejeu(o, async (corps) => (corps.includes('"r"') ? new Response("signature", { status: 401 }) : new Response("ok")));
+  await o.a.rejouerWebhooks("jeton");
+  assert.equal(await o.a.webhooksGardes(), 0);
+  assert.ok(![...o.stock.keys()].some((k) => /^gel_webhook_\d+$/.test(k)), "les refusés prouvés sont bien retirés du stockage");
+  // Seulement des refusés au gel, aucune liste ordinaire : gardés, une alerte, et l'appel lève (l'alarme se repose).
+  const p = objet();
+  for (let n = 0; n < 3; n++) await p.a.garderWebhookGel(`{"n":${n}}`, "s");
+  rejeu(p, async () => new Response("pas de WhatsApp", { status: 404 }));
+  await assert.rejects(p.a.rejouerWebhooksGel("jeton", { attente: [], suite: 10, statut: 0 }), "un arrêt sur une suite de refus lève");
+  await assert.rejects(p.a.rejouerWebhooks("jeton"));
+  assert.equal(await p.a.webhooksGardes(), 3);
+  assert.equal(p.stock.get("gel_webhooks_debut") ?? 0, 0, "le début reste sur le premier webhook de côté");
+  assert.ok(alertesWebhooks(p).some((m) => /sans qu'aucun autre passe/.test(m)));
+  // Seulement des refusés dans la liste ordinaire : gardés, et l'appel lève.
+  const q = objet();
+  await q.a.garderWebhook('{"ordinaire":1}', "s", Date.now());
+  rejeu(q, async () => new Response("pas de WhatsApp", { status: 404 }));
+  await assert.rejects(q.a.rejouerWebhooks("jeton"));
+  assert.equal(await q.a.webhooksGardes(), 1);
+});

@@ -56,7 +56,12 @@ def adresse(fichier: str, base: str) -> str:
         url = v.get("DATABASE_URL_UNPOOLED") or v.get("DATABASE_URL") or ""
     if not url:
         raise SystemExit("aucune adresse")
-    return make_url(migration._postgres(url)).set(database=base).render_as_string(hide_password=False)
+    try:
+        u = make_url(migration._postgres(url))
+        u.port  # noqa: B018 (lu pour lever ici)
+    except Exception:  # noqa: BLE001 (le texte de l'erreur cite une partie du mot de passe et l'hôte)
+        raise SystemExit("adresse illisible (un caractère à encoder dans le mot de passe ?)") from None
+    return u.set(database=base).render_as_string(hide_password=False)
 
 
 def proprietaire(url: str) -> str | None:

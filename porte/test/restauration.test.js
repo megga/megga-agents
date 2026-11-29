@@ -1178,3 +1178,18 @@ test("un gel encore en attente d'un démarrage n'arrête pas le service « resta
   assert.equal(o.c.running, true, "le service « restauration » tourne encore");
   assert.equal((await o.a.recopie().charger()).bail?.service, "restauration");
 });
+
+test("un lancement raté du service « restauration » ne laisse rien allumé, et son bail ne sert plus (relecture de la phase 4)", async () => {
+  const o = cellule();
+  await o.a.recopie().activer();
+  await o.a.pret();
+  await ecrire(o.a.recopie(), 1);
+  await o.a.arreterEnDouceur("essai");
+  o.c.interceptOutboundHttp = async () => {
+    throw new Error("panne passagère de la plateforme");
+  };
+  await o.a.restaurer({ export: EXPORT, cle_donnees: CLE_DONNEES });
+  await o.a.alarm();
+  const e = await o.a.recopie().charger();
+  assert.deepEqual([e.restauration.etape, o.c.running, e.bail], ["echec", false, null]);
+});

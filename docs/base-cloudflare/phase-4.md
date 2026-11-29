@@ -351,6 +351,24 @@ Demandée par Julien avant toute fusion : le code propre à la phase 4, jamais r
 
 Suites après les corrections : SQLite avec Litestream 801 réussis, 30 sautés (790 et 27 avant ; les trois de plus demandent Postgres) ; Postgres local avec Litestream 903 réussis, 4 sautés (889 et 4) ; la porte 208 réussis (203). Après la relecture de cette ronde : `tests/test_amorce.py`, avec le vrai Litestream, 38 réussis ; la porte 209 réussis.
 
+### 5.9 Six mineurs de la relecture, corrigés avant tout déploiement (29.11.2026)
+
+Sur l'accord de Julien (« fais ce qu'il y a à faire dans la suite logique »), les mineurs de [relecture-phase-4.md](relecture-phase-4.md) qui peuvent coûter quelque chose en production. Chacun a un essai rouge sur `f343f8ae`, prouvé dans une copie ; les parties qu'une première assertion masquait, par mutation.
+
+| Constat | Correction | Essai |
+|---|---|---|
+| Un refus du noyau commun à tous les webhooks gardés (404 sans numéro, 401) les retirait tous en une alarme, corps compris | un webhook refusé n'est retiré que si le noyau en accepte un autre dans le même rejeu (le refus lui est propre) ; après 10 refus de suite dans une liste, le rejeu de cette liste s'arrête, rien n'est retiré, une alerte le dit ; la liste ordinaire a sa propre suite ; et un webhook signé avec un ancien secret de Meta (une rotation pendant un gel) est retiré sans être envoyé, la porte revérifiant sa signature avec le secret du moment | quatre essais de `gel.test.js` |
+| La surveillance de 24 heures se comptait depuis la bascule : un dégel tardif ne lançait aucun export | elle s'ouvre au premier dégel après la bascule (`a_venir` avant) ; un second dégel ne la relance pas | `migration.test.js` |
+| Un lancement raté après `start()` laissait le conteneur allumé, avec l'adresse Neon et un bail valide | arrêté, son bail retiré (migration et restauration) ; `/_etat` refuse un bail « migration » hors d'une migration | `migration.test.js`, `restauration.test.js` |
+| Une adresse mal encodée faisait sortir la fin du mot de passe et l'hôte dans la raison d'un refus | l'adresse est lue tout de suite, une erreur devient « adresse illisible », dans le service et dans `droits_neon.py` | `test_migration.py` |
+| Le retour arrière écrasait une base Neon qui ne garde aucun propriétaire (R40 disait plus que le code) | le retour exige que la base garde ce client pour propriétaire | `test_migration.py` |
+
+**La relecture de cette ronde**, comme du code neuf, par une relecture indépendante : un **important**, dans la première version de la règle des webhooks. Elle s'arrêtait au onzième refus pour les deux listes ensemble. Après une rotation du secret de Meta pendant un gel, avec au moins 11 webhooks signés avec l'ancien secret, le rejeu se bloquait pour toujours sur eux : les suivants n'étaient jamais rejoués, et la liste ordinaire partait à 24 heures (prouvé par le relecteur). **Corrigé avant tout commit** : la signature revérifiée par la porte (un webhook signé avec l'ancien secret est retiré sans aller au noyau), et une suite de refus par liste. Aussi corrigés : le début du rejeu du gel pouvait rester sur un webhook déjà retiré (le compte des webhooks gardés gonflé) ; six gardes sans essai ; des textes. **Laissé, écrit** : un retour arrière raté avant le premier dégel remplace l'état de la bascule, et la surveillance ne s'ouvre pas au dégel qui suit (rare : un oubli de `droits_neon.py rendre`) ; si un gel revient pendant un rejeu, la porte peut lever une alerte « cause commune » de trop.
+
+**Le compromis, écrit** : un webhook signé avec un ancien secret de Meta est retiré, corps compris : il ne passerait plus jamais (ni à la porte ni au noyau) tant que ce secret n'est pas remis, et le remettre ferait refuser les webhooks de tous les clients. L'alerte dit combien.
+
+Suites : SQLite avec Litestream 802 réussis, 32 sautés ; Postgres local avec Litestream 906 réussis, 4 sautés ; la porte 215 réussis.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :

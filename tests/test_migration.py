@@ -372,6 +372,49 @@ def test_une_raison_ne_cite_jamais_l_adresse(monkeypatch, tmp_path):
     assert json.loads(p.stderr.strip().splitlines()[-1])["raison"].startswith("OperationalError")
 
 
+def test_une_adresse_mal_encodee_ne_sort_jamais_dans_une_raison(monkeypatch, tmp_path):
+    """Relecture de la phase 4 : un « @ » puis un « : » non encodés dans le mot de passe font lever à SQLAlchemy une erreur
+    dont le texte cite la fin du mot de passe et l'hôte ; elle sortait telle quelle dans la raison (le journal, l'historique
+    de la cellule, le fichier des mesures), et dans la sortie de droits_neon.py."""
+    adresse = "postgresql://role:debut@FIN-DU-SECRET:suite@hote-fictif.example.invalid/base"
+    monkeypatch.setenv("DATABASE_URL_NEON", adresse)
+    p = subprocess.run([sys.executable, "-m", "noyau.migration", "copier", f"sqlite:///{tmp_path}/b.db", "essai"], input="{}", capture_output=True,
+                       text=True, cwd=RACINE, env={**os.environ}, timeout=60)
+    assert p.returncode == 1
+    sortie = p.stderr + p.stdout
+    assert "FIN-DU-SECRET" not in sortie and "hote-fictif" not in sortie and "suite" not in sortie, sortie
+    assert "adresse illisible" in json.loads(p.stderr.strip().splitlines()[-1])["raison"]
+    fichier = tmp_path / ".env"
+    fichier.write_text(f"DATABASE_URL={adresse}\n")
+    p = subprocess.run([sys.executable, "-I", "scripts/droits_neon.py", str(fichier), "base", "essai-recopie", "lire"], capture_output=True, text=True,
+                       cwd=RACINE, timeout=60)
+    assert p.returncode != 0
+    sortie = p.stderr + p.stdout
+    assert "FIN-DU-SECRET" not in sortie and "hote-fictif" not in sortie and "adresse illisible" in sortie, sortie
+
+
+def test_le_retour_refuse_une_base_neon_qui_ne_garde_pas_ce_client(neon, tmp_path, monkeypatch):
+    """Relecture de la phase 4 (R40) : le retour vide les tables de la cible. Une base qui ne garde aucun propriétaire (une
+    base de client avant son premier démarrage sur l'image de la phase 4, que désignerait une adresse reposée à la main)
+    était écrasée sans refus, « sans écart » : elle est refusée, comme une base d'un autre client, et rien n'y change."""
+    remplir(neon.url)
+    neon.droit_ecriture(False)
+    local = f"sqlite:///{tmp_path}/base.db"
+    migration.copier(local, "essai-recopie", {})
+    neon.droit_ecriture(True)
+    _executer(neon.url, f"DELETE FROM \"{stockage.SCHEMA}\".megga_reglages WHERE cle = '{stockage.CLE_PROPRIETAIRE}'")
+    neon.oublier()
+    avant = stockage.empreintes(neon.url)
+    with pytest.raises(migration.Refus, match="ne garde aucun propriétaire"):
+        migration.revenir(local, "essai-recopie", {})
+    _executer(neon.url, f"INSERT INTO \"{stockage.SCHEMA}\".megga_reglages (cle, valeur) VALUES ('{stockage.CLE_PROPRIETAIRE}', '\"autre-client\"')")
+    neon.oublier()
+    with pytest.raises(migration.Refus, match="garde un autre propriétaire"):
+        migration.revenir(local, "essai-recopie", {})
+    neon.oublier()
+    assert stockage.comparer(stockage.empreintes(neon.url), avant) == ["megga_reglages"], "seul le propriétaire posé par l'essai a changé"
+
+
 def test_l_adresse_de_lecture_garde_l_option_de_neon():
     u = migration.en_lecture_seule("postgresql://r:p@h/b?sslmode=require&options=endpoint%3Dep-x")
     q = make_url(u).query

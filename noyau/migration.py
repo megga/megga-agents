@@ -73,10 +73,19 @@ def _postgres(url: str) -> str:
 
 
 def adresse_neon() -> str:
-    """L'adresse Neon de la cellule, donnée par l'objet au seul service « migration »."""
+    """L'adresse Neon de la cellule, donnée par l'objet au seul service « migration ». Lue tout de suite : une adresse mal
+    encodée (un « @ » ou un « : » dans le mot de passe) lève une erreur dont le texte cite une partie du mot de passe et
+    l'hôte ; elle devient un refus sans texte (relecture de la phase 4)."""
     url = _postgres(os.environ.get("DATABASE_URL_NEON", ""))
     if not url.startswith("postgresql+psycopg://"):
         raise Refus("DATABASE_URL_NEON : une base Postgres est attendue")
+    try:
+        u = make_url(url)
+        u.port  # noqa: B018 (lu pour lever ici)
+        if not u.host or not u.database:
+            raise ValueError
+    except Exception:  # noqa: BLE001
+        raise Refus("DATABASE_URL_NEON : adresse illisible (un caractère à encoder dans le mot de passe ?)") from None
     return url
 
 
@@ -389,6 +398,14 @@ def revenir(local: str, proprietaire: str, registre: dict) -> dict:
         raise Refus("la base Neon est encore en lecture seule : lui rendre son droit d'écriture (scripts/droits_neon.py rendre) avant le retour")
     if version_des_tables(en_lecture_seule(cible)) is None:
         raise Refus("aucune de nos tables dans la base Neon")
+    # Le retour vide les tables de la cible : elle doit garder ce client pour propriétaire. Une base qui n'en garde aucun
+    # (une base de client avant son premier démarrage sur l'image de la phase 4) serait écrasée par l'import, qui ne
+    # compare que des propriétaires gardés (relecture de la phase 4 ; R40). La copie, elle, l'a posé au premier démarrage.
+    e = stockage.moteur(en_lecture_seule(cible))
+    with e.connect() as c:
+        garde = stockage._proprietaire_lu(c, stockage._tables(e, c))
+    if garde != proprietaire:
+        raise Refus("la base Neon ne garde aucun propriétaire : rien n'est ramené" if garde is None else "la base Neon garde un autre propriétaire : rien n'est ramené")
     with chrono(durees, "empreintes_locale"):
         source = stockage.empreintes(local)
     assainies: dict = {}

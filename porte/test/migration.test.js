@@ -357,9 +357,11 @@ test("l'objet migre une cellule : gel d'abord, copie, vérification, bascule ; l
   assert.equal(base.migrations.at(-1).ok, true);
   assert.equal(base.migrations.at(-1).copie.touchees[0], "megga_fil");
   assert.ok(!JSON.stringify(base).includes("a".repeat(64)), "aucune empreinte dans GET …/base");
-  assert.ok(base.surveillance.en_cours);
+  assert.deepEqual([base.surveillance.a_venir, base.surveillance.en_cours], [true, false], "la surveillance commence au dégel");
   // Le dégel : le service normal sur la base locale, sans l'adresse Neon ; le webhook gardé rejoué.
   await o.a.degeler();
+  const surveillance = (await o.a.base()).surveillance;
+  assert.deepEqual([surveillance.a_venir, surveillance.en_cours], [false, true]);
   await o.a.alarm();
   const normal = o.journal.filter((j) => j[0] === "start").at(-1)[1].env;
   assert.equal(normal.DATABASE_URL, "sqlite:////data/base.db");
@@ -813,4 +815,59 @@ test("le service « migration » ne reçoit que la réserve et l'adresse Neon : 
   assert.deepEqual(Object.keys(env).sort(), ["DATABASE_URL", "DATABASE_URL_NEON", "MEGGA_RECOPIE"]);
   assert.equal(env.DATABASE_URL_NEON, NEON);
   assert.equal(o.journal.filter((j) => j[0] === "interception").length, 1, "la réserve seule, jamais l'entrée des exports");
+});
+
+test("la surveillance de 24 heures se compte depuis le dégel, pas depuis la bascule (relecture de la phase 4)", async () => {
+  const vraie = Date.now;
+  let decalage = 0;
+  Date.now = () => vraie() + decalage;
+  try {
+    const o = cellule();
+    await o.a.geler("migration");
+    await o.a.migrer();
+    await o.a.alarm();
+    await servirEtape(o, copieReussie(1), { txid: 1 });
+    await o.a.alarm();
+    await o.a.alarm();
+    await servirEtape(o, verificationReussie());
+    await o.a.alarm();
+    assert.equal((await o.a.recopie().charger()).migration.etape, "basculee");
+    // La bascule la nuit, le dégel 25 heures plus tard : la surveillance commence alors, avec son export.
+    decalage += 25 * 3_600_000;
+    await o.a.degeler();
+    await o.a.alarm();
+    const base = await o.a.base();
+    assert.equal(base.surveillance.en_cours, true);
+    const exports = o.journal.filter((j) => j[0] === "conteneur" && j[1] === "/interne/exporter").map((j) => JSON.parse(j[2]).genre);
+    assert.ok(exports.includes("quotidien"), "un export juste après le dégel");
+    const dernier = o.stock.m.get("exports").dernier.quand;
+    assert.equal((await o.a.exporterSiDu(dernier + 61 * 60_000))?.genre, "quotidien", "puis chaque heure");
+    // Un second dégel (après un gel pendant la surveillance) ne la relance pas.
+    const depuis = (await o.a.base()).surveillance.depuis;
+    await o.a.geler("un coup d'œil");
+    decalage += 3_600_000;
+    await o.a.degeler();
+    assert.equal((await o.a.base()).surveillance.depuis, depuis);
+  } finally {
+    Date.now = vraie;
+  }
+});
+
+test("un lancement raté du service « migration » ne laisse rien allumé, et son bail ne sert plus (relecture de la phase 4)", async () => {
+  const o = cellule();
+  o.c.interceptOutboundHttp = async () => {
+    throw new Error("panne passagère de la plateforme");
+  };
+  await o.a.geler("migration");
+  await o.a.migrer();
+  await o.a.alarm();
+  const e = await o.a.recopie().charger();
+  assert.deepEqual([e.migration.etape, o.c.running, e.bail], ["echec", false, null]);
+  // Un bail « migration » resté par ailleurs ne sert pas une migration finie (l'amorce la prendrait pour un retour).
+  const { etat } = etatRecopie();
+  await etat.incarnation(undefined);
+  await etat.ouvrirMigration({ proprietaire: "essai" });
+  const b = await etat.nouveauBail("migration");
+  await etat.echouerMigration("essai");
+  assert.deepEqual(await etat.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] }), { ok: false, code: "bail" });
 });

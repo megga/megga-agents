@@ -357,13 +357,13 @@ Le service normal démarre sur la base locale (l'amorce la restaure, vérifiée 
 
 ### 7. Surveiller 24 heures
 
-`GET …/base`, champ `surveillance` : jusqu'à quand, et les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). Suivre l'écart de recopie, les erreurs, la taille, les tours sans réponse (le suivi du client).
+`GET …/base`, champ `surveillance` : elle s'ouvre au premier dégel après la bascule (`a_venir` avant), dure 24 heures (`depuis`, `jusqua`), avec les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). Suivre l'écart de recopie, les erreurs, la taille, les tours sans réponse (le suivi du client).
 
 **Un incident** (une alerte de la base, un tour sans réponse, une écriture perdue) : geler tout de suite, alerter Julien, faire le retour arrière (étape 8), puis une analyse écrite avant de reprendre.
 
 ### 8. Le retour arrière
 
-Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà, sur l'ordre de Julien.
+Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà, sur l'ordre de Julien. La surveillance s'ouvre au dégel : entre la bascule et le dégel, la cellule est gelée et rien ne sert sur l'option B ; un retour arrière y est couvert de même (hypothèse, à confirmer par Julien).
 
 1. Geler (comme à l'étape 2) : l'arrêt doux fait la dernière recopie.
 2. Julien rend le droit d'écriture du rôle Neon :

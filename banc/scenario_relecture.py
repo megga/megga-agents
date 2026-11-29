@@ -1,7 +1,7 @@
 """La relecture des phases 1 à 3 sur la vraie plateforme (docs/base-cloudflare/phase-4.md, 5.6) : deux corrections que le
 Mac ne peut pas prouver.
 
-    .venv/bin/python -I banc/scenario_relecture.py <banc> <fichier du jeton> <suffixe des cellules> <sortie.json> [g1,g1_delai,i4]
+    .venv/bin/python -I banc/scenario_relecture.py <banc> <fichier du jeton> <suffixe des cellules> <sortie.json> [g1,g1_delai,i4,tours_en_route]
 
 G1. Litestream tué (SIGKILL) pendant le service, sous Linux, l'amorce premier processus du conteneur (comme en
 production) : le noyau ne doit plus servir, l'amorce doit sortir en quelques secondes, et le démarrage suivant reprend la
@@ -11,6 +11,10 @@ I4. Sous une charge d'écriture continue, aucun fichier d'un niveau de compactag
 niveau 0 de plus de la fenêtre (FENETRE_TXID, 100) : la borne neuve ne refuse rien de légitime. Mesuré par l'état de
 l'objet (les témoins par niveau), relevé toutes les 2 s, et l'absence de l'alerte recopie_temoin.
 
+Tours en route (relecture de la phase 4, I1). Litestream tué pendant que plusieurs tours longs sont en route (le faux
+Claude répond en 4 s) : aucun tour ne doit être acquitté après le coup, et chaque tour acquitté doit revenir après la
+relance. Avant la correction, le noyau, arrêté par SIGTERM, avait 5 s pour finir ses tours : acquittés, puis perdus.
+
 Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes.
 """
 
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -192,6 +197,71 @@ def i4(b: Banc, cellule: str, duree_s: int = 390) -> dict:
     return r
 
 
+def tours_en_route(b: Banc, cellule: str, tuer_apres_s: int = 40, attente_ms: int = 4000, personnes: int = 10) -> dict:
+    """Des tours longs lancés toutes les 0,5 s, chacun d'une personne parmi `personnes` (la limite par personne), jusqu'à
+    6 s après le coup : plusieurs sont en route au moment où Litestream meurt. Puis, la cellule relancée, les messages de
+    chaque personne comptés par la mémoire d'Agno, contre ceux acquittés."""
+    r: dict = {"cellule": cellule, "tuer_apres_s": tuer_apres_s, "attente_claude_ms": attente_ms}
+    b.appel(cellule, "regler", {"tuer_litestream_s": tuer_apres_s, "litestream_tue_ms": None, "attente_claude_ms": 0})
+    r["demarrage"] = b.lancer(cellule)
+    b.appel(cellule, "regler", {"attente_claude_ms": attente_ms})
+    tours: list[dict] = []
+    verrou = threading.Lock()
+
+    def tour(n: int) -> None:
+        debut = time.time()
+        m = b.appel(cellule, "message", {"texte": f"tour long {n}", "personne": f"patient-i1-{n % personnes}"}, delai=60)
+        with verrou:
+            tours.append({"n": n, "personne": n % personnes, "debut": debut, "fin": time.time(), "statut": m.get("statut")})
+
+    fils, n, tue_ms, t0 = [], 0, None, time.time()
+    while time.time() - t0 < 150:
+        f = threading.Thread(target=tour, args=(n,), daemon=True)
+        f.start()
+        fils.append(f)
+        n += 1
+        time.sleep(0.5)
+        if n % 4 == 0 and not tue_ms:
+            tue_ms = (b.appel(cellule, "etat", delai=10).get("options") or {}).get("litestream_tue_ms")
+        if tue_ms and time.time() > tue_ms / 1000 + 6:
+            break
+    for f in fils:
+        f.join(70)
+    r["coup_recu"] = bool(tue_ms)
+    if not tue_ms:
+        return r
+    coup = tue_ms / 1000
+    b.appel(cellule, "regler", {"tuer_litestream_s": 0, "attente_claude_ms": 0})
+    acquittes = [t for t in tours if t["statut"] == 200]
+    en_route = [t for t in tours if t["debut"] < coup < t["fin"]]
+    r["tours"] = {"envoyes": len(tours), "acquittes": len(acquittes), "en_route_au_coup": len(en_route),
+                  "acquittes_parmi_en_route": sum(1 for t in en_route if t["statut"] == 200),
+                  "acquittes_apres_le_coup": sum(1 for t in acquittes if t["fin"] > coup),
+                  "statuts_en_route": sorted({str(t["statut"]) for t in en_route})}
+    # La relance : un tour court, jusqu'à ce que la cellule réponde (la plateforme peut tarder).
+    essais = []
+    for _ in range(6):
+        t = time.time()
+        m = b.appel(cellule, "message", {"texte": "après le coup", "personne": "patient-i1-relance"}, delai=200)
+        essais.append({"statut": m.get("statut"), "duree_s": round(time.time() - t, 1)})
+        if m.get("statut") == 200:
+            break
+        time.sleep(30)
+    r["relances"] = essais
+    # Puis un tour par personne : le faux Claude compte les messages de son historique (la mémoire d'Agno, écrite à la
+    # fin de chaque tour). Chaque tour acquitté doit y être : au moins les acquittés, plus celui-ci.
+    vus, attendus = {}, {}
+    for p in range(personnes):
+        vus[p] = compte(b.appel(cellule, "message", {"texte": "le compte", "personne": f"patient-i1-{p}"}, delai=60))
+        attendus[p] = sum(1 for t in acquittes if t["personne"] == p) + 1
+    r["par_personne"] = {"attendus_au_moins": attendus, "comptes": vus}
+    r["acquittes_perdus"] = sum(max(0, attendus[p] - vus[p]) for p in range(personnes)) if all(isinstance(v, int) for v in vus.values()) else None
+    e = b.appel(cellule, "etat")
+    r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160]} for a in (e.get("alertes") or [])][-6:]
+    r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "relecture de la phase 4 : I1, fin"}).get("gel"))
+    return r
+
+
 def principal(argv: list[str]) -> dict:
     banc_url, fichier_jeton, suffixe, _ = argv[1:5]
     b = Banc(banc_url, Path(fichier_jeton).read_text().strip())
@@ -203,6 +273,8 @@ def principal(argv: list[str]) -> dict:
         sortie["g1_delai"] = g1_delai(b, f"p4-g1{suffixe}")
     if "i4" in quoi:
         sortie["i4"] = i4(b, f"p4-i4{suffixe}")
+    if "tours_en_route" in quoi:
+        sortie["tours_en_route"] = tours_en_route(b, f"p4-i1{suffixe}")
     return sortie
 
 

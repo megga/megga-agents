@@ -417,6 +417,8 @@ export class EtatRecopie {
       }
       return { ok: false, code: "version" };
     }
+    // Un bail « migration » ne sert que pendant une migration : sinon, l'amorce prendrait une étape finie pour une demande.
+    if (e.bail.service === "migration" && !this.migrationEnCours()) return { ok: false, code: "bail" };
     if (Array.isArray(protocoles) && e.bail.service === "migration" && !protocoles.includes(PROTOCOLE_MIGRATION)) {
       const m = e.migration;
       if (this.migrationEnCours() && !m.rapport) {

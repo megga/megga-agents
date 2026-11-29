@@ -1,6 +1,6 @@
 # Relecture de la phase 4 par Mythos (29.11.2026)
 
-Code relu : la pointe de la PR 258 (`megga/base-phase-4-2a313b`, `cb4fd023`), contre sa base (`origin/megga/base-phase-3-455746`, `1bebc9c`). Deux parties : le code propre à la phase 4, jamais relu par Mythos (la migration, le retour arrière, leurs outils) ; et les corrections de la relecture des phases 1 à 3 (`8bf2205`, `fc85de4`), relues comme du code neuf. Six relectures indépendantes, en lecture seule, par axes : la migration et la chaîne des empreintes ; la concurrence dans l'objet ; la sécurité, les secrets et Neon ; les corrections côté porte ; les corrections côté noyau ; les essais. Chacune a travaillé dans une copie, avec le vrai Litestream et Postgres local, par scripts et par mutations (plus de 200 mutations en tout). Les constats importants ont ensuite été relus dans le code par la session principale ; I1 et I3 ont été rejoués par elle, sur un code identique à la pointe. Sur l'accord de Julien (« Les 4 importants »), les quatre importants sont corrigés sur la PR 258, chacun avec son essai, rouge sur `cb4fd023` (I1 à I3) ou rouge quand la garde est retirée (I4, le code étant juste) : [phase-4.md](phase-4.md), 5.8. Les mineurs restent.
+Code relu : la pointe de la PR 258 (`megga/base-phase-4-2a313b`, `cb4fd023`), contre sa base (`origin/megga/base-phase-3-455746`, `1bebc9c`). Deux parties : le code propre à la phase 4, jamais relu par Mythos (la migration, le retour arrière, leurs outils) ; et les corrections de la relecture des phases 1 à 3 (`8bf2205`, `fc85de4`), relues comme du code neuf. Six relectures indépendantes, en lecture seule, par axes : la migration et la chaîne des empreintes ; la concurrence dans l'objet ; la sécurité, les secrets et Neon ; les corrections côté porte ; les corrections côté noyau ; les essais. Chacune a travaillé dans une copie, avec le vrai Litestream et Postgres local, par scripts et par mutations (plus de 200 mutations en tout). Les constats importants ont ensuite été relus dans le code par la session principale ; I1 et I3 ont été rejoués par elle, sur un code identique à la pointe. Sur l'accord de Julien (« Les 4 importants »), les quatre importants sont corrigés sur la PR 258, chacun avec son essai, rouge sur `cb4fd023` (I1 à I3) ou rouge quand la garde est retirée (I4, le code étant juste) : [phase-4.md](phase-4.md), 5.8. Puis six mineurs qui pouvaient coûter en production, corrigés de même ([phase-4.md](phase-4.md), 5.9) ; les autres restent.
 
 ## Grave (0)
 
@@ -18,14 +18,14 @@ Aucun. Aucune relecture n'a construit de chemin vers une bascule sur une copie i
 ## Mineurs (22), en bref
 
 - **Les corrections de la relecture précédente** (`8bf2205`, `fc85de4`) :
-  - le plus sérieux : un refus 4xx du noyau qui touche tous les webhooks gardés (404 sans numéro configuré, 401 après un changement de `META_APP_SECRET` pendant un gel) les retire tous en une alarme, corps compris, jusqu'à 5 200 ; avant I3, ils attendaient la réparation. Le compromis de 5.6 parle d'« un webhook retiré » (script : 350 webhooks, 0 gardé) ;
+  - le plus sérieux : un refus 4xx du noyau qui touche tous les webhooks gardés (404 sans numéro configuré, 401 après un changement de `META_APP_SECRET` pendant un gel) les retire tous en une alarme, corps compris, jusqu'à 5 200 ; avant I3, ils attendaient la réparation. Le compromis de 5.6 parle d'« un webhook retiré » (script : 350 webhooks, 0 gardé). **Corrigé** (5.9) ;
   - les cinq essais d'un webhook du gel se comptent par alarme, sans durée minimale : sous trafic, un noyau en 5xx quelques minutes en fait perdre un toutes les cinq alarmes, quand un webhook ordinaire est réessayé 24 heures ;
   - la borne I4 refuse un instantané légitime quand le niveau 0 a plus de 100 TXID de retard (joué avec le vrai Litestream, « non joué » en 5.6) : l'alerte `recopie_temoin` décrit alors une intrusion, et l'instantané du jour manque ;
   - un export au format 1 ne se recharge plus au-delà de 64 Mio de `agno_runs` (toute sauvegarde d'avant le 28.11.2026 est au format 1) : refus clair, non écrit ;
   - quatre comportements annoncés sans essai (l'alerte du webhook jeté à 24 heures, 408 et 429 passagers, le budget de mémoire d'une partie et d'une fin d'envoi d'export) ; un essai du rejeu dit plus qu'il ne prouve ;
   - soupçon, non vérifiable hors plateforme : le budget de 48 Mio pas rendu si la plateforme annule une invocation.
 - **La migration et le retour** :
-  - le retour arrière écrase une base Neon qui ne garde aucun propriétaire (l'état de toute base de production avant son premier démarrage sur la nouvelle image) : R40 dit plus que le code ; il faut une `DATABASE_URL_NEON` reposée à la main vers la base d'un autre client (script) ;
+  - le retour arrière écrase une base Neon qui ne garde aucun propriétaire (l'état de toute base de production avant son premier démarrage sur la nouvelle image) : R40 dit plus que le code ; il faut une `DATABASE_URL_NEON` reposée à la main vers la base d'un autre client (script). **Corrigé** (5.9) ;
   - un compte rendu sans champ `ecarts` se lit « sans écart », dans l'amorce et dans l'objet ; pour la vérification et le retour, l'objet croit le conteneur (il ne reçoit pas les empreintes relues) ;
   - une table d'Agno créée à l'usage sur l'option B bloquerait le retour arrière (latent : le noyau n'en emploie pas aujourd'hui) ;
   - le retour pose la version des tables de l'option B dans Neon sans comparer (latent tant que la version vaut 3) ;
@@ -33,12 +33,12 @@ Aucun. Aucune relecture n'a construit de chemin vers une bascule sur une copie i
   - R38 et la question 18 disent « jamais une donnée » : une écriture chez Neon après les lectures de la vérification et avant la bascule n'est vue par rien (aucun écrivain n'existe alors) ;
   - une exception autre qu'un refus dans le service sort sans compte rendu.
 - **L'objet** :
-  - la surveillance de 24 heures se compte depuis la bascule, pas depuis le dégel : un dégel 25 heures après ne lance aucun export (le déroulé écrit « juste après le dégel ») ;
-  - un lancement raté après `start()` laisse le conteneur allumé, avec l'adresse Neon et un bail valide ;
-  - `/_etat` sert un bail « migration » même quand la migration est finie, et l'amorce traite toute étape inconnue comme un retour (aucun chemin atteignable trouvé) ;
+  - la surveillance de 24 heures se compte depuis la bascule, pas depuis le dégel : un dégel 25 heures après ne lance aucun export (le déroulé écrit « juste après le dégel »). **Corrigé** (5.9) ;
+  - un lancement raté après `start()` laisse le conteneur allumé, avec l'adresse Neon et un bail valide. **Corrigé** (5.9) ;
+  - `/_etat` sert un bail « migration » même quand la migration est finie, et l'amorce traite toute étape inconnue comme un retour (aucun chemin atteignable trouvé). **Corrigé** (5.9) ;
   - le délai « muet » de 6 minutes face à une plateforme lente : une raison fausse, l'échec du bon côté (soupçon).
 - **Les outils et les documents** :
-  - une raison de refus peut citer la fin d'un mot de passe et l'hôte, pour une adresse mal encodée tapée à la main (`_raison` rend le texte de toute `ValueError`) ; elle va au journal, à l'historique et au fichier des mesures ;
+  - une raison de refus peut citer la fin d'un mot de passe et l'hôte, pour une adresse mal encodée tapée à la main (`_raison` rend le texte de toute `ValueError`) ; elle va au journal, à l'historique et au fichier des mesures. **Corrigé** (5.9) ;
   - `suivre_migration.py` attend 5 heures en silence sur un jeton refusé ou un client inconnu ; il envoie le jeton sur `http://` et le suit dans une redirection ;
   - le point d'accès de la branche Neon d'essai est versionné (`phase-4.md`, 2.5 ; déjà dans `phase-2.md`) : à juger contre la règle « jamais une adresse de base dans un commit » ;
   - `test_migration.py` saute tout le module sans Postgres, dont cinq essais qui n'en ont pas besoin ; d'autres gardes sans essai (une vingtaine, listées par les relecteurs).

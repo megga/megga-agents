@@ -12,6 +12,7 @@ import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
 import { ALERTES_BASE, alertesDeLaBase } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
+import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { releverSiDu } from "./releves.js";
 
@@ -29,14 +30,24 @@ const GARDES_ALERTE = 100;
 // Un webhook du gel auquel le noyau répond une erreur passagère (5xx) est réessayé, en tête, à autant d'alarmes ; au-delà,
 // il est retiré avec une alerte : il ne retient pas les suivants pour toujours (relecture des phases 1 à 3, I3).
 const REJEU_ESSAIS_MAX = 5;
+// Un webhook gardé que le noyau refuse pour de bon n'est retiré que si le noyau en accepte un autre dans le même rejeu :
+// la preuve que le refus tient à ce webhook. Après cette suite de refus sans aucune acceptation dans une liste, une cause
+// commune est probable (aucun numéro configuré, un conteneur qui n'a pas le secret de Meta du moment) : le rejeu de cette
+// liste s'arrête, rien n'est retiré (relecture de la phase 4 : un 401 commun retirait jusqu'à 5 200 webhooks d'un coup).
+// Un webhook signé avec un ancien secret de Meta (une rotation pendant un gel) ne passera plus jamais : la porte le voit
+// elle-même avant de le rejouer, et le retire (rejouerUn, « perime »).
+const REFUS_SUITE_MAX = 10;
+const nouveauJuge = () => ({ attente: [], suite: 0, statut: 0 });
+const suiteDeRefus = (juge) => juge.suite >= REFUS_SUITE_MAX;
 // Après un refus de l'amorce, le prochain démarrage attend, de plus en plus : une recopie abîmée ne fait pas restaurer
 // la base à chaque requête (constat 11).
 const REESSAIS_REFUS_MS = [60_000, 120_000, 300_000, 600_000, 900_000];
 // Les alertes qu'une personne doit acquitter : jamais résolues par un /sante sain (constat 8).
 const ALERTES_A_ACQUITTER = new Set(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond", "recopie_incarnation",
   "recopie_effacements", "recopie_restauration", "recopie_migration", "base_effacements", "base_purge"]);
-// La surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : 24 heures, un export juste après la bascule puis
-// chaque heure ; un export en échec se réessaie 5 minutes plus tard.
+// La surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : 24 heures depuis le premier dégel après la bascule
+// (le service ne repart qu'alors), un export juste après ce dégel puis chaque heure ; un export en échec se réessaie
+// 5 minutes plus tard.
 const SURVEILLANCE_MS = 24 * 3_600_000;
 const EXPORT_SURVEILLANCE_MS = 3_600_000;
 const EXPORT_SURVEILLANCE_REESSAI_MS = 5 * 60_000;
@@ -291,6 +302,14 @@ class Conteneur extends DurableObject {
     if (await this.migrationEnCours()) throw new Error("une migration est en cours : attendre sa fin (GET …/base)");
     const etait = await this.gel();
     await this.ctx.storage.delete("gel");
+    // Le premier dégel après une bascule ouvre la surveillance de 24 heures : la cellule était gelée depuis la bascule,
+    // parfois des heures (R39), et rien ne servait sur l'option B (relecture de la phase 4).
+    const r = this.recopie();
+    const m = (await r.charger()).migration;
+    if (m?.etape === "basculee" && !m.degelee) {
+      m.degelee = Date.now();
+      await r.enregistrer();
+    }
     // Le service repart à l'alarme, qui rejoue aussi les webhooks gardés pendant le gel.
     if (etait) await this.ctx.storage.setAlarm(Date.now());
     return { degele: Boolean(etait) };
@@ -306,9 +325,11 @@ class Conteneur extends DurableObject {
     const lire = (k) => this.ctx.storage.get(k);
     const recopie = await this.recopie().resume();
     const m = recopie.migration;
-    // La surveillance d'une bascule (plan, 6.2, étape 7) : jusqu'à quand, et les alertes notées depuis la bascule.
+    // La surveillance d'une bascule (plan, 6.2, étape 7) : depuis le dégel, jusqu'à quand, et les alertes notées depuis la
+    // bascule. Avant le dégel, elle est à venir.
     const surveillance = m?.etape === "basculee" ? {
-      jusqua: m.basculee + SURVEILLANCE_MS, en_cours: Date.now() < m.basculee + SURVEILLANCE_MS,
+      a_venir: !m.degelee, depuis: m.degelee ?? null, jusqua: m.degelee ? m.degelee + SURVEILLANCE_MS : null,
+      en_cours: Boolean(m.degelee) && Date.now() < m.degelee + SURVEILLANCE_MS,
       alertes: ((await lire("alertes")) ?? []).filter((a) => a.quand >= m.basculee).map((a) => ({ quand: a.quand, quoi: a.quoi, resolue: a.resolue })),
     } : null;
     return {
@@ -697,6 +718,10 @@ class AgentClient extends Conteneur {
         rest.lance = Date.now();
         await r.enregistrer();
       } catch (err) {
+        // Un lancement raté après start() (une interception refusée) : rien ne reste allumé, et son bail ne vaut plus rien
+        // (relecture de la phase 4).
+        if (c.running) await arreterEnDouceur(c, { alerter: (quoi, m) => this.noterAlerte(quoi, `lancement raté : ${m}`) });
+        await r.retirerBail();
         await r.abandonnerRestauration(`service de restauration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
         await this.finirRestauration(maintenant);
         return true;
@@ -872,6 +897,9 @@ class AgentClient extends Conteneur {
         m.lance = Date.now(); // l'heure du lancement, comme pour la restauration
         await r.enregistrer();
       } catch (err) {
+        // Comme pour la restauration : un conteneur lancé avec l'adresse Neon ne reste jamais allumé après un lancement raté.
+        if (c.running) await arreterEnDouceur(c, { alerter: (quoi, msg) => this.noterAlerte(quoi, `lancement raté : ${msg}`) });
+        await r.retirerBail();
         await r.echouerMigration(`service de migration non lancé : ${String(err?.message ?? err).slice(0, 120)}`);
         await this.finirMigration(maintenant);
         return true;
@@ -1118,12 +1146,12 @@ class AgentClient extends Conteneur {
     const juridiction = this.constructor.juridiction;
     if (!this.env[LIAISONS[juridiction].exports] || !this.env.SAUVEGARDES_CLE_PUBLIQUE) return null;
     const exports = (await this.ctx.storage.get("exports")) ?? {};
-    // Pendant les 24 heures de surveillance d'une bascule depuis Neon (plan, 6.2, étape 7) : un export juste après la
-    // bascule (au premier passage après le dégel), puis chaque heure ; un échec se réessaie 5 minutes plus tard.
+    // Pendant les 24 heures de surveillance d'une bascule depuis Neon (plan, 6.2, étape 7), comptées depuis le dégel : un
+    // export juste après le dégel, puis chaque heure ; un échec se réessaie 5 minutes plus tard.
     const m = (await this.recopie().charger()).migration;
-    if (m?.etape === "basculee" && maintenant < m.basculee + SURVEILLANCE_MS) {
+    if (m?.etape === "basculee" && m.degelee && maintenant < m.degelee + SURVEILLANCE_MS) {
       const dernier = exports.dernier?.quand ?? 0;
-      const du = dernier < m.basculee || maintenant - dernier >= EXPORT_SURVEILLANCE_MS;
+      const du = dernier < m.degelee || maintenant - dernier >= EXPORT_SURVEILLANCE_MS;
       const reessai = exports.essai_surveillance && maintenant - exports.essai_surveillance < EXPORT_SURVEILLANCE_REESSAI_MS;
       if (du && !reessai) {
         await this.ctx.storage.put("exports", { ...exports, essai_surveillance: maintenant });
@@ -1263,11 +1291,13 @@ class AgentClient extends Conteneur {
   }
 
   /**
-   * Un webhook gardé, rejoué au conteneur. Rend { issue, statut } : « ok » ; « refus » si le noyau le refuse pour de bon
-   * (4xx : une signature d'un ancien secret, un corps illisible ; le rejouer n'y changera rien) ; « echec » s'il répond
-   * autre chose (5xx, 408, 429 : à réessayer) ; « muet » si le conteneur ne répond pas.
+   * Un webhook gardé, rejoué au conteneur. Rend { issue, statut } : « perime » s'il est signé avec un autre secret que
+   * celui de Meta aujourd'hui (une rotation depuis sa réception : ni la porte ni le noyau ne l'accepteront plus ; il n'est
+   * pas envoyé) ; « ok » ; « refus » si le noyau le refuse (4xx) ; « echec » s'il répond autre chose (5xx, 408, 429 : à
+   * réessayer) ; « muet » si le conteneur ne répond pas.
    */
   async rejouerUn(w, jeton) {
+    if (this.env.META_APP_SECRET && !(await signatureValide(w.corps, w.signature, this.env.META_APP_SECRET))) return { issue: "perime", statut: 0 };
     try {
       const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
         method: "POST",
@@ -1284,20 +1314,24 @@ class AgentClient extends Conteneur {
   }
 
   /**
-   * Les webhooks gardés pendant un gel, rejoués dans l'ordre. Un webhook que le noyau refuse pour de bon (4xx) est retiré,
-   * avec une alerte à acquitter, et le rejeu continue : il ne bloque plus les suivants (relecture des phases 1 à 3, I3).
-   * Un conteneur muet, ou un noyau qui répond autre chose, arrête le rejeu (gardé avec les suivants, l'ordre tenu) ; après
-   * REJEU_ESSAIS_MAX réponses de ce genre au même webhook, il est retiré de même. Si un gel revient pendant le rejeu, le
-   * rejeu s'arrête sans rien lever et le reste attend le dégel. Le nombre gardé se relit à chaque tour, et les compteurs
-   * ne repartent jamais de zéro : un webhook gardé pendant le rejeu n'est ni oublié ni écrasé (I2).
+   * Les webhooks gardés pendant un gel, rejoués dans l'ordre. Un webhook signé avec un ancien secret de Meta est retiré
+   * sans être envoyé, avec une alerte. Un webhook que le noyau refuse (4xx) est mis de côté : retiré, avec une alerte à
+   * acquitter, dès que le noyau en accepte un autre dans le même rejeu (le refus lui est propre), et le rejeu continue
+   * (relecture des phases 1 à 3, I3) ; après REFUS_SUITE_MAX refus de suite, le rejeu de la liste s'arrête et rien n'est
+   * retiré (une cause commune ; relecture de la phase 4). Un conteneur muet, ou un noyau qui répond autre chose, arrête le
+   * rejeu (gardé avec les suivants, l'ordre tenu) ; après REJEU_ESSAIS_MAX réponses de ce genre au même webhook, il est
+   * retiré de même. Si un gel revient pendant le rejeu, le rejeu s'arrête et le reste attend le dégel. Le nombre gardé se
+   * relit à chaque tour, et les compteurs ne repartent jamais de zéro : un webhook gardé pendant le rejeu n'est ni oublié
+   * ni écrasé (I2).
    */
-  async rejouerWebhooksGel(jeton) {
+  async rejouerWebhooksGel(jeton, juge = nouveauJuge()) {
     const depart = (await this.ctx.storage.get("gel_webhooks_debut")) ?? 0;
     const gardes = async () => (await this.ctx.storage.get("gel_webhooks_n")) ?? 0;
     let debut = depart;
     let retires = 0;
     let dernier = 0;
     let arret = null;
+    let perimes = 0;
     for (; debut < (await gardes()); debut++) {
       if (await this.gel()) {
         arret = "gel";
@@ -1307,6 +1341,11 @@ class AgentClient extends Conteneur {
       const w = await this.ctx.storage.get(cle);
       if (!w) continue;
       const { issue, statut } = await this.rejouerUn(w, jeton);
+      if (issue === "perime") {
+        perimes++;
+        await this.ctx.storage.delete(cle);
+        continue;
+      }
       if (issue === "muet") {
         arret = "muet";
         break;
@@ -1321,17 +1360,59 @@ class AgentClient extends Conteneur {
           break;
         }
       }
-      if (issue !== "ok") {
+      if (issue === "refus") {
+        if (suiteDeRefus(juge)) {
+          arret = "refus";
+          break;
+        }
+        juge.suite++;
+        juge.statut = statut;
+        juge.attente.push({ cle, i: debut });
+        continue;
+      }
+      if (issue === "ok") retires += await this.retirerRefusesProuves(juge);
+      else {
         retires++;
         dernier = statut;
       }
       await this.ctx.storage.delete(cle);
     }
+    // Le début ne passe jamais un webhook encore mis de côté (ceux qu'une acceptation a prouvés sont déjà retirés).
+    const enAttente = juge.attente.filter((x) => x.cle).map((x) => x.i);
+    if (enAttente.length) debut = Math.min(debut, ...enAttente);
     if (debut !== depart) await this.ctx.storage.put("gel_webhooks_debut", debut);
-    if (retires) await this.noterAlerte("webhooks", `gel : ${retires} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier}), retiré(s) du rejeu`);
-    if (arret === "muet" || arret === "echec") {
+    if (perimes) await this.signalerPerimes(perimes, "gel : ");
+    if (retires) await this.noterAlerte("webhooks", `gel : ${retires} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier || juge.statut}), retiré(s) du rejeu`);
+    if (arret === "muet" || arret === "echec" || arret === "refus") {
       throw Object.assign(new Error(`${(await gardes()) - debut} webhook(s) du gel pas encore rejoué(s)`), { muet: arret === "muet" });
     }
+  }
+
+  /**
+   * Le noyau vient d'accepter un webhook : ceux qu'il a refusés avant, dans ce rejeu, le sont pour une raison qui leur est
+   * propre ; ils sont retirés (ceux du gel tout de suite, ceux de la liste ordinaire par `traites`). Rend leur nombre.
+   */
+  async retirerRefusesProuves(juge, traites = null) {
+    const n = juge.attente.length;
+    for (const x of juge.attente) {
+      if (x.cle) await this.ctx.storage.delete(x.cle);
+      else traites?.add(x.id);
+    }
+    juge.attente = [];
+    juge.suite = 0;
+    return n;
+  }
+
+  /** Des webhooks signés avec un ancien secret de Meta, retirés sans être envoyés : une alerte à acquitter. */
+  async signalerPerimes(n, prefixe = "") {
+    await this.noterAlerte("webhooks", `${prefixe}${n} webhook(s) gardé(s) signé(s) avec un ancien secret de Meta (une rotation depuis leur réception : ni la porte ni le noyau ne les acceptent plus), retiré(s) du rejeu`);
+  }
+
+  /** Des refus sans aucune acceptation dans ce rejeu : rien n'est retiré, une alerte (une cause commune probable). */
+  async signalerRefusEnAttente(juge) {
+    const n = juge.attente.length;
+    if (n) await this.noterAlerte("webhooks", `${n} webhook(s) gardé(s) refusé(s) par le noyau (statut ${juge.statut}) sans qu'aucun autre passe : gardés (une cause commune ? le numéro, le secret de Meta du conteneur)`);
+    return n;
   }
 
   /** Les webhooks gardés, rejoués au conteneur qui répond de nouveau (marqués : il les lit même plus vieux que 15 minutes). */
@@ -1339,15 +1420,18 @@ class AgentClient extends Conteneur {
     // Un webhook du gel que le noyau n'accepte pas encore ne retient pas la liste ordinaire (I3) ; un conteneur muet, si :
     // rien ne passerait, et l'ordre est tenu.
     let gel = null;
+    const juge = nouveauJuge();
     try {
-      await this.rejouerWebhooksGel(jeton);
+      await this.rejouerWebhooksGel(jeton, juge);
     } catch (e) {
       if (e.muet) throw e;
       gel = e;
     }
     const gardes = (await this.ctx.storage.get("webhooks")) ?? [];
     if (!gardes.length) {
+      const deCote = await this.signalerRefusEnAttente(juge);
       if (gel) throw gel;
+      if (deCote) throw new Error(`${deCote} webhook(s) du gel refusé(s), gardé(s)`);
       return;
     }
     // Les webhooks traités (rejoués, ou trop vieux) sont retirés de la liste relue à la fin, pas remplacés par la liste
@@ -1358,7 +1442,11 @@ class AgentClient extends Conteneur {
     let restants = 0;
     let perdus = 0;
     let refuses = 0;
+    let perimes = 0;
     let dernier = 0;
+    // La liste ordinaire a sa propre suite de refus : un arrêt dans celle du gel ne la retient pas (I3). Les refus du gel
+    // encore de côté y restent : une acceptation ici les prouve aussi.
+    juge.suite = 0;
     for (const w of gardes) {
       // Un gel revenu pendant le rejeu : le reste attend le dégel.
       if (await this.gel()) break;
@@ -1367,19 +1455,32 @@ class AgentClient extends Conteneur {
         perdus++;
         continue;
       }
-      const { issue, statut } = await this.rejouerUn(w, jeton);
-      if (issue === "ok" || issue === "refus") traites.add(id(w));
-      else restants++;
-      if (issue === "refus") {
-        refuses++;
-        dernier = statut;
+      if (suiteDeRefus(juge)) {
+        restants++;
+        continue;
       }
+      const { issue, statut } = await this.rejouerUn(w, jeton);
+      if (issue === "perime") {
+        traites.add(id(w));
+        perimes++;
+      } else if (issue === "ok") {
+        traites.add(id(w));
+        refuses += await this.retirerRefusesProuves(juge, traites);
+      } else if (issue === "refus") {
+        // Retiré seulement si un autre passe ensuite (REFUS_SUITE_MAX).
+        juge.suite++;
+        juge.statut = statut;
+        juge.attente.push({ id: id(w) });
+        dernier = statut;
+      } else restants++;
     }
     const suite = ((await this.ctx.storage.get("webhooks")) ?? []).filter((w) => !traites.has(id(w)));
     if (suite.length) await this.ctx.storage.put("webhooks", suite);
     else await this.ctx.storage.delete("webhooks");
     // Un webhook retiré du rejeu laisse une trace, jusqu'à ce qu'une personne l'acquitte.
-    if (refuses) await this.noterAlerte("webhooks", `${refuses} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier}), retiré(s) du rejeu`);
+    if (refuses) await this.noterAlerte("webhooks", `${refuses} webhook(s) gardé(s) refusé(s) par le noyau (statut ${dernier || juge.statut}), retiré(s) du rejeu`);
+    restants += await this.signalerRefusEnAttente(juge);
+    if (perimes) await this.signalerPerimes(perimes);
     if (perdus) await this.noterAlerte("webhooks", `${perdus} webhook(s) gardé(s) depuis plus de 24 heures, retiré(s) du rejeu`);
     if (gel) throw gel;
     if (restants) throw new Error(`${restants} webhook(s) gardé(s) pas encore rejoué(s)`);
