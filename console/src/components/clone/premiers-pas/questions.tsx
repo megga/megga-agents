@@ -33,6 +33,8 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
   const groupe = useRef<HTMLDivElement>(null);
   // Un groupe de boutons radio : les flèches passent d'un visage à l'autre et le choisissent ; Tab n'entre que sur le choisi.
   function clavier(e: React.KeyboardEvent) {
+    // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas un autre visage.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
@@ -274,7 +276,7 @@ export function Corvees({ scene, choisies, basculer, autre, ecrireAutre, retour,
 }) {
   return (
     <Carte scene={scene} retour={retour} titre={P.corveesTitre}>
-      <div className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
+      <div role="group" aria-label={P.corveesTitre} className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
         {CORVEES.map((c) => (
           <button key={c} type="button" aria-pressed={choisies.includes(c)} onClick={() => basculer(c)} className={PUCE}>
             {P.corvees[c]}
@@ -309,6 +311,8 @@ function PucesRadio<T extends string>({ id, etiquette, valeurs, libelles, valeur
 }) {
   const groupe = useRef<HTMLDivElement>(null);
   function clavier(e: React.KeyboardEvent) {
+    // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas une autre puce.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
@@ -384,7 +388,7 @@ export function Regles({ scene, choisies, basculer, autre, ecrireAutre, retour, 
 }) {
   return (
     <Carte scene={scene} retour={retour} titre={P.reglesTitre}>
-      <div className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
+      <div role="group" aria-label={P.reglesTitre} className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
         {REGLES.map((r) => (
           <button key={r} type="button" aria-pressed={choisies.includes(r)} onClick={() => basculer(r)} className={PUCE}>
             {P.regles[r]}
