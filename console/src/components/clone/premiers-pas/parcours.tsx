@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   avatarValide,
   cleAvatar,
@@ -58,10 +58,13 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   utilisateur: string;
   /** Où en est la construction à la porte : déjà partie (7), finie (8), ou pas encore (null). Elle prime sur le navigateur. */
   construction: "7" | "8" | null;
-  /** Le clone tel que la porte le garde, quand la construction est partie : il prime sur le navigateur (un autre appareil). */
+  /** Le clone tel que la porte le garde, quand la construction est partie (null si elle ne le dit pas) : il prime sur le
+   * navigateur qui n'a pas envoyé lui-même (un autre appareil, des réponses effacées). */
   profil: Profil | null;
 }) {
   const router = useRouter();
+  // L'écran 8 venu trop tôt (la construction pas finie à la porte) : l'écran 7 reprend, même si la page disait 8.
+  const [revoir, setRevoir] = useState(false);
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
   const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const adresse = useAdresse();
@@ -76,13 +79,22 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   // La construction ne s'ouvre qu'après « Créer mon clone » : une adresse qui y mène plus tôt reste à la dernière question.
   const lue = apres(demandee) && !apres(stocke.etape) && !verrou ? stocke.etape : demandee;
   // L'écran 8 se vérifie lui-même à la porte (la construction finie) ; sinon il rend la main à l'écran 7.
-  const etape: Etape = verrou === "8" ? "8" : verrou === "7" ? (lue === "8" ? "8" : "7") : lue;
+  const imposee: Etape = verrou === "8" ? "8" : verrou === "7" ? (lue === "8" ? "8" : "7") : lue;
+  const etape: Etape = revoir && imposee === "8" ? "7" : imposee;
   const pret = brut !== undefined && adresse !== undefined;
 
-  // L'écran de départ reçoit son adresse : Précédent y revient après les questions suivantes.
+  // L'adresse suit l'écran montré (l'écran de départ, ou celui que la construction impose) : Précédent y revient ensuite.
   useEffect(() => {
-    if (pret && !etapeDe(new URLSearchParams(window.location.search).get("etape"))) window.history.replaceState({}, "", `?etape=${etape}`);
+    if (pret && etapeDe(new URLSearchParams(window.location.search).get("etape")) !== etape) window.history.replaceState({}, "", `?etape=${etape}`);
   }, [pret, etape]);
+
+  // Les réponses parties puis effacées par un autre onglet (« Entrer », ou la déconnexion) : le logiciel, ou la connexion.
+  const parties = useRef(false);
+  useEffect(() => {
+    if (!pret) return;
+    if (stocke.envoye) parties.current = true;
+    else if (parties.current && brut === null) window.location.replace("/clone");
+  }, [pret, brut, stocke.envoye]);
 
   // À chaque écran, le titre de la carte prend la main : un lecteur d'écran lit la nouvelle question ; la page repart du haut.
   useLayoutEffect(() => {
@@ -128,8 +140,14 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     if (e) reculer(e);
   };
 
-  // Le clone : celui de la porte une fois la construction partie (il prime), sinon celui des réponses.
-  const duClone = construction && profil ? profil : null;
+  // Le clone : celui de la porte une fois la construction partie, pour un navigateur qui n'a pas envoyé lui-même ; sinon
+  // celui des réponses (ce que ce navigateur a envoyé).
+  const duClone = construction && profil && !r.envoye ? profil : null;
+  /** L'onboarding fini ailleurs : rien ne reste dans le navigateur, le logiciel (une vraie navigation). */
+  const ailleurs = () => {
+    oublierGarde();
+    window.location.replace("/clone");
+  };
   const mascotte = duClone ? duClone.mascotte : "mascotte" in r.clone ? r.clone.mascotte : null;
   const numero = question(etape);
   const scene = mascotte && numero ? SCENES[mascotte][numero] : undefined;
@@ -241,26 +259,38 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           nom={nom}
           mascotte={mascotte}
           avatar={visage}
-          // Les réponses partent une fois : pas si elles sont déjà parties.
-          envoyer={
-            construction || r.envoye
-              ? null
-              : async (): Promise<Envoi> => {
-                  const x = await fetch("/api/clone/premiers-pas", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
-                  }).catch(() => null);
-                  const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string }) | null;
-                  if (x?.status === 400) return { refus: corps?.erreur ?? TC.erreurChamps };
-                  if (!x?.ok || !corps) return { panne: true };
-                  remplacer({ ...r, envoye: true }, "7");
-                  return { etat: corps };
-                }
-          }
-          pret={() => remplacer({ ...r, envoye: true }, "8")}
-          // Un refus du clone (une réponse qu'il ne prend pas) : retour aux questions, à la dernière.
-          revenir={() => remplacer({ ...r, envoye: false }, "6")}
+          // Les réponses partent une fois : pas si elles sont déjà parties (la console ne renvoie rien non plus).
+          dejaParties={!!construction || r.envoye}
+          envoyer={async (): Promise<Envoi> => {
+            // Le verrou avant l'envoi : Précédent ne rouvre plus les questions, un autre onglet n'envoie pas en même temps.
+            remplacer({ ...r, envoye: true }, "7");
+            const x = await fetch("/api/clone/premiers-pas", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
+            }).catch(() => null);
+            const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
+            // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
+            if (x?.status === 400) {
+              remplacer({ ...r, envoye: false }, "7");
+              const e = etapeDe(corps?.etape);
+              return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && question(e) !== null ? e : e === "1b" ? e : "6" };
+            }
+            if (!x?.ok || !corps) return { panne: true };
+            // Construit avant, ailleurs : ces réponses ne sont pas parties ; la page relit le clone de la porte.
+            if (corps.pris === false) {
+              remplacer({ ...r, envoye: false }, "7");
+              router.refresh();
+            }
+            return { etat: corps };
+          }}
+          pret={() => {
+            setRevoir(false);
+            remplacer(r, "8");
+          }}
+          // Un refus du clone (une réponse qu'il ne prend pas) : retour à la question en cause.
+          revenir={(e) => remplacer({ ...r, envoye: false }, e)}
+          ailleurs={ailleurs}
         />
       );
       break;
@@ -271,9 +301,13 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           nom={nom}
           mascotte={mascotte}
           avatar={visage}
-          // Rien d'une question passée : les outils ne sont montrés que s'ils sont partis au clone (Q10).
-          outils={r.passees.includes(4) ? [] : r.outils}
-          pasFini={() => remplacer(r, "7")}
+          // Les outils, seulement s'ils sont partis au clone depuis ce navigateur, sans la question passée (Q10).
+          outils={r.envoye && !r.passees.includes(4) ? r.outils : []}
+          pasFini={() => {
+            setRevoir(true);
+            remplacer(r, "7");
+          }}
+          ailleurs={ailleurs}
           entrer={async () => {
             const x = await fetch("/api/clone/premiers-pas/terminer", { method: "POST" }).catch(() => null);
             if (!x?.ok) return TC.erreurGenerale;
@@ -284,7 +318,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           }}
         />
       );
-      break;  }
+      break;
+  }
 
   return (
     <Cadre question={numero}>

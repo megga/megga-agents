@@ -362,9 +362,32 @@ export function lireMissions(v: unknown): MissionPrete[] {
 export type Profil = { nom: string; mascotte: Mascotte | null; avatar: boolean };
 export const PROFIL_DEFAUT: Profil = { nom: "Zephi", mascotte: "Zephi", avatar: false };
 export function lireProfil(v: unknown): Profil {
-  if (!v || typeof v !== "object") return PROFIL_DEFAUT;
+  return lireProfilOuNull(v) ?? PROFIL_DEFAUT;
+}
+
+/** Le profil que la porte renvoie, relu ; null s'il n'a pas la forme attendue. */
+export function lireProfilOuNull(v: unknown): Profil | null {
+  if (!v || typeof v !== "object") return null;
   const p = v as Record<string, unknown>;
   if (estMascotte(p.mascotte)) return { nom: p.mascotte, mascotte: p.mascotte, avatar: false };
   const nom = texte(p.nom, LIMITES.nom).trim();
-  return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : PROFIL_DEFAUT;
+  return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : null;
 }
+
+/** La question d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
+export function etapeDuChamp(champ: string | undefined): Etape {
+  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "6";
+}
+const ETAPES_DES_CHAMPS = new Map<string, Etape>([
+  ["clone", "1"],
+  ["avatar", "1b"],
+  ["travail", "2"],
+  ["corvees", "3"],
+  ["corveeAutre", "3"],
+  ["outils", "4"],
+  ["longueur", "5"],
+  ["adresse", "5"],
+  ["exemple", "5"],
+  ["regles", "6"],
+  ["regleAutre", "6"],
+]);

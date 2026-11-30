@@ -41,6 +41,8 @@ export class RefusPorte extends Error {
   constructor(
     readonly statut: number,
     message: string,
+    /** Le champ en cause, quand la porte le nomme (un refus 400). */
+    readonly champ?: string,
   ) {
     super(message);
   }
@@ -182,7 +184,10 @@ async function avecPreuve(titulaire: string, base: string, forte: number | undef
 async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
   const r = await reponseDuClone(titulaire, chemin, corps, o);
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
-  if (!r.ok) throw new RefusPorte(r.status, ((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? `porte ${r.status}`);
+  if (!r.ok) {
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined);
+  }
   return r.json() as Promise<T>;
 }
 

@@ -12,6 +12,7 @@ import {
   chercher,
   compacte,
   CORVEES,
+  etapeDuChamp,
   FAMILLES,
   ID_OUTIL,
   LIMITES_SURES,
@@ -265,6 +266,15 @@ describe("ce que le navigateur garde", () => {
     expect(noms("customer.io")).toContain("Customer.io");
     expect(noms(" .com ")).toEqual([]);
     expect(noms("@@")).toEqual([]);
+  });
+
+  it("ramène un refus de la porte à la question de son champ, la dernière à défaut", () => {
+    expect(etapeDuChamp("travail")).toBe("2");
+    expect(etapeDuChamp("corveeAutre")).toBe("3");
+    expect(etapeDuChamp("exemple")).toBe("5");
+    expect(etapeDuChamp("avatar")).toBe("1b");
+    expect(etapeDuChamp("toString")).toBe("6");
+    expect(etapeDuChamp(undefined)).toBe("6");
   });
 
   it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {

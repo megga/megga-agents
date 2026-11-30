@@ -5,7 +5,7 @@ import { POST as reprendre } from "@/app/api/clone/premiers-pas/reprendre/route"
 import { POST as terminer } from "@/app/api/clone/premiers-pas/terminer/route";
 import { oublierSessions } from "@/lib/clone";
 import { vides } from "@/lib/clone-premiers-pas";
-import { profilDuClone } from "@/lib/clone-profil";
+import { profilDeLaPorte, profilDuClone } from "@/lib/clone-profil";
 import { TC } from "@/lib/textes-clone";
 
 // L'onboarding du clone et la porte (lot 6, contrat du 30.11.2026) : les routes de la console, au nom du titulaire seul, contre
@@ -77,6 +77,7 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
       termine: false,
       construction: { etapes: [{ cle: "reponses", etat: "fait", nombre: 4, sur: 6 }], finie: false, echec: false },
       missions: [{ id: 1, description: "Relancer les factures", avecAccord: true }],
+      pris: true,
     });
     const envoi = porte.appels.find((a) => a.chemin === "/accueil/reponses")!;
     expect(envoi.corps).toMatchObject({ clone: { mascotte: "Kumo" }, travail: "Graphiste", corvees: ["envoyer_devis"], regles: ["envoyer_message", "payer", "supprimer"], passees: [4] });
@@ -89,7 +90,10 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 202 });
     const avecAvatar = { ...vides(), clone: { avatar: true, nom: "Lou" } };
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar }))).status).toBe(400);
+    const sans = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar }));
+    expect(sans.status).toBe(400);
+    // Le refus ramène à sa question : l'avatar.
+    expect(await sans.json()).toEqual({ erreur: TC.premiersPas.formatRefuse, etape: "1b" });
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: "data:image/svg+xml;base64,PHN2Zz4=" }))).status).toBe(400);
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: AVATAR }))).status).toBe(200);
     const chemins = porte.appels.map((a) => `${a.methode} ${a.chemin}`);
@@ -97,17 +101,27 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect(porte.appels.find((a) => a.chemin === "/profil/avatar")!.corps).toEqual({ image: "UklGRg==", type: "image/webp" });
   });
 
-  it("ne renvoie rien à un clone déjà construit, et dit le refus de la porte", async () => {
+  it("ne renvoie rien à un clone déjà construit, et dit le refus de la porte avec sa question", async () => {
     porte.reponses["GET /accueil"] = accueil({ construction: { etapes: [], finie: false } });
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }))).status).toBe(200);
+    const deja = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
+    expect(deja.status).toBe(200);
+    // Ces réponses-ci ne sont pas parties : l'écran montrera le clone de la porte.
+    expect(await deja.json()).toMatchObject({ pris: false });
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/accueil"]);
 
     porte.appels.length = 0;
     porte.reponses["GET /accueil"] = accueil({ construction: null });
-    porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "un secret dans le texte" }, { status: 400 });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "un secret dans le texte", champ: "exemple" }, { status: 400 });
     const r = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }));
     expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ erreur: TC.erreurSecret });
+    expect(await r.json()).toEqual({ erreur: TC.erreurSecret, etape: "5" });
+    // Un champ que la console ne connaît pas : la dernière question.
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "invalide", champ: "__proto__" }, { status: 400 });
+    expect(await (await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).json()).toEqual({ erreur: TC.erreurChamps, etape: "6" });
+    // L'image refusée par la porte : la question de l'avatar.
+    porte.reponses["PUT /profil/avatar"] = () => Response.json({ erreur: "image invalide" }, { status: 400 });
+    const image = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
+    expect(await image.json()).toEqual({ erreur: TC.premiersPas.formatRefuse, etape: "1b" });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "construction en cours" }, { status: 409 });
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
     porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 500 });
@@ -154,9 +168,13 @@ describe("l'avatar et le profil du clone", () => {
     expect((await lire()).status).toBe(404);
   });
 
-  it("le profil : celui de la porte, Zephi à défaut", async () => {
+  it("le profil : celui de la porte, Zephi à défaut dans le logiciel, rien dans l'onboarding", async () => {
     expect(await profilDuClone("t_sans")).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+    expect(await profilDeLaPorte("t_sans")).toBeNull();
+    porte.reponses["GET /profil"] = () => Response.json({ nom: "", mascotte: "Licorne", avatar: false });
+    expect(await profilDeLaPorte("t_drole")).toBeNull();
     porte.reponses["GET /profil"] = () => Response.json({ nom: "Lou", mascotte: null, avatar: true });
     expect(await profilDuClone("t_lou")).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+    expect(await profilDeLaPorte("t_lou2")).toEqual({ nom: "Lou", mascotte: null, avatar: true });
   });
 });
