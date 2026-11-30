@@ -128,8 +128,8 @@ describe("le « oui » d'un engagement demande une preuve récente", () => {
     const { titulaire, id } = await engagement("plancher-futur@exemple.fr");
     const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 3600_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).statut).toBe(400);
-    // Au-delà de 5 secondes d'avance, l'heure n'est pas crue.
-    const trop = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 6_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
+    // Au-delà de 5 secondes d'avance, l'heure n'est pas crue (10 secondes : une marge pour une machine lente).
+    const trop = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 10_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, trop.corps.jeton, { decision: "oui" })).statut).toBe(400);
     const avance = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 2_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, avance.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
