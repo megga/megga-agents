@@ -86,9 +86,13 @@ test("sans clé ni application : le code reçu par e-mail ouvre le plancher, pui
   await expect(ouverte).toContainText("Confirmez votre identité");
   // La fenêtre dit déjà ce qu'elle attend : rien sur la carte.
   await expect(carte).not.toContainText("Confirmez votre identité");
-  await ouverte.getByRole("button", { name: "Recevoir un code par e-mail" }).click();
-  await ouverte.getByLabel("Code reçu par e-mail").fill(await codeRecu(inscription));
-  await ouverte.getByRole("button", { name: "Confirmer" }).click();
+  // Le code part dès l'ouverture, l'adresse masquée (la toile) ; un mauvais code fait trembler le champ, sans phrase.
+  await expect(ouverte).toContainText(`Code envoyé à p•••••${COURRIEL.split("@")[0].slice(-1)}@exemple.fr`);
+  await ouverte.getByLabel("Code reçu").fill("000000");
+  await ouverte.getByRole("button", { name: "Valider" }).click();
+  await expect(ouverte.getByLabel("Code reçu")).toHaveAttribute("aria-invalid", "true");
+  await ouverte.getByLabel("Code reçu").fill(await codeRecu(inscription));
+  await ouverte.getByRole("button", { name: "Valider" }).click();
   await expect(ouverte).toHaveCount(0);
 
   // Le geste repart seul : la carte part, sans second clic ; deux envois en tout.

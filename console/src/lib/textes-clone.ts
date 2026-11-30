@@ -146,8 +146,6 @@ export const TC = {
   deconnecterAutresEffet: "Ils devront se reconnecter. Celui-ci reste connecté.",
   appareilDeconnecte: "Appareil déconnecté.",
   autresDeconnectes: "Autres appareils déconnectés.",
-  preuveParCourriel: "Recevoir un code par e-mail",
-  preuveCodeParti: (courriel: string) => `Un code vient de partir à ${courriel}.`,
   preuveCourrielTexte: (code: string) => `Votre code pour confirmer votre identité sur MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   // Le mot de passe oublié (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)

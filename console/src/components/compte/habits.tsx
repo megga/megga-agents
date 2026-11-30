@@ -24,6 +24,14 @@ export type HabitsCompte = {
   fenetre: string;
   titreFenetre: string;
   bas: string;
+  /** La fenêtre de la preuve (la toile, « Confirmez votre identité ») : la ligne sous le titre, le champ d'un code, une
+   *  méthode en ligne et ce qu'elle demande, le lien discret à gauche des actions, une panne dite en clair. */
+  sous: string;
+  champCode: string;
+  methode: string;
+  methodeSous: string;
+  autre: string;
+  erreur: string;
 };
 
 const Habits = createContext<Partial<HabitsCompte>>({});

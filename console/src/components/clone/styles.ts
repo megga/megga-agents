@@ -61,4 +61,13 @@ export const HABITS_COMPTE: HabitsCompte = {
   fenetre: `${FENETRE_BASE} max-w-[400px] sm:max-w-[400px]`,
   titreFenetre: TITRE_FENETRE,
   bas: ACTIONS_FENETRE,
+  // La fenêtre de la preuve, d'après la toile (.c-bento-sous, .c-otp, .c-meth, .c-autre).
+  sous: "m-0 -mt-1.5 text-[14px] leading-5 text-c-texte-2 [overflow-wrap:anywhere]",
+  champCode:
+    "h-[58px] w-full rounded-[10px] border-0 bg-c-fond pl-[0.5em] text-center text-[26px] leading-none font-medium tracking-[0.5em] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]",
+  methode:
+    "flex min-h-[68px] w-full items-center gap-3.5 rounded-[18px] border-0 bg-c-champ px-3.5 py-3 text-left text-c-texte transition-[background-color,transform] duration-200 hover:bg-c-champ-survol active:scale-[0.985]",
+  methodeSous: "text-[13px] leading-[18px] font-normal text-c-texte-2 [overflow-wrap:anywhere]",
+  autre: "mr-auto h-9 border-0 bg-transparent px-0.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 hover:text-c-texte",
+  erreur: "m-0 text-[13.5px] font-medium text-c-rouge",
 };

@@ -96,10 +96,11 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await fenetre(page).getByRole("button", { name: "Enregistrer", exact: true }).click();
   const preuve = fenetre(page);
   await expect(preuve).toContainText("Confirmez votre identité");
-  await preuve.getByRole("button", { name: "Recevoir un code par e-mail" }).click();
-  await preuve.getByLabel("Code reçu par e-mail").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
+  // Le code part dès l'ouverture (la toile), l'adresse masquée.
+  await expect(preuve).toContainText("Code envoyé à");
+  await preuve.getByLabel("Code reçu").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);
   await capture(page, "page-securite-preuve");
-  await preuve.getByRole("button", { name: "Confirmer" }).click();
+  await preuve.getByRole("button", { name: "Valider" }).click();
   await expect(prenom.getByText("Prénom changé.")).toBeVisible();
   expect(await recu((t) => t.includes("Prénom changé"))).toContain("Si c'est vous, rien à faire.");
 

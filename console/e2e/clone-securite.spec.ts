@@ -153,9 +153,16 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await carte.getByRole("button", { name: "Envoyer" }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
-  await expect(ouverte.getByLabel("Le code de votre application")).toBeVisible();
+  // Le choix de la toile : la clé et l'application en lignes (jamais un code de secours au plancher) ; l'action en sous-titre.
+  await expect(ouverte).toContainText("Écrire à julie.martin@atelier-martin.fr");
+  await expect(ouverte.getByRole("button", { name: /^Application d'authentification/ })).toBeVisible();
+  await expect(ouverte.getByRole("button", { name: /^Code de secours/ })).toHaveCount(0);
+  // L'application : son code, puis « Autre méthode » ramène au choix.
+  await ouverte.getByRole("button", { name: /^Application d'authentification/ }).click();
+  await expect(ouverte.getByLabel("Code reçu")).toBeVisible();
+  await ouverte.getByRole("button", { name: "Autre méthode" }).click();
   await capture(page, "securite-preuve");
-  await ouverte.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
+  await ouverte.getByRole("button", { name: /^Clé d'accès/ }).click();
   await expect(ouverte).toHaveCount(0);
 
   // La preuve faite, le geste repart seul (comme la toile) : la session neuve, forte, part à la porte avec la validation,

@@ -337,6 +337,7 @@ function CarteAValider({
       </div>
       <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
+        sous={phrase(c.apercu)}
         facteurs={facteursLus ?? facteurs}
         ouvert={preuve}
         fermer={() => setPreuve(false)}
