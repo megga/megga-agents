@@ -3,6 +3,7 @@ import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // La page Sécurité d'un clone (docs/clone-agent/24, étape 1), avec la vraie porte (CLONE_DIR) : un compte sans clé ni
 // application, reconnecté par son mot de passe, change son prénom après la preuve d'identité par un code reçu au courriel ;
@@ -76,7 +77,8 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page).toHaveURL(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Reconnecté par le mot de passe : la session n'a plus de preuve.
   await page.context().clearCookies({ name: /session/ });

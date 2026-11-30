@@ -1,7 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { fournisseurDe, SERVICES, type Service } from "@/lib/clone-accueil";
-import { temoinRetour } from "@/lib/clone-retour";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
@@ -28,7 +27,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { service?: unknown; depuis?: unknown; ecriture?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { service?: unknown; ecriture?: unknown } | null;
   if (!SERVICES.includes(c?.service as Service)) return refus(400, TC.erreurChamps);
   try {
     // ecriture (lot C4.2) : l'autorisation d'agir, en plus de la lecture, demandée par le titulaire lui-même.
@@ -37,9 +36,7 @@ export async function POST(requete: Request): Promise<Response> {
     // début de texte laisserait passer « accounts.google.com.ailleurs.fr ».
     const f = fournisseurDe(c!.service as Service);
     if (typeof url !== "string" || origineDe(url) !== origineDe(ECRANS[f]())) return refus(503);
-    // Parti de l'écran Mes comptes : le retour y ramène (un témoin de 10 minutes, lu par la route du retour seule).
-    const temoin = temoinRetour(f, c!.depuis === "comptes");
-    return Response.json({ url }, { headers: { "cache-control": "no-store", "set-cookie": temoin } });
+    return Response.json({ url }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     return statut === 400 ? refus(400, TC.erreurBranchement) : refus(503);

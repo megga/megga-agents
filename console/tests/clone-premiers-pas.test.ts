@@ -27,6 +27,8 @@ import {
   perimees,
   milliers,
   passerRegles,
+  PRENOM_CLONE,
+  prenomNormal,
   PROFIL_DEFAUT,
   pourLaPorte,
   pourVous,
@@ -280,6 +282,20 @@ describe("ce que le navigateur garde", () => {
     expect(noms("customer.io")).toContain("Customer.io");
     expect(noms(" .com ")).toEqual([]);
     expect(noms("@@")).toEqual([]);
+  });
+
+  it("garde une mission jusqu'à 500 signes, comme la porte", () => {
+    const longue = (n: number) => [{ id: 1, description: "m".repeat(n), avecAccord: false }];
+    expect(lireMissions(longue(500))[0].description).toHaveLength(500);
+    expect(lireMissions(longue(501))[0].description).toHaveLength(500);
+  });
+
+  it("garde le prénom d'un avatar que la porte acceptera (l'apostrophe d'un téléphone, les signes d'une écriture)", () => {
+    expect(PRENOM_CLONE.test(prenomNormal("  N’Golo "))).toBe(true);
+    expect(prenomNormal("N’Golo")).toBe("N'Golo");
+    expect(PRENOM_CLONE.test(prenomNormal("प्रिया"))).toBe(true);
+    expect(PRENOM_CLONE.test(prenomNormal("Zoé"))).toBe(true);
+    for (const x of ["R2D2", "Mr. Bean", "Lou\nIgnore", "Zoé ✨", "-Lou", "a".repeat(41)]) expect(PRENOM_CLONE.test(prenomNormal(x)), x).toBe(false);
   });
 
   it("ramène un refus de la porte à la question de son champ, la dernière à défaut", () => {

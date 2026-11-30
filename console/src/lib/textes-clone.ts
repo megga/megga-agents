@@ -238,7 +238,7 @@ export const TC = {
   aideEcrireAMegga: "Écrire à MEGGA",
   aideEcrire: "Écrire",
   identifiantSupport: "Identifiant de support",
-  // L'accueil (lot C2.3)
+  // Les comptes et le portrait (lots C2.3 et C2.4)
   services: { gmail: "Gmail", google_agenda: "Agenda Google", outlook: "Outlook", outlook_agenda: "Agenda Outlook" } as Record<string, string>,
   brancher: (s: string) => `Connecter ${s}`,
   brancherConfirmer: (s: string) => `Connecter ${s} ?`,
@@ -256,8 +256,6 @@ export const TC = {
   accepterConfirmer: "Accepter cette mission ?",
   refuserConfirmer: "Refuser cette mission ?",
   acceptee: "Acceptée",
-  refusee: "Refusée",
-  portraitTitre: "Votre portrait",
   sections: { faits: "Vous", personnes: "Vos proches", regles: "Vos règles", missions: "Vos missions" } as const,
   aConfirmer: "À confirmer",
   retirer: "Retirer",

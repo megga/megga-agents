@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
 // synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
@@ -22,14 +23,6 @@ async function codeRecu(): Promise<string> {
     await new Promise((f) => setTimeout(f, 250));
   }
   throw new Error("aucun code reçu");
-}
-
-async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
-  await champ.fill(texte);
-  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
-  await champ.press("Enter");
-  await expect(champ).toHaveValue("");
 }
 
 async function capture(page: Page, nom: string) {
@@ -71,7 +64,8 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6) : un métier dit, qui deviendra une question quand un mail dira autre chose.
+  await passerPremiersPas(page, APP, "Je suis graphiste.");
 
   // Mes sources, avant tout compte (Q12 de l'audit : sur la page de leur application, l'adresse d'avant y mène) : un seul
   // lien par service à brancher, même quand deux cartes en dépendent (Gmail).
@@ -81,16 +75,13 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await capture(page, "c3-0-sources-sans-compte");
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
-  await page.goto(`${APP}/clone`);
 
-  // L'accueil : un métier dit (il deviendra une question quand un mail dira autre chose), puis Gmail branché.
-  const fil = page.getByTestId("fil-accueil-clone");
-  await dire(page, "Je suis graphiste.");
-  await dire(page, "Mes factures partent de mon Gmail.");
-  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // Gmail, connecté depuis Mes comptes (l'accueil conversationnel n'est plus, lot 6).
+  await page.goto(`${APP}/clone/comptes`);
+  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   await confirmer(page, "Connecter Gmail");
-  await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
+  await expect(page.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
+  await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 
   // L'agenda n'est pas branché : sa carte mène à Applications, et ne le dit qu'une fois.
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);

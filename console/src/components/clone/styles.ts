@@ -24,11 +24,10 @@ export const CHAMP =
 /** L'étiquette d'un champ. */
 export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 
-/** Le fil de la conversation qui défile, sa colonne, et une carte posée dans le fil, alignée sur le texte du clone. */
+/** Le fil de la conversation qui défile, et sa colonne. */
 export const FIL =
   "min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-4 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-2 @max-[700px]:pb-3";
 export const COLONNE = "mx-auto flex max-w-[720px] flex-col gap-[22px] @max-[700px]:gap-[18px]";
-export const CARTE_FIL = "ml-[42px] flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:ml-0 @max-[700px]:p-3.5";
 
 /** Les Réglages (la toile, Reglages : .r-groupe, .r-carte, .r-ligne, .r-txt, .r-petit) : un groupe et son titre, sa carte, une ligne. */
 export const GROUPE = "flex w-full flex-col gap-2";

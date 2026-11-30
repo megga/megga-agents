@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un compte sans clé ni application, depuis Sécurité. Un code à
 // l'adresse actuelle, la nouvelle adresse, son code, la confirmation ; la vraie porte change l'annuaire et l'instance. Puis la
@@ -92,6 +93,8 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByRole("region", { name: "Changer d'e-mail" }).getByRole("link", { name: "Compte et sécurité" }).click();
   await expect(page.getByText(APRES)).toBeVisible();
   await page.goto(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
   await page.getByRole("link", { name: "Réglages" }).click();
   await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");

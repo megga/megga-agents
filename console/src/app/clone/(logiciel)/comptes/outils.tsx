@@ -83,7 +83,7 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
         const mot = etat(s);
         const branche = s.etat !== "non_branche";
         return (
-          <div key={s.id} className={`group ${cadre(false)}`} data-testid={`outil-${s.id}`}>
+          <div key={s.id} className={`group ${cadre}`} data-testid={`outil-${s.id}`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <b>{s.nom}</b>

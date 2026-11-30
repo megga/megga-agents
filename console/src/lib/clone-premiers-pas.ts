@@ -132,6 +132,14 @@ export type Reponses = {
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
 
+/**
+ * Le prénom d'un avatar, que la porte garde comme le nom sous lequel le clone se présente : des lettres (et leurs signes),
+ * l'espace, l'apostrophe et le trait d'union, 40 au plus (la règle de la porte). Tapé sur un téléphone, l'apostrophe
+ * typographique devient la droite.
+ */
+export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
+export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
+
 /** Les réponses de départ : rien de prérempli, chaque client est unique (Julien, 30.11.2026). */
 export function vides(): Reponses {
   return {
@@ -242,6 +250,11 @@ export const PREFIXE = "megga-premiers-pas";
  * autre connecté ailleurs) n'agit jamais sur l'autre.
  */
 export const ENTETE_COMPTE = "x-megga-compte";
+/**
+ * L'en-tête que le proxy pose sur l'adresse de la conversation (/clone) : la mise en page du logiciel décide l'onboarding
+ * avant la page ; la réponse (en flux) ne porte alors que la redirection, rien du logiciel.
+ */
+export const ENTETE_CONVERSATION = "x-megga-conversation";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 
@@ -359,7 +372,7 @@ export function lireMissions(v: unknown): MissionPrete[] {
       if (!m || typeof m !== "object") return [];
       const x = m as Record<string, unknown>;
       const id = Number(x.id);
-      const description = typeof x.description === "string" ? x.description.trim().slice(0, 300) : "";
+      const description = typeof x.description === "string" ? x.description.trim().slice(0, LIMITES.autre) : "";
       return Number.isInteger(id) && id > 0 && description ? [{ id, description, avecAccord: x.avecAccord === true }] : [];
     })
     .slice(0, 30);

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Connecter une application depuis la conversation : le clone propose le service dont la demande a besoin (le faux modèle
 // appelle l'outil demandé, « OUTIL proposer_connexion {…} »), sa carte arrive avec la réponse, « Connecter » ouvre la
@@ -24,13 +25,12 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -62,10 +62,8 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
-  // La fin de l'accueil : la conversation.
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
+  // L'onboarding avant le logiciel (lot 6), puis la conversation.
+  await passerPremiersPas(page, APP);
 
   // Deux propositions : un service du catalogue (son logo officiel), un service d'essai (sans logo connu : son initiale).
   await dire(page, 'OUTIL proposer_connexion {"service":"notion"}');

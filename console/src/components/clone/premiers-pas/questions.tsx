@@ -1,8 +1,24 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BOUTON, BOUTON2, CHAMP } from "@/components/clone/entree-styles";
-import { ADRESSES, type Adresse, AVATAR, avatarValide, CORVEES, type Corvee, LIMITES, LONGUEURS, type Longueur, MASCOTTES, type Mascotte, REGLES, type Regle } from "@/lib/clone-premiers-pas";
+import { BOUTON, BOUTON2, CHAMP, Erreur } from "@/components/clone/entree-styles";
+import {
+  ADRESSES,
+  type Adresse,
+  AVATAR,
+  avatarValide,
+  CORVEES,
+  type Corvee,
+  LIMITES,
+  LONGUEURS,
+  type Longueur,
+  MASCOTTES,
+  type Mascotte,
+  PRENOM_CLONE,
+  prenomNormal,
+  REGLES,
+  type Regle,
+} from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Boutons, Carte } from "./cadre";
 import { CHOIX, type Scene } from "./scenes";
@@ -155,7 +171,10 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
     // « Choisir une image » s'en va : la main passe au prénom.
     requestAnimationFrame(() => champ.current?.focus());
   }
-  const pret = !!image && !!nom.trim();
+  // Le prénom que la porte acceptera : sinon, le dire tout de suite, ici, plutôt qu'après les six questions.
+  const prenom = prenomNormal(nom);
+  const prenomRefuse = !!prenom && !PRENOM_CLONE.test(prenom);
+  const pret = !!image && !!prenom && !prenomRefuse;
 
   return (
     <Carte sansScene retour={retour} titre={P.avatarTitre}>
@@ -220,11 +239,13 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
         placeholder={P.sonPrenom}
         value={nom}
         onChange={(e) => setNom(e.target.value)}
+        aria-invalid={prenomRefuse || undefined}
         className={CHAMP}
       />
+      {prenomRefuse && <Erreur texte={TC.nomInvalide} />}
       {image ? (
         <Boutons avant={<button type="button" className={BOUTON2} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
-          <button type="button" disabled={!pret} className={pret ? BOUTON : ETEINT} onClick={() => pret && continuer(image, nom.trim())}>
+          <button type="button" disabled={!pret} className={pret ? BOUTON : ETEINT} onClick={() => pret && continuer(image, prenom)}>
             {TC.continuer}
           </button>
         </Boutons>

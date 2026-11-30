@@ -1,16 +1,21 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
 
-// Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08) : une personne qui n'a jamais vu le produit
-// s'inscrit, fait connaissance avec l'agent d'accueil, accepte une mission, branche Gmail elle-même (le faux Google),
-// relit et corrige son portrait, règle son autonomie, ferme l'onglet et reprend, et ne voit jamais un mot de passe gardé.
-// Le clone tourne en local avec un faux modèle (clone/e2e/demarrer.sh, CLONE_DIR) ; sans lui, ce parcours passe.
+// Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08 ; l'onboarding du lot 6 de l'audit à la place de
+// l'accueil conversationnel) : une personne qui n'a jamais vu le produit s'inscrit, répond à l'onboarding (son avatar et son
+// prénom, son travail, une corvée, ses outils, ses règles), ferme l'onglet au milieu et reprend à la même question, voit son
+// clone se construire et ce qu'il fera, entre dans le logiciel sous le nom choisi, connecte Gmail elle-même (le faux Google),
+// relit son portrait, règle son autonomie, et ne voit jamais un mot de passe gardé.
+// Le clone tourne en local avec un faux modèle (clone/e2e/demarrer.sh, CLONE_DIR) ; sans lui, ce parcours passe. Il faut à
+// sa porte les routes de l'onboarding (contrat du 30.11.2026).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
 const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
 const COURRIEL = `parcours-${Date.now()}@exemple.fr`;
 const MOT_DE_PASSE = "un-mot-de-passe-du-parcours";
+/** Une image PNG d'un point : l'avatar importé. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 /** Le code d'inscription, lu dans la boîte du faux courriel. */
 async function codeRecu(): Promise<string> {
@@ -42,7 +47,9 @@ async function confirmer(page: Page, action: string) {
   await fenetre(page).getByRole("button", { name: action }).click();
 }
 
-test("de l'inscription au portrait et au premier compte branché, sans aide, en moins de 15 minutes", async ({ page }) => {
+const titre = (page: Page) => page.getByRole("heading", { level: 1 });
+
+test("de l'inscription au clone choisi, au portrait et au premier compte branché, sans aide, en moins de 15 minutes", async ({ page }) => {
   // 20 minutes avant que Playwright ne coupe : au-delà de 15, c'est bien la mesure qui échoue, pas le délai du parcours.
   test.setTimeout(20 * 60_000);
   const debut = Date.now();
@@ -63,80 +70,92 @@ test("de l'inscription au portrait et au premier compte branché, sans aide, en 
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
 
-  // L'agent d'accueil parle le premier.
-  const fil = page.getByTestId("fil-accueil-clone");
-  await expect(fil).toContainText("Bonjour Camille. Je suis votre clone");
+  // L'onboarding, avant le logiciel : un avatar et son prénom plutôt qu'une mascotte.
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
+  await expect(titre(page)).toHaveText("Camille, choisissez votre clone");
+  await page.getByRole("button", { name: "Importer un avatar" }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
+  await page.getByPlaceholder("Son prénom").fill("Lou");
+  await page.getByRole("button", { name: "Continuer" }).click();
+  // Le clone d'un avatar : aucune scène de mascotte au-dessus de la carte (les écrans d'entrée, gardés cachés par Next, ont
+  // les leurs : seul l'onboarding compte).
+  await expect(page.locator("[data-premiers-pas] img")).toHaveCount(0);
+  await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await page.getByRole("button", { name: "Relancer les factures" }).click();
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
 
-  // Les corvées : une mission proposée, acceptée d'un geste confirmé.
-  await dire(page, "Je déteste relancer les factures impayées. Mon associé s'appelle Marc Dupont, je le tutoie.");
-  const mission = fil.locator('[data-testid^="carte-mission-"]');
-  await expect(mission).toContainText("relancer les factures");
-  await mission.getByRole("button", { name: "Accepter" }).click();
-  await confirmer(page, "Accepter");
-  await expect(mission).toContainText("Acceptée");
-  await capture(page, "1-mission");
-
-  // Le premier compte : branché par la personne elle-même, par l'écran de Google (ici, le faux), puis de retour.
-  await dire(page, "Mes factures partent de mon Gmail.");
-  const compte = fil.getByTestId("carte-compte-gmail");
-  await compte.getByRole("button", { name: "Connecter Gmail" }).click();
-  await confirmer(page, "Connecter Gmail");
-  await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("Gmail connecté");
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@gmail.example");
-  await capture(page, "2-gmail");
-
-  // Un mot de passe donné quand même : jamais gardé, et le fil le montre retiré.
-  await dire(page, "Mon mot de passe Gmail est Tournesol-8841-Brume.");
-  await expect(fil).toContainText("[Message retiré : il contenait un secret.]");
-  await expect(fil).not.toContainText("Tournesol");
-
-  // Abandon et reprise : l'onglet fermé puis rouvert, tout le fil est là, relu à la porte.
+  // Abandon et reprise : l'onglet fermé puis rouvert sur le logiciel, l'onboarding reprend à la même question, rien d'oublié.
   await page.close();
   const reprise = await page.context().newPage();
+  // Décidée par la mise en page, avant la page : la réponse ne porte que la redirection vers l'onboarding, rien du logiciel
+  // (ni sa barre, ni la conversation) ne s'affiche avant lui.
+  const entree = await reprise.request.get(`${APP}/clone`, { maxRedirects: 0 });
+  const corps = await entree.text();
+  expect(entree.status() === 307 || corps.includes("NEXT_REDIRECT;replace;/clone/premiers-pas;")).toBe(true);
+  expect(corps).not.toContain('aria-label="Vos agents"');
+  expect(corps).not.toContain("Écrire à votre clone");
   await reprise.goto(`${APP}/clone`);
-  const filRepris = reprise.getByTestId("fil-accueil-clone");
-  await expect(filRepris).toContainText("Je déteste relancer les factures impayées.");
-  await expect(filRepris.locator('[data-testid^="carte-mission-"]')).toContainText("Acceptée");
-  await expect(filRepris.getByTestId("carte-compte-gmail")).toContainText("Gmail connecté");
-  await expect(filRepris).not.toContainText("Tournesol");
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
+  await expect(titre(reprise)).toHaveText(/Quels outils utilisez-vous/);
+  await reprise.getByRole("button", { name: "Retour" }).click();
+  await expect(reprise.getByRole("button", { name: "Relancer les factures" })).toHaveAttribute("aria-pressed", "true");
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await reprise.getByLabel("Chercher une intégration").fill("gmail");
+  await reprise.getByRole("button", { name: "Gmail", exact: true }).click();
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");
+  await reprise.getByRole("button", { name: "Créer mon clone" }).click();
 
-  // Le portrait, montré puis corrigé en parlant.
-  await dire(reprise, "Montre-moi mon portrait.");
-  const portrait = filRepris.getByTestId("portrait");
-  await expect(portrait).toContainText("Marc Dupont, associé");
-  await dire(reprise, "Non, Marc c'est mon frère.");
-  await expect(portrait).toContainText("Marc Dupont, frère");
-  await capture(reprise, "3-portrait");
+  // Le clone se construit, puis dit ce qu'il fera ; « Entrer » mène au logiciel, sous le nom choisi.
+  await expect(titre(reprise)).toHaveText("Lou se construit");
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas?etape=8`, { timeout: 30_000 });
+  await expect(titre(reprise)).toHaveText("Camille, voici Lou, votre clone");
+  await expect(reprise.getByRole("img", { name: "Gmail" })).toBeVisible();
+  await capture(reprise, "1-pret");
+  await reprise.getByRole("button", { name: "Entrer" }).click();
+  await expect(reprise).toHaveURL(`${APP}/clone`);
+  await expect(reprise.getByRole("heading", { name: "Lou" })).toBeVisible();
+  const avatar = reprise.locator('img[src="/api/clone/avatar"]').first();
+  await expect(avatar).toBeVisible();
+  expect(await avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  await capture(reprise, "2-logiciel");
+
+  // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
+  await reprise.goto(`${APP}/clone/comptes`);
+  await reprise.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  await confirmer(reprise, "Connecter Gmail");
+  await expect(reprise.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
+  await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");
+  await capture(reprise, "3-comptes");
+
+  // Le portrait : le travail dit à l'onboarding.
+  await reprise.goto(`${APP}/clone/portrait`);
+  await expect(reprise.getByTestId("portrait")).toContainText("Graphiste indépendante à Lausanne.");
 
   // Le portrait et le premier compte branché : le but de C2, chronométré.
   const duree = (Date.now() - debut) / 60_000;
   expect(duree).toBeLessThan(15);
 
+  // Un mot de passe donné quand même dans la conversation : jamais gardé, le clone le dit, et le fil relu ne l'a plus.
+  await reprise.goto(`${APP}/clone`);
+  await dire(reprise, "Mon mot de passe Gmail est Tournesol-8841-Brume.");
+  await expect(reprise.locator("main")).toContainText("Je ne garde jamais un secret", { timeout: 30_000 });
+  await reprise.reload();
+  await expect(reprise.locator("main")).toContainText("Je ne garde jamais un secret");
+  await expect(reprise.locator("body")).not.toContainText("Tournesol");
+
   // L'autonomie : la jauge des mails, réglée et enregistrée après confirmation.
-  await dire(reprise, "Réglons l'autonomie.");
-  const jauge = filRepris.getByTestId("jauge-mails");
+  await reprise.goto(`${APP}/clone/autonomie`);
+  const jauge = reprise.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Agir et rendre compte" }).click();
   await jauge.getByRole("button", { name: "Enregistrer" }).click();
   await confirmer(reprise, "Enregistrer");
   await expect(jauge.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
-  await capture(reprise, "4-autonomie");
-
-  // La fin de l'accueil : l'espace passe à la conversation avec le clone.
-  await dire(reprise, "C'est tout.");
-  await expect(reprise.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible();
-  await expect(reprise.getByTestId("fil-accueil-clone")).toHaveCount(0);
-
-  // Les écrans du menu : le portrait, les comptes, l'autonomie, qui disent la même chose que l'accueil.
-  await reprise.goto(`${APP}/clone/portrait`);
-  await expect(reprise.getByTestId("portrait")).toContainText("Marc Dupont, frère");
-  await expect(reprise.locator("body")).not.toContainText("Tournesol");
-  await expect(reprise.getByTestId("portrait")).toContainText("relancer les factures");
-  await reprise.goto(`${APP}/clone/comptes`);
-  await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");
-  await capture(reprise, "5-comptes");
-  await reprise.goto(`${APP}/clone/autonomie`);
+  await reprise.reload();
   await expect(reprise.getByTestId("jauge-mails").getByRole("radio", { name: "Agir et rendre compte" })).toHaveAttribute("aria-checked", "true");
+  await capture(reprise, "4-autonomie");
 });

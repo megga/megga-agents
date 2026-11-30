@@ -163,13 +163,13 @@ describe("le retour de l'éditeur", () => {
   it("le code et l'état à la porte, puis Mes comptes", async () => {
     const r = await revenir("?code=abc&state=etat-1");
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=branche");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=branche");
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/outils/retour", corps: { code: "abc", etat: "etat-1" } }]);
-    expect((await revenir("?error=access_denied&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=refuse");
+    expect((await revenir("?error=access_denied&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=refuse");
     porte.statut = 400;
-    expect((await revenir("?code=abc&state=vieux")).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=refuse");
+    expect((await revenir("?code=abc&state=vieux")).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=refuse");
     porte.statut = 500;
-    expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=erreur");
+    expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=erreur");
     etat.titulaire = null;
     expect((await revenir("?code=abc&state=e")).headers.get("location")).toBe("https://app.megga.ai/connexion");
   });
@@ -177,8 +177,8 @@ describe("le retour de l'éditeur", () => {
   // Composio (lot C4.6c du clone) revient à la même adresse : l'état du clone dans « composio », puis « status » et
   // « connected_account_id » que Composio ajoute. Ni code ni « state ».
   const ETAT = "e".repeat(32);
-  const branche = "https://app.megga.ai/clone/comptes?outils=branche";
-  const refuse = "https://app.megga.ai/clone/comptes?outils=refuse";
+  const branche = "https://app.megga.ai/clone/reglages/applications?outils=branche";
+  const refuse = "https://app.megga.ai/clone/reglages/applications?outils=refuse";
   it("Composio : l'état, le compte et le statut à la porte, puis Mes comptes", async () => {
     const r = await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc-123`);
     expect(r.status).toBe(303);
@@ -211,10 +211,10 @@ describe("le retour de l'éditeur", () => {
     expect(r.headers.get("set-cookie")).toBe("clone-retour-outils=; Path=/api/clone/outils; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
     expect((await avec("?error=access_denied&state=e", "notion")).headers.get("location")).toBe("https://app.megga.ai/clone?outils=refuse&service=notion");
     // Une carte qui n'en est pas une : Mes comptes, comme sans témoin.
-    for (const carte of ["", "../x", "Notion", "a".repeat(101)]) expect((await avec("?error=access_denied&state=e", carte)).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=refuse");
+    for (const carte of ["", "../x", "Notion", "a".repeat(101)]) expect((await avec("?error=access_denied&state=e", carte)).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=refuse");
     // Sans le témoin : Mes comptes, et le témoin s'efface aussi.
     const sans = await revenir("?code=abc&state=etat-1");
-    expect(sans.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=branche");
+    expect(sans.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=branche");
     expect(sans.headers.get("set-cookie")).toContain("Max-Age=0");
   });
 
@@ -224,7 +224,7 @@ describe("le retour de l'éditeur", () => {
     expect(porte.appels).toEqual([]);
     // Composio en panne (502 à la porte) ou la porte elle-même : un souci, pas un refus.
     porte.statut = 502;
-    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/comptes?outils=erreur");
+    expect((await revenir(`?composio=${ETAT}&status=success&connected_account_id=ca_abc`)).headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?outils=erreur");
     // « composio » présent : jamais pris pour le retour d'un éditeur, même avec un code.
     porte.statut = 200;
     porte.appels.length = 0;

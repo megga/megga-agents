@@ -15,7 +15,7 @@ export function EcranAutonomie({ initial }: { initial: EtatAccueil }) {
       {DOMAINES.map((d) => {
         // La jauge part du réglage enregistré ; la clé la fait repartir de lui une fois enregistré.
         const enregistre = etat.autonomie[d] ?? null;
-        return <Jauge key={`${d}-${enregistre}`} domaine={d} depart={enregistre} etat={etat} relire={relire} />;
+        return <Jauge key={`${d}-${enregistre}`} domaine={d} etat={etat} relire={relire} />;
       })}
     </>
   );

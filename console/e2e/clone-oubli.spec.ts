@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), avec la vraie porte (CLONE_DIR) : depuis la connexion,
 // « Mot de passe oublié ? », un code par courriel, le nouveau mot de passe ; l'autre navigateur n'est plus connecté, l'ancien
@@ -81,7 +82,8 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(oubli).toHaveURL(`${APP}/connexion`);
   expect(await connexion(oubli, COURRIEL, MOT_DE_PASSE)).toBe(401);
   expect(await connexion(oubli, COURRIEL, NOUVEAU)).toBe(200);
-  await expect(oubli).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(oubli, APP);
   await oubli.goto(`${APP}/clone/securite/activite`);
   await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
 

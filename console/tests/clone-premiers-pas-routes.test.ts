@@ -5,7 +5,7 @@ import { POST as reprendre } from "@/app/api/clone/premiers-pas/reprendre/route"
 import { POST as terminer } from "@/app/api/clone/premiers-pas/terminer/route";
 import { oublierSessions } from "@/lib/clone";
 import { vides } from "@/lib/clone-premiers-pas";
-import { profilDeLaPorte, profilDuClone } from "@/lib/clone-profil";
+import { etatDuClone, profilDeLaPorte, profilDuClone } from "@/lib/clone-profil";
 import { TC } from "@/lib/textes-clone";
 
 // L'onboarding du clone et la porte (lot 6, contrat du 30.11.2026) : les routes de la console, au nom du titulaire seul, contre
@@ -206,5 +206,20 @@ describe("l'avatar et le profil du clone", () => {
     porte.reponses["GET /profil"] = () => Response.json({ nom: "Lou", mascotte: null, avatar: true });
     expect(await profilDuClone("t_lou")).toEqual({ nom: "Lou", mascotte: null, avatar: true });
     expect(await profilDeLaPorte("t_lou2")).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+  });
+
+  it("une porte qui ne répond pas : Zephi et la panne, en quelques secondes, jamais un logiciel blanc", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      porte.reponses["GET /profil"] = () => new Promise<Response>(() => {}) as never;
+      porte.reponses["GET /accueil"] = () => new Promise<Response>(() => {}) as never;
+      const profil = profilDuClone("t_lent");
+      const etat = etatDuClone("t_lent");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await profil).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+      expect(await etat).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

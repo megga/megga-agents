@@ -25,10 +25,10 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
     if (e) setEtat(e);
     return e;
   }, []);
-  // Le retour de Google lu une fois : l'adresse redevient celle de l'écran.
+  // Le retour de Google ou de Microsoft lu une fois (connecté, refusé ou en erreur) : l'adresse redevient celle de l'écran.
   useEffect(() => {
-    if (retour) window.history.replaceState(null, "", "/clone/reglages/applications");
-  }, [retour]);
+    if (new URLSearchParams(window.location.search).has("compte")) window.history.replaceState(null, "", "/clone/reglages/applications");
+  }, []);
 
   // Un compte à rebrancher (l'autorisation retirée chez Google, lot C3.1) reste le compte de l'écran : on le rebranche, ou
   // on le débranche.
@@ -47,16 +47,17 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
   return (
     <>
       {fournisseur && (
-        <div className={cadre(false)} data-testid={`compte-${fournisseur}`}>
+        <div className={cadre} data-testid={`compte-${fournisseur}`}>
           <div className="flex flex-col gap-0.5">
             <b>{TC.fournisseurs[fournisseur]}</b>
             {compte && <span className="text-[14px] text-muted-ink">{compte}</span>}
           </div>
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
+              // Le lien discret à gauche, l'action à droite.
               <div key={c.service} className="flex flex-wrap items-center justify-between gap-3">
-                <BrancherCompte service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
                 {versSources(c.service)}
+                <BrancherCompte service={c.service} libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
               </div>
             ) : c.agir ? (
               <div key={c.service} className="flex flex-wrap items-center justify-between gap-3">
@@ -69,7 +70,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
                 <span>{TC.branche(TC.services[c.service] ?? c.service)}</span>
                 <span className="flex flex-wrap items-center gap-2.5">
                   {versSources(c.service)}
-                  <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+                  <BrancherCompte service={c.service} ecriture libelle={TC.autoriserActions} />
                 </span>
               </div>
             ),
@@ -80,8 +81,8 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
         </div>
       )}
       {libres.map((s) => (
-        <div key={s} className={cadre(false)} data-testid={`brancher-${s}`}>
-          <BrancherCompte service={s} depuis="comptes" />
+        <div key={s} className={cadre} data-testid={`brancher-${s}`}>
+          <BrancherCompte service={s} />
         </div>
       ))}
       {note && <p role="status" className="text-[14px] text-muted-ink">{note}</p>}

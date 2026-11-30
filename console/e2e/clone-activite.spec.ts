@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // L'activité et les alertes d'un clone (docs/clone-agent/24, étape 3), avec la vraie porte (CLONE_DIR) : la connexion se lit
 // dans Activité et appareils ; un second navigateur (un nouvel appareil) déclenche le courriel d'alerte ; depuis le premier,
@@ -68,7 +69,8 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await page.context().clearCookies({ name: /session/ });
   await seConnecter(page);
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Activité et appareils : cet appareil, et la connexion dans l'activité récente.
   await page.goto(`${APP}/clone/securite`);
