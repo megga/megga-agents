@@ -5,8 +5,11 @@ import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import PageAide from "@/app/clone/(logiciel)/aide/page";
+import PageBrouillons from "@/app/clone/(logiciel)/brouillons/page";
+import PageQuestions from "@/app/clone/(logiciel)/questions/page";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
+import PageSources from "@/app/clone/(logiciel)/sources/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { nouveauCode, verifierCode } from "@/lib/clone-code";
@@ -216,6 +219,12 @@ describe("l'inscription d'un clone", () => {
     expect(identifiant).toMatch(/^MG-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/);
     await aide();
     expect(await lu()).toEqual([identifiant]);
+  });
+
+  it("Questions, Brouillons, Mes sources : leurs adresses d'avant mènent à leur place (Q12 de l'audit)", async () => {
+    await expect(PageQuestions()).rejects.toThrow("redirect:/clone/apprendre");
+    await expect(PageBrouillons()).rejects.toThrow("redirect:/clone/a-valider");
+    await expect(PageSources()).rejects.toThrow("redirect:/clone/reglages/applications/gmail");
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {

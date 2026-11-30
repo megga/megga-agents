@@ -1,18 +1,20 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
 import { Glisse } from "@/components/clone/glisse";
+import { LienReglages } from "@/components/clone/reglages";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
 
-// Mes sources (lot C3.4, docs/clone-agent/03, « L'ingestion de l'historique ») : chaque source, sa période, où en est sa
-// lecture ; la lire, l'arrêter, ou l'arrêter et tout effacer. Chaque geste passe par une confirmation.
+// Mes sources (lot C3.4, docs/clone-agent/03, « L'ingestion de l'historique »), sur la page de leur application dans les
+// Réglages (Q12 de l'audit : Gmail, ses mails reçus et envoyés ; l'Agenda Google, son agenda) : chaque source, sa période, où
+// en est sa lecture ; la lire, l'arrêter, ou l'arrêter et tout effacer. Chaque geste passe par une confirmation. Ce que la
+// lecture a appris se dit une fois, sur la page de Gmail.
 
 type Geste = { source: Source; geste: "lire" | "arreter" | "effacer"; mois: number };
 
-export function EcranSources({ initial }: { initial: Ingestion }) {
+export function EcranSources({ initial, service }: { initial: Ingestion; service: string }) {
   const [etat, setEtat] = useState<Ingestion>(initial);
   const [geste, setGeste] = useState<Geste | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
@@ -47,16 +49,17 @@ export function EcranSources({ initial }: { initial: Ingestion }) {
       clearTimeout(t);
     };
   }, [enCours, relire]);
-  const appris = TC.appris(etat.appris);
+  const appris = service === "gmail" ? TC.appris(etat.appris) : "";
+  const sources = etat.sources.filter((s) => s.service === service);
   return (
     <>
       {appris && <p className="text-[14px] text-muted-ink" data-testid="appris">{appris}</p>}
-      {etat.sources.map((s, i) => (
+      {sources.map((s, i) => (
         <CarteSource
           key={s.genre}
           source={s}
-          // Un service pas branché se dit une fois : le lien vers Mes comptes sur la première de ses cartes seulement.
-          lien={!s.branche && etat.sources.findIndex((x) => !x.branche && x.service === s.service) === i}
+          // Un service pas connecté se dit une fois : le lien vers Applications sur la première de ses cartes seulement.
+          lien={!s.branche && sources.findIndex((x) => !x.branche) === i}
           demander={(g, mois) => setGeste({ source: s, geste: g, mois })}
         />
       ))}
@@ -115,12 +118,12 @@ function CarteSource({ source: s, lien, demander }: { source: Source; lien: bool
         <Glisse libelle={TC.periode} valeurs={PERIODES} nom={TC.mois} valeur={PERIODES.find((p) => p === mois) ?? null} choisir={setMois} />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {/* Un service pas branché (jamais, débranché, ou à rebrancher) : le chemin vers Mes comptes, où il se branche avec sa
-            confirmation. */}
+        {/* Un service pas connecté (jamais, déconnecté, ou à reconnecter) : le chemin vers Applications, où il se connecte avec
+            sa confirmation. */}
         {lien && (
-          <Link href="/clone/reglages/applications" className={CONTOUR + " inline-flex items-center"}>
+          <LienReglages href="/clone/reglages/applications" className={CONTOUR}>
             {(s.etat === "a_rebrancher" ? TC.rebrancher : TC.brancher)(TC.services[s.service] ?? s.service)}
-          </Link>
+          </LienReglages>
         )}
         {s.branche && lisible && <button type="button" className={PLEIN} onClick={() => demander("lire", mois)}>{TC.lire}</button>}
         {s.etat === "en_cours" && <button type="button" className={CONTOUR} onClick={() => demander("arreter", mois)}>{TC.arreter}</button>}

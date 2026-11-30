@@ -1,11 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { IconeClone } from "@/components/clone/icones";
+import { LienReglages } from "@/components/clone/reglages";
+import { R_PETIT } from "@/components/clone/styles";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { BrancherCompte, cadre, Confirmer, CONTOUR, lireJson, poster } from "../gestes";
 
-export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour: "refuse" | "erreur" | null }) {
+/**
+ * Les comptes connectés (Google ou Microsoft) et leurs services. sources : les services où le clone lit quelque chose ; leur
+ * page (Mes sources, Q12 de l'audit) se rejoint depuis leur ligne.
+ */
+export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatAccueil; retour: "refuse" | "erreur" | null; sources?: readonly string[] }) {
   const [etat, setEtat] = useState<EtatAccueil>(initial);
   const [ouvert, setOuvert] = useState(false);
   // Un refus chez Google quand un compte est déjà branché : c'est l'autorisation d'agir qui a été refusée (lot C4.2), pas le compte.
@@ -30,6 +37,13 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   const fournisseur = branches.length ? fournisseurDe(branches[0].service) : null;
   const libres = SERVICES.filter((s) => !branches.some((c) => c.service === s) && (!fournisseur || fournisseurDe(s) === fournisseur));
   const compte = branches.find((c) => c.compte)?.compte;
+  const versSources = (s: string) =>
+    sources.includes(s) && (
+      <LienReglages href={`/clone/reglages/applications/${s}`} className={`${R_PETIT} pr-2`} aria-label={`${TC.mesSources}, ${TC.services[s] ?? s}`}>
+        {TC.mesSources}
+        <IconeClone nom="chevronDroite" className="size-4 text-c-texte-3" />
+      </LienReglages>
+    );
   return (
     <>
       {fournisseur && (
@@ -40,14 +54,23 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
           </div>
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
-              <BrancherCompte key={c.service} service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+              <div key={c.service} className="flex flex-wrap items-center justify-between gap-3">
+                <BrancherCompte service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+                {versSources(c.service)}
+              </div>
             ) : c.agir ? (
-              <span key={c.service} data-testid={`agir-${c.service}`}>{TC.brancheAgir(TC.services[c.service] ?? c.service)}</span>
+              <div key={c.service} className="flex flex-wrap items-center justify-between gap-3">
+                <span data-testid={`agir-${c.service}`}>{TC.brancheAgir(TC.services[c.service] ?? c.service)}</span>
+                {versSources(c.service)}
+              </div>
             ) : (
               // Branché en lecture : l'autorisation d'agir se donne ici, par le titulaire (lot C4.2).
               <div key={c.service} className="flex flex-wrap items-center justify-between gap-3" data-testid={`lecture-${c.service}`}>
                 <span>{TC.branche(TC.services[c.service] ?? c.service)}</span>
-                <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+                <span className="flex flex-wrap items-center gap-2.5">
+                  {versSources(c.service)}
+                  <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+                </span>
               </div>
             ),
           )}

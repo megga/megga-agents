@@ -1,35 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BOUTON2_FEN } from "@/components/clone/styles";
 import { type Brouillon, nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
+import { cadre, Confirmer, PLEIN, poster } from "../gestes";
 
-// Les brouillons du premier service (lot C3.4, docs/clone-agent/03) : des réponses à des mails qui attendent, écrites par le
-// clone. Rien ne part : le titulaire copie le brouillon et répond lui-même, depuis Gmail. Garder (corrigé ou non) apprend
-// au clone ; écarter le retire. Chaque geste passe par une confirmation.
+// Les brouillons du premier service (lot C3.4, docs/clone-agent/03), dans À valider (Q12 de l'audit) : des réponses à des
+// mails qui attendent, écrites par le clone. Le texte se corrige sur place. Rien ne part : le titulaire copie le brouillon et
+// répond lui-même, depuis Gmail. Garder (corrigé ou non) apprend au clone ; écarter le retire. Chaque geste se confirme.
 
-export function EcranBrouillons({ initial }: { initial: Brouillon[] }) {
-  const [liste, setListe] = useState<Brouillon[]>(initial);
+/** Préparer des réponses aux mails qui attendent : le premier service, à la suite de la file. */
+export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> }) {
   const [preparer, setPreparer] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const relire = useCallback(async () => {
-    const l = await lireJson<Brouillon[]>("/api/clone/brouillons");
-    if (l) setListe(l);
-  }, []);
   return (
-    <>
-      {liste.map((b) => (
-        <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relire} />
-      ))}
-      <div className={cadre(false)} data-testid="preparer">
-        <b>{TC.premierService}</b>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className={PLEIN} disabled={occupe} onClick={() => setPreparer(true)}>{occupe ? TC.preparation : TC.preparer}</button>
-          {note && <span role="status" className="text-[14px] text-muted-ink">{note}</span>}
-        </div>
+    <div className={cadre(false)} data-testid="preparer">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <b className="min-w-0 text-[15px] font-medium">{TC.premierService}</b>
+        <button type="button" className={PLEIN} disabled={occupe} onClick={() => setPreparer(true)}>{occupe ? TC.preparation : TC.preparer}</button>
       </div>
+      {note && (
+        <span role="status" className="text-[14px] text-c-texte-2">
+          {note}
+        </span>
+      )}
       <Confirmer
         question={TC.preparerConfirmer}
         action={TC.preparer}
@@ -53,11 +49,12 @@ export function EcranBrouillons({ initial }: { initial: Brouillon[] }) {
           })();
         }}
       />
-    </>
+    </div>
   );
 }
 
-function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire: () => Promise<unknown> }) {
+/** Un brouillon : le mail auquel il répond, son texte à corriger, et ses gestes (le geste à droite, Écarter discret à gauche). */
+export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire: () => Promise<unknown> }) {
   const [texte, setTexte] = useState(b.texte);
   const [geste, setGeste] = useState<"garde" | "ecarte" | null>(null);
   const [copie, setCopie] = useState(false);
@@ -69,8 +66,12 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
   return (
     <div className={cadre(false)} data-testid={`brouillon-${b.id}`}>
       <div className="flex flex-col gap-0.5">
-        <b className="min-w-0 truncate">{b.sujet}</b>
-        {nomDe(b.de) && <span className="min-w-0 truncate text-[14px] text-muted-ink" data-testid="expediteur">{nomDe(b.de)}</span>}
+        <b className="min-w-0 truncate text-[15px] font-medium">{b.sujet}</b>
+        {nomDe(b.de) && (
+          <span className="min-w-0 truncate text-[14px] text-c-texte-2" data-testid="expediteur">
+            {nomDe(b.de)}
+          </span>
+        )}
       </div>
       <textarea
         value={texte}
@@ -80,15 +81,18 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
         onChange={(e) => setTexte(e.target.value)}
         className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {b.etat === "garde" && texte.trim() === b.texte.trim() ? (
-          <b className="text-[14px]">{TC.garde}</b>
-        ) : (
-          <button type="button" className={PLEIN} disabled={!texte.trim()} onClick={() => setGeste("garde")}>{TC.garder}</button>
-        )}
+      {souci && (
+        <span role="status" className="text-[14px] text-c-texte-2">
+          {souci}
+        </span>
+      )}
+      <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
+        <button type="button" className="mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte" onClick={() => setGeste("ecarte")}>
+          {TC.ecarter}
+        </button>
         <button
           type="button"
-          className={CONTOUR}
+          className={BOUTON2_FEN}
           onClick={async () => {
             const ok = await navigator.clipboard.writeText(texte).then(
               () => true,
@@ -103,12 +107,17 @@ function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon; relire
           <span role="status">{copie ? TC.copie : TC.copier}</span>
         </button>
         {lien && (
-          <a href={lien} target="_blank" rel="noopener noreferrer" className={CONTOUR + " inline-flex items-center"}>
+          <a href={lien} target="_blank" rel="noopener noreferrer" className={BOUTON2_FEN}>
             {TC.ouvrirGmail}
           </a>
         )}
-        <button type="button" className="ml-auto text-[13.5px] font-semibold text-muted-ink" onClick={() => setGeste("ecarte")}>{TC.ecarter}</button>
-        {souci && <span role="status" className="w-full text-[14px] text-muted-ink">{souci}</span>}
+        {b.etat === "garde" && texte.trim() === b.texte.trim() ? (
+          <span className="inline-flex h-9 items-center px-1 text-[14px] font-medium text-c-texte-2">{TC.garde}</span>
+        ) : (
+          <button type="button" className={PLEIN} disabled={!texte.trim()} onClick={() => setGeste("garde")}>
+            {TC.garder}
+          </button>
+        )}
       </div>
       <Confirmer
         question={geste === "ecarte" ? TC.ecarterConfirmer : TC.garderConfirmer}

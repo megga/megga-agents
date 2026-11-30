@@ -11,7 +11,7 @@ import { TA } from "@/lib/admin/textes";
 import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { auClone } from "@/lib/clone";
-import type { EtatAccueil, Portrait } from "@/lib/clone-accueil";
+import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { identifiantSupportDe } from "@/lib/clone-support";
@@ -34,6 +34,7 @@ import { Prenom } from "../securite/prenom";
 import { EcranUtilisation } from "../utilisation/ecran";
 import { ReglagesConfidentialite } from "./confidentialite";
 import { ReglagesGeneral } from "./general";
+import { EcranSources } from "./sources";
 
 // Les sections des Réglages, lues côté serveur pour le titulaire (toile, Reglages ; lot 5 de l'audit) : les écrans d'avant y
 // entrent tels quels (le portrait, l'autonomie, les comptes et les outils, la sécurité et l'activité, l'utilisation, l'aide).
@@ -43,11 +44,12 @@ type Titulaire = Awaited<ReturnType<typeof gardeClone>>;
 export type Recherche = Record<string, string | string[] | undefined>;
 const un = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
-
 /** Ce que montre une adresse des Réglages : la section, et sa page s'il y en a une (son nom, au-dessus d'elle). */
 export async function sectionReglages(e: Titulaire, section: string, page: string | undefined, r: Recherche): Promise<{ contenu: React.ReactNode; sousPage?: string }> {
   const db = await pret();
-  if (page && !(section === "compte" && (page === "activite" || page === "adresse"))) notFound();
+  // Les pages d'une section : l'activité du compte, le changement d'e-mail ; une application qui a des sources (Gmail).
+  const pageApplication = section === "applications" && (SERVICES as readonly string[]).includes(page ?? "");
+  if (page && !(section === "compte" && (page === "activite" || page === "adresse")) && !pageApplication) notFound();
   switch (section) {
     case "portrait": {
       const p = await auClone<Portrait>(e.lien.titulaire, "/portrait").catch(() => null);
@@ -58,13 +60,22 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       return { contenu: etat ? <EcranAutonomie initial={etat} /> : <Panne /> };
     }
     case "applications": {
-      const [etat, serveurs] = await Promise.all([
+      if (page) {
+        // La page d'une application : ce que le clone y lit (Mes sources), tant qu'elle en a.
+        const ingestion = await auClone<Ingestion>(e.lien.titulaire, "/ingestion").catch(() => null);
+        if (ingestion && !ingestion.sources.some((s) => s.service === page)) notFound();
+        return { contenu: ingestion ? <EcranSources initial={ingestion} service={page} /> : <Panne />, sousPage: TC.services[page] ?? page };
+      }
+      const [etat, serveurs, ingestion] = await Promise.all([
         auClone<EtatAccueil>(e.lien.titulaire, "/accueil").catch(() => null),
         // Les outils tiers (lots C4.6a et C4.6b du clone) : une panne les tait, les comptes restent.
         auClone<unknown[]>(e.lien.titulaire, "/outils")
           .then((l): ServeurOutils[] => (Array.isArray(l) ? l.map(serveur) : []))
           .catch((): ServeurOutils[] => []),
+        // Les applications qui ont des sources : leur page se rejoint d'ici ; une panne la tait.
+        auClone<Ingestion>(e.lien.titulaire, "/ingestion").catch(() => null),
       ]);
+      const sources = [...new Set(ingestion?.sources.map((s) => s.service) ?? [])];
       // ?compte= : le retour de l'écran de consentement de Google ou de Microsoft ; ?outils= : celui d'un éditeur.
       const compte = un(r.compte);
       const outils = un(r.outils);
@@ -74,7 +85,7 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       return {
         contenu: (
           <>
-            {etat ? <EcranComptes initial={etat} retour={retour} /> : <Panne />}
+            {etat ? <EcranComptes initial={etat} retour={retour} sources={sources} /> : <Panne />}
             <SectionOutils initial={serveurs} retour={retourOutils} />
           </>
         ),

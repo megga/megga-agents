@@ -109,7 +109,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
       case "valider":
         return { val: dQ, bouton: A.valider, lien: "/clone/a-valider" };
       case "sources":
-        return { val: dQ, bouton: A.sources, lien: "/clone/sources" };
+        return { val: dQ, bouton: A.sources, lien: "/clone/reglages/applications/gmail" };
       default:
         return { val: A.boite, bouton: A.connecter, lien: "/clone/reglages/applications", bleu: true };
     }
