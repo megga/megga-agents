@@ -2115,7 +2115,7 @@ def test_le_statut_force_du_rejugement_ne_passe_pas_sur_une_resiliation_ecrite_e
     arme = {"oui": True}
 
     def statut_(self, client, s, quand=None, **k):
-        if arme["oui"] and k.get("forcer"):
+        if arme["oui"] and s == "actif" and quand == t0 + 10:  # le statut du rejugement, après son lien
             arme["oui"] = False
             assert appliquer(evt("evt_fin2", "customer.subscription.deleted", FIN2, t0 + 15), a, None, registre) == "abonnement résilié"
         return vrai(self, client, s, quand, **k)
@@ -2307,3 +2307,196 @@ def test_l_arret_de_l_atelier_est_borne_sous_litestream(monkeypatch):
     monkeypatch.delenv("MEGGA_RECOPIE")
     module_app.principal()
     assert vus[0].get("timeout_graceful_shutdown") == 5 and "timeout_graceful_shutdown" not in vus[1], vus
+
+
+# La relecture de la quatrième ronde (36db41e4) : un événement en retard d'un second résilié, le lien d'un second noté
+# résilié pendant sa lecture, le statut du rejugement face à un statut plus récent du même abonnement, une fin de session
+# lue après la résiliation de son abonnement ; et deux essais qui tuent des mutants que la suite laissait vivre.
+
+def facture_payee(sub: str, ident: str = "in_2") -> dict:
+    return {"id": ident, "customer": "cus_1", "amount_paid": 29000, "subscription": sub, "metadata": {}}
+
+
+def test_un_evenement_en_retard_d_un_second_resilie_ne_rend_pas_actif_un_client_sans_abonnement(atelier):
+    """sub_1 relié ; sub_2 payé par l'autre session pendant que sub_1 paraît encore relié : second, annulé, sa résiliation
+    notée à part. Puis arrivent en retard la résiliation de sub_1 et la facture payée de sub_2. Avant : la garde « un autre
+    abonnement » ne lisait pas les seconds résiliés ; le client devenait « actif » sans abonnement (relecture de la
+    quatrième ronde)."""
+    from atelier.forfaits import Abonnements
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    assert evenement(t, "checkout.session.completed", {**PAYE, "subscription": "sub_2"}, ident="evt_second", cree=t0 + 10).status_code == 200
+    assert evenement(t, "customer.subscription.deleted", FIN2, cree=t0 + 12).status_code == 200
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 5).status_code == 200
+    assert statut(t) == "parti"
+    assert evenement(t, "invoice.paid", facture_payee("sub_2"), cree=t0 + 10).status_code == 200
+    assert evenement(t, "customer.subscription.updated", {**FIN2, "status": "active"}, cree=t0 + 11).status_code == 200
+    assert (Abonnements(t.url).stripe("exemple").get("abonnement"), statut(t)) == (None, "parti")
+
+
+def test_un_second_note_resilie_pendant_la_lecture_de_sa_fin_de_session_n_est_jamais_relie(atelier, monkeypatch):
+    """La fin de session de sub_2 lit l'état, puis, avant son lien, deux autres fils traitent la résiliation de sub_2 (notée
+    à part) et celle de sub_1. Avant : le lien passait, sub_2 résilié devenait l'abonnement relié (relecture)."""
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai = Abonnements.fusionner_stripe
+    arme = {"oui": True}
+
+    def fusionner(self, client, champs, garde=None):
+        lien = champs({}) if callable(champs) else champs
+        if arme["oui"] and lien.get("abonnement") == "sub_2":
+            arme["oui"] = False
+            assert appliquer(evt("evt_fin2", "customer.subscription.deleted", FIN2, t0 + 15), a, None, registre) == "second abonnement résilié"
+            assert appliquer(evt("evt_fin1", "customer.subscription.deleted", FIN1, t0 + 20), a, None, registre) == "abonnement résilié"
+        return vrai(self, client, champs, garde)
+
+    monkeypatch.setattr(Abonnements, "fusionner_stripe", fusionner)
+    appliquer(evt("evt_second", "checkout.session.completed", {**PAYE, "subscription": "sub_2"}, t0 + 10), a, None, registre)
+    assert not arme["oui"] and a.stripe("exemple").get("abonnement") != "sub_2"
+
+
+def test_le_statut_du_rejugement_n_efface_pas_un_statut_plus_recent_du_meme_abonnement(atelier, monkeypatch):
+    """Le rejugement relie sub_2 ; avant son statut (t0+10), un autre fil traite une mise à jour de sub_2 « past_due » créée
+    à t0+30. Avant : le statut forcé reposait « actif » par-dessus (relecture de la quatrième ronde)."""
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    rejuge = second_en_attente(t, t0)
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai = Abonnements.statut
+    arme = {"oui": True}
+
+    def statut_(self, client, s, quand=None, **k):
+        if arme["oui"] and s == "actif" and quand == t0 + 10:
+            arme["oui"] = False
+            maj = {**FIN2, "status": "past_due"}
+            assert appliquer(evt("evt_maj2", "customer.subscription.updated", maj, t0 + 30), a, None, registre) == "abonnement past_due"
+        return vrai(self, client, s, quand, **k)
+
+    monkeypatch.setattr(Abonnements, "statut", statut_)
+    assert appliquer(rejuge, a, None, registre) == "abonnement relié"
+    assert not arme["oui"] and statut(t) == "retard"
+
+
+def test_le_rejugement_relivre_n_efface_pas_un_statut_plus_recent(atelier, monkeypatch):
+    """Le rejugement relie sub_2, puis la note du registre échoue (500 : Stripe relivrera) ; sub_2 passe « past_due »
+    (t0+30). Avant : la relivraison rejugeait, et le statut forcé effaçait « retard » (relecture de la quatrième ronde)."""
+    from sqlalchemy.exc import OperationalError
+
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    rejuge = second_en_attente(t, t0)
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai, pannes = Evenements.changer, {"n": 1}
+
+    def changer(self, *args, **k):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_stripe_evenements", {}, Exception("database is locked"))
+        return vrai(self, *args, **k)
+
+    monkeypatch.setattr(Evenements, "changer", changer)
+    with pytest.raises(OperationalError):
+        appliquer(rejuge, a, None, registre)
+    assert statut(t) == "actif"
+    assert evenement(t, "customer.subscription.updated", {**FIN2, "status": "past_due"}, cree=t0 + 30).status_code == 200
+    assert statut(t) == "retard"
+    assert appliquer(rejuge, a, None, registre) == "abonnement relié"  # la relivraison
+    assert statut(t) == "retard"
+
+
+def test_une_fin_de_session_lue_apres_la_resiliation_de_son_abonnement_est_signalee(atelier, caplog):
+    """sub_1 relié ; sub_2 payé par une seconde session, sa fin de session en retard chez Stripe ; le client résilie sub_1,
+    puis sub_2 (traitée sans abonnement relié). La fin de session de sub_2 arrive enfin. Avant : « abonnement résilié
+    rejoué », sans un mot ; le double paiement n'était signalé nulle part (relecture de la quatrième ronde)."""
+    import logging
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    assert evenement(t, "customer.subscription.deleted", FIN2, cree=t0 + 30).status_code == 200
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="megga.atelier"):
+        assert evenement(t, "checkout.session.completed", {**PAYE, "subscription": "sub_2"}, cree=t0 + 10).status_code == 200
+    journal = [r.getMessage() for r in caplog.records if r.name == "megga.atelier"]
+    assert any("sub_2" in m and "rembourser" in m for m in journal), journal
+
+
+def test_un_retrait_en_echec_trois_fois_puis_un_arret_ordinaire_ne_renvoie_pas_l_e_mail(url, monkeypatch):
+    """Le retrait de l'e-mail parti échoue trois fois (les essais de la conclusion épuisés) : la reprise à l'arrêt le fait.
+    Sans elle, l'e-mail repartirait au démarrage (un mutant que la suite laissait vivre)."""
+    from sqlalchemy.exc import OperationalError
+
+    from atelier.parrainage import Parrainages
+
+    t = parrainage_avec(url, PorteAlertes())
+    vrai, pannes = Parrainages._retirer, {"n": 3}
+
+    def retirer(self, filleul, bit):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_parrainages", {}, Exception("database is locked"))
+        return vrai(self, filleul, bit)
+
+    monkeypatch.setattr(Parrainages, "_retirer", retirer)
+    with relancer(t) as t1:
+        time.sleep(0.3)
+        assert evenement(t1, "invoice.paid", PAYE_F1).status_code == 200
+    with relancer(t) as t2:
+        time.sleep(0.8)
+        assert evenement(t2, "invoice.payment_failed", ECHEC_P).status_code == 200
+    assert sorted(sujets(t2)) == PREVENUS, "chaque e-mail une fois"
+
+
+def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, monkeypatch, caplog):
+    """La conclusion « parti » d'un envoi coupé à l'arrêt échoue (trois essais) : elle est lue et journalisée, jamais
+    « Future exception was never retrieved » (un mutant que la suite laissait vivre)."""
+    import gc
+    import logging
+
+    from sqlalchemy.exc import OperationalError
+
+    from atelier import app as module_app
+    from atelier import parrainage as module
+    from atelier.parrainage import Parrainages
+
+    vrai_attendre = module.attendre_les_envois
+    monkeypatch.setattr(module_app, "attendre_les_envois", lambda _delai: vrai_attendre(0.3))
+    porte = PorteQuiEnvoiePuisTarde()
+    t = parrainage_avec(url, porte)
+    dus_puis_confirmes(t, monkeypatch)
+    vrai, pannes = Parrainages._retirer, {"n": 3}
+
+    def retirer(self, filleul, bit):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_parrainages", {}, Exception("database is locked"))
+        return vrai(self, filleul, bit)
+
+    monkeypatch.setattr(Parrainages, "_retirer", retirer)
+    porte.delai = 3.0
+    with caplog.at_level(logging.WARNING):
+        with relancer(t):
+            time.sleep(0.5)
+        gc.collect()
+        tout = [r.getMessage() for r in caplog.records]
+    assert "courriel de parrainage : conclusion en échec (OperationalError)" in tout, tout
+    assert not any("never retrieved" in m for m in tout), tout

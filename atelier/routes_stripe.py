@@ -140,7 +140,13 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
-            return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
+            # Jamais relié de nouveau, jamais « actif ». Un événement neuf (le registre écarte les relivraisons) : sa fin de
+            # session lue après sa résiliation, l'ordre de Stripe n'étant pas garanti ; peut-être un second paiement, fait
+            # pendant qu'un autre abonnement vivait (relecture de la quatrième ronde).
+            if o.get("payment_status") == "paid":
+                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : à vérifier (un second "
+                            "paiement à rembourser ?)", sub, client)
+            return "abonnement résilié rejoué"
         if sub in (s.get("seconds_resilies") or []):
             # Un second abonnement de nos liens, résilié avant que sa fin de session soit lue (l'ordre de Stripe n'est pas
             # garanti) : jamais relié ; son paiement reste à rembourser par MEGGA, comme pour un second annulé (relecture de
@@ -148,21 +154,26 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
             log.warning("second abonnement Stripe pour %s : %s, déjà résilié%s", client, sub,
                         " : à rembourser" if o.get("payment_status") == "paid" else "")
             return "second abonnement résilié"
-        relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None,
-                                                      **adresse(o)},
+        def lien(actuel: dict) -> dict:
+            # Rejugé et relié maintenant (un second, le premier résilié) : son histoire repart de l'heure de sa fin de
+            # session, posée dans la transaction même du lien ; un statut plus récent écrit ensuite (sa résiliation, une mise
+            # à jour) garde la main par le garde ordinaire (relecture des rondes : le statut forcé l'effaçait).
+            neuf = rejuge and isinstance(quand, int) and actuel.get("abonnement") != sub
+            return {"client": o.get("customer"), "abonnement": sub, "session": None, **adresse(o),
+                    **({"statut_quand": quand} if neuf else {})}
+
+        relie = abonnements.fusionner_stripe(client, lien,
                                              garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
-                                             and sub not in (actuel.get("resilies") or []))
+                                             and sub not in (actuel.get("resilies") or [])
+                                             and sub not in (actuel.get("seconds_resilies") or []))
         if relie is None:
             # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
             # MEGGA rembourse le premier paiement (journal de l'atelier).
             log.warning("second abonnement Stripe pour %s : %s", client, sub)
             return SECOND_ABONNEMENT
-        # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid. Rejugé (un second abonnement
-        # relié maintenant), son statut s'applique et prend l'heure de sa fin de session : son histoire repart de lui.
+        # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid.
         if o.get("payment_status") in ("paid", "no_payment_required"):
-            # Forcé seulement s'il est encore l'abonnement relié, lu dans la transaction du statut (une résiliation traitée
-            # entre le lien et le statut ; relecture de la troisième ronde).
-            abonnements.statut(client, "actif", quand, forcer=rejuge, si_abonnement=sub if rejuge else None)
+            abonnements.statut(client, "actif", quand)
         if o.get("payment_status") == "paid":  # jamais un essai gratuit
             recompenser()
         return "abonnement relié"
@@ -188,8 +199,11 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
         return "recharge refusée"
     # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
     dorigine = o.get("id") if genre.startswith("customer.subscription.") else abonnement_de_la_facture(o)
-    if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
-        if genre == "customer.subscription.deleted" and meta.get("forfait") and dorigine not in (s.get("resilies") or []):
+    # Un abonnement résilié, relié autrefois ou second (relecture de la quatrième ronde : un événement en retard d'un second
+    # résilié rendait « actif » un client sans abonnement).
+    resilie = dorigine in (s.get("resilies") or []) or dorigine in (s.get("seconds_resilies") or [])
+    if dorigine and (resilie or (s.get("abonnement") and dorigine != s["abonnement"])):
+        if genre == "customer.subscription.deleted" and meta.get("forfait") and not resilie:
             # Un second abonnement de nos liens, résilié sans avoir été relié : noté à part (seconds_resilies), jamais relié
             # ensuite, et sa fin de session, lue après, le signale à rembourser (relecture des deux dernières rondes). Écrit
             # seulement si un autre abonnement est encore relié ; sinon (relié ou délié entre-temps), rejugé sur l'état du
@@ -259,8 +273,8 @@ def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainage
         if deja == SECOND_ABONNEMENT:
             # Une annulation encore à faire : rejugée sur l'état du moment (le premier abonnement a pu être résilié depuis ;
             # traiter se rejoue sans doublon), jamais une décision figée (relecture de la phase 5).
-            # Relié maintenant, son statut s'applique et prend l'heure de l'événement (le garde l'aurait refusé, la
-            # résiliation du premier étant plus récente ; relecture des rondes).
+            # Relié maintenant, son histoire repart de l'heure de l'événement, posée avec le lien (traiter) : son statut
+            # passe le garde, la résiliation du premier étant plus récente (relecture des rondes).
             fait = traiter(evenement, abonnements, parrainages, rejuge=True)
             if fait != SECOND_ABONNEMENT:
                 registre.changer(ident, fait, si=SECOND_ABONNEMENT)

@@ -9,8 +9,8 @@
 | Fichier | Rôle |
 |---|---|
 | `atelier/evenements.py` (nouveau) | le registre des événements de Stripe (`megga_stripe_evenements`) : chacun traité une seule fois, par son identifiant ; le repère du premier démarrage ; d'où reprendre le rattrapage ; la purge après 35 jours (le dernier traité reste) |
-| `atelier/routes_stripe.py` | un événement acquitté seulement après sa recopie confirmée, et ce qui sort de l'atelier (les e-mails du parrainage, l'annulation d'un second abonnement) seulement après elle ; le rattrapage au démarrage (`GET /v1/events`), un seul à la fois, un événement que l'atelier ne sait pas appliquer sauté et nommé, une erreur de la base ou du réseau le fait échouer (réessayé) ; la route qui attend le rattrapage (8 s au plus, sinon 503) ; son état (`GET /atelier/stripe/rattrapage`, MEGGA) ; un second abonnement rejugé (relié maintenant, son statut et son heure repartent de lui, s'il est encore le relié) ; un second abonnement résilié sans avoir été relié, noté à part et signalé à rembourser à sa fin de session ; les recharges qui attendent le rattrapage ; l'abonnement d'une facture lu sous ses deux formes (avant et depuis la version 2025-03-31.basil de l'API) |
-| `atelier/forfaits.py` | le garde du statut (`statut_quand`, l'heure du geste de MEGGA comprise ; `forcer` et `si_abonnement` pour le rejugement) ; `recharger(avec=)` marque les e-mails dus dans la transaction du crédit |
+| `atelier/routes_stripe.py` | un événement acquitté seulement après sa recopie confirmée, et ce qui sort de l'atelier (les e-mails du parrainage, l'annulation d'un second abonnement) seulement après elle ; le rattrapage au démarrage (`GET /v1/events`), un seul à la fois, un événement que l'atelier ne sait pas appliquer sauté et nommé, une erreur de la base ou du réseau le fait échouer (réessayé) ; la route qui attend le rattrapage (8 s au plus, sinon 503) ; son état (`GET /atelier/stripe/rattrapage`, MEGGA) ; un second abonnement rejugé (relié maintenant, l'heure du statut repart de sa fin de session dans la transaction du lien) ; un second abonnement résilié sans avoir été relié, noté à part et signalé à rembourser à sa fin de session ; une fin de session lue après la résiliation de son abonnement, signalée ; les recharges qui attendent le rattrapage ; l'abonnement d'une facture lu sous ses deux formes (avant et depuis la version 2025-03-31.basil de l'API) |
+| `atelier/forfaits.py` | le garde du statut (`statut_quand`, l'heure du geste de MEGGA comprise) ; `recharger(avec=)` marque les e-mails dus dans la transaction du crédit |
 | `atelier/parrainage.py` | les e-mails dus (`a_prevenir`, quatre bits : au filleul, au parrain, le plafond, l'inscription) : posés dans la transaction du crédit ou du rattachement, relevés avant la confirmation, pris un par un, chacun envoyé dans sa propre tâche ; retirés une fois partis, refusés pour de bon (400), ou après trois essais espacés ; une porte injoignable ou mal réglée n'use pas les essais ; une réponse perdue compte comme partie ; partis, seul leur retrait se reprend (réessayé, puis repris à l'arrêt) ; l'inscription seulement pour un parrainage encore inscrit, gardée due pendant une fermeture ; une préparation coupée ou en erreur ne retient rien ; une erreur des e-mails ne fait jamais échouer un événement ; le code du filleul écrit avant la confirmation ; le texte annonce le crédit donné |
 | `atelier/porte.py` | une erreur sans réponse dit si la demande a pu partir (`sans_effet` : aucune connexion établie) |
 | `atelier/stripe.py` | la liste des événements, par pages, du plus ancien au plus récent ; l'adresse de l'API remplaçable pour les essais, seulement vers ce poste |
@@ -27,7 +27,7 @@
 | `docs/base-cloudflare/deroules.md` | le déroulé 12 : migrer l'atelier, et le retour arrière |
 | `docs/base-cloudflare/mesures/atelier-locale-2026-11-29.json` | les mesures de l'essai de bout en bout |
 
-Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), `d2ca255a` (la ronde des trois relectures, 5.1), `4e5c1a56` (la relecture de cette ronde, 5.2), `7f9435ba` (la relecture de la seconde ronde, 5.3), puis la relecture de la troisième ronde (5.4 et 5.5).
+Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), `d2ca255a` (la ronde des trois relectures, 5.1), `4e5c1a56` (la relecture de cette ronde, 5.2), `7f9435ba` (la relecture de la seconde ronde, 5.3), `36db41e4` (la relecture de la troisième ronde, 5.4), puis la relecture de la quatrième ronde (5.5 et 5.6).
 
 ## 2. Mesuré
 
@@ -41,6 +41,7 @@ Lieu : le Mac de développement (Apple M, macOS), Python 3.12.13, Node 26.13.0, 
 - La relecture de la ronde (5.2) : 11 essais Python rouges sur `d2ca255a`, chacun pour sa raison (une recharge payée perdue, `[] == ['in_r2']` ; `('sub_2', 'parti')` ; une erreur de la base qui fait échouer l'événement ; aucun e-mail après une préparation coupée ; l'e-mail du filleul reçu deux fois après un retrait coupé ; 6 envois de trop après des réponses perdues ; 6 essais pour un refus définitif, 6 pour une panne passagère ; pas de `sans_effet` ; l'e-mail d'inscription perdu ; `ValidationError` d'un réglage illisible, 500) ; 1 de la porte (« reposée dans 4 minute(s) »). Deux essais de la porte ajoutés pour des propriétés que la suite ne voyait pas (un mutant de chacune la laissait verte : le compte des requêtes en cours après un export en échec ; l'alarme d'une restauration ou d'une migration jamais remplacée par une requête).
 - La relecture de la seconde ronde (5.3) : sur `4e5c1a56`, 15 essais Python rouges, chacun pour sa raison (l'e-mail du filleul reçu deux fois après un envoi coupé, par le délai de la route ou par l'arrêt du serveur, et après un retrait en échec ; 7 essais en une seconde au lieu de 2, et les e-mails abandonnés pour une porte brièvement indisponible ou mal réglée ; l'e-mail d'inscription parti après un refus de MEGGA, au refus « même client », et après la récompense ; `('sub_2', 'actif')` et `(None, 'actif')` au lieu de « parti » ; `'a_reprendre'` pour une réponse 200 illisible ; une base en lecture seule tenue pour un événement illisible ; une saisie de code qui attend 3 s les e-mails des autres) ; 1 de la porte (une migration dont l'alarme s'est perdue, reprise dans une heure).
 - La relecture de la troisième ronde (5.4) : sur `7f9435ba`, 7 essais Python rouges, chacun pour sa raison (le journal sans le second abonnement à rembourser ; « actif » sans abonnement après un statut forcé ; l'e-mail du filleul reçu deux fois après un retrait en échec puis un arrêt, et après une conclusion coupée en échec, avec « Future exception was never retrieved » ; l'e-mail d'inscription retiré pendant une fermeture ; uvicorn sans limite d'arrêt sous Litestream) ; la course de la résiliation notée prouvée rouge par la relecture (son essai C2) ; trois essais ajoutés qui tuent des mutants que la suite laissait vivre (l'attente de l'arrêt, la coupure comptée partie, le filtre du rattachement).
+- La relecture de la quatrième ronde (5.5) : sur `36db41e4`, 5 essais Python rouges, chacun pour sa raison (`(None, 'actif')` après un événement en retard d'un second résilié ; un second noté résilié relié quand même ; « actif » par-dessus un « retard » plus récent, par une course puis par une relivraison ; une fin de session lue après la résiliation de son abonnement, sans un mot au journal) ; deux essais ajoutés qui tuent des mutants que la suite laissait vivre (la reprise des retraits à l'arrêt, la lecture d'une conclusion coupée).
 - L'essai de la phase 3 (`test_sous_l_option_b_un_evenement_n_est_acquitte_qu_apres_sa_recopie`) passait pour une autre raison : ses 503 venaient de la route encore fermée (« rattrapage des événements en cours »), pas de la recopie. Il attend désormais la fin du rattrapage et vérifie la raison ; sans cette attente, il échoue.
 
 ### 2.2 L'essai de bout en bout
@@ -93,6 +94,14 @@ Sur `7f9435ba` (la relecture de la seconde ronde), le 30.11.2026 :
 |---|---|
 | Python, SQLite, avec le vrai Litestream | 894 réussis, 37 sautés, 282,9 s |
 | Python, Postgres local (une base neuve), l'essai de bout en bout compris | 1 059 réussis, 4 sautés, 1 en échec (569,8 s) : `test_releve.py::test_le_releve_dit_la_mediane_et_les_cas_lents`, le jour UTC calculé à l'import avant minuit et l'essai lancé après (`KeyError: '2026-11-29'`) ; rejoué seul à 00 h 04 UTC, 8 sur 8. Sans rapport avec cette phase ; à rendre robuste à part |
+| La porte | 231 sur 231, 32 s |
+
+Sur `36db41e4` (la relecture de la troisième ronde), le 30.11.2026, pendant qu'une relecture lançait ses propres essais sur le même poste :
+
+| Suite | Résultat |
+|---|---|
+| Python, SQLite, avec le vrai Litestream | 904 réussis, 37 sautés, 211,7 s |
+| Python, Postgres local (une base neuve) | 1 077 réussis, 4 sautés, 2 en échec (666,5 s), tous deux de l'environnement : l'essai de bout en bout a trouvé son port déjà pris (« address already in use ») ; `test_amorce.py::test_l_ecart_de_recopie_voit_une_recopie_qui_prend_du_retard` a reçu 500 de Litestream sous la charge. Rejoués seuls aussitôt : 2 sur 2 |
 | La porte | 231 sur 231, 32 s |
 
 Un premier passage de la porte, sous la charge de deux relectures et de la suite Postgres en même temps, a vu échouer une fois un essai de la phase 4 (`migration.test.js`, « un arrêt doux encore dans son attente finit avant le lancement du service « migration » ») : il n'attend que deux tours de la boucle pour voir le SIGTERM. Seul, il passe 5 fois sur 5 ; la suite entière, rejouée, 227 sur 227. Cette ronde ne touche pas le code qu'il exerce (des constantes et la classe `Atelier`). À rendre robuste à part.
@@ -208,13 +217,28 @@ La ronde `7f9435ba` relue comme du code neuf (une relecture indépendante, avec 
 
 ### 5.5 La relecture de la quatrième ronde
 
+La ronde `36db41e4` relue comme du code neuf (une relecture indépendante, avec des mutants et un vrai uvicorn). Aucun constat grave ; deux régressions de la ronde, très improbables.
+
+| Constat | Gravité | Suite |
+|---|---|---|
+| Un événement en retard d'un second résilié (noté à part) rendait « actif » un client sans abonnement : la garde « un autre abonnement » ne lisait que les résiliés reliés autrefois (une régression) | important par l'effet, très improbable | corrigé : les deux listes lues |
+| Un second noté résilié pendant la lecture de sa fin de session était relié quand même (trois livraisons en course ; une régression) | mineur | corrigé : la garde du lien lit les seconds résiliés |
+| Le statut forcé du rejugement effaçait un statut plus récent du même abonnement (une course entre le lien et le statut ; ou une relivraison après un échec du registre ; préexistant) | mineur | corrigé autrement : plus de forçage ; l'heure du statut repart de la fin de session dans la transaction du lien, et le garde ordinaire fait le reste |
+| Une fin de session lue après les résiliations des deux abonnements (le premier d'abord) : le double paiement n'était signalé nulle part (préexistant) | mineur | corrigé : une fin de session payée, lue après la résiliation de son abonnement, est signalée au journal, à vérifier |
+| Le retrait en échec d'un envoi coupé au-delà de l'attente de l'arrêt (plus de 10 s) n'est pas repris : l'e-mail peut repartir une fois | mineur | écrit : R51 |
+| Le « borné à 5 s » ne vaut que pour la requête : un fil en cours va au bout | mineur | écrit : R51 (la dernière borne reste celle de Litestream, 45 s) |
+| Sans abonnement relié, l'événement de n'importe quel abonnement du même client Stripe change son statut (préexistant) | mineur | écrit : R57 |
+| Deux mutants survivaient (la reprise à l'arrêt, la lecture d'une conclusion coupée) | mineur | essais ajoutés |
+
+### 5.6 La relecture de la cinquième ronde
+
 À compléter.
 
-### 5.6 Le registre
+### 5.7 Le registre
 
-R47 à R52 (phase 5), R53 à R56 nouveaux, R51 et R52 modifiés : [README.md](README.md), section 9. R46 (le nom de l'objet, `ctx.id.name` absent par `idFromString`) se corrige dans une autre session ; il touche l'atelier sur l'option B comme les clients. Les lignes de la porte qu'il touche ne sont pas remaniées ici : l'atelier emprunte les outils au lieu de les déplacer (ADR-020).
+R47 à R52 (phase 5), R53 à R57 nouveaux, R51 et R52 modifiés : [README.md](README.md), section 9. R46 (le nom de l'objet, `ctx.id.name` absent par `idFromString`) se corrige dans une autre session ; il touche l'atelier sur l'option B comme les clients. Les lignes de la porte qu'il touche ne sont pas remaniées ici : l'atelier emprunte les outils au lieu de les déplacer (ADR-020).
 
-### 5.7 Le mode de défaillance que j'aurais manqué
+### 5.8 Le mode de défaillance que j'aurais manqué
 
 - **Une base Neon qui n'a pas démarré sur l'image de la phase 5** : la copie la refuse désormais (pas de propriétaire). Sans ce premier démarrage, rien ne migre ; c'est voulu (R47 demande trois jours après lui).
 - **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Personne n'en est prévenu (R53).
