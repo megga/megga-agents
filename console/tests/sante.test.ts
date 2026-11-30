@@ -43,6 +43,7 @@ describe("GET /api/sante", () => {
 
   it("la console d'aujourd'hui, sur Postgres en production : la même réponse", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
     vi.stubEnv("CONSOLE_BASE_URL", "postgres://role@hote.invalid/console");
     vi.stubEnv("MEGGA_RECOPIE", undefined);
     vi.stubEnv("CONSOLE_REVISION", "abc");
@@ -54,6 +55,7 @@ describe("GET /api/sante", () => {
 
   it("refuse, au format que lit la porte, une production sur un SQLite que rien ne recopie", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
     vi.stubEnv("CONSOLE_BASE_URL", undefined);
     vi.stubEnv("CONSOLE_BASE", undefined);
     vi.stubEnv("MEGGA_RECOPIE", undefined);
@@ -80,6 +82,7 @@ describe("GET /api/sante", () => {
     await new Promise<void>((ok) => s.listen(socket, ok));
     nettoyer.push(() => new Promise<void>((ok) => s.close(() => ok())));
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
     vi.stubEnv("CONSOLE_BASE_URL", undefined);
     vi.stubEnv("MEGGA_RECOPIE", "1");
     vi.stubEnv("CONSOLE_BASE", join(d, "base.db"));

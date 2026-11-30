@@ -41,25 +41,31 @@ async function fausseSocket(reponses: Reponses): Promise<string> {
 }
 
 describe("la garde de la base", () => {
-  it("hors de l'option B : Postgres en production, SQLite seulement en local, dans les essais ou nommé exprès", () => {
+  it("hors de l'option B : dans l'image, Postgres ou un fichier nommé exprès ; ailleurs, rien ne change", () => {
+    const image = { NODE_ENV: "production", CONSOLE_IMAGE: "1" };
+    expect(refusBase(image)).toMatch(/SQLite en production sans recopie/);
+    expect(refusBase({ ...image, CONSOLE_BASE_URL: "postgres://hote.invalid/console" })).toBeNull();
+    expect(refusBase({ ...image, CONSOLE_BASE: "/console/.donnees/console.sqlite" })).toBeNull();
+    // Hors de l'image : le poste (next dev, next start), les essais, et next build, qui ouvre la base pour pré-rendre
+    // des routes (mesuré : la garde fondée sur NODE_ENV faisait échouer la construction de l'image).
     expect(refusBase({})).toBeNull();
     expect(refusBase({ NODE_ENV: "development" })).toBeNull();
     expect(refusBase({ NODE_ENV: "test" })).toBeNull();
-    expect(refusBase({ NODE_ENV: "production", CONSOLE_BASE_URL: "postgres://hote.invalid/console" })).toBeNull();
-    expect(refusBase({ NODE_ENV: "production", CONSOLE_BASE: "/console/.donnees/console.sqlite" })).toBeNull();
-    expect(refusBase({ NODE_ENV: "production" })).toMatch(/SQLite en production sans recopie/);
+    expect(refusBase({ NODE_ENV: "production" })).toBeNull();
+    expect(refusBase({ NODE_ENV: "production", NEXT_PHASE: "phase-production-build" })).toBeNull();
   });
 
   it("sous l'option B : le fichier que Litestream recopie, rien d'autre", () => {
-    expect(refusBase({ NODE_ENV: "production", MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db" })).toBeNull();
-    expect(refusBase({ NODE_ENV: "production", MEGGA_RECOPIE: "1" })).toMatch(/aucune base nommée/);
+    expect(refusBase({ CONSOLE_IMAGE: "1", MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db" })).toBeNull();
+    expect(refusBase({ CONSOLE_IMAGE: "1", MEGGA_RECOPIE: "1" })).toMatch(/aucune base nommée/);
+    expect(refusBase({ MEGGA_RECOPIE: "1" })).toMatch(/aucune base nommée/);
     expect(refusBase({ MEGGA_RECOPIE: "1", CONSOLE_BASE: "/data/base.db", CONSOLE_BASE_URL: "postgres://hote.invalid/console" })).toMatch(/CONSOLE_BASE_URL posée sous l'option B/);
   });
 
   it("ouvrirBase refuse avant d'ouvrir quoi que ce soit, et ouvre le fichier nommé", async () => {
-    expect(() => ouvrirBase({ NODE_ENV: "production" })).toThrow(/base refusée : SQLite en production sans recopie/);
+    expect(() => ouvrirBase({ CONSOLE_IMAGE: "1" })).toThrow(/base refusée : SQLite en production sans recopie/);
     expect(() => ouvrirBase({ MEGGA_RECOPIE: "1" })).toThrow(/aucune base nommée/);
-    const b = ouvrirBase({ NODE_ENV: "production", CONSOLE_BASE: join(dossier(), "c.sqlite") });
+    const b = ouvrirBase({ CONSOLE_IMAGE: "1", CONSOLE_BASE: join(dossier(), "c.sqlite") });
     expect(await b.un("SELECT 1 AS n")).toEqual({ n: 1 });
     await b.fermer();
   });

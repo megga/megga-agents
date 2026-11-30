@@ -8,29 +8,31 @@ Chaque fait porte sa source : **lu** (le fichier et sa version), **mesuré** (la
 
 | Fichier | Ce qu'il fait |
 |---|---|
-| `console/Dockerfile` | Litestream 0.5.18 ajouté à la construction, vérifié par la même empreinte que `socle/Dockerfile` (`ADD --checksum=sha256:d3687b9f…`), sa version contrôlée ; `/data` à l'utilisateur `node` ; l'amorce copiée (`amorce/*.mjs`, sans ses essais) ; la commande devient `node amorce/amorce.mjs`. |
+| `console/Dockerfile` | Litestream 0.5.18 ajouté à la construction, vérifié par la même empreinte que `socle/Dockerfile` (`ADD --checksum=sha256:d3687b9f…`), sa version contrôlée, dans un étage à part dont seul le binaire passe ; `/data` à l'utilisateur `node` ; l'amorce copiée (`amorce/*.mjs`, sans ses essais) ; `CONSOLE_IMAGE=1` dans l'étage final (la garde, 1.1) ; la commande devient `node amorce/amorce.mjs`. L'étage de construction est inchangé. |
 | `console/amorce/amorce.mjs` | L'amorce, en Node, sans dépendance, hors de Next. Sans `MEGGA_RECOPIE=1` : `process.execve` vers `node server.js`, le même processus et le même environnement qu'aujourd'hui. Avec : tout le service normal de `noyau/amorce.py` (section 2). |
 | `console/amorce/console.mjs` | Ce que Litestream lance (`-exec`) à la place de `server.js` : le code 143 de Next après SIGTERM devient 0, sans quoi Litestream sauterait sa dernière recopie (section 3, mesuré). |
-| `console/src/lib/donnees/sqlite.ts` | `busy_timeout=5000`, `synchronous=NORMAL`, `secure_delete=ON` sur chaque connexion, `wal_autocheckpoint=0` sous `MEGGA_RECOPIE=1` seulement. Rien d'autre. |
+| `console/src/lib/donnees/sqlite.ts` | `synchronous=NORMAL` et `secure_delete=ON` sur chaque connexion ; `busy_timeout=5000` et `wal_autocheckpoint=0` sous `MEGGA_RECOPIE=1` seulement. Rien d'autre. **Un écart au plan**, qui voulait `busy_timeout` partout : posé partout, il fait échouer `next build` (mesuré, section 3) ; le plan ne le justifie que par Litestream. |
 | `console/src/lib/donnees/recopie.ts` (neuf) | La garde de la base (`refusBase`) et l'écart de recopie lu sur la socket de contrôle (`etatRecopie`, le calcul de `noyau/base_locale.py`). Aucun moteur importé : la santé s'en sert sans toucher la base. Le lot 4 peut y mettre la confirmation par la recopie. |
 | `console/src/lib/donnees/base.ts` | `ouvrirBase()` applique la garde avant d'ouvrir quoi que ce soit. |
 | `console/src/app/api/sante/route.ts` | Inchangée hors de l'option B. Garde refusée : 503 `{ok: false, etat: "refus", raison}`, le format que lit `Conteneur.demarrer`. Sous l'option B : `base: {txid, txid_recopie, ecart_txid, ecart_s}`, ou `base: {erreur}` (la console sert quand même, comme le noyau). |
 | `console/amorce/test/*` | 58 essais `node --test` (section 4) : sans Litestream, entre processus, et avec le vrai binaire et la vraie réserve de la porte. Une fausse console y écrit par le vrai `sqlite.ts` et lit l'écart par le vrai `recopie.ts`. |
 | `console/tests/recopie.test.ts`, `sqlite.test.ts` (neufs), `sante.test.ts` | La garde, le calcul de l'écart, les réglages de SQLite, l'écriture sous verrou, la santé dans chaque cas. |
-| `.github/workflows/console.yml` | Un job `amorce` (Litestream téléchargé et vérifié par son empreinte, puis `node --test`) ; le job `image` contrôle Litestream, `/data`, la garde et l'amorce sous `MEGGA_RECOPIE=1` ; les chemins de la porte relancent le flux (la même ligne que le lot 5, PR 295 : aucun conflit attendu). |
+| `.github/workflows/console.yml` | Un job `amorce` (Litestream téléchargé et vérifié par son empreinte, puis `node --test`) ; le job `image` contrôle Litestream, `/data`, la garde et l'amorce sous `MEGGA_RECOPIE=1` ; les chemins de la porte relancent le flux (la même ligne que le lot 5, PR 295 ; le lot 6, PR 296, change un autre endroit). |
 
 ### 1.1 La garde (tâche 4)
 
-La règle d'aujourd'hui (le Worker refuse de démarrer sans `CONSOLE_BASE_URL`) devient une règle de la console, `refusBase` :
+La règle d'aujourd'hui (le Worker refuse de démarrer sans `CONSOLE_BASE_URL`) devient une règle de la console, `refusBase`. « En production » veut dire : dans l'image. Le Dockerfile pose `CONSOLE_IMAGE=1` dans son étage final, et seulement là.
 
 | Environnement | Base | Garde |
 |---|---|---|
 | `CONSOLE_BASE_URL` posée, sans `MEGGA_RECOPIE` | Postgres (aujourd'hui) | passe, rien ne change |
-| `NODE_ENV` autre que `production` (local, Vitest, `next dev`) | SQLite | passe |
-| production, `CONSOLE_BASE` nommée exprès | SQLite (un essai de l'image, les parcours) | passe |
-| production, rien de tout cela | un SQLite perdu au premier arrêt | **refus** |
+| hors de l'image : le poste (`next dev`, `next start`), Vitest, les parcours, **`next build`** | SQLite | passe |
+| dans l'image, `CONSOLE_BASE` nommée exprès | SQLite (un essai de l'image) | passe |
+| dans l'image, rien de tout cela | un SQLite perdu au premier arrêt | **refus** |
 | `MEGGA_RECOPIE=1` et `CONSOLE_BASE` (posée par l'amorce) | SQLite recopié | passe |
 | `MEGGA_RECOPIE=1` sans `CONSOLE_BASE`, ou avec `CONSOLE_BASE_URL` | hors de la recopie | **refus** |
+
+La première version fondait la garde sur `NODE_ENV=production`. La construction de l'image l'a fait échouer (mesuré, section 3) : `next build` tourne en production et ouvre la base pour pré-rendre des routes (`/api/clone/microsoft`, `/api/clone/accueil`). Chaque déploiement aurait cassé ; elle aurait aussi refusé un `next start` sur le poste.
 
 Le refus vit dans `ouvrirBase()`, pas dans `baseSqlite()` : l'outil du lot 6 ouvre sa base par `baseSqlite()` sans `MEGGA_RECOPIE` et n'est pas touché (sa note, `phase-6-lot-6.md`). Une conséquence : le job `image` de l'intégration continue lance désormais l'image avec `CONSOLE_BASE` (sa réponse de santé est identique à avant), et un essai de plus vérifie le refus sans elle.
 
@@ -63,10 +65,18 @@ Le 30.11.2026, sur le Mac de Julien (macOS, arm64), Node 26.13.0, sauf mention. 
 | **Next sous SIGTERM** | lu dans `next/dist/server/lib/start-server.js` (Next 16.4.6) | il ferme le port, finit les requêtes en cours, puis `process.exit(143)` (130 sous SIGINT) |
 | **Litestream et le code 143** | le vrai binaire, `replicate -exec` sur la fausse console | « Error: cannot wait for exec process: exit status 143 », code 1, en 11 ms, sans « litestream shut down » : la dernière recopie est sautée. Une écriture acquittée juste avant l'arrêt était absente de la recopie. Avec `console.mjs` : code 0, « litestream shut down », l'écriture revient (essai). |
 | **La première seconde de Litestream** | lu dans `db.go` (0.5.18) : `Open` ne suit pas la base, le premier tic de `monitor-interval` le fait, `Close` ne recopie qu'une base suivie ; puis le vrai binaire | une écriture acquittée 190 ms après le lancement, puis l'arrêt : « litestream shut down » en 4 ms, témoin 0, aucun objet dans R2. Corrigé (section 5) ; l'essai la retrouve maintenant. |
-| Les réglages de SQLite | le vrai `sqlite.ts`, `PRAGMA` | `journal_mode` wal, `busy_timeout` 5000, `synchronous` 1, `secure_delete` 1, `wal_autocheckpoint` 1000, et 0 sous `MEGGA_RECOPIE=1` |
-| **`SQLITE_BUSY`** | `tests/sqlite.test.ts` : un autre processus tient le verrou d'écriture 400 ms | sans `busy_timeout` (le réglage retiré pour l'essai) : « database is locked », code 5, les deux essais rouges ; avec : l'écriture et la transaction attendent puis passent |
-| L'amorce, ses essais | `MEGGA_LITESTREAM_ESSAI=… node --test amorce/test/` | 58 sur 58, 133 s (dont 27 s pour l'écart sous retard) |
-| La console | `npm run typecheck`, `npm run lint`, `npm test` | types et lint propres ; 838 essais passent, 3 sautés (ceux de Postgres, sans serveur d'essai sur ce poste ; le flux les joue) |
+| Les réglages de SQLite | le vrai `sqlite.ts`, `PRAGMA` | `journal_mode` wal, `synchronous` 1, `secure_delete` 1 ; hors de l'option B, `busy_timeout` 0 et `wal_autocheckpoint` 1000 (comme aujourd'hui) ; sous `MEGGA_RECOPIE=1`, 5000 et 0 |
+| **`SQLITE_BUSY`** | `tests/sqlite.test.ts` : un autre processus tient le verrou d'écriture 400 ms | sans `busy_timeout` (le réglage retiré pour l'essai) : « database is locked », code 5, les essais rouges ; avec : l'écriture et la transaction attendent puis passent |
+| **La construction de l'image** | `docker build` de `console/Dockerfile`, colima (6 Go, 4 processeurs), 18 conteneurs de Julien en marche | l'étage de construction émulé en amd64 manque de mémoire dans `next build` (« cannot allocate memory », 319 s) : rien à voir avec ce lot (l'étage n'a pas changé ; le flux tourne sur un poste amd64). Essayé alors avec un Dockerfile d'essai hors du dépôt, identique sauf cet étage en arm64 natif : 141 s, 138 pages |
+| **La garde et `next build`** | la même construction | fondée sur `NODE_ENV=production`, la garde fait échouer `next build` : il pré-rend `/api/clone/microsoft` et `/api/clone/accueil`, qui ouvrent la base (« base refusée : SQLite en production sans recopie »). Corrigé par `CONSOLE_IMAGE` (1.1) |
+| **`busy_timeout` et `next build`** | la même construction : `main` (`ea005c0d`), puis ce lot avec et sans le réglage | `main` : 86 s, 138 pages. Ce lot avec `busy_timeout` partout : « Route /api/clone/microsoft needs to bail out of prerendering at this point because it used request.headers » (`NEXT_PRERENDER_INTERRUPTED`), la construction échoue. Sans lui : 69 s, 138 pages. Les ouvriers de `next build` ouvrent ensemble le même fichier : l'un attend le verrou, et le pré-rendu dépasse son temps. D'où `busy_timeout` sous Litestream seulement |
+| Les couches de l'image | `docker history` | Litestream : 54,7 Mo (le binaire). Dans la première version, l'archive restait aussi (17,5 Mo de plus, `ADD` puis `rm` dans deux couches, comme `socle/Dockerfile`) : elle est maintenant dans un étage à part. L'amorce : 57 Ko |
+| Les contrôles du job `image` | rejoués sur l'image d'essai, à la main, comme le flux | la santé : `{"ok":true,"revision":"lot2-essai"}` (la forme d'aujourd'hui) ; `/connexion` : 200 ; l'utilisateur `node` ; le PID 1 est `node /console/server.js` (l'amorce s'est remplacée) ; `litestream version` : 0.5.18 ; `/data` à `node` ; la garde : 503 et sa raison ; sous `MEGGA_RECOPIE=1` sans réserve : 503 « réserve muette (ENOTFOUND) », `/data` vide, le PID 1 est l'amorce |
+| L'amorce, ses essais, sur ce poste | `MEGGA_LITESTREAM_ESSAI=… node --test amorce/test/` | 58 sur 58, 133 s (dont 27 s pour l'écart sous retard). Après le redémarrage du Mac (le binaire de macOS effacé avec `/private/tmp`), les 46 essais sans Litestream, sur le code final |
+| **L'amorce, ses essais, dans l'image** | `docker run … --entrypoint node <image> --test "amorce/test/*.test.mjs"`, le Litestream de l'image, Linux amd64 émulé, Node 24.22.1 | **58 sur 58, 243 s**, sur le code final. Avant, sous la même émulation : une passe à 57 (l'essai de l'écart, une connexion refusée en route) ; cet essai seul, une fois Litestream planté à l'arrêt (une pile de Go, code 2), une fois Node planté dès son lancement (SIGSEGV, code 139, avant tout essai), une fois vert. Attribué à l'émulation (qemu), puisque Node lui-même y plante ; **à confirmer par le flux**, sur un vrai amd64 |
+| **Le parcours de bout en bout, dans l'image** | un scénario de la session, hors du dépôt : la vraie console (Next) sous le vrai Litestream, la réserve de la porte dans le même conteneur, sous émulation | la santé de l'amorce d'abord (503 « restauration »), puis la console prête en 5,8 s ; `base` : écart nul ; une inscription par Better Auth : 200 ; `/connexion` : 200 ; l'arrêt doux : code 0 en 3,8 s, « litestream shut down », témoin 2 ; un second conteneur : la restauration en 0,39 s (299 008 octets, TXID 2), prête en 5,6 s ; **la connexion avec le même compte : 200** ; un mauvais mot de passe : 401 ; l'arrêt : code 0 |
+| La console | `npm run typecheck`, `npm run lint`, `npm test` | types et lint propres ; 838 essais passent, 3 sautés (ceux de Postgres seul) |
+| La console sur Postgres | la même suite, `CONSOLE_ESSAI_MOTEUR=postgres`, un Postgres 16 jetable sur ce poste (le flux prend le 18) | 861 essais passent, 3 sautés |
 
 ## 4. Les essais de `tests/test_amorce.py`, rejoués un par un
 
@@ -103,18 +113,22 @@ Ajoutés par ce lot : la dernière recopie après un arrêt de Next ; une écrit
 
 ## 5. Le mode de défaillance que j'aurais manqué
 
-Cherché en attaquant le lot, avant le compte rendu. Trois défauts réels, trouvés par les essais avec le vrai binaire, et corrigés :
+Cherché en attaquant le lot, avant le compte rendu. Cinq défauts réels, tous corrigés : les trois premiers trouvés par les essais avec le vrai binaire, les deux suivants par la construction de l'image.
 
 1. **Next fait sauter la dernière recopie à chaque arrêt.** Sous SIGTERM, Next finit ses requêtes puis sort en 143 ; Litestream 0.5.18 prend ce code pour une erreur et sort sans fermer ses bases. Chaque arrêt doux, chaque déploiement « remplacer » aurait perdu ce qui était écrit dans la dernière seconde, acquitté compris. Le noyau n'a pas ce défaut (uvicorn sort en 0). **Corrigé** par `console.mjs`, dans le même processus que Next : 143 et 130 deviennent 0, les autres codes restent.
 2. **Litestream ne suit une base qu'à son premier tic.** Arrêté dans la première seconde, il ne recopie rien. **Corrigé** : l'amorce fait naître la base vide quand rien n'est restauré, puis force la première recopie par la socket dès qu'elle répond (`premiereRecopie`, journal `amorce_recopie_suivie`). **Le noyau a le même défaut, latent** (son amorce ne force rien) : une suite à ouvrir à part, hors de ce lot.
 3. **Le tube aurait marché sur le Mac et cassé en ligne.** Le « pipe » de Node est une paire de sockets : macOS l'ouvre par `/dev/fd/3`, Linux non. Mesuré dans l'image ; d'où le document en ligne de `sh`. Les essais tournent aussi dans l'image (section 3).
+4. **La garde aurait cassé chaque construction de l'image.** Fondée d'abord sur `NODE_ENV=production`, elle refusait la base à `next build`, qui l'ouvre pour pré-rendre des routes. Ni Vitest ni les parcours ne le voyaient (ils nomment leur base) ; seule la construction de l'image l'a montré. **Corrigé** : la garde lit `CONSOLE_IMAGE`, posée par l'étage final du Dockerfile.
+5. **`busy_timeout` aussi.** Posé sur chaque connexion comme le demandait le plan, il cassait encore `next build` (section 3). Le plan ne le justifie que par Litestream : il vit maintenant sous `MEGGA_RECOPIE=1`, comme `wal_autocheckpoint`. Hors de l'option B, le verrou se comporte exactement comme aujourd'hui.
+
+Les défauts 4 et 5 cassaient chaque déploiement de la console, pas seulement l'option B. La leçon : **construire l'image avant de dire le lot fini**. La suite de la console était verte avec eux deux.
 
 Ce qui reste ouvert :
 
 - **Une requête longue retarde l'arrêt** (à vérifier au lot 3). Next attend la fin des requêtes en cours avant de sortir. Un flux long (CopilotKit) pourrait dépasser les 60 s de l'arrêt doux de la porte, qui ferait alors `destroy()` : pas de dernière recopie. Le `/interne/vider` du lot 3 doit fermer ces flux, et l'essai du lot 7 chronométrer un arrêt avec un flux ouvert.
 - **L'écart n'est relevé qu'à chaque santé** : une borne basse à la période des relevés près. La console écrit peu (44 lignes en tout) ; à reprendre si elle écrit un jour en continu.
 - **Un zombie, en ligne** : l'amorce est le PID 1 et Node ne recueille pas les orphelins. Après une mort de Litestream, la console tuée reste un zombie : l'amorce attend ses 2 s avant de sortir, puis le conteneur s'arrête. Sans effet sur les données (estimé, non mesuré dans le conteneur).
-- **La garde repose sur `NODE_ENV=production`** (posé par l'image). Une console lancée en production sans lui passerait la garde ; l'image le pose toujours.
+- **La garde repose sur `CONSOLE_IMAGE=1`**, posée par l'image. Une console de production lancée hors de l'image passerait la garde ; il n'en existe pas aujourd'hui.
 - **Sur macOS, le document en ligne est un fichier temporaire** : les secrets d'essai touchent le disque du poste, jamais ceux de la production (Linux, un tube).
 
 ## 6. Les points d'accroche et ce qui attend les lots 3 et 4
@@ -143,8 +157,11 @@ L'amorce exporte ses outils pour ces commandes : `restaurer`, `lireEffacements`,
 ## 7. Estimé et à vérifier
 
 - **À vérifier sur le banc (lot 7)** : la santé de la préparation vue par la porte sur la plateforme ; le temps d'un réveil avec la vraie console ; l'arrêt doux chronométré ; l'interception `r2.megga.internal` vue par le `fetch` de Node (celle de `courriel.interne` marche déjà en ligne, lu).
-- **Estimé** : l'image grossit de la taille de Litestream (environ 50 Mo décompressé, d'après l'archive de 17,5 Mo) ; aucune dépendance de plus.
-- **À vérifier** : le parcours de bout en bout de la vraie console sous Litestream (inscription, double authentification, clé d'accès, puis un redémarrage) : c'est l'essai 6 du plan, au lot 7. Ce lot l'a fait avec une fausse console qui écrit par le vrai `sqlite.ts`.
+- **Mesuré** (section 3) : l'image grossit du binaire de Litestream, 54,7 Mo décompressé ; aucune dépendance de plus.
+- **À vérifier au lot 7** : sous l'option B, `busy_timeout` attend dans `node:sqlite`, qui est synchrone : pendant ce temps, tout le serveur attend. Un point de contrôle de Litestream tient le verrou un instant (des millisecondes, estimé) ; à mesurer sur le banc sous charge.
+- **À vérifier au lot 7** : un pré-rendu de Next à l'exécution (une revalidation) qui ouvrirait la base pendant un point de contrôle ; aucun n'est connu aujourd'hui.
+- **Fait en partie** (section 3) : la vraie console sous Litestream, une inscription, un arrêt, une restauration, une connexion. **À vérifier au lot 7** (l'essai 6 du plan) : la double authentification, une clé d'accès, une révocation, une invitation, puis un redémarrage.
+- **À vérifier par le flux** : la stabilité de Litestream et de Node sur un vrai amd64 (section 3 : des plantages sous émulation seulement).
 
 ## 8. Les critères du lot (plan, sections 7 et 10)
 
@@ -154,16 +171,19 @@ L'amorce exporte ses outils pour ces commandes : `restaurer`, `lireEffacements`,
 | `/data` à `node`, l'amorce comme commande | oui |
 | Sans `MEGGA_RECOPIE`, `node server.js` tel quel | oui : le même processus (essai), la santé d'aujourd'hui inchangée (essais) |
 | L'amorce fait le service normal de `noyau/amorce.py` | oui, section 2 ; les services à part au point d'accroche |
-| Les réglages de SQLite, `SQLITE_BUSY` jamais remonté | oui (essai rouge puis vert) |
+| Les réglages de SQLite, `SQLITE_BUSY` jamais remonté | oui sous l'option B (essai rouge puis vert) ; `busy_timeout` sous `MEGGA_RECOPIE=1` seulement, un écart au plan (section 5) |
+| L'image se construit, et le chemin d'aujourd'hui y est intact | oui (section 3 : la construction, puis les contrôles du job `image` rejoués) |
 | La garde : jamais un SQLite perdu, sans casser le local ni les essais | oui (section 1.1) |
 | `/api/sante` enrichie sous l'option B seulement | oui |
 | Les essais de l'amorce rejouent `tests/test_amorce.py` cas par cas | oui, sauf un (section 4) |
-| La suite de la console verte | oui sur SQLite (ce poste) ; Postgres par le flux |
+| La suite de la console verte | oui, sur SQLite et sur Postgres (ce poste) |
+| Les essais de l'amorce verts, avec le vrai binaire | oui, sur ce poste et dans l'image (section 3) |
 
 ## 9. Ce que Julien doit décider
 
-- **La garde par `NODE_ENV=production`** et l'échappatoire `CONSOLE_BASE` : le job `image` en dépend désormais. D'accord ?
+- **La garde par `CONSOLE_IMAGE=1`** (l'image seule) et l'échappatoire `CONSOLE_BASE` : le job `image` en dépend désormais. D'accord ?
+- **`busy_timeout` sous l'option B seulement**, au lieu de partout (section 5) : un écart au plan, imposé par `next build`. D'accord ?
 - **Le défaut latent du noyau** (la première seconde, section 5) : une suite à part, à ouvrir quand tu veux.
-- **L'ordre des PR** : celle-ci et celle du lot 5 (PR 295) touchent `console.yml` ; la ligne des chemins est identique, les jobs sont à des endroits différents.
+- **L'ordre des PR** : celle-ci, celle du lot 5 (PR 295) et celle du lot 6 (PR 296) touchent `console.yml`. La ligne des chemins est identique à celle du lot 5 ; les trois changent des endroits différents du fichier. Aucun conflit attendu, à revoir à la fusion de la deuxième.
 
 Rien n'est fusionné ni déployé : seulement sur « Fusionne et déploie » de Julien.

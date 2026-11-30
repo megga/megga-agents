@@ -13,10 +13,11 @@ export const sousRecopie = (env: Env = process.env) => env.MEGGA_RECOPIE === "1"
 
 /**
  * La garde : jamais un fichier SQLite perdu. Rend la raison d'un refus, ou null.
- * - Hors de l'option B, en production, la base est Postgres (CONSOLE_BASE_URL). Sans elle, la console écrirait dans un
- *   fichier SQLite du conteneur, perdu au premier arrêt : refus. Aujourd'hui, le Worker refuse déjà de démarrer sans
- *   CONSOLE_BASE_URL ; la garde le dit aussi depuis la console. Un fichier nommé exprès (CONSOLE_BASE) reste permis : un
- *   essai de l'image, les parcours. En local et dans les essais (NODE_ENV n'est pas « production »), rien ne change.
+ * - Hors de l'option B, dans l'image de la production (CONSOLE_IMAGE=1, posée par le Dockerfile), la base est Postgres
+ *   (CONSOLE_BASE_URL). Sans elle, la console écrirait dans un fichier SQLite du conteneur, perdu au premier arrêt :
+ *   refus. Aujourd'hui, le Worker refuse déjà de démarrer sans CONSOLE_BASE_URL ; la garde le dit aussi depuis la console.
+ *   Un fichier nommé exprès (CONSOLE_BASE) reste permis : un essai de l'image. Hors de l'image (le poste, les essais, les
+ *   parcours, et next build, qui ouvre la base pour pré-rendre des routes), rien ne change.
  * - Sous l'option B, la base est le fichier que Litestream recopie (CONSOLE_BASE, nommé par l'amorce) : une adresse
  *   Postgres, ou aucun fichier nommé, feraient écrire la console hors de la recopie : refus.
  */
@@ -26,7 +27,7 @@ export function refusBase(env: Env = process.env): string | null {
     if (!env.CONSOLE_BASE) return "sous l'option B, aucune base nommée (CONSOLE_BASE) : la console écrirait hors de la recopie";
     return null;
   }
-  if (env.CONSOLE_BASE_URL || env.CONSOLE_BASE || env.NODE_ENV !== "production") return null;
+  if (env.CONSOLE_BASE_URL || env.CONSOLE_BASE || env.CONSOLE_IMAGE !== "1") return null;
   return "SQLite en production sans recopie (MEGGA_RECOPIE=1) : la base serait perdue au premier arrêt";
 }
 

@@ -41,6 +41,13 @@ const restauration = (p) =>
 
 const lireJson = async (port, chemin) => (await fetch(`http://127.0.0.1:${port}${chemin}`)).json();
 
+/** Ce qu'un journal d'amorce dit d'un échec : une panique de Go depuis sa première ligne, sinon sa fin. */
+function extrait(journal) {
+  const lignes = journal.split("\n");
+  const i = lignes.findIndex((l) => /^(panic:|fatal error:|SIGSEGV|unexpected fault)/.test(l));
+  return i >= 0 ? lignes.slice(Math.max(0, i - 5), i + 25).join("\n") : journal.slice(-4000);
+}
+
 // test_la_configuration_de_litestream : sa forme, lue par le vrai binaire, par le tube
 it("la configuration est lue par le vrai binaire, par le tube", { skip }, async () => {
   const p = lancerAvecTube(LITESTREAM, ["databases", "-json", "-no-expand-env", "-config", "/dev/fd/3"], configuration("/data/base.db", 3, SECRET, "/data/litestream.sock"));
@@ -282,7 +289,13 @@ console.log(JSON.stringify({ effacees: r.entrees.length }));`,
       let prochaine = t0;
       while (Date.now() - t0 < 26_000) {
         await pause(300);
-        const e = await lireJson(banc.port, "/ecart");
+        let e;
+        try {
+          e = await lireJson(banc.port, "/ecart");
+        } catch (err) {
+          // Le journal de l'amorce, pour ne pas deviner pourquoi la console ne répond plus.
+          throw new Error(`relevé de l'écart impossible (${err.cause?.code ?? err.message}) après ${mesures.length} mesures :\n${extrait(p.journal())}`);
+        }
         if (!apparus.has(e.txid)) apparus.set(e.txid, Date.now());
         if (Date.now() >= prochaine + 4000) {
           prochaine = Date.now();
@@ -302,7 +315,7 @@ console.log(JSON.stringify({ effacees: r.entrees.length }));`,
       enRetard.every((m) => (m[2] ?? 0) >= m[1] - 1.5),
       `l'écart ne suit pas l'âge vrai (écart en TXID, âge vrai, écart de la console) : ${JSON.stringify(mesures)}`,
     );
-    assert.equal((await arreter(p)).code, 0);
+    assert.equal((await arreter(p)).code, 0, extrait(p.journal()));
   });
 });
 

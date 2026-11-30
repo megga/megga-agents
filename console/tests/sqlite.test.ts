@@ -24,22 +24,24 @@ function fichier(): string {
 const pragma = async (b: ReturnType<typeof baseSqlite>, nom: string) => Object.values((await b.un(`PRAGMA ${nom}`)) ?? {})[0];
 
 describe("les réglages de SQLite", () => {
-  it("sur chaque connexion : WAL, clés étrangères, attente du verrou, synchronous NORMAL, pages effacées", async () => {
+  it("sur chaque connexion : WAL, clés étrangères, synchronous NORMAL, pages effacées ; le verrou d'aujourd'hui hors de l'option B", async () => {
     vi.stubEnv("MEGGA_RECOPIE", undefined);
     const b = baseSqlite(fichier());
     expect(await pragma(b, "journal_mode")).toBe("wal");
     expect(await pragma(b, "foreign_keys")).toBe(1);
-    expect(await pragma(b, "busy_timeout")).toBe(5000);
     expect(await pragma(b, "synchronous")).toBe(1); // NORMAL
     expect(await pragma(b, "secure_delete")).toBe(1);
-    // Hors de l'option B, SQLite mène ses points de contrôle lui-même.
+    // Hors de l'option B, rien ne change au verrou (next build en dépend : ses ouvriers ouvrent la base ensemble), et
+    // SQLite mène ses points de contrôle lui-même.
+    expect(await pragma(b, "busy_timeout")).toBe(0);
     expect(await pragma(b, "wal_autocheckpoint")).toBe(1000);
     await b.fermer();
   });
 
-  it("sous Litestream (MEGGA_RECOPIE=1), lui seul mène les points de contrôle", async () => {
+  it("sous Litestream (MEGGA_RECOPIE=1) : attendre le verrou, et lui seul mène les points de contrôle", async () => {
     vi.stubEnv("MEGGA_RECOPIE", "1");
     const b = baseSqlite(fichier());
+    expect(await pragma(b, "busy_timeout")).toBe(5000);
     expect(await pragma(b, "wal_autocheckpoint")).toBe(0);
     await b.fermer();
   });
@@ -63,7 +65,8 @@ describe("les réglages de SQLite", () => {
     return { libere: once(autre, "close") }; // dans un objet : une promesse rendue telle quelle serait attendue ici
   }
 
-  it("une écriture pendant qu'un autre lien tient le verrou attend, sans remonter SQLITE_BUSY", async () => {
+  it("sous Litestream, une écriture pendant qu'un autre lien tient le verrou attend, sans remonter SQLITE_BUSY", async () => {
+    vi.stubEnv("MEGGA_RECOPIE", "1");
     const chemin = fichier();
     const b = baseSqlite(chemin);
     await b.executer("CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT NOT NULL)");
