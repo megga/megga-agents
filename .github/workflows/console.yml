@@ -4,10 +4,10 @@ name: console
 # L'atelier d'essai de l'admin (console/agents/atelier_essai.py) lance le vrai atelier, lit le noyau, les gabarits (packs/) et les dépendances Python (pyproject.toml) : leurs changements la relancent.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read
@@ -58,8 +58,32 @@ jobs:
       - if: failure()
         run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; sed -n "/^# Page snapshot/,/^# Test source/p" "$1"' _ {} \; 2>/dev/null || true
 
+  # L'amorce de l'image (console/amorce, phase 6, lot 2) : ses essais avec node --test, le vrai binaire de Litestream et la
+  # vraie réserve de la porte (porte/test/outils/serveur-reserve.js, R2 simulé), d'où les chemins de la porte plus haut.
+  # Sans dépendance : la fausse console des essais lit le vrai src/lib/donnees/sqlite.ts, types retirés par Node.
+  amorce:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # Litestream, vérifié par son empreinte publiée (la même que console/Dockerfile et socle/Dockerfile).
+      - name: Litestream 0.5.18
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/litestream.tar.gz" https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz
+          echo "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea  $RUNNER_TEMP/litestream.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP" litestream
+          echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
+      - run: node --test "amorce/test/*.test.mjs"
+
   # L'image de la console (console/Dockerfile), celle que le conteneur du Worker megga-console construit : elle se construit,
-  # démarre sans base Postgres ni serveur d'agents, et répond sur /api/sante (ce que le Worker attend) et sur /connexion.
+  # démarre sans base Postgres ni serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
+  # et répond sur /api/sante (ce que le Worker attend) et sur /connexion. Puis ce que l'option B y ajoute : Litestream à sa
+  # version, /data à node, la garde, et l'amorce qui prépare la base sous MEGGA_RECOPIE=1.
   image:
     runs-on: ubuntu-latest
     steps:
@@ -68,13 +92,36 @@ jobs:
       - name: Le conteneur démarre et répond à /api/sante et à /connexion
         run: |
           docker run -d --name console -p 3300:3000 -e BETTER_AUTH_SECRET=secret-de-la-ci-qui-ne-sert-qu-ici-et-nulle-part-ailleurs \
-            -e BETTER_AUTH_URL=http://localhost:3300 megga-console:essai
+            -e BETTER_AUTH_URL=http://localhost:3300 -e CONSOLE_BASE=/console/.donnees/console.sqlite megga-console:essai
           for i in $(seq 1 60); do curl -sf localhost:3300/api/sante >/dev/null && break; sleep 1; done
           SANTE=$(curl -sf localhost:3300/api/sante) || { docker logs console; exit 1; }
           echo "$SANTE"
           test "$SANTE" = '{"ok":true,"revision":"${{ github.sha }}"}' || { docker logs console; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3300/connexion)" = 200 || { docker logs console; exit 1; }
           test "$(docker inspect -f '{{.Config.User}}' megga-console:essai)" = node
+      - name: Litestream est dans l'image, à sa version épinglée, et /data appartient à node
+        run: |
+          test "$(docker run --rm --entrypoint litestream megga-console:essai version)" = "0.5.18"
+          test "$(docker run --rm --entrypoint stat megga-console:essai -c %U /data)" = node
+      # Sans adresse Postgres, sans recopie et sans fichier nommé : la console ne sert pas (jamais un SQLite perdu).
+      - name: La garde refuse une production sur un SQLite que rien ne recopie
+        run: |
+          docker run -d --name sans-base -p 3301:3000 -e BETTER_AUTH_SECRET=secret-de-la-ci-qui-ne-sert-qu-ici-et-nulle-part-ailleurs \
+            -e BETTER_AUTH_URL=http://localhost:3301 megga-console:essai
+          for i in $(seq 1 60); do curl -s localhost:3301/api/sante | grep -q '"etat":"refus"' && break; sleep 1; done
+          SANTE=$(curl -s localhost:3301/api/sante) || true
+          echo "$SANTE"
+          echo "$SANTE" | grep -q 'SQLite en production sans recopie' || { docker logs sans-base; exit 1; }
+      # Sous MEGGA_RECOPIE=1, sans réserve (r2.megga.internal n'existe pas ici) : l'amorce répond 503, puis refuse.
+      - name: Sous l'option B, l'amorce répond pendant la préparation et refuse une réserve muette
+        run: |
+          docker run -d --name option-b -p 3302:3000 -e MEGGA_RECOPIE=1 -e DATABASE_URL=sqlite:////data/base.db \
+            -e MEGGA_ATTENTE_RESERVE_S=3 megga-console:essai
+          for i in $(seq 1 30); do curl -s localhost:3302/api/sante | grep -q 'réserve muette' && break; sleep 1; done
+          SANTE=$(curl -s localhost:3302/api/sante) || true
+          echo "$SANTE"
+          echo "$SANTE" | grep -q '"etat":"refus","raison":"réserve muette' || { docker logs option-b; exit 1; }
+          test "$(docker exec option-b ls -A /data)" = "" || { docker exec option-b ls -la /data; exit 1; }
 
   # Le Worker megga-console (console/hebergement) : ses essais (un faux conteneur, secrets.sh avec un faux wrangler), puis
   # sa configuration lue par wrangler, sans rien déployer.

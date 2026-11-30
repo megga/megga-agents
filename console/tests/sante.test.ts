@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,8 +19,10 @@ vi.mock("@/lib/donnees/base", () => ({
 }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 
-afterEach(() => {
+const nettoyer: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
   vi.unstubAllEnvs();
+  for (const f of nettoyer.splice(0)) await f();
 });
 
 describe("GET /api/sante", () => {
@@ -37,8 +41,69 @@ describe("GET /api/sante", () => {
     expect(await (await GET()).json()).toEqual({ ok: true, revision: null });
   });
 
-  it("n'importe ni la base ni l'authentification", () => {
+  it("la console d'aujourd'hui, sur Postgres en production : la même réponse", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
+    vi.stubEnv("CONSOLE_BASE_URL", "postgres://role@hote.invalid/console");
+    vi.stubEnv("MEGGA_RECOPIE", undefined);
+    vi.stubEnv("CONSOLE_REVISION", "abc");
+    const { GET } = await import("@/app/api/sante/route");
+    const r = await GET();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, revision: "abc" });
+  });
+
+  it("refuse, au format que lit la porte, une production sur un SQLite que rien ne recopie", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
+    vi.stubEnv("CONSOLE_BASE_URL", undefined);
+    vi.stubEnv("CONSOLE_BASE", undefined);
+    vi.stubEnv("MEGGA_RECOPIE", undefined);
+    vi.stubEnv("CONSOLE_REVISION", "abc");
+    const { GET } = await import("@/app/api/sante/route");
+    const r = await GET();
+    expect(r.status).toBe(503);
+    const corps = await r.json();
+    expect(corps).toMatchObject({ ok: false, etat: "refus", revision: "abc" });
+    expect(corps.raison).toMatch(/SQLite en production sans recopie/);
+  });
+
+  it("sous l'option B : l'écart de recopie lu sur la socket de contrôle de Litestream", async () => {
+    const d = mkdtempSync(join(tmpdir(), "console-sante-"));
+    nettoyer.push(() => rmSync(d, { recursive: true, force: true }));
+    const socket = join(d, "ls.sock");
+    const s: Server = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ status: "no_change", path: join(d, "base.db"), txid: 5, replicated_txid: 5 }));
+      });
+    });
+    await new Promise<void>((ok) => s.listen(socket, ok));
+    nettoyer.push(() => new Promise<void>((ok) => s.close(() => ok())));
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("CONSOLE_IMAGE", "1");
+    vi.stubEnv("CONSOLE_BASE_URL", undefined);
+    vi.stubEnv("MEGGA_RECOPIE", "1");
+    vi.stubEnv("CONSOLE_BASE", join(d, "base.db"));
+    vi.stubEnv("MEGGA_LITESTREAM_SOCKET", socket);
+    vi.stubEnv("CONSOLE_REVISION", "abc");
+    const { GET } = await import("@/app/api/sante/route");
+    let r = await GET();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { txid: 5, txid_recopie: 5, ecart_txid: 0, ecart_s: 0 } });
+    // La socket muette : la console sert quand même, l'erreur est dite (son code, jamais un chemin).
+    vi.stubEnv("MEGGA_LITESTREAM_SOCKET", join(d, "absente.sock"));
+    r = await GET();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, revision: "abc", base: { erreur: "ENOENT" } });
+  });
+
+  it("n'importe ni la base ni l'authentification ; l'état de la recopie, sans moteur", () => {
     const code = readFileSync(join(__dirname, "../src/app/api/sante/route.ts"), "utf8");
-    expect(code).not.toMatch(/@\/lib\/(base|auth|donnees)/);
+    expect(code).not.toMatch(/@\/lib\/(base|auth)\b/);
+    expect([...code.matchAll(/@\/lib\/donnees\/(\w+)/g)].map((m) => m[1])).toEqual(["recopie"]);
+    const recopie = readFileSync(join(__dirname, "../src/lib/donnees/recopie.ts"), "utf8");
+    expect([...recopie.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1])).toEqual(["node:http"]);
   });
 });
