@@ -1,3 +1,4 @@
+import { Panne } from "@/components/clone/etats";
 import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
 import { auClone } from "@/lib/clone";
 import type { Question } from "@/lib/clone-accueil";
@@ -12,9 +13,11 @@ export default async function PageQuestions() {
   return (
     <>
       <EnTeteEcran titre={TC.questions} />
-      <CorpsEcran>{liste ? <EcranQuestions initial={liste} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+      <CorpsEcran>{liste ? <EcranQuestions initial={liste} /> : <Panne />}</CorpsEcran>
     </>
   );
 }
+
+export const metadata = { title: TC.questions };
 
 export const instant = false;

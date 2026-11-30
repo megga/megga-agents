@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
+import { Glisse } from "@/components/clone/glisse";
 import { CARTE, CARTE_FIL } from "@/components/clone/styles";
 import { type EtatAccueil, NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
@@ -294,32 +295,11 @@ export function Jauge({ domaine, depart, etat, relire, dansLeFil = false }: {
   const [choix, setChoix] = useState<Niveau | null>(depart);
   const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
-  const i = choix ? NIVEAUX.indexOf(choix) : -1;
   const nomDomaine = TC.domaines[domaine] ?? domaine;
   return (
     <div className={cadre(dansLeFil)} data-testid={`jauge-${domaine}`}>
       <b className="font-medium">{nomDomaine}</b>
-      <div role="radiogroup" aria-label={nomDomaine} className="relative grid grid-cols-3 rounded-[80px] bg-c-fond p-1">
-        {i >= 0 && (
-          <span
-            aria-hidden
-            className="absolute top-1 bottom-1 left-1 rounded-[50px] bg-c-accent transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none"
-            style={{ width: "calc((100% - 0.5rem) / 3)", transform: `translateX(${i * 100}%)` }}
-          />
-        )}
-        {NIVEAUX.map((n) => (
-          <button
-            key={n}
-            type="button"
-            role="radio"
-            aria-checked={choix === n}
-            className={"relative z-10 h-9 rounded-[50px] px-2 text-[14px] font-medium transition-colors duration-300 " + (choix === n ? "text-white" : "text-c-texte-2 hover:text-c-texte")}
-            onClick={() => setChoix(n)}
-          >
-            {TC.niveaux[n]}
-          </button>
-        ))}
-      </div>
+      <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={setChoix} />
       {choix && choix !== enregistre && (
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={PLEIN} onClick={() => setOuvert(true)}>{TC.enregistrer}</button>

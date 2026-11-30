@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { flechesRadio, Glisse } from "@/components/clone/glisse";
 import { IconeClone } from "@/components/clone/icones";
 import { BULLES, type Bulle, changerBulles, changerOrthographe, changerTheme, NOMS_BULLES, THEMES, type Theme, useOrthographe, usePreference } from "@/components/clone/preferences";
 import { GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
@@ -10,45 +11,6 @@ import { FenetreDeconnexion } from "../deconnexion";
 // Réglages, Général (la toile) : le compte (initiale, prénom, e-mail à copier, se déconnecter), l'apparence (le thème, vos
 // bulles) et l'orthographe. Un choix s'applique dès le geste, sans confirmation ; se déconnecter se confirme. Ce qui n'a pas
 // encore de moteur (la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de mémoire) attend (Q10).
-
-/** Des choix qui glissent (la toile, .glisse) : le fond bleu glisse sous le choix ; un groupe de radios, aux flèches aussi. */
-export function Glisse<T extends string>({ libelle, valeurs, noms, valeur, choisir }: { libelle: string; valeurs: readonly T[]; noms: Record<string, string>; valeur: T; choisir: (v: T) => void }) {
-  const i = Math.max(0, valeurs.indexOf(valeur));
-  return (
-    <div
-      role="radiogroup"
-      aria-label={libelle}
-      className="relative grid flex-none auto-cols-fr grid-flow-col rounded-[80px] bg-c-fond p-1 @max-[700px]:flex-[1_1_100%]"
-      onKeyDown={(e) => {
-        const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-        if (!pas) return;
-        e.preventDefault();
-        const suivant = valeurs[(i + pas + valeurs.length) % valeurs.length];
-        choisir(suivant);
-        (e.currentTarget.querySelectorAll("button")[valeurs.indexOf(suivant)] as HTMLButtonElement | undefined)?.focus();
-      }}
-    >
-      <span
-        aria-hidden
-        className="absolute top-1 bottom-1 left-1 rounded-[50px] bg-c-accent transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none"
-        style={{ width: `calc((100% - 8px) / ${valeurs.length})`, transform: `translateX(${i * 100}%)` }}
-      />
-      {valeurs.map((v) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={v === valeur}
-          tabIndex={v === valeur ? 0 : -1}
-          onClick={() => choisir(v)}
-          className={`relative z-[1] h-9 rounded-[50px] px-3 text-[14px] font-medium whitespace-nowrap transition-colors duration-[250ms] @max-[700px]:px-1.5 ${v === valeur ? "text-white" : "text-c-texte-2 hover:text-c-texte"}`}
-        >
-          {noms[v]}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Un interrupteur (la toile, .r-inter) : il s'applique dès le geste. */
 export function Inter({ libelle, coche, basculer }: { libelle: string; coche: boolean; basculer: () => void }) {
@@ -97,20 +59,26 @@ export function ReglagesGeneral({ prenom, courriel }: { prenom: string; courriel
         <div className={R_CARTE}>
           <div className={R_LIGNE}>
             <span className={R_TXT}>{TC.theme}</span>
-            <Glisse libelle={TC.theme} valeurs={THEMES} noms={TC.themes} valeur={theme} choisir={changerTheme} />
+            <Glisse libelle={TC.theme} valeurs={THEMES} nom={(v) => TC.themes[v]} valeur={theme} choisir={changerTheme} className="flex-none @max-[700px]:flex-[1_1_100%]" />
           </div>
           <div className={R_LIGNE}>
             <span className={R_TXT}>
               {TC.vosBulles}
               <span className={R_VAL}>{TC.couleursBulles[bulle]}</span>
             </span>
-            <div role="radiogroup" aria-label={TC.vosBulles} className="flex flex-none flex-wrap gap-2 @max-[700px]:basis-full">
+            <div
+              role="radiogroup"
+              aria-label={TC.vosBulles}
+              className="flex flex-none flex-wrap gap-2 @max-[700px]:basis-full"
+              onKeyDown={(e) => flechesRadio(e, NOMS_BULLES, NOMS_BULLES.indexOf(bulle), changerBulles)}
+            >
               {BULLES.map(([nom, couleur]) => (
                 <button
                   key={nom}
                   type="button"
                   role="radio"
                   aria-checked={nom === bulle}
+                  tabIndex={nom === bulle ? 0 : -1}
                   aria-label={TC.couleursBulles[nom]}
                   title={TC.couleursBulles[nom]}
                   onClick={() => changerBulles(nom)}

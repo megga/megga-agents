@@ -201,6 +201,14 @@ export const TC = {
   rabattreBarre: "Rabattre la barre",
   ouvrirBarre: "Ouvrir la barre",
   toutesConversations: "Toutes les conversations",
+  // Les états communs (toile, Main, réglage « Réseau » ; lot 5 de l'audit)
+  chargement: "Chargement",
+  souci: "Un souci est survenu.",
+  conversationIndisponible: "La conversation ne s'affiche pas.",
+  horsLigne: "Hors ligne",
+  nonEnvoye: "Non envoyé",
+  sessionExpiree: "Session expirée",
+  seReconnecter: "Se reconnecter",
   // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
   sectionsReglages: {
     general: "Général",

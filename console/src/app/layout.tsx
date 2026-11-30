@@ -4,8 +4,9 @@ import "./globals.css";
 
 const figtree = Figtree({ variable: "--font-figtree", subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
 
+// Chaque écran a son titre d'onglet (« À valider, MEGGA ») ; sans titre, « MEGGA ».
 export const metadata: Metadata = {
-  title: "MEGGA",
+  title: { default: "MEGGA", template: "%s, MEGGA" },
   description: "Vos agents MEGGA",
 };
 

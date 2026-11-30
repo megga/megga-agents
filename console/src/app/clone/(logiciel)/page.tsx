@@ -1,3 +1,5 @@
+import { Panne } from "@/components/clone/etats";
+import { CLONE } from "@/components/clone/mascotte";
 import { EnTeteConversation } from "@/components/clone/fil";
 import { auClone } from "@/lib/clone";
 import type { EtatAccueil } from "@/lib/clone-accueil";
@@ -22,7 +24,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
     <>
       <EnTeteConversation />
       {!accueil ? (
-        <p role="alert" className="m-auto text-[14px] text-c-texte-2">{TC.erreurGenerale}</p>
+        <Panne texte={TC.conversationIndisponible} />
       ) : !accueil.termine ? (
         <AccueilClone etatInitial={accueil} retour={retour} />
       ) : (
@@ -31,5 +33,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
     </>
   );
 }
+
+export const metadata = { title: CLONE.nom };
 
 export const instant = false;

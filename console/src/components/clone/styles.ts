@@ -2,6 +2,8 @@
 // pages serveur comme par les écrans du navigateur (un module sans « use client »). Les couleurs viennent de la palette
 // .logiciel-clone (globals.css) : jamais de couleur en dur ici.
 
+import type { HabitsCompte } from "@/components/compte/habits";
+
 /** Le bouton plein, aux mesures communes (36 px, 12 px de côté, Poppins 500 en 14 px) : toujours au bleu de la toile (Q15). */
 export const BOUTON =
   "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-accent px-3 text-[14px] font-medium whitespace-nowrap text-white no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--c-accent)_86%,#000)] disabled:opacity-40";
@@ -39,3 +41,25 @@ export const R_VAL = "text-[13px] leading-[19px] text-c-texte-2";
 const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:opacity-40";
 export const R_PETIT = `${PETIT} text-c-texte`;
 export const R_PETIT_ROUGE = `${PETIT} text-c-rouge`;
+
+/** Une fenêtre (la toile, .fen : 400 px, sans liseré), son titre, la rangée de ses actions (Annuler et le geste à droite). */
+export const FENETRE_BASE = "flex w-[calc(100%-32px)] flex-col gap-[22px] rounded-2xl p-7 text-[15px] leading-6";
+export const TITRE_FENETRE = "m-0 pr-0 text-[22px] leading-7 font-medium tracking-[-0.6px] text-balance text-c-texte";
+export const ACTIONS_FENETRE = "flex flex-wrap-reverse items-center justify-end gap-2.5";
+
+/** L'habit, dans le logiciel, des gestes du compte qu'il partage avec la console (clés d'accès, double authentification, preuve). */
+export const HABITS_COMPTE: HabitsCompte = {
+  cadre: `${CARTE} min-w-0`,
+  titre: TITRE_BLOC,
+  etiquette: ETIQUETTE,
+  champ: CHAMP,
+  bouton: BOUTON,
+  bouton2: BOUTON2_FEN,
+  petit: R_PETIT,
+  lien: "font-medium text-c-texte hover:underline",
+  ligne: "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-c-fond px-3.5 py-2.5",
+  codes: "m-0 grid max-w-[360px] list-none grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-c-fond p-4 font-mono text-[14px] text-c-texte select-all",
+  fenetre: `${FENETRE_BASE} max-w-[400px] sm:max-w-[400px]`,
+  titreFenetre: TITRE_FENETRE,
+  bas: ACTIONS_FENETRE,
+};

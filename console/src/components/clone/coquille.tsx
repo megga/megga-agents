@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { FournirHabitsCompte } from "@/components/compte/habits";
 import { TC } from "@/lib/textes-clone";
+import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { CLONE, VisageClone } from "./mascotte";
+import { OuReglages } from "./reglages";
+import { HABITS_COMPTE } from "./styles";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », Rail et barre du bas ; lot 5 de l'audit). Sur ordinateur,
 // la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre), le clone, puis le titulaire en bas, qui
@@ -97,10 +101,15 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
+  const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();
   const nombre = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
   const [liste, setListe] = useState(false);
+  // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
+  // navigateur l'écran encore en chargement (loading.tsx), et le contenu venu ensuite du serveur resterait caché dans la page.
+  const ouvrirListe = useCallback(() => setListe(true), []);
   const [cheminVu, setCheminVu] = useState(chemin);
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
@@ -112,86 +121,93 @@ export function Coquille({
   const nb = nombre ? String(nombre) : null;
 
   return (
-    <ListeContexte.Provider value={() => setListe(true)}>
-      <div className={`logiciel-clone ${police} @container h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
-        <ActiverLogiciel classes={police} />
-        <div className="flex h-full @max-[700px]:flex-col">
-          <nav
-            aria-label={TC.vosAgents}
-            data-repliee={repliee || undefined}
-            className={`group/barre flex h-full w-[272px] flex-none flex-col bg-c-barre text-[14px] leading-5 transition-[width] duration-250 ease-[cubic-bezier(.22,1,.36,1)] data-repliee:w-[72px] @max-[700px]:w-full @max-[700px]:data-repliee:w-full ${liste ? "@max-[700px]:min-h-0 @max-[700px]:flex-1" : "@max-[700px]:hidden"}`}
-          >
-            <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-3.5 pb-2.5 [scrollbar-width:none] group-data-repliee/barre:items-center group-data-repliee/barre:px-2 @max-[700px]:group-data-repliee/barre:items-stretch @max-[700px]:group-data-repliee/barre:px-2.5">
-              <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:px-0 @max-[700px]:hidden">
-                <button
-                  type="button"
-                  onClick={replier}
-                  aria-label={repliee ? TC.ouvrirBarre : TC.rabattreBarre}
-                  aria-expanded={!repliee}
-                  className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:ml-0"
-                >
-                  <IconeClone nom={repliee ? "chevronDroite" : "chevronGauche"} className="size-[18px]" />
-                </button>
-              </div>
-              {RACCOURCIS.map((r) => {
-                const actif = chemin === r.href || chemin.startsWith(`${r.href}/`);
-                return (
-                  <Link
-                    key={r.href}
-                    href={r.href}
-                    aria-current={actif ? "page" : undefined}
-                    className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+    <FournirHabitsCompte habits={HABITS_COMPTE}>
+      <ListeContexte.Provider value={ouvrirListe}>
+        <div className={`logiciel-clone ${police} @container h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
+          <ActiverLogiciel classes={police} />
+          <div className="flex h-full @max-[700px]:flex-col">
+            <nav
+              aria-label={TC.vosAgents}
+              data-repliee={repliee || undefined}
+              className={`group/barre flex h-full w-[272px] flex-none flex-col bg-c-barre text-[14px] leading-5 transition-[width] duration-250 ease-[cubic-bezier(.22,1,.36,1)] data-repliee:w-[72px] @max-[700px]:w-full @max-[700px]:data-repliee:w-full ${liste ? "@max-[700px]:min-h-0 @max-[700px]:flex-1" : "@max-[700px]:hidden"}`}
+            >
+              <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-3.5 pb-2.5 [scrollbar-width:none] group-data-repliee/barre:items-center group-data-repliee/barre:px-2 @max-[700px]:group-data-repliee/barre:items-stretch @max-[700px]:group-data-repliee/barre:px-2.5">
+                <div className="flex gap-1.5 px-1 pb-2.5 group-data-repliee/barre:px-0 @max-[700px]:hidden">
+                  <button
+                    type="button"
+                    onClick={replier}
+                    aria-label={repliee ? TC.ouvrirBarre : TC.rabattreBarre}
+                    aria-expanded={!repliee}
+                    className="ml-auto grid size-10 place-items-center rounded-xl text-c-texte-2 hover:bg-c-eleve hover:text-c-texte group-data-repliee/barre:ml-0"
                   >
-                    <IconeClone nom={r.icone} />
-                    {r.nom}
-                    {r.icone === "aValider" && nb && <span className={`ml-auto group-data-repliee/barre:hidden ${actif ? "text-c-texte" : "text-c-texte-2"}`}>{nb}</span>}
-                  </Link>
-                );
-              })}
-              <div className="h-3 flex-none @max-[700px]:hidden" />
-              <Link
-                href="/clone"
-                aria-current={surConversation ? "page" : undefined}
-                onClick={() => setListe(false)}
-                className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${surConversation && !liste ? "bg-c-champ" : "hover:bg-c-eleve"}`}
-              >
-                <VisageClone className="size-9 group-data-repliee/barre:size-10" />
-                <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
-                  <b className="text-[14px] leading-5 font-medium">{CLONE.nom}</b>
-                  <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
-                </span>
-              </Link>
-            </div>
-            <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
-              <Link
-                href="/clone/reglages"
-                aria-label={`${prenom}, ${TC.reglages}`}
-                aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
-                className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : ""}`}
-              >
-                <CarteMoi prenom={prenom} />
-              </Link>
-            </div>
-          </nav>
-          <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>{children}</main>
-          {reglages}
-          <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">
-            <BoutonBas
-              nom={TC.conversations}
-              icone="conversations"
-              actif={surConversation}
-              onClick={() => {
-                setListe(true);
-                if (!surConversation) router.push("/clone");
-              }}
-            />
-            {RACCOURCIS.map((r) => (
-              <LienBas key={r.href} {...r} actif={chemin === r.href || chemin.startsWith(`${r.href}/`)} nombre={r.icone === "aValider" ? nb : null} />
-            ))}
-          </nav>
+                    <IconeClone nom={repliee ? "chevronDroite" : "chevronGauche"} className="size-[18px]" />
+                  </button>
+                </div>
+                {RACCOURCIS.map((r) => {
+                  const actif = chemin === r.href || chemin.startsWith(`${r.href}/`);
+                  return (
+                    <Link
+                      key={r.href}
+                      href={r.href}
+                      aria-current={actif ? "page" : undefined}
+                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                    >
+                      <IconeClone nom={r.icone} />
+                      {r.nom}
+                      {r.icone === "aValider" && nb && <span className={`ml-auto group-data-repliee/barre:hidden ${actif ? "text-c-texte" : "text-c-texte-2"}`}>{nb}</span>}
+                    </Link>
+                  );
+                })}
+                <div className="h-3 flex-none @max-[700px]:hidden" />
+                <Link
+                  href="/clone"
+                  aria-current={surConversation ? "page" : undefined}
+                  onClick={() => setListe(false)}
+                  className={`flex min-h-[52px] flex-none items-center gap-2.5 rounded-xl px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${surConversation && !liste ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+                >
+                  <VisageClone className="size-9 group-data-repliee/barre:size-10" />
+                  <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
+                    <b className="text-[14px] leading-5 font-medium">{CLONE.nom}</b>
+                    <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
+                  </span>
+                </Link>
+              </div>
+              <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
+                <Link
+                  href="/clone/reglages"
+                  aria-label={`${prenom}, ${TC.reglages}`}
+                  aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
+                  className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : ""}`}
+                >
+                  <CarteMoi prenom={prenom} />
+                </Link>
+              </div>
+            </nav>
+            {/* Avant l'écran : ses requêtes du premier rendu sont déjà surveillées (les effets passent dans cet ordre). */}
+            <SessionExpiree />
+            <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>
+              <AvisHorsLigne />
+              <OuReglages.Provider value={reglagesEnPage ? "page" : null}>{children}</OuReglages.Provider>
+            </main>
+            <OuReglages.Provider value="case">{reglages}</OuReglages.Provider>
+            <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">
+              <BoutonBas
+                nom={TC.conversations}
+                icone="conversations"
+                actif={surConversation}
+                onClick={() => {
+                  setListe(true);
+                  if (!surConversation) router.push("/clone");
+                }}
+              />
+              {RACCOURCIS.map((r) => (
+                <LienBas key={r.href} {...r} actif={chemin === r.href || chemin.startsWith(`${r.href}/`)} nombre={r.icone === "aValider" ? nb : null} />
+              ))}
+            </nav>
+          </div>
         </div>
-      </div>
-    </ListeContexte.Provider>
+      </ListeContexte.Provider>
+    </FournirHabitsCompte>
   );
 }
 

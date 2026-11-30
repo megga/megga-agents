@@ -3,6 +3,7 @@
 import { CopilotKitProvider, useAgent, useCopilotKit } from "@copilotkit/react-core/v2";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useHorsLigne } from "@/components/clone/etats";
 import { CARTE_FIL, COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { actives, type Carte, type Echange, elements, type EtatAccueil, type MessageAgui, type Portrait, versMessages } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
@@ -36,6 +37,8 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
   // Un tour, du message envoyé au fil relu à la porte : pendant ce temps, on peut écrire la suite, mais rien ne part (Entrée
   // ne fait rien, et le bouton d'envoi est éteint).
   const [tour, setTour] = useState(false);
+  // Hors ligne (dit en haut de l'écran) : le message reste dans le champ jusqu'au retour du réseau.
+  const horsLigne = useHorsLigne();
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const envoi = useRef(false);
@@ -100,9 +103,13 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
       await relire();
       setCharge(true);
     })();
-    if (retour) router.replace("/clone");
     if (window.matchMedia?.("(pointer: fine)").matches) zone.current?.focus();
-  }, [isReady, agent, relire, resynchroniser, retour, router]);
+  }, [isReady, agent, relire, resynchroniser]);
+
+  // Le retour de Google lu une fois : l'adresse nettoyée tout de suite et sans naviguer, comme dans Applications.
+  useEffect(() => {
+    if (retour) window.history.replaceState(null, "", "/clone");
+  }, [retour]);
 
   const messages = agent.messages as MessageAgui[];
   const els = elements(messages);
@@ -117,7 +124,7 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
 
   async function envoyer() {
     const t = texte.trim();
-    if (!t || enCours || tour || !isReady || !charge || envoi.current) return;
+    if (!t || enCours || tour || !isReady || !charge || horsLigne || envoi.current) return;
     envoi.current = true;
     setTour(true);
     try {
@@ -146,10 +153,12 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
     const derniers = await lireJson<{ echanges: Echange[] }>("/api/clone/conversation");
     const garde = derniers?.echanges.filter((x) => x.canal === "accueil" && x.auteur === "titulaire").at(-1)?.texte;
     // Le fil pas relu : on le dit, plutôt que de laisser à l'écran un message que la porte a peut-être remplacé.
-    if ((code || garde !== t) && !(await resynchroniser())) setSouci(TC.erreurGenerale);
+    // Le réseau tombé pendant le tour : « Hors ligne » le dit déjà, en haut ; le message revient au champ.
+    const coupe = !navigator.onLine;
+    if ((code || garde !== t) && !(await resynchroniser()) && !coupe) setSouci(TC.erreurGenerale);
     if (code) {
       if (code === "trop_vite") setSouci(TC.erreurTropVite);
-      else if (code !== "termine") setSouci(TC.erreurGenerale);
+      else if (code !== "termine" && !coupe) setSouci(TC.erreurGenerale);
       // Le texte revient au champ, sans écraser ce qui a été tapé depuis, et seulement si la porte ne l'a pas gardé : renvoyé,
       // il serait deux fois dans le fil.
       if (code !== "termine" && garde !== t) setTexte((avant) => avant || t);
@@ -180,7 +189,7 @@ function FilAccueil({ etatInitial, retour }: { etatInitial: EtatAccueil; retour:
           <div ref={fond} />
         </div>
       </div>
-      <Saisie ref={zone} texte={texte} ecrire={setTexte} envoyer={() => void envoyer()} peutEnvoyer={!!texte.trim() && !enCours && !tour && isReady && charge} />
+      <Saisie ref={zone} texte={texte} ecrire={setTexte} envoyer={() => void envoyer()} peutEnvoyer={!!texte.trim() && !enCours && !tour && isReady && charge && !horsLigne} />
     </div>
   );
 }

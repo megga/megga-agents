@@ -135,17 +135,19 @@ export function BentoReglages({
 }
 
 /**
- * Un état des Réglages (une panne, une page introuvable) : Next le montre à la place de leur contenu, hors de la fenêtre ;
- * il reprend le bento de la section, qui se ferme vers la conversation.
+ * Où s'affiche un état du logiciel (chargement, panne, page introuvable) : Next le pose dans chaque case de la coquille. La
+ * coquille dit laquelle : la case des Réglages ouverts par-dessus un écran (« case »), les Réglages ouverts par leur adresse,
+ * à la place de l'écran (« page »), ou un écran (null).
  */
-export function EtatReglages({ chemin, children }: { chemin: string; children: React.ReactNode }) {
+export const OuReglages = createContext<"case" | "page" | null>(null);
+export const useOuReglages = () => useContext(OuReglages);
+
+/** Un état des Réglages (une panne, une page introuvable) : dans le bento de la section, qui se ferme comme les Réglages. */
+export function EtatReglages({ chemin, ou, children }: { chemin: string; ou: "case" | "page"; children: React.ReactNode }) {
   const section = sectionDe(chemin.split("/").slice(3)) ?? "general";
   return (
-    <BentoReglages section={section} ouverte pleinePage>
+    <BentoReglages section={section} ouverte pleinePage={ou === "page"}>
       {children}
     </BentoReglages>
   );
 }
-
-/** Une adresse des Réglages (/clone/reglages/…) : ses états passent dans le bento. */
-export const dansReglages = (chemin: string) => chemin === "/clone/reglages" || chemin.startsWith("/clone/reglages/");

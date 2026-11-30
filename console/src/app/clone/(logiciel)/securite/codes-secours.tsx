@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps } from "@/components/admin/erreurs";
-import { CARTE as cadre, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
+import { BOUTON2_FEN as secondaire, CARTE as cadre, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
@@ -12,8 +12,6 @@ import { TC } from "@/lib/textes-clone";
 // Compte et sécurité) : les voir (ceux encore valables), les copier, ou en demander de nouveaux (les anciens ne valent plus).
 // Voir et renouveler passent par api/clone/codes-secours et attendent la preuve d'identité, jamais le mot de passe, qu'un
 // compte né de Google, Microsoft ou Apple n'a pas (lot 4 de l'audit, B4) ; renouveler se confirme.
-
-const secondaire = "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover disabled:opacity-60";
 
 export function CodesSecours({ facteurs }: { facteurs: Facteurs }) {
   const { demander, fenetre: confirmation } = useDemande();

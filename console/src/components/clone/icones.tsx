@@ -24,6 +24,7 @@ export type NomIconeClone =
   | "aide"
   | "coche"
   | "copier"
+  | "avis"
   | "fermer";
 
 const C = "currentColor";
@@ -255,6 +256,17 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
   ),
   coche: <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke={C} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
   fermer: <path d="M6 6l12 12M18 6L6 18" fill="none" stroke={C} strokeWidth="1.6" strokeLinecap="round" />,
+  avis: (
+    <g>
+      <path
+        d="M2.723,18.167H2.684a2.828,2.828,0,0,1-2.476-3.89L7.529,1.45a2.83,2.83,0,0,1,4.946.009l7.273,12.728A2.872,2.872,0,0,1,20,15.194a2.829,2.829,0,0,1-2.681,2.972H2.723Z"
+        transform="translate(2 3.001)"
+        fill={C}
+        opacity="0.4"
+      />
+      <path d="M0,7.124A.875.875,0,1,1,.875,8,.879.879,0,0,1,0,7.124ZM0,3.7V.875a.875.875,0,0,1,1.75,0V3.7A.875.875,0,1,1,0,3.7Z" transform="translate(11.125 9.146)" fill={C} />
+    </g>
+  ),
   copier: (
     <>
       <rect x="2" y="2" width="14" height="14" rx="4.2" fill={C} opacity="0.4" />

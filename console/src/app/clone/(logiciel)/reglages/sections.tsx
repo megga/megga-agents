@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { estAnnulation } from "@/app/connexion/erreurs";
 import { DoubleAuthentification } from "@/components/admin/double-authentification";
+import { Panne } from "@/components/clone/etats";
 import { IconeClone } from "@/components/clone/icones";
 import { LienReglages } from "@/components/clone/reglages";
 import { CARTE, R_CARTE, R_LIGNE, R_TXT, R_VAL, TITRE_BLOC } from "@/components/clone/styles";
@@ -42,11 +43,6 @@ type Titulaire = Awaited<ReturnType<typeof gardeClone>>;
 export type Recherche = Record<string, string | string[] | undefined>;
 const un = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
-const Panne = () => (
-  <p role="alert" className="m-0 text-[14px] text-c-texte-2">
-    {TC.erreurGenerale}
-  </p>
-);
 
 /** Ce que montre une adresse des Réglages : la section, et sa page s'il y en a une (son nom, au-dessus d'elle). */
 export async function sectionReglages(e: Titulaire, section: string, page: string | undefined, r: Recherche): Promise<{ contenu: React.ReactNode; sousPage?: string }> {

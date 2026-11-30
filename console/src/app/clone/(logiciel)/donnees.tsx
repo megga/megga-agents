@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Erreur } from "@/components/clone/erreur";
+import { oublierSaisie } from "@/components/clone/etats";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
+import { flechesRadio } from "@/components/clone/glisse";
 import { IconeClone } from "@/components/clone/icones";
+import { LienReglages } from "@/components/clone/reglages";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { TS } from "@/lib/admin/textes-securite";
 import type { Facteurs } from "@/lib/preuve";
@@ -25,7 +26,6 @@ type Raison = keyof typeof TC.raisonsDepart;
 const RAISONS = Object.entries(TC.raisonsDepart) as [Raison, string][];
 
 export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste: GesteDonnees | null; fermer: () => void; facteurs: Facteurs }) {
-  const router = useRouter();
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   // Supprimer le compte : l'étape, la raison choisie, les précisions.
@@ -78,8 +78,9 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
     setEnvoi(false);
     // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
     if (!r?.ok) return refuse(r, "effacer");
-    router.replace("/connexion");
-    router.refresh();
+    // Une vraie navigation : rien du compte effacé ne reste caché dans la page (cacheComponents).
+    oublierSaisie();
+    window.location.replace("/connexion");
   }
 
   return (
@@ -104,13 +105,19 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
           }}
           className="flex flex-col gap-4"
         >
-          <div role="radiogroup" aria-label={TC.pourquoiPartir} className="-mx-1.5 flex max-h-[320px] flex-col gap-0.5 overflow-y-auto px-1.5">
+          <div
+            role="radiogroup"
+            aria-label={TC.pourquoiPartir}
+            className="-mx-1.5 flex max-h-[320px] flex-col gap-0.5 overflow-y-auto px-1.5"
+            onKeyDown={(e) => flechesRadio(e, RAISONS.map(([id]) => id), RAISONS.findIndex(([id]) => id === raison), setRaison)}
+          >
             {RAISONS.map(([id, texte]) => (
               <button
                 key={id}
                 type="button"
                 role="radio"
                 aria-checked={raison === id}
+                tabIndex={id === (raison ?? RAISONS[0][0]) ? 0 : -1}
                 onClick={() => setRaison(id)}
                 className={`flex min-h-[42px] flex-none items-center justify-between gap-3 rounded-xl px-3.5 text-left text-[14.5px] text-c-texte hover:bg-c-champ ${raison === id ? "bg-c-champ font-medium" : ""}`}
               >
@@ -156,9 +163,11 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
         sansFacteur={
           <>
             {TS.sansFacteur}{" "}
-            <Link href="/clone/reglages/compte" className="font-medium text-c-texte hover:underline">
+            {/* Tout se ferme en partant (la preuve et la suppression) : Next garde la section quittée, cachée, et ses fenêtres
+                resteraient devant. */}
+            <LienReglages href="/clone/reglages/compte" className="font-medium text-c-texte hover:underline" onClick={fermer}>
               {TC.sectionsReglages.compte}
-            </Link>
+            </LienReglages>
           </>
         }
       />

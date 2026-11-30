@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Ingestion, PERIODES, type Source } from "@/lib/clone-accueil";
+import { Glisse } from "@/components/clone/glisse";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
 
@@ -111,25 +112,7 @@ function CarteSource({ source: s, lien, demander }: { source: Source; lien: bool
         </div>
       )}
       {s.branche && lisible && (
-        <div role="radiogroup" aria-label={TC.periode} className="relative grid grid-cols-5 rounded-[80px] bg-c-fond p-1">
-          <span
-            aria-hidden
-            className="absolute top-1 bottom-1 left-1 rounded-[50px] bg-c-accent transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none"
-            style={{ width: "calc((100% - 0.5rem) / 5)", transform: `translateX(${Math.max(0, PERIODES.indexOf(mois as (typeof PERIODES)[number])) * 100}%)` }}
-          />
-          {PERIODES.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="radio"
-              aria-checked={mois === p}
-              className={"relative z-10 h-9 rounded-[50px] px-1 text-[14px] font-medium transition-colors duration-300 " + (mois === p ? "text-white" : "text-c-texte-2 hover:text-c-texte")}
-              onClick={() => setMois(p)}
-            >
-              {TC.mois(p)}
-            </button>
-          ))}
-        </div>
+        <Glisse libelle={TC.periode} valeurs={PERIODES} nom={TC.mois} valeur={PERIODES.find((p) => p === mois) ?? null} choisir={setMois} />
       )}
       <div className="flex flex-wrap items-center gap-2">
         {/* Un service pas branché (jamais, débranché, ou à rebrancher) : le chemin vers Mes comptes, où il se branche avec sa

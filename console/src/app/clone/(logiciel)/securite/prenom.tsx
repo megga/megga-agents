@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
-import { CARTE as cadre, CHAMP as champ, ETIQUETTE as etiquette, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
+import { BOUTON as bouton, CARTE as cadre, CHAMP as champ, ETIQUETTE as etiquette, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Facteurs } from "@/lib/preuve";
@@ -13,8 +13,6 @@ import { TC } from "@/lib/textes-clone";
 
 // Le prénom d'un clone (docs/clone-agent/24, étape 1) : celui du compte et celui que le clone emploie (api/clone/nom). Il se
 // confirme, puis attend la preuve d'identité.
-
-const bouton = "inline-flex h-9 items-center justify-center rounded-full bg-c-accent px-3 text-[14px] font-medium text-white disabled:opacity-60";
 
 export function Prenom({ prenom: actuel, facteurs }: { prenom: string; facteurs: Facteurs }) {
   const router = useRouter();
