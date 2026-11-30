@@ -6,6 +6,7 @@ import { useDemande } from "@/components/admin/demande";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
+import { oublierSaisie } from "@/components/clone/etats";
 import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
@@ -170,6 +171,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
             className={h.lien}
             onClick={async () => {
               await authClient.signOut();
+              oublierSaisie();
               router.replace("/connexion");
               router.refresh();
             }}

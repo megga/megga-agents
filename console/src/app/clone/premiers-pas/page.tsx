@@ -8,7 +8,8 @@ export default async function PagePremiersPas() {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
-  return <PremiersPas prenom={e.prenom} utilisateur={e.utilisateur} />;
+  // Une clé par compte : un écran gardé caché par Next ne passe jamais d'un compte à l'autre.
+  return <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} />;
 }
 
 // Propre à chaque titulaire : rendue à la demande, après la vérification de la session.

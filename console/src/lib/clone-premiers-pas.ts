@@ -38,6 +38,8 @@ export type Reponses = {
   /** L'écran où reprendre (la dernière question ouverte). */
   etape: Etape;
   clone: CloneChoisi;
+  /** Le prénom donné à l'avatar, gardé même quand on revient à une mascotte (toile : il revient dans le champ). */
+  nomAvatar: string;
   travail: string;
   corvees: Corvee[];
   corveeAutre: string;
@@ -50,7 +52,7 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500 } as const;
 
 /** Les réponses de départ : rien de prérempli, chaque client est unique (Julien, 30.11.2026). */
 export function vides(): Reponses {
-  return { etape: "1", clone: { mascotte: MASCOTTE_DEFAUT }, travail: "", corvees: [], corveeAutre: "", passees: [] };
+  return { etape: "1", clone: { mascotte: MASCOTTE_DEFAUT }, nomAvatar: "", travail: "", corvees: [], corveeAutre: "", passees: [] };
 }
 
 const estEtape = (v: unknown): v is Etape => typeof v === "string" && (ETAPES as readonly string[]).includes(v);
@@ -83,6 +85,7 @@ export function lireReponses(brut: string | null | undefined): Reponses {
     const nom = texte(c.nom, LIMITES.nom).trim();
     if (nom) r.clone = { avatar: true, nom };
   }
+  r.nomAvatar = texte(o.nomAvatar, LIMITES.nom);
   r.travail = texte(o.travail, LIMITES.travail);
   if (Array.isArray(o.corvees)) r.corvees = CORVEES.filter((x) => (o.corvees as unknown[]).includes(x));
   r.corveeAutre = texte(o.corveeAutre, LIMITES.autre);
@@ -119,14 +122,31 @@ export const PREFIXE = "megga-premiers-pas";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 
-/** Tout ce que l'onboarding a gardé dans ce navigateur, effacé (à la déconnexion, à la suppression du compte, à la fin). */
-export function oublierPremiersPas(s: Pick<Storage, "length" | "key" | "removeItem">): void {
+/**
+ * Ce que l'onboarding a gardé dans ce navigateur, effacé : tout, à la déconnexion, à la suppression du compte et à la fin ;
+ * tout sauf ce qui est à `garder` (un compte), à l'ouverture de l'onboarding, pour qu'aucun autre compte n'y laisse rien.
+ */
+export function oublierPremiersPas(s: Pick<Storage, "length" | "key" | "removeItem">, garder?: string): void {
+  const miennes = garder === undefined ? [] : [cleReponses(garder), cleAvatar(garder)];
   const cles: string[] = [];
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);
-    if (k?.startsWith(PREFIXE)) cles.push(k);
+    if (k?.startsWith(PREFIXE) && !miennes.includes(k)) cles.push(k);
   }
   for (const k of cles) s.removeItem(k);
+}
+
+/** Des réponses gardées ne vivent pas plus de trente jours dans un navigateur. */
+export const DUREE_MS = 30 * 24 * 3600_000;
+/** Des réponses gardées trop vieilles (le champ `le`, posé à chaque écriture), ou sans date : à oublier. */
+export function perimees(brut: string | null, maintenant: number): boolean {
+  if (!brut) return false;
+  try {
+    const le = (JSON.parse(brut) as { le?: unknown }).le;
+    return typeof le !== "number" || maintenant - le > DUREE_MS || le > maintenant + 60_000;
+  } catch {
+    return true;
+  }
 }
 
 /** Le côté le plus long de l'avatar gardé, et son poids au plus (l'image est réduite dans le navigateur avant d'être gardée). */

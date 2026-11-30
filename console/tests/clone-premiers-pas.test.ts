@@ -4,10 +4,12 @@ import {
   avatarValide,
   cleAvatar,
   cleReponses,
+  DUREE_MS,
   etapeDe,
   lireReponses,
   noterPassee,
   oublierPremiersPas,
+  perimees,
   precedente,
   question,
   suivante,
@@ -20,12 +22,12 @@ import { TC } from "@/lib/textes-clone";
 
 describe("les réponses gardées", () => {
   it("partent de zéro : rien de prérempli, Nilo coché d'avance, la question 1", () => {
-    expect(vides()).toEqual({ etape: "1", clone: { mascotte: "Nilo" }, travail: "", corvees: [], corveeAutre: "", passees: [] });
+    expect(vides()).toEqual({ etape: "1", clone: { mascotte: "Nilo" }, nomAvatar: "", travail: "", corvees: [], corveeAutre: "", passees: [] });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
 
   it("se relisent telles qu'elles ont été gardées", () => {
-    const r = { etape: "3", clone: { mascotte: "Zephi" }, travail: "Graphiste", corvees: ["envoyer_devis", "relancer_factures"], corveeAutre: "Mes notes", passees: [2] };
+    const r = { etape: "3", clone: { mascotte: "Zephi" }, nomAvatar: "Lou", travail: "Graphiste", corvees: ["envoyer_devis", "relancer_factures"], corveeAutre: "Mes notes", passees: [2] };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
     expect(lireReponses(JSON.stringify(a)).clone).toEqual({ avatar: true, nom: "Lou" });
@@ -87,23 +89,39 @@ describe("le passage d'un écran à l'autre", () => {
 });
 
 describe("ce que le navigateur garde", () => {
-  it("a une clé par compte, et tout s'efface d'un coup (déconnexion, suppression du compte)", () => {
-    const m = new Map<string, string>([
-      [cleReponses("u1"), "{}"],
-      [cleAvatar("u1"), "data:"],
-      [cleReponses("u2"), "{}"],
-      ["clone-theme", "sombre"],
-    ]);
-    const s = {
+  const stockage = (cles: string[]) => {
+    const m = new Map(cles.map((k) => [k, "x"]));
+    return {
+      m,
       get length() {
         return m.size;
       },
       key: (i: number) => [...m.keys()][i] ?? null,
       removeItem: (k: string) => void m.delete(k),
     };
+  };
+
+  it("a une clé par compte, et tout s'efface d'un coup (déconnexion, suppression du compte)", () => {
+    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), "clone-theme"]);
     expect(cleReponses("u1")).not.toBe(cleReponses("u2"));
     oublierPremiersPas(s);
-    expect([...m.keys()]).toEqual(["clone-theme"]);
+    expect([...s.m.keys()]).toEqual(["clone-theme"]);
+  });
+
+  it("à l'ouverture, ne garde que les réponses du compte connecté", () => {
+    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), "clone-theme"]);
+    oublierPremiersPas(s, "u1");
+    expect([...s.m.keys()]).toEqual([cleReponses("u1"), cleAvatar("u1"), "clone-theme"]);
+  });
+
+  it("oublie les réponses de plus de trente jours, ou sans date", () => {
+    const t = Date.UTC(2026, 10, 30);
+    expect(perimees(null, t)).toBe(false);
+    expect(perimees(JSON.stringify({ le: t - 1000 }), t)).toBe(false);
+    expect(perimees(JSON.stringify({ le: t - DUREE_MS - 1 }), t)).toBe(true);
+    expect(perimees(JSON.stringify({ le: t + 3600_000 }), t)).toBe(true);
+    expect(perimees(JSON.stringify({}), t)).toBe(true);
+    expect(perimees("{", t)).toBe(true);
   });
 
   it("n'affiche comme avatar qu'une image encodée, de poids raisonnable", () => {

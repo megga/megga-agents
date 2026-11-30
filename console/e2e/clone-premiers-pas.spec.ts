@@ -74,6 +74,9 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   // 1 bis. L'avatar : un fichier qui n'est pas une image est refusé ; « Continuer » attend l'image et son prénom.
   await page.getByRole("button", { name: "Importer un avatar" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
+  // Revenu plus tard, sans adresse d'écran : on reprend où l'on était (toile : « etape » 1b).
+  await page.goto(`${APP}/clone/premiers-pas`);
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
   await expect(titre(page)).toHaveText("Votre avatar");
   await expect(page.getByRole("button", { name: "Continuer" })).toHaveCount(0);
   await page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("bonjour") });
@@ -83,6 +86,10 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   await expect(page.getByRole("button", { name: "Continuer" })).toBeDisabled();
   await page.getByPlaceholder("Son prénom").fill("Lou");
   await capture(page, "premiers-pas-1b");
+  // Une autre image refusée : celle d'avant reste, le refus se dit.
+  await page.locator('input[type="file"]').setInputFiles({ name: "note.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
+  await expect(page.getByRole("img", { name: "Votre avatar" })).toBeVisible();
   // Revenir au choix : la mascotte reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué.
   await page.getByRole("button", { name: "Retour" }).click();
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
@@ -95,14 +102,24 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   await expect(titre(page)).toBeFocused();
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
   await capture(page, "premiers-pas-2");
-  await page.reload();
+  await page.goto(`${APP}/clone/premiers-pas`);
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
 
-  // La flèche revient au choix ; Précédent du navigateur revient à la question 2.
+  // La flèche revient en arrière comme Précédent du navigateur, sans ajouter d'écran à l'historique.
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  await page.goForward();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  // Repris à la question 2 (rien avant elle dans l'historique) : la flèche la remplace par le choix du clone.
   await page.getByRole("button", { name: "Retour" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
   await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
-  await page.goBack();
+  await page.getByRole("button", { name: "Continuer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
   await page.getByRole("button", { name: "Continuer" }).click();
@@ -121,7 +138,7 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   await capture(page, "premiers-pas-3-tel");
   await page.getByRole("button", { name: "Retour" }).click();
   await capture(page, "premiers-pas-2-tel");
-  await page.goBack();
+  await page.goForward();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Les réponses, telles que le navigateur les garde pour « Créer mon clone ».

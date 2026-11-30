@@ -22,7 +22,9 @@ export function Cadre({ question, children }: { question: number | null; childre
         <LogoMegga className="h-6 w-auto text-ink max-[700px]:h-5" />
         {question !== null && <Progression question={question} />}
       </header>
-      <main className="flex flex-1 items-center justify-center px-6 pb-10 max-[700px]:px-4 max-[700px]:pb-6">{children}</main>
+      <main data-premiers-pas className="flex flex-1 items-center justify-center px-6 pb-10 max-[700px]:px-4 max-[700px]:pb-6">
+        {children}
+      </main>
     </div>
   );
 }
@@ -117,7 +119,7 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
             </svg>
           </button>
         )}
-        <h1 className={`${TITRE} max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${retour ? "pl-[34px] max-[700px]:pl-8" : ""}`}>{titre}</h1>
+        <h1 className={`${TITRE} outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${retour ? "pl-[34px] max-[700px]:pl-8" : ""}`}>{titre}</h1>
         {children}
       </div>
     </div>

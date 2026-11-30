@@ -36,7 +36,9 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
-    const i = choisi ? MASCOTTES.indexOf(choisi) : -1;
+    // Depuis le visage qui a la main (aucun n'est coché quand le clone est un avatar).
+    const ici = (e.target as HTMLElement).closest<HTMLElement>("[data-mascotte]")?.dataset.mascotte;
+    const i = Math.max(0, MASCOTTES.indexOf((ici ?? choisi ?? MASCOTTES[0]) as Mascotte));
     const m = MASCOTTES[(i + pas + MASCOTTES.length) % MASCOTTES.length];
     choisir(m);
     groupe.current?.querySelector<HTMLButtonElement>(`[data-mascotte="${m}"]`)?.focus();
@@ -72,8 +74,9 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
 }
 
 /**
- * L'image choisie, réduite dans le navigateur (512 px de côté au plus) : en WebP, en PNG si le navigateur ne sait pas écrire le
- * WebP, en JPEG en dernier ; null si ce n'est pas une image qu'il sait lire, ou si elle reste trop lourde.
+ * L'image choisie, réduite dans le navigateur (512 px de côté au plus) : en WebP ; en PNG si le navigateur ne sait pas écrire
+ * le WebP (Safari), plus petite s'il le faut pour garder la transparence ; en JPEG en dernier, sur le fond de la zone. Null si
+ * ce n'est pas une image que le navigateur sait lire, ou si elle reste trop lourde.
  */
 async function reduire(f: File): Promise<string | null> {
   if (!f.type.startsWith("image/")) return null;
@@ -82,16 +85,28 @@ async function reduire(f: File): Promise<string | null> {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const k = Math.min(1, AVATAR.cote / Math.max(img.naturalWidth, img.naturalHeight));
-    const toile = document.createElement("canvas");
-    toile.width = Math.max(1, Math.round(img.naturalWidth * k));
-    toile.height = Math.max(1, Math.round(img.naturalHeight * k));
-    toile.getContext("2d")?.drawImage(img, 0, 0, toile.width, toile.height);
-    for (const type of ["image/webp", "image/png", "image/jpeg"]) {
-      const d = toile.toDataURL(type, 0.86);
-      if (d.startsWith(`data:${type};`) && avatarValide(d)) return d;
+    const dessiner = (cote: number, fond?: string) => {
+      const k = Math.min(1, cote / Math.max(img.naturalWidth, img.naturalHeight));
+      const toile = document.createElement("canvas");
+      toile.width = Math.max(1, Math.round(img.naturalWidth * k));
+      toile.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = toile.getContext("2d");
+      if (c && fond) {
+        c.fillStyle = fond;
+        c.fillRect(0, 0, toile.width, toile.height);
+      }
+      c?.drawImage(img, 0, 0, toile.width, toile.height);
+      return toile;
+    };
+    for (const cote of [AVATAR.cote, 384, 256]) {
+      const toile = dessiner(cote);
+      for (const type of ["image/webp", "image/png"]) {
+        const d = toile.toDataURL(type, 0.86);
+        if (d.startsWith(`data:${type};`) && avatarValide(d)) return d;
+      }
     }
-    return null;
+    const d = dessiner(AVATAR.cote, "#27292D").toDataURL("image/jpeg", 0.86);
+    return d.startsWith("data:image/jpeg;") && avatarValide(d) ? d : null;
   } catch {
     return null;
   } finally {
@@ -138,8 +153,6 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
         }}
       />
       <div
-        role="img"
-        aria-label={P.avatarTitre}
         onDragOver={(e) => {
           e.preventDefault();
           setSurvol(true);
@@ -149,11 +162,19 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
           e.preventDefault();
           void prendre(e.dataTransfer.files[0]);
         }}
-        className={`grid h-[368px] place-items-center overflow-hidden rounded-2xl transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+        className={`relative grid h-[368px] place-items-center overflow-hidden rounded-2xl transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
       >
         {image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur
-          <img src={image} alt="" className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur */}
+            <img src={image} alt={P.avatarTitre} className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+            {/* Une autre image refusée : l'image d'avant reste, le refus se dit en bas de la zone. */}
+            {erreur && (
+              <span role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
+                {P.formatRefuse}
+              </span>
+            )}
+          </>
         ) : (
           <span className="flex flex-col items-center gap-2.5">
             <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden>
