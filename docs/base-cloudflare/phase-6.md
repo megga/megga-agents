@@ -16,24 +16,25 @@ Chaque fait porte sa source :
 |---|---|---|---|
 | `main` | `5b659177` (fusion de la PR 288, 30.11.2026) | | porte les phases 1 à 5 de la base ; la console y est en retard |
 | `megga/console-connecter-bleu` | `f56aaed2` (PR 259, 29.11.2026) | 0 commit hors de `main` | **entièrement fusionnée dans `main`** ; le plan (6.5) la citait, elle ne compte plus |
-| `megga/console-vitesse` | `7fe0d8fd` (PR 282, lot 6, 30.11.2026) | 55 commits hors de `main`, tous de Julien ; 475 commits de `main` absents | **la console en production** |
+| `megga/console-vitesse` | `930c920b` (PR 287, lot 6, 30.11.2026) | 73 commits hors de `main` ; 475 commits de `main` absents | **la console en production** |
 
-**Pourquoi `console-vitesse` est en production (lu)** : le flux `.github/workflows/deployer-console.yml` ne part qu'à la main, avec « Fusionne et déploie », et seulement si `github.ref == 'refs/heads/megga/console-vitesse'`. Ses cinq derniers déploiements, tous réussis, viennent de cette branche ; le dernier : `7fe0d8fd`, le 30.11.2026 à 13 h 18 UTC. Il lance `npx wrangler deploy --containers-rollout immediate` depuis `console/hebergement` : le Worker `megga-console`, sur `console.megga.ai` (l'équipe de MEGGA) et `app.megga.ai` (l'espace client et les clones).
+**Pourquoi `console-vitesse` est en production (lu)** : le flux `.github/workflows/deployer-console.yml` ne part qu'à la main, avec « Fusionne et déploie », et seulement si `github.ref == 'refs/heads/megga/console-vitesse'`. Ses derniers déploiements, tous réussis, viennent de cette branche ; le dernier : `930c920b`, le 30.11.2026 à 15 h 57 UTC (la PR 287, fusionnée et déployée pendant ce relevé). Il lance `npx wrangler deploy --containers-rollout immediate` depuis `console/hebergement` : le Worker `megga-console`, sur `console.megga.ai` (l'équipe de MEGGA) et `app.megga.ai` (l'espace client et les clones).
 
 **Les PR ouvertes qui touchent `console/` (lu)** :
 
 | PR | Auteur | Base | Tête | Objet |
 |---|---|---|---|---|
-| 287 | `megga` | `megga/console-vitesse` | `megga/lot6-retrait-accueil` | l'accueil conversationnel retiré (lot 6, partie 4), 100 fichiers de `console/` |
 | 271 | `megga` | `megga/console-vitesse` | `megga/lot4-contact-support` | support@megga.ai comme contact (lot 4) |
 | 74 | `megga` | `claude/compte-admin` | `megga/console-vitesse` | ancienne, la branche de production comme tête |
 | 73 | `megga` | `main` | `megga/echanges-entre-agents` | ancienne, 23 fichiers de `console/` |
+
+La branche bouge vite : la PR 287 (l'accueil conversationnel retiré, 100 fichiers de `console/`) était ouverte au début de ce relevé et fusionnée à sa fin. Elle ne touche aucun des fichiers lus en section 2 (`git diff 7fe0d8fd 930c920b` sur l'hébergement, l'image, `donnees/`, `base.ts`, `auth.ts`, `preuve.ts`, `admin/tables.ts`, `scripts/` : vide) et ne crée aucune table.
 
 Thomas (`tombuilds1`) n'a **aucune PR ouverte qui touche `console/`** ; ses PR ouvertes (35 à 257) visent `main` ou les lots 9 et 10. **L'objection de Thomas (question 4) n'est écrite nulle part dans le dépôt** : ni dans le plan, ni dans un commit. Julien seul peut dire ce qu'elle est.
 
 **Conséquence** : la phase 6 se construit sur le code de `console-vitesse`, mais les outils dont elle a besoin (la réserve, le bail, la migration) ne sont que dans `main`. Les deux branches doivent se rejoindre avant le premier lot (section 9, décision D1).
 
-## 2. Ce que fait la console aujourd'hui (lu sur `console-vitesse`, `7fe0d8fd`)
+## 2. Ce que fait la console aujourd'hui (lu sur `console-vitesse`, `7fe0d8fd`, inchangé à `930c920b`)
 
 ### 2.1 L'hébergement
 
@@ -75,6 +76,8 @@ Ce qu'une perte ferait (une écriture acquittée puis perdue par une panne, la r
 ### 2.4 Ce qu'elle lit de l'atelier
 
 Rien dans la base : `src/lib/admin/atelier.ts` appelle l'atelier par HTTP (`ATELIER_URL`, `ATELIER_JETON`), avec 20 s de mémoire. Le passage de l'atelier à l'option B n'a rien changé pour la console, sauf pendant son gel (des erreurs 503, déjà prévues). Aucune dépendance de base entre les deux : la console migre seule.
+
+**Qui dépend d'elle (lu dans `main`)** : la porte du clone. La console (`app.megga.ai`) est seule à faire naître un titulaire et à lui ouvrir une session (`clone/src/env.ts`), et Google y ramène le titulaire (`clone/relais/src/index.ts`). Pendant un gel de la console, aucun titulaire ne peut se connecter ni lier Gmail ; un retour de Google tombé pendant le gel est perdu, la personne recommence.
 
 ## 3. Ce qui se réemploie, ce qui se réécrit
 
@@ -167,7 +170,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 
 ## 9. Ce que Julien doit décider
 
-- **D1. Les branches.** La console vit sur `console-vitesse` (55 commits hors de `main`) ; les outils de la base sont dans `main` (475 commits absents de `console-vitesse`). Proposition : fusionner `console-vitesse` dans `main` (les PR 271 et 287 d'abord, ou après), puis faire partir `deployer-console.yml` de `main`. Sans cela, la phase 6 ne peut pas se construire sans mêler les deux.
+- **D1. Les branches.** La console vit sur `console-vitesse` (73 commits hors de `main`) ; les outils de la base sont dans `main` (475 commits absents de `console-vitesse`). Proposition : fusionner `console-vitesse` dans `main` (la PR 271 d'abord, ou après), puis faire partir `deployer-console.yml` de `main`. Sans cela, la phase 6 ne peut pas se construire sans mêler les deux.
 - **D2. L'objection de Thomas** (question 4) : elle n'est écrite nulle part. Qu'est-elle, et est-elle levée ?
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1.
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. Elle fixe le temps de réveil et la place des photos.
@@ -176,7 +179,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
 - **D8. Le lot 1 dans la porte** : un changement sans effet sur elle, non redéployé ; d'accord pour qu'il touche `porte/src` ?
 
-**À voir avec Thomas** : son objection ; qui code la console pendant la phase 6 (les lots 2 à 4 touchent `console/src/lib/donnees`, `auth.ts` et l'hébergement, qu'il connaît) ; un gel des fonctions de la console pendant la bascule ; les branches en cours (`console-vitesse`, PR 271 et 287) ; la fin de la commande `admin:inviter`.
+**À voir avec Thomas** : son objection ; qui code la console pendant la phase 6 (les lots 2 à 4 touchent `console/src/lib/donnees`, `auth.ts` et l'hébergement, qu'il connaît) ; un gel des fonctions de la console pendant la bascule ; les branches en cours (`console-vitesse`, PR 271) ; la fin de la commande `admin:inviter`.
 
 ## 10. Les lots, dans l'ordre (estimé)
 
@@ -200,7 +203,7 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 
 | N° | Risque | Probabilité | Impact | Parade |
 |---|---|---|---|---|
-| R60 | Les deux branches de la console et de la base restent séparées : la phase 6 construite sur une branche que le flux ne déploie pas | forte | fort | D1 avant le lot 1 |
+| R60 | Les deux branches de la console et de la base restent séparées, et celle de la console avance chaque jour (18 commits et un déploiement pendant ce relevé) : la phase 6 construite sur une branche que le flux ne déploie pas, ou sur un code déjà changé | forte | fort | D1 avant le lot 1 ; chaque lot relit les fichiers qu'il touche à la tête de la branche |
 | R61 | `admin:inviter` lancé après la bascule écrit dans une autre base (un SQLite local) ou dans Neon devenu en lecture seule | moyenne | moyen | la commande remplacée par une route (lot 3) ; elle refuse sans `CONSOLE_BASE` explicite |
 | R62 | `SQLITE_BUSY` pendant un point de contrôle de Litestream : un geste de sécurité échoue | moyenne sans parade | moyen | `busy_timeout` (lot 2), essai 1 |
 | R63 | Le réveil de 10 à 15 s se voit sur `app.megga.ai` | forte si le sommeil reste | moyen | D5 |
@@ -219,7 +222,8 @@ Relu en cherchant ce qui casse sans bruit :
 - **Le second écrivain caché** : `admin:inviter` (R61). Trouvé en cherchant tout ce qui lit `CONSOLE_BASE_URL` hors de l'image (`git grep`, sur `console-vitesse`). Les essais e2e et le flux `console.yml` aussi, mais contre un Postgres local : sans effet.
 - **La garde inversée** : aujourd'hui, la console refuse SQLite pour ne pas perdre ses données au sommeil. La bascule doit garder cette garde (SQLite seulement sous `MEGGA_RECOPIE=1`), sinon une console mal configurée démarrerait sur une base vide et paraîtrait marcher.
 - **Les sessions ouvertes** : elles sont copiées, donc personne n'est déconnecté par la bascule. Mais une révocation faite entre la copie et le gel n'existe pas : le gel précède la copie, rien ne s'écrit entre les deux.
-- **Les deux adresses** : un gel coupe aussi `app.megga.ai`, donc les clients et les clones, pas seulement l'équipe. L'annonce doit le dire.
+- **Les deux adresses** : un gel coupe aussi `app.megga.ai`, donc les clients et les clones, pas seulement l'équipe, et la connexion des titulaires à la porte du clone (2.4). L'annonce doit le dire.
+- **Le relevé déjà périmé** : la branche de production a reçu la PR 287 et un déploiement pendant que j'écrivais. Vérifié : rien de ce que j'ai lu n'a changé. Mais ce plan décrit une cible mouvante (R60).
 - **Le coût caché de la confirmation** : elle ne couvre que ce qui est écrit avant elle. Un crochet `after` qui confirme puis écrit encore (le journal, la révocation des sessions de la porte du clone) laisse ces dernières lignes hors de la confirmation ; il faut confirmer en dernier.
 - **La contradiction avec le plan** : le plan (6.5) proposait les photos dans R2 ; je recommande de les garder dans la base tant qu'aucune mesure ne l'exige (principe 9 du prompt). À trancher avec D4.
 - **Non trouvé** : l'objection de Thomas. Tant qu'elle n'est pas connue, une partie de ce plan peut être à revoir.
