@@ -19,9 +19,9 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 // sur les facteurs lus à l'instant (la clé d'accès ou le code de l'application ; un compte qui n'a ni l'une ni l'autre, un
 // code reçu à son courriel, Q6 de l'audit), puis le geste repart seul, avec la session de la porte renouvelée. Comme la
 // toile (`prouve`), une preuve donnée dans À valider il y a moins de 10 minutes n'est pas redemandée ; celle d'un autre
-// écran ou de la connexion ne compte pas. Un refus de la porte faute de preuve ouvre aussi la fenêtre. Un clic sur une carte
-// qui vient de prendre la place d'une autre ne part pas (un second clic de trop ne paie jamais). Une carte partie avec le
-// focus le passe à la suivante. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les
+// écran ou de la connexion ne compte pas : pendant ces 10 minutes, une carte au plancher qui vient de prendre la place d'une
+// autre attend un instant avant d'accepter un clic (un clic de trop ne paie jamais). Un refus de la porte faute de preuve
+// ouvre aussi la fenêtre. Une carte partie avec le focus le passe à la suivante. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les
 // tait, la file reste.
 
 /**
@@ -29,7 +29,7 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
  * au plancher part au clic sans la redemander.
  */
 let preuveIci = 0;
-/** Après le départ d'une carte, le temps qu'une autre prenne sa place sous le pointeur : ses boutons attendent. */
+/** Après le départ d'une carte, le temps qu'une autre prenne sa place sous le pointeur : une carte au plancher attend. */
 const REMONTEE_MS = 600;
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
@@ -266,7 +266,7 @@ function CarteAValider({
   /** Sa place dans la file, et ce qu'en fait la file quand elle part avec le focus. */
   rang: number;
   partie: (rang: number) => void;
-  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de remonter sous le pointeur. */
+  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de remonter sous le pointeur (au plancher, elle attend). */
   stable: () => boolean;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
@@ -351,16 +351,20 @@ function CarteAValider({
     }
   };
   const valider = async () => {
-    if (attend || !stable()) return;
+    if (attend) return;
     setSouci(null);
-    // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
-    if (c.plancher && Date.now() - preuveIci >= PREUVE_MS) {
-      // Les facteurs lus à l'instant : une clé posée ou retirée ailleurs depuis l'ouverture de la page compte.
-      setOccupe(true);
-      const f = await lireJson<{ facteurs?: Facteurs }>("/api/clone/preuve");
-      setOccupe(false);
-      if (f?.facteurs) setFacteursLus(f.facteurs);
-      return setPreuve(true);
+    if (c.plancher) {
+      // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
+      if (Date.now() - preuveIci >= PREUVE_MS) {
+        // Les facteurs lus à l'instant : une clé posée ou retirée ailleurs depuis l'ouverture de la page compte.
+        setOccupe(true);
+        const f = await lireJson<{ facteurs?: Facteurs }>("/api/clone/preuve");
+        setOccupe(false);
+        if (f?.facteurs) setFacteursLus(f.facteurs);
+        return setPreuve(true);
+      }
+      // Elle partirait d'un seul clic : venue à l'instant sous le pointeur, elle attend.
+      if (!stable()) return;
     }
     if (aConfirmer) return setConfirmer(true);
     void agir("oui");
@@ -409,7 +413,7 @@ function CarteAValider({
       </span>
       {/* Le geste à droite, « Écarter » discret à gauche (règle de Julien du 27.11.2026). « Écarter » : jamais « Refuser », qui se lirait « décliner » sur une invitation. */}
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" aria-disabled={attend} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => stable() && void agir("non")}>
+        <button type="button" aria-disabled={attend} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void agir("non")}>
           {TC.ecarter}
         </button>
         <button
