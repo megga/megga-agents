@@ -32,7 +32,7 @@
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
 //   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
 //   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
-//                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un courriel d'essai
+//                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un e-mail d'essai
 //   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions
 //   POST /admin/clients/:id/base/geler {raison}
 //                                  le gel (docs/base-cloudflare/README.md, 5.6) puis l'arrêt doux : aucun service normal,
@@ -674,7 +674,7 @@ async function relaisAtelier(requete, env) {
   }
 }
 
-/** POST /admin/atelier/relais/essai : un courriel d'essai à l'adresse du relais (503 sans adresse, 502 refusé). */
+/** POST /admin/atelier/relais/essai : un e-mail d'essai à l'adresse du relais (503 sans adresse, 502 refusé). */
 async function essaiRelais(requete, env) {
   if (!autorise(requete, env)) return texte("refusé", 401);
   const atelier = atelierDe(env);
