@@ -1,0 +1,152 @@
+{
+ "client": "megga-estates",
+ "id": "71c9accb2fed7ca3",
+ "date": "2026-11-30T15:44:43Z",
+ "porte": {
+  "porte": "23fd4567-3d33-4bd9-8c62-e3cef5ae1536",
+  "etiquette": "2e893e277c65",
+  "protocole": 2
+ },
+ "amorce": {
+  "protocoles": [
+   1,
+   2,
+   3
+  ],
+  "quand": 1796053435132
+ },
+ "etape": "basculee",
+ "genre": "aller",
+ "lignee": 1,
+ "copie": {
+  "ok": true,
+  "duree_s": 34.7,
+  "lignes": 36,
+  "tables": 24,
+  "ecarts": [],
+  "touchees": [],
+  "effacees": 0,
+  "comparees": 36,
+  "quand": 1796053418132,
+  "txid": 1
+ },
+ "verification": {
+  "ok": true,
+  "duree_s": 42.41,
+  "lignes": 36,
+  "tables": 43,
+  "ecarts": [],
+  "touchees": [],
+  "effacees": 0,
+  "comparees": 36,
+  "quand": 1796053477624
+ },
+ "retour": null,
+ "raison": null,
+ "historique": {
+  "id": "71c9accb2fed7ca3",
+  "genre": "aller",
+  "demandee": 1796053382632,
+  "finie": 1796053479317,
+  "duree_s": 96.7,
+  "etape": "basculee",
+  "ok": true,
+  "lignee": 1,
+  "raison": null,
+  "copie": {
+   "duree_s": 34.7,
+   "lignes": 36,
+   "tables": 24,
+   "effacees": 0,
+   "touchees": [],
+   "ecarts": [],
+   "comparees": 36
+  },
+  "verification": {
+   "duree_s": 42.41,
+   "lignes": 36,
+   "tables": 43,
+   "effacees": 0,
+   "touchees": [],
+   "ecarts": [],
+   "comparees": 36
+  },
+  "retour": null
+ },
+ "gel": {
+  "depuis": 1796053371041,
+  "raison": "migration vers l option B",
+  "restauration": false
+ },
+ "journal": [
+  {
+   "quand": 1796053388.856931,
+   "etape": "copie",
+   "lance": 1796053382833,
+   "conteneur": true,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796053420.480631,
+   "etape": "copie",
+   "lance": 1796053382833,
+   "conteneur": false,
+   "gel": true,
+   "rapport": {
+    "ok": true,
+    "duree_s": 34.7,
+    "lignes": 36,
+    "tables": 24,
+    "ecarts": [],
+    "touchees": [],
+    "effacees": 0,
+    "comparees": 36,
+    "quand": 1796053418132,
+    "txid": 1
+   }
+  },
+  {
+   "quand": 1796053425.644207,
+   "etape": "verification",
+   "lance": null,
+   "conteneur": false,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796053435.990369,
+   "etape": "verification",
+   "lance": 1796053434620,
+   "conteneur": true,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796053477.950492,
+   "etape": "verification",
+   "lance": 1796053434620,
+   "conteneur": false,
+   "gel": true,
+   "rapport": {
+    "ok": true,
+    "duree_s": 42.41,
+    "lignes": 36,
+    "tables": 43,
+    "ecarts": [],
+    "touchees": [],
+    "effacees": 0,
+    "comparees": 36,
+    "quand": 1796053477624
+   }
+  },
+  {
+   "quand": 1796053483.239085,
+   "etape": "basculee",
+   "lance": 1796053434620,
+   "conteneur": false,
+   "gel": true,
+   "rapport": null
+  }
+ ]
+}
