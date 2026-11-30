@@ -28,14 +28,6 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
-  await champ.fill(texte);
-  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
-  await champ.press("Enter");
-  await expect(champ).toHaveValue("");
-}
-
 async function capture(page: Page, nom: string) {
   if (!process.env.E2E_CAPTURES) return;
   // Les mouvements (une barre qui avance, un score qui compte) finissent avant la capture.
@@ -72,16 +64,14 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  // L'onboarding avant le logiciel (lot 6).
-  await passerPremiersPas(page, APP);
+  // L'onboarding avant le logiciel (lot 6), un métier dit.
+  await passerPremiersPas(page, APP, "Je suis graphiste.");
 
-  // Gmail branché par l'accueil : le jeu lira la boîte synthétique.
-  const fil = page.getByTestId("fil-accueil-clone");
-  await dire(page, "Je suis graphiste.");
-  await dire(page, "Mes factures partent de mon Gmail.");
-  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // Gmail, connecté depuis Mes comptes : le jeu lira la boîte synthétique.
+  await page.goto(`${APP}/clone/comptes`);
+  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   await confirmer(page, "Connecter Gmail");
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
+  await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 
   // Apprendre est un raccourci de la barre ; l'ancienne adresse du jeu y mène.
   const barre = page.getByRole("navigation", { name: "Vos agents" });

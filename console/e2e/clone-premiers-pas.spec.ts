@@ -56,7 +56,8 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini.
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
 
   // 1. Choisir son clone : Nilo coché d'avance, les flèches passent d'un visage à l'autre.
   await page.goto(`${APP}/clone/premiers-pas`);
@@ -216,8 +217,8 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     passees: [],
     envoye: false,
   });
-  // 7. Le clone se construit. La porte de ces essais n'a pas encore les routes de la construction (contrat écrit pour Thomas,
-  // 30.11.2026) : les réponses de la console au navigateur sont jouées ici (ses routes ont leurs essais, avec une porte simulée).
+  // 7. Le clone se construit. Les réponses partent vraiment à la porte (routes du contrat écrit pour Thomas, 30.11.2026) ; les
+  // étapes de la construction, son échec et sa reprise sont joués ici, du côté du navigateur, pour les voir tous.
   const envoyees: unknown[] = [];
   let lectures = 0;
   let repris = false;
@@ -234,7 +235,10 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     { id: 12, description: "Préparer mes notes de frais", avecAccord: false },
   ];
   await page.route("**/api/clone/premiers-pas", async (route) => {
-    if (route.request().method() === "POST") envoyees.push(route.request().postDataJSON());
+    if (route.request().method() === "POST") {
+      envoyees.push(route.request().postDataJSON());
+      expect((await route.fetch()).status()).toBe(200);
+    }
     await route.fulfill({ json: { termine: false, construction: etat(), missions } });
   });
   await page.route("**/api/clone/premiers-pas/reprendre", async (route) => {
@@ -249,7 +253,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   let termine = false;
   await page.route("**/api/clone/premiers-pas/terminer", async (route) => {
     termine = true;
-    await route.fulfill({ json: { ok: true } });
+    await route.continue();
   });
 
   // « Passer » la question 6 garde les limites sûres, sans fenêtre, et le clone se construit.
@@ -292,23 +296,10 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   // Les réponses ont servi : le navigateur n'en garde rien.
   expect(await lire()).toBeNull();
   await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // L'avatar choisi devient le clone : une image et son prénom.
+  await expect(page.getByRole("textbox", { name: "Écrire à votre clone" })).toBeVisible();
+  // L'onboarding fini ne se rouvre plus : son adresse mène au logiciel.
   await page.goto(`${APP}/clone/premiers-pas?etape=1b`);
-  await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
-  await page.getByPlaceholder("Son prénom").fill("Lou");
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
-  const clone = await page.evaluate(() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)!;
-      if (k.startsWith("megga-premiers-pas:")) return JSON.parse(localStorage.getItem(k)!).clone;
-    }
-    return null;
-  });
-  expect(clone).toEqual({ avatar: true, nom: "Lou" });
-  // Sans mascotte, aucune scène au-dessus de la carte.
-  await expect(page.locator("main img")).toHaveCount(0);
+  await expect(page).toHaveURL(`${APP}/clone`);
 
   expect(erreurs).toEqual([]);
 });
