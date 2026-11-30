@@ -148,7 +148,7 @@ L'incarnation, elle, ne pose pas de problème : `incarnationAnnuaire()` et `insc
 - **L'hôte direct** : la lecture seule ne tient pas par le regroupement de Neon (un hôte en « -pooler », R38). À vérifier à la mesure (D4) : `CONSOLE_BASE_URL` vise-t-elle l'hôte direct ?
 - **La liste des tables** : explicite, lue au début de la copie dans le schéma de la console et dans les migrations de Better Auth ; une table présente chez Neon et absente de la liste fait refuser la copie (rien ne reste derrière sans le dire).
 - **Le retour arrière**, sur la même route que les clients : la lignée courante restaurée et vérifiée, la base Neon rendue inscriptible, les tables vidées et remplies dans une seule transaction, `OVERRIDING SYSTEM VALUE` pour `admin_journal.id` puis l'identité remise au-dessus du maximum, les empreintes et 100 lignes comparées.
-- **Le registre d'effacements** : la console supprime des comptes. **À décider** (section 9, D6) : sans registre, une restauration à un instant antérieur fait revenir un compte supprimé. Proposition : le registre de la porte, déjà dans `Conteneur`, rempli par la suppression d'un compte, rejoué par l'amorce comme pour un client.
+- **Le registre d'effacements** : la console supprime des comptes. **Décidé le 30.11.2026** (section 9, D6) : sans registre, une restauration à un instant antérieur ferait revenir un compte supprimé. Retenu : le registre de la porte, déjà dans `Conteneur`, rempli par la suppression d'un compte, rejoué par l'amorce comme pour un client.
 - Écarté : étendre le service Python du noyau aux tables de la console (Python dans l'image de la console, ou un second type de conteneur dans le Worker de la console) ; copier la base depuis un poste (il faudrait une clé de R2 hors de la réserve, interdit par le principe 6).
 
 ## 5. Le réveil et son coût
@@ -203,7 +203,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1. **Décidé par Julien le 30.11.2026 : la recopie confirmée** (l'option 1 de la section 6). D1 reste le recours de l'ADR-004 si la confirmation se montre trop lente sur la plateforme.
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. **Faite le 30.11.2026** (2.2 bis) : 9,04 Mo, 25 tables, 44 lignes ; les photos restent dans la base.
 - **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
-- **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé.
+- **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé. **Décidé par Julien le 30.11.2026 : oui**, le registre de la porte, rempli à la suppression d'un compte et rejoué par l'amorce après chaque restauration (lot 4).
 - **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
 - **D8. Le lot 1 dans la porte** : un changement sans effet sur elle, non redéployé ; d'accord pour qu'il touche `porte/src` ?
 - **D9. L'adresse Neon de la console dans le stockage de son objet** (pour la migration et le retour, comme un client) : tu la poses en masqué, une fois, par une route d'administration.
@@ -220,7 +220,7 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 | 1 | La porte : `Conteneur` et les outils exportés, `console/eu` dans `objetDe`, le port et le chemin de la santé sur la classe ; essais de la porte verts ; aucun déploiement | 1 à 2 jours |
 | 2 | L'image : Litestream épinglé, l'amorce en Node, les réglages de SQLite, `/api/sante` enrichi | 2 à 3 jours |
 | 3 | L'hébergement : l'emprunt des outils, les interceptions, la veille des clients (D5), l'arrêt doux, le gel, les routes d'administration, l'invitation d'un superadmin, le flux « garder » ou « remplacer » | 2 à 3 jours |
-| 4 | Les écritures de sécurité confirmées, et le registre d'effacements (si D6) | 1 à 2 jours |
+| 4 | Les écritures de sécurité confirmées (D3), et le registre d'effacements (D6) | 1 à 2 jours |
 | 5 | Les exports : chiffrement par enveloppe en Node, au format de l'ADR-013, lu par `python -m noyau.sauvegarde dechiffrer` ; la demande d'export de l'objet ; la restauration depuis un export | 2 à 3 jours |
 | 6 | La migration et le retour arrière en Node : empreintes, liste des tables, types de Better Auth, identité de `admin_journal` ; le mode « console » de `droits_neon.py` | 3 à 4 jours |
 | 7 | Les essais 1 à 6, puis le banc (essai 7), sur accord | 2 jours, plus le banc |
@@ -241,7 +241,7 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 | R66 | Les types de Better Auth diffèrent entre les moteurs (lu, 2.2) : une date copiée sous une autre forme que `toISOString()` et les sessions ne se relisent plus | moyenne | fort | la copie écrit les formes de Better Auth ; l'essai de la session qui survit (essai 5), avant tout banc |
 | R67 | L'amorce en Node diverge de celle du noyau (un refus oublié) | moyenne | fort | les essais de l'amorce rejouent ceux de `tests/test_amorce.py`, cas par cas ; une relecture indépendante |
 | R68 | Un import de `porte/src` dans la console casse quand la porte change | moyenne | moyen | les essais de l'hébergement dans le flux de la porte aussi ; plus tard, `cellule.js` partagé |
-| R69 | Une restauration fait revenir un compte supprimé | moyenne sans registre | fort (RGPD) | D6 |
+| R69 | Une restauration fait revenir un compte supprimé | moyenne sans registre | fort (RGPD) | D6, décidé : le registre d'effacements (lot 4), essayé par une restauration après une suppression |
 | R70 | Une notification d'Apple (un compte supprimé, un accord retiré : `lireNotificationApple`) arrive pendant un gel et reçoit 503 ; si Apple ne la renvoie pas, une révocation est manquée | faible (Apple pas encore branché) | moyen | à vérifier dans la documentation d'Apple avant la bascule ; un gel court |
 | R71 | La console adopte des chemins internes (`/interne/*`) que son Worker transmet aujourd'hui depuis Internet | certaine sans parade | fort | refus au bord du Worker et jeton interne (lot 3), essai dédié |
 | R12 | Base Neon de la console supprimée avant sa migration | faible | fort | inchangé : phase 7 seulement après 30 jours |
