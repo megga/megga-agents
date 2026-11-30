@@ -13,9 +13,17 @@ import { TC } from "@/lib/textes-clone";
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
-vi.mock("@/lib/clone-session", () => ({
-  titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
-}));
+vi.mock("@/lib/clone-session", () => {
+  const titulaireDe = async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null);
+  // Comme la vraie : le compte que l'écran dit doit être celui de la session.
+  const titulaireDuCompte = async (r: Request, exige = false) => {
+    const compte = r.headers.get("x-megga-compte");
+    if (exige && compte === null) return null;
+    const t = await titulaireDe();
+    return t && (compte === null || compte === t.utilisateur) ? t : null;
+  };
+  return { titulaireDe, titulaireDuCompte };
+});
 
 type Appel = { methode: string; chemin: string; corps?: unknown };
 const porte = { appels: [] as Appel[], reponses: {} as Record<string, () => Response> };
@@ -43,22 +51,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const ecrit = (chemin: string, corps: unknown, origine = "https://app.megga.ai") =>
-  new Request(`https://app.megga.ai${chemin}`, { method: "POST", headers: { "content-type": "application/json", origin: origine }, body: JSON.stringify(corps) });
+/** Un envoi de l'onboarding, au nom du compte u1 (l'en-tête de l'onglet) ; compte null : sans en-tête. */
+const ecrit = (chemin: string, corps: unknown, origine = "https://app.megga.ai", compte: string | null = "u1") =>
+  new Request(`https://app.megga.ai${chemin}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: origine, ...(compte === null ? {} : { "x-megga-compte": compte }) },
+    body: JSON.stringify(corps),
+  });
 const accueil = (x: Record<string, unknown>) => () => Response.json({ etape: "fin", termine: false, comptes: [], autonomie: {}, ...x });
 const AVATAR = "data:image/webp;base64,UklGRg==";
 
 describe("l'envoi des réponses (« Créer mon clone »)", () => {
   it("au titulaire de la session seul, depuis la console, avec des réponses", async () => {
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }, "https://pirate.example"))).status).toBe(403);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, "https://pirate.example"))).status).toBe(403);
     etat.titulaire = null;
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }))).status).toBe(401);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(401);
     expect((await lireEtat(new Request("https://app.megga.ai/api/clone/premiers-pas"))).status).toBe(401);
     etat.titulaire = "t_essai";
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", autre: 1 }))).status).toBe(400);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { autre: 1 }))).status).toBe(400);
     // L'onglet d'un autre compte (ou sans compte dit) : rien ne part.
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u2", reponses: vides() }))).status).toBe(401);
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(401);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, undefined, "u2"))).status).toBe(401);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, undefined, null))).status).toBe(401);
+    // Les autres gestes de l'onboarding aussi : jamais sur un autre compte.
+    expect((await reprendre(ecrit("/api/clone/premiers-pas/reprendre", {}, undefined, "u2"))).status).toBe(401);
+    expect((await terminer(ecrit("/api/clone/premiers-pas/terminer", {}, undefined, "u2"))).status).toBe(401);
+    expect((await lireEtat(new Request("https://app.megga.ai/api/clone/premiers-pas", { headers: { "x-megga-compte": "u2" } }))).status).toBe(401);
     expect(porte.appels).toEqual([]);
   });
 
@@ -72,7 +89,6 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.reponses["POST /accueil/reponses"] = () => ((construite = true), Response.json({ construction: null }, { status: 202 }));
     const r = await envoyer(
       ecrit("/api/clone/premiers-pas", {
-        utilisateur: "u1",
         reponses: { ...vides(), clone: { mascotte: "Kumo" }, travail: "Graphiste", corvees: ["envoyer_devis", "voler"], outils: ["notion"], passees: [4] },
       }),
     );
@@ -94,12 +110,12 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 202 });
     const avecAvatar = { ...vides(), clone: { avatar: true, nom: "Lou" } };
-    const sans = await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: avecAvatar }));
+    const sans = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar }));
     expect(sans.status).toBe(400);
     // Le refus ramène à sa question : l'avatar.
     expect(await sans.json()).toEqual({ erreur: TC.premiersPas.formatRefuse, etape: "1b" });
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: avecAvatar, avatar: "data:image/svg+xml;base64,PHN2Zz4=" }))).status).toBe(400);
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: avecAvatar, avatar: AVATAR }))).status).toBe(200);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: "data:image/svg+xml;base64,PHN2Zz4=" }))).status).toBe(400);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: AVATAR }))).status).toBe(200);
     const chemins = porte.appels.map((a) => `${a.methode} ${a.chemin}`);
     expect(chemins.indexOf("PUT /profil/avatar")).toBeLessThan(chemins.indexOf("POST /accueil/reponses"));
     expect(porte.appels.find((a) => a.chemin === "/profil/avatar")!.corps).toEqual({ image: "UklGRg==", type: "image/webp" });
@@ -107,7 +123,7 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
 
   it("ne renvoie rien à un clone déjà construit, et dit le refus de la porte avec sa question", async () => {
     porte.reponses["GET /accueil"] = accueil({ construction: { etapes: [], finie: false } });
-    const deja = await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
+    const deja = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
     expect(deja.status).toBe(200);
     // Ces réponses-ci ne sont pas parties : l'écran montrera le clone de la porte.
     expect(await deja.json()).toMatchObject({ pris: false });
@@ -116,28 +132,28 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     porte.appels.length = 0;
     porte.reponses["GET /accueil"] = accueil({ construction: null });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "un secret dans le texte", champ: "exemple" }, { status: 400 });
-    const r = await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }));
+    const r = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }));
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ erreur: TC.erreurSecret, etape: "5" });
     // Un champ que la console ne connaît pas : la dernière question.
     porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "invalide", champ: "__proto__" }, { status: 400 });
-    expect(await (await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }))).json()).toEqual({ erreur: TC.erreurChamps, etape: "6" });
+    expect(await (await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).json()).toEqual({ erreur: TC.erreurChamps, etape: "6" });
     // Le clone refusé, quand c'est un avatar : son écran, où sont l'image et le prénom.
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "nom invalide", champ: "clone" }, { status: 400 });
-    expect(await (await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }))).json()).toMatchObject({ etape: "1b" });
+    expect(await (await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }))).json()).toMatchObject({ etape: "1b" });
     // Un refus de la lecture d'état n'est pas celui d'une réponse : une panne.
     porte.reponses["GET /accueil"] = () => Response.json({ erreur: "?" }, { status: 400 });
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }))).status).toBe(503);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(503);
     porte.reponses["GET /accueil"] = accueil({ construction: null });
     // L'image refusée par la porte : la question de l'avatar.
     porte.reponses["PUT /profil/avatar"] = () => Response.json({ erreur: "image invalide" }, { status: 400 });
-    const image = await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
+    const image = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }));
     expect(await image.json()).toEqual({ erreur: TC.premiersPas.formatRefuse, etape: "1b" });
     porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "construction en cours" }, { status: 409 });
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }))).status).toBe(200);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
     porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 500 });
-    expect((await envoyer(ecrit("/api/clone/premiers-pas", { utilisateur: "u1", reponses: vides() }))).status).toBe(503);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(503);
   });
 });
 

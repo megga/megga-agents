@@ -5,6 +5,7 @@ import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { appeler } from "./garde";
 import { SCENES_7 } from "./scenes";
 
 // 7. Le clone se construit (toile O7-Analyse, T7-Analyse) ; 7 bis, la construction échoue (O7b-Echec) : les étapes que la
@@ -19,8 +20,11 @@ const ESSAIS = 120;
 const SANS_CONSTRUCTION = 5;
 
 export type EtatConstruction = { termine?: boolean; construction: Construction | null; missions: MissionPrete[] };
-/** L'envoi des réponses : l'état rendu, ou un refus (une réponse que le clone ne prend pas : sa question) ou une panne. */
-export type Envoi = { etat: EtatConstruction } | { refus: string; etape: Etape } | { panne: true };
+/**
+ * L'envoi des réponses : l'état rendu, ou un refus (une réponse que le clone ne prend pas : sa question), une panne, ou un
+ * autre compte (l'onglet part vers le logiciel : rien à montrer).
+ */
+export type Envoi = { etat: EtatConstruction } | { refus: string; etape: Etape } | { panne: true } | { ailleurs: true };
 
 /** La valeur au bout d'une ligne : le compte des réponses, des outils, ou l'échec. */
 function valeur(e: EtapeConstruction): string {
@@ -31,7 +35,9 @@ function valeur(e: EtapeConstruction): string {
   return "";
 }
 
-export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, revenir, ailleurs }: {
+export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, envoyer, pret, revenir, ailleurs }: {
+  /** Le compte de l'onglet : chaque appel le dit. */
+  utilisateur: string;
   /** Le nom du clone (sa mascotte, ou le prénom de son avatar). */
   nom: string;
   mascotte: Mascotte | null;
@@ -67,7 +73,7 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
   const suivre = useCallback(
     async function lire() {
       clearTimeout(tic.current);
-      const r = await fetch("/api/clone/premiers-pas", { cache: "no-store" }).catch(() => null);
+      const r = await appeler(utilisateur, "/api/clone/premiers-pas");
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatConstruction | null) : null;
       if (!vivant.current) return;
       if (e?.termine) return ailleurs();
@@ -83,7 +89,7 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },
-    [pret, ailleurs],
+    [utilisateur, pret, ailleurs],
   );
 
   /** Envoyer (ou non) puis suivre la porte ; rend false quand les réponses ne sont pas parties (une panne). */
@@ -101,6 +107,7 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
           setRefus({ texte: e.refus, etape: e.etape });
           return true;
         }
+        if ("ailleurs" in e) return true;
         if ("panne" in e) {
           setNonEnvoyees(true);
           return false;
@@ -137,14 +144,14 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
     setOccupe(true);
     setSouci(false);
     try {
-      // Un renvoi qui ne part toujours pas : le souci se dit, sous « Réessayer » revenu.
+      // Un renvoi qui ne part toujours pas : le souci se dit sous les étapes, « Réessayer » revenu.
       if (nonEnvoyees) {
         const parties = await partir(true);
         if (!vivant.current) return;
         if (!parties) setSouci(true);
       } else {
         if (construction?.echec) {
-          const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
+          const r = await appeler(utilisateur, "/api/clone/premiers-pas/reprendre", { method: "POST" });
           if (!vivant.current) return;
           if (!r?.ok) return setSouci(true);
           setConstruction((c) => (c ? { ...c, echec: false, etapes: c.etapes.map((x) => (x.etat === "echec" ? { ...x, etat: "en_cours" } : x)) } : c));
