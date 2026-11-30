@@ -18,7 +18,7 @@ export default defineConfig(async () => ({
           COMPOSIO: "ouvert",
           PLACES_GRATUITES: CHARGE ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
-          // Le plancher exige une authentification forte récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
+          // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
           PLANCHER_PREUVE: "1",
           // La production pose le contact du signalement (wrangler.jsonc) ; les essais partent sans, et le posent eux-mêmes.
           SECURITE_CONTACT: "",

@@ -77,7 +77,8 @@ describe("le « oui » d'un engagement demande une authentification forte récen
     expect((await appel("/outils", t.jeton, { id: "essai" })).statut).toBe(201);
     const a = await outil(t.jeton, "t_essai__supprimer_tout", {});
     expect(a).toMatchObject({ decision: "proposer" });
-    expect(((await appel("/a-valider", t.jeton)).corps as Json[])[0]).toMatchObject({ motif: "engagement", lot: false });
+    // Au plancher, la carte le dit : l'écran y met le cadenas, et la preuve tient lieu de confirmation.
+    expect(((await appel("/a-valider", t.jeton)).corps as Json[])[0]).toMatchObject({ motif: "engagement", lot: false, plancher: true });
     return { ...t, id: a.aValider as number };
   }
 
@@ -87,7 +88,7 @@ describe("le « oui » d'un engagement demande une authentification forte récen
     const vieille = await signer(env.CLE_SESSION, titulaire, "europe", Date.now(), { f: Date.now() - 11 * 60_000 });
     for (const jeton of [sans, vieille]) {
       const r = await appel(`/a-valider/${id}`, jeton, { decision: "oui" });
-      expect([r.statut, r.corps.erreur]).toEqual([400, "preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau"]);
+      expect([r.statut, r.corps.erreur]).toEqual([400, "preuve d'identité attendue : confirmez votre identité"]);
     }
     expect((await appel(`/a-valider/${id}`, sans, { decision: "non" })).corps).toMatchObject({ etat: "refuse" });
   });
@@ -117,12 +118,16 @@ describe("le « oui » d'un engagement demande une authentification forte récen
       return m.dernier();
     });
     const sans = await signer(env.CLE_SESSION, titulaire, "europe");
+    // Hors du plancher, la carte ne le dit pas : l'écran garde sa confirmation.
+    expect(((await appel("/a-valider", sans)).corps as Json[]).find((x) => x.id === id)).toMatchObject({ genre: "engager", plancher: false });
     expect((await appel(`/a-valider/${id}`, sans, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });
 
-  it("la console ne peut pas dater une authentification dans le futur", async () => {
+  it("la console ne peut pas dater une authentification dans le futur ; quelques secondes d'avance de son horloge passent", async () => {
     const { titulaire, id } = await engagement("plancher-futur@exemple.fr");
     const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 3600_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).statut).toBe(400);
+    const avance = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 2_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
+    expect((await appel(`/a-valider/${id}`, avance.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });
 });

@@ -1292,7 +1292,10 @@ export class Titulaire extends DurableObject<Env> {
     // Une alarme perdue ne laisse jamais une proposition échue en attente : elle est close ici, en série avec les gestes.
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", Date.now()))
       await this.enSerie(() => validation.expirerEchues(m));
-    return validation.attente(m);
+    // Au plancher, quand MEGGA exige la preuve (PLANCHER_PREUVE) : la carte le dit (plancher), l'écran y met le cadenas et la
+    // preuve d'identité y tient lieu de confirmation ; un autre engagement garde la sienne.
+    const exige = this.env.PLANCHER_PREUVE === "1";
+    return (await validation.attente(m)).map((v) => ({ ...v, plancher: exige && v.genre === "engager" && tiers.auPlancherModele(m, v.outil) }));
   }
 
   /** Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). */
@@ -1360,11 +1363,13 @@ export class Titulaire extends DurableObject<Env> {
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     // Le plancher (docs/clone-agent/05, décision de Thomas du 26.11.2026) : un engagement (payer, signer, supprimer...) ne se
-    // valide qu'avec une authentification forte récente, quand MEGGA l'exige (PLANCHER_PREUVE, dès que la console la donne).
+    // valide qu'avec une preuve d'identité récente, quand MEGGA l'exige (PLANCHER_PREUVE) : la clé d'accès ou le code de
+    // l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu à son courriel (Q6 de l'audit). La console la
+    // dit (forte_le).
     // Par l'action elle-même, jamais par le motif : un engagement qui suit un mail lu ou vise un inconnu (motif « contenu »,
     // « inconnu ») est le plus risqué, et demande la preuve aussi.
     if (decision !== "non" && this.env.PLANCHER_PREUVE === "1" && !preuve && v.genre === "engager" && tiers.auPlancherModele(m, v.outil))
-      throw new Error("preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau");
+      throw new Error("preuve d'identité attendue : confirmez votre identité");
     // En pause, rien ne part, même validé (lot C4.2 : une invitation partirait tout de suite) ; seul « non » passe.
     if (decision !== "non" && m.reglage("pause") === "1") throw new Error("clone en pause : rien ne part");
     const entree = JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>;
