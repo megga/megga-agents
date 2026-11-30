@@ -114,13 +114,21 @@ Cloudflare ne tire pas depuis GitHub : `scripts/vers_cloudflare.sh <version>` v�
 
 ### Déployer chez Cloudflare
 
-Depuis le Mac, avec l'étiquette du commit (le workflow « déployer » fait de même) :
+Par le workflow « déployer », lancé à la main sur `main`, en écrivant « Fusionne et déploie ». Il demande aussi ce qu'il faut faire des conteneurs, chaque fois ; « à choisir » arrête le flux avant tout déploiement :
+- **garder** : le Worker seul (`--containers-rollout=none`). L'image n'est pas construite, aucun conteneur n'est touché. Seulement si rien de ce que l'image contient n'a changé depuis le dernier déploiement de l'image (`fiche/`, `pyproject.toml`, `noyau/`, `packs/`, `atelier/`, `pilote/`, `socle/`), ni la configuration des conteneurs dans `porte/wrangler.jsonc`. Wrangler reprend la configuration des conteneurs de la version en service, et refuse, sans rien envoyer, si les versions en service n'ont pas la même. Pas encore essayé en production.
+- **remplacer** : l'image est construite et déployée. Elle diffère presque toujours de celle en service : la construction n'est pas reproductible d'une machine à l'autre (le même code a donné une empreinte en production et une autre sur le banc). Or nos applications de conteneurs ont la politique `default` : quand l'image ou le type d'instance change, la plateforme remplace elle-même chaque conteneur allumé, sans l'arrêt doux de la porte (par SIGTERM, selon la documentation), et chaque cellule est coupée une à deux minutes, parfois plus (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). Aux heures creuses, Four Seasons Properties prévenu avant.
+
+Depuis le Mac, les mêmes commandes, avec l'étiquette du commit :
+
+```bash
+cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)" --containers-rollout=none
+```
 
 ```bash
 cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)"
 ```
 
-La construction de l'image n'est pas reproductible d'une machine à l'autre : le même code a donné une empreinte en production et une autre sur le banc. Le flux « déployer », sur une machine neuve de GitHub, donne donc très probablement une image qui diffère de celle en service, et depuis le Mac aussi. Or nos applications de conteneurs ont la politique `default` : quand l'image ou le type d'instance change, la plateforme remplace elle-même chaque conteneur allumé, sans l'arrêt doux de la porte (par SIGTERM, selon la documentation), et chaque cellule est coupée une à deux minutes, parfois plus (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). `--containers-rollout=none` déploie le Worker seul, sans construire l'image ni toucher aux conteneurs (pas encore essayé). Le choix attend Julien (question 20 du même plan).
+La première garde les conteneurs, la seconde remplace l'image.
 
 ### Après un déploiement chez Cloudflare
 
@@ -130,4 +138,4 @@ Les applications de conteneurs se provisionnent quelques minutes après un `wran
 scripts/apres_deploiement.sh https://megga-agents.api-963.workers.dev
 ```
 
-Le script attend que les applications soient prêtes, puis demande à la porte (`POST /admin/redemarrer`) de faire repartir chaque conteneur allumé : celui d'un client finit d'abord ses tours en cours ; celui de l'atelier, sa requête en cours (une mise en service va au bout). Après un déploiement du Worker seul, ne pas le lancer : il couperait chaque cellule sans raison. Après un déploiement qui change l'image, la plateforme remplace les conteneurs pendant son déploiement progressif (R45) ; le script peut passer avant ou après ce remplacement, et ajoute alors une coupure (le 29.11.2026, il a redémarré `megga-estates` juste après sa relance) : son usage est à revoir avec la question 20.
+Le script attend que les applications soient prêtes, puis demande à la porte (`POST /admin/redemarrer`) de faire repartir chaque conteneur allumé : celui d'un client finit d'abord ses tours en cours ; celui de l'atelier, sa requête en cours (une mise en service va au bout). Après un déploiement du Worker seul (« garder »), ne pas le lancer : il couperait chaque cellule sans raison. Après un déploiement qui change l'image (« remplacer »), la plateforme remplace les conteneurs pendant son déploiement progressif (R45) ; le script peut passer avant ou après ce remplacement, et ajoute alors une coupure (le 29.11.2026, il a redémarré `megga-estates` juste après sa relance) : son usage dans ce cas reste à revoir (question 20).

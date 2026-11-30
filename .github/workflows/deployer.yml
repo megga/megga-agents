@@ -1,12 +1,28 @@
 name: déployer
 
 # Seulement à la main, et seulement si l'on écrit « Fusionne et déploie ».
+# Les conteneurs (R45 et question 20 du plan de la base, docs/base-cloudflare/README.md ; docs/deploiement.md) :
+# - « garder » déploie le Worker seul : l'image n'est pas construite, aucun conteneur n'est touché. Seulement si rien de
+#   ce que l'image contient (fiche/, pyproject.toml, noyau/, packs/, atelier/, pilote/, socle/) ni la configuration des
+#   conteneurs (porte/wrangler.jsonc) n'a changé depuis le dernier déploiement de l'image.
+# - « remplacer » construit l'image : elle diffère presque toujours de celle en service, et la plateforme remplace alors
+#   chaque conteneur allumé, sans l'arrêt doux de la porte (une à deux minutes de coupure par cellule).
+# « à choisir » arrête le flux avant tout déploiement : le choix se fait chaque fois.
 on:
   workflow_dispatch:
     inputs:
       confirmation:
         description: "Écrire : Fusionne et déploie"
         required: true
+      conteneurs:
+        description: "Les conteneurs : garder (le Worker seul) ou remplacer (une nouvelle image, chaque cellule coupée)"
+        type: choice
+        required: true
+        default: à choisir
+        options:
+          - à choisir
+          - garder
+          - remplacer
 
 permissions:
   contents: read
@@ -19,6 +35,16 @@ jobs:
       run:
         working-directory: porte
     steps:
+      - name: Les conteneurs, garder ou remplacer
+        working-directory: .
+        env:
+          CONTENEURS: ${{ github.event.inputs.conteneurs }}
+        run: |
+          case "$CONTENEURS" in
+            garder) echo "Le Worker seul : l'image n'est pas construite, aucun conteneur n'est touché." ;;
+            remplacer) echo "Une nouvelle image : chaque conteneur allumé sera remplacé (R45)." ;;
+            *) echo "Choisir « garder » (le Worker seul) ou « remplacer » (une nouvelle image) : rien n'est déployé."; exit 1 ;;
+          esac
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -32,8 +58,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: La porte et l'image des agents
-        run: npx wrangler deploy --tag "${GITHUB_SHA::12}"
+      # « garder » : Wrangler reprend la configuration des conteneurs de la version en service ; il refuse, sans rien
+      # envoyer, si les versions en service n'ont pas la même.
+      - name: La porte, et l'image des agents si on la remplace
+        run: |
+          if [ "$CONTENEURS" = garder ]; then
+            npx wrangler deploy --tag "${GITHUB_SHA::12}" --containers-rollout=none
+          else
+            npx wrangler deploy --tag "${GITHUB_SHA::12}"
+          fi
         env:
+          CONTENEURS: ${{ github.event.inputs.conteneurs }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
