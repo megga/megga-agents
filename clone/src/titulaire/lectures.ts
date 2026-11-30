@@ -126,6 +126,8 @@ export const BUDGET_DOSSIER = 6000;
  * `variable` : le dossier du tour, dans un budget fixe : les personnes concernées d'abord, les exemples d'écriture et les
  * décisions les plus proches de la demande (recherche par le sens, lot C3.3).
  */
+/** Les missions acceptées que les consignes portent au plus : les plus récentes. */
+export const MISSIONS_MAX = 20;
 /** Les préférences d'écriture (dites au jeu) que les consignes portent au plus : les plus récentes. */
 export const PREFERENCES_MAX = 30;
 
@@ -142,6 +144,14 @@ export async function dossier(m: Magasin, demande = "", parSens = true, exclure:
     prenom: p.prenom,
     aujourdhui: new Date().toISOString().slice(0, 10),
     faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
+    // Ce que le titulaire lui a confié (les missions acceptées) et les applications qu'il dit utiliser (l'onboarding).
+    // Une mission sensible (classe A) reste hors des consignes, comme un fait sensible : elle ne fait jamais passer tout le
+    // clone sur les modèles maison.
+    missions: p.missions
+      .filter((x) => x.etat === "acceptee" && !contientA(x.description))
+      .slice(-MISSIONS_MAX)
+      .map((x) => ligne(x.description)),
+    outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit.
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
     style: [
@@ -349,6 +359,8 @@ export async function exporter(m: Magasin) {
     confidentialite: await journalConfidentialite(m, -1),
     // Les brouillons du premier service (C3.4), avec le texte gardé ou corrigé par le titulaire.
     brouillons,
+    // L'onboarding de la console (lot 6) : le clone choisi, l'avatar importé, les outils souhaités.
+    onboarding: await onboardingExporte(m),
     // Ce que le clone lit chez Google (C3.1) : le genre, la période et l'état, jamais le contenu.
     sources: m.sql<{ genre: string; mois: number; etat: string; lus: number; depuis: number; jusqua: number }>("SELECT genre, mois, etat, lus, depuis, jusqua FROM sources ORDER BY genre").map((x) => ({
       genre: x.genre,
@@ -464,4 +476,24 @@ export async function activiteDe(m: Magasin, ordre: "ASC" | "DESC"): Promise<Act
       ville: a.ville_c ? await m.d(a.ville_c, "activite:ville").catch(() => null) : null,
     });
   return l;
+}
+
+/** Ce que l'onboarding de la console a gardé (lot 6) : le clone choisi, l'avatar importé (en base64), les outils souhaités. */
+async function onboardingExporte(m: Magasin) {
+  const profil = m.reglage("profil");
+  const reponses = m.reglage("construction_reponses");
+  const avatar = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
+  return {
+    clone: profil ? (JSON.parse(await m.d(profil, "reglages:profil")) as unknown) : null,
+    avatar: avatar ? { type: avatar.type, image: await m.d(avatar.image_c, "avatar:image") } : null,
+    outils_souhaites: await outilsSouhaites(m),
+    // Les réponses d'une construction pas finie (gardées le temps de la reprendre).
+    reponses_en_attente: reponses ? (JSON.parse(await m.d(reponses, "reglages:construction")) as unknown) : null,
+  };
+}
+
+/** Les applications que le titulaire dit utiliser (l'onboarding de la console). */
+async function outilsSouhaites(m: Magasin): Promise<string[]> {
+  const o = m.reglage("outils_souhaites");
+  return o ? (JSON.parse(await m.d(o, "reglages:outils")) as string[]) : [];
 }

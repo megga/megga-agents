@@ -59,6 +59,17 @@ function garder(m: Magasin, e: EtatGarde): void {
   m.poser("apprentissage", JSON.stringify(e));
 }
 
+/**
+ * Une question fixe de la séance à laquelle le titulaire a déjà répondu ailleurs (l'onboarding de la console : son métier,
+ * ses outils) : elle ne revient qu'à son rappel, et son fait (ligne) s'y remplace.
+ */
+export function marquerRepondue(m: Magasin, id: string, ligne?: number): void {
+  const e = lire(m);
+  e.repondues = { ...e.repondues, [id]: Date.now() };
+  if (ligne !== undefined) e.lignes = { ...e.lignes, [id]: ligne };
+  garder(m, e);
+}
+
 const JOUR_MS = 86_400_000;
 
 /** Les questions d'une séance, et les réponses au plus par jour : le score se mérite, il ne se remplit pas d'un coup. */

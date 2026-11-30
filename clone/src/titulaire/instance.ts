@@ -60,6 +60,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as onboarding from "./onboarding";
 import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
@@ -408,6 +409,8 @@ export class Titulaire extends DurableObject<Env> {
     const ouvert = () =>
       m.reglage("accueil_ouvert") === "1" ||
       m.reglage("accueil_termine") === "1" ||
+      // L'onboarding de la console (lot 6) : la conversation commence vide, sans l'ouverture de l'ancien accueil.
+      !!m.reglage("construction") ||
       !!m.reglage("tache_accueil") ||
       m.sql("SELECT 1 FROM echanges WHERE canal = 'accueil' LIMIT 1").length > 0;
     if (ouvert()) return;
@@ -435,7 +438,123 @@ export class Titulaire extends DurableObject<Env> {
       portraitMontre: m.sql("SELECT 1 FROM compteurs WHERE nom = 'accueil_portrait_s'").length > 0,
       comptes,
       autonomie: this.curseurs(),
+      // L'onboarding de la console (lot 6) : la construction en cours ou finie, et les missions qu'elle a écrites.
+      ...(await this.etatConstruction()),
     };
+  }
+
+  // ---------- L'onboarding de la console (lot 6 de l'audit, onboarding.ts) ----------
+
+  /** Une construction est en train de s'écrire dans cette instance (une étape « en cours » sans elle : une relance). */
+  private construit = false;
+
+  private async etatConstruction() {
+    const c = onboarding.lireConstruction(this.m);
+    return { construction: c ? onboarding.vue(c, this.construit) : null, missions: await onboarding.missionsPretes(this.m, c) };
+  }
+
+  private async construire() {
+    this.construit = true;
+    try {
+      return onboarding.vue(await onboarding.construire(this.m), true);
+    } finally {
+      this.construit = false;
+    }
+  }
+
+  /**
+   * Les réponses de l'onboarding, en une fois : relues (un refus nomme son champ), le clone choisi gardé tout de suite, puis
+   * la construction. Jamais deux fois : un onboarding déjà construit, ou l'ancien accueil fini, répond 409.
+   */
+  async repondreAccueil(corps: Record<string, unknown>): Promise<
+    { statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 400; erreur: string; champ: string } | { statut: 409; erreur: string }
+  > {
+    this.debit();
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const avant = onboarding.lireConstruction(m);
+      if (m.reglage("accueil_termine") === "1" || avant?.finie) return { statut: 409, erreur: "déjà construit" };
+      // Une construction qui n'a rien écrit (sa première étape en échec, durablement) laisse renvoyer des réponses.
+      if (avant && avant.etapes.some((e) => e.etat === "fait")) return { statut: 409, erreur: "construction en cours" };
+      const r = onboarding.lireReponsesAccueil(corps);
+      if ("champ" in r) return { statut: 400, ...r };
+      // Un avatar choisi arrive avant les réponses (PUT /profil/avatar) : sans lui, le clone n'aurait pas de visage.
+      if ("avatar" in r.clone && !m.sql("SELECT 1 FROM avatar WHERE id = 1").length) return { statut: 400, erreur: "clone invalide : l'avatar manque", champ: "clone" };
+      await onboarding.poserProfil(m, r.clone);
+      await onboarding.commencer(m, r);
+      return { statut: 202, construction: await this.construire() };
+    });
+  }
+
+  /** « Réessayer » : une construction pas finie (une étape en échec, ou restée en cours) reprend là où elle s'est arrêtée. */
+  async reprendreConstruction(): Promise<{ statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 409; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const avant = onboarding.lireConstruction(m);
+      if (!avant || avant.finie) return { statut: 409, erreur: "rien en échec" };
+      return { statut: 202, construction: await this.construire() };
+    });
+  }
+
+  /**
+   * « Entrer » : l'onboarding fini, le logiciel s'ouvre ; les missions encore proposées sont acceptées. Rejouable ; refusé
+   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer.
+   */
+  async terminerAccueil(): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const c = onboarding.lireConstruction(m);
+      if (!c) return m.reglage("accueil_termine") === "1" ? { ok: true } : { ok: false, erreur: "construction en cours" };
+      if (!c.finie) return { ok: false, erreur: "construction en cours" };
+      // Rejoué : rien ne change (une mission remise en proposition depuis le portrait le reste).
+      if (m.reglage("accueil_termine") === "1") return { ok: true };
+      if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
+      m.poser("accueil_termine", 1);
+      m.poser("accueil_etape", "fin");
+      return { ok: true };
+    });
+  }
+
+  /** Le clone choisi à l'onboarding (Zephi avant lui), pour tout le logiciel de la console. */
+  async profil(): Promise<onboarding.Profil> {
+    this.m.titulaire;
+    const p = await onboarding.lireProfil(this.m);
+    return { ...p, avatar: p.avatar && this.m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0 };
+  }
+
+  /**
+   * L'avatar importé : une image PNG, JPEG ou WebP, reconnue à sa signature, 400 Ko au plus, gardée chiffrée. Il vient avant
+   * les réponses ; une fois le clone construit (ou l'ancien accueil fini), il ne change plus d'ici (409) : jamais une image
+   * orpheline.
+   */
+  async poserAvatar(image: string, type: string): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (onboarding.lireConstruction(m) || m.reglage("accueil_termine") === "1") return { ok: false, erreur: "avatar déjà choisi" };
+      const octets = onboarding.decoderBase64(image);
+      if (!(onboarding.TYPES_AVATAR as readonly string[]).includes(type) || !octets || !octets.length || octets.length > onboarding.AVATAR_MAX || !onboarding.signatureValide(octets, type))
+        throw new Error("image invalide");
+      const scellee = await m.c(image, "avatar:image");
+      m.sql(
+        "INSERT INTO avatar (id, type, image_c, maj_le) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, image_c = excluded.image_c, maj_le = excluded.maj_le",
+        type,
+        scellee,
+        Date.now(),
+      );
+      return { ok: true };
+    });
+  }
+
+  /** L'avatar gardé (son type et son image en base64), ou null. */
+  async avatar(): Promise<{ type: string; image: string } | null> {
+    const m = this.m;
+    m.titulaire;
+    const a = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
+    return a ? { type: a.type, image: await m.d(a.image_c, "avatar:image") } : null;
   }
 
   /**
@@ -507,6 +626,8 @@ export class Titulaire extends DurableObject<Env> {
     {
       const m = this.m;
       if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
+      // L'onboarding de la console l'a remplacé (lot 6) : l'ancien accueil ne le ferme jamais à sa place, avant « Entrer ».
+      if (m.reglage("construction")) throw new Error("accueil déjà remplacé par l'onboarding");
       await this.ouvrirAccueil();
       m.poser("accueil_ouvert", 1);
       const tours = Number(m.reglage("accueil_tours") ?? 0) + 1;

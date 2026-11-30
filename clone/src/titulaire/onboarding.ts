@@ -1,0 +1,386 @@
+// L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026) : les six réponses, gardées dans le navigateur,
+// arrivent en une fois. La porte les relit champ par champ (un secret, ou une valeur hors de la liste, est refusé en nommant
+// son champ), garde le clone choisi, puis construit le clone tout de suite, en trois étapes réelles :
+//  - les réponses : le travail dans le portrait, l'exemple de message et la façon d'écrire dans le style, les limites dans
+//    l'autonomie (envoyer, accepter un rendez-vous) ou en règles écrites, gardées en consignes : « jamais seul » veut dire
+//    avec son accord, jamais un refus (le clone les lit ; l'autonomie, prudente, fait proposer) ;
+//  - les outils : gardés comme souhaités (le clone les connaît ; seul leur nombre est compté, jamais leurs noms) ;
+//  - les missions : une par corvée, proposées, acceptées à « Entrer » ; « avec votre accord » pour ce que son autonomie ne
+//    laisse jamais faire seul (envoyer, et engager toujours), d'après son réglage réel.
+// Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Chaque étape s'écrit d'un bloc avec sa marque « fait » :
+// une étape qui échoue (ou une instance relancée au milieu) n'a rien écrit, et « Réessayer » reprend depuis elle, avec les
+// réponses gardées chiffrées jusqu'à la fin de la construction.
+
+import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
+import type { Magasin } from "./magasin";
+import { marquerRepondue } from "./apprentissage";
+import { consigneScellee, poserConsigne } from "./regles";
+import { contientSecret } from "./secrets";
+import { contientA } from "../../passerelle/src/classes";
+
+export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"] as const;
+export type Mascotte = (typeof MASCOTTES)[number];
+/** Le clone d'avant l'onboarding (et d'un compte de l'ancien accueil) : la mascotte par défaut de la toile. */
+export const PROFIL_DEFAUT = { nom: "Zephi", mascotte: "Zephi" as Mascotte | null, avatar: false };
+export type Profil = typeof PROFIL_DEFAUT;
+
+/** Les corvées de la question 3, avec les mots de la toile, et ce qu'elles font faire au clone (domaine, genre d'action). */
+export const CORVEES: Record<string, { texte: string; domaine: Domaine; genre: Genre }> = {
+  repondre_mails: { texte: "Répondre aux mails", domaine: "mails", genre: "envoyer" },
+  caler_rdv: { texte: "Caler les rendez-vous", domaine: "agenda", genre: "envoyer" },
+  envoyer_devis: { texte: "Envoyer les devis", domaine: "mails", genre: "envoyer" },
+  relancer_factures: { texte: "Relancer les factures", domaine: "mails", genre: "envoyer" },
+  ranger_factures: { texte: "Ranger les factures", domaine: "administratif", genre: "agir" },
+  formulaires: { texte: "Remplir des formulaires", domaine: "administratif", genre: "envoyer" },
+  suivre_commande: { texte: "Suivre une commande", domaine: "administratif", genre: "lire" },
+  resilier_abonnement: { texte: "Résilier un abonnement", domaine: "administratif", genre: "engager" },
+  publier_reseaux: { texte: "Publier sur les réseaux", domaine: "administratif", genre: "envoyer" },
+  comptes_rendus: { texte: "Rédiger des comptes rendus", domaine: "administratif", genre: "preparer" },
+  preparer_reunions: { texte: "Préparer les réunions", domaine: "agenda", genre: "preparer" },
+  chercher_info: { texte: "Chercher une information", domaine: "administratif", genre: "lire" },
+};
+/** Une corvée écrite par le titulaire : de l'administratif ; ce qu'elle fera faire n'est pas connu, l'écran ne promet rien de
+ * plus que son autonomie (chaque action, le moment venu, passe par la décision du moteur). */
+const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "agir" as Genre };
+
+/** Les limites de la question 6. Envoyer et accepter un rendez-vous se règlent dans l'autonomie ; payer et supprimer (engager)
+ * restent toujours à valider (le plancher de MEGGA) ; les autres deviennent des règles écrites. */
+export const REGLES = ["envoyer_message", "payer", "supprimer", "accepter_rdv", "parler_tarifs", "repondre_week_end"] as const;
+const REGLES_ECRITES: Record<string, string> = {
+  parler_tarifs: "Ne jamais parler seul de mes tarifs",
+  repondre_week_end: "Ne jamais répondre seul le week-end",
+};
+export const LONGUEURS = { courts: "Des messages courts", detailles: "Des messages détaillés" } as const;
+export const ADRESSES = { tu: "Tutoyer les clients", vous: "Vouvoyer les clients", selon: "Tutoyer ou vouvoyer les clients selon la personne" } as const;
+
+export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
+const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
+/** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
+const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
+/** Un prénom tapé sur un téléphone : les lettres composées, l'apostrophe typographique (« N’Golo ») ramenée à la droite. */
+const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
+
+export type ReponsesAccueil = {
+  clone: { mascotte: Mascotte } | { avatar: true; nom: string };
+  travail?: string;
+  corvees: string[];
+  corveeAutre?: string;
+  outils: string[];
+  ecriture?: { longueur: keyof typeof LONGUEURS; adresse: keyof typeof ADRESSES; exemple?: string };
+  regles: string[];
+  regleAutre?: string;
+  passees: number[];
+};
+/** Un refus, avec le champ en cause : la console y ramène le titulaire. */
+export type RefusChamp = { erreur: string; champ: string };
+
+const longueur = (t: string) => [...t].length;
+const SECRET = "texte invalide : un secret n'est jamais retenu";
+
+/** Les réponses relues sans confiance : seulement des valeurs permises, sinon le premier champ refusé. */
+export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil | RefusChamp {
+  const refus = (champ: string, erreur = `${champ} invalide`): RefusChamp => ({ erreur, champ });
+  /** Un texte facultatif : absent, ou une chaîne bornée, sans secret. */
+  const texteLibre = (v: unknown, champ: string, max: number): string | undefined | RefusChamp => {
+    if (v === undefined || v === null) return undefined;
+    if (typeof v !== "string") return refus(champ);
+    const t = v.trim();
+    if (!t) return undefined;
+    if (longueur(t) > max) return refus(champ, `${champ} trop long`);
+    if (contientSecret(t)) return refus(champ, SECRET);
+    return t;
+  };
+  const estRefus = (v: unknown): v is RefusChamp => !!v && typeof v === "object" && "champ" in v;
+  const liste = (v: unknown, champ: string, permis: (x: string) => boolean, max: number): string[] | RefusChamp => {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v) || v.length > max || !v.every((x) => typeof x === "string" && permis(x)) || new Set(v).size !== v.length) return refus(champ);
+    return v as string[];
+  };
+
+  // Le clone : une des mascottes, ou un avatar et son prénom.
+  const cl = c.clone as Record<string, unknown> | undefined;
+  let clone: ReponsesAccueil["clone"];
+  if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) clone = { mascotte: cl.mascotte as Mascotte };
+  else if (cl && typeof cl === "object" && cl.avatar === true) {
+    const nom = texteLibre(typeof cl.nom === "string" ? prenomNormal(cl.nom) : cl.nom, "clone", LIMITES.nom);
+    if (estRefus(nom)) return nom;
+    // Des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire : rien qui forge une ligne
+    // dans les consignes du clone (retours à la ligne, caractères invisibles).
+    if (!nom || !PRENOM.test(nom)) return refus("clone");
+    clone = { avatar: true, nom };
+  } else return refus("clone");
+
+  const travail = texteLibre(c.travail, "travail", LIMITES.travail);
+  if (estRefus(travail)) return travail;
+  const corvees = liste(c.corvees, "corvees", (x) => Object.hasOwn(CORVEES, x), Object.keys(CORVEES).length);
+  if (estRefus(corvees)) return corvees;
+  const corveeAutre = texteLibre(c.corveeAutre, "corveeAutre", LIMITES.autre);
+  if (estRefus(corveeAutre)) return corveeAutre;
+  const outils = liste(c.outils, "outils", (x) => ID_OUTIL.test(x), LIMITES.outils);
+  if (estRefus(outils)) return outils;
+
+  let ecriture: ReponsesAccueil["ecriture"];
+  if (c.ecriture !== undefined && c.ecriture !== null) {
+    const e = c.ecriture as Record<string, unknown>;
+    // La question 5 : son premier champ est la longueur (la console y ramène).
+    if (typeof e !== "object" || Array.isArray(e)) return refus("longueur");
+    if (typeof e.longueur !== "string" || !Object.hasOwn(LONGUEURS, e.longueur)) return refus("longueur");
+    if (typeof e.adresse !== "string" || !Object.hasOwn(ADRESSES, e.adresse)) return refus("adresse");
+    const exemple = texteLibre(e.exemple, "exemple", LIMITES.exemple);
+    if (estRefus(exemple)) return exemple;
+    ecriture = { longueur: e.longueur as keyof typeof LONGUEURS, adresse: e.adresse as keyof typeof ADRESSES, ...(exemple ? { exemple } : {}) };
+  }
+
+  const regles = liste(c.regles, "regles", (x) => (REGLES as readonly string[]).includes(x), REGLES.length);
+  if (estRefus(regles)) return regles;
+  const regleAutre = texteLibre(c.regleAutre, "regleAutre", LIMITES.autre);
+  if (estRefus(regleAutre)) return regleAutre;
+  const p = c.passees ?? [];
+  if (!Array.isArray(p) || !p.every((n) => Number.isInteger(n) && n >= 2 && n <= 6) || new Set(p).size !== p.length) return refus("passees");
+
+  return {
+    clone,
+    ...(travail ? { travail } : {}),
+    corvees,
+    ...(corveeAutre ? { corveeAutre } : {}),
+    outils,
+    ...(ecriture ? { ecriture } : {}),
+    regles,
+    ...(regleAutre ? { regleAutre } : {}),
+    passees: p as number[],
+  };
+}
+
+// ---------- Le clone choisi ----------
+
+/** Le clone choisi, gardé chiffré ; le nom du clone devient aussi celui sous lequel il se présente. */
+export async function poserProfil(m: Magasin, clone: ReponsesAccueil["clone"]): Promise<void> {
+  m.poser("profil", await m.c(JSON.stringify(clone), "reglages:profil"));
+  // Une mascotte choisie : une image importée avant, puis abandonnée, ne reste pas.
+  if ("mascotte" in clone) m.sql("DELETE FROM avatar");
+  const nom = "mascotte" in clone ? clone.mascotte : clone.nom;
+  try {
+    m.poserConfig({ ...m.config(), nom_agent: nom });
+  } catch {
+    // Un nom que la configuration refuse : le clone garde son nom d'avant, l'écran montre celui choisi.
+  }
+}
+
+export async function lireProfil(m: Magasin): Promise<Profil> {
+  const p = m.reglage("profil");
+  if (!p) return PROFIL_DEFAUT;
+  const c = JSON.parse(await m.d(p, "reglages:profil")) as ReponsesAccueil["clone"];
+  return "mascotte" in c ? { nom: c.mascotte, mascotte: c.mascotte, avatar: false } : { nom: c.nom, mascotte: null, avatar: true };
+}
+
+// ---------- La construction ----------
+
+export const CLES = ["reponses", "outils", "missions"] as const;
+export type EtatEtape = "attente" | "en_cours" | "fait" | "echec";
+export type EtapeConstruction = { cle: (typeof CLES)[number]; etat: EtatEtape; nombre?: number; sur?: number };
+/** L'état gardé (sans aucun contenu du titulaire) : les étapes, la fin, et les missions qu'elle a écrites. */
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean; missions: number[] };
+
+export function lireConstruction(m: Magasin): Construction | null {
+  const c = m.reglage("construction");
+  return c ? (JSON.parse(c) as Construction) : null;
+}
+const garder = (m: Magasin, c: Construction) => m.poser("construction", JSON.stringify(c));
+
+/** Une construction neuve : les réponses gardées chiffrées le temps de la construire, les étapes en attente. */
+export async function commencer(m: Magasin, r: ReponsesAccueil): Promise<Construction> {
+  m.poser("construction_reponses", await m.c(JSON.stringify(r), "reglages:construction"));
+  const c: Construction = { etapes: CLES.map((cle) => ({ cle, etat: "attente" })), finie: false, missions: [] };
+  garder(m, c);
+  return c;
+}
+
+/**
+ * Construire depuis la première étape pas encore faite (la première fois, après un échec, ou après une instance relancée au
+ * milieu). Chaque étape est préparée (tout chiffré), puis écrite d'un bloc avec sa marque « fait » (et, pour la dernière,
+ * la fin et l'oubli des réponses gardées) : rien n'est jamais écrit deux fois, et l'état gardé ne dit « fait » que de ce
+ * qui l'est. Une étape qui échoue s'arrête là, en échec.
+ */
+export async function construire(m: Magasin): Promise<Construction> {
+  const lue = lireConstruction(m);
+  if (!lue || lue.finie) return lue ?? { etapes: [], finie: false, missions: [] };
+  let c: Construction = lue;
+  const suivante = (x: Construction) => x.etapes.findIndex((e) => e.etat !== "fait");
+  try {
+    const brut = m.reglage("construction_reponses");
+    const r = brut ? ((await m.d(brut, "reglages:construction").then((t) => JSON.parse(t) as ReponsesAccueil).catch(() => null)) ?? null) : null;
+    if (!r) throw new ReponsesPerdues();
+    for (let i = suivante(c); i >= 0; i = suivante(c)) {
+      const cle = c.etapes[i].cle;
+      const enCours: Construction = structuredClone(c);
+      enCours.etapes[i].etat = "en_cours";
+      garder(m, enCours);
+      const pret = cle === "reponses" ? await preparerReponses(m, r) : cle === "outils" ? await preparerOutils(m, r) : await preparerMissions(m, r);
+      // L'état d'après, sur une copie : il ne devient celui de la construction qu'une fois le bloc écrit.
+      const apres: Construction = structuredClone(c);
+      m.ctx.storage.transactionSync(() => {
+        const fin = pret();
+        Object.assign(apres.etapes[i], fin.etape, { etat: "fait" });
+        if (fin.missions) apres.missions = fin.missions;
+        if (suivante(apres) < 0) {
+          apres.finie = true;
+          m.sql("DELETE FROM reglages WHERE cle = 'construction_reponses'");
+        }
+        garder(m, apres);
+      });
+      c = apres;
+    }
+  } catch (x) {
+    console.log(JSON.stringify({ construction: "echec", etape: c.etapes[suivante(c)]?.cle, genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+    // Des réponses perdues ou illisibles, et rien d'écrit : la construction s'efface, la console renvoie les réponses que le
+    // navigateur garde encore (jamais un titulaire enfermé devant l'écran 7).
+    if (x instanceof ReponsesPerdues && !c.etapes.some((e) => e.etat === "fait")) {
+      m.sql("DELETE FROM reglages WHERE cle IN ('construction', 'construction_reponses')");
+      return { etapes: [], finie: false, missions: [] };
+    }
+    const echec: Construction = structuredClone(c);
+    const i = suivante(echec);
+    if (i >= 0) echec.etapes[i].etat = "echec";
+    garder(m, echec);
+    return echec;
+  }
+  return c;
+}
+
+/** Les réponses gardées le temps de la construction, perdues ou illisibles. */
+class ReponsesPerdues extends Error {}
+
+/** Une étape prête : ses écritures, synchrones, faites d'un seul bloc. */
+type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
+
+/** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
+async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  const maintenant = Date.now();
+  const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientA(r.travail) ? 1 : 0 } : null;
+  // Un exemple qui touche un sujet sensible (classe A) n'est pas gardé, comme à l'extraction et au jeu : il ferait passer tout le
+  // clone sur les modèles maison.
+  const exemple = r.ecriture?.exemple && !contientA(r.ecriture.exemple) ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
+  // La façon d'écrire : des préférences dites par le titulaire (dure 0), qui entrent dans son style.
+  const preferences = r.ecriture ? [await m.c(LONGUEURS[r.ecriture.longueur], "regles:texte"), await m.c(ADRESSES[r.ecriture.adresse], "regles:texte")] : [];
+  // Les limites sans réglage d'autonomie, et la règle écrite : des règles du titulaire, nées consignes (« jamais seul »).
+  const ecrites = [...r.regles.flatMap((x) => (REGLES_ECRITES[x] ? [REGLES_ECRITES[x]] : [])), ...(r.regleAutre ? [r.regleAutre] : [])];
+  const dures = await Promise.all(ecrites.map((t) => m.c(t, "regles:texte")));
+  const consigne = dures.length ? await consigneScellee(m) : "";
+  return () => {
+    if (fait) {
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
+      // La séance ne redemande pas le métier tout de suite (question c1) : il se redemande à son rappel, et s'y remplace.
+      marquerRepondue(m, "c1", m.dernier());
+    }
+    if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
+    // Les préférences d'écriture des mails, là où l'apprentissage les compare (une préférence apprise contraire s'y voit).
+    for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, 'mails', 0, ?)", p, maintenant);
+    for (const d of dures) {
+      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
+      poserConsigne(m, m.dernier(), consigne);
+    }
+    // Les limites réglées dans l'autonomie : seulement plus prudentes, jamais moins (le départ est déjà prudent).
+    const c = m.config();
+    const a: Autonomie = structuredClone(c.clone.autonomie);
+    const prudent = (d: Domaine, g: Genre) => {
+      if (a[d][g] === "agir") a[d][g] = "proposer";
+    };
+    if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
+    if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
+    m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
+    return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
+  };
+}
+
+/** Les outils souhaités : gardés chiffrés pour le clone ; seul leur nombre est compté pour MEGGA, jamais leurs noms. */
+async function preparerOutils(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  const outils = await m.c(JSON.stringify(r.outils), "reglages:outils");
+  return () => {
+    m.poser("outils_souhaites", outils);
+    if (r.outils.length) {
+      m.compter("outils_souhaites", r.outils.length);
+      // La séance ne redemande pas les outils tout de suite (question c6).
+      marquerRepondue(m, "c6");
+    }
+    return { etape: { nombre: r.outils.length } };
+  };
+}
+
+/**
+ * Avec l'accord du titulaire, ou seul ? Ce que son autonomie laisse faire seul (« agir ») se fait seul, une fois la première
+ * proposée ; engager attend toujours son accord (le plancher de MEGGA), comme ce que son autonomie fait proposer.
+ */
+function niveauMission(m: Magasin, domaine: Domaine, genre: Genre): "agir" | "proposer" {
+  return genre !== "engager" && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
+}
+
+/** Les missions : une par corvée, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */
+async function preparerMissions(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  const maintenant = Date.now();
+  const liste = [
+    ...r.corvees.map((x) => ({ texte: CORVEES[x].texte, domaine: CORVEES[x].domaine, genre: CORVEES[x].genre })),
+    ...(r.corveeAutre ? [{ texte: r.corveeAutre, ...CORVEE_AUTRE }] : []),
+  ];
+  const chiffrees = await Promise.all(liste.map(async (x) => ({ ...x, description: await m.c(x.texte, "missions:description"), corvee: await m.c(x.texte, "missions:corvee") })));
+  return () => {
+    const ids: number[] = [];
+    for (const x of chiffrees) {
+      m.sql(
+        "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
+        x.description,
+        x.corvee,
+        x.domaine,
+        niveauMission(m, x.domaine, x.genre),
+        maintenant,
+      );
+      ids.push(m.dernier());
+    }
+    return { etape: { nombre: ids.length }, missions: ids };
+  };
+}
+
+/**
+ * Une construction pas finie sans construction active (une instance relancée au milieu, ou arrêtée entre deux étapes) : sa
+ * première étape pas faite se dit en échec, pour que « Réessayer » la reprenne.
+ */
+export function vue(c: Construction, active: boolean): { etapes: EtapeConstruction[]; finie: boolean } {
+  if (active || c.finie) return { etapes: c.etapes, finie: c.finie };
+  const i = c.etapes.findIndex((e) => e.etat !== "fait");
+  return { etapes: c.etapes.map((e, j) => (j === i ? { ...e, etat: "echec" } : e)), finie: false };
+}
+
+/** Les missions de la construction encore là (le titulaire peut en retirer), telles qu'il les verra à l'écran 8. */
+export async function missionsPretes(m: Magasin, c: Construction | null): Promise<{ id: number; description: string; avecAccord: boolean }[]> {
+  if (!c?.missions.length) return [];
+  const lignes = m.sql<{ id: number; description_c: string; autonomie: string | null }>(
+    `SELECT id, description_c, autonomie FROM missions WHERE id IN (${c.missions.map(() => "?").join(", ")}) AND etat != 'refusee' ORDER BY id`,
+    ...c.missions,
+  );
+  const missions = [];
+  for (const x of lignes) missions.push({ id: x.id, description: await m.d(x.description_c, "missions:description"), avecAccord: (x.autonomie ?? "proposer") !== "agir" });
+  return missions;
+}
+
+// ---------- L'avatar ----------
+
+export const TYPES_AVATAR = ["image/webp", "image/png", "image/jpeg"] as const;
+/** 400 Ko au plus (la console envoie 300 Ko au plus, déjà réduits). */
+export const AVATAR_MAX = 400_000;
+
+/** Les octets annoncent-ils bien leur type ? (PNG, JPEG, WebP : leur signature, jamais l'extension ou le type annoncé seul.) */
+export function signatureValide(octets: Uint8Array, type: string): boolean {
+  const debut = (...b: number[]) => b.every((x, i) => octets[i] === x);
+  if (type === "image/png") return debut(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  if (type === "image/jpeg") return debut(0xff, 0xd8, 0xff);
+  if (type === "image/webp") return debut(0x52, 0x49, 0x46, 0x46) && octets[8] === 0x57 && octets[9] === 0x45 && octets[10] === 0x42 && octets[11] === 0x50;
+  return false;
+}
+
+export function decoderBase64(b: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b)) return null;
+  try {
+    return Uint8Array.from(atob(b), (x) => x.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
