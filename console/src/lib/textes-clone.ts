@@ -30,6 +30,7 @@ export const TC = {
   changerDeCompte: "Changer de compte",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
+  nouveauCodeEnvoyeA: "Nouveau code envoyé à",
   huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",

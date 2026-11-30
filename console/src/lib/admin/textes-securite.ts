@@ -44,14 +44,11 @@ export const TS = {
   // La preuve d'identité (la toile, « Confirmez votre identité ») : le choix d'une méthode (la clé d'accès, l'application, un
   // code de secours hors du plancher), puis son code ; un compte sans clé ni application reçoit un code à son e-mail.
   preuveTitre: "Confirmez votre identité",
-  methodeCle: "Clé d'accès",
   methodeAppli: "Application d'authentification",
   codeSecoursChamp: "Code de secours",
   methodeSecoursSous: "Code à 8 caractères",
   sousAppli: "Code de votre application",
   codeRecu: "Code reçu",
   autreMethode: "Autre méthode",
-  nouveauCodeEnvoyeA: "Nouveau code envoyé à",
-  valider: "Valider",
   sansFacteur: "Ajoutez d'abord une clé d'accès.",
 } as const;

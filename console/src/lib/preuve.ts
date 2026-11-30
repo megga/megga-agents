@@ -41,5 +41,16 @@ export const estRefusSansPreuve = (message: string) => /preuve d'identité atten
 /** Le code d'erreur de Better Auth quand un geste sur les facteurs forts attend une preuve récente (lib/auth.ts). */
 export const PREUVE_ATTENDUE = "PREUVE_ATTENDUE";
 
+/**
+ * L'adresse masquée de la fenêtre de la preuve (la toile, `masque`) : la première lettre, des points, la dernière (au-delà de
+ * deux), puis le domaine : « c•••••e@exemple.ch ».
+ */
+export function masquerAdresse(courriel: string): string {
+  const i = courriel.indexOf("@");
+  if (i < 1) return courriel;
+  const nom = courriel.slice(0, i);
+  return `${nom.charAt(0)}•••••${nom.length > 2 ? nom.slice(-1) : ""}${courriel.slice(i)}`;
+}
+
 /** Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. */
 export type Facteurs = { cle: boolean; code: boolean };

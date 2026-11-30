@@ -26,10 +26,13 @@ export type HabitsCompte = {
   bas: string;
   /** La fenêtre de la preuve (la toile, « Confirmez votre identité ») : la ligne sous le titre, le champ d'un code, une
    *  méthode en ligne et ce qu'elle demande, le lien discret à gauche des actions, une panne dite en clair. */
+  fenetrePreuve: string;
   sous: string;
   champCode: string;
   methode: string;
+  methodeAttente: string;
   methodeSous: string;
+  chevron: string;
   autre: string;
   erreur: string;
 };
