@@ -1,0 +1,194 @@
+# Phase 6, lot 3 : la console sur les outils de la base
+
+Fait le 30.11.2026, sur `megga/base-phase-6-lot-3`, parti de `main` à `f3373605` : les lots 1 (PR 293), 2 (PR 299), 5 (PR 295) et 6 (PR 296) y sont, vérifié par `git merge-base --is-ancestor`. Le plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-6-console-plan/docs/base-cloudflare/phase-6.md) (PR 291), sections 2.1, 3.1, 3.2, 5, 8, 9, 10 et 14.5. Les règles : [prompt.md](prompt.md). Rien n'est déployé, aucun secret posé, aucune ressource Cloudflare créée, aucun accès à Neon. Rien n'est fusionné.
+
+Chaque fait porte sa source : **lu** (le fichier), **mesuré** (la commande, le lieu, la date), **estimé**, **à vérifier**.
+
+## 1. Ce qui est fait
+
+| Fichier | Ce qu'il fait |
+|---|---|
+| `console/hebergement/src/index.js` | `ConsoleConteneur` hérite de `Conteneur` et emprunte les outils de la base (`emprunterOutilsDeLaBase`), comme l'atelier ; la veille, le gel, l'arrêt doux, les chemins internes refusés, l'administration ; `Reserve` et `Exports` exportés |
+| `console/hebergement/wrangler.jsonc` | `RECOPIES_EU`, `EXPORTS_EU`, `VERSION_PORTE` (au lieu de `VERSION`), le déclencheur toutes les 5 minutes, la clé publique des exports (celle de la porte) |
+| `console/hebergement/secrets.sh` | `ADMIN_TOKEN` demandé en masqué ; `CONSOLE_BASE_URL` n'est plus exigée |
+| `console/hebergement/test/` | 44 essais : `index.test.js` (ce que la console faisait et garde), `base.test.js` (neuf), `secrets.test.js`, `outils.js` |
+| `console/amorce/interne.mjs`, `console.mjs` | `/interne/vider` et `/interne/exporter`, servis dans le processus de Next, avant lui ; les flux longs fermés à SIGTERM |
+| `console/amorce/restauration.mjs`, `migration.mjs`, `service.mjs`, `tables.mjs` | les services à part, au contrat de l'amorce (lot 2, section 6) |
+| `console/amorce/amorce.mjs` | une ligne : la santé de la préparation signée `x-megga-amorce` |
+| `console/amorce/test/services.test.mjs`, `neon-essai.ts` | les essais des services et des routes internes ; avec le vrai Litestream, la restauration et la migration de bout en bout |
+| `console/migration/construire.mjs` | l'outil de la migration (lot 6) construit en un fichier pour l'image, par rolldown |
+| `console/Dockerfile`, `.dockerignore`, `.gitignore`, `package.json` | l'outil construit, les services et `sauvegarde/` copiés ; `rolldown` déclaré (même version, 1.2.19) |
+| `console/src/app/interne/inviter/route.ts`, `src/lib/admin/commande.ts` | la route interne de l'invitation d'un superadmin, et le geste partagé avec la commande |
+| `console/scripts/admin-inviter.ts` | le mode en ligne (`CONSOLE_ADMIN_URL`) ; sans base nommée, un refus (R61) |
+| `porte/src/recopie.js` | une liste fermée des tables qu'un compte rendu de migration peut nommer (option `tables`) ; sans elle, rien ne change |
+| `porte/test/outils/serveur-reserve.js` | `RESERVE_TABLES` pour les essais de la console |
+| `scripts/secrets_console.sh` | D9 : l'adresse Neon de la console rangée dans son objet, tapée en masqué |
+| `.github/workflows/deployer-console.yml`, `console.yml` | « garder » ou « remplacer » ; les essais du lot 3 dans l'intégration continue |
+| `docs/console-en-ligne.md`, `console/README.md` | l'administration, les secrets, D9, le déploiement, `admin:inviter` |
+
+Les commits : `00fcd216` (la porte), `659882a1` (l'hébergement), `1d296ee1` (les services et l'image), `787f4df7` (`admin:inviter`), `3867ffbe` (les flux), et ce document.
+
+### 1.1 L'objet de la console
+
+- **L'emprunt** : famille et identifiant `console`, juridiction `eu`, port 3000, santé `/api/sante` (lot 1). `exporter` enveloppe `exporterDUneCellule`. `environnement()` est le seul crochet que `Conteneur` exige.
+- **`recopie()` redéfinie** : la même que celle de `Conteneur`, avec la liste des 25 tables de `console/migration/liste.ts`. C'est elle qui laisse passer le compte rendu de la migration de la console (le blocage trouvé au lot 6, 5.1). Je l'ai posée dans la classe de la console plutôt que dans `porte/src/agent.js` : les PR 35, 38, 39, 41, 42 et 43 de Thomas, ouvertes depuis le 17.11.2026, touchent `agent.js` (garantie 6 de la section 14.4).
+- **`pret()` redéfinie** : la console n'est vérifiée qu'au démarrage, comme avant. `Conteneur.pret()` interroge la santé à chaque requête ; sous l'option B, `/api/sante` interroge aussi Litestream : un aller et retour de plus par page.
+- **`fetch()` redéfinie** : la page d'attente pour tous sous le gel et pendant un arrêt doux ; une visite n'attend la console qu'une minute (le démarrage de `Conteneur` peut en prendre trois) ; une réponse de l'amorce (`x-megga-amorce`) devient la page d'attente.
+- **`redemarrer()` redéfinie** : à l'alarme, en douceur, et jamais sous le gel, une restauration ou une migration (comme l'atelier). Celle de `Conteneur` aurait arrêté le service « migration » si une personne avait reposé l'adresse Neon pendant une migration.
+- **`poserSecrets()` redéfinie** (D9) : `DATABASE_URL` et `DATABASE_URL_NEON` seulement, une adresse `postgres://` directe (jamais « -pooler », R38) ; sur Neon, un redémarrage pour la prendre ; sous l'option B, aucun.
+
+### 1.2 L'environnement
+
+| Cas | `CONSOLE_BASE_URL` | `INTERNE_TOKEN` | Ce qui démarre |
+|---|---|---|---|
+| Neon, adresse rangée dans l'objet (D9) | celle de l'objet | si `ADMIN_TOKEN` est posé | la console sur Neon |
+| Neon, avant D9 | le secret du Worker d'aujourd'hui | si `ADMIN_TOKEN` est posé | la console sur Neon, comme aujourd'hui |
+| Neon, aucune adresse | | | rien : la page d'attente, « secrets manquants : CONSOLE_BASE_URL » |
+| Option B | jamais, même si le secret du Worker ou `DATABASE_URL_NEON` existent | exigé (sans `ADMIN_TOKEN`, rien ne démarre) | l'amorce, Litestream, la console |
+
+`BETTER_AUTH_SECRET` reste exigé dans tous les cas. Déployer ce lot avant de poser `ADMIN_TOKEN` ne casse donc pas la console sur Neon.
+
+### 1.3 Les chemins internes
+
+- **Au bord** : le Worker répond 404 à `/interne` et `/interne/…`, lu tel quel et décodé, les barres doublées comptées pour une, sans tenir compte de la casse ; l'objet n'est pas joint. L'en-tête `x-megga-interne` d'un visiteur est retiré de toute requête transmise.
+- **Dans le conteneur** : `/interne/vider` et `/interne/exporter` sont servis par `amorce/interne.mjs` dans le processus de Next, avant lui (il se place sur l'événement `request` des serveurs HTTP du processus) ; `/interne/inviter` est une route de Next. Les trois exigent le jeton interne, comparé en temps constant ; sans lui, 404.
+- **La santé de l'amorce** répond 503 à toute adresse pendant la préparation ; elle porte maintenant `x-megga-amorce: preparation`, et l'objet ne la transmet jamais à une visite (sa raison ne sort pas). `/api/sante` de la console reste publique : `docs/console-en-ligne.md` s'en sert pour vérifier un déploiement.
+
+### 1.4 L'arrêt doux et les flux longs
+
+Next 16 sort sous SIGTERM après `server.close()`, qui attend toutes les requêtes en cours (lu, `next/dist/server/lib/start-server.js`). Un flux de CopilotKit ouvert le retiendrait au-delà des 45 s de Litestream, puis des 60 s de la porte, qui ferait `destroy()`, sans dernière recopie.
+- **`/interne/vider`** (l'arrêt doux de la porte le demande avant SIGTERM) : les flux longs sont fermés (une réponse en `text/event-stream`, ou une route de CopilotKit), les autres requêtes ont 20 s pour finir ; la réponse dit `{en_cours, fermes, restants, ms}`, et l'objet la journalise (`console_vider`).
+- **À SIGTERM** (relayé par Litestream ; aussi celui d'un déploiement « remplacer », sans vidage) : les flux fermés tout de suite, ce qui reste coupé 20 s plus tard. Budget : Next sort en 20 s au plus, Litestream fait sa dernière recopie (15 s au plus), le tout dans ses 45 s, sous les 60 s de la porte.
+- L'objet journalise chaque arrêt (`console_arret` : la raison, doux ou non, les durées).
+
+### 1.5 La veille (D5)
+
+L'alarme passe toutes les 4 minutes, sous le gel aussi (sans rien relancer). Hors gel : le redémarrage demandé, puis la console allumée (relancée si elle s'est arrêtée), puis sous l'option B l'écart de recopie lu sur `/api/sante` (`base_sli`, compté par jour : actuel, max, échantillons, ratés), l'export du jour, la suppression des lignées abandonnées, les alertes de la base. En échec, l'alarme revient plus tôt (1, puis 2 minutes) et l'alerte « veille » est notée. Le déclencheur du Worker (toutes les 5 minutes) repose une alarme perdue (`veillerBase`). La console est donc allumée en permanence, sur Neon comme sous l'option B.
+
+### 1.6 L'administration
+
+Par le jeton `ADMIN_TOKEN` du Worker de la console (le sien) : `GET /admin/console/base`, `POST …/base/geler|degeler|acquitter|migrer|revenir|restaurer|exporter`, `GET …/base/exports[/<genre>/<nom>]`, `PUT /admin/console/secrets`, `POST /admin/console/inviter`. Les routes sont celles de la porte pour l'atelier, réécrites pour un objet unique ; la sûreté est dans les méthodes de l'objet, empruntées. Avant toute action, l'objet doit tourner le code de ce déploiement (409 sinon). Chaque action entre au journal de la console, jamais une adresse ni un lien. Un essai vérifie qu'aucune page de Next ne prend `/admin/console`.
+
+### 1.7 Les services à part
+
+- **`restauration.mjs`** : l'état local effacé ; la base rendue à un instant (Litestream, depuis la lignée source, le TXID jamais au-dessus de son témoin) ou depuis un export (`console/sauvegarde`, la clé de données reçue avec le secret, sur l'entrée standard) ; le registre rejoué ; la recopie dans la lignée neuve (Litestream sans `-exec`, `POST /sync` avec `wait` jusqu'à ce que le TXID recopié atteigne le local), Litestream arrêté en douceur ; le compte rendu `{ok, txid, duree_s, effacees, txid_source, lignes}` à `/_restauration`.
+- **`migration.mjs`** : la copie (l'outil du lot 6, `copier`, le registre sur son entrée), puis la recopie ; la vérification (une vraie restauration, puis `verifier` avec les empreintes de la copie) ; le retour (la restauration, le registre rejoué, puis `revenir`). L'adresse Neon ne passe qu'à l'outil, par son environnement ; la raison d'un refus remonte seule (la dernière ligne JSON de sa sortie d'erreur), jamais sa sortie entière.
+- **Un refus** est rendu à l'objet avec sa raison, le conteneur sort en 3 ; un SIGTERM sort en 0 sans compte rendu (l'objet conclut à l'arrêt du conteneur). Le modèle, cas par cas : `noyau/amorce.py`.
+
+### 1.8 L'image
+
+La sortie autonome de Next ne porte pas l'outil du lot 6 (mesuré : ni `better-auth`, ni `kysely`, ni les sources TypeScript ; `pg` y est). `migration/construire.mjs` le construit en un fichier à l'étage de construction (rolldown, déjà dans le verrou de la console par Vitest, maintenant déclaré), `pg` laissé dehors : empaqueté, sa classe `Pool` casse (mesuré, section 2). L'image copie l'outil (`amorce/outils/migration.mjs`), les services (`amorce/*.mjs`) et `sauvegarde/*.mjs`.
+
+### 1.9 `admin:inviter`
+
+Avec `CONSOLE_ADMIN_URL`, la commande demande l'invitation au Worker ; l'objet appelle `/interne/inviter` ; la console la crée dans sa base, où qu'elle soit (Neon ou l'option B), et rend le lien. Le geste entre au journal comme avant (`invitations.commande`). Sans `CONSOLE_ADMIN_URL`, la commande ouvre la base nommée (`CONSOLE_BASE` ou `CONSOLE_BASE_URL`), comme avant, pour les essais et les parcours ; sans aucune, elle refuse (R61). `src/lib/auth.ts` n'est pas touché.
+
+### 1.10 Le déploiement
+
+`deployer-console.yml` demande « garder » (`--containers-rollout=none`, le Worker seul) ou « remplacer » (`immediate`, l'image construite), comme le flux de la porte ; « à choisir » arrête tout.
+
+## 2. Mesuré
+
+Le 30.11.2026, sur le Mac de Julien (macOS, arm64), Node 26.13.0, sauf mention. Dans l'image : Node 24.22.1, `linux/amd64` émulé par colima (6 Go, 4 processeurs), Litestream 0.5.18 de l'image. Postgres : un conteneur `postgres:17` jetable de ce poste (`pg-lot3-console`), jamais Neon.
+
+| Fait | Comment | Résultat |
+|---|---|---|
+| La porte | `cd porte && npm test` | 292 sur 292, ses essais inchangés |
+| L'hébergement | `cd console/hebergement && npm test` | 44 sur 44 |
+| Le paquet du Worker | `npx wrangler deploy --dry-run --containers-rollout=none` | 228,15 Kio, 60,25 Kio compressés (avant : 9,53 Kio, 3,75 Kio) : les modules de la porte et la liste des tables |
+| La console | `npm run typecheck`, `npm run lint`, `npm test` | propres ; 844 essais passent, 3 sautés |
+| La console sur Postgres | la même suite, `CONSOLE_ESSAI_MOTEUR=postgres` | 870 passent, 3 sautés |
+| L'amorce sur ce poste | `node --test "amorce/test/*.test.mjs"` (sans Litestream) | 56 passent, 2 sautés (ceux qui demandent Litestream) |
+| `pg` empaqueté | l'outil construit avec `pg` dedans, puis lancé | « Class extends value #<Object> is not a constructor or null » (`pg-pool`) ; `pg` laissé dehors : un refus propre, `connexion : ECONNREFUSED` |
+| L'outil construit | `node migration/construire.mjs` | 3 053 218 octets, 182 à 207 ms |
+| Les essais de la commande du lot 6, sur l'outil construit | `MIGRATION_OUTIL=… node … --test --test-name-pattern="la commande" migration/essais/gardes.test.ts`, NODE_ENV à production et CONSOLE_IMAGE à 1, Postgres 17 | 2 sur 2 : l'usage, aucune adresse dans une raison, puis copier, verifier et revenir sans écart (594 ms et 965 ms, contre 1 354 ms et 1 978 ms sous le chargeur) |
+| `next build` sur ce poste, une base locale neuve | `npm run build` | une fois en échec (`NEXT_PRERENDER_INTERRUPTED` sur `/api/clone/accueil`), puis vert (section 7, point 6) |
+| La construction de l'image | `docker build` d'un Dockerfile d'essai hors du dépôt, identique sauf l'étage de construction en arm64 natif (lot 2, section 3) | 2 min 42 s, `next build` 41,7 s, l'outil 0,7 s ; 585 Mo ; couches : l'outil 3,07 Mo, l'amorce 94,2 Ko, la sauvegarde 57,3 Ko |
+| Les contrôles du job `image`, rejoués | la même image | santé `{"ok":true,"revision":"lot3-essai"}`, `/connexion` 200, `node`, Litestream 0.5.18, `/data` à `node` ; l'outil répond 2 à un usage faux ; les versions annoncées `[1,2,3]` ; la sauvegarde et `pg` se chargent |
+| Les services, dans l'image | `docker run … --test amorce/test/services.test.mjs`, le vrai Litestream | 12 sur 12 en 28,4 s : la restauration à un instant (le service en 3,76 s), puis la bascule et la console qui y retrouve tout ; la restauration depuis un export chiffré par la vraie entrée des exports, la clé de données ouverte comme sur le poste de la clé, ligne pour ligne |
+| La migration de bout en bout, dans l'image | le même essai, `--network container:pg-lot3-console`, l'outil de l'image | copie 5,1 s, vérification après une vraie restauration 3,6 s, retour 3,8 s ; aucun écart ; ni le mot de passe ni l'adresse dans les journaux ; Neon retrouve ses lignes |
+| La suite de l'amorce du lot 2, dans l'image | `docker run … --test` sur ses trois fichiers | 57 sur 58 : l'essai « saute sa dernière recopie » en échec, « database is locked » à l'ouverture de sa fausse console (section 7, point 4) ; corrigé, puis 3 passes sur 3 |
+| `console.mjs` à SIGTERM, une console à la Next | essai, sur ce poste puis dans l'image | le flux fermé en 1 ms (6 ms dans l'image) ; une requête qui ne finit pas coupée au délai (1 s pour l'essai) ; la sortie en 1 009 ms (1 038 ms), code 0 ; avec `/interne/vider` d'abord : 54 ms puis la sortie en 2 ms (69 et 16 ms) |
+| **L'arrêt doux de la vraie console**, sous le vrai Litestream | un scénario de la session, hors du dépôt : l'image, la réserve de la porte dans le même conteneur, des données fabriquées | quatre passages : prête en 6,3 à 8,9 s ; une inscription, 200 ; `/interne/vider` 6 à 11 ms ; de SIGTERM à la sortie 115 à 314 ms ; code 0, « litestream shut down » ; au redémarrage, la restauration en 0,42 à 0,66 s, et la connexion du même compte, 200 |
+| **L'export réel** | le même scénario, `POST /interne/exporter` avec le jeton | 200 en 246 à 360 ms, environ 11 Ko, 10 lignes, par la vraie entrée des exports ; sans le jeton, 404 |
+| **L'invitation par la vraie console** | le même scénario, l'image finale, `POST /interne/inviter` avec le jeton | 200 et le lien d'une invitation superadmin ; sans le jeton, 404 |
+
+## 3. Estimé et à vérifier
+
+- **À vérifier au lot 7, sur le banc** : l'interception `r2.megga.internal` et `exports.megga.internal` posée par un second Worker (celui de la console) et vue par le `fetch` de Node ; l'alarme et le déclencheur sur la plateforme ; le temps d'un réveil après un déploiement « remplacer » ; l'arrêt doux chronométré avec un vrai flux de CopilotKit ouvert ; un déploiement « remplacer » pendant une écriture de sécurité (l'essai 7 du plan).
+- **À vérifier au lot 7** : `interne.mjs` se place sur l'événement `request` des serveurs HTTP du processus. Next 16.4.6 n'en a qu'un, en HTTP (lu, mesuré dans l'image). Une version de Next qui servirait autrement ferait perdre l'export et le vidage sans bruit, jusqu'à l'alerte `base_export` (26 heures). Le flux ne l'essaie pas sur la vraie console : seulement le scénario de cette session.
+- **Estimé** : l'export tourne dans le processus de Next ; `VACUUM INTO` est synchrone et bloque la console le temps de la copie : environ 60 ms par Mo (lot 5, mesuré), quelques millisecondes pour la base d'aujourd'hui. À reprendre si la base dépasse quelques dizaines de Mo.
+- **Estimé** : la migration chez Neon prendra quelques secondes de plus que les mesures ci-dessus (la latence vers `eu-central-1`, lot 6, section 3). Les durées de la section 2 sont émulées : un vrai amd64 est plus rapide.
+- **Estimé** : la console toujours allumée, environ 7 dollars par mois (plan, section 5), dès ce lot déployé, sur Neon aussi.
+- **À vérifier au premier déploiement** : la construction de l'image par wrangler sur un vrai amd64 (rolldown et ses liaisons pour `linux-x64-gnu`, installées par `npm ci --ignore-scripts`). Le job `image` du flux le fait à chaque PR.
+
+## 4. Les critères du lot (plan, 3.2, 7 et 10)
+
+| Critère | Tenu ? |
+|---|---|
+| `ConsoleConteneur` hérite de `Conteneur` et emprunte les outils, comme l'atelier | oui, et un essai vérifie que chaque outil emprunté lit ce qui existe dans la classe |
+| Les interceptions `r2.megga.internal` et `exports.megga.internal` à côté de `courriel.interne` | oui (essai) ; sur la plateforme, au lot 7 |
+| `wrangler.jsonc` : `CONSOLE`, `RECOPIES_EU`, `EXPORTS_EU`, `VERSION_PORTE`, l'alarme, `Reserve` et `Exports` | oui (`--dry-run`) ; l'alarme est le déclencheur, l'alarme d'un objet n'a pas de réglage |
+| La veille des clients (D5) | oui (essais) |
+| L'arrêt doux : `/interne/vider` au jeton, les flux longs fermés, 45 s et 60 s chronométrés | oui ; chronométré dans l'image : 121 à 325 ms sans flux, la sortie au délai avec une requête bloquée |
+| Le gel : la page d'attente pour tous | oui (essai, sur les deux adresses) |
+| `/interne/*` et la santé de l'amorce refusés depuis Internet | oui (essais) |
+| Les routes d'administration, l'invitation d'un superadmin, la pose masquée de l'adresse Neon (D9) | oui (essais, et la route interne dans la vraie console) |
+| `SECRETS_REQUIS` : `CONSOLE_BASE_URL` ni exigée ni remise sous l'option B | oui (essais) |
+| `deployer-console.yml` : « garder » ou « remplacer » | oui ; essayé au premier déploiement seulement |
+| `restauration.mjs` et `migration.mjs` au contrat de l'amorce ; les dossiers et paquets dans l'image | oui (essais avec le vrai Litestream, dans l'image) |
+| Les essais de la porte inchangés et verts | oui, 292 sur 292 |
+
+## 5. Les risques
+
+| N° | Risque | Ce qui change |
+|---|---|---|
+| R61 | `admin:inviter` écrit ailleurs après la bascule | **fermé** : en ligne, la route ; sans base nommée, un refus |
+| R65 | un déploiement « immediate » remplace la console pendant une écriture | **réduit** : « garder » quand l'image ne change pas ; sinon les flux fermés et la dernière recopie à SIGTERM ; les écritures critiques confirmées au lot 4 |
+| R68 | un changement de `porte/src` casse la console | inchangé : `console.yml` se relance sur `porte/src/**`, et ses essais lisent la vraie porte |
+| R71 | `/interne/*` transmis depuis Internet | **fermé** : refus au bord, en-tête retiré, jeton dans le conteneur |
+| neuf | l'interception de `request` dans le processus de Next ne voit plus les requêtes (une autre façon de servir dans une version future de Next) | faible ; fort (ni export ni vidage) ; le scénario de la vraie console à chaque montée de Next, au lot 7 en essai du banc |
+| neuf | le premier déploiement de ce lot en « garder » | certaine sans parade : l'image change (l'amorce, l'outil) ; le déroulé 13 dit « remplacer » (lot 8) |
+| neuf | un `ADMIN_TOKEN` de la console égal à celui de la porte : la porte saurait tirer le jeton interne de la console | faible ; moyen ; une valeur à part, dite dans `secrets.sh` et `docs/console-en-ligne.md` |
+| neuf | une requête de plus de 20 s coupée à l'arrêt (un export d'une grosse base) | faible aujourd'hui ; faible : l'export se réessaie à l'alarme suivante |
+
+## 6. Ce qui attend les lots 4, 7 et 8
+
+**Lot 4 (les écritures de sécurité, le registre)** :
+- `confirmer()` dans `console/src/lib/donnees/recopie.ts` (la socket y est), puis un seul appel dans `auth.ts` (le crochet `after`), en dernier (plan, section 12) ;
+- `amorce/effacements.mjs`, au contrat du lot 2 ;
+- **une question de conception** : la suppression d'un compte se fait dans la console, le registre vit dans l'objet. Il faut un chemin du conteneur vers l'objet (une interception de plus, ou une route de la réserve), écrit avant l'effacement, comme pour les clients (`effacerPersonne` inscrit d'abord) ;
+- la décision du lot 5 : fermer toutes les sessions après une restauration.
+
+**Lot 7 (le banc)** : la section 3 ; l'essai 7 du plan ; le scénario de la vraie console (cette session) à reprendre en essai du banc ; la durée d'un export dans Next sous charge.
+
+**Lot 8 (le déroulé 13)** : avant tout, `ADMIN_TOKEN` posé (`secrets.sh`) et gardé dans le trousseau ; le premier déploiement de ce lot en « remplacer », aux heures creuses ; puis D9 (`scripts/secrets_console.sh`, l'adresse directe) ; puis le gel, `scripts/droits_neon_console.py retirer`, `…/base/migrer`, la lecture du compte rendu, le dégel.
+
+## 7. Le mode de défaillance que j'aurais manqué
+
+Cherché en attaquant le lot avant ce compte rendu. Les huit premiers sont corrigés.
+
+1. **Une visite pendant l'arrêt doux aurait attendu jusqu'à 60 s**, puis un démarrage : `Conteneur.pret()` attend la fin d'un arrêt. Elle voit maintenant la page d'attente tout de suite (essai).
+2. **`Conteneur.fetch()` interroge la santé à chaque requête.** Pour la console, chaque page aurait payé un aller et retour, et sous l'option B un appel à Litestream. Gardé : la vérification au démarrage seulement.
+3. **`Conteneur.redemarrer()` aurait arrêté le service « migration »** si l'adresse Neon avait été reposée pendant une migration. Gardé comme l'atelier, et différé à l'alarme (essai).
+4. **Un essai du lot 2 échouait parfois** dans l'image : sa fausse console s'ouvrait sans `MEGGA_RECOPIE`, donc sans `busy_timeout`, et tombait sur le verrou que Litestream prend en commençant à suivre la base (le défaut 6 du lot 2). La console de production n'a pas ce défaut ; l'essai la suit maintenant.
+5. **L'outil de la migration n'aurait pas tourné dans l'image** : absent de la sortie autonome ; et `pg` empaqueté casse. Construit à part, `pg` dehors, essayé dans l'image sous NODE_ENV à production.
+6. **J'ai d'abord éprouvé une image construite avant la route de l'invitation** : 404 dans le scénario. Reconstruite et éprouvée de nouveau. La leçon du lot 2 tient : construire l'image en dernier, après le dernier changement.
+7. **Le compte rendu de la migration de la console était refusé par la porte** (trouvé au lot 6) : corrigé dans `recopie.js` seulement, sans toucher `agent.js`, où Thomas a des PR ouvertes.
+8. **La santé de l'amorce aurait pu sortir vers une visite** (sa raison : « restauration en retard sur le témoin… ») si le conteneur était relancé entre deux requêtes : signée, et remplacée par la page d'attente.
+
+Ce qui reste ouvert :
+
+9. **`next build` sur une base locale neuve** a échoué une fois sur ce poste (`NEXT_PRERENDER_INTERRUPTED`, neuf ouvriers qui créent ensemble `.donnees/console.sqlite`), puis réussi. Ce n'est pas ce lot (`main` tel quel) ; la construction de l'image part toujours d'une base neuve (`.donnees` est exclu), avec moins d'ouvriers. À suivre si le job `image` le montre.
+10. **La contradiction avec le plan** : il disait « la console sert `/interne/vider` ». Elle le sert, mais par l'amorce dans le processus de Next (`console.mjs`), pas par son code : seule cette place voit toutes les requêtes en cours et peut fermer les flux. `/interne/inviter`, lui, est une route de Next : il lui faut le code de la console.
+11. **Le coût caché** : la console est allumée en permanence dès ce lot déployé, sur Neon aussi (D5) ; et le paquet du Worker grossit de 9,5 à 228 Kio (les modules de la porte).
+
+## 8. Ce que Julien doit décider
+
+1. **Le changement de `porte/src/recopie.js`** (une liste fermée de tables, sans effet sur la porte, ses essais inchangés et verts, la porte pas redéployée), comme D8 pour le lot 1 : d'accord ?
+2. **`ADMIN_TOKEN` de la console** : une valeur à part de celle de la porte (recommandé).
+3. **`admin:inviter` sans base nommée refuse** (R61) : sur un poste, il faut maintenant `CONSOLE_BASE=.donnees/console.sqlite`. D'accord ?
+4. **20 s pour les requêtes en cours à l'arrêt** : au-delà, elles sont coupées pour que la dernière recopie se fasse.
+5. **`rolldown` déclaré** dans les dépendances de développement de la console : la construction de l'image en dépend.
+
+Rien n'est fusionné ni déployé : seulement sur « Fusionne et déploie » de Julien.
