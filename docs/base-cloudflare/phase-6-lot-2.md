@@ -185,8 +185,8 @@ L'amorce exporte ses outils pour ces commandes : `restaurer`, `lireEffacements`,
 
 ## 9. Ce que Julien doit décider
 
-- **La garde par `CONSOLE_IMAGE=1`** (l'image seule) et l'échappatoire `CONSOLE_BASE` : le job `image` en dépend désormais. D'accord ?
-- **`busy_timeout` sous l'option B seulement**, au lieu de partout (section 5) : un écart au plan, imposé par `next build`. D'accord ?
+- **La garde par `CONSOLE_IMAGE=1`** (l'image seule) et l'échappatoire `CONSOLE_BASE` : le job `image` en dépend désormais. **Validé par Julien le 30.11.2026.**
+- **`busy_timeout` sous l'option B seulement**, en tout premier, au lieu de partout (section 5) : un écart au plan, imposé par `next build`. **Validé par Julien le 30.11.2026.**
 - **Le défaut latent du noyau** (la première seconde, section 5) : une suite à part, à ouvrir quand tu veux.
 - **L'ordre des PR** : celle-ci, celle du lot 5 (PR 295) et celle du lot 6 (PR 296) touchent `console.yml`. La ligne des chemins est identique à celle du lot 5 ; les trois changent des endroits différents du fichier. Aucun conflit attendu, à revoir à la fusion de la deuxième.
 
