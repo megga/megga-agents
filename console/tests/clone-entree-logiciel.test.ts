@@ -1,13 +1,15 @@
 import { isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Conversation } from "@/app/clone/(logiciel)/conversation";
+import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
 import { Panne } from "@/components/clone/etats";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
 
-const etat = vi.hoisted(() => ({ accueil: null as unknown }));
+const etat = vi.hoisted(() => ({ accueil: null as unknown, entetes: new Headers(), lectures: 0 }));
+vi.mock("next/headers", () => ({ headers: async () => etat.entetes }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
@@ -17,7 +19,7 @@ vi.mock("@/lib/clone-garde", () => ({
   gardeClone: async () => ({ etape: "pret", utilisateur: "u1", prenom: "Camille", lien: { titulaire: "t1", zone: "europe" }, deuxFacteurs: false }),
 }));
 vi.mock("@/lib/clone-profil", () => ({
-  etatDuClone: async () => etat.accueil,
+  etatDuClone: async () => (etat.lectures++, etat.accueil),
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
 }));
 
@@ -48,5 +50,28 @@ describe("l'entrée du logiciel", () => {
   it("dit la panne quand la porte ne répond pas, sans rediriger", async () => {
     etat.accueil = null;
     expect((await ecran())?.type).toBe(Panne);
+  });
+});
+
+describe("la mise en page du logiciel", () => {
+  const coquille = () => CoquilleLogiciel({ children: null, reglages: null } as never);
+
+  it("décide l'onboarding pour la conversation, avant la page (l'en-tête posé par le proxy)", async () => {
+    etat.entetes = new Headers({ "x-megga-conversation": "1" });
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    await expect(coquille()).rejects.toThrow("redirect:/clone/premiers-pas");
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    expect(isValidElement(await coquille())).toBe(true);
+    // La porte muette : le logiciel s'ouvre, la page dira la panne.
+    etat.accueil = null;
+    expect(isValidElement(await coquille())).toBe(true);
+  });
+
+  it("ne lit pas l'état de la porte pour les autres écrans du logiciel", async () => {
+    etat.entetes = new Headers();
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    etat.lectures = 0;
+    expect(isValidElement(await coquille())).toBe(true);
+    expect(etat.lectures).toBe(0);
   });
 });
