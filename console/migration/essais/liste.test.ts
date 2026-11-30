@@ -1,0 +1,62 @@
+// La liste explicite (liste.ts) est exactement le schéma que crée le code de la console, sous SQLite et sous Postgres : une
+// table ou une colonne ajoutée à la console fait échouer cet essai, avant de faire refuser une migration. Et ses comptes
+// sont ceux mesurés chez Neon le 30.11.2026 (docs/base-cloudflare/mesures/console-neon-2026-11-30.json).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { basePostgres } from "@/lib/donnees/postgres";
+import { TABLES } from "../liste";
+import { creerParLeCode, lireSchemaSqlite, ouvrirLocale } from "../locale";
+import { lireSchemaPostgres, sessionDeLecture } from "../postgres";
+import { ecartsDeSchema } from "../schema";
+import { SANS_POSTGRES, creerParLeCodeSur, dossierTemporaire, nouvelleBaseNeon } from "./aides";
+
+// Le nombre de colonnes de chaque table, mesuré chez Neon le 30.11.2026 (colonnes_par_table, en lecture seule, le catalogue seul).
+const COLONNES_CHEZ_NEON: Record<string, number> = {
+  clone_support: 3, agent: 8, clone_appareil: 3, admin_journal: 8, usage_agent: 3, passkey: 11, clone_compte: 4, compte_photo: 5,
+  admin_clone_relance: 3, clone_code: 4, account: 13, clone_adresse: 6, user: 12, twoFactor: 7, compte_connexion: 2, admin_semis: 1,
+  admin_membre: 7, compte_fournisseur: 5, clone_activite_attente: 4, verification: 6, session: 14, admin_invitation: 13, clone_depart: 4,
+  admin_role: 7, clone_demande: 2,
+};
+
+test("la liste a les comptes mesurés chez Neon : 25 tables, leurs colonnes, 119 textes, 17 dates, 12 entiers, 6 booléens, une identité", () => {
+  const genres: Record<string, number> = {};
+  for (const t of TABLES) for (const [, g] of t.colonnes) genres[g] = (genres[g] ?? 0) + 1;
+  assert.equal(TABLES.length, 25);
+  assert.deepEqual(genres, { texte: 119, date: 17, entier: 12, booleen: 6, identite: 1 });
+  assert.deepEqual(Object.fromEntries(TABLES.map((t) => [t.nom, t.colonnes.length])), COLONNES_CHEZ_NEON);
+  assert.equal(new Set(TABLES.map((t) => t.nom)).size, 25);
+  assert.deepEqual(TABLES.filter((t) => !t.cle.length).map((t) => t.nom), ["clone_demande"]);
+});
+
+test("le code de la console crée exactement la liste sous SQLite", async () => {
+  const d = dossierTemporaire();
+  try {
+    await creerParLeCode(d.chemin("base.db"));
+    const db = ouvrirLocale(d.chemin("base.db"), true);
+    try {
+      assert.deepEqual(ecartsDeSchema(lireSchemaSqlite(db), "sqlite"), []);
+    } finally {
+      db.close();
+    }
+  } finally {
+    d.effacer();
+  }
+});
+
+test("le code de la console crée exactement la liste sous Postgres", { skip: SANS_POSTGRES }, async () => {
+  const neon = await nouvelleBaseNeon();
+  try {
+    const b = basePostgres(neon.url);
+    await creerParLeCodeSur(b);
+    await b.fermer();
+    const c = await sessionDeLecture(neon.url);
+    try {
+      assert.deepEqual(ecartsDeSchema(await lireSchemaPostgres(c), "postgres"), []);
+    } finally {
+      await c.end();
+    }
+  } finally {
+    await neon.fermer();
+  }
+});
