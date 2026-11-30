@@ -153,7 +153,8 @@ def g1_delai(b: Banc, cellule: str, tuer_apres_s: int = 60) -> dict:
             break
         time.sleep(30)
     r["relances"] = essais
-    r["dans_la_base"] = b.appel(cellule, "compter", {"personne": "patient-g1"})
+    # Les comptes seulement : compter rend aussi les textes reçus (pour R45), qui ne sortent pas.
+    r["dans_la_base"] = {k: v for k, v in b.appel(cellule, "compter", {"personne": "patient-g1"}).items() if k != "textes"}
     r["attendu"] = acquittes + sum(1 for x in essais if x["statut"] == 200) + (1 if sonde and sonde["acquitte"] else 0)
     e = b.appel(cellule, "etat")
     r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160], "resolue": bool(a.get("resolue"))} for a in (e.get("alertes") or [])][-6:]

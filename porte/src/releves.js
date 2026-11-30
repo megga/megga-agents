@@ -145,6 +145,10 @@ export function joursARelire(reussi, maintenant) {
 export async function releverSiDu(objetClient, port, jeton, maintenant = Date.now()) {
   const stock = objetClient.ctx.storage;
   if (maintenant - ((await stock.get("releve_le")) ?? 0) < RELEVE_MS) return false;
+  // R46 : le nom gardé par l'objet, jamais ctx.id.name seul (absent pour un objet joint par idFromString). Sans lui, rien
+  // n'est marqué ni demandé au conteneur : le passage suivant réessaie.
+  const client = await objetClient.nom().catch(() => undefined);
+  if (!client) return false;
   // L'essai compte, réussi ou non : un conteneur qui ne rend pas son relevé n'est pas relancé à chaque alarme.
   await stock.put("releve_le", maintenant);
   try {
@@ -155,7 +159,7 @@ export async function releverSiDu(objetClient, port, jeton, maintenant = Date.no
     if (texte.length > TAILLE_MAX) throw new Error("relevé trop gros");
     const releve = nettoyer(JSON.parse(texte));
     if (!releve) throw new Error("relevé mal formé");
-    await ranger(objetClient.env.ANNUAIRE, objetClient.ctx.id.name, releve, await objetClient.etat(), maintenant);
+    await ranger(objetClient.env.ANNUAIRE, client, releve, await objetClient.etat(), maintenant);
     await stock.put("releve_reussi", maintenant);
     // Les SLI de la base, pour les alertes de l'objet (src/alertes.js, alertesDeLaBase).
     if (releve.base) await stock.put("base_sli", { ...releve.base, quand: maintenant });

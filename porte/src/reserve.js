@@ -699,7 +699,13 @@ export function objetDe(env, props) {
   const t = OBJETS[`${props?.famille}/${props?.juridiction}`];
   const espace = t && env[t.liaison]?.jurisdiction(t.juridiction);
   if (!espace || !props?.objet) throw new Error("objet introuvable");
-  return espace.get(espace.idFromString(props.objet));
+  // R46 : par son nom, jamais par idFromString. Un objet joint par idFromString n'a pas de nom (ctx.id.name : documentation de
+  // Cloudflare, Durable Objects, api/id) ; et sur le banc, l'instance est restée sans nom toute sa vie quand c'était son
+  // premier appel (phase-4.md, 5.13). Le nom des props (props.identifiant) doit redonner props.objet : sinon, refus
+  // (jamais un autre objet).
+  const id = typeof props.identifiant === "string" && props.identifiant ? espace.idFromName(props.identifiant) : null;
+  if (!id || id.toString() !== props.objet) throw new Error("objet introuvable");
+  return espace.get(id);
 }
 
 /** Le seau d'un usage (recopies ou exports) dans la juridiction des props. */

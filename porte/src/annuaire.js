@@ -11,7 +11,8 @@ export async function clientParNumero(db, numeroId) {
 }
 
 export async function clientParId(db, id) {
-  if (!ID.test(String(id)) || identifiantReserve(id)) return null;
+  // R46 : un nom absent n'est jamais le mot « undefined », qui a la forme d'un identifiant.
+  if (!ID.test(String(id ?? "")) || identifiantReserve(id)) return null;
   const l = await db.prepare("SELECT id, zone, config FROM clients WHERE id = ? AND actif = 1").bind(id).first();
   return l ? { id: l.id, zone: l.zone, config: l.config } : null;
 }
@@ -65,7 +66,7 @@ export async function inscrire(db, id, { version, config } = {}) {
  * l'option B seulement : une cellule sur Neon ne lit jamais cette colonne. Rend la valeur, ou null.
  */
 export async function incarnationDe(db, id) {
-  if (!ID.test(String(id))) throw new Error("identifiant");
+  if (!ID.test(String(id ?? ""))) throw new Error("identifiant");
   const l = await db.prepare("SELECT incarnation FROM clients WHERE id = ?").bind(id).first();
   if (!l) throw new Error("client inconnu");
   return l.incarnation ?? null;
@@ -73,7 +74,7 @@ export async function incarnationDe(db, id) {
 
 /** Inscrit l'incarnation tirée par l'objet, seulement si la colonne est vide ou porte déjà la même. */
 export async function inscrireIncarnation(db, id, incarnation) {
-  if (!ID.test(String(id)) || !/^[0-9a-f]{32}$/.test(String(incarnation))) throw new Error("incarnation");
+  if (!ID.test(String(id ?? "")) || !/^[0-9a-f]{32}$/.test(String(incarnation))) throw new Error("incarnation");
   const r = await db
     .prepare("UPDATE clients SET incarnation = ? WHERE id = ? AND (incarnation IS NULL OR incarnation = ?)")
     .bind(incarnation, id, incarnation)

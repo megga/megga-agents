@@ -37,8 +37,9 @@ export const HOTE_RESERVE = "r2.megga.internal";
 export const HOTE_EXPORTS = "exports.megga.internal";
 export const CHEMIN_BASE = "/data/base.db";
 export const FAMILLES = new Set(["clients", "atelier", "console"]);
-// Les identifiants réservés de l'annuaire (plan, 5.2) : jamais un client.
-export const IDENTIFIANTS_RESERVES = new Set(["megga", "atelier", "console", "neon"]);
+// Les identifiants réservés de l'annuaire (plan, 5.2) : jamais un client. « undefined » et « null » aussi : un nom absent
+// écrit en toutes lettres n'est jamais pris pour un client (R46).
+export const IDENTIFIANTS_RESERVES = new Set(["megga", "atelier", "console", "neon", "undefined", "null"]);
 // La juridiction vient de la classe de l'objet, traduite en liaisons R2 par cette table fermée.
 export const LIAISONS = {
   eu: { recopies: "RECOPIES_EU", exports: "EXPORTS_EU" },
