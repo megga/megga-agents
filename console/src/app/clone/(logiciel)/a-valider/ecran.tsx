@@ -238,7 +238,7 @@ function CarteAValider({
         ? TC.modifieConfirmer
         : (TC.confirmer[estEvenement(c.apercu) && c.apercu.avec.length ? "invitation" : c.outil] ?? TC.confirmer.autre);
   return (
-    <div className={cadre(false)} data-testid={`carte-${c.id}`}>
+    <div className={cadre} data-testid={`carte-${c.id}`}>
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 text-[15px] font-medium">{phrase(c.apercu)}</b>
         {cause && (

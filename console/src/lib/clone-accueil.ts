@@ -8,7 +8,7 @@ export const SERVICES = ["gmail", "google_agenda", "outlook", "outlook_agenda"] 
 export const FOURNISSEURS = ["google", "microsoft"] as const;
 export type Fournisseur = (typeof FOURNISSEURS)[number];
 export const fournisseurDe = (s: string): Fournisseur => (s === "outlook" || s === "outlook_agenda" ? "microsoft" : "google");
-/** Le témoin qui dit où revenir après l'écran de consentement du fournisseur (lot C2.4). */
+/** L'ancien témoin du retour d'un fournisseur (lot C2.4) : plus posé depuis le lot 6, seulement effacé au retour. */
 export const RETOUR_TEMOIN = "clone-retour";
 export const DOMAINES = ["mails", "agenda", "administratif"] as const;
 export const NIVEAUX = ["observer", "proposer", "agir"] as const;

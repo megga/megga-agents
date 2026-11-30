@@ -7,7 +7,7 @@ import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { COULEUR_CLONE, useProfilClone, VisageClone } from "./mascotte";
 
-export { CARTE_FIL, COLONNE, FIL } from "./styles";
+export { COLONNE, FIL } from "./styles";
 
 // Les pièces du fil de la conversation, comme la toile (Main : .fil, .colonne, .msg-clone, .bulle, .msg-moi, .saisie) : les
 // bulles du clone, un aplat de sa couleur sans liseré, avec son visage ; les vôtres, du gris des champs ; la barre de saisie

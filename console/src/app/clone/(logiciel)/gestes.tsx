@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
-import { CARTE, CARTE_FIL } from "@/components/clone/styles";
+import { CARTE } from "@/components/clone/styles";
 import { type EtatAccueil, NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
@@ -66,8 +66,8 @@ export function Confirmer({
   );
 }
 
-/** Le cadre d'une carte (la toile, .r-carte : un aplat, sans liseré) : dans le fil, alignée sur le texte du clone ; sur un écran, pleine largeur. */
-export const cadre = (dansLeFil: boolean) => (dansLeFil ? CARTE_FIL : CARTE);
+/** Le cadre d'une carte (la toile, .r-carte : un aplat, sans liseré), pleine largeur sur son écran. */
+export const cadre = CARTE;
 /** Le bouton plein : toujours au bleu de la toile (Julien, 29.11.2026, Q15) ; le rouge des anciens boutons a disparu. */
 export const PLEIN = BOUTON;
 /** Les classes d'un bouton plein bleu, pour un Button déjà dessiné ailleurs. */
@@ -187,7 +187,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
   const sections = lignes(portrait);
   const missionDe = (id: number) => portrait.missions.find((m) => m.id === id);
   return (
-    <div className={cadre(false)} data-testid="portrait">
+    <div className={cadre} data-testid="portrait">
       {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
       {sections.map((s) => (
         <div key={s.titre} className="flex flex-col gap-1">
@@ -288,7 +288,7 @@ export function Jauge({ domaine, depart, etat, relire }: {
   const [souci, setSouci] = useState<string | null>(null);
   const nomDomaine = TC.domaines[domaine] ?? domaine;
   return (
-    <div className={cadre(false)} data-testid={`jauge-${domaine}`}>
+    <div className={cadre} data-testid={`jauge-${domaine}`}>
       <b className="font-medium">{nomDomaine}</b>
       <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={setChoix} />
       {choix && choix !== enregistre && (

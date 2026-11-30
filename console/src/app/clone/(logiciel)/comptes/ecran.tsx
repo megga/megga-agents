@@ -47,7 +47,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
   return (
     <>
       {fournisseur && (
-        <div className={cadre(false)} data-testid={`compte-${fournisseur}`}>
+        <div className={cadre} data-testid={`compte-${fournisseur}`}>
           <div className="flex flex-col gap-0.5">
             <b>{TC.fournisseurs[fournisseur]}</b>
             {compte && <span className="text-[14px] text-muted-ink">{compte}</span>}
@@ -80,7 +80,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
         </div>
       )}
       {libres.map((s) => (
-        <div key={s} className={cadre(false)} data-testid={`brancher-${s}`}>
+        <div key={s} className={cadre} data-testid={`brancher-${s}`}>
           <BrancherCompte service={s} />
         </div>
       ))}

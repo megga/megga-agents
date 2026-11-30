@@ -101,7 +101,7 @@ function CarteSource({ source: s, lien, demander }: { source: Source; lien: bool
   // Une source lue peut se relire sur une autre période ; seule une lecture en cours ne se relance pas.
   const lisible = s.etat !== "en_cours";
   return (
-    <div className={cadre(false)} data-testid={`source-${s.genre}`}>
+    <div className={cadre} data-testid={`source-${s.genre}`}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <b className="min-w-0 flex-1">{nom}</b>
         {(s.branche || choisie) && <span className="text-[14px] text-muted-ink">{TC.etatsSource[s.etat] ?? s.etat}</span>}

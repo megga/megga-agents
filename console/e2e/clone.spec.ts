@@ -87,6 +87,13 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   // Abandon et reprise : l'onglet fermé puis rouvert sur le logiciel, l'onboarding reprend à la même question, rien d'oublié.
   await page.close();
   const reprise = await page.context().newPage();
+  // Décidée par la mise en page, avant la page : la réponse ne porte que la redirection vers l'onboarding, rien du logiciel
+  // (ni sa barre, ni la conversation) ne s'affiche avant lui.
+  const entree = await reprise.request.get(`${APP}/clone`, { maxRedirects: 0 });
+  const corps = await entree.text();
+  expect(entree.status() === 307 || corps.includes("NEXT_REDIRECT;replace;/clone/premiers-pas;")).toBe(true);
+  expect(corps).not.toContain('aria-label="Vos agents"');
+  expect(corps).not.toContain("Écrire à votre clone");
   await reprise.goto(`${APP}/clone`);
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas?etape=4`);
   await expect(titre(reprise)).toHaveText(/Quels outils utilisez-vous/);

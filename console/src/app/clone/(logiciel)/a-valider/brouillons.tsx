@@ -16,7 +16,7 @@ export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> 
   const [occupe, setOccupe] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   return (
-    <div className={cadre(false)} data-testid="preparer">
+    <div className={cadre} data-testid="preparer">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <b className="min-w-0 text-[15px] font-medium">{TC.premierService}</b>
         <button type="button" className={PLEIN} disabled={occupe} onClick={() => setPreparer(true)}>{occupe ? TC.preparation : TC.preparer}</button>
@@ -64,7 +64,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
   // Un lien vers Gmail, et rien d'autre.
   const lien = b.lien?.startsWith("https://mail.google.com/") ? b.lien : null;
   return (
-    <div className={cadre(false)} data-testid={`brouillon-${b.id}`}>
+    <div className={cadre} data-testid={`brouillon-${b.id}`}>
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 truncate text-[15px] font-medium">{b.sujet}</b>
         {nomDe(b.de) && (

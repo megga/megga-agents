@@ -53,7 +53,7 @@ const COMPTE_COMPOSIO = /^ca_[A-Za-z0-9_-]{1,100}$/;
 
 /**
  * Le retour de l'écran de connexion d'un éditeur du catalogue (lot C4.6b du clone) : le code et l'état vont à la porte, au
- * nom du titulaire de la session ; puis retour à Mes comptes, qui dit seulement si c'est branché, ou à la conversation si
+ * nom du titulaire de la session ; puis retour aux Applications des Réglages, qui disent seulement si c'est branché, ou à la conversation si
  * la connexion est partie de sa carte (le témoin posé par le geste, qui s'efface).
  *
  * Composio (lot C4.6c) revient à la même adresse, autrement : l'état du clone dans « composio » (posé par le relais dans
@@ -66,7 +66,7 @@ export async function retourOutils(requete: Request): Promise<Response> {
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
     // Parti de la carte d'une application : le retour s'affiche sur elle, dans la conversation.
     const carte = carteDuRetour(requete.headers.get("cookie"));
-    const u = new URL(carte ? "/clone" : "/clone/comptes", espace(requete));
+    const u = new URL(carte ? "/clone" : "/clone/reglages/applications", espace(requete));
     u.searchParams.set("outils", resultat);
     if (carte) u.searchParams.set("service", carte);
     return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });

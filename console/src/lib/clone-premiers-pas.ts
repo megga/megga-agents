@@ -242,6 +242,11 @@ export const PREFIXE = "megga-premiers-pas";
  * autre connecté ailleurs) n'agit jamais sur l'autre.
  */
 export const ENTETE_COMPTE = "x-megga-compte";
+/**
+ * L'en-tête que le proxy pose sur l'adresse de la conversation (/clone) : la mise en page du logiciel décide l'onboarding avant
+ * tout envoi, pour une vraie redirection sans éclair du logiciel.
+ */
+export const ENTETE_CONVERSATION = "x-megga-conversation";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 

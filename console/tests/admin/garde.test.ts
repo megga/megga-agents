@@ -303,6 +303,12 @@ describe("le tri de /admin, avant toute page", () => {
     expect(vers("http://localhost/admin/connexions")).toBe("http://localhost/admin/connexion");
     const avecCookie = new NextRequest("http://localhost/admin/clients", { headers: { cookie: "better-auth.session_token=x" } });
     expect(proxy(avecCookie).headers.get("location")).toBeNull();
-    expect(config.matcher).toEqual(["/", "/admin/:path*"]);
+    expect(config.matcher).toEqual(["/", "/admin/:path*", "/clone"]);
+  });
+
+  it("marque la conversation du clone pour sa mise en page (l'onboarding décidé avant la page, lot 6), sans rien rediriger", () => {
+    const r = proxy(new NextRequest("http://localhost/clone"));
+    expect(r.headers.get("location")).toBeNull();
+    expect(r.headers.get("x-middleware-request-x-megga-conversation")).toBe("1");
   });
 });

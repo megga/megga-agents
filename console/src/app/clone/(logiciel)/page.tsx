@@ -8,9 +8,10 @@ import { TC } from "@/lib/textes-clone";
 import { Conversation } from "./conversation";
 
 // L'espace du clone : la conversation avec le clone (lot C1.5b), sous la pastille du clone (toile, Main). L'onboarding passe
-// avant (lot 6 de l'audit) : l'entrée du logiciel, où mènent la connexion et la première protection, y reprend tant qu'il
-// n'est pas fini, à sa dernière question ; les autres écrans restent ouverts (Q18 : jamais imposé). L'accueil
-// conversationnel n'est plus (Q12).
+// avant (lot 6 de l'audit) : l'entrée du logiciel, où mène la connexion, y reprend tant qu'il n'est pas fini, à sa dernière
+// question (la mise en page le décide à l'arrivée ; cette page, pour une navigation dans l'app) ; la première protection
+// mène droit à l'onboarding ; les autres écrans restent ouverts (Q18 : jamais imposé). L'accueil conversationnel n'est plus
+// (Q12).
 // ?outils= et ?service= : le retour de la connexion d'une application, partie de sa carte dans la conversation.
 export default async function EspaceClone({ searchParams }: PageProps<"/clone">) {
   const e = await gardeClone();
