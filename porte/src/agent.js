@@ -16,7 +16,11 @@ import { signatureValide } from "./meta.js";
 import { CHEMIN_BASE, EtatRecopie, HOTE_EXPORTS, HOTE_RESERVE, LIAISONS, MIGRATION_MAX_MS, PROTOCOLE, RESTAURATION_MAX_MS, dossierDe } from "./recopie.js";
 import { releverSiDu } from "./releves.js";
 
-const PORT = 8080;
+// Le port du conteneur et le chemin de sa santé se lisent sur la classe (Conteneur.port, Conteneur.cheminSante) : le noyau
+// écoute sur 8080 et répond sur /sante ; la console de MEGGA, qui hérite de Conteneur dans son propre Worker, a les siens
+// (phase 6, lot 1 ; docs/base-cloudflare/phase-6-lot-1.md).
+/** L'adresse de la santé du conteneur d'un objet, d'après sa classe : un chemin sans barre au début reste un chemin. */
+const santeDe = (objet) => new URL(objet.constructor.cheminSante, "http://container").href;
 const INACTIVITE_MS = 15 * 60 * 1000; // le conteneur s'endort après 15 minutes sans message
 // Après un message, la porte demande au conteneur s'il a un rappel à venir (le tour a pu en créer un).
 const VERIFICATION_MS = 90 * 1000;
@@ -142,11 +146,18 @@ const SECRETS_ATELIER = ["ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "COMPOSIO_API_
 // changé avant un retour arrière) ; jamais remise à son service normal.
 const SECRETS_POSES_ATELIER = ["DATABASE_URL", "DATABASE_URL_NEON", "PILOTAGE_CLE", "STRIPE_CLE", "STRIPE_SIGNATURE"];
 
-/** Un objet qui fait tourner un conteneur de l'image unique, et lui transmet les requêtes. */
-class Conteneur extends DurableObject {
+/**
+ * Un objet qui fait tourner un conteneur de l'image unique, et lui transmet les requêtes. Exportée pour le Worker de la
+ * console (phase 6 de la base chez Cloudflare) : sa classe en hérite et emprunte les outils de la base, comme l'Atelier.
+ */
+export class Conteneur extends DurableObject {
   // Le propriétaire de la base, pour la recopie de l'option B : la famille et la juridiction viennent de la classe.
   static famille = "clients";
   static juridiction = "eu";
+  // Le port où écoute le conteneur, et le chemin de sa santé : ceux du noyau. La santé rend 200 quand le service est prêt,
+  // et 503 avec { etat: "refus", raison } quand l'amorce refuse d'ouvrir la base (demarrer, refusDuService).
+  static port = 8080;
+  static cheminSante = "/sante";
 
   constructor(ctx, env) {
     super(ctx, env);
@@ -527,7 +538,7 @@ class Conteneur extends DurableObject {
       url.host = "container";
       const transmise = new Request(url, requete);
       transmise.headers.delete("host");
-      const reponse = await this.ctx.container.getTcpPort(PORT).fetch(transmise);
+      const reponse = await this.ctx.container.getTcpPort(this.constructor.port).fetch(transmise);
       await this.apres(url.pathname);
       return reponse;
     } catch (e) {
@@ -563,12 +574,12 @@ class Conteneur extends DurableObject {
       }
     }
     await c.setInactivityTimeout(INACTIVITE_MS);
-    const port = c.getTcpPort(PORT);
+    const port = c.getTcpPort(this.constructor.port);
     let derniere;
     for (const fin = Date.now() + DEMARRAGE_MS; Date.now() < fin; ) {
       let refus = null;
       try {
-        const r = await port.fetch("http://container/sante", { signal: AbortSignal.timeout(1000) });
+        const r = await port.fetch(santeDe(this), { signal: AbortSignal.timeout(1000) });
         if (r.ok) {
           await r.body?.cancel();
           if (await this.ctx.storage.get("refus")) await this.ctx.storage.delete("refus");
@@ -675,7 +686,7 @@ class AgentClient extends Conteneur {
   /** Avant SIGTERM, le noyau finit ses tours (/interne/vider) ; un conteneur qui ne répond plus est signalé quand même. */
   async vider() {
     const r = await this.ctx.container
-      .getTcpPort(PORT)
+      .getTcpPort(this.constructor.port)
       .fetch("http://container/interne/vider", { method: "POST", headers: { "x-megga-interne": await this.jeton() }, signal: AbortSignal.timeout(VIDER_MS) });
     await r.body?.cancel();
   }
@@ -821,7 +832,7 @@ class AgentClient extends Conteneur {
    */
   async refusDuService(c) {
     try {
-      const r = await c.getTcpPort(PORT).fetch("http://container/sante", { signal: AbortSignal.timeout(2000) });
+      const r = await c.getTcpPort(this.constructor.port).fetch(santeDe(this), { signal: AbortSignal.timeout(2000) });
       if (r.status !== 503) {
         await r.body?.cancel();
         return null;
@@ -1083,7 +1094,7 @@ class AgentClient extends Conteneur {
       return { inscrite: true, nouvelle, faite: false, rejeu: optionB, ...(migration ? { migration: true } : {}), webhooks_retires: gardes };
     }
     await this.pret();
-    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/effacer", {
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/effacer", {
       method: "POST", headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" }, body: JSON.stringify({ personne }),
     });
     const d = await r.json().catch(() => ({}));
@@ -1188,7 +1199,7 @@ class AgentClient extends Conteneur {
     // La demande, notée juste avant de partir : l'entrée des exports n'ouvre qu'un envoi de ce genre (reserveDebut).
     const demande = { genre, jusqua: Date.now() + EXPORT_DEMANDE_MS };
     this.demandesEnAttente().push(demande);
-    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/exporter", {
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/exporter", {
       method: "POST", headers: { "x-megga-interne": jeton, "content-type": "application/json" },
       // La clé publique part avec la demande : l'enveloppe et le sceau suivent la même clé, même après un changement de
       // clé, avant que le conteneur ne redémarre (seconde relecture de la phase 3).
@@ -1365,7 +1376,7 @@ class AgentClient extends Conteneur {
   async rejouerUn(w, jeton) {
     if (this.env.META_APP_SECRET && !(await signatureValide(w.corps, w.signature, this.env.META_APP_SECRET))) return { issue: "perime", statut: 0 };
     try {
-      const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/whatsapp", {
+      const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/whatsapp", {
         method: "POST",
         body: w.corps,
         headers: await this.entetesDeRejeu(w, jeton),
@@ -1597,7 +1608,7 @@ class AgentClient extends Conteneur {
     }
     const jeton = await this.jeton();
     const r = await this.ctx.container
-      .getTcpPort(PORT)
+      .getTcpPort(this.constructor.port)
       .fetch(`http://container/interne/suivi${chemin.replace(/:/g, "%3A")}${recherche}`, { headers: { "x-megga-interne": jeton } });
     const texte = await r.text();
     let donnees = null;
@@ -1629,7 +1640,7 @@ class AgentClient extends Conteneur {
       throw e;
     }
     const entetes = { "x-megga-interne": await this.jeton(), "content-type": "application/json" };
-    const port = this.ctx.container.getTcpPort(PORT);
+    const port = this.ctx.container.getTcpPort(this.constructor.port);
     const r =
       action === "rappels"
         ? await port.fetch(`http://container/interne/rappels/${encodeURIComponent(personne)}`, { headers: entetes })
@@ -1664,7 +1675,7 @@ class AgentClient extends Conteneur {
       options.body = JSON.stringify(corps);
       options.headers["content-type"] = "application/json";
     }
-    const r = await this.ctx.container.getTcpPort(PORT).fetch(`http://container/interne/cles${chemin}`, options);
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch(`http://container/interne/cles${chemin}`, options);
     const texte = await r.text();
     let donnees;
     try {
@@ -1739,7 +1750,7 @@ class AgentClient extends Conteneur {
     } catch (e) {
       rejeu = e; // les rappels passent quand même ; l'alarme se reposera
     }
-    const r = await this.ctx.container.getTcpPort(PORT).fetch("http://container/interne/rappels", {
+    const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/rappels", {
       method: "POST",
       headers: { "x-megga-interne": jeton },
     });
@@ -1748,7 +1759,7 @@ class AgentClient extends Conteneur {
     // Le prochain rappel, ou la veille si elle vient avant : le conteneur ne s'endort pas entre les deux.
     const veille = Date.now() + VEILLE_MS;
     await this.ctx.storage.setAlarm(prochain ? Math.min(Math.max(Math.round(prochain * 1000), Date.now() + 5000), veille) : veille);
-    await releverSiDu(this, this.ctx.container.getTcpPort(PORT), jeton); // releves.js : ne lève rien, garde son échec à part
+    await releverSiDu(this, this.ctx.container.getTcpPort(this.constructor.port), jeton); // releves.js : ne lève rien, garde son échec à part
     if (await this.recopie().active()) {
       // L'option B : l'export du jour, la suppression des lignées abandonnées, les alertes de la base. Rien n'est levé.
       await this.exporterSiDu().catch(() => null);
@@ -2046,4 +2057,19 @@ export class Atelier extends Conteneur {
 // L'export y est aussi, enveloppé par l'Atelier (il compte comme une requête en cours) : seule son enveloppe est posée ici.
 export const OUTILS_DE_LA_BASE = ["jeton", "restaurer", "demarrerRestauration", "avancerRestauration", "refusDuService", "finirRestauration",
   "gelDUnePersonne", "migrer", "revenir", "demarrerMigration", "avancerMigration", "finirMigration", "exporterSiDu", "purgerLignees"];
-for (const nom of OUTILS_DE_LA_BASE) Object.defineProperty(Atelier.prototype, nom, Object.getOwnPropertyDescriptor(AgentClient.prototype, nom));
+
+/**
+ * Pose ces outils sur une classe qui hérite de Conteneur : l'Atelier ici, la console de MEGGA dans son propre Worker
+ * (phase 6). Une autre classe est refusée : les outils lisent ce que Conteneur porte (le gel, la recopie, le registre).
+ */
+export function emprunterOutilsDeLaBase(Classe) {
+  if (!(Classe?.prototype instanceof Conteneur)) throw new Error("les outils de la base ne se posent que sur une classe qui hérite de Conteneur");
+  for (const nom of OUTILS_DE_LA_BASE) Object.defineProperty(Classe.prototype, nom, Object.getOwnPropertyDescriptor(AgentClient.prototype, nom));
+}
+emprunterOutilsDeLaBase(Atelier);
+
+/**
+ * L'export des clients, pour l'enveloppe d'une classe qui emprunte les outils (exporterSiDu appelle this.exporter) :
+ * `exporterDUneCellule.call(this, genre, maintenant)`, comme le fait l'Atelier.
+ */
+export const exporterDUneCellule = AgentClient.prototype.exporter;
