@@ -79,6 +79,9 @@ describe("l'onboarding de la console", () => {
     expect(portrait.faits.map((f: Json) => `${f.attribut} : ${f.valeur}`)).toContain("métier : Graphiste indépendante à Lausanne.");
     const regles = portrait.regles.map((x: Json) => x.texte);
     expect(regles).toEqual(expect.arrayContaining(["Des messages courts", "Vouvoyer les clients", "Ne jamais répondre seul le week-end", "Jamais après 20 heures"]));
+    // « Jamais seul » : des consignes (le clone les lit, l'autonomie fait proposer), jamais traduites en refus.
+    for (const t of ["Ne jamais répondre seul le week-end", "Jamais après 20 heures"])
+      expect(portrait.regles.find((x: Json) => x.texte === t)).toMatchObject({ dure: true, motif: null, traduction: { etat: "consigne" } });
     expect(portrait.missions.map((x: Json) => x.etat)).toEqual(["proposee", "proposee", "proposee"]);
 
     // Le clone choisi, partout ; il se présente sous son nom.
@@ -169,14 +172,34 @@ describe("l'onboarding de la console", () => {
         m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction_reponses', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", reponses);
         m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur", JSON.stringify({ etapes, finie: false, missions: [] }));
       });
+    const compte = () =>
+      dans(titulaire, async (m) => ({ faits: m.sql("SELECT 1 FROM faits").length, exemples: m.sql("SELECT 1 FROM exemples").length, regles: m.sql("SELECT 1 FROM regles").length, missions: m.sql("SELECT 1 FROM missions").length }));
     await poser([{ cle: "reponses", etat: "en_cours" }, { cle: "outils", etat: "attente" }, { cle: "missions", etat: "attente" }]);
     // Personne ne construit : l'étape restée « en cours » se dit en échec, « Réessayer » s'affiche.
     expect((await appel("/accueil", jeton)).corps.construction.etapes[0].etat).toBe("echec");
     const r = await appel("/accueil/reprendre", jeton, {});
     expect(r.statut).toBe(202);
     expect(r.corps.construction.finie).toBe(true);
-    const compte = () => dans(titulaire, async (m) => ({ faits: m.sql("SELECT 1 FROM faits").length, exemples: m.sql("SELECT 1 FROM exemples").length, regles: m.sql("SELECT 1 FROM regles").length }));
-    expect(await compte()).toEqual({ faits: 1, exemples: 1, regles: 4 });
+    expect(await compte()).toEqual({ faits: 1, exemples: 1, regles: 4, missions: 3 });
+
+    // Arrêtée entre deux étapes (la première faite) : la suivante se dit en échec, reprend, et la première n'est pas refaite.
+    const deux = await inscrire("onboarding-entre-deux@exemple.fr");
+    await dans(deux.titulaire, async (m) => {
+      m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction_reponses', ?)", await m.c(JSON.stringify(REPONSES), "reglages:construction"));
+      m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction', ?)", JSON.stringify({ etapes: [{ cle: "reponses", etat: "fait", nombre: 6, sur: 6 }, { cle: "outils", etat: "attente" }, { cle: "missions", etat: "attente" }], finie: false, missions: [] }));
+    });
+    expect((await appel("/accueil", deux.jeton)).corps.construction.etapes.map((e: Json) => e.etat)).toEqual(["fait", "echec", "attente"]);
+    expect((await appel("/accueil/reprendre", deux.jeton, {})).corps.construction.finie).toBe(true);
+    expect((await appel("/portrait", deux.jeton)).corps.faits).toEqual([]);
+    expect((await appel("/accueil", deux.jeton)).corps.missions).toHaveLength(3);
+
+    // Une construction qui n'a rien écrit laisse renvoyer des réponses : une panne durable n'enferme jamais le titulaire.
+    const panne = await inscrire("onboarding-panne@exemple.fr");
+    await dans(panne.titulaire, async (m) => {
+      m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction', ?)", JSON.stringify({ etapes: [{ cle: "reponses", etat: "echec" }, { cle: "outils", etat: "attente" }, { cle: "missions", etat: "attente" }], finie: false, missions: [] }));
+    });
+    expect((await appel("/accueil/reponses", panne.jeton, REPONSES)).statut).toBe(202);
+    expect((await appel("/accueil", panne.jeton)).corps.construction.finie).toBe(true);
 
     // Des réponses gardées illisibles : l'étape suivante se dit en échec, rien n'est écrit.
     const autre = await inscrire("onboarding-illisible@exemple.fr");
@@ -200,6 +223,32 @@ describe("l'onboarding de la console", () => {
     expect(await appel("/accueil/reponses", ancien.jeton, REPONSES)).toEqual({ statut: 409, corps: { erreur: "déjà construit" } });
   });
 
+  it("l'ancien accueil cède la place : ni son ouverture, ni ses tours ; l'autonomie seulement plus prudente ; la classe A hors des consignes", async () => {
+    const { jeton, titulaire } = await inscrire("onboarding-transition@exemple.fr");
+    // Un curseur déjà sur « agir » (envoyer) devient plus prudent ; un domaine en « observer » ne bouge pas.
+    await dans(titulaire, async (m) => {
+      const c = JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'config'")[0]?.valeur ?? "null");
+      if (!c) return;
+      c.clone.autonomie.mails.envoyer = "agir";
+      c.clone.autonomie.agenda.envoyer = "observer";
+      m.sql("UPDATE reglages SET valeur = ? WHERE cle = 'config'", JSON.stringify(c));
+    });
+    const r = await appel("/accueil/reponses", jeton, { ...REPONSES, corveeAutre: "Prendre les rendez-vous chez mon avocat" });
+    expect(r.statut).toBe(202);
+    const config = await dans(titulaire, async (m) => JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'config'")[0].valeur));
+    expect(config.clone.autonomie.mails.envoyer).toBe("proposer");
+    expect(config.clone.autonomie.agenda.envoyer).toBe("observer");
+    // Avant « Entrer » : la conversation commence vide, l'ancien accueil ne répond plus.
+    expect((await appel("/conversation", jeton)).corps).toEqual([]);
+    expect(await appel("/accueil", jeton, { message: "Bonjour" })).toMatchObject({ statut: 400, corps: { erreur: expect.stringContaining("onboarding") } });
+    expect((await appel("/accueil", jeton)).corps.termine).toBe(false);
+    // Une mission sensible (un avocat) n'entre pas dans les consignes ; les autres, si.
+    expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
+    const consignes = await dans(titulaire, async (m) => (await dossier(m as never)).stable);
+    expect(consignes).toContain("- Envoyer les devis");
+    expect(consignes).not.toContain("avocat");
+  });
+
   it("l'avatar : une vraie image, 400 Ko au plus, gardée chiffrée, rendue au seul titulaire", async () => {
     const { jeton, titulaire } = await inscrire("onboarding-avatar@exemple.fr");
     const poser = (image: string, type: string) => appel("/profil/avatar", jeton, { image, type }, "PUT");
@@ -221,10 +270,19 @@ describe("l'onboarding de la console", () => {
     // Sans session : rien.
     expect((await SELF.fetch("https://clone.megga.ai/profil/avatar")).status).toBe(401);
 
-    // Le clone d'un avatar : son prénom, et l'image qui l'accompagne.
-    const c = await appel("/accueil/reponses", jeton, { ...REPONSES, clone: { avatar: true, nom: "Lou" } });
+    // Le clone d'un avatar : son prénom (l'apostrophe d'un téléphone ramenée à la droite), et l'image qui l'accompagne.
+    const c = await appel("/accueil/reponses", jeton, { ...REPONSES, clone: { avatar: true, nom: "N’Golo" } });
     expect(c.statut).toBe(202);
-    expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+    expect((await appel("/profil", jeton)).corps).toEqual({ nom: "N'Golo", mascotte: null, avatar: true });
     expect((await appel("/export", jeton)).corps.onboarding.avatar).toEqual({ type: "image/png", image: PNG });
+    // Le clone construit, l'image ne change plus d'ici.
+    expect((await poser(PNG, "image/png")).statut).toBe(400);
+
+    // Une mascotte choisie après un avatar : l'image ne reste pas.
+    const autre = await inscrire("onboarding-avatar-mascotte@exemple.fr");
+    expect((await appel("/profil/avatar", autre.jeton, { image: PNG, type: "image/png" }, "PUT")).statut).toBe(200);
+    expect((await appel("/accueil/reponses", autre.jeton, REPONSES)).statut).toBe(202);
+    expect((await SELF.fetch("https://clone.megga.ai/profil/avatar", { headers: { authorization: `Bearer ${autre.jeton}` } })).status).toBe(404);
+    expect((await appel("/export", autre.jeton)).corps.onboarding.avatar).toBeNull();
   });
 });

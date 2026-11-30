@@ -49,6 +49,15 @@ async function poser(m: Magasin, id: number, t: Traduction): Promise<void> {
   m.poser(cle(id), await m.c(JSON.stringify(t), ETIQUETTE));
 }
 
+/**
+ * Une règle née consigne (l'onboarding de la console : une limite « jamais seul », que l'autonomie fait proposer, jamais un
+ * refus) : sa valeur scellée, préparée avant, puis posée avec la règle, d'un bloc.
+ */
+export const consigneScellee = (m: Magasin): Promise<string> => m.c(JSON.stringify({ etat: "consigne" } satisfies Traduction), ETIQUETTE);
+export function poserConsigne(m: Magasin, id: number, scellee: string): void {
+  m.poser(cle(id), scellee);
+}
+
 export function oublier(m: Magasin, id: number): void {
   m.sql("DELETE FROM reglages WHERE cle IN (?, ?)", cle(id), cleConfirmee(id));
 }

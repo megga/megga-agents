@@ -2,7 +2,8 @@
 // arrivent en une fois. La porte les relit champ par champ (un secret, ou une valeur hors de la liste, est refusé en nommant
 // son champ), garde le clone choisi, puis construit le clone tout de suite, en trois étapes réelles :
 //  - les réponses : le travail dans le portrait, l'exemple de message et la façon d'écrire dans le style, les limites dans
-//    l'autonomie (envoyer, accepter un rendez-vous) ou en règles écrites, traduites comme celles de l'accueil ;
+//    l'autonomie (envoyer, accepter un rendez-vous) ou en règles écrites, gardées en consignes : « jamais seul » veut dire
+//    avec son accord, jamais un refus (le clone les lit ; l'autonomie, prudente, fait proposer) ;
 //  - les outils : gardés comme souhaités (le clone les connaît ; seul leur nombre est compté, jamais leurs noms) ;
 //  - les missions : une par corvée, proposées, acceptées à « Entrer » ; « avec votre accord » pour tout ce qui agit ou
 //    envoie (la première fois est toujours proposée), seules les lectures et les préparations se font seules.
@@ -12,7 +13,7 @@
 
 import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
-import { aTraduire } from "./regles";
+import { consigneScellee, poserConsigne } from "./regles";
 import { contientSecret } from "./secrets";
 import { contientA } from "../../passerelle/src/classes";
 
@@ -54,6 +55,8 @@ export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outi
 const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 /** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
 const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+/** Un prénom tapé sur un téléphone : les lettres composées, l'apostrophe typographique (« N’Golo ») ramenée à la droite. */
+const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
 
 export type ReponsesAccueil = {
   clone: { mascotte: Mascotte } | { avatar: true; nom: string };
@@ -97,7 +100,7 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
   let clone: ReponsesAccueil["clone"];
   if (cl && typeof cl === "object" && (MASCOTTES as readonly unknown[]).includes(cl.mascotte)) clone = { mascotte: cl.mascotte as Mascotte };
   else if (cl && typeof cl === "object" && cl.avatar === true) {
-    const nom = texteLibre(cl.nom, "clone", LIMITES.nom);
+    const nom = texteLibre(typeof cl.nom === "string" ? prenomNormal(cl.nom) : cl.nom, "clone", LIMITES.nom);
     if (estRefus(nom)) return nom;
     // Des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire : rien qui forge une ligne
     // dans les consignes du clone (retours à la ligne, caractères invisibles).
@@ -192,47 +195,52 @@ export async function commencer(m: Magasin, r: ReponsesAccueil): Promise<Constru
 
 /**
  * Construire depuis la première étape pas encore faite (la première fois, après un échec, ou après une instance relancée au
- * milieu). Chaque étape est préparée (tout chiffré), puis écrite d'un bloc avec sa marque « fait » : rien n'est jamais écrit
- * deux fois. Une étape qui échoue s'arrête là, en échec ; finie, les réponses gardées s'effacent.
+ * milieu). Chaque étape est préparée (tout chiffré), puis écrite d'un bloc avec sa marque « fait » (et, pour la dernière,
+ * la fin et l'oubli des réponses gardées) : rien n'est jamais écrit deux fois, et l'état gardé ne dit « fait » que de ce
+ * qui l'est. Une étape qui échoue s'arrête là, en échec.
  */
 export async function construire(m: Magasin): Promise<Construction> {
-  const c = lireConstruction(m);
-  if (!c || c.finie) return c ?? { etapes: [], finie: false, missions: [] };
-  const suivante = () => c.etapes.find((e) => e.etat !== "fait");
+  const lue = lireConstruction(m);
+  if (!lue || lue.finie) return lue ?? { etapes: [], finie: false, missions: [] };
+  let c: Construction = lue;
+  const suivante = (x: Construction) => x.etapes.findIndex((e) => e.etat !== "fait");
   try {
     const brut = m.reglage("construction_reponses");
     if (!brut) throw new Error("réponses perdues");
     const r = JSON.parse(await m.d(brut, "reglages:construction")) as ReponsesAccueil;
-    for (let e = suivante(); e; e = suivante()) {
-      e.etat = "en_cours";
-      garder(m, c);
-      const etape = e;
-      const pret = etape.cle === "reponses" ? await preparerReponses(m, r) : etape.cle === "outils" ? await preparerOutils(m, r) : await preparerMissions(m, r);
+    for (let i = suivante(c); i >= 0; i = suivante(c)) {
+      const cle = c.etapes[i].cle;
+      const enCours: Construction = structuredClone(c);
+      enCours.etapes[i].etat = "en_cours";
+      garder(m, enCours);
+      const pret = cle === "reponses" ? await preparerReponses(m, r) : cle === "outils" ? await preparerOutils(m, r) : await preparerMissions(m, r);
+      // L'état d'après, sur une copie : il ne devient celui de la construction qu'une fois le bloc écrit.
+      const apres: Construction = structuredClone(c);
       m.ctx.storage.transactionSync(() => {
-        const fin = pret.ecrire();
-        Object.assign(etape, fin.etape);
-        if (fin.missions) c.missions = fin.missions;
-        etape.etat = "fait";
-        garder(m, c);
+        const fin = pret();
+        Object.assign(apres.etapes[i], fin.etape, { etat: "fait" });
+        if (fin.missions) apres.missions = fin.missions;
+        if (suivante(apres) < 0) {
+          apres.finie = true;
+          m.sql("DELETE FROM reglages WHERE cle = 'construction_reponses'");
+        }
+        garder(m, apres);
       });
-      // Après : la traduction des règles écrites, au mieux (une règle restée sans traduction est rattrapée plus tard).
-      await pret.apres?.().catch((x: unknown) => console.log(JSON.stringify({ construction: "traduction", genre: x instanceof Error ? x.name : "inconnue" })));
+      c = apres;
     }
   } catch (x) {
-    console.log(JSON.stringify({ construction: "echec", etape: suivante()?.cle, genre: x instanceof Error ? x.name : "inconnue" }));
-    const e = suivante();
-    if (e) e.etat = "echec";
-    garder(m, c);
-    return c;
+    console.log(JSON.stringify({ construction: "echec", etape: c.etapes[suivante(c)]?.cle, genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+    const echec: Construction = structuredClone(c);
+    const i = suivante(echec);
+    if (i >= 0) echec.etapes[i].etat = "echec";
+    garder(m, echec);
+    return echec;
   }
-  c.finie = true;
-  garder(m, c);
-  m.sql("DELETE FROM reglages WHERE cle = 'construction_reponses'");
   return c;
 }
 
-/** Une étape prête : ses écritures, synchrones (un seul bloc), et ce qui suit, au mieux. */
-type Prete = { ecrire: () => { etape: Partial<EtapeConstruction>; missions?: number[] }; apres?: () => Promise<void> };
+/** Une étape prête : ses écritures, synchrones, faites d'un seul bloc. */
+type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
 
 /** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
 async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
@@ -241,45 +249,38 @@ async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> 
   const exemple = r.ecriture?.exemple ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
   // La façon d'écrire : des préférences dites par le titulaire (dure 0), qui entrent dans son style.
   const preferences = r.ecriture ? [await m.c(LONGUEURS[r.ecriture.longueur], "regles:texte"), await m.c(ADRESSES[r.ecriture.adresse], "regles:texte")] : [];
-  // Les limites sans réglage d'autonomie, et la règle écrite : des règles dures, traduites puis montrées (lot C4.3).
+  // Les limites sans réglage d'autonomie, et la règle écrite : des règles du titulaire, nées consignes (« jamais seul »).
   const ecrites = [...r.regles.flatMap((x) => (REGLES_ECRITES[x] ? [REGLES_ECRITES[x]] : [])), ...(r.regleAutre ? [r.regleAutre] : [])];
   const dures = await Promise.all(ecrites.map((t) => m.c(t, "regles:texte")));
-  const ids: number[] = [];
-  return {
-    ecrire: () => {
-      if (fait) m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
-      if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
-      for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 0, ?)", p, maintenant);
-      for (const d of dures) {
-        m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
-        ids.push(m.dernier());
-      }
-      // Les limites réglées dans l'autonomie : seulement plus prudentes, jamais moins (le départ est déjà prudent).
-      const c = m.config();
-      const a: Autonomie = structuredClone(c.clone.autonomie);
-      const prudent = (d: Domaine, g: Genre) => {
-        if (a[d][g] === "agir") a[d][g] = "proposer";
-      };
-      if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
-      if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
-      m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
-      return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
-    },
-    apres: async () => {
-      for (const id of ids) await aTraduire(m, id);
-    },
+  const consigne = dures.length ? await consigneScellee(m) : "";
+  return () => {
+    if (fait) m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
+    if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
+    for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 0, ?)", p, maintenant);
+    for (const d of dures) {
+      m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
+      poserConsigne(m, m.dernier(), consigne);
+    }
+    // Les limites réglées dans l'autonomie : seulement plus prudentes, jamais moins (le départ est déjà prudent).
+    const c = m.config();
+    const a: Autonomie = structuredClone(c.clone.autonomie);
+    const prudent = (d: Domaine, g: Genre) => {
+      if (a[d][g] === "agir") a[d][g] = "proposer";
+    };
+    if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
+    if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
+    m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
+    return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
   };
 }
 
 /** Les outils souhaités : gardés chiffrés pour le clone ; seul leur nombre est compté pour MEGGA, jamais leurs noms. */
 async function preparerOutils(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const outils = await m.c(JSON.stringify(r.outils), "reglages:outils");
-  return {
-    ecrire: () => {
-      m.poser("outils_souhaites", outils);
-      if (r.outils.length) m.compter("outils_souhaites", r.outils.length);
-      return { etape: { nombre: r.outils.length } };
-    },
+  return () => {
+    m.poser("outils_souhaites", outils);
+    if (r.outils.length) m.compter("outils_souhaites", r.outils.length);
+    return { etape: { nombre: r.outils.length } };
   };
 }
 
@@ -299,35 +300,31 @@ async function preparerMissions(m: Magasin, r: ReponsesAccueil): Promise<Prete> 
     ...(r.corveeAutre ? [{ texte: r.corveeAutre, ...CORVEE_AUTRE }] : []),
   ];
   const chiffrees = await Promise.all(liste.map(async (x) => ({ ...x, description: await m.c(x.texte, "missions:description"), corvee: await m.c(x.texte, "missions:corvee") })));
-  return {
-    ecrire: () => {
-      const ids: number[] = [];
-      for (const x of chiffrees) {
-        m.sql(
-          "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
-          x.description,
-          x.corvee,
-          x.domaine,
-          niveauMission(m, x.domaine, x.genre),
-          maintenant,
-        );
-        ids.push(m.dernier());
-      }
-      return { etape: { nombre: ids.length }, missions: ids };
-    },
+  return () => {
+    const ids: number[] = [];
+    for (const x of chiffrees) {
+      m.sql(
+        "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
+        x.description,
+        x.corvee,
+        x.domaine,
+        niveauMission(m, x.domaine, x.genre),
+        maintenant,
+      );
+      ids.push(m.dernier());
+    }
+    return { etape: { nombre: ids.length }, missions: ids };
   };
 }
 
-/** Une construction pas finie dont une étape est restée « en cours » sans construction active (une instance relancée au
- * milieu) : elle se dit en échec, pour que « Réessayer » la reprenne. */
+/**
+ * Une construction pas finie sans construction active (une instance relancée au milieu, ou arrêtée entre deux étapes) : sa
+ * première étape pas faite se dit en échec, pour que « Réessayer » la reprenne.
+ */
 export function vue(c: Construction, active: boolean): { etapes: EtapeConstruction[]; finie: boolean } {
-  return { etapes: active ? c.etapes : c.etapes.map((e) => (e.etat === "en_cours" ? { ...e, etat: "echec" } : e)), finie: c.finie };
-}
-
-/** Les outils souhaités, pour le clone. */
-export async function outilsSouhaites(m: Magasin): Promise<string[]> {
-  const o = m.reglage("outils_souhaites");
-  return o ? (JSON.parse(await m.d(o, "reglages:outils")) as string[]) : [];
+  if (active || c.finie) return { etapes: c.etapes, finie: c.finie };
+  const i = c.etapes.findIndex((e) => e.etat !== "fait");
+  return { etapes: c.etapes.map((e, j) => (j === i ? { ...e, etat: "echec" } : e)), finie: false };
 }
 
 /** Les missions de la construction encore là (le titulaire peut en retirer), telles qu'il les verra à l'écran 8. */

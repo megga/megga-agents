@@ -145,8 +145,13 @@ export async function dossier(m: Magasin, demande = "", parSens = true, exclure:
     aujourdhui: new Date().toISOString().slice(0, 10),
     faits: stables.map((f) => ligne(`${f.attribut}: ${f.valeur}`)),
     // Ce que le titulaire lui a confié (les missions acceptées) et les applications qu'il dit utiliser (l'onboarding).
-    missions: p.missions.filter((x) => x.etat === "acceptee").slice(-MISSIONS_MAX).map((x) => ligne(x.description)),
-    outils: (m.reglage("outils_souhaites") ? (JSON.parse(await m.d(m.reglage("outils_souhaites"), "reglages:outils")) as string[]) : []).slice(0, 100).map((o) => ligne(o)),
+    // Une mission sensible (classe A) reste hors des consignes, comme un fait sensible : elle ne fait jamais passer tout le
+    // clone sur les modèles maison.
+    missions: p.missions
+      .filter((x) => x.etat === "acceptee" && !contientA(x.description))
+      .slice(-MISSIONS_MAX)
+      .map((x) => ligne(x.description)),
+    outils: (await outilsSouhaites(m)).slice(0, 100).map((o) => ligne(o)),
     // Une règle dure contraint ; une préférence (dite au jeu « Qui a écrit ça ? », par exemple) dit comment il écrit.
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
     style: [
@@ -476,14 +481,19 @@ export async function activiteDe(m: Magasin, ordre: "ASC" | "DESC"): Promise<Act
 /** Ce que l'onboarding de la console a gardé (lot 6) : le clone choisi, l'avatar importé (en base64), les outils souhaités. */
 async function onboardingExporte(m: Magasin) {
   const profil = m.reglage("profil");
-  const outils = m.reglage("outils_souhaites");
   const reponses = m.reglage("construction_reponses");
   const avatar = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
   return {
     clone: profil ? (JSON.parse(await m.d(profil, "reglages:profil")) as unknown) : null,
     avatar: avatar ? { type: avatar.type, image: await m.d(avatar.image_c, "avatar:image") } : null,
-    outils_souhaites: outils ? (JSON.parse(await m.d(outils, "reglages:outils")) as string[]) : [],
+    outils_souhaites: await outilsSouhaites(m),
     // Les réponses d'une construction pas finie (gardées le temps de la reprendre).
     reponses_en_attente: reponses ? (JSON.parse(await m.d(reponses, "reglages:construction")) as unknown) : null,
   };
+}
+
+/** Les applications que le titulaire dit utiliser (l'onboarding de la console). */
+async function outilsSouhaites(m: Magasin): Promise<string[]> {
+  const o = m.reglage("outils_souhaites");
+  return o ? (JSON.parse(await m.d(o, "reglages:outils")) as string[]) : [];
 }

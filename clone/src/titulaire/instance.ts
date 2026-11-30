@@ -409,6 +409,8 @@ export class Titulaire extends DurableObject<Env> {
     const ouvert = () =>
       m.reglage("accueil_ouvert") === "1" ||
       m.reglage("accueil_termine") === "1" ||
+      // L'onboarding de la console (lot 6) : la conversation commence vide, sans l'ouverture de l'ancien accueil.
+      !!m.reglage("construction") ||
       !!m.reglage("tache_accueil") ||
       m.sql("SELECT 1 FROM echanges WHERE canal = 'accueil' LIMIT 1").length > 0;
     if (ouvert()) return;
@@ -473,7 +475,8 @@ export class Titulaire extends DurableObject<Env> {
       m.titulaire;
       const avant = onboarding.lireConstruction(m);
       if (m.reglage("accueil_termine") === "1" || avant?.finie) return { statut: 409, erreur: "déjà construit" };
-      if (avant) return { statut: 409, erreur: "construction en cours" };
+      // Une construction qui n'a rien écrit (sa première étape en échec, durablement) laisse renvoyer des réponses.
+      if (avant && avant.etapes.some((e) => e.etat === "fait")) return { statut: 409, erreur: "construction en cours" };
       const r = onboarding.lireReponsesAccueil(corps);
       if ("champ" in r) return { statut: 400, ...r };
       // Un avatar choisi arrive avant les réponses (PUT /profil/avatar) : sans lui, le clone n'aurait pas de visage.
@@ -526,6 +529,8 @@ export class Titulaire extends DurableObject<Env> {
   async poserAvatar(image: string, type: string): Promise<void> {
     const m = this.m;
     m.titulaire;
+    // L'image vient avant les réponses ; une fois le clone construit, elle ne change plus d'ici (jamais une image orpheline).
+    if (onboarding.lireConstruction(m)) throw new Error("avatar déjà choisi");
     const octets = onboarding.decoderBase64(image);
     if (!(onboarding.TYPES_AVATAR as readonly string[]).includes(type) || !octets || !octets.length || octets.length > onboarding.AVATAR_MAX || !onboarding.signatureValide(octets, type))
       throw new Error("image invalide");
@@ -615,6 +620,8 @@ export class Titulaire extends DurableObject<Env> {
     {
       const m = this.m;
       if (m.reglage("accueil_termine") === "1") throw new Error("accueil déjà terminé");
+      // L'onboarding de la console l'a remplacé (lot 6) : l'ancien accueil ne le ferme jamais à sa place, avant « Entrer ».
+      if (m.reglage("construction")) throw new Error("accueil déjà remplacé par l'onboarding");
       await this.ouvrirAccueil();
       m.poser("accueil_ouvert", 1);
       const tours = Number(m.reglage("accueil_tours") ?? 0) + 1;
