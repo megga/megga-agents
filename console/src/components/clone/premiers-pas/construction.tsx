@@ -86,8 +86,9 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
     [pret, ailleurs],
   );
 
+  /** Envoyer (ou non) puis suivre la porte ; rend false quand les réponses ne sont pas parties (une panne). */
   const partir = useCallback(
-    async (renvoyer: boolean) => {
+    async (renvoyer: boolean): Promise<boolean> => {
       setNonEnvoyees(false);
       setRefus(null);
       setAttente(false);
@@ -95,13 +96,23 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
       vides.current = 0;
       if (renvoyer) {
         const e = await envoyer();
-        if (!vivant.current) return;
-        if ("refus" in e) return setRefus({ texte: e.refus, etape: e.etape });
-        if ("panne" in e) return setNonEnvoyees(true);
-        if (e.etat.termine) return ailleurs();
+        if (!vivant.current) return true;
+        if ("refus" in e) {
+          setRefus({ texte: e.refus, etape: e.etape });
+          return true;
+        }
+        if ("panne" in e) {
+          setNonEnvoyees(true);
+          return false;
+        }
+        if (e.etat.termine) {
+          ailleurs();
+          return true;
+        }
         if (e.etat.construction) setConstruction(e.etat.construction);
       }
       void suivre();
+      return true;
     },
     [envoyer, suivre, ailleurs],
   );
@@ -126,8 +137,12 @@ export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, 
     setOccupe(true);
     setSouci(false);
     try {
-      if (nonEnvoyees) await partir(true);
-      else {
+      // Un renvoi qui ne part toujours pas : le souci se dit, sous « Réessayer » revenu.
+      if (nonEnvoyees) {
+        const parties = await partir(true);
+        if (!vivant.current) return;
+        if (!parties) setSouci(true);
+      } else {
         if (construction?.echec) {
           const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
           if (!vivant.current) return;

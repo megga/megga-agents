@@ -103,7 +103,8 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs,
       <button
         type="button"
         aria-label={P.retirer(m.description)}
-        disabled={retrait !== null}
+        // aria-disabled, pas disabled : le focus reste sur la croix pendant le retrait, et après un échec.
+        aria-disabled={retrait !== null}
         onClick={() => void retirer(m.id)}
         className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
       >
