@@ -11,15 +11,15 @@ from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLit
 CONF = configuration.lire("clients/four-seasons-properties.yaml")
 GREG, MARC, SOPHIE = "+41791252627", "+41795550101", "+41795550303"
 EXPORT = json.load(open("tests/donnees/export_alix.json", encoding="utf-8"))
-# La reprise jouée à l'heure de l'export (son champ « cree », en millisecondes), jamais à l'heure du jour : ses dates de fin
-# (une veille encore active, une finie) restent vraies quel que soit le jour de l'essai.
-REPRISE = EXPORT["cree"] / 1000
+# La reprise jouée une minute après l'export, jamais à l'heure réelle : ses veilles, ses demandes et sa recherche ont des
+# dates absolues, et l'essai échouait dès que la première veille finissait (le 30.11.2026 à 10 h 21 UTC).
+MAINTENANT = EXPORT["cree"] / 1000 + 60
 
 
 def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
     url = base_neuve
     stockage.migrer(url)
-    b = reprendre(EXPORT, url, CONF, maintenant=REPRISE)
+    b = reprendre(EXPORT, url, CONF, maintenant=MAINTENANT)
     assert b == {"partenaires": 2, "bloques": 1, "demandes": 2, "recherches": 1, "souvenirs": 2, "regles": 3, "fils": 1, "veilles": 1, "zones": 1,
                  "releves": 2}
     # Les partenaires (le retiré ne revient pas), leur règle, le bloqué
@@ -35,7 +35,7 @@ def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
     marc = r.de_partenaire(MARC, 0)[0]
     assert [(x["reference"], x["choix"], x["etat"]) for x in marc["propositions"]] == [("G8LR2DW8", "lignes", "livree"), ("MBOL1E00", None, None)]
     assert marc["nom"] == "Marc Dupont (Riviera Immobilier)"
-    (rech,) = r.recherches()
+    (rech,) = r.recherches(maintenant=MAINTENANT)
     assert rech["criteres"]["vue"] == "lac" and rech["criteres"]["communes"] == ["Cologny"] and "vueLac" not in rech["criteres"]
     # La mémoire, les règles, le fil, les veilles, les zones de Greg
     souvenirs = sorted(m.memory for m in stockage.base_agno(url).get_user_memories(user_id=GREG))
@@ -44,14 +44,14 @@ def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
     assert stockage.Etats(url).lire(GREG, "fil")["texte"] == "Greg attend la plaquette de la villa Olie."
     v = stockage.Veilles(url)
     (veille,) = v.de(GREG, "veille")  # celle qui est finie ne revient pas
-    assert veille["donnees"]["pour"] == "les Martin" and veille["donnees"]["fin"] > REPRISE and veille["donnees"]["vus"]
+    assert veille["donnees"]["pour"] == "les Martin" and veille["donnees"]["fin"] > MAINTENANT and veille["donnees"]["vus"]
     assert v.de(GREG, "zone")[0]["donnees"]["derniere"] == {"n": 6, "mediane": 28000}
     releves = stockage.Carnet(url).releves()
     assert {x["nature"] for x in releves} == {"avis", "annonce"} and all(x["date"] < 10**11 for x in releves)  # en secondes
     # Une seule fois ; --encore ne double rien
     with pytest.raises(RuntimeError, match="déjà été reprise"):
-        reprendre(EXPORT, url, CONF, maintenant=REPRISE)
-    encore = reprendre(EXPORT, url, CONF, maintenant=REPRISE, encore=True)
+        reprendre(EXPORT, url, CONF, maintenant=MAINTENANT)
+    encore = reprendre(EXPORT, url, CONF, maintenant=MAINTENANT, encore=True)
     assert all(n == 0 for k, n in encore.items() if k != "fils"), encore  # rien de nouveau, rien de doublé
     assert len(stockage.Partenaires(url).lister()) == 2 and len(stockage.Carnet(url).releves()) == 2
     assert len(stockage.base_agno(url).get_user_memories(user_id=GREG)) == 2 and len(stockage.Veilles(url).de(GREG)) == 2
