@@ -12,6 +12,7 @@ import { TC } from "@/lib/textes-clone";
 // une porte simulée qui répond chemin par chemin.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
 }));

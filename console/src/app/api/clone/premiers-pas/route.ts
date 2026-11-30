@@ -3,6 +3,7 @@ import { auClone, RefusPorte } from "@/lib/clone";
 import { avatarValide, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
+import { connection } from "next/server";
 
 // L'onboarding du clone (lot 6) et la porte : « Créer mon clone » envoie les réponses gardées dans le navigateur, en une fois
 // (POST /accueil/reponses, et l'avatar avant elles), puis l'écran 7 suit la construction (GET /accueil). Contrat écrit pour
@@ -20,6 +21,7 @@ async function etat(titulaire: string): Promise<EtatPremiersPas> {
 }
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {

@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { imageDuClone, RefusPorte } from "@/lib/clone";
 import { titulaireDe } from "@/lib/clone-session";
+import { connection } from "next/server";
 
 // L'avatar du clone (lot 6, l'onboarding) : l'image choisie par le titulaire, gardée à la porte (GET /profil/avatar), servie
 // au seul titulaire. Toujours revalidée (no-cache et son empreinte) : la même adresse ne montre jamais l'avatar d'un autre
 // compte connecté avant sur ce navigateur ; une image inchangée revient en 304, sans être renvoyée.
 
 export async function GET(requete: Request): Promise<Response> {
+  await connection(); // à la requête seulement, jamais pré-rendue à la construction
   const t = await titulaireDe(requete);
   if (!t) return new Response(null, { status: 401, headers: { "cache-control": "no-store" } });
   try {
