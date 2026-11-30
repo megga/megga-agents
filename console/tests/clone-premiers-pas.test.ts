@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import {
   chercher,
   compacte,
   CORVEES,
+  type Corvee,
   FAMILLES,
   ID_OUTIL,
   LIMITES_SURES,
@@ -33,6 +35,10 @@ import { TC } from "@/lib/textes-clone";
 
 // L'onboarding du clone (lot 6) : les réponses gardées dans le navigateur, relues sans confiance, et le passage d'un écran à
 // l'autre.
+
+
+/** Les identifiants retirés du catalogue, en empreintes (sha256, 16 premiers caractères). */
+const INTERDITS = new Set(["0bb9de1b4e0c41ad", "10246bec2acecc72", "1482ed8cb020657c", "1addfc7201a8cb5d", "20d03b49f4243f7e", "2afda9d3420b7d7c", "2e3feb56f9c44125", "31d1b3d540ecf852", "36559dbb5a19a736", "3aa96e1e7c0afce9", "51ffdbdfb1f47f09", "59de2fe6bbcefc57", "5d72436256ada538", "64c1d2e9654377e5", "6f7ac1823da81d2e", "71e6d3836a653d5b", "72e8088a05b38ae3", "76e3c7bfe641ea12", "7d3194f79e645c42", "7f871cbf905f6e0c", "86b3f5bfc9b5d3f7", "98e3aa01fc64e00f", "9e365138bc2227d9", "add92b9cde2bdbf3", "ae679821f0649c15", "b207a34b47f7e932", "b23b068c8142639b", "b93006774cbdd4b2", "bbbb6b746b182bdf", "c92b65b13278b26f", "cdfddae0790110a0", "d1e75aca758154ee", "d44dcb440c54129b", "d53f78debfae1a1e", "e1517be14d06cdb7", "e26253ee9ba2b3be", "e5f29dca60cd4157", "e853b4e183ed0870", "ea3a5cbfec3a098b", "ebf5bcd5ff74022c", "f8849d864257947c", "f9afaef173eda770", "ff1028b517da85bd"]);
 
 describe("les réponses gardées", () => {
   it("partent de zéro : rien de prérempli, Nilo coché d'avance, la question 1", () => {
@@ -229,11 +235,18 @@ describe("ce que le navigateur garde", () => {
     expect(new Set(catalogue.map((e) => e.n)).size).toBe(catalogue.length);
     for (const e of catalogue) {
       expect(ID_OUTIL.test(e.s), e.s).toBe(true);
-      expect(e.p === undefined || ((e.p === 0 || e.p === 1) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < 930), e.s).toBe(true);
-      // Jamais le nom d'un partenaire ni d'un fournisseur de modèles, ni le mot technique « MCP » ; aucun doublon.
-      expect(e.n, e.s).not.toMatch(/composio|\bmcp\b|openai|anthropic|gemini|mistral|deepseek|^grok$|groq|cohere|perplexity/i);
+      // Trois planches de 30 cases par rang : 31 rangs pour les deux grandes, 2 pour la petite (la première vue).
+      expect(e.p === undefined || ([0, 1, 2].includes(e.p) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < (e.p === 2 ? 60 : 930)), e.s).toBe(true);
+      // Ni notre fournisseur d'intégrations, ni un fournisseur de modèles d'IA (leurs identifiants, en empreintes : le dépôt est
+      // public), ni le mot technique « MCP ».
+      expect(INTERDITS.has(createHash("sha256").update(e.s).digest("hex").slice(0, 16)), e.s).toBe(false);
+      expect(e.n, e.s).not.toMatch(/\bmcp\b/i);
     }
     for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
+    // La première vue (familles, « Pour vous ») ne prend que la petite planche : les grandes attendent « Toutes » ou une recherche.
+    const parId = new Map(catalogue.map((e) => [e.s, e]));
+    for (const c of [[], ...CORVEES.map((x) => [x])] as Corvee[][]) for (const s of pourVous(c)) expect(parId.get(s)?.p, s).toBe(2);
+    for (const s of Object.values(FAMILLES).flat()) expect(parId.get(s)?.p, s).toBe(2);
   });
 
   it("écrit les milliers avec l'insécable, et cherche sans espaces ni signes", () => {
