@@ -20,6 +20,8 @@ export default defineConfig(async () => ({
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une authentification forte récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
           PLANCHER_PREUVE: "1",
+          // La production pose le contact du signalement (wrangler.jsonc) ; les essais partent sans, et le posent eux-mêmes.
+          SECURITE_CONTACT: "",
           CLE_ANNUAIRE: "cle-annuaire-essai",
           // 32 octets en base64url.
           CLE_ZONE_EUROPE: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",

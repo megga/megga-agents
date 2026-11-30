@@ -50,7 +50,14 @@
     // Composio (lot C4.6c) : « ferme », « essai » (les seuls titulaires de COMPOSIO_TITULAIRES, séparés par des virgules) ou
     // « ouvert ». Choix de Julien du 25.11.2026 : comptes d'essai seulement tant que la question des données n'est pas réglée.
     "COMPOSIO": "ferme",
-    "COMPOSIO_TITULAIRES": ""
+    "COMPOSIO_TITULAIRES": "",
+    // Le plancher (docs/clone-agent/15) : un engagement à valider attend une preuve de moins de 10 minutes, que la console
+    // dit (forte_le) : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu
+    // à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit).
+    "PLANCHER_PREUVE": "1",
+    // Le contact du signalement des failles, servi par /.well-known/security.txt (docs/clone-agent/22 ; l'adresse de support
+    // et de sécurité choisie par Julien le 29.11.2026, Q5 de l'audit).
+    "SECURITE_CONTACT": "mailto:support@megga.ai"
   }
   // Secrets (clone/secrets.sh, docs/clone-agent/15-deploiement.md) : CLE_SESSION, CLE_ANNUAIRE, CLE_ZONE_EUROPE, CLE_ADMIN,
   // CLE_CONSOLE ; plus tard, CLE_ZONE_ETATS_UNIS (zone fermée) et STRIPE_SIGNATURE (offres payantes).
