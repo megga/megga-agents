@@ -104,7 +104,6 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
 
   // Le premier : envoyé, puis annulé dans sa fenêtre, depuis l'écran.
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-  await confirmer(page, "Envoyer");
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await capture(page, "c42-4-envoi-en-cours");
   await page.getByTestId("annuler-envoi").click();
@@ -116,7 +115,6 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
 
   // Le deuxième : envoyé, puis annulé depuis le journal.
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-  await confirmer(page, "Envoyer");
   await page.goto(`${APP}/clone/journal`);
   await page.getByRole("button", { name: /^Annuler l'envoi/ }).click();
   await confirmer(page, "Annuler l'envoi");
@@ -125,7 +123,6 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
 
   // Le second part vraiment, après sa fenêtre.
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-  await confirmer(page, "Envoyer");
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]');

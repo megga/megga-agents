@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { reglerJauge } from "./autonomie";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -45,12 +46,6 @@ async function capture(page: Page, nom: string) {
   await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
 }
 
-async function confirmer(page: Page, action: string) {
-  const d = fenetre(page);
-  await d.getByRole("button", { name: action, exact: true }).click();
-  await expect(d).toHaveCount(0);
-}
-
 test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page }) => {
   test.setTimeout(10 * 60_000);
   // Aucune erreur de la page (une hydratation ratée, une exception) pendant tout le parcours.
@@ -79,12 +74,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.goto(`${APP}/clone/a-valider`);
   await expect(page.getByText("Rien à valider.")).toBeVisible();
   await page.goto(`${APP}/clone/autonomie`);
-  const jauge = page.getByTestId("jauge-mails");
-  await jauge.getByRole("radio", { name: "Proposer" }).click();
-  if (await jauge.getByRole("button", { name: "Enregistrer" }).count()) {
-    await jauge.getByRole("button", { name: "Enregistrer" }).click();
-    await confirmer(page, "Enregistrer");
-  }
+  await reglerJauge(page, "mails", "Proposer");
 
   // Le clone prépare une réponse à Julie et une invitation.
   await page.goto(`${APP}/clone`);
@@ -116,18 +106,16 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c4-1-a-valider");
 
-  // Modifier : le texte corrigé sur place, envoyé après confirmation.
+  // Modifier : le texte corrigé sur place, envoyé au clic (le bouton poussé est la réponse : aucune fenêtre).
   await mail.getByRole("textbox").fill("Bonjour Julie,\n\nParfait pour jeudi à 10 h.\n\nBelle journée");
   await mail.getByRole("button", { name: "Envoyer" }).click();
-  await expect(fenetre(page)).toContainText("Envoyer votre version ?");
-  await confirmer(page, "Envoyer");
   await expect(cartes).toHaveCount(1);
+  await expect(fenetre(page)).toHaveCount(0);
 
-  // Non : l'invitation est refusée.
+  // Non : l'invitation est écartée, au clic aussi.
   await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await expect(fenetre(page)).toContainText("Écarter cette action ?");
-  await confirmer(page, "Écarter");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
 
   // Huit autres mails à Julie : un refusé, puis cinq « oui » un à un rendent l'envoi sûr, les deux derniers se valident en lot.
   await page.goto(`${APP}/clone`);
@@ -135,13 +123,10 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.goto(`${APP}/clone/a-valider`);
   await expect(cartes).toHaveCount(8);
   await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await confirmer(page, "Écarter");
   await expect(cartes).toHaveCount(7);
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
     await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-    await expect(fenetre(page)).toContainText("Envoyer ce mail ?");
-    await confirmer(page, "Envoyer");
     await expect(cartes).toHaveCount(6 - i);
   }
   const lot = page.getByTestId("lot-mails:envoyer");
@@ -159,9 +144,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await capture(page, "c4-5-a-valider-telephone");
   await page.setViewportSize({ width: 1280, height: 720 });
   await lot.getByRole("button", { name: "Tout valider (2)" }).click();
-  await expect(fenetre(page)).toContainText("Valider 2 mails à envoyer ?");
-  await confirmer(page, "Valider");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
+  await expect(fenetre(page)).toHaveCount(0);
   await expect(lot).toHaveCount(0);
 
   // Le journal : chaque geste, avec son résultat ; ouvert, ce qui est parti.

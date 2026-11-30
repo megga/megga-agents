@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
@@ -8,8 +8,9 @@ import { type EtatAccueil, NIVEAUX, type Niveau, type Portrait } from "@/lib/clo
 import { TC } from "@/lib/textes-clone";
 
 // Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
-// Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. Chaque geste passe par une
-// confirmation (règle de Julien).
+// Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. La règle de Julien
+// (26.11.2026, comme la toile) : un choix, une correction ou une réponse s'applique au clic ; ce qui retire, déconnecte ou
+// connecte passe par une confirmation.
 
 /** Une lecture qui ne lève jamais : null sur une panne, un refus ou un corps illisible. */
 export async function lireJson<T>(chemin: string): Promise<T | null> {
@@ -113,26 +114,25 @@ export function BrancherCompte({
   );
 }
 
-/** Une mission proposée : l'accepter ou la refuser. */
+/** Une mission proposée : l'accepter ou la refuser, d'un clic (le bouton poussé est la réponse). */
 function GesteMission({ mission, relire }: { mission: Portrait["missions"][number]; relire: () => Promise<unknown> }) {
-  const [geste, setGeste] = useState<"acceptee" | "refusee" | null>(null);
+  const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
+  const decider = async (valeur: "acceptee" | "refusee") => {
+    setOccupe(true);
+    setSouci(null);
+    try {
+      if (!(await poster("/api/clone/portrait", { genre: "mission", id: mission.id, valeur })).ok) setSouci(TC.erreurGenerale);
+      await relire();
+    } finally {
+      setOccupe(false);
+    }
+  };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={CONTOUR} onClick={() => setGeste("refusee")}>{TC.refuser}</button>
-      <button type="button" className={PLEIN} onClick={() => setGeste("acceptee")}>{TC.accepter}</button>
+      <button type="button" className={CONTOUR} disabled={occupe} onClick={() => void decider("refusee")}>{TC.refuser}</button>
+      <button type="button" className={PLEIN} disabled={occupe} onClick={() => void decider("acceptee")}>{TC.accepter}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
-      <Confirmer
-        question={geste === "refusee" ? TC.refuserConfirmer : TC.accepterConfirmer}
-        action={geste === "refusee" ? TC.refuser : TC.accepter}
-        ouvert={geste !== null}
-        fermer={() => setGeste(null)}
-        faire={async () => {
-          setSouci(null);
-          if (!(await poster("/api/clone/portrait", { genre: "mission", id: mission.id, valeur: geste })).ok) setSouci(TC.erreurGenerale);
-          await relire();
-        }}
-      />
     </div>
   );
 }
@@ -175,17 +175,32 @@ function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
 
 /**
  * Le portrait, par section, avec d'où vient chaque ligne et ce qui reste à confirmer. Corriger et Retirer apparaissent au
- * survol (toujours avec un pointeur grossier : un écran tactile). Une seule correction à la fois. Toutes les missions, sauf
- * les refusées, avec les gestes de celles proposées.
+ * survol (toujours avec un pointeur grossier : un écran tactile). Une seule correction à la fois, enregistrée au clic
+ * (comme la toile) ; retirer une ligne se confirme. Toutes les missions, sauf les refusées, avec les gestes de celles
+ * proposées.
  */
 export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; relire: () => Promise<unknown> }) {
   const [retirer, setRetirer] = useState<Ligne | null>(null);
   const [edition, setEdition] = useState<{ ligne: Ligne; valeur: string } | null>(null);
-  const [enregistrer, setEnregistrer] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   if (!portrait) return null;
   const sections = lignes(portrait);
   const missionDe = (id: number) => portrait.missions.find((m) => m.id === id);
+  const enregistrer = async (e: { ligne: Ligne; valeur: string }) => {
+    const valeur = e.valeur.trim();
+    if (!valeur || envoi) return;
+    setEnvoi(true);
+    setSouci(null);
+    try {
+      const r = await poster("/api/clone/portrait", { genre: e.ligne.genre, id: e.ligne.id, valeur });
+      if (r.ok) setEdition(null);
+      else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+      await relire();
+    } finally {
+      setEnvoi(false);
+    }
+  };
   return (
     <div className={cadre} data-testid="portrait">
       {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
@@ -199,7 +214,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 className="flex flex-wrap items-center gap-2 px-2 py-1"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (edition.valeur.trim()) setEnregistrer(true);
+                  void enregistrer(edition);
                 }}
               >
                 <input
@@ -210,8 +225,8 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
                 />
-                <button type="button" className={CONTOUR} onClick={() => setEdition(null)}>{TC.annuler}</button>
-                <button type="submit" className={PLEIN} disabled={!edition.valeur.trim()}>{TC.enregistrer}</button>
+                <button type="button" className={CONTOUR} disabled={envoi} onClick={() => setEdition(null)}>{TC.annuler}</button>
+                <button type="submit" className={PLEIN} disabled={envoi || !edition.valeur.trim()}>{TC.enregistrer}</button>
                 {souci && <span className={"w-full " + SOUCI}>{souci}</span>}
               </form>
             ) : (
@@ -253,28 +268,14 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
           await relire();
         }}
       />
-      <Confirmer
-        question={TC.corrigerConfirmer}
-        action={TC.enregistrer}
-        ouvert={enregistrer}
-        fermer={() => setEnregistrer(false)}
-        faire={async () => {
-          setSouci(null);
-          if (edition) {
-            const r = await poster("/api/clone/portrait", { genre: edition.ligne.genre, id: edition.ligne.id, valeur: edition.valeur.trim() });
-            if (r.ok) setEdition(null);
-            else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-          }
-          await relire();
-        }}
-      />
     </div>
   );
 }
 
 /**
- * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Rien ne change avant « Enregistrer » et sa
- * confirmation. Elle part du réglage enregistré.
+ * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Un choix s'applique au clic, sans
+ * confirmation (règle de Julien du 26.11.2026 pour l'autonomie) ; les choix partent l'un après l'autre, dans l'ordre. Un
+ * refus de la porte ramène la jauge au dernier réglage gardé et le dit. Elle part du réglage enregistré.
  */
 export function Jauge({ domaine, etat, relire }: {
   domaine: string;
@@ -283,30 +284,39 @@ export function Jauge({ domaine, etat, relire }: {
 }) {
   const enregistre = etat.autonomie[domaine] ?? null;
   const [choix, setChoix] = useState<Niveau | null>(enregistre);
-  const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
+  // Le dernier réglage que la porte a gardé, les choix encore en route, et leur file.
+  const garde = useRef<Niveau | null>(enregistre);
+  const enRoute = useRef(0);
+  const file = useRef<Promise<void>>(Promise.resolve());
   const nomDomaine = TC.domaines[domaine] ?? domaine;
+  const choisir = (niveau: Niveau) => {
+    if (niveau === choix) return;
+    setSouci(null);
+    setChoix(niveau);
+    enRoute.current += 1;
+    file.current = file.current.then(async () => {
+      const r = await poster("/api/clone/autonomie", { domaine, niveau });
+      if (r.ok) garde.current = niveau;
+      enRoute.current -= 1;
+      if (enRoute.current) return;
+      // La file vidée : la jauge dit ce que la porte garde.
+      if (!r.ok) {
+        setChoix(garde.current);
+        setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+      }
+      await relire();
+    });
+  };
   return (
     <div className={cadre} data-testid={`jauge-${domaine}`}>
       <b className="font-medium">{nomDomaine}</b>
-      <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={setChoix} />
-      {choix && choix !== enregistre && (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className={PLEIN} onClick={() => setOuvert(true)}>{TC.enregistrer}</button>
-          {souci && <span className={SOUCI}>{souci}</span>}
-        </div>
+      <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={choisir} />
+      {souci && (
+        <span role="status" className={SOUCI}>
+          {souci}
+        </span>
       )}
-      <Confirmer
-        question={TC.autonomieConfirmer(nomDomaine, choix ? TC.niveaux[choix] : "")}
-        action={TC.enregistrer}
-        ouvert={ouvert}
-        fermer={() => setOuvert(false)}
-        faire={async () => {
-          setSouci(null);
-          if (!(await poster("/api/clone/autonomie", { domaine, niveau: choix })).ok) setSouci(TC.erreurGenerale);
-          await relire();
-        }}
-      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { reglerJauge } from "./autonomie";
 import { fenetre } from "./fenetre";
 
 // Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08 ; l'onboarding du lot 6 de l'audit à la place de
@@ -148,13 +149,10 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(reprise.locator("main")).toContainText("Je ne garde jamais un secret");
   await expect(reprise.locator("body")).not.toContainText("Tournesol");
 
-  // L'autonomie : la jauge des mails, réglée et enregistrée après confirmation.
+  // L'autonomie : la jauge des mails, réglée au clic, sans confirmation (règle de Julien du 26.11.2026), gardée.
   await reprise.goto(`${APP}/clone/autonomie`);
-  const jauge = reprise.getByTestId("jauge-mails");
-  await jauge.getByRole("radio", { name: "Agir et rendre compte" }).click();
-  await jauge.getByRole("button", { name: "Enregistrer" }).click();
-  await confirmer(reprise, "Enregistrer");
-  await expect(jauge.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+  await reglerJauge(reprise, "mails", "Agir et rendre compte");
+  await expect(reprise.getByTestId("jauge-mails").getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
   await reprise.reload();
   await expect(reprise.getByTestId("jauge-mails").getByRole("radio", { name: "Agir et rendre compte" })).toHaveAttribute("aria-checked", "true");
   await capture(reprise, "4-autonomie");

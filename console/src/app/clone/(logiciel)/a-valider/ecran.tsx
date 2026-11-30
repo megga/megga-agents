@@ -13,17 +13,18 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
 // de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
-// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Chaque geste passe par une
-// confirmation. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve d'identité récente : la
-// carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la porte renouvelée. À la
-// suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la file reste.
+// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Valider et Écarter
+// s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse) ; seule
+// l'annulation d'un envoi se confirme. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve
+// d'identité récente : la carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la
+// porte renouvelée. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la
+// file reste.
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
-  const [lot, setLot] = useState<string | null>(null);
-  // Le dernier lot ouvert : la fenêtre garde son texte le temps de se fermer.
-  const [dernierLot, setDernierLot] = useState<string | null>(null);
+  // Le lot en route : ses boutons attendent la réponse de la porte.
+  const [lotEnRoute, setLotEnRoute] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [corrigees, setCorrigees] = useState<Set<number>>(new Set());
   // Un mail validé, dans sa fenêtre d'annulation (lot C4.2) : sa ligne du journal, pour l'annuler d'ici.
@@ -60,7 +61,21 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
-  const choisi = dernierLot ? (lots.get(dernierLot) ?? []) : [];
+  const validerLot = async (g: string, l: Carte[]) => {
+    setNote(null);
+    setLotEnRoute(g);
+    try {
+      const [domaine, genre] = g.split(":");
+      const ids = l.map((c) => c.id);
+      const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids });
+      // Une panne n'empêche pas la suite chez le clone : la file relue dit ce qui est parti.
+      if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+      else if (Number(r.corps.valides) < ids.length) setNote(TC.lotPartiel(Number(r.corps.valides) || 0, ids.length));
+      await relire();
+    } finally {
+      setLotEnRoute(null);
+    }
+  };
   return (
     <>
       {!liste.length && !brouillons?.length && <p className="text-[14px] text-muted-ink">{TC.rienAValider}</p>}
@@ -70,13 +85,9 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           <button
             type="button"
             className={PLEIN}
-            disabled={l.some((c) => corrigees.has(c.id))}
+            disabled={lotEnRoute !== null || l.some((c) => corrigees.has(c.id))}
             aria-label={`${TC.toutValider(l.length)} : ${TC.genresAction[g]}`}
-            onClick={() => {
-              setNote(null);
-              setDernierLot(g);
-              setLot(g);
-            }}
+            onClick={() => void validerLot(g, l)}
           >
             {TC.toutValider(l.length)}
           </button>
@@ -125,20 +136,6 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir.
           if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi(null);
           setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-        }}
-      />
-      <Confirmer
-        question={dernierLot ? TC.toutValiderConfirmer(choisi.length, TC.genresAction[dernierLot] ?? "") : ""}
-        action={TC.valider}
-        ouvert={lot !== null}
-        fermer={() => setLot(null)}
-        faire={async () => {
-          const [domaine, genre] = (dernierLot ?? ":").split(":");
-          const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids: choisi.map((c) => c.id) });
-          // Une panne n'empêche pas la suite chez le clone : la file relue dit ce qui est parti.
-          if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-          else if (Number(r.corps.valides) < choisi.length) setNote(TC.lotPartiel(Number(r.corps.valides) || 0, choisi.length));
-          await relire();
         }}
       />
     </>
@@ -218,25 +215,51 @@ function CarteAValider({
 }) {
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
   const [texte, setTexte] = useState(corps ?? "");
-  const [geste, setGeste] = useState<"oui" | "non" | null>(null);
-  // Le dernier geste ouvert : la fenêtre garde son texte le temps de se fermer.
-  const [dernier, setDernier] = useState<"oui" | "non">("oui");
+  // Le geste en route : les deux boutons attendent la réponse de la porte.
+  const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte.
   const [preuve, setPreuve] = useState(false);
   const modifie = corps !== null && texte !== corps;
   const cause = causeEnMots(c.cause, c.apercu);
-  const ouvrir = (g: "oui" | "non") => {
+  const agir = async (g: "oui" | "non") => {
+    if (occupe) return;
     signaler(null);
-    setDernier(g);
-    setGeste(g);
+    setSouci(null);
+    setOccupe(true);
+    try {
+      const decision = g === "non" ? "non" : modifie ? "modifier" : "oui";
+      const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
+      if (!r.ok) {
+        const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
+        if (r.corps.preuve === true) {
+          setSouci(erreur);
+          setPreuve(true);
+          return;
+        }
+        // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
+        if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
+          signaler(erreur);
+          corriger(c.id, false);
+          await relire();
+        } else {
+          setSouci(erreur);
+          // Une panne (le délai dépassé) : l'action a pu partir chez le clone ; la file relue le dit.
+          if (erreur === TC.erreurGenerale) await relire();
+        }
+        return;
+      }
+      corriger(c.id, false);
+      // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
+      if (Number.isInteger(r.corps.envoi)) {
+        const part = Date.parse(String(r.corps.part ?? ""));
+        signaler(TC.envoiEnCours, { id: r.corps.envoi as number, part: Number.isNaN(part) ? Date.now() + 20_000 : part });
+      }
+      await relire();
+    } finally {
+      setOccupe(false);
+    }
   };
-  const question =
-    dernier === "non"
-      ? TC.ecarterActionConfirmer
-      : modifie
-        ? TC.modifieConfirmer
-        : (TC.confirmer[estEvenement(c.apercu) && c.apercu.avec.length ? "invitation" : c.outil] ?? TC.confirmer.autre);
   return (
     <div className={cadre} data-testid={`carte-${c.id}`}>
       <div className="flex flex-col gap-0.5">
@@ -272,50 +295,13 @@ function CarteAValider({
       )}
       {/* Le geste à droite, « Écarter » discret à gauche (règle de Julien du 27.11.2026). « Écarter » : jamais « Refuser », qui se lirait « décliner » sur une invitation. */}
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" className="mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte" onClick={() => ouvrir("non")}>
+        <button type="button" className="mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte" disabled={occupe} onClick={() => void agir("non")}>
           {TC.ecarter}
         </button>
-        <button type="button" className={PLEIN} disabled={corps !== null && !texte.trim()} onClick={() => ouvrir("oui")}>
+        <button type="button" className={PLEIN} disabled={occupe || (corps !== null && !texte.trim())} onClick={() => void agir("oui")}>
           {verbe(c.apercu)}
         </button>
       </div>
-      <Confirmer
-        question={question}
-        action={dernier === "non" ? TC.ecarter : verbe(c.apercu)}
-        ouvert={geste !== null}
-        fermer={() => setGeste(null)}
-        faire={async () => {
-          setSouci(null);
-          const decision = dernier === "non" ? "non" : modifie ? "modifier" : "oui";
-          const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
-          if (!r.ok) {
-            const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
-            if (r.corps.preuve === true) {
-              setSouci(erreur);
-              setPreuve(true);
-              return;
-            }
-            // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
-            if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
-              signaler(erreur);
-              corriger(c.id, false);
-              await relire();
-            } else {
-              setSouci(erreur);
-              // Une panne (le délai dépassé) : l'action a pu partir chez le clone ; la file relue le dit.
-              if (erreur === TC.erreurGenerale) await relire();
-            }
-            return;
-          }
-          corriger(c.id, false);
-          // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
-          if (Number.isInteger(r.corps.envoi)) {
-            const part = Date.parse(String(r.corps.part ?? ""));
-            signaler(TC.envoiEnCours, { id: r.corps.envoi as number, part: Number.isNaN(part) ? Date.now() + 20_000 : part });
-          }
-          await relire();
-        }}
-      />
       <FenetrePreuve
         facteurs={facteurs}
         ouvert={preuve}
