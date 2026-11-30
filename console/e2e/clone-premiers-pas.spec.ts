@@ -1,0 +1,183 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// L'onboarding du clone (lot 6 de l'audit), questions 1 à 3 : choisir son clone (ou importer un avatar avec un prénom), son
+// travail, ses corvées. Les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend à la même
+// question, la flèche de la carte et le bouton Précédent du navigateur reviennent en arrière sans rien perdre. Sur ordinateur
+// et sur téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
+
+test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
+
+const APP = `http://app.localhost:${process.env.E2E_PORT || 3311}`;
+const FAUX = "http://127.0.0.1:8788";
+const COURRIEL = `parcours-premiers-pas-${Date.now()}@exemple.fr`;
+const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-premiers-pas";
+/** Une image PNG d'un point : l'avatar importé. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+async function codeRecu(): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
+    const { texte } = (await r.json()) as { texte: string | null };
+    const code = texte?.match(/\d{6}/)?.[0];
+    if (code) return code;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun code reçu");
+}
+
+async function capture(page: Page, nom: string) {
+  if (!process.env.E2E_CAPTURES) return;
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png` });
+}
+
+const titre = (page: Page) => page.getByRole("heading", { level: 1 });
+const barre = (page: Page) => page.getByRole("progressbar");
+
+test("les trois premières questions, gardées d'un écran à l'autre", async ({ page }) => {
+  test.setTimeout(4 * 60_000);
+  const erreurs: string[] = [];
+  page.on("pageerror", (e) => erreurs.push(e.message));
+  page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && erreurs.push(m.text()));
+
+  // L'inscription, sans fenêtre « Créer votre clone ? » : « Créer mon compte » (toile v272).
+  await page.goto(`${APP}/clone/inscription`);
+  await expect(page.getByRole("heading", { name: "Créer mon compte" })).toBeVisible();
+  await page.getByLabel("E-mail").fill(COURRIEL);
+  await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Votre prénom").fill("Camille");
+  await page.getByRole("button", { name: /Pays/ }).click();
+  await page.getByRole("menuitem", { name: "France" }).click();
+  await page.getByText("J'ai 18 ans ou plus").click();
+  await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
+  await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
+  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+
+  // 1. Choisir son clone : Nilo coché d'avance, les flèches passent d'un visage à l'autre.
+  await page.goto(`${APP}/clone/premiers-pas`);
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
+  await expect(titre(page)).toHaveText("Camille, choisissez votre clone");
+  await expect(barre(page)).toHaveAccessibleName("Question 1 sur 6");
+  await expect(page.getByRole("radio", { name: "Nilo" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Nilo" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Mimo" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "Mimo" })).toBeFocused();
+  await page.getByRole("radio", { name: "Zephi" }).click();
+  await capture(page, "premiers-pas-1");
+
+  // 1 bis. L'avatar : un fichier qui n'est pas une image est refusé ; « Continuer » attend l'image et son prénom.
+  await page.getByRole("button", { name: "Importer un avatar" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
+  // Revenu plus tard, sans adresse d'écran : on reprend où l'on était (toile : « etape » 1b).
+  await page.goto(`${APP}/clone/premiers-pas`);
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1b`);
+  await expect(titre(page)).toHaveText("Votre avatar");
+  await expect(page.getByRole("button", { name: "Continuer" })).toHaveCount(0);
+  await page.locator('input[type="file"]').setInputFiles({ name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("bonjour") });
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
+  await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByRole("button", { name: "Changer d'image" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continuer" })).toBeDisabled();
+  await page.getByPlaceholder("Son prénom").fill("Lou");
+  await capture(page, "premiers-pas-1b");
+  // Une autre image refusée : celle d'avant reste, le refus se dit.
+  await page.locator('input[type="file"]').setInputFiles({ name: "note.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Format non pris en charge");
+  await expect(page.getByRole("img", { name: "Votre avatar" })).toBeVisible();
+  // Revenir au choix : la mascotte reste celle d'avant, rien de l'avatar n'est pris tant qu'on n'a pas continué.
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Continuer" }).click();
+
+  // 2. Le travail, gardé à chaque lettre : un rechargement reprend à la même question.
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  await expect(titre(page)).toHaveText(/Que faites-vous dans la vie/);
+  await expect(barre(page)).toHaveAccessibleName("Question 2 sur 6");
+  await expect(titre(page)).toBeFocused();
+  await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
+  await capture(page, "premiers-pas-2");
+  await page.goto(`${APP}/clone/premiers-pas`);
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+
+  // La flèche revient en arrière comme Précédent du navigateur, sans ajouter d'écran à l'historique.
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  await page.goForward();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=3`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  // Repris à la question 2 (rien avant elle dans l'historique) : la flèche la remplace par le choix du clone.
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=1`);
+  await expect(page.getByRole("radio", { name: "Zephi" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+  await page.getByRole("button", { name: "Continuer" }).click();
+
+  // 3. Les corvées : rien de coché d'avance ; une puce se choisit, autre chose s'écrit.
+  await expect(titre(page)).toHaveText(/Qu'aimeriez-vous ne plus faire/);
+  await expect(page.getByRole("button", { pressed: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Envoyer les devis" }).click();
+  await expect(page.getByRole("button", { name: "Envoyer les devis" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Autre chose").fill("Préparer mes notes de frais");
+  await capture(page, "premiers-pas-3");
+
+  // Sur téléphone : la même question, la carte à la largeur de l'écran.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Envoyer les devis" })).toHaveAttribute("aria-pressed", "true");
+  await capture(page, "premiers-pas-3-tel");
+  await page.getByRole("button", { name: "Retour" }).click();
+  await capture(page, "premiers-pas-2-tel");
+  await page.goForward();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Les réponses, telles que le navigateur les garde pour « Créer mon clone ».
+  const gardees = await page.evaluate(() => {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)!;
+      if (k.startsWith("megga-premiers-pas:")) return JSON.parse(localStorage.getItem(k)!);
+    }
+    return null;
+  });
+  expect(gardees).toMatchObject({
+    etape: "3",
+    clone: { mascotte: "Zephi" },
+    travail: "Graphiste indépendante à Lausanne.",
+    corvees: ["envoyer_devis"],
+    corveeAutre: "Préparer mes notes de frais",
+    passees: [],
+  });
+
+  // L'avatar choisi devient le clone : une image et son prénom.
+  await page.goto(`${APP}/clone/premiers-pas?etape=1b`);
+  await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
+  await page.getByPlaceholder("Son prénom").fill("Lou");
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=2`);
+  const clone = await page.evaluate(() => {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)!;
+      if (k.startsWith("megga-premiers-pas:")) return JSON.parse(localStorage.getItem(k)!).clone;
+    }
+    return null;
+  });
+  expect(clone).toEqual({ avatar: true, nom: "Lou" });
+  // Sans mascotte, aucune scène au-dessus de la carte.
+  await expect(page.locator("main img")).toHaveCount(0);
+
+  // Après la dernière question codée, le logiciel.
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  expect(erreurs).toEqual([]);
+});

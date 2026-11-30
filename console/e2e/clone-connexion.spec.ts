@@ -59,9 +59,8 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await fenetre(page).getByRole("button", { name: "Créer mon clone", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
   // La fin de l'accueil : la conversation.

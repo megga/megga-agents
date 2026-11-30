@@ -4,11 +4,10 @@ import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { EntreeClone } from "@/components/clone/entree";
-import { Actions, BOUTON, BOUTON2_FEN, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
+import { Actions, BOUTON, CHAMP, CODE, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
 import { BoutonsFournisseurs, LogoFournisseur, Ou } from "@/components/connexion/fournisseurs";
 import { HautBas } from "@/components/console/icones";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,8 +16,9 @@ import { TC } from "@/lib/textes-clone";
 
 // L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
 // 1. Google, Microsoft, Apple, ou l'e-mail et le mot de passe ;
-// 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis « Créer votre clone ? », le code reçu à l'adresse
-//    quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la naissance du clone.
+// 2. « Presque fini » : le prénom, le pays, la majorité et les accords ; puis, sans fenêtre de confirmation (toile v272), le code
+//    reçu à l'adresse quand elle n'est pas garantie (l'e-mail, Microsoft, un compte Google hors Gmail et Workspace), et la
+//    naissance du clone.
 // Un compte né d'un fournisseur (compte) commence au deuxième temps, avec son adresse et son prénom ; « Changer de compte »
 // l'efface (aucun accord n'a été donné) et ramène au premier.
 
@@ -58,9 +58,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
   const [attente, setAttente] = useState(false);
-  // identifiants, puis presque (« Presque fini »), puis confirmation (« Créer votre clone ? »), puis le code reçu par e-mail.
+  // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
   const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
-  const [confirmer, setConfirmer] = useState(false);
   const [code, setCode] = useState("");
   const router = useRouter();
   // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
@@ -73,13 +72,15 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     setEtape("presque");
   }
 
-  function valider(e: React.FormEvent) {
+  async function valider(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
     if (!choix) return setErreur(TC.erreurChamps);
     if (!majeur) return setErreur(TC.erreurMajeur);
     if (!traitement || !comptes) return setErreur(TC.erreurAccords);
-    setConfirmer(true);
+    // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
+    if (!avecCode) return creer();
+    if (await demanderCode()) setEtape("code");
   }
 
   /** Le code de vérification, envoyé à l'adresse ; la réponse ne dit rien de plus. */
@@ -252,30 +253,6 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
         >
           <Button type="submit" disabled={envoi} className={BOUTON}>{avecCode ? TC.continuer : TC.creer}</Button>
         </Actions>
-        <Dialog open={confirmer} onOpenChange={setConfirmer}>
-          <DialogContent className="max-w-[420px] gap-6 rounded-2xl border-0 bg-[#232528] p-8 text-ink">
-            <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.creerConfirmer}</DialogTitle>
-            <Actions>
-              <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
-              <Button
-                type="button"
-                disabled={envoi}
-                className={BOUTON}
-                onClick={async () => {
-                  if (!avecCode) {
-                    setConfirmer(false);
-                    return creer();
-                  }
-                  const ok = await demanderCode();
-                  setConfirmer(false);
-                  if (ok) setEtape("code");
-                }}
-              >
-                {TC.creer}
-              </Button>
-            </Actions>
-          </DialogContent>
-        </Dialog>
       </form>
     </EntreeClone>
   );

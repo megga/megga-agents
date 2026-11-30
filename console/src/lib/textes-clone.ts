@@ -7,7 +7,7 @@ const enCasDeDoute = (contact: string | null) => (contact ? ` En cas de doute, �
 
 export const TC = {
   // L'inscription
-  titre: "Créer mon clone",
+  titre: "Créer mon compte",
   prenom: "Votre prénom",
   courriel: "E-mail",
   motDePasse: "Mot de passe",
@@ -17,22 +17,21 @@ export const TC = {
   accordTraitement: "J'accepte le traitement de mes données pour créer mon clone",
   accordComptes: "J'accepte que mon clone lise les comptes que je connecterai",
   accordUe: "Mes données restent dans l'Union européenne",
-  creer: "Créer mon clone",
-  creerConfirmer: "Créer votre clone ?",
+  creer: "Créer mon compte",
   creation: "Création en cours",
   // La vérification du courriel
   codeCourrielTitre: "Code reçu par e-mail",
   codeCourrielSujet: "Votre code MEGGA",
   codeCourrielTexte: (code: string) => `Votre code : ${code}`,
   renvoyer: "Renvoyer le code",
-  dejaUnCompte: "Déjà un clone ?",
+  dejaUnCompte: "Déjà un compte ?",
   // Après Google, Microsoft ou Apple (toile Connexion, « Presque fini », 29.11.2026)
   presqueFini: "Presque fini",
   changerDeCompte: "Changer de compte",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
   huitCaracteres: "8 caractères au moins",
-  pasDeClone: "Pas encore de clone ?",
+  pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
   // L'activité et les alertes (docs/clone-agent/24, étape 3).
@@ -587,5 +586,35 @@ export const TC = {
     credits: (n: string) => `${n} crédit${n === "1" || n === "0" ? "" : "s"}`,
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
+  },
+  // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
+  // écran, avant le logiciel.
+  premiersPas: {
+    question: (n: number) => `Question ${n} sur 6`,
+    choisirClone: (prenom: string) => (prenom ? `${prenom}, choisissez votre clone` : "Choisissez votre clone"),
+    importerAvatar: "Importer un avatar",
+    avatarTitre: "Votre avatar",
+    sonPrenom: "Son prénom",
+    choisirImage: "Choisir une image",
+    changerImage: "Changer d'image",
+    formatRefuse: "Format non pris en charge",
+    travailTitre: "Que faites-vous dans la vie ?",
+    travail: "Votre travail",
+    corveesTitre: "Qu'aimeriez-vous ne plus faire ?",
+    autreChose: "Autre chose",
+    corvees: {
+      repondre_mails: "Répondre aux mails",
+      caler_rdv: "Caler les rendez-vous",
+      envoyer_devis: "Envoyer les devis",
+      relancer_factures: "Relancer les factures",
+      ranger_factures: "Ranger les factures",
+      formulaires: "Remplir des formulaires",
+      suivre_commande: "Suivre une commande",
+      resilier_abonnement: "Résilier un abonnement",
+      publier_reseaux: "Publier sur les réseaux",
+      comptes_rendus: "Rédiger des comptes rendus",
+      preparer_reunions: "Préparer les réunions",
+      chercher_info: "Chercher une information",
+    },
   },
 } as const;

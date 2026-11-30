@@ -45,7 +45,7 @@ export function EntreeClone({ scene, titre, bas, serre = false, children }: {
   scene: Scene;
   /** Le titre dans la carte (la connexion n'en a pas). */
   titre?: string;
-  /** La ligne sous la carte (« Pas encore de clone ? Créer mon clone »). */
+  /** La ligne sous la carte (« Pas encore de compte ? Créer mon compte »). */
   bas?: React.ReactNode;
   /** La carte serrée des formulaires longs. */
   serre?: boolean;
