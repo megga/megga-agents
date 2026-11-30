@@ -164,8 +164,12 @@ class Conteneur extends DurableObject {
     const n = this.ctx.id?.name;
     if (n) {
       if (this.nomGarde !== n) {
-        if ((await this.ctx.storage.get("nom")) !== n) await this.ctx.storage.put("nom", n);
-        this.nomGarde = n;
+        try {
+          if ((await this.ctx.storage.get("nom")) !== n) await this.ctx.storage.put("nom", n);
+          this.nomGarde = n;
+        } catch {
+          // Une panne du stockage ne coûte jamais le nom à un appel qui le porte : le prochain appel réessaie de le garder.
+        }
       }
       return n;
     }
@@ -1742,7 +1746,7 @@ class AgentClient extends Conteneur {
 
   /** L'environnement du conteneur : la configuration de l'annuaire, ses secrets et ceux de MEGGA. */
   async environnement() {
-    const nom = await this.nom();
+    const nom = await this.nomConnu();
     const client = await clientParId(this.env.ANNUAIRE, nom);
     if (!client) throw new Error("client inconnu ou inactif");
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};

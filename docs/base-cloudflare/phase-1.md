@@ -135,7 +135,7 @@ Le banc `megga-agents-banc`, déployé le 28.11.2026 vers 09 h UTC (versions `45
 | Arrêt doux d'un programme qui ignore SIGTERM (le programme de mesure) | `destroy()` de dernier recours à 60 s, avec l'alerte « arret », jamais résolue seule |
 | Un déploiement du Worker pendant qu'un conteneur tourne (le second) | ni arrêt ni signal : le même bail, `/sante` à 200, la conversation continue. L'objet a gardé l'ancien code plus de 3 minutes après le déploiement |
 
-**Ce que la plateforme a appris en plus.** L'alarme d'une cellule relance son conteneur toutes les 4 minutes (la veille de la porte) : sur le banc, les cellules sont gelées à la fin des essais, et aucun conteneur ne tourne. Un déploiement qui change l'image, pendant qu'un conteneur tourne, n'a pas été essayé (le second déploiement ne changeait que le code du Worker) ; la documentation dit que les conteneurs pilotés par un objet ne participent pas aux déploiements progressifs, et la porte les redémarre elle-même (`/admin/redemarrer`), en douceur désormais.
+**Ce que la plateforme a appris en plus.** L'alarme d'une cellule relance son conteneur toutes les 4 minutes (la veille de la porte) : sur le banc, les cellules sont gelées à la fin des essais, et aucun conteneur ne tourne. Un déploiement qui change l'image, pendant qu'un conteneur tourne, n'a pas été essayé (le second déploiement ne changeait que le code du Worker) ; la documentation dit que les conteneurs pilotés par un objet ne participent pas aux déploiements progressifs, et la porte les redémarre elle-même (`/admin/redemarrer`), en douceur désormais. Démenti le 29.11.2026 : nos applications sont en politique `default`, et un déploiement qui change l'image remplace les conteneurs en marche, sans l'arrêt doux (R45 ; [phase-4.md](phase-4.md), 5.12).
 
 ### 2.6 Les suites
 
@@ -167,7 +167,7 @@ Le banc `megga-agents-banc`, déployé le 28.11.2026 vers 09 h UTC (versions `45
 | Les essais du refus (recopie vide, tronquée, réserve muette) | **tenu** sur la plateforme |
 | L'arrêt doux pendant un tour long, sans perte | **tenu** sur la plateforme |
 | Le gel | **tenu** sur la plateforme |
-| L'arrêt par la plateforme mesuré | **tenu en partie** : un déploiement du Worker n'arrête ni ne signale un conteneur (mesuré) ; un déploiement qui change l'image n'est pas essayé (la porte redémarre elle-même) ; la maintenance d'un hôte n'est pas documentée ni provocable : le RPO de 2.2 reste le pire cas |
+| L'arrêt par la plateforme mesuré | **tenu en partie** : un déploiement du Worker n'arrête ni ne signale un conteneur (mesuré) ; un déploiement qui change l'image n'est pas essayé (la porte redémarre elle-même ; démenti le 29.11.2026 : il remplace les conteneurs en marche, R45) ; la maintenance d'un hôte n'est pas documentée ni provocable : le RPO de 2.2 reste le pire cas |
 | La place libre sur le disque mesurée | **tenu** : 3,25 Go libres sur un conteneur `basic` avec l'image de production |
 | Une revue de sécurité écrite sans constat ouvert | **tenu** (section 5.1) : 14 constats corrigés avec leurs essais, 3 acceptés avec leur raison ; les points à vérifier vérifiés sur le banc |
 | Les seaux des recopies `eu` et `us`, créés sur l'accord de Julien avant le déploiement qui les lie | **créés le 29.11.2026**, sur l'accord de Julien ([phase-3.md](phase-3.md), 6) |

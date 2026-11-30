@@ -11,7 +11,7 @@ import { AgentEurope, Atelier } from "../src/agent.js";
 import { releverSiDu } from "../src/releves.js";
 import { Reserve, objetDe } from "../src/reserve.js";
 import { Exports } from "../src/exports.js";
-import { clientParId, incarnationDe, inscrireIncarnation } from "../src/annuaire.js";
+import { clientParId, incarnationDe, inscrire, inscrireIncarnation } from "../src/annuaire.js";
 
 const AUJOURDHUI = new Date().toISOString().slice(0, 10);
 const INC = "0123456789abcdef0123456789abcdef";
@@ -161,6 +161,26 @@ test("R46 : une panne du stockage à la construction ne rejette rien, et le proc
   assert.deepEqual(rejets, []);
 });
 
+test("R46 : une panne du stockage à l'écriture du nom ne coûte rien à un appel nommé : le jeton et l'environnement restent", async () => {
+  const stock = stockageMemoire();
+  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  const db = annuaire();
+  const { a } = cellule("client-a", { ...stock, put: async () => Promise.reject(new Error("stockage")) }, db);
+  const jeton = await a.jeton();
+  assert.equal(jeton, await cellule("client-a", stockageMemoire(), db).a.jeton());
+  assert.equal((await a.environnement()).INTERNE_TOKEN, jeton);
+  assert.equal(stock.m.get("nom"), undefined, "le nom n'a pas pu être gardé");
+});
+
+test("R46 : sans nom connu, l'environnement du conteneur est refusé, sans lire l'annuaire", async () => {
+  const stock = stockageMemoire();
+  await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
+  const db = annuaire();
+  const { a } = cellule(undefined, stock, db);
+  await assert.rejects(() => a.environnement(), /nom de l'objet inconnu/);
+  assert.deepEqual(db.lus, []);
+});
+
 test("R46 : un objet qui n'a jamais connu son nom refuse son jeton interne, au lieu d'en tirer un du nom vide", async () => {
   const { a: anonyme } = cellule(undefined, stockageMemoire(), annuaire());
   await assert.rejects(() => anonyme.jeton(), /nom de l'objet inconnu/);
@@ -179,12 +199,17 @@ test("R46 : le relevé d'un objet sans nom est rangé sous le nom gardé", async
   assert.deepEqual([...new Set(db.ranges)], ["client-a"]);
 });
 
-test("R46 : un objet qui n'a jamais connu son nom ne range aucun relevé", async () => {
+test("R46 : un objet qui n'a jamais connu son nom ne range aucun relevé, ne marque pas l'essai et ne demande rien au conteneur", async () => {
   const db = annuaire();
-  const { a: anonyme } = cellule(undefined, stockageMemoire(), db);
+  const stock = stockageMemoire();
+  const { a: anonyme } = cellule(undefined, stock, db);
   anonyme.etat = async () => ({ demarre: true, alertes: [] });
-  assert.equal(await releverSiDu(anonyme, { fetch: async () => new Response(JSON.stringify(RELEVE)) }, "jeton", Date.now()), false);
+  const demandes = [];
+  const port = { fetch: async (u) => (demandes.push(u), new Response(JSON.stringify(RELEVE))) };
+  assert.equal(await releverSiDu(anonyme, port, "jeton", Date.now()), false);
   assert.deepEqual(db.ranges, []);
+  assert.equal(stock.m.get("releve_le"), undefined, "l'essai n'est pas marqué : le passage suivant réessaie");
+  assert.deepEqual(demandes, [], "rien n'est demandé au conteneur");
 });
 
 test("R46 : le journal d'administration d'un objet sans nom porte le nom gardé", async () => {
@@ -219,8 +244,10 @@ test("R46 : la réserve et l'entrée des exports joignent l'objet par son nom, v
   assert.throws(() => objetDe(env, { famille: "clients", juridiction: "eu", objet: "id-client-a" }), /objet introuvable/);
 });
 
-test("R46 : les points d'entrée eux-mêmes (Reserve.fetch, Exports.fetch) joignent l'objet par son nom, jamais par idFromString", async () => {
-  const props = { v: 3, famille: "clients", juridiction: "eu", identifiant: "client-a", objet: "id-client-a", dossier: `clients/client-a/${"0".repeat(32)}`, bail: "b", secret: "s".repeat(32), lignee: 1 };
+/** Les deux points d'entrée de la porte (la réserve, les exports), sur des props données : leur statut, et chaque appel à l'espace des objets. */
+async function pointsEntree(identifiant) {
+  const props = { v: 3, famille: "clients", juridiction: "eu", identifiant, objet: "id-client-a", dossier: `clients/${identifiant}/${"0".repeat(32)}`, bail: "b", secret: "s".repeat(32), lignee: 1 };
+  const sorties = [];
   for (const [Classe, hote] of [[Reserve, "r2.megga.internal"], [Exports, "exports.megga.internal"]]) {
     const appels = [];
     const espace = {
@@ -231,8 +258,22 @@ test("R46 : les points d'entrée eux-mêmes (Reserve.fetch, Exports.fetch) joign
     const vide = { get: async () => null, head: async () => null, list: async () => ({ objects: [] }), put: async () => null, delete: async () => {} };
     const r = await new Classe({ props }, { AGENTS_EUROPE: { jurisdiction: () => espace }, RECOPIES_EU: vide, EXPORTS_EU: vide }).fetch(new Request(`http://${hote}/recopie?list-type=2`));
     await r.body?.cancel();
-    assert.ok(!appels.some(([k]) => k === "chaine"), `${Classe.name} : jamais idFromString`);
-    assert.ok(appels.some(([k, n]) => k === "get" && n === "client-a"), `${Classe.name} : l'objet joint porte son nom`);
+    sorties.push({ nom: Classe.name, statut: r.status, appels });
+  }
+  return sorties;
+}
+
+test("R46 : les points d'entrée eux-mêmes (Reserve.fetch, Exports.fetch) joignent l'objet par son nom, jamais par idFromString", async () => {
+  for (const { nom, appels } of await pointsEntree("client-a")) {
+    assert.ok(!appels.some(([k]) => k === "chaine"), `${nom} : jamais idFromString`);
+    assert.ok(appels.some(([k, n]) => k === "get" && n === "client-a"), `${nom} : l'objet joint porte son nom`);
+  }
+});
+
+test("R46 : des props dont le nom ne redonne pas l'objet : la réserve et les exports refusent (503), sans joindre aucun objet", async () => {
+  for (const { nom, statut, appels } of await pointsEntree("client-b")) {
+    assert.equal(statut, 503, `${nom} : refus`);
+    assert.deepEqual(appels.filter(([k]) => k !== "nom"), [], `${nom} : ni idFromString, ni aucun objet joint`);
   }
 });
 
@@ -409,5 +450,10 @@ test("R46 : l'annuaire ne prend jamais un nom absent pour le mot « undefined »
   assert.equal(await clientParId(db, undefined), null);
   await assert.rejects(() => incarnationDe(db, undefined), /identifiant/);
   await assert.rejects(() => inscrireIncarnation(db, undefined, INC), /incarnation/);
+  // Un nom absent écrit en toutes lettres n'est jamais un client : ni lu, ni inscrit.
+  for (const id of ["undefined", "null"]) {
+    assert.equal(await clientParId(db, id), null, `« ${id} » n'est jamais un client`);
+    await assert.rejects(() => inscrire(db, id, { version: 1, config: { id } }), /réservé/);
+  }
   assert.deepEqual(appels, [], "ni lecture ni écriture de l'annuaire sous un nom absent");
 });

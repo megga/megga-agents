@@ -401,11 +401,12 @@ export class CelluleB1 extends AgentEurope {
   async mesures() {
     const c = this.ctx.container;
     if (!c.running) {
+      const identifiant = await this.nomConnu(); // R46 : le nom avant tout effet
       await this.recopie().activer();
       const r = this.recopie();
       await r.incarnation(undefined);
       await r.nouveauBail("normal");
-      const props = await r.props({ famille: "clients", identifiant: await this.nom(), juridiction: "eu", objet: this.ctx.id.toString() });
+      const props = await r.props({ famille: "clients", identifiant, juridiction: "eu", objet: this.ctx.id.toString() });
       c.start({ entrypoint: ["python", "-u", "-c", "import os;exec(compile(os.environ['BANC_MESURES'],'mesures.py','exec'))"], env: { BANC_MESURES: MESURES, PORT: String(PORT) }, enableInternet: true });
       await c.interceptOutboundHttp("r2.megga.internal", this.ctx.exports.Reserve({ props }));
       await c.interceptOutboundHttp("mesure.banc", this.ctx.exports.Mesure({ props: {} }));

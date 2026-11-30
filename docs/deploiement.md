@@ -120,7 +120,7 @@ Depuis le Mac, avec l'étiquette du commit (le workflow « déployer » fait de 
 cd porte && npx wrangler deploy --tag "$(git rev-parse --short=12 HEAD)"
 ```
 
-Ce déploiement reconstruit l'image depuis `socle/Dockerfile`. Nos applications de conteneurs ont la politique `default` : si l'image change, la plateforme remplace elle-même chaque conteneur allumé, par SIGTERM, sans l'arrêt doux de la porte, et chaque cellule est coupée une minute et demie environ (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). `--containers-rollout=none` déploie le Worker seul, sans toucher à l'image ni aux conteneurs (pas encore essayé). Le choix attend Julien (question 20 du même plan).
+La construction de l'image n'est pas reproductible : le même code a donné une empreinte en production et une autre sur le banc. Chaque déploiement change donc très probablement l'image. Or nos applications de conteneurs ont la politique `default` : quand l'image ou le type d'instance change, la plateforme remplace elle-même chaque conteneur allumé, par SIGTERM, sans l'arrêt doux de la porte, et chaque cellule est coupée une à deux minutes (R45 du plan de la base, [base-cloudflare/README.md](base-cloudflare/README.md) ; vu le 29.11.2026). `--containers-rollout=none` déploie le Worker seul, sans construire l'image ni toucher aux conteneurs (pas encore essayé). Le choix attend Julien (question 20 du même plan).
 
 ### Après un déploiement chez Cloudflare
 
@@ -130,4 +130,4 @@ Les applications de conteneurs se provisionnent quelques minutes après un `wran
 scripts/apres_deploiement.sh https://megga-agents.api-963.workers.dev
 ```
 
-Le script attend que les applications soient prêtes, puis demande à la porte (`POST /admin/redemarrer`) de faire repartir chaque conteneur allumé : celui d'un client finit d'abord ses tours en cours ; celui de l'atelier, sa requête en cours (une mise en service va au bout). Après un déploiement du Worker seul, ne pas le lancer : il couperait chaque cellule sans raison. Après un déploiement qui change l'image, la plateforme a déjà remplacé les conteneurs (R45) : son utilité est à revoir avec la question 20.
+Le script attend que les applications soient prêtes, puis demande à la porte (`POST /admin/redemarrer`) de faire repartir chaque conteneur allumé : celui d'un client finit d'abord ses tours en cours ; celui de l'atelier, sa requête en cours (une mise en service va au bout). Après un déploiement du Worker seul, ne pas le lancer : il couperait chaque cellule sans raison. Après un déploiement qui change l'image, la plateforme remplace les conteneurs pendant son déploiement progressif (R45) ; le script peut passer avant ou après ce remplacement, et ajoute alors une coupure (le 29.11.2026, il a redémarré `megga-estates` juste après sa relance) : son usage est à revoir avec la question 20.

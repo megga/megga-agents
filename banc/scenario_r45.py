@@ -10,7 +10,8 @@ l'heure de son dernier démarrage. Le scénario note chaque coupure (la santé m
 un relevé que le banc lui-même n'a pas servi (une erreur de réseau, 401 ou 404) n'en est pas une, mais un 500 rendu par
 l'objet de la cellule, ou un délai dépassé, en est une. Avec « arrêt doux après », il demande à cet instant l'arrêt doux
 de la porte : la coupure d'un redémarrage voulu, comptée depuis la fin de l'arrêt doux. Il s'arrête à la durée maximale,
-ou 90 s après la fin d'une coupure d'au moins cinq relevés (un accroc plus court ne l'arrête pas).
+ou 90 s après la fin d'une coupure d'au moins 6 s (un accroc plus court ne l'arrête pas). Quoi qu'il arrive en route, la
+cellule est gelée et la sortie écrite.
 
 À la fin, chaque personne relit ses messages dans la base : chaque tour acquitté doit y être, une seule fois, tour par
 tour (le texte porte l'étiquette du passage et le numéro du tour). Un banc qui ne rend pas encore les textes (compter,
@@ -23,6 +24,7 @@ part que vers un Worker nommé megga-agents-banc, en https, sur workers.dev.
 
 from __future__ import annotations
 
+import http.client
 import json
 import secrets
 import sys
@@ -36,11 +38,12 @@ from pathlib import Path
 
 PERSONNES = 60
 LIMITE_COMPTER = 200  # compter lit au plus 200 messages par personne (banc/src/phase1.js)
-COUPURE_MIN = 5  # relevés muets de suite pour une coupure qui compte (environ 7 s)
+COUPURE_MIN_S = 6.0  # la durée d'une coupure qui compte : un accroc plus court n'arrête pas le scénario
 
 
 def adresse_du_banc(url: str) -> str:
-    """Le jeton du banc ne part que vers le banc : jamais vers la production ni une autre adresse."""
+    """Le jeton du banc ne part que vers un Worker nommé megga-agents-banc, en https, sur workers.dev : jamais vers la
+    production. Un Worker de ce nom sur un autre compte passerait : l'adresse vient de l'opérateur."""
     u = urllib.parse.urlsplit(url)
     hote = u.hostname or ""
     if u.scheme != "https" or not hote.startswith("megga-agents-banc.") or not hote.endswith(".workers.dev") or u.path.strip("/"):
@@ -61,8 +64,15 @@ class Banc:
             with urllib.request.urlopen(req, timeout=delai) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
-            return {"statut": e.code, "erreur": e.read(300).decode(errors="replace")}
+            try:
+                corps = e.read(300).decode(errors="replace")
+            except (OSError, http.client.HTTPException):
+                corps = ""
+            return {"statut": e.code, "erreur": corps}
         except (urllib.error.URLError, TimeoutError, OSError) as e:
+            return {"statut": 0, "erreur": type(e).__name__}
+        except (ValueError, http.client.HTTPException) as e:
+            # Une réponse tronquée ou qui n'est pas du JSON : un appel raté, jamais l'arrêt du scénario.
             return {"statut": 0, "erreur": type(e).__name__}
 
     def lancer(self, cellule: str, attente: float = 240.0) -> dict:
@@ -105,8 +115,23 @@ def principal(argv: list[str]) -> dict:
     url, fichier, cellule, sortie, duree = argv[1], argv[2], argv[3], argv[4], float(argv[5])
     doux_apres = float(argv[6]) if len(argv) > 6 else None
     b = Banc(url, Path(fichier).read_text().strip())
-    etiquette = secrets.token_hex(3)
     r: dict = {"cellule": cellule, "duree_max_s": duree, "arret_doux_apres_s": doux_apres}
+    # Quoi qu'il arrive en route, la cellule est gelée et la sortie écrite (l'erreur y est nommée, sans son texte).
+    try:
+        mesurer(b, cellule, r, duree, doux_apres)
+    except BaseException as e:
+        r["erreur"] = type(e).__name__
+        raise
+    finally:
+        try:
+            r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "R45, fin"}).get("gel"))
+        finally:
+            Path(sortie).write_text(json.dumps(r, ensure_ascii=False, indent=1))
+    return r
+
+
+def mesurer(b: Banc, cellule: str, r: dict, duree: float, doux_apres: float | None) -> None:
+    etiquette = secrets.token_hex(3)
     b.appel(cellule, "regler", {"attente_claude_ms": 0, "tuer_litestream_s": 0})
     r["demarrage"] = b.lancer(cellule)
     # Les comptes du début : une cellule déjà servie n'est jamais prise pour une perte ou un surplus.
@@ -148,7 +173,7 @@ def principal(argv: list[str]) -> dict:
                     coupures.append([x["debut"], None, 1, {x["statut"]}])
             elif ouverte:
                 coupures[-1][1] = time.time()
-        finies = [c for c in coupures if c[1] is not None and c[2] >= COUPURE_MIN]
+        finies = [c for c in coupures if c[1] is not None and c[1] - c[0] >= COUPURE_MIN_S]
         if finies and time.time() - finies[0][1] > 90:
             break
         time.sleep(1.2)  # un tour toutes les 1,4 s environ : sous la limite de la clé du banc (60 par minute)
@@ -157,14 +182,15 @@ def principal(argv: list[str]) -> dict:
     r["fin"] = time.strftime("%H:%M:%S", time.gmtime())
     fin_doux = doux_fait.pop("fin") if doux_fait else None
     r["arret_doux"] = doux_fait
-    r["coupures"] = [{"debut_s": round(c[0] - t0, 1), "fin_s": round(c[1] - t0, 1) if c[1] else None, "releves_muets": c[2],
-                      "statuts": sorted(c[3], key=str)} for c in coupures]
+    maintenant = time.time()
+    r["coupures"] = [{"debut_s": round(c[0] - t0, 1), "fin_s": round(c[1] - t0, 1) if c[1] else None, "duree_s": round((c[1] or maintenant) - c[0], 1),
+                      "releves_muets": c[2], "statuts": sorted(c[3], key=str)} for c in coupures]
     r["releves_du_banc_rates"] = sum(1 for _, x in etats if x["banc"])
-    longue = next((c for c in coupures if c[2] >= COUPURE_MIN), coupures[0] if coupures else None)
+    longue = next((c for c in coupures if (c[1] or maintenant) - c[0] >= COUPURE_MIN_S), coupures[0] if coupures else None)
     r["coupure"] = {"debut_s": round(longue[0] - t0, 1) if longue else None, "fin_s": round(longue[1] - t0, 1) if longue and longue[1] else None}
     if fin_doux:
-        # La coupure de l'arrêt doux : la première qui commence après lui, jamais une coupure d'avant.
-        apres = next((c for c in coupures if c[2] >= COUPURE_MIN and c[1] and c[0] >= fin_doux), None)
+        # La coupure de l'arrêt doux : la première qui finit après lui, jamais une coupure finie avant. null : aucune.
+        apres = next((c for c in coupures if c[1] and c[1] >= fin_doux and c[1] - c[0] >= COUPURE_MIN_S), None)
         r["arret_doux"]["coupure_depuis_fin_s"] = round(apres[1] - fin_doux, 1) if apres else None
     acquittes = [t for t in tours if t["statut"] == 200]
     r["tours"] = {"envoyes": len(tours), "acquittes": len(acquittes),
@@ -206,9 +232,6 @@ def principal(argv: list[str]) -> dict:
                              for t in sorted(tours, key=lambda t: t["n"]) if -15 < t["debut"] - longue[0] < 60]
     e = b.appel(cellule, "etat")
     r["alertes"] = [{"quoi": a.get("quoi"), "message": str(a.get("message"))[:160]} for a in (e.get("alertes") or [])][-8:]
-    r["gel_final"] = bool(b.appel(cellule, "geler", {"raison": "R45, fin"}).get("gel"))
-    Path(sortie).write_text(json.dumps(r, ensure_ascii=False, indent=1))
-    return r
 
 
 if __name__ == "__main__":
