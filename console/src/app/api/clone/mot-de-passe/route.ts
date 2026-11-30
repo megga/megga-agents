@@ -3,7 +3,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { Refus } from "@/lib/agents";
 import { auth, exigerPreuve, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneDe } from "@/lib/clone";
+import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { essaiPermis } from "@/lib/clone-code";
 import { aUnMotDePasse } from "@/lib/fournisseurs";
@@ -14,7 +14,8 @@ import { TC } from "@/lib/textes-clone";
 // Changer le mot de passe d'un clone (docs/clone-agent/24, étape 1, et « Ce n'était pas moi ») : la preuve d'identité de
 // moins de 10 minutes (Better Auth la demande, lib/auth.ts : 403 avec preuve: true), puis le mot de passe actuel et le
 // nouveau. « Déconnecter les autres appareils » (autres) ferme toutes les autres sessions ; celles de la porte se révoquent
-// toujours. L'activité du clone le note, et un courriel prévient (lib/auth.ts).
+// toujours. L'activité du clone le note, et un courriel prévient (lib/auth.ts). Créer le premier mot de passe d'un compte né
+// d'un fournisseur ferme aussi les autres appareils, coché d'abord (après « Ce n'était pas moi », lot 4 de l'audit).
 
 const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
@@ -46,6 +47,12 @@ export async function POST(requete: Request): Promise<Response> {
       return refus(503, TC.erreurGenerale);
     }
     await noterActivite(b, s.user.id, "mot_de_passe_cree", contexteDe(requete.headers));
+    if (c.autres !== false) {
+      const contexte = await auth().$context;
+      for (const l of await b.tous<{ id: string; token: string }>('SELECT id, token FROM session WHERE "userId" = ?', s.user.id))
+        if (l.id !== s.session.id) await contexte.internalAdapter.deleteSession(l.token);
+      await revoquerClone(b, s.user.id);
+    }
     return repondre(204);
   }
   let entetes: Headers;

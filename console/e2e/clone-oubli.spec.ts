@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le mot de passe oublié d'un clone (docs/clone-agent/24, étape 4), avec la vraie porte (CLONE_DIR) : depuis la connexion,
 // « Mot de passe oublié ? », un code par courriel, le nouveau mot de passe ; l'autre navigateur n'est plus connecté, l'ancien
@@ -49,11 +50,8 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  const d = page.getByRole("dialog");
-  await d.getByRole("button", { name: "Créer mon clone", exact: true }).click();
-  await expect(d).toHaveCount(0);
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
   // Un autre navigateur : le mot de passe oublié, depuis la connexion.
@@ -84,7 +82,8 @@ test("mot de passe oublié : un code par courriel, le nouveau mot de passe, tous
   await expect(oubli).toHaveURL(`${APP}/connexion`);
   expect(await connexion(oubli, COURRIEL, MOT_DE_PASSE)).toBe(401);
   expect(await connexion(oubli, COURRIEL, NOUVEAU)).toBe(200);
-  await expect(oubli).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(oubli, APP);
   await oubli.goto(`${APP}/clone/securite/activite`);
   await expect(oubli.getByTestId("activite-recente").getByText("Mot de passe réinitialisé par e-mail")).toBeVisible();
 

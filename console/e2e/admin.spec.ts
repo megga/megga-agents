@@ -76,6 +76,18 @@ async function entree(page: Page) {
   await expect(page.getByRole("heading", { name: T.connexionTitre, level: 1 })).toBeVisible();
 }
 
+/** Le dernier code reçu par e-mail à cette adresse (le faux service d'e-mails des parcours, playwright.config.ts). */
+async function codeRecu(courriel: string): Promise<string> {
+  const faux = process.env.CLONE_DIR ? "http://127.0.0.1:8788" : "http://127.0.0.1:8789";
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`${faux}/courriel/dernier?a=${encodeURIComponent(courriel)}`);
+    const code = ((await r.json()) as { texte: string | null }).texte?.match(/\d{6}/)?.[0];
+    if (code) return code;
+    await new Promise((f) => setTimeout(f, 250));
+  }
+  throw new Error("aucun code reçu");
+}
+
 /** Le code du moment, comme l'application le montrerait, d'après la clé affichée (par groupes de quatre). */
 const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode(cle.replace(/\s/g, "")))).totp();
 
@@ -618,6 +630,11 @@ test("le superadmin règle son compte dans les Réglages : nom, photo, mot de pa
   await entree(page);
   await page.screenshot({ path: "captures/admin-entree.png" });
   expect(await connexion(page, SUPERADMIN_ESSAI.courriel, nouveau)).toBe(200);
+  // Sans clé d'accès ni application : le code reçu par e-mail, puis l'admin (décision de Julien du 29.11.2026).
+  await expect(page).toHaveURL(/\/admin\/connexion\/code-mail$/);
+  await expect(page.getByRole("heading", { name: TA.codeMailTitre, level: 1 })).toBeVisible();
+  await page.getByLabel(TA.codeMailChamp, { exact: true }).fill(await codeRecu(SUPERADMIN_ESSAI.courriel));
+  await page.getByRole("button", { name: TC.verifier, exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await expect(titre(page, TA.vueEnsemble)).toBeVisible();
   await page.goto("/admin/reglages/compte");

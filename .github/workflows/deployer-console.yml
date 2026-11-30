@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   deployer:
-    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/megga/console-vitesse' }}
+    # Depuis main (décision D1 du 30.11.2026, docs/base-cloudflare/phase-6.md) ; megga/console-vitesse reste acceptée le temps
+    # que ses dernières PR rejoignent main.
+    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/megga/console-vitesse') }}
     runs-on: ubuntu-latest
     defaults:
       run:

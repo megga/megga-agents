@@ -57,6 +57,7 @@ export const ROUTES: { fichier: string; methodes: Methode[]; droit: Droit | "mem
   { fichier: "parrainage/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: {}, client: false },
   { fichier: "clients/[id]/parrainage/refuser/route.ts", methodes: ["POST"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
   { fichier: "clients/[id]/parrainage/code/route.ts", methodes: ["PUT"], droit: "tarifs.regler", params: { id: "garage-essai" }, client: true },
+  { fichier: "clones/chercher/route.ts", methodes: ["POST"], droit: "clones.voir", params: {}, client: false },
   { fichier: "compte/route.ts", methodes: ["PATCH"], droit: "membre", params: {}, client: false },
   { fichier: "compte/photo/route.ts", methodes: ["PUT", "DELETE"], droit: "membre", params: {}, client: false },
   { fichier: "compte/mot-de-passe/route.ts", methodes: ["POST"], droit: "membre", params: {}, client: false },

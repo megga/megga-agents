@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { adresseDeLEquipe } from "@/lib/admin/entree";
 import { effacerCompteEnAttente, fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
@@ -30,6 +31,7 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
   const clone = surApp(await entetes()) && cloneBranche();
   // Les comptes nés d'un fournisseur et pas finis depuis 24 heures partent au passage (lib/fournisseurs.ts).
   if (clone) {
+    await connection(); // à la requête seulement : la purge se compare à l'heure du moment
     const b = await pret();
     await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
   }

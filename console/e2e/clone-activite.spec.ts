@@ -1,5 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // L'activité et les alertes d'un clone (docs/clone-agent/24, étape 3), avec la vraie porte (CLONE_DIR) : la connexion se lit
 // dans Activité et appareils ; un second navigateur (un nouvel appareil) déclenche le courriel d'alerte ; depuis le premier,
@@ -25,7 +27,7 @@ async function recu(voulu: (texte: string) => boolean): Promise<string> {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -62,13 +64,13 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await page.context().clearCookies({ name: /session/ });
   await seConnecter(page);
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Activité et appareils : cet appareil, et la connexion dans l'activité récente.
   await page.goto(`${APP}/clone/securite`);
@@ -95,9 +97,9 @@ test("activité, alerte de nouvel appareil, « Ce n'était pas moi » puis le mo
   await page.getByLabel("Nouveau mot de passe").fill(NOUVEAU);
   await page.getByLabel("Le nouveau, une seconde fois").fill(NOUVEAU);
   await page.getByRole("button", { name: "Changer le mot de passe" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Changer le mot de passe", exact: true }).click();
+  await fenetre(page).getByRole("button", { name: "Changer le mot de passe", exact: true }).click();
   // Un compte sans clé ni application : la preuve d'identité par un code reçu au courriel.
-  const preuve = page.getByRole("dialog");
+  const preuve = fenetre(page);
   await expect(preuve).toContainText("Confirmez votre identité");
   await preuve.getByRole("button", { name: "Recevoir un code par e-mail" }).click();
   await preuve.getByLabel("Code reçu par e-mail").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);

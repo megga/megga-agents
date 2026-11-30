@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un compte sans clé ni application, depuis Sécurité. Un code à
 // l'adresse actuelle, la nouvelle adresse, son code, la confirmation ; la vraie porte change l'annuaire et l'instance. Puis la
@@ -28,7 +30,7 @@ const codeA = async (a: string, sauf?: string) =>
   (await recu(a, (t) => { const c = t.match(/\d{6}/)?.[0]; return !!c && c !== sauf; })).match(/\d{6}/)![0];
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -57,10 +59,9 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   const codeInscription = await codeA(AVANT);
   await page.getByLabel("Code reçu par e-mail").fill(codeInscription);
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
 
   // Changer de courriel, depuis Sécurité.
@@ -89,11 +90,13 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   expect(await recu(AVANT, (t) => t.includes("utilise maintenant"))).toContain("n***@exemple.ch");
 
   // Sécurité montre la nouvelle adresse ; la connexion se fait avec elle, plus avec l'ancienne.
-  await page.getByRole("link", { name: "Retour" }).click();
+  await page.getByRole("region", { name: "Changer d'e-mail" }).getByRole("link", { name: "Compte et sécurité" }).click();
   await expect(page.getByText(APRES)).toBeVisible();
   await page.goto(`${APP}/clone`);
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
   await expect(page).toHaveURL(/\/connexion$/);
   expect(await connexion(page, AVANT, MOT_DE_PASSE)).toBe(401);

@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des mains Google (lot C4.2) : le titulaire branche Gmail, autorise les actions dans Mes comptes, valide un
 // mail (signé, avec sa signature à l'aperçu), l'annule dans sa fenêtre, en valide un autre qui part vraiment chez le faux
@@ -23,14 +25,13 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
   // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -45,7 +46,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -67,26 +68,24 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Mes comptes : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   await confirmer(page, "Connecter Gmail");
-  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/comptes(\\?|$)`));
+  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   const lecture = page.getByTestId("lecture-gmail");
   await expect(lecture).toContainText("Gmail connecté");
   await capture(page, "c42-1-comptes-lecture");
   await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Autoriser votre clone à agir dans Gmail ?");
+  await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
   await confirmer(page, "Autoriser les actions");
-  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/comptes(\\?|$)`));
+  await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");
   await expect(page.getByRole("button", { name: "Autoriser les actions" })).toHaveCount(0);
   await capture(page, "c42-2-comptes-agir");
@@ -109,9 +108,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(page.getByText("Envoi en cours")).toBeVisible();
   await capture(page, "c42-4-envoi-en-cours");
   await page.getByTestId("annuler-envoi").click();
-  await expect(page.getByRole("dialog")).toContainText("Annuler l'envoi de ce mail ?");
+  await expect(fenetre(page)).toContainText("Annuler l'envoi de ce mail ?");
   // Renoncer se dit « Laisser partir » : jamais deux « Annuler » dans la même fenêtre.
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Laisser partir" })).toBeVisible();
+  await expect(fenetre(page).getByRole("button", { name: "Laisser partir" })).toBeVisible();
   await confirmer(page, "Annuler l'envoi");
   await expect(page.getByText("Envoi annulé.")).toBeVisible();
 
