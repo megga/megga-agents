@@ -277,6 +277,24 @@ describe("forte_le, dit à la porte du clone", () => {
     expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
   });
 
+  it("un compte sans clé ni application : la porte reçoit l'heure du code par e-mail, jamais une ancienne forte", async () => {
+    const { cookie, id } = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+    // Une forte récente, d'une clé retirée depuis, et pas de code par e-mail : rien n'est dit.
+    await etat.db.ecrire('UPDATE session SET "forteLe" = ?, "courrielLe" = NULL WHERE "userId" = ?', new Date().toISOString(), id);
+    oublierSessions();
+    porte.sessions.length = 0;
+    expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
+    expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
+    // Le code donné : son heure.
+    const le = new Date(Date.now() - 60_000);
+    await etat.db.ecrire('UPDATE session SET "courrielLe" = ? WHERE "userId" = ?', le.toISOString(), id);
+    oublierSessions();
+    porte.sessions.length = 0;
+    expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
+    expect(porte.sessions.at(-1)).toMatchObject({ titulaire: "t1", forte_le: le.getTime() });
+  });
+
   it("une session prouvée par un code de secours ne dit jamais forte_le à la porte", async () => {
     const inscrit = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);

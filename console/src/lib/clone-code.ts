@@ -78,6 +78,16 @@ export async function nouveauCode(b: Base, courriel: string, env: Env = process.
   return code;
 }
 
+/** Un code vaut-il encore pour cette clé : envoyé, pas expiré, des essais devant lui ? */
+export async function codeVivant(b: Base, courriel: string, maintenant = new Date()): Promise<boolean> {
+  return !!(await b.un("SELECT 1 AS v FROM clone_code WHERE courriel = ? AND essais < ? AND expire_le > ?", courriel, ESSAIS, maintenant.toISOString()));
+}
+
+/** Oublier le code de cette clé (son courriel n'est pas parti) : le prochain envoi en crée un neuf. */
+export async function oublierCode(b: Base, courriel: string): Promise<void> {
+  await b.ecrire("DELETE FROM clone_code WHERE courriel = ?", courriel);
+}
+
 export type CodeConsomme = { courriel: string; empreinte: string; expire_le: string };
 
 /**

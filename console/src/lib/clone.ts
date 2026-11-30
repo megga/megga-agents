@@ -160,10 +160,11 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
 }
 
 /**
- * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de sa
- * dernière authentification forte (clé d'accès, code de l'application), déjà bornée à 12 heures (forteLe). La porte la garde dans la session
- * qu'elle rend (forte_le), et l'exige au plancher : valider un engagement (payer, signer, supprimer...). Sans elle, l'appel
- * part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
+ * Un appel au clone avec la preuve de la session de la console (lib/preuve.ts) : `forte`, l'heure en millisecondes de la
+ * preuve qui vaut au plancher (lib/clone-session.ts, preuvePlancher : sa dernière authentification forte, clé d'accès ou code
+ * de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu par e-mail), déjà bornée à 12 heures. La porte
+ * la garde dans la session qu'elle rend (forte_le), et en exige moins de 10 minutes au plancher : valider un engagement
+ * (payer, signer, supprimer...). Sans elle, l'appel part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
  */
 export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
   return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte });

@@ -6,9 +6,9 @@ import type { Question } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
 
-// Les questions du clone (lot C3.4), dans Apprendre (Q12 de l'audit) : ce qu'il a lu et veut vérifier. Oui le confirme, non
-// l'écarte ; la réponse s'applique au clic, comme dans la toile (règle de Julien du 26.11.2026). Sans question, la carte
-// n'est pas là.
+// Les questions du clone (lot C3.4), dans Apprendre (Q12 de l'audit) : ce qu'il a lu et veut vérifier. Oui le confirme ; non
+// l'oublie (la porte efface la personne ou le fait lu, qui ne revient plus : clone/src/titulaire/consolidation.ts). La
+// réponse s'applique au clic, comme dans la toile (règle de Julien du 26.11.2026). Sans question, la carte n'est pas là.
 
 export function QuestionsClone({ initial, className = "" }: { initial: Question[]; className?: string }) {
   const [liste, setListe] = useState<Question[]>(initial);

@@ -387,7 +387,8 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
-  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente.
+  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
+  // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
   actionsNonAutorisees: "Actions non autorisées dans Mes comptes.",

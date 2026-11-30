@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { FenetrePreuve } from "@/components/compte/preuve";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FenetrePreuve, preuveDonneeRecemment } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
 import type { Facteurs } from "@/lib/preuve";
@@ -15,10 +15,12 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 // Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
 // engagement hors du plancher se confirme (la règle garde la confirmation pour ce qui paie ou supprime), comme l'annulation
 // d'un envoi. Au plancher (payer, signer, supprimer... : la carte le dit, plancher), le bouton porte le cadenas de la toile
-// et la porte attend une preuve d'identité récente, qui tient lieu de confirmation : la carte la demande (la clé d'accès ou
-// le code de l'application ; un compte qui n'a ni l'une ni l'autre, un code reçu à son courriel, Q6 de l'audit), puis le
-// geste repart seul, avec la session de la porte renouvelée (comme la toile). À la suite, les brouillons du premier service
-// (Q12 de l'audit) : une panne de la porte les tait, la file reste.
+// et la porte attend une preuve d'identité récente, qui tient lieu de confirmation : le clic ouvre la fenêtre de la preuve
+// (la clé d'accès ou le code de l'application ; un compte qui n'a ni l'une ni l'autre, un code reçu à son courriel, Q6 de
+// l'audit), puis le geste repart seul, avec la session de la porte renouvelée. Comme la toile (`prouve`), une preuve donnée
+// ici il y a moins de 10 minutes n'est pas redemandée ; celle de la connexion ne compte pas. Un refus de la porte faute de
+// preuve ouvre aussi la fenêtre. Une carte partie après son geste passe le focus à la suivante. À la suite, les brouillons
+// du premier service (Q12 de l'audit) : une panne de la porte les tait, la file reste.
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
@@ -41,13 +43,31 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
     return () => clearTimeout(t);
   }, [envoi]);
   // Les cartes dont le geste est en route : leur lot les attend ; et un mail en route fait attendre l'annulation d'un envoi
-  // (sa réponse peut ouvrir une nouvelle fenêtre : l'annulation viserait l'envoi d'avant).
+  // (sa réponse peut ouvrir une nouvelle fenêtre : l'annulation viserait l'envoi d'avant). Les mails à part, suivis jusqu'à
+  // leur réponse : une relecture venue entre-temps peut ôter la carte de la liste sans que son geste soit fini.
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
+  const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
   const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const corriger = useCallback((id: number, oui: boolean) => setCorrigees((s) => basculer(s, id, oui)), []);
-  const occuper = useCallback((id: number, oui: boolean) => setEnRoute((s) => basculer(s, id, oui)), []);
-  const mailEnRoute = liste.some((c) => enRoute.has(c.id) && estMail(c.apercu));
+  const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
+    setEnRoute((s) => basculer(s, id, oui));
+    setMailsEnRoute((s) => basculer(s, id, oui && mail));
+  }, []);
+  const mailEnRoute = mailsEnRoute.size > 0;
+  // La carte d'un geste, et sa place : partie à la relecture, elle emporte le bouton qui avait le focus ; il passe alors à la
+  // carte venue à sa place (ou à la dernière), jamais à un bouton, qu'une touche de trop ferait partir.
+  const cartes = useRef<HTMLDivElement>(null);
+  const geste = useRef<{ id: number; rang: number } | null>(null);
+  useEffect(() => {
+    const g = geste.current;
+    geste.current = null;
+    if (!g || liste.some((c) => c.id === g.id)) return;
+    const actif = document.activeElement;
+    if (actif && actif !== document.body) return;
+    const restantes = cartes.current?.querySelectorAll<HTMLElement>("[data-carte]");
+    if (restantes?.length) restantes[Math.min(g.rang, restantes.length - 1)].focus();
+  }, [liste]);
   // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
@@ -103,22 +123,25 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           </button>
         )}
       </div>
-      {liste.map((c) => (
-        <CarteAValider
-          key={c.id}
-          carte={c}
-          bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
-          occuper={occuper}
-          facteurs={facteurs}
-          relire={relire}
-          signaler={(t, e) => {
-            setNote(t);
-            // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
-            if (e) setEnvoi(e);
-          }}
-          corriger={corriger}
-        />
-      ))}
+      <div ref={cartes} className="contents">
+        {liste.map((c, i) => (
+          <CarteAValider
+            key={c.id}
+            carte={c}
+            bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
+            marquer={() => (geste.current = { id: c.id, rang: i })}
+            occuper={occuper}
+            facteurs={facteurs}
+            relire={relire}
+            signaler={(t, e) => {
+              setNote(t);
+              // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
+              if (e) setEnvoi(e);
+            }}
+            corriger={corriger}
+          />
+        ))}
+      </div>
       {brouillons?.map((b) => (
         <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
       ))}
@@ -212,6 +235,7 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
 function CarteAValider({
   carte: c,
   bloquee,
+  marquer,
   occuper,
   facteurs,
   relire,
@@ -221,7 +245,9 @@ function CarteAValider({
   carte: Carte;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
-  occuper: (id: number, oui: boolean) => void;
+  /** Un geste part : si la carte s'en va, le focus passera à la suivante. */
+  marquer: () => void;
+  occuper: (id: number, oui: boolean, mail: boolean) => void;
   facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
@@ -232,7 +258,8 @@ function CarteAValider({
   // Le geste en route : les deux boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
-  // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte, avec les facteurs qu'elle vient de lire.
+  // Le plancher : la fenêtre de la preuve d'identité, ouverte au clic, ou sur le refus de la porte avec les facteurs qu'elle
+  // vient de lire.
   const [preuve, setPreuve] = useState(false);
   const [facteursLus, setFacteursLus] = useState<Facteurs | null>(null);
   // Un engagement hors du plancher : sa confirmation.
@@ -247,7 +274,8 @@ function CarteAValider({
     signaler(null);
     setSouci(null);
     setOccupe(true);
-    occuper(c.id, true);
+    marquer();
+    occuper(c.id, true, estMail(c.apercu));
     try {
       const decision = g === "non" ? "non" : modifie ? "modifier" : "oui";
       const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
@@ -284,11 +312,26 @@ function CarteAValider({
       await relire();
     } finally {
       setOccupe(false);
-      occuper(c.id, false);
+      occuper(c.id, false, false);
     }
   };
+  const valider = () => {
+    if (attend) return;
+    // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
+    if (c.plancher && !preuveDonneeRecemment()) return setPreuve(true);
+    if (aConfirmer) return setConfirmer(true);
+    void agir("oui");
+  };
   return (
-    <div className={cadre} data-testid={`carte-${c.id}`}>
+    // Le focus y revient quand la carte d'avant est partie (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier.
+    <div
+      className={`${cadre} outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]`}
+      data-testid={`carte-${c.id}`}
+      data-carte
+      tabIndex={-1}
+      role="group"
+      aria-label={phrase(c.apercu)}
+    >
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 text-[15px] font-medium">{phrase(c.apercu)}</b>
         {cause && (
@@ -329,7 +372,7 @@ function CarteAValider({
           aria-disabled={attend}
           className={`${PLEIN} ${OCCUPE}`}
           disabled={corps !== null && !texte.trim()}
-          onClick={() => (aConfirmer ? !attend && setConfirmer(true) : void agir("oui"))}
+          onClick={valider}
         >
           {c.plancher && <Cadenas />}
           {verbe(c.apercu)}
@@ -351,7 +394,7 @@ function CarteAValider({
   );
 }
 
-/** Le cadenas de la toile (Iconly Bulk), sur le bouton d'une action au plancher : la preuve d'identité suivra. */
+/** Le cadenas de la toile (Iconly Bulk), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
     <svg viewBox="0 0 24 24" className="size-[18px] flex-none" fill="currentColor" aria-hidden="true" focusable="false">

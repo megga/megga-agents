@@ -3,10 +3,12 @@ import { reglerJauge } from "./autonomie";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
-// Le plancher d'un compte sans clé d'accès ni application (décision de Julien du 29.11.2026, Q6 de l'audit) : la porte
-// refuse le « oui » faute de preuve (simulé à l'écran la première fois, avec les facteurs lus à l'instant), la fenêtre
-// « Confirmez votre identité » propose le code reçu par e-mail ; le code donné, le geste repart seul et la carte part, sans
-// second clic et sans phrase sur la carte. Le clone tourne en local avec un faux modèle (CLONE_DIR).
+// Ce que l'écran fait du refus du plancher, pour un compte sans clé d'accès ni application (décision de Julien du
+// 29.11.2026, Q6 de l'audit) : le « oui » refusé faute de preuve (le refus est simulé, avec les facteurs lus à l'instant : la
+// porte locale n'exige pas la preuve, et sa carte n'est pas au plancher), la fenêtre « Confirmez votre identité » propose le
+// code reçu par e-mail ; le code donné, le geste repart seul et la carte part, sans second clic et sans phrase sur la carte.
+// La preuve elle-même (courrielLe, dit à la porte) : tests/securite.test.ts et tests/preuve.test.ts. Le clone tourne en local
+// avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -27,6 +29,11 @@ async function codeRecu(sauf?: string): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
+async function capture(page: Page, nom: string) {
+  if (!process.env.E2E_CAPTURES) return;
+  await page.screenshot({ path: `${process.env.E2E_CAPTURES}/${nom}.png`, fullPage: true });
+}
+
 async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
@@ -39,7 +46,7 @@ async function dire(page: Page, texte: string) {
   await champ.fill("");
 }
 
-test("sans clé ni application : le code reçu par e-mail ouvre le plancher, puis le geste repart seul", async ({ page }) => {
+test("sans clé ni application : le refus faute de preuve ouvre la fenêtre, le code reçu par e-mail, puis le geste repart seul", async ({ page }) => {
   test.setTimeout(5 * 60_000);
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
@@ -91,6 +98,13 @@ test("sans clé ni application : le code reçu par e-mail ouvre le plancher, pui
   await ouverte.getByLabel("Code reçu").fill("000000");
   await ouverte.getByRole("button", { name: "Valider" }).click();
   await expect(ouverte.getByLabel("Code reçu")).toHaveAttribute("aria-invalid", "true");
+  // La raison n'est dite qu'aux lecteurs d'écran ; écrite quand le mouvement est réduit (pas de secousse).
+  const raison = ouverte.getByText("Code incorrect.");
+  await expect(raison).toHaveCSS("position", "absolute");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(raison).toHaveCSS("position", "static");
+  await capture(page, "plancher-code-incorrect-mouvement-reduit");
+  await page.emulateMedia({ reducedMotion: null });
   await ouverte.getByLabel("Code reçu").fill(await codeRecu(inscription));
   await ouverte.getByRole("button", { name: "Valider" }).click();
   await expect(ouverte).toHaveCount(0);

@@ -59,6 +59,8 @@ export function EcranSources({ initial, service }: { initial: Ingestion; service
     try {
       epoque.current++;
       const r = await poster("/api/clone/sources", { geste: g.geste, genre: g.source.genre, ...(g.geste === "lire" ? { mois: g.mois } : {}) });
+      // Une relecture partie pendant l'envoi ne recouvre pas la réponse, plus fraîche.
+      epoque.current++;
       if (!r.ok) setSouci(TC.erreurGenerale);
       if (r.ok && Array.isArray(r.corps.sources)) setEtat(r.corps as unknown as Ingestion);
       else await relire();
