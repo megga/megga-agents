@@ -41,6 +41,9 @@ export async function POST(requete: Request): Promise<Response> {
   const avecAvatar = "avatar" in r.clone;
   if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.erreurChamps);
   try {
+    // Déjà construit (un deuxième onglet, un autre appareil) : rien ne repart, ni l'avatar ni les réponses.
+    const avant = await etat(t.lien.titulaire);
+    if (avant.construction || avant.termine) return Response.json(avant, { headers: SANS_CACHE });
     if (avecAvatar) {
       const [entete, base64] = (c.avatar as string).split(",");
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");

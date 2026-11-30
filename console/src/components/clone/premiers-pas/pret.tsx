@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { BOUTON, Erreur } from "@/components/clone/entree-styles";
-import type { Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
+import type { Construction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { Logo } from "./outils";
+import { chargerCatalogue, type Integration, Logo } from "./outils";
 import { SCENES_8 } from "./scenes";
 
 // 8. Votre clone est prêt (toile O8-Pret, T8-Pret) : sa scène et son nom, « Ce qu'il fera pour vous » (les missions que le
@@ -13,15 +13,16 @@ import { SCENES_8 } from "./scenes";
 // « Entrer ». Rien d'autre que ce que la porte renvoie (Q10).
 
 const P = TC.premiersPas;
-type Integration = { n: string; s: string; p?: number; k: number };
 
-export function Pret({ prenom, nom, mascotte, avatar, outils, entrer }: {
+export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }: {
   prenom: string;
   nom: string;
   mascotte: Mascotte | null;
   avatar: string | null;
-  /** Les intégrations choisies à la question 4. */
+  /** Les intégrations choisies à la question 4 (et parties au clone). */
   outils: string[];
+  /** La construction n'est pas finie (une adresse qui menait ici trop tôt) : l'écran 7 reprend. */
+  pasFini: () => void;
   /** « Entrer » : l'onboarding fini, le logiciel ; une erreur à dire sinon. */
   entrer: () => Promise<string | null>;
 }) {
@@ -29,26 +30,41 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, entrer }: {
   const [catalogue, setCatalogue] = useState<Integration[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [retrait, setRetrait] = useState<number | null>(null);
 
   useEffect(() => {
     let vivant = true;
     void fetch("/api/clone/premiers-pas", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ missions?: MissionPrete[] }>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ construction?: Construction | null; missions?: MissionPrete[] }>) : null))
       .catch(() => null)
-      .then((e) => vivant && setMissions(e?.missions ?? []));
-    if (outils.length) void import("./outils/catalogue.json").then((m) => vivant && setCatalogue(m.default as Integration[]));
+      .then((e) => {
+        if (!vivant) return;
+        // L'écran 8 ne vient qu'une construction finie : sinon, l'écran 7 reprend (une porte en panne laisse l'écran, et « Entrer » le dira).
+        if (e && !e.construction?.finie) return pasFini();
+        setMissions(e?.missions ?? []);
+      });
+    if (outils.length)
+      chargerCatalogue().then(
+        (c) => vivant && setCatalogue(c),
+        () => undefined,
+      );
     return () => {
       vivant = false;
     };
-  }, [outils.length]);
+    // Une fois, à l'arrivée sur l'écran.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function retirer(id: number) {
+    if (retrait !== null) return;
+    setRetrait(id);
     setErreur(null);
     const r = await fetch("/api/clone/portrait", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ genre: "mission", id, supprimer: true }),
     }).catch(() => null);
+    setRetrait(null);
     if (!r?.ok) return setErreur(TC.erreurGenerale);
     setMissions((m) => (m ? m.filter((x) => x.id !== id) : m));
   }
@@ -65,8 +81,9 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, entrer }: {
       <button
         type="button"
         aria-label={P.retirer(m.description)}
+        disabled={retrait !== null}
         onClick={() => void retirer(m.id)}
-        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100"
+        className="grid size-7 flex-none place-items-center rounded-full text-muted-ink opacity-0 outline-none group-hover:opacity-100 hover:bg-champ hover:text-ink focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ink max-[700px]:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
           <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -105,11 +122,16 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, entrer }: {
         {(seul.length > 0 || accord.length > 0) && (
           <section className="flex flex-col gap-2">
             <h2 className="m-0 text-[15px] font-medium text-muted-ink">{P.cequIlFera}</h2>
-            <ul className="m-0 flex max-h-[200px] list-none flex-col gap-0.5 overflow-y-auto p-0 [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]">
-              {seul.map(ligne)}
-              {accord.length > 0 && <li className="pt-2.5 pb-0.5 text-[13px] leading-[18px] font-medium text-muted-ink">{P.avecVotreAccord}</li>}
-              {accord.map(ligne)}
-            </ul>
+            {/* Une hauteur fixe pour les deux listes ensemble : l'écran ne grandit jamais. */}
+            <div className="flex max-h-[200px] flex-col gap-0.5 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]">
+              {seul.length > 0 && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{seul.map(ligne)}</ul>}
+              {accord.length > 0 && (
+                <>
+                  <h3 className="m-0 pt-2.5 pb-0.5 text-[13px] leading-[18px] font-medium text-muted-ink">{P.avecVotreAccord}</h3>
+                  <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{accord.map(ligne)}</ul>
+                </>
+              )}
+            </div>
           </section>
         )}
         {logos.length > 0 && (

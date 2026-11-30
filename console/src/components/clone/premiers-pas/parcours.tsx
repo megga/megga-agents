@@ -15,13 +15,14 @@ import {
   passerRegles,
   precedente,
   question,
+  type Profil,
   type Regle,
   type Reponses,
   suivante,
 } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Cadre } from "./cadre";
-import { Construire, type EtatConstruction } from "./construction";
+import { Construire, type Envoi, type EtatConstruction } from "./construction";
 import { ecrire, lire, oublierGarde, prevenir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Pret } from "./pret";
@@ -37,6 +38,8 @@ import { SCENES } from "./scenes";
 /** L'adresse de la page, lue comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
 const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
 const useAdresse = () => useSyncExternalStore(suivre, () => window.location.search, () => undefined);
+/** Les réponses à garder, datées de leur écriture (trente jours au plus dans le navigateur). */
+const date = (r: Reponses) => JSON.stringify({ ...r, le: Date.now() });
 type Historique = { premiersPas?: { avant?: Etape } };
 /** Un nouvel écran dans l'historique du navigateur, qui sait d'où il vient (la flèche de la carte y revient par Précédent). */
 function pousser(e: Etape, avant: Etape) {
@@ -50,11 +53,13 @@ function reculer(e: Etape) {
   prevenir();
 }
 
-export function PremiersPas({ prenom, utilisateur, construction }: {
+export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   prenom: string;
   utilisateur: string;
   /** Où en est la construction à la porte : déjà partie (7), finie (8), ou pas encore (null). Elle prime sur le navigateur. */
   construction: "7" | "8" | null;
+  /** Le clone tel que la porte le garde, quand la construction est partie : il prime sur le navigateur (un autre appareil). */
+  profil: Profil | null;
 }) {
   const router = useRouter();
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
@@ -65,10 +70,13 @@ export function PremiersPas({ prenom, utilisateur, construction }: {
   // L'écran : celui de l'adresse (Précédent, Suivant), sinon la dernière question ouverte, où l'on reprend.
   const apres = (e: Etape) => e === "7" || e === "8";
   const demandee = etapeDe(new URLSearchParams(adresse ?? "").get("etape")) ?? stocke.etape;
+  // Les réponses parties (la porte le dit, ou ce navigateur les a envoyées) : plus de retour aux questions, ni par l'adresse
+  // ni par Précédent ; l'écran de la construction, ou celui du clone prêt.
+  const verrou = construction ?? (stocke.envoye ? (stocke.etape === "8" ? "8" : "7") : null);
   // La construction ne s'ouvre qu'après « Créer mon clone » : une adresse qui y mène plus tôt reste à la dernière question.
-  const lue = apres(demandee) && !apres(stocke.etape) && !construction ? stocke.etape : demandee;
-  // Une construction déjà partie (un autre appareil, un rechargement) : plus de questions, l'écran de la construction.
-  const etape: Etape = construction === "8" ? "8" : construction === "7" && !apres(lue) ? "7" : lue;
+  const lue = apres(demandee) && !apres(stocke.etape) && !verrou ? stocke.etape : demandee;
+  // L'écran 8 se vérifie lui-même à la porte (la construction finie) ; sinon il rend la main à l'écran 7.
+  const etape: Etape = verrou === "8" ? "8" : verrou === "7" ? (lue === "8" ? "8" : "7") : lue;
   const pret = brut !== undefined && adresse !== undefined;
 
   // L'écran de départ reçoit son adresse : Précédent y revient après les questions suivantes.
@@ -92,7 +100,7 @@ export function PremiersPas({ prenom, utilisateur, construction }: {
 
   // Un avatar sans son image (le stockage plein, ou effacé) n'est pas un clone : la mascotte par défaut reprend sa place.
   const r: Reponses = { ...stocke, etape, clone: "avatar" in stocke.clone && !avatar ? { mascotte: MASCOTTE_DEFAUT } : stocke.clone };
-  const enregistrer = (n: Reponses, e: Etape) => ecrire(cleReponses(utilisateur), JSON.stringify({ ...n, etape: e, le: Date.now() }));
+  const enregistrer = (n: Reponses, e: Etape) => ecrire(cleReponses(utilisateur), date({ ...n, etape: e }));
   /** Garder une réponse : à chaque geste, sans changer d'écran. */
   const garder = (n: Reponses) => enregistrer(n, stocke.etape);
   /** Avancer : l'écran d'après devient celui où reprendre, et a sa place dans l'historique. */
@@ -108,16 +116,25 @@ export function PremiersPas({ prenom, utilisateur, construction }: {
     garder(apres);
     router.replace("/clone");
   };
+  /** Un écran qui prend la place du précédent dans l'historique (la construction : Précédent n'y revient pas). */
+  const remplacer = (n: Reponses, e: Etape) => {
+    enregistrer(n, e);
+    window.history.replaceState({}, "", `?etape=${e}`);
+    prevenir();
+  };
   /** La flèche de retour : la question d'avant, sans rien oublier de celles d'après. */
   const retour = () => {
     const e = precedente(etape);
     if (e) reculer(e);
   };
 
-  const mascotte = "mascotte" in r.clone ? r.clone.mascotte : null;
+  // Le clone : celui de la porte une fois la construction partie (il prime), sinon celui des réponses.
+  const duClone = construction && profil ? profil : null;
+  const mascotte = duClone ? duClone.mascotte : "mascotte" in r.clone ? r.clone.mascotte : null;
   const numero = question(etape);
   const scene = mascotte && numero ? SCENES[mascotte][numero] : undefined;
-  const nom = "mascotte" in r.clone ? r.clone.mascotte : r.clone.nom;
+  const nom = duClone ? duClone.nom : "mascotte" in r.clone ? r.clone.mascotte : r.clone.nom;
+  const visage = duClone ? (duClone.avatar ? "/api/clone/avatar" : null) : "avatar" in r.clone ? avatar : null;
 
   let ecran: React.ReactNode;
   switch (etape) {
@@ -223,21 +240,27 @@ export function PremiersPas({ prenom, utilisateur, construction }: {
         <Construire
           nom={nom}
           mascotte={mascotte}
-          avatar={"avatar" in r.clone ? avatar : null}
-          // Les réponses partent une fois : pas si la porte a déjà sa construction.
+          avatar={visage}
+          // Les réponses partent une fois : pas si elles sont déjà parties.
           envoyer={
-            construction
+            construction || r.envoye
               ? null
-              : async () => {
+              : async (): Promise<Envoi> => {
                   const x = await fetch("/api/clone/premiers-pas", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
                   }).catch(() => null);
-                  return x?.ok ? ((await x.json().catch(() => null)) as EtatConstruction | null) : null;
+                  const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string }) | null;
+                  if (x?.status === 400) return { refus: corps?.erreur ?? TC.erreurChamps };
+                  if (!x?.ok || !corps) return { panne: true };
+                  remplacer({ ...r, envoye: true }, "7");
+                  return { etat: corps };
                 }
           }
-          pret={() => avancer(r, "8")}
+          pret={() => remplacer({ ...r, envoye: true }, "8")}
+          // Un refus du clone (une réponse qu'il ne prend pas) : retour aux questions, à la dernière.
+          revenir={() => remplacer({ ...r, envoye: false }, "6")}
         />
       );
       break;
@@ -247,8 +270,10 @@ export function PremiersPas({ prenom, utilisateur, construction }: {
           prenom={prenom}
           nom={nom}
           mascotte={mascotte}
-          avatar={"avatar" in r.clone ? avatar : null}
-          outils={r.outils}
+          avatar={visage}
+          // Rien d'une question passée : les outils ne sont montrés que s'ils sont partis au clone (Q10).
+          outils={r.passees.includes(4) ? [] : r.outils}
+          pasFini={() => remplacer(r, "7")}
           entrer={async () => {
             const x = await fetch("/api/clone/premiers-pas/terminer", { method: "POST" }).catch(() => null);
             if (!x?.ok) return TC.erreurGenerale;

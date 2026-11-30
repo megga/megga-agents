@@ -54,6 +54,7 @@ describe("les réponses gardées", () => {
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
+      envoye: false,
     });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
@@ -73,6 +74,7 @@ describe("les réponses gardées", () => {
       regles: ["payer", "repondre_week_end"],
       regleAutre: "Jamais après 20 heures",
       passees: [2],
+      envoye: true,
     };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
@@ -289,7 +291,9 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     });
     const p = pourLaPorte(passerRegles({ ...r, passees: [2, 3, 4, 5], clone: { avatar: true, nom: "Lou" } }));
     expect(p).toMatchObject({ clone: { avatar: true, nom: "Lou" }, regles: ["envoyer_message", "payer", "supprimer"], passees: [2, 3, 4, 5, 6] });
-    for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture", "regleAutre"] as const) expect(p[k], k).toBeUndefined();
+    for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture"] as const) expect(p[k], k).toBeUndefined();
+    // La règle écrite part toujours : passer la question 6 ne la retire pas.
+    expect(p.regleAutre).toBe("Jamais après 20 heures");
   });
 
   it("dit sa construction avec les seules étapes que l'écran connaît", () => {
@@ -314,8 +318,15 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       ],
       // « finie » ne vaut que si toutes les étapes sont faites.
       finie: false,
+      echec: false,
     });
     expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }], finie: true })?.finie).toBe(true);
+    // Une étape inconnue en échec : rien à montrer pour elle, mais l'échec se dit (« Réessayer »), et rien n'est fini.
+    expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }, { cle: "magie", etat: "echec" }], finie: true })).toEqual({
+      etapes: [{ cle: "reponses", etat: "fait" }],
+      finie: false,
+      echec: true,
+    });
   });
 
   it("rend les missions écrites par le clone, sans rien d'autre", () => {

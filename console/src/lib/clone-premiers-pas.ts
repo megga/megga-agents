@@ -115,6 +115,8 @@ export type Reponses = {
   regleAutre: string;
   /** Les questions passées (2 à 6) : l'écran 7 compte les réponses données. */
   passees: number[];
+  /** Les réponses parties au clone (« Créer mon clone ») : plus de retour aux questions. */
+  envoye: boolean;
 };
 
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
@@ -136,6 +138,7 @@ export function vides(): Reponses {
     regles: [...LIMITES_SURES],
     regleAutre: "",
     passees: [],
+    envoye: false,
   };
 }
 
@@ -181,6 +184,7 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
+  r.envoye = o.envoye === true;
   if (Array.isArray(o.passees)) r.passees = [...new Set((o.passees as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= QUESTIONS))].sort((a, b) => a - b);
   return r;
 }
@@ -293,9 +297,9 @@ export function pourLaPorte(r: Reponses) {
     corveeAutre: si(3, sansVide(r.corveeAutre)),
     outils: si(4, r.outils),
     ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
-    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles).
+    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
     regles: r.regles,
-    regleAutre: si(6, sansVide(r.regleAutre)),
+    regleAutre: sansVide(r.regleAutre),
     passees: r.passees,
   };
 }
@@ -305,7 +309,8 @@ export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions
 export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
 export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
 export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
-export type Construction = { etapes: EtapeConstruction[]; finie: boolean };
+/** `echec` : une étape a échoué, même une que l'écran ne sait pas dire (« Réessayer » s'affiche toujours alors). */
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean; echec: boolean };
 export type MissionPrete = { id: number; description: string; avecAccord: boolean };
 
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000 ? (v as number) : undefined);
@@ -316,6 +321,7 @@ export function lireConstruction(v: unknown): Construction | null {
   const c = v as Record<string, unknown>;
   if (!Array.isArray(c.etapes)) return null;
   const etapes: EtapeConstruction[] = [];
+  const echec = (c.etapes as unknown[]).some((e) => !!e && typeof e === "object" && (e as Record<string, unknown>).etat === "echec");
   for (const e of c.etapes.slice(0, 10) as unknown[]) {
     if (!e || typeof e !== "object") continue;
     const x = e as Record<string, unknown>;
@@ -325,7 +331,7 @@ export function lireConstruction(v: unknown): Construction | null {
     const sur = entier(x.sur);
     etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
   }
-  return { etapes, finie: c.finie === true && etapes.every((e) => e.etat === "fait") };
+  return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };
 }
 
 /** Les missions prêtes (GET /accueil, champ missions), écrites par le clone ; trente au plus. */

@@ -214,18 +214,20 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     regles: ["envoyer_message", "payer", "supprimer", "repondre_week_end"],
     regleAutre: "Jamais après 20 heures",
     passees: [],
+    envoye: false,
   });
   // 7. Le clone se construit. La porte de ces essais n'a pas encore les routes de la construction (contrat écrit pour Thomas,
-  // 30.11.2026) : ses réponses sont jouées ici, du côté du navigateur, telles que le contrat les décrit.
+  // 30.11.2026) : les réponses de la console au navigateur sont jouées ici (ses routes ont leurs essais, avec une porte simulée).
   const envoyees: unknown[] = [];
   let lectures = 0;
   let repris = false;
   const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
   const etat = () => {
     lectures++;
-    if (!repris && lectures < 3) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false };
-    if (!repris) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false };
-    return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), fait("outils", { nombre: 2 }), fait("missions")], finie: true };
+    // La forme que la console rend au navigateur (api/clone/premiers-pas : la construction relue, avec son échec).
+    if (!repris && lectures < 3) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false, echec: false };
+    if (!repris) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, echec: true };
+    return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), fait("outils", { nombre: 2 }), fait("missions")], finie: true, echec: false };
   };
   const missions = [
     { id: 11, description: "Préparer et envoyer les devis demandés", avecAccord: true },
@@ -262,7 +264,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByText("Ses compétences")).toHaveCount(0);
   await capture(page, "premiers-pas-7b");
   await page.getByRole("button", { name: "Réessayer" }).click();
-  // Les réponses sont parties une fois, telles que le contrat les décrit.
+  // Les réponses sont parties une fois, telles que le navigateur les donne à la console.
   expect(envoyees).toHaveLength(1);
   expect(envoyees[0]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
@@ -273,6 +275,11 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByRole("img", { name: "Notion" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Stripe" })).toBeVisible();
   await capture(page, "premiers-pas-8");
+  // Les réponses parties, Précédent ne rouvre plus les questions.
+  await page.goBack();
+  await expect(titre(page)).not.toHaveText(/Que ne doit-il jamais faire seul/);
+  await page.goto(`${APP}/clone/premiers-pas?etape=3`);
+  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone");
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "premiers-pas-8-tel");
   await page.setViewportSize({ width: 1440, height: 900 });
