@@ -49,6 +49,11 @@ jobs:
         env:
           CONSOLE_ESSAI_MOTEUR: postgres
           CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # La migration de la base de la console (console/migration ; phase 6, lot 6) : la liste des tables, l'aller, la
+      # vérification, le retour et les gardes, contre ce Postgres (jamais Neon), sous Node comme le lancera l'amorce.
+      - run: node --conditions=react-server --disable-warning=ExperimentalWarning --import ./scripts/chargeur.mjs --test "migration/essais/*.test.ts"
+        env:
+          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npx playwright install --with-deps chromium
       # Les parcours sur Postgres : la console et la commande admin:inviter lisent CONSOLE_BASE_URL.
       - run: npm run test:e2e
