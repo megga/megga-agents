@@ -1,7 +1,6 @@
 """Lot 7.7 : la parité et la bascule. La reprise des données d'Alix (un export produit par son vrai code, tests/donnees)."""
 
 import json
-import time
 
 import pytest
 
@@ -12,12 +11,15 @@ from test_lot6_api import base_neuve  # noqa: F401, F811 (la base d'essai, SQLit
 CONF = configuration.lire("clients/four-seasons-properties.yaml")
 GREG, MARC, SOPHIE = "+41791252627", "+41795550101", "+41795550303"
 EXPORT = json.load(open("tests/donnees/export_alix.json", encoding="utf-8"))
+# La reprise jouée à l'heure de l'export (son champ « cree », en millisecondes), jamais à l'heure du jour : ses dates de fin
+# (une veille encore active, une finie) restent vraies quel que soit le jour de l'essai.
+REPRISE = EXPORT["cree"] / 1000
 
 
 def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
     url = base_neuve
     stockage.migrer(url)
-    b = reprendre(EXPORT, url, CONF)
+    b = reprendre(EXPORT, url, CONF, maintenant=REPRISE)
     assert b == {"partenaires": 2, "bloques": 1, "demandes": 2, "recherches": 1, "souvenirs": 2, "regles": 3, "fils": 1, "veilles": 1, "zones": 1,
                  "releves": 2}
     # Les partenaires (le retiré ne revient pas), leur règle, le bloqué
@@ -42,14 +44,14 @@ def test_la_reprise_des_donnees_d_alix(base_neuve):  # noqa: F811
     assert stockage.Etats(url).lire(GREG, "fil")["texte"] == "Greg attend la plaquette de la villa Olie."
     v = stockage.Veilles(url)
     (veille,) = v.de(GREG, "veille")  # celle qui est finie ne revient pas
-    assert veille["donnees"]["pour"] == "les Martin" and veille["donnees"]["fin"] > time.time() and veille["donnees"]["vus"]
+    assert veille["donnees"]["pour"] == "les Martin" and veille["donnees"]["fin"] > REPRISE and veille["donnees"]["vus"]
     assert v.de(GREG, "zone")[0]["donnees"]["derniere"] == {"n": 6, "mediane": 28000}
     releves = stockage.Carnet(url).releves()
     assert {x["nature"] for x in releves} == {"avis", "annonce"} and all(x["date"] < 10**11 for x in releves)  # en secondes
     # Une seule fois ; --encore ne double rien
     with pytest.raises(RuntimeError, match="déjà été reprise"):
-        reprendre(EXPORT, url, CONF)
-    encore = reprendre(EXPORT, url, CONF, encore=True)
+        reprendre(EXPORT, url, CONF, maintenant=REPRISE)
+    encore = reprendre(EXPORT, url, CONF, maintenant=REPRISE, encore=True)
     assert all(n == 0 for k, n in encore.items() if k != "fils"), encore  # rien de nouveau, rien de doublé
     assert len(stockage.Partenaires(url).lister()) == 2 and len(stockage.Carnet(url).releves()) == 2
     assert len(stockage.base_agno(url).get_user_memories(user_id=GREG)) == 2 and len(stockage.Veilles(url).de(GREG)) == 2
