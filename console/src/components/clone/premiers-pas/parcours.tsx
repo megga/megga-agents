@@ -128,9 +128,12 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     garder(apres);
     router.replace("/clone");
   };
-  /** Un écran qui prend la place du précédent dans l'historique (la construction : Précédent n'y revient pas). */
-  const remplacer = (n: Reponses, e: Etape) => {
-    enregistrer(n, e);
+  /**
+   * Un écran qui prend la place du précédent dans l'historique (la construction : Précédent n'y revient pas). Appelé après une
+   * attente (l'envoi, la construction relue), il part des réponses gardées à cet instant, jamais de celles d'un rendu passé.
+   */
+  const remplacer = (e: Etape, x: Partial<Reponses> = {}) => {
+    enregistrer({ ...lireReponses(lire(cleReponses(utilisateur), utilisateur)), ...x }, e);
     window.history.replaceState({}, "", `?etape=${e}`);
     prevenir();
   };
@@ -263,7 +266,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           dejaParties={!!construction || r.envoye}
           envoyer={async (): Promise<Envoi> => {
             // Le verrou avant l'envoi : Précédent ne rouvre plus les questions, un autre onglet n'envoie pas en même temps.
-            remplacer({ ...r, envoye: true }, "7");
+            remplacer("7", { envoye: true });
             const x = await fetch("/api/clone/premiers-pas", {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -272,24 +275,24 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
             const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
             // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
             if (x?.status === 400) {
-              remplacer({ ...r, envoye: false }, "7");
+              remplacer("7", { envoye: false });
               const e = etapeDe(corps?.etape);
               return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && question(e) !== null ? e : e === "1b" ? e : "6" };
             }
             if (!x?.ok || !corps) return { panne: true };
             // Construit avant, ailleurs : ces réponses ne sont pas parties ; la page relit le clone de la porte.
             if (corps.pris === false) {
-              remplacer({ ...r, envoye: false }, "7");
+              remplacer("7", { envoye: false });
               router.refresh();
             }
             return { etat: corps };
           }}
           pret={() => {
             setRevoir(false);
-            remplacer(r, "8");
+            remplacer("8");
           }}
           // Un refus du clone (une réponse qu'il ne prend pas) : retour à la question en cause.
-          revenir={(e) => remplacer({ ...r, envoye: false }, e)}
+          revenir={(e) => remplacer(e, { envoye: false })}
           ailleurs={ailleurs}
         />
       );
@@ -305,7 +308,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           outils={r.envoye && !r.passees.includes(4) ? r.outils : []}
           pasFini={() => {
             setRevoir(true);
-            remplacer(r, "7");
+            remplacer("7");
           }}
           ailleurs={ailleurs}
           entrer={async () => {
