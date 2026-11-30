@@ -48,12 +48,25 @@ function forme(requete, statut) {
   return { cle: `${requete.method} ${chemin} ?${parametres.join("&")} [${entetes.join(",")}] ${statut}`, somme: somme ? (/^[0-9a-f]{64}$/.test(somme) ? "sha256" : somme) : null, encodage: requete.headers.get("content-encoding"), transfert: requete.headers.get("transfer-encoding") };
 }
 
+/**
+ * La cellule d'une interception, retrouvée par son nom, vérifié contre son identifiant : jamais par idFromString, qui
+ * laisserait l'objet sans nom (ctx.id.name) pour toute la vie de l'instance si c'était son premier appel (R46, comme
+ * objetDe de la porte). Une cellule dont le conteneur tournait avant ce code garde ses anciennes props, sans nom : le faux
+ * Claude et le signal la refusent jusqu'à son redémarrage. Repartir de cellules neuves.
+ */
+function celluleDe(env, props) {
+  const espace = espaceB1(env);
+  const nom = props?.identifiant ?? props?.nom;
+  const id = typeof nom === "string" && nom ? espace.idFromName(nom) : null;
+  if (!id || id.toString() !== props?.objet) throw new Error("cellule introuvable");
+  return espace.get(id);
+}
+
 /** La réserve du banc : la vraie (servirReserve), plus la capture et les crochets d'essai. */
 export class Reserve extends WorkerEntrypoint {
   async fetch(requete) {
     const props = this.ctx.props ?? {};
-    const espace = espaceB1(this.env);
-    const objet = espace.get(espace.idFromString(props.objet));
+    const objet = celluleDe(this.env, props);
     const options = await objet.optionsBanc();
     const url = new URL(requete.url);
     if (options.muette && url.pathname === "/_etat") return new Response(null, { status: 503 });
@@ -89,8 +102,7 @@ export class Reserve extends WorkerEntrypoint {
 export class Exports extends WorkerEntrypoint {
   async fetch(requete) {
     const props = this.ctx.props ?? {};
-    const espace = espaceB1(this.env);
-    const objet = espace.get(espace.idFromString(props.objet));
+    const objet = celluleDe(this.env, props);
     return servirExports(requete, { props, r2: this.env.EXPORTS_EU, objet, journal: (e) => console.log(JSON.stringify(e)) });
   }
 }
@@ -98,8 +110,7 @@ export class Exports extends WorkerEntrypoint {
 /** Un faux Claude : la réponse compte les messages reçus ; l'attente vient de l'objet (un tour long). */
 export class FauxClaude extends WorkerEntrypoint {
   async fetch(requete) {
-    const espace = espaceB1(this.env);
-    const objet = espace.get(espace.idFromString(this.ctx.props.objet));
+    const objet = celluleDe(this.env, this.ctx.props);
     const { attente_claude_ms = 0 } = await objet.optionsBanc();
     const d = await requete.json();
     const tours = (d.messages ?? []).filter((m) => m.role === "user");
@@ -111,8 +122,7 @@ export class FauxClaude extends WorkerEntrypoint {
 /** Relecture des phases 1 à 3, G1 : le processus qui tue Litestream (banc/conteneur/tuer_litestream.py) dit l'heure du coup. */
 export class Signal extends WorkerEntrypoint {
   async fetch() {
-    const espace = espaceB1(this.env);
-    const objet = espace.get(espace.idFromString(this.ctx.props.objet));
+    const objet = celluleDe(this.env, this.ctx.props);
     await objet.regler({ litestream_tue_ms: Date.now() });
     return new Response("ok");
   }
@@ -130,7 +140,7 @@ export class Mesure extends WorkerEntrypoint {
 export class CelluleB1 extends AgentEurope {
   // Un banc sans client : la configuration fabriquée, sans annuaire ni secret de MEGGA.
   async environnement() {
-    const env = { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: this.ctx.id.name }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
+    const env = { CLIENT_CONFIG: JSON.stringify({ ...CLIENT, id: await this.nom() }), ANTHROPIC_API_KEY: "essai", ANTHROPIC_BASE_URL: "http://faux-claude.banc", AGNO_TELEMETRY: "false", INTERNE_TOKEN: await this.jeton(), META_APP_SECRET: "essai" };
     // La phase 4 : une cellule du banc sur « Neon » (une branche Neon d'essai, jamais une base de production), avant sa
     // migration ou après son retour arrière ; sur l'option B, demarrerRecopie remplace l'adresse par la base locale.
     const secrets = (await this.ctx.storage.get("secrets")) ?? {};
@@ -155,8 +165,10 @@ export class CelluleB1 extends AgentEurope {
     }
   }
 
-  jeton() {
-    return jetonInterne(this.env.BANC_JETON, this.ctx.id.name ?? "");
+  async jeton() {
+    const nom = await this.nom();
+    if (!nom) throw new Error("nom de l'objet inconnu : pas de jeton interne");
+    return jetonInterne(this.env.BANC_JETON, nom);
   }
 
   incarnationAnnuaire() {
@@ -184,8 +196,9 @@ export class CelluleB1 extends AgentEurope {
     } finally {
       c.start = depart;
     }
-    await c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
-    if (tuer_litestream_s) await c.interceptOutboundHttp("signal.banc", this.ctx.exports.Signal({ props: { objet: this.ctx.id.toString() } }));
+    const nom = await this.nom();
+    await c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString(), nom } }));
+    if (tuer_litestream_s) await c.interceptOutboundHttp("signal.banc", this.ctx.exports.Signal({ props: { objet: this.ctx.id.toString(), nom } }));
   }
 
   /** La phase 4 : le démarrage d'une cellule sur « Neon » a aussi le faux Claude (l'option B l'a par demarrerRecopie). */
@@ -193,10 +206,11 @@ export class CelluleB1 extends AgentEurope {
     const c = this.ctx.container;
     if (c.running || (await this.recopie().active())) return super.demarrer();
     const depart = c.start.bind(c);
+    const nom = await this.nom();
     let interception = null;
     c.start = (o) => {
       depart(o);
-      interception = c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString() } }));
+      interception = c.interceptOutboundHttp("faux-claude.banc", this.ctx.exports.FauxClaude({ props: { objet: this.ctx.id.toString(), nom } }));
     };
     try {
       return await super.demarrer();
@@ -387,11 +401,12 @@ export class CelluleB1 extends AgentEurope {
   async mesures() {
     const c = this.ctx.container;
     if (!c.running) {
+      const identifiant = await this.nomConnu(); // R46 : le nom avant tout effet
       await this.recopie().activer();
       const r = this.recopie();
       await r.incarnation(undefined);
       await r.nouveauBail("normal");
-      const props = await r.props({ famille: "clients", identifiant: this.ctx.id.name, juridiction: "eu", objet: this.ctx.id.toString() });
+      const props = await r.props({ famille: "clients", identifiant, juridiction: "eu", objet: this.ctx.id.toString() });
       c.start({ entrypoint: ["python", "-u", "-c", "import os;exec(compile(os.environ['BANC_MESURES'],'mesures.py','exec'))"], env: { BANC_MESURES: MESURES, PORT: String(PORT) }, enableInternet: true });
       await c.interceptOutboundHttp("r2.megga.internal", this.ctx.exports.Reserve({ props }));
       await c.interceptOutboundHttp("mesure.banc", this.ctx.exports.Mesure({ props: {} }));
@@ -417,12 +432,16 @@ export class CelluleB1 extends AgentEurope {
     return { tue: t };
   }
 
-  /** Phase 3 : les messages reçus d'une personne dans la base (le fil, par la route de suivi du noyau). */
+  /**
+   * Phase 3 : les messages reçus d'une personne dans la base (le fil, par la route de suivi du noyau). Leurs textes servent
+   * au compte tour par tour de R45 (scenario_r45.py) : des personnes du banc seulement (api:banc:…), jamais un client.
+   */
   async compter(personne = "patient-banc") {
     this.cacheSuivi?.clear(); // la base vient peut-être d'être restaurée : pas de lecture gardée d'avant
     const { statut, donnees } = await this.suivre(`/conversations/api:banc:${personne}`, "?limite=200");
     const messages = Array.isArray(donnees?.messages) ? donnees.messages : Array.isArray(donnees) ? donnees : [];
-    return { statut, recus: messages.filter((m) => m.sens === "recu").length, total: messages.length };
+    const recus = messages.filter((m) => m.sens === "recu");
+    return { statut, recus: recus.length, total: messages.length, textes: recus.map((m) => String(m.texte ?? "").slice(0, 80)) };
   }
 }
 

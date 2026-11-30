@@ -250,7 +250,7 @@ Les alertes : `base_taille` (1 Go, puis le plan d'action à 2 Go) et `base_disqu
 
 1. Mesurer : `GET /admin/clients/<id>/base`, champ `sli` (taille, place libre, date du relevé).
 2. Si le disque se remplit vite (un client qui s'emballe, une boucle) : geler la cellule pour arrêter les écritures, comprendre, puis dégeler.
-3. Plan d'action, à décider avec Julien : une rétention chaude plus courte (les tours et le fil au-delà de 180 jours, plan 5.9, pas encore construite), ou une instance `standard-1` (8 Go) pour cette classe de conteneurs (un déploiement).
+3. Plan d'action, à décider avec Julien : une rétention chaude plus courte (les tours et le fil au-delà de 180 jours, plan 5.9, pas encore construite), ou une instance `standard-1` (8 Go) pour cette classe de conteneurs (un déploiement, qui remplace tous les conteneurs de la classe, sans l'arrêt doux : R45).
 4. Ce qu'il ne faut pas faire : effacer des lignes à la main dans la base d'un client.
 
 Quand SQLite ne peut plus écrire, le tour échoue et le noyau le journalise ; la base ne s'abîme pas (une transaction échoue entière). Le service reprend dès qu'il y a de la place.
