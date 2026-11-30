@@ -832,7 +832,7 @@ Les références de chaque ADR sont en section 11. Une décision nouvelle s'ajou
 1. Les cibles de 2.2 conviennent-elles ? Le RPO est accepté ; restent les autres lignes.
 2. Les rétentions de 2.2, à écrire dans la politique de confidentialité : 180 jours dans la base pour les tours et le fil, 7 jours de restauration à un instant donné, 35 jours d'exports quotidiens, 12 mois d'exports mensuels ?
 3. Le créneau de bascule de Four Seasons, et faut-il prévenir les clients branchés par API ?
-4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ?
+4. La console : l'objection de Thomas est-elle levée ? Et ses écritures de sécurité : confirmées par la recopie, ou gardées dans D1 ? **La réserve de Thomas levée par Julien le 30.11.2026** ([phase-6.md](phase-6.md), 14) ; les écritures de sécurité restent à décider (D3).
 5. La date de suppression du projet Neon et de la base de la console.
 6. La création des seaux de production (`megga-recopies-eu`, `megga-recopies-us`, `megga-exports-eu`, `megga-exports-us`), de leurs verrous et de leurs règles de cycle de vie. **Faite le 29.11.2026** sur l'accord de Julien ([phase-3.md](phase-3.md), 6).
 7. La clé privée des exports : où vit-elle, qui la garde ? Et faut-il une copie mensuelle hors du compte Cloudflare ? (Proposition de la phase 3 : tirée sur le poste de Julien par `python -m noyau.sauvegarde cles`, gardée dans son gestionnaire de mots de passe et sur un support hors ligne ; la clé publique dans `porte/wrangler.jsonc`.) **Tirée le 29.11.2026**, sur l'accord de Julien (identifiant `b408f8cacc965149` ; la clé publique dans la PR 266). La copie mensuelle hors du compte reste à décider.

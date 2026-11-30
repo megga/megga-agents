@@ -199,7 +199,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 ## 9. Ce que Julien doit décider
 
 - **D1. Les branches.** La console vit sur `console-vitesse` (73 commits hors de `main`) ; les outils de la base sont dans `main` (475 commits absents de `console-vitesse`). Proposition : fusionner `console-vitesse` dans `main` (la PR 271 d'abord, ou après), puis faire partir `deployer-console.yml` de `main`. Sans cela, la phase 6 ne peut pas se construire sans mêler les deux.
-- **D2. La réserve de Thomas** (question 4) : retrouvée (section 14). C'est une règle de territoire, pas une objection technique. Sa première condition est remplie ; reste son accord écrit, que la section 14 propose d'obtenir sur ce plan même.
+- **D2. La réserve de Thomas** (question 4) : retrouvée (section 14). C'est une règle de territoire, pas une objection technique. Sa première condition est remplie. **Levée par Julien le 30.11.2026** (« Je la lève »), seul ; les garanties 2 à 6 de la section 14.4 restent des règles de la phase 6.
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1.
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. **Faite le 30.11.2026** (2.2 bis) : 9,04 Mo, 25 tables, 44 lignes ; les photos restent dans la base.
 - **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
@@ -316,3 +316,10 @@ La réserve protège trois choses : son travail en cours, sa conception de la s�
 7. **Les branches (D1) se décident avec lui** : il a déjà porté la console dans `main` une fois, il sait ce que cette fusion coûte.
 
 Ce qui reste hors de portée de ce plan : dire oui à sa place. Julien peut décider seul que la réserve est levée, ou lui envoyer ces sept points.
+
+### 14.5 La décision
+
+**Julien lève la réserve le 30.11.2026** (« Je la lève »), seul, sans attendre l'accord écrit de Thomas. La phase 6 peut toucher `console/`, lot par lot, chaque lot sur son « go ». Ce qui reste vrai :
+- les garanties 2 à 6 (la sécurité inchangée et essayée, `auth.ts` à peine touché, le socle gardé, `admin:inviter` gardée, pas de collision avec une PR de Thomas) sont des règles de la phase ;
+- la garantie 1 (sa relecture) et la 7 (les branches décidées avec lui) ne sont plus des conditions : Julien décide de ce qu'il lui montre ;
+- la règle des PR de Thomas ne change pas : jamais fusionner une des siennes, ni pousser dans ses branches.
