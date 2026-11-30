@@ -73,7 +73,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 
-  // Apprendre est un raccourci de la barre ; l'ancienne adresse du jeu y mène.
+  // Apprendre est un raccourci de la barre (le logiciel, hors des Réglages) ; l'ancienne adresse du jeu y mène.
+  await page.goto(`${APP}/clone`);
   const barre = page.getByRole("navigation", { name: "Vos agents" });
   await expect(barre.getByRole("link", { name: "Apprendre" })).toBeVisible();
   await expect(barre.getByRole("link", { name: "Qui a écrit ça ?" })).toHaveCount(0);
