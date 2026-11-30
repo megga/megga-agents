@@ -25,13 +25,12 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -63,9 +62,8 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  // L'onboarding avant le logiciel (lot 6).
+  // L'onboarding avant le logiciel (lot 6), puis la conversation.
   await passerPremiersPas(page, APP);
-  // La fin de l'accueil : la conversation.
 
   // Deux propositions : un service du catalogue (son logo officiel), un service d'essai (sans logo connu : son initiale).
   await dire(page, 'OUTIL proposer_connexion {"service":"notion"}');

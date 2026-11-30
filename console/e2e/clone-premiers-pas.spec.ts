@@ -220,6 +220,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   // 7. Le clone se construit. Les réponses partent vraiment à la porte (routes du contrat écrit pour Thomas, 30.11.2026) ; les
   // étapes de la construction, son échec et sa reprise sont joués ici, du côté du navigateur, pour les voir tous.
   const envoyees: unknown[] = [];
+  const statutsPorte: number[] = [];
   let lectures = 0;
   let repris = false;
   const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
@@ -239,7 +240,8 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
       envoyees.push(route.request().postDataJSON());
       // Le premier envoi, refusé par le clone (un secret dans le message de la question 5) ; le second part vraiment à la porte.
       if (envoyees.length === 1) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "5" } });
-      expect((await route.fetch()).status()).toBe(200);
+      // Vérifié plus bas : une attente ici bloquerait la requête au lieu d'échouer.
+      statutsPorte.push((await route.fetch()).status());
     }
     await route.fulfill({ json: { termine: false, construction: etat(), missions } });
   });
@@ -302,6 +304,11 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.getByRole("button", { name: "Retirer « Préparer mes notes de frais »" }).click();
   await expect(page.getByText("Préparer mes notes de frais")).toHaveCount(0);
   expect(retirees).toEqual([{ genre: "mission", id: 12, supprimer: true }]);
+  // Les réponses sont vraiment parties ; « Entrer » attend la vraie construction finie (la porte refuse la fin avant).
+  expect(statutsPorte).toEqual([200]);
+  await expect
+    .poll(async () => ((await (await page.request.get(`${APP}/api/clone/premiers-pas`)).json()) as { construction?: { finie?: boolean } }).construction?.finie, { timeout: 120_000 })
+    .toBe(true);
   await page.getByRole("button", { name: "Entrer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
   expect(termine).toBe(true);

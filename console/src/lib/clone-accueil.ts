@@ -18,10 +18,7 @@ export type Niveau = (typeof NIVEAUX)[number];
 
 /** Où en est le clone (GET /accueil de la porte) : l'onboarding fini (termine), ses comptes, ses curseurs d'autonomie. */
 export type EtatAccueil = {
-  etape: string;
   termine: boolean;
-  restants: number;
-  portraitMontre: boolean;
   comptes: { service: string; etat: string; compte?: string; agir?: boolean }[];
   autonomie: Record<string, Niveau | null>;
 };

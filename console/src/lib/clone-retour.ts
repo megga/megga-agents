@@ -6,8 +6,9 @@ import { origines } from "@/lib/hotes";
 
 // Le retour de l'écran de consentement d'un fournisseur (Google au lot C2.3, Microsoft au lot C4.5 du clone) : l'adresse
 // déclarée chez lui (docs/clone-agent/15). Le code et l'état vont à la porte, au nom du titulaire de la session : l'état n'y
-// vaut que pour lui, une fois, 10 minutes. Puis retour à Mes comptes, qui dit seulement si c'est branché : depuis que
-// l'accueil conversationnel n'est plus (lot 6 de l'audit, Q12), c'est le seul écran d'où une boîte se connecte.
+// vaut que pour lui, une fois, 10 minutes. Puis retour aux Applications des Réglages (l'ancienne Mes comptes), qui disent
+// seulement si c'est branché : depuis que l'accueil conversationnel n'est plus (lot 6 de l'audit, Q12), c'est le seul écran
+// d'où une boîte se connecte. Directement, sans passer par l'adresse d'avant.
 
 /** L'adresse de l'espace client (app.megga.ai), jamais celle de l'admin (console.megga.ai). */
 const espace = (requete: Request) => origines().app ?? new URL(requete.url).origin;
@@ -15,15 +16,17 @@ const espace = (requete: Request) => origines().app ?? new URL(requete.url).orig
 /** Le chemin du retour de ce fournisseur : le témoin n'est lu que là. */
 export const cheminRetour = (f: Fournisseur) => `/api/clone/${f}`;
 
-/** Le témoin de retour, posé pour 10 minutes ou effacé, sur le chemin du retour de ce fournisseur. */
-export const temoinRetour = (f: Fournisseur, depuisComptes: boolean) =>
-  `${RETOUR_TEMOIN}=${depuisComptes ? "comptes" : ""}; Path=${cheminRetour(f)}; Max-Age=${depuisComptes ? 600 : 0}; HttpOnly; Secure; SameSite=Lax`;
+/**
+ * L'ancien témoin de retour (l'écran d'où l'on était parti, quand l'accueil en était un) effacé sur le chemin du retour de ce
+ * fournisseur : plus aucun n'est posé (lot 6) ; ceux d'avant s'effacent au retour.
+ */
+export const effacerTemoinRetour = (f: Fournisseur) => `${RETOUR_TEMOIN}=; Path=${cheminRetour(f)}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 export async function retourCompte(requete: Request, f: Fournisseur): Promise<Response> {
-  const effacer = temoinRetour(f, false);
-  /** Retour à Mes comptes ; le témoin posé par le lien s'efface. */
+  const effacer = effacerTemoinRetour(f);
+  /** Retour aux Applications des Réglages ; un ancien témoin s'efface. */
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
-    const u = new URL("/clone/comptes", espace(requete));
+    const u = new URL("/clone/reglages/applications", espace(requete));
     u.searchParams.set("compte", resultat);
     return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });
   };

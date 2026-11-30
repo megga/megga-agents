@@ -25,14 +25,13 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
   // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -76,10 +75,9 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   // L'onboarding avant le logiciel (lot 6).
   await passerPremiersPas(page, APP);
 
-  // Rien à valider encore ; puis la fin de l'accueil, et les mails en « Proposer ».
+  // Rien à valider encore ; puis les mails en « Proposer ».
   await page.goto(`${APP}/clone/a-valider`);
   await expect(page.getByText("Rien à valider.")).toBeVisible();
-  await page.goto(`${APP}/clone`);
   await page.goto(`${APP}/clone/autonomie`);
   const jauge = page.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Proposer" }).click();

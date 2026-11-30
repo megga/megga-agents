@@ -10,5 +10,5 @@ export function EcranPortrait({ initial }: { initial: Portrait }) {
     const p = await lireJson<Portrait>("/api/clone/portrait");
     if (p) setPortrait(p);
   }, []);
-  return <PortraitVue portrait={portrait} relire={relire} surEcran />;
+  return <PortraitVue portrait={portrait} relire={relire} />;
 }

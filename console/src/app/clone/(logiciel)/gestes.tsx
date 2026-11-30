@@ -7,7 +7,7 @@ import { CARTE, CARTE_FIL } from "@/components/clone/styles";
 import { type EtatAccueil, NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
-// Les gestes de l'espace du clone (lots C2.3 et C2.4), partagés par l'accueil et par les écrans Portrait, Comptes et
+// Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
 // Autonomie : brancher un compte, accepter une mission, corriger le portrait, régler un curseur. Chaque geste passe par une
 // confirmation (règle de Julien).
 
@@ -77,17 +77,13 @@ export const PLEIN_BLEU = BOUTON;
 export const CONTOUR = BOUTON2;
 const SOUCI = "text-[14px] text-c-texte-2";
 
-/** Brancher un compte : le lien de Google, puis l'écran de consentement. depuis : l'écran où revenir après Google. */
+/** Brancher un compte : le lien du fournisseur, puis son écran de consentement ; le retour mène aux Applications. */
 export function BrancherCompte({
   service,
-  occupe = false,
-  depuis,
   libelle,
   ecriture = false,
 }: {
   service: string;
-  occupe?: boolean;
-  depuis?: "comptes";
   libelle?: string;
   /** L'autorisation d'agir (lot C4.2), en plus de la lecture. */
   ecriture?: boolean;
@@ -98,7 +94,7 @@ export function BrancherCompte({
   const action = libelle ?? TC.brancher(nom);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={PLEIN_BLEU} disabled={occupe} onClick={() => setOuvert(true)}>{action}</button>
+      <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
       <Confirmer
         question={ecriture ? TC.autoriserConfirmer(nom) : libelle ? TC.rebrancherConfirmer(nom) : TC.brancherConfirmer(nom)}
@@ -108,7 +104,7 @@ export function BrancherCompte({
         fermer={() => setOuvert(false)}
         faire={async () => {
           setSouci(null);
-          const r = await poster("/api/clone/comptes/lien", { service, ...(depuis ? { depuis } : {}), ...(ecriture ? { ecriture: true } : {}) });
+          const r = await poster("/api/clone/comptes/lien", { service, ...(ecriture ? { ecriture: true } : {}) });
           if (r.ok && typeof r.corps.url === "string") window.location.assign(r.corps.url);
           else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
         }}
@@ -117,12 +113,10 @@ export function BrancherCompte({
   );
 }
 
-/** Une mission proposée : l'accepter ou la refuser ; sinon, son état. */
-export function GesteMission({ mission, relire }: { mission: Portrait["missions"][number]; relire: () => Promise<unknown> }) {
+/** Une mission proposée : l'accepter ou la refuser. */
+function GesteMission({ mission, relire }: { mission: Portrait["missions"][number]; relire: () => Promise<unknown> }) {
   const [geste, setGeste] = useState<"acceptee" | "refusee" | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
-  if (mission.etat === "acceptee") return <b className="text-[14px]">{TC.acceptee}</b>;
-  if (mission.etat === "refusee") return <span className={SOUCI}>{TC.refusee}</span>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className={PLEIN} onClick={() => setGeste("acceptee")}>{TC.accepter}</button>
@@ -159,7 +153,7 @@ function sourceDe(s: string, vu?: number): string | null {
   return TC.sources[s] ?? null;
 }
 
-function lignes(p: Portrait, toutesLesMissions: boolean): { titre: string; l: Ligne[] }[] {
+function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
   return [
     {
       titre: TC.sections.faits,
@@ -170,11 +164,10 @@ function lignes(p: Portrait, toutesLesMissions: boolean): { titre: string; l: Li
       l: p.personnes.map((x) => ({ genre: "personne" as const, id: x.id, texte: x.lien ? `${x.nom}, ${x.lien}` : x.nom, valeur: x.lien ?? "", source: sourceDe(x.source, x.vu), aConfirmer: !x.confirme })),
     },
     { titre: TC.sections.regles, l: p.regles.filter((r) => r.active).map((r) => ({ genre: "regle" as const, id: r.id, texte: r.texte, valeur: r.texte, source: null, aConfirmer: false })) },
-    // Dans le fil de l'accueil, une mission proposée a sa propre carte : le portrait n'y montre que celles acceptées.
     {
       titre: TC.sections.missions,
       l: p.missions
-        .filter((x) => (toutesLesMissions ? x.etat !== "refusee" : x.etat === "acceptee"))
+        .filter((x) => x.etat !== "refusee")
         .map((x) => ({ genre: "mission" as const, id: x.id, texte: x.description, valeur: null, source: null, aConfirmer: false })),
     },
   ].filter((s) => s.l.length);
@@ -182,21 +175,20 @@ function lignes(p: Portrait, toutesLesMissions: boolean): { titre: string; l: Li
 
 /**
  * Le portrait, par section, avec d'où vient chaque ligne et ce qui reste à confirmer. Corriger et Retirer apparaissent au
- * survol (toujours avec un pointeur grossier : un écran tactile). Une seule correction à la fois. surEcran : l'écran Portrait (toutes les missions, avec leurs gestes) ; sinon, la
- * carte du fil de l'accueil.
+ * survol (toujours avec un pointeur grossier : un écran tactile). Une seule correction à la fois. Toutes les missions, sauf
+ * les refusées, avec les gestes de celles proposées.
  */
-export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: Portrait | null; relire: () => Promise<unknown>; surEcran?: boolean }) {
+export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; relire: () => Promise<unknown> }) {
   const [retirer, setRetirer] = useState<Ligne | null>(null);
   const [edition, setEdition] = useState<{ ligne: Ligne; valeur: string } | null>(null);
   const [enregistrer, setEnregistrer] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   if (!portrait) return null;
-  const sections = lignes(portrait, surEcran);
+  const sections = lignes(portrait);
   const missionDe = (id: number) => portrait.missions.find((m) => m.id === id);
   return (
-    <div className={cadre(!surEcran)} data-testid="portrait">
-      {!surEcran && <b>{TC.portraitTitre}</b>}
-      {!sections.length && surEcran && <span className={SOUCI}>{TC.portraitVide}</span>}
+    <div className={cadre(false)} data-testid="portrait">
+      {!sections.length && <span className={SOUCI}>{TC.portraitVide}</span>}
       {sections.map((s) => (
         <div key={s.titre} className="flex flex-col gap-1">
           <span className="ml-2 text-[13px] leading-[18px] font-medium text-c-texte-3">{s.titre}</span>
@@ -239,7 +231,7 @@ export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: 
                     <button type="button" className="text-[13px] font-medium text-c-rouge hover:underline" onClick={() => setRetirer(l)}>{TC.retirer}</button>
                   )}
                 </span>
-                {surEcran && l.genre === "mission" && missionDe(l.id)?.etat === "proposee" && (
+                {l.genre === "mission" && missionDe(l.id)?.etat === "proposee" && (
                   <div className="w-full pt-1">
                     <GesteMission mission={missionDe(l.id)!} relire={relire} />
                   </div>
@@ -284,12 +276,11 @@ export function PortraitVue({ portrait, relire, surEcran = false }: { portrait: 
  * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Rien ne change avant « Enregistrer » et sa
  * confirmation. depart : la position proposée (la suggestion de l'agent, ou le réglage enregistré).
  */
-export function Jauge({ domaine, depart, etat, relire, dansLeFil = false }: {
+export function Jauge({ domaine, depart, etat, relire }: {
   domaine: string;
   depart: Niveau | null;
   etat: EtatAccueil;
   relire: () => Promise<unknown>;
-  dansLeFil?: boolean;
 }) {
   const enregistre = etat.autonomie[domaine] ?? null;
   const [choix, setChoix] = useState<Niveau | null>(depart);
@@ -297,7 +288,7 @@ export function Jauge({ domaine, depart, etat, relire, dansLeFil = false }: {
   const [souci, setSouci] = useState<string | null>(null);
   const nomDomaine = TC.domaines[domaine] ?? domaine;
   return (
-    <div className={cadre(dansLeFil)} data-testid={`jauge-${domaine}`}>
+    <div className={cadre(false)} data-testid={`jauge-${domaine}`}>
       <b className="font-medium">{nomDomaine}</b>
       <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={setChoix} />
       {choix && choix !== enregistre && (

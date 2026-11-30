@@ -74,17 +74,17 @@ describe("les routes de l'accueil", () => {
   it("le retour de Google : le code et l'état à la porte, puis l'espace du clone", async () => {
     let r = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=etat-1&scope=x"));
     expect(r.status).toBe(303);
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=branche");
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/comptes/retour", corps: { code: "abc", etat: "etat-1" } }]);
     // Refusé chez Google, ou par la porte (accès décoché, autre compte) : rien n'est branché, et on le dit.
     r = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?error=access_denied&state=etat-1"));
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=refuse");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=refuse");
     porte.statut = 400;
     r = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=etat-2"));
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=refuse");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=refuse");
     porte.statut = 500;
     r = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=etat-3"));
-    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=erreur");
+    expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=erreur");
     // Sans session : la connexion, et rien n'est remis à la porte.
     etat.titulaire = null;
     porte.appels.length = 0;
@@ -93,20 +93,18 @@ describe("les routes de l'accueil", () => {
     expect(porte.appels).toEqual([]);
   });
 
-  it("Mes comptes (lot C2.4) : parti de l'écran, le retour de Google y ramène ; débrancher dit si Google l'a confirmé", async () => {
+  it("Mes comptes (lot C2.4) : le retour de Google mène aux Applications et efface un ancien témoin ; débrancher dit si Google l'a confirmé", async () => {
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
-    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "google_agenda", depuis: "comptes" }));
-    const temoin = r.headers.get("set-cookie") ?? "";
-    expect(temoin).toMatch(/^clone-retour=comptes; Path=\/api\/clone\/google; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
-    // Depuis l'accueil, le témoin est effacé.
-    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
+    // Plus aucun témoin posé par le lien (lot 6) : le retour mène toujours au même écran.
+    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "google_agenda" }));
+    expect(r.headers.get("set-cookie")).toBeNull();
     const retour = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "autre=1; clone-retour=comptes" } }));
-    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=branche");
     expect(retour.headers.get("set-cookie")).toMatch(/^clone-retour=; .*Max-Age=0/);
 
-    // Un autre témoin, ou aucun : Mes comptes aussi, le seul écran d'où une boîte se connecte.
+    // Un autre témoin, ou aucun : les Applications aussi, le seul écran d'où une boîte se connecte.
     const ailleurs = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=e", { headers: { cookie: "clone-retour=autre" } }));
-    expect(ailleurs.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(ailleurs.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=branche");
 
     porte.reponse = { revoque: true };
     expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: true });
@@ -128,9 +126,9 @@ describe("les routes de l'accueil", () => {
 
   it("Outlook (lot C4.5 du clone) : seulement une adresse de Microsoft, son propre retour, débrancher Microsoft", async () => {
     porte.reponse = { url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=x" };
-    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "outlook", depuis: "comptes" }));
+    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "outlook" }));
     expect(await r.json()).toEqual({ url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=x" });
-    expect(r.headers.get("set-cookie")).toMatch(/^clone-retour=comptes; Path=\/api\/clone\/microsoft; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+    expect(r.headers.get("set-cookie")).toBeNull();
     // Une adresse de Google pour un service de Microsoft, ou l'inverse : refusée.
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "outlook_agenda" }))).status).toBe(503);
@@ -141,7 +139,7 @@ describe("les routes de l'accueil", () => {
     porte.appels.length = 0;
     porte.reponse = {};
     const retour = await retourMicrosoft(new Request("https://app.megga.ai/api/clone/microsoft?code=abc&state=e", { headers: { cookie: "clone-retour=comptes" } }));
-    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/comptes?compte=branche");
+    expect(retour.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=branche");
     expect(retour.headers.get("set-cookie")).toMatch(/^clone-retour=; Path=\/api\/clone\/microsoft; Max-Age=0/);
     expect(porte.appels).toEqual([{ methode: "POST", chemin: "/comptes/retour", corps: { code: "abc", etat: "e" } }]);
     porte.reponse = { revoque: true };

@@ -55,7 +55,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
           {branches.map((c) =>
             c.etat === "a_rebrancher" ? (
               <div key={c.service} className="flex flex-wrap items-center justify-between gap-3">
-                <BrancherCompte service={c.service} depuis="comptes" libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
+                <BrancherCompte service={c.service} libelle={TC.rebrancher(TC.services[c.service] ?? c.service)} />
                 {versSources(c.service)}
               </div>
             ) : c.agir ? (
@@ -69,7 +69,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
                 <span>{TC.branche(TC.services[c.service] ?? c.service)}</span>
                 <span className="flex flex-wrap items-center gap-2.5">
                   {versSources(c.service)}
-                  <BrancherCompte service={c.service} depuis="comptes" ecriture libelle={TC.autoriserActions} />
+                  <BrancherCompte service={c.service} ecriture libelle={TC.autoriserActions} />
                 </span>
               </div>
             ),
@@ -81,7 +81,7 @@ export function EcranComptes({ initial, retour, sources = [] }: { initial: EtatA
       )}
       {libres.map((s) => (
         <div key={s} className={cadre(false)} data-testid={`brancher-${s}`}>
-          <BrancherCompte service={s} depuis="comptes" />
+          <BrancherCompte service={s} />
         </div>
       ))}
       {note && <p role="status" className="text-[14px] text-muted-ink">{note}</p>}
