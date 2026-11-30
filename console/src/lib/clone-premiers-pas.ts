@@ -8,8 +8,11 @@ export type Mascotte = (typeof MASCOTTES)[number];
 /** La mascotte cochée d'avance à l'écran 1 (toile). */
 export const MASCOTTE_DEFAUT: Mascotte = "Nilo";
 
-/** Les écrans des questions, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), puis une question par écran. */
-export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6"] as const;
+/**
+ * Les écrans, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), une question par écran jusqu'à 6, puis 7 (le clone se
+ * construit) et 8 (votre clone est prêt).
+ */
+export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6", "7", "8"] as const;
 export type Etape = (typeof ETAPES)[number];
 /** Le nombre de questions que la barre de progression compte (1 bis est la question 1). */
 export const QUESTIONS = 6;
@@ -122,6 +125,8 @@ export type Reponses = {
   regleAutre: string;
   /** Les questions passées (2 à 6) : l'écran 7 compte les réponses données. */
   passees: number[];
+  /** Les réponses parties au clone (« Créer mon clone ») : plus de retour aux questions. */
+  envoye: boolean;
 };
 
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
@@ -143,6 +148,7 @@ export function vides(): Reponses {
     regles: [...LIMITES_SURES],
     regleAutre: "",
     passees: [],
+    envoye: false,
   };
 }
 
@@ -188,23 +194,28 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
+  r.envoye = o.envoye === true;
   if (Array.isArray(o.passees)) r.passees = [...new Set((o.passees as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= QUESTIONS))].sort((a, b) => a - b);
   return r;
 }
 
-/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1). */
-export function question(e: Etape): number {
-  return e === "1b" ? 1 : Number(e);
+/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1) ; null après les questions. */
+export function question(e: Etape): number | null {
+  const n = e === "1b" ? 1 : Number(e);
+  return n <= QUESTIONS ? n : null;
 }
 
-/** L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1. Après l'avatar, on revient au choix. */
+/**
+ * L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1, ni une fois le clone en construction. Après
+ * l'avatar, on revient au choix.
+ */
 export function precedente(e: Etape): Etape | null {
-  if (e === "1") return null;
+  if (e === "1" || e === "7" || e === "8") return null;
   if (e === "1b" || e === "2") return "1";
   return ETAPES[ETAPES.indexOf(e) - 1];
 }
 
-/** L'écran d'après ; null après la dernière question codée. */
+/** L'écran d'après ; null après le dernier. */
 export function suivante(e: Etape): Etape | null {
   if (e === "1" || e === "1b") return "2";
   return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
@@ -226,6 +237,11 @@ export function noterPassee(r: Reponses, n: number, passee: boolean): Reponses {
 
 /** Où le navigateur garde les réponses et l'avatar : une clé par compte, jamais lue par un autre compte du même navigateur. */
 export const PREFIXE = "megga-premiers-pas";
+/**
+ * L'en-tête par lequel l'onboarding dit pour quel compte il agit : un onglet resté ouvert pour un compte (déconnecté, puis un
+ * autre connecté ailleurs) n'agit jamais sur l'autre.
+ */
+export const ENTETE_COMPTE = "x-megga-compte";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 
@@ -281,3 +297,100 @@ export const AVATAR = { cote: 512, poids: 400_000 } as const;
 export function avatarValide(v: unknown): v is string {
   return typeof v === "string" && v.length <= AVATAR.poids && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(v);
 }
+
+// La porte du clone (contrat écrit pour Thomas le 30.11.2026 : side-session-notes, lot6-contrat-porte-pour-thomas.md) : ce que
+// la console envoie à « Créer mon clone », et ce qu'elle relit de la construction et du clone. Rien de la porte n'arrive au
+// navigateur sans être relu champ par champ ; une forme inconnue ne s'affiche pas (Q10 : seulement ce que le clone fait).
+
+/** Les réponses telles que la porte les reçoit (POST /accueil/reponses) : une question passée n'envoie rien d'elle. */
+export function pourLaPorte(r: Reponses) {
+  const p = new Set(r.passees);
+  const si = <T>(n: number, v: T) => (p.has(n) ? undefined : v);
+  const sansVide = (v: string) => v.trim() || undefined;
+  return {
+    clone: "mascotte" in r.clone ? { mascotte: r.clone.mascotte } : { avatar: true, nom: r.clone.nom },
+    travail: si(2, sansVide(r.travail)),
+    corvees: si(3, r.corvees),
+    corveeAutre: si(3, sansVide(r.corveeAutre)),
+    outils: si(4, r.outils),
+    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
+    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
+    regles: r.regles,
+    regleAutre: sansVide(r.regleAutre),
+    passees: r.passees,
+  };
+}
+
+/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne. */
+export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions"] as const;
+export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
+export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
+export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
+/** `echec` : une étape a échoué, même une que l'écran ne sait pas dire (« Réessayer » s'affiche toujours alors). */
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean; echec: boolean };
+export type MissionPrete = { id: number; description: string; avecAccord: boolean };
+
+const entier = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000 ? (v as number) : undefined);
+
+/** La construction lue à la porte (GET /accueil) ; null s'il n'y en a pas, ou si elle est illisible. */
+export function lireConstruction(v: unknown): Construction | null {
+  if (!v || typeof v !== "object") return null;
+  const c = v as Record<string, unknown>;
+  if (!Array.isArray(c.etapes)) return null;
+  const etapes: EtapeConstruction[] = [];
+  const echec = (c.etapes as unknown[]).some((e) => !!e && typeof e === "object" && (e as Record<string, unknown>).etat === "echec");
+  for (const e of c.etapes.slice(0, 10) as unknown[]) {
+    if (!e || typeof e !== "object") continue;
+    const x = e as Record<string, unknown>;
+    if (!(CLES_CONSTRUCTION as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
+    if (etapes.some((y) => y.cle === x.cle)) continue;
+    const nombre = entier(x.nombre);
+    const sur = entier(x.sur);
+    etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
+  }
+  return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };
+}
+
+/** Les missions prêtes (GET /accueil, champ missions), écrites par le clone ; trente au plus. */
+export function lireMissions(v: unknown): MissionPrete[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((m: unknown) => {
+      if (!m || typeof m !== "object") return [];
+      const x = m as Record<string, unknown>;
+      const id = Number(x.id);
+      const description = typeof x.description === "string" ? x.description.trim().slice(0, 300) : "";
+      return Number.isInteger(id) && id > 0 && description ? [{ id, description, avecAccord: x.avecAccord === true }] : [];
+    })
+    .slice(0, 30);
+}
+
+/** L'identité du clone (GET /profil) : une mascotte, ou un avatar avec son prénom. Zephi à défaut (toile, lot 5). */
+export type Profil = { nom: string; mascotte: Mascotte | null; avatar: boolean };
+export const PROFIL_DEFAUT: Profil = { nom: "Zephi", mascotte: "Zephi", avatar: false };
+/** Le profil que la porte renvoie, relu ; null s'il n'a pas la forme attendue. */
+export function lireProfilOuNull(v: unknown): Profil | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as Record<string, unknown>;
+  if (estMascotte(p.mascotte)) return { nom: p.mascotte, mascotte: p.mascotte, avatar: false };
+  const nom = texte(p.nom, LIMITES.nom).trim();
+  return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : null;
+}
+
+/** La question d'un champ que la porte refuse (un secret dans un texte, une valeur hors de la liste) ; la dernière à défaut. */
+export function etapeDuChamp(champ: string | undefined): Etape {
+  return (champ && ETAPES_DES_CHAMPS.get(champ)) || "6";
+}
+const ETAPES_DES_CHAMPS = new Map<string, Etape>([
+  ["clone", "1"],
+  ["avatar", "1b"],
+  ["travail", "2"],
+  ["corvees", "3"],
+  ["corveeAutre", "3"],
+  ["outils", "4"],
+  ["longueur", "5"],
+  ["adresse", "5"],
+  ["exemple", "5"],
+  ["regles", "6"],
+  ["regleAutre", "6"],
+]);

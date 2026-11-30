@@ -5,7 +5,7 @@ import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
 import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
-import { CLONE, VisageClone } from "./mascotte";
+import { COULEUR_CLONE, useProfilClone, VisageClone } from "./mascotte";
 
 export { CARTE_FIL, COLONNE, FIL } from "./styles";
 
@@ -14,7 +14,7 @@ export { CARTE_FIL, COLONNE, FIL } from "./styles";
 // sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
 
 
-const STYLE_CLONE = { "--b": CLONE.couleur } as React.CSSProperties;
+const STYLE_CLONE = { "--b": COULEUR_CLONE } as React.CSSProperties;
 
 /** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
 export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
@@ -105,6 +105,7 @@ export const Saisie = forwardRef<
  */
 export function EnTeteConversation() {
   const ouvrirListe = useOuvrirListe();
+  const { nom } = useProfilClone();
   return (
     <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
       <button
@@ -118,7 +119,7 @@ export function EnTeteConversation() {
       <div className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] bg-c-carte pr-[18px] pl-1.5 text-c-texte">
         <VisageClone className="size-9" />
         <span className="min-w-0">
-          <h1 className="m-0 truncate text-[15px] leading-5 font-semibold">{CLONE.nom}</h1>
+          <h1 className="m-0 truncate text-[15px] leading-5 font-semibold">{nom}</h1>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
         </span>
       </div>

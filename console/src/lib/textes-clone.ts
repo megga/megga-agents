@@ -650,5 +650,27 @@ export const TC = {
     },
     autreRegle: "Autre règle",
     creerClone: "Créer mon clone",
+    // 7. Le clone se construit ; 7 bis, l'échec ; 8. Votre clone est prêt
+    seConstruit: (nom: string) => (nom ? `${nom} se construit` : "Votre clone se construit"),
+    construction: {
+      reponses: "Vos réponses",
+      competences: "Ses compétences",
+      outils: "Ses outils",
+      missions: "Ses premières missions",
+    },
+    sur: (n: number, total: number) => `${n} sur ${total}`,
+    aucun: "aucun",
+    echec: "Échec",
+    /** L'état d'une étape, pour les lecteurs d'écran (l'écran le montre par une icône). */
+    etatEtape: { fait: "fait", en_cours: "en cours", attente: "en attente" },
+    voici: (prenom: string, nom: string) => {
+      const clone = nom ? `${nom}, votre clone` : "votre clone";
+      return prenom ? `${prenom}, voici ${clone}` : `Voici ${clone}`;
+    },
+    cequIlFera: "Ce qu'il fera pour vous",
+    avecVotreAccord: "Avec votre accord",
+    retirer: (mission: string) => `Retirer « ${mission} »`,
+    outilsAConnecter: "Ses outils à connecter",
+    entrer: "Entrer",
   },
 } as const;

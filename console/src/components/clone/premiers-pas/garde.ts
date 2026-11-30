@@ -1,4 +1,4 @@
-import { oublierPremiersPas, purgerPerimees } from "@/lib/clone-premiers-pas";
+import { ENTETE_COMPTE, oublierPremiersPas, purgerPerimees } from "@/lib/clone-premiers-pas";
 
 // Ce que l'onboarding garde dans le navigateur (lot 6), lu comme une source extérieure (useSyncExternalStore). Chaque onglet a
 // sa copie, lue une fois et tenue à chaque écriture ; un autre onglet qui écrit ou efface la fait relire (l'événement
@@ -65,7 +65,18 @@ export function ecrire(cle: string, v: string) {
   prevenir();
 }
 
-/** Tout oublier (la déconnexion, la suppression du compte, la fin de l'onboarding) : le stockage et la copie de l'onglet. */
+/** Effacer une valeur gardée (l'image d'un avatar quand une mascotte prend sa place). */
+export function effacer(cle: string) {
+  COPIE.set(cle, null);
+  try {
+    localStorage.removeItem(cle);
+  } catch {
+    // refusé : rien n'y était gardé
+  }
+  prevenir();
+}
+
+/** Tout oublier (la déconnexion, la suppression du compte) : le stockage et la copie de l'onglet. */
 export function oublierGarde() {
   try {
     oublierPremiersPas(localStorage);
@@ -75,4 +86,36 @@ export function oublierGarde() {
   COPIE.clear();
   OUVERTS.clear();
   prevenir();
+}
+
+/** L'onglet quitte l'onboarding : une seule navigation, jamais relancée (chaque nouvel ordre annulerait la précédente). */
+let partie = false;
+export const enSortie = () => partie;
+export function sortir(vers = "/clone") {
+  if (partie) return;
+  partie = true;
+  window.location.replace(vers);
+}
+
+/**
+ * L'onboarding fini (« Entrer », ou fini ailleurs) : le stockage vidé (les autres onglets le voient), mais pas la copie de cet
+ * onglet, qui reste figé sur son écran jusqu'au départ, sans repasser par la question 1.
+ */
+export function quitter() {
+  try {
+    oublierPremiersPas(localStorage);
+  } catch {
+    // le stockage refusé : rien n'y était gardé
+  }
+  sortir("/clone");
+}
+
+/**
+ * Un appel de l'onboarding au nom du compte de l'onglet (ENTETE_COMPTE). La session perdue, ou passée à un autre compte : le
+ * logiciel (ou la connexion) prend la place de l'onglet. null sur une panne du réseau.
+ */
+export async function appeler(utilisateur: string, chemin: string, init: RequestInit = {}): Promise<Response | null> {
+  const r = await fetch(chemin, { cache: "no-store", ...init, headers: { ...(init.headers as Record<string, string> | undefined), [ENTETE_COMPTE]: utilisateur } }).catch(() => null);
+  if (r?.status === 401) sortir("/clone");
+  return r;
 }

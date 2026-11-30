@@ -15,9 +15,17 @@ import { TC } from "@/lib/textes-clone";
 // porte au nom du titulaire seul (le lien de Google, son retour, les corrections du portrait, le curseur). La porte est simulée.
 
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
-vi.mock("@/lib/clone-session", () => ({
-  titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
-}));
+vi.mock("@/lib/clone-session", () => {
+  const titulaireDe = async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null);
+  // Comme la vraie : le compte que l'écran dit doit être celui de la session.
+  const titulaireDuCompte = async (r: Request, exige = false) => {
+    const compte = r.headers.get("x-megga-compte");
+    if (exige && compte === null) return null;
+    const t = await titulaireDe();
+    return t && (compte === null || compte === t.utilisateur) ? t : null;
+  };
+  return { titulaireDe, titulaireDuCompte };
+});
 
 const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown };
 

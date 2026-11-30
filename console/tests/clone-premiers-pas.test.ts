@@ -14,15 +14,21 @@ import {
   compacte,
   CORVEES,
   type Corvee,
+  etapeDuChamp,
   FAMILLES,
   ID_OUTIL,
   LIMITES_SURES,
+  lireConstruction,
+  lireMissions,
+  lireProfilOuNull,
   lireReponses,
   noterPassee,
   oublierPremiersPas,
   perimees,
   milliers,
   passerRegles,
+  PROFIL_DEFAUT,
+  pourLaPorte,
   pourVous,
   precedente,
   purgerPerimees,
@@ -56,6 +62,7 @@ describe("les réponses gardées", () => {
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
+      envoye: false,
     });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
@@ -75,6 +82,7 @@ describe("les réponses gardées", () => {
       regles: ["payer", "repondre_week_end"],
       regleAutre: "Jamais après 20 heures",
       passees: [2],
+      envoye: true,
     };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
@@ -116,7 +124,7 @@ describe("les réponses gardées", () => {
 
 describe("le passage d'un écran à l'autre", () => {
   it("compte 1 bis comme la question 1, pour la barre", () => {
-    expect(["1", "1b", "2", "3", "4", "5", "6"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3, 4, 5, 6]);
+    expect(["1", "1b", "2", "3", "4", "5", "6", "7", "8"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3, 4, 5, 6, null, null]);
   });
 
   it("revient au choix du clone depuis l'avatar et depuis la question 2", () => {
@@ -125,6 +133,9 @@ describe("le passage d'un écran à l'autre", () => {
     expect(precedente("2")).toBe("1");
     expect(precedente("3")).toBe("2");
     expect(precedente("6")).toBe("5");
+    // Une fois le clone en construction, plus de retour aux questions.
+    expect(precedente("7")).toBeNull();
+    expect(precedente("8")).toBeNull();
   });
 
   it("va à la question 2 après le choix ou l'avatar ; rien après la dernière question codée", () => {
@@ -132,12 +143,14 @@ describe("le passage d'un écran à l'autre", () => {
     expect(suivante("1b")).toBe("2");
     expect(suivante("2")).toBe("3");
     expect(suivante("5")).toBe("6");
-    expect(suivante("6")).toBeNull();
+    expect(suivante("6")).toBe("7");
+    expect(suivante("7")).toBe("8");
+    expect(suivante("8")).toBeNull();
   });
 
   it("lit l'écran de l'adresse seulement s'il existe", () => {
     expect(etapeDe("1b")).toBe("1b");
-    for (const v of [null, undefined, "", "7", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
+    for (const v of [null, undefined, "", "9", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
   });
 
   it("garde les limites sûres quand on passe la question 6, et la règle écrite", () => {
@@ -269,10 +282,108 @@ describe("ce que le navigateur garde", () => {
     expect(noms("@@")).toEqual([]);
   });
 
+  it("ramène un refus de la porte à la question de son champ, la dernière à défaut", () => {
+    expect(etapeDuChamp("travail")).toBe("2");
+    expect(etapeDuChamp("corveeAutre")).toBe("3");
+    expect(etapeDuChamp("exemple")).toBe("5");
+    expect(etapeDuChamp("avatar")).toBe("1b");
+    expect(etapeDuChamp("toString")).toBe("6");
+    expect(etapeDuChamp(undefined)).toBe("6");
+  });
+
   it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {
     for (const r of REGLES) expect(TC.premiersPas.regles[r]).toBeTruthy();
     for (const f of [...Object.keys(FAMILLES), "pourVous", "toutes"] as const) expect(TC.premiersPas.famille[f as keyof typeof TC.premiersPas.famille]).toBeTruthy();
     for (const c of ["repondre_mails", "caler_rdv", "envoyer_devis", "relancer_factures", "ranger_factures", "formulaires", "suivre_commande", "resilier_abonnement", "publier_reseaux", "comptes_rendus", "preparer_reunions", "chercher_info"] as const)
       expect(TC.premiersPas.corvees[c]).toBeTruthy();
+  });
+});
+
+describe("la porte du clone (contrat du 30.11.2026)", () => {
+  const r = {
+    ...vides(),
+    etape: "6" as const,
+    clone: { mascotte: "Mimo" as const },
+    travail: "  Graphiste  ",
+    corvees: ["envoyer_devis" as const],
+    corveeAutre: " ",
+    outils: ["notion"],
+    exemple: "Bonjour",
+    regleAutre: "Jamais après 20 heures",
+  };
+
+  it("reçoit les réponses données, rien de ce qui est passé, et toujours les limites", () => {
+    expect(pourLaPorte(r)).toEqual({
+      clone: { mascotte: "Mimo" },
+      travail: "Graphiste",
+      corvees: ["envoyer_devis"],
+      corveeAutre: undefined,
+      outils: ["notion"],
+      ecriture: { longueur: "courts", adresse: "selon", exemple: "Bonjour" },
+      regles: ["envoyer_message", "payer", "supprimer"],
+      regleAutre: "Jamais après 20 heures",
+      passees: [],
+    });
+    const p = pourLaPorte(passerRegles({ ...r, passees: [2, 3, 4, 5], clone: { avatar: true, nom: "Lou" } }));
+    expect(p).toMatchObject({ clone: { avatar: true, nom: "Lou" }, regles: ["envoyer_message", "payer", "supprimer"], passees: [2, 3, 4, 5, 6] });
+    for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture"] as const) expect(p[k], k).toBeUndefined();
+    // La règle écrite part toujours : passer la question 6 ne la retire pas.
+    expect(p.regleAutre).toBe("Jamais après 20 heures");
+  });
+
+  it("dit sa construction avec les seules étapes que l'écran connaît", () => {
+    expect(lireConstruction(null)).toBeNull();
+    expect(lireConstruction({ etapes: "x" })).toBeNull();
+    const c = lireConstruction({
+      etapes: [
+        { cle: "reponses", etat: "fait", nombre: 4, sur: 6 },
+        { cle: "outils", etat: "en_cours", nombre: 2, sur: -1 },
+        { cle: "magie", etat: "fait" },
+        { cle: "missions", etat: "bientot" },
+        { cle: "reponses", etat: "attente" },
+        { cle: "missions", etat: "attente", nombre: 1.5 },
+      ],
+      finie: true,
+    });
+    expect(c).toEqual({
+      etapes: [
+        { cle: "reponses", etat: "fait", nombre: 4, sur: 6 },
+        { cle: "outils", etat: "en_cours", nombre: 2 },
+        { cle: "missions", etat: "attente" },
+      ],
+      // « finie » ne vaut que si toutes les étapes sont faites.
+      finie: false,
+      echec: false,
+    });
+    expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }], finie: true })?.finie).toBe(true);
+    // Une étape inconnue en échec : rien à montrer pour elle, mais l'échec se dit (« Réessayer »), et rien n'est fini.
+    expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }, { cle: "magie", etat: "echec" }], finie: true })).toEqual({
+      etapes: [{ cle: "reponses", etat: "fait" }],
+      finie: false,
+      echec: true,
+    });
+  });
+
+  it("rend les missions écrites par le clone, sans rien d'autre", () => {
+    expect(lireMissions(null)).toEqual([]);
+    expect(
+      lireMissions([
+        { id: 3, description: " Relancer les factures impayées ", avecAccord: true, cachee: "x" },
+        { id: 0, description: "x" },
+        { id: 4, description: "" },
+        { id: "5", description: "Préparer les devis", avecAccord: "oui" },
+      ]),
+    ).toEqual([
+      { id: 3, description: "Relancer les factures impayées", avecAccord: true },
+      { id: 5, description: "Préparer les devis", avecAccord: false },
+    ]);
+  });
+
+  it("connaît son clone : une mascotte, ou un avatar et son prénom ; Zephi à défaut", () => {
+    expect(PROFIL_DEFAUT).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+    expect(lireProfilOuNull({ nom: "Autre", mascotte: "Kumo", avatar: false })).toEqual({ nom: "Kumo", mascotte: "Kumo", avatar: false });
+    expect(lireProfilOuNull({ nom: " Lou ", mascotte: null, avatar: true })).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+    for (const v of [null, {}, { mascotte: "Godzilla" }, { avatar: true, nom: "" }, { avatar: "oui", nom: "Lou" }]) expect(lireProfilOuNull(v), JSON.stringify(v)).toBeNull();
+    expect(PROFIL_DEFAUT).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
   });
 });

@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
+import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
-import { CLONE, VisageClone } from "./mascotte";
+import { FournirProfil, VisageClone } from "./mascotte";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
 
@@ -88,12 +89,18 @@ function useAValider(chemin: string): number | null {
 
 export function Coquille({
   prenom,
+  utilisateur,
+  profil,
   police,
   reglages,
   children,
 }: {
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
+  /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
+  utilisateur: string;
+  /** Son clone, choisi à l'onboarding : une valeur venue du serveur, stable d'un rendu à l'autre. */
+  profil: Profil;
   /** Les classes de la police (Poppins), posées aussi sur html pour les fenêtres. */
   police: string;
   /** Les Réglages ouverts par-dessus l'écran en cours (route interceptée), sinon rien. */
@@ -101,6 +108,15 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Un autre compte connecté avant sur ce navigateur : rien de ses réponses d'onboarding ne reste (lot 6), même si celui-ci
+  // n'ouvre jamais l'onboarding.
+  useEffect(() => {
+    try {
+      oublierPremiersPas(localStorage, utilisateur);
+    } catch {
+      // le stockage refusé : rien n'y est gardé
+    }
+  }, [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();
@@ -121,6 +137,7 @@ export function Coquille({
   const nb = nombre ? String(nombre) : null;
 
   return (
+    <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
         <div className={`logiciel-clone ${police} @container h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
@@ -167,7 +184,7 @@ export function Coquille({
                 >
                   <VisageClone className="size-9 group-data-repliee/barre:size-10" />
                   <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
-                    <b className="text-[14px] leading-5 font-medium">{CLONE.nom}</b>
+                    <b className="text-[14px] leading-5 font-medium">{profil.nom}</b>
                     <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{TC.votreClone}</span>
                   </span>
                 </Link>
@@ -208,6 +225,7 @@ export function Coquille({
         </div>
       </ListeContexte.Provider>
     </FournirHabitsCompte>
+    </FournirProfil>
   );
 }
 
