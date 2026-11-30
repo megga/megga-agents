@@ -30,7 +30,7 @@ Chaque fait porte sa source :
 
 La branche bouge vite : la PR 287 (l'accueil conversationnel retiré, 100 fichiers de `console/`) était ouverte au début de ce relevé et fusionnée à sa fin. Elle ne touche aucun des fichiers lus en section 2 (`git diff 7fe0d8fd 930c920b` sur l'hébergement, l'image, `donnees/`, `base.ts`, `auth.ts`, `preuve.ts`, `admin/tables.ts`, `scripts/` : vide) et ne crée aucune table.
 
-Thomas (`tombuilds1`) n'a **aucune PR ouverte qui touche `console/`** ; ses PR ouvertes (35 à 257) visent `main` ou les lots 9 et 10. **L'objection de Thomas (question 4) n'est écrite nulle part dans le dépôt** : ni dans le plan, ni dans un commit. Julien seul peut dire ce qu'elle est.
+Thomas (`tombuilds1`) n'a **aucune PR ouverte qui touche `console/`** ; ses PR ouvertes (35 à 257) visent `main` ou les lots 9 et 10. **L'objection de Thomas (question 4)** : la première version de ce plan la disait écrite nulle part. C'était faux : je cherchais le mot « objection », Thomas a écrit « réserve ». Elle est retrouvée et lue en section 14.
 
 **Conséquence** : la phase 6 se construit sur le code de `console-vitesse`, mais les outils dont elle a besoin (la réserve, le bail, la migration) ne sont que dans `main`. Les deux branches doivent se rejoindre avant le premier lot (section 9, décision D1).
 
@@ -126,7 +126,7 @@ L'incarnation, elle, ne pose pas de problème : `incarnationAnnuaire()` et `insc
 - **Le sommeil** : la porte emploie le même `setInactivityTimeout(15 minutes)` que la console (`agent.js`, lignes 20 et 565), mais **aucune cellule de l'option B ne dort en pratique** : un client est tenu éveillé par son alarme toutes les 4 minutes (`VEILLE_MS`), et l'atelier par le déclencheur de la porte toutes les 5 minutes (`porte/wrangler.jsonc`, `crons`). L'arrêt par inactivité sous Litestream (ce que la plateforme envoie, le délai qu'elle laisse à la dernière recopie) **n'a donc jamais été mesuré**, ni sur le banc ni en production. Si la console dort (D5), ce régime est à mesurer d'abord, ou à remplacer par l'arrêt doux mené par l'alarme. Si elle ne dort pas (recommandé), elle prend la veille des clients, sans rien inventer.
 - **Le gel** : la page d'attente en 503 pour tous, `app.megga.ai` compris (le gel de `Conteneur` répond en JSON ; la console garde sa page).
 - **Les chemins internes fermés au public** : ce Worker transmet tout au conteneur. `/interne/*` et la santé de l'amorce doivent être refusés quand ils viennent d'Internet, en plus du jeton interne.
-- **Les routes d'administration** (nouvelles : ce Worker n'en a pas) : `…/base` (l'état), `geler`, `degeler`, `migrer`, `revenir`, `restaurer`, `exporter`, `exports`, et l'invitation d'un superadmin qui remplace `admin:inviter`. Un jeton d'administration à part, posé par Julien.
+- **Les routes d'administration** (nouvelles : ce Worker n'en a pas) : `…/base` (l'état), `geler`, `degeler`, `migrer`, `revenir`, `restaurer`, `exporter`, `exports`, et l'invitation d'un superadmin, que la commande `admin:inviter` appelle désormais (la commande est gardée, 14.4). Un jeton d'administration à part, posé par Julien.
 - **L'environnement** : `CONSOLE_BASE_URL` n'est plus remise au service normal une fois la console basculée (comme `DATABASE_URL_NEON`, 5.6) ; seul le service « migration » la reçoit. `SECRETS_REQUIS` change : l'adresse Neon cesse d'être exigée, et la console refuse de démarrer sur SQLite sans `MEGGA_RECOPIE=1` posé par l'objet (la garde d'aujourd'hui, transposée : jamais un SQLite perdu au sommeil).
 - `deployer-console.yml` : le choix « garder » ou « remplacer » à chaque déploiement, comme le flux de la porte (question 20, R45), au lieu de `--containers-rollout immediate` toujours.
 
@@ -199,7 +199,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 ## 9. Ce que Julien doit décider
 
 - **D1. Les branches.** La console vit sur `console-vitesse` (73 commits hors de `main`) ; les outils de la base sont dans `main` (475 commits absents de `console-vitesse`). Proposition : fusionner `console-vitesse` dans `main` (la PR 271 d'abord, ou après), puis faire partir `deployer-console.yml` de `main`. Sans cela, la phase 6 ne peut pas se construire sans mêler les deux.
-- **D2. L'objection de Thomas** (question 4) : elle n'est écrite nulle part. Qu'est-elle, et est-elle levée ?
+- **D2. La réserve de Thomas** (question 4) : retrouvée (section 14). C'est une règle de territoire, pas une objection technique. Sa première condition est remplie ; reste son accord écrit, que la section 14 propose d'obtenir sur ce plan même.
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1.
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. **Faite le 30.11.2026** (2.2 bis) : 9,04 Mo, 25 tables, 44 lignes ; les photos restent dans la base.
 - **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
@@ -257,7 +257,7 @@ Relu en cherchant ce qui casse sans bruit :
 - **Le relevé déjà périmé** : la branche de production a reçu la PR 287 et un déploiement pendant que j'écrivais. Vérifié : rien de ce que j'ai lu n'a changé. Mais ce plan décrit une cible mouvante (R60).
 - **Le coût caché de la confirmation** : elle ne couvre que ce qui est écrit avant elle. Un crochet `after` qui confirme puis écrit encore (le journal, la révocation des sessions de la porte du clone) laisse ces dernières lignes hors de la confirmation ; il faut confirmer en dernier.
 - **La contradiction avec le plan** : le plan (6.5) proposait les photos dans R2 ; je recommande de les garder dans la base tant qu'aucune mesure ne l'exige (principe 9 du prompt). À trancher avec D4.
-- **Non trouvé** : l'objection de Thomas. Tant qu'elle n'est pas connue, une partie de ce plan peut être à revoir.
+- **Trouvé ensuite** : la réserve de Thomas (section 14). Elle ne remet pas le plan en cause, mais elle change la façon de le mener (qui relit, quels fichiers, la commande `admin:inviter` gardée).
 
 ## 13. La relecture du 30.11.2026 (demandée par Julien)
 
@@ -271,3 +271,48 @@ Le plan relu ligne à ligne contre le code de la porte (`main`), celui de la con
 6. **Manquait** : le schéma né du code et non de Neon ; l'hôte direct de Neon ; les chemins internes ouverts au public (R71) ; les notifications d'Apple pendant un gel (R70).
 
 Ce que la relecture n'a pas pu trancher : la taille et l'adresse de la base Neon (D4), l'objection de Thomas (D2), le comportement de la plateforme à l'arrêt par inactivité, la durée réelle d'un réveil de la console.
+
+## 14. La réserve de Thomas (D2), retrouvée le 30.11.2026
+
+### 14.1 Ce qu'elle est (lu)
+
+Dans le plan d'origine de Thomas (commit `4bf5be6a`, 27.11.2026, sa PR 251) :
+- `README.md`, 1.1 : la console est « hors périmètre tant que la réserve sur la console n'est pas levée » ;
+- `README.md`, 6.5 : « Hors périmètre tant que Thomas n'a pas levé sa réserve sur la console. » Et il recommande déjà la suite : le chemin SQLite de la console, le verrou consultatif inutile, les identités, les photos ;
+- `prompt.md`, règles du dépôt : « Ne touche pas à la console (`console/`) sans accord écrit de Thomas. »
+
+Elle ne donne aucune raison technique. **C'est une règle de territoire** : personne ne touche à `console/` sans son accord écrit. Le plan réécrit le 28.11.2026 l'a rendue par deux conditions (6.5) : « ses lots sont dans `main` » et « l'objection levée ».
+
+### 14.2 Pourquoi il l'a posée (estimé, d'après ce qu'il faisait)
+
+Le 27.11.2026, Thomas avait une pile ouverte sur la console : les clés d'accès et la preuve de 10 minutes (PR 210), le changement d'e-mail (213), l'activité (215), le mot de passe oublié (216), le parrainage (235), `admin:inviter` sous Node 26 (248). Un chantier de base, mené par quelqu'un d'autre dans les mêmes fichiers, aurait cassé sa pile. Et il est l'auteur du socle que la phase 6 touche (lu, `git log` sur `console-vitesse`) :
+
+| Fichier | Auteurs |
+|---|---|
+| `console/src/lib/donnees/` (les deux moteurs) | Thomas seul, 4 commits |
+| `console/Dockerfile` | Thomas seul |
+| `console/scripts/admin-inviter.ts` | Thomas seul, 6 commits |
+| `console/src/lib/preuve.ts` | Thomas seul |
+| `console/src/lib/auth.ts` | Julien 16, Thomas 13 |
+| `console/hebergement/` | Julien 11, Thomas 4 |
+
+### 14.3 Ce qui a changé depuis (lu)
+
+- **Sa pile est fusionnée**, par lui, le 29.11.2026 : les PR 210, 213, 215 et 216 dans `console-vitesse` ; les PR 235 et 248 dans `main` ; sa branche `megga/console-vers-main` (« Fusion de main dans la console ») est entièrement dans `main`.
+- **Il n'a plus aucune PR ouverte qui touche `console/`.**
+- La première condition, « ses lots dans `main` », est donc remplie. Reste la seconde : son accord écrit.
+- Un écart demeure, qui le concerne : `main` porte 11 commits de lui sur la console (le parrainage, `admin:inviter` sous Node 26) qui ne sont pas dans la branche de production ; `console-vitesse` porte 73 commits de Julien qui ne sont pas dans `main`. C'est la décision D1.
+
+### 14.4 Comment la lever sans la contourner (proposition)
+
+La réserve protège trois choses : son travail en cours, sa conception de la sécurité, ses outils. La phase 6 peut les garantir par écrit, et lui demander son accord sur ces garanties :
+
+1. **Il relit.** Chaque PR de la phase 6 qui touche `console/` lui est envoyée en relecture ; aucune n'est fusionnée sans son approbation et le « Fusionne et déploie » de Julien. Son approbation de la PR 291 (ce plan) vaut l'accord écrit que son prompt demande.
+2. **La sécurité ne change pas.** Aucun changement de comportement dans la connexion, la double authentification, les clés d'accès, les preuves de 10 minutes. Le critère de sortie du plan (« inchangées ») devient un essai : ses parcours (`e2e/clone-securite`, `clone-page-securite`, `admin`) passent tels quels sur SQLite sous Litestream.
+3. **`auth.ts` à peine touché.** La confirmation par la recopie vit dans un fichier neuf ; `auth.ts` n'y gagne qu'un appel. Ses fonctions ne sont pas réécrites.
+4. **Son socle est gardé.** `donnees/sqlite.ts` reçoit quatre réglages, rien d'autre ; le chemin Postgres reste dans le code et dans l'intégration continue jusqu'à la phase 7.
+5. **Sa commande est gardée.** `npm run admin:inviter -- <e-mail>` continue d'exister, avec le même usage ; elle appelle la route d'administration au lieu d'ouvrir la base. (Corrige la section 3.2, qui la remplaçait.)
+6. **Pas de collision.** Avant chaque lot, la liste de ses PR ouvertes est relue ; s'il travaille dans un fichier du lot, le lot attend.
+7. **Les branches (D1) se décident avec lui** : il a déjà porté la console dans `main` une fois, il sait ce que cette fusion coûte.
+
+Ce qui reste hors de portée de ce plan : dire oui à sa place. Julien peut décider seul que la réserve est levée, ou lui envoyer ces sept points.
