@@ -3,8 +3,8 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { oublierPremiersPas } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { oublierGarde } from "./premiers-pas/garde";
 import { IconeClone } from "./icones";
 import { BOUTON } from "./styles";
 
@@ -49,11 +49,7 @@ export function oublierSaisie() {
   } catch {
     // le stockage refusé : rien n'y est gardé
   }
-  try {
-    oublierPremiersPas(localStorage);
-  } catch {
-    // de même
-  }
+  oublierGarde();
 }
 
 /** Une panne (la porte n'a pas répondu, une erreur imprévue) : la phrase, et « Réessayer », qui relit l'écran. */

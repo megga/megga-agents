@@ -127,11 +127,10 @@ export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisate
  * tout sauf ce qui est à `garder` (un compte), à l'ouverture de l'onboarding, pour qu'aucun autre compte n'y laisse rien.
  */
 export function oublierPremiersPas(s: Pick<Storage, "length" | "key" | "removeItem">, garder?: string): void {
-  const miennes = garder === undefined ? [] : [cleReponses(garder), cleAvatar(garder)];
   const cles: string[] = [];
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);
-    if (k?.startsWith(PREFIXE) && !miennes.includes(k)) cles.push(k);
+    if (k?.startsWith(PREFIXE) && (garder === undefined || !k.endsWith(`:${garder}`))) cles.push(k);
   }
   for (const k of cles) s.removeItem(k);
 }
@@ -146,6 +145,23 @@ export function perimees(brut: string | null, maintenant: number): boolean {
     return typeof le !== "number" || maintenant - le > DUREE_MS || le > maintenant + 60_000;
   } catch {
     return true;
+  }
+}
+
+/**
+ * Les réponses périmées oubliées, avec leur avatar, et tout avatar resté seul : à l'ouverture de l'onboarding et à la
+ * connexion, pour qu'un onboarding abandonné ne reste pas dans un navigateur.
+ */
+export function purgerPerimees(s: Pick<Storage, "length" | "key" | "getItem" | "removeItem">, maintenant: number): void {
+  const cles: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const k = s.key(i);
+    if (k?.startsWith(PREFIXE)) cles.push(k);
+  }
+  for (const k of cles) {
+    const avatar = k.startsWith(`${PREFIXE}-avatar:`);
+    const reponses = avatar ? `${PREFIXE}:${k.slice(`${PREFIXE}-avatar:`.length)}` : k;
+    if (avatar ? s.getItem(reponses) === null || perimees(s.getItem(reponses), maintenant) : perimees(s.getItem(k), maintenant)) s.removeItem(k);
   }
 }
 

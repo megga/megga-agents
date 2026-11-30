@@ -73,10 +73,17 @@ export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
   );
 }
 
+/** Le navigateur sait-il écrire le WebP (Safari, non) ? Demandé une fois. */
+let webp: boolean | null = null;
+function ecritWebp(): boolean {
+  if (webp === null) webp = document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp");
+  return webp;
+}
+
 /**
- * L'image choisie, réduite dans le navigateur (512 px de côté au plus) : en WebP ; en PNG si le navigateur ne sait pas écrire
- * le WebP (Safari), plus petite s'il le faut pour garder la transparence ; en JPEG en dernier, sur le fond de la zone. Null si
- * ce n'est pas une image que le navigateur sait lire, ou si elle reste trop lourde.
+ * L'image choisie, réduite dans le navigateur (512 px de côté au plus) : en WebP ; sans WebP (Safari), une image opaque (une
+ * photo) en JPEG, une image transparente en PNG, plus petite s'il le faut pour garder la transparence, puis en JPEG sur le
+ * fond de la zone. Null si ce n'est pas une image que le navigateur sait lire, ou si elle reste trop lourde.
  */
 async function reduire(f: File): Promise<string | null> {
   if (!f.type.startsWith("image/")) return null;
@@ -98,15 +105,22 @@ async function reduire(f: File): Promise<string | null> {
       c?.drawImage(img, 0, 0, toile.width, toile.height);
       return toile;
     };
-    for (const cote of [AVATAR.cote, 384, 256]) {
-      const toile = dessiner(cote);
-      for (const type of ["image/webp", "image/png"]) {
-        const d = toile.toDataURL(type, 0.86);
-        if (d.startsWith(`data:${type};`) && avatarValide(d)) return d;
+    const essai = (d: string, type: string) => (d.startsWith(`data:${type};`) && avatarValide(d) ? d : null);
+    const toile = dessiner(AVATAR.cote);
+    if (ecritWebp()) return essai(toile.toDataURL("image/webp", 0.86), "image/webp");
+    const pixels = toile.getContext("2d")?.getImageData(0, 0, toile.width, toile.height).data;
+    let transparente = false;
+    for (let i = 3; pixels && i < pixels.length; i += 4)
+      if (pixels[i] < 255) {
+        transparente = true;
+        break;
       }
-    }
-    const d = dessiner(AVATAR.cote, "#27292D").toDataURL("image/jpeg", 0.86);
-    return d.startsWith("data:image/jpeg;") && avatarValide(d) ? d : null;
+    if (transparente)
+      for (const cote of [AVATAR.cote, 384, 256]) {
+        const d = essai(dessiner(cote).toDataURL("image/png"), "image/png");
+        if (d) return d;
+      }
+    return essai(dessiner(AVATAR.cote, "#27292D").toDataURL("image/jpeg", 0.86), "image/jpeg");
   } catch {
     return null;
   } finally {
@@ -124,16 +138,20 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
   const [image, setImage] = useState<string | null>(imageInitiale);
   const [nom, setNom] = useState(nomInitial);
   const [survol, setSurvol] = useState(false);
-  const [erreur, setErreur] = useState(false);
+  // Le nombre de refus : chacun est annoncé, même le deuxième de suite.
+  const [refus, setRefus] = useState(0);
   const fichier = useRef<HTMLInputElement>(null);
+  const champ = useRef<HTMLInputElement>(null);
 
   async function prendre(f: File | undefined) {
     setSurvol(false);
     if (!f) return;
     const d = await reduire(f);
-    if (!d) return setErreur(true);
-    setErreur(false);
+    if (!d) return setRefus((n) => n + 1);
+    setRefus(0);
     setImage(d);
+    // « Choisir une image » s'en va : la main passe au prénom.
+    requestAnimationFrame(() => champ.current?.focus());
   }
   const pret = !!image && !!nom.trim();
 
@@ -167,10 +185,10 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
         {image ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur */}
-            <img src={image} alt={P.avatarTitre} className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+            <img src={image} alt={P.avatarTitre} className="block size-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
             {/* Une autre image refusée : l'image d'avant reste, le refus se dit en bas de la zone. */}
-            {erreur && (
-              <span role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
+            {refus > 0 && (
+              <span key={refus} role="alert" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-bg px-3 py-1.5 text-[14px] leading-5 font-medium whitespace-nowrap text-rouge">
                 {P.formatRefuse}
               </span>
             )}
@@ -181,12 +199,17 @@ export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continue
               <path opacity="0.4" d="M16.34 2H7.67C4.28 2 2 4.38 2 7.92v8.16C2 19.62 4.28 22 7.67 22h8.66c3.39 0 5.67-2.38 5.67-5.92V7.92C22 4.38 19.73 2 16.34 2Z" fill="currentColor" />
               <path d="M11.28 9.53c0 1.37-1.12 2.49-2.49 2.49S6.3 10.9 6.3 9.53s1.12-2.49 2.49-2.49 2.49 1.12 2.49 2.49Zm8.96 4.12c-.23-.23-.48-.46-.73-.69-.95-.88-2.33-.88-3.28 0l-3.36 3.08c-.73.67-1.88.73-2.68.13l-.18-.13c-.82-.62-2-.55-2.74.17l-2.27 2.2c.25.84.8 1.53 1.53 1.97.43.25.93.4 1.47.4h8.66c.54 0 1.04-.15 1.47-.4 1.17-.71 1.87-1.98 1.87-3.43v-1.6l-.76-.7Z" fill="currentColor" />
             </svg>
-            {erreur && <span role="alert" className="text-[14px] leading-5 font-medium text-rouge">{P.formatRefuse}</span>}
+            {refus > 0 && (
+              <span key={refus} role="alert" className="text-[14px] leading-5 font-medium text-rouge">
+                {P.formatRefuse}
+              </span>
+            )}
           </span>
         )}
       </div>
       <label htmlFor="avatar-prenom" className="sr-only">{P.sonPrenom}</label>
       <input
+        ref={champ}
         id="avatar-prenom"
         type="text"
         autoComplete="off"
