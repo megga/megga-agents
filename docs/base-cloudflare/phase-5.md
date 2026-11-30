@@ -131,7 +131,7 @@ Un premier passage de la porte, sous la charge de deux relectures et de la suite
 - **La durée de la migration de l'atelier en production** : la base `megga_atelier` n'a jamais été lue (pas même sa taille). En local, 3,5 s pour 17 lignes ; sur le banc, une cellule de client a demandé 167,9 s de la demande à la bascule, surtout des démarrages de conteneurs ([phase-4.md](phase-4.md), 2.5). Estimé : quelques minutes de gel. À mesurer sur le banc (question 21).
 - **Le vrai Stripe** : le faux Stripe imite `GET /v1/events` d'après sa documentation (les plus récents d'abord, `created[gte]`, `types[]`, `starting_after`) ; à vérifier contre le mode test de Stripe sur le banc. La version d'API du compte et du point d'accès, et les droits de la clé : question 23.
 - **Le premier démarrage sur `megga_atelier`** : ce qu'il écrit (R52) est essayé sur une base faite par l'ancien code (`test_une_base_d_atelier_d_avant_la_phase_5_se_met_a_jour_au_demarrage`), jamais sur la vraie.
-- **La vraie plateforme** : rien de cette phase n'y a tourné ; après la question 20 (R45) ; R46 est corrigé (PR 269, fusionnée dans cette branche) (question 21).
+- **La vraie plateforme** : rien de cette phase n'y a tourné ; après la question 20 (R45) ; R46 est corrigé et déployé (PR 269, fusionnée dans cette branche ; déployée le 30.11.2026, le Worker seul) (question 21).
 - **Le coût** : un appel `GET /v1/events` à chaque démarrage de l'atelier (des pages de 100) ; négligeable estimé.
 
 ## 4. Les critères de sortie (plan, section 7)
@@ -277,7 +277,7 @@ Cette dernière correction (`093ef269`) applique la piste que la relecture avait
 
 ### 5.8 Le registre
 
-R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.md](README.md), section 9. R46 (le nom de l'objet, `ctx.id.name` absent par `idFromString`) est corrigé par la PR 269, fusionnée dans `main` pendant cette phase, puis dans cette branche : l'atelier hérite de `nom()` et `nomConnu()` de `Conteneur`, et les outils qu'il emprunte les emploient (les essais de l'atelier passent avec elle). Les lignes de la porte qu'elle touchait n'ont pas été remaniées ici : l'atelier emprunte les outils au lieu de les déplacer (ADR-020).
+R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.md](README.md), section 9. R46 (le nom de l'objet, `ctx.id.name` absent par `idFromString`) est corrigé par la PR 269, fusionnée dans `main` pendant cette phase, puis dans cette branche, et déployée le 30.11.2026 (le Worker seul) : l'atelier hérite de `nom()` et `nomConnu()` de `Conteneur`, et les outils qu'il emprunte les emploient (les essais de l'atelier passent avec elle). Les lignes de la porte qu'elle touchait n'ont pas été remaniées ici : l'atelier emprunte les outils au lieu de les déplacer (ADR-020).
 
 ### 5.9 Le mode de défaillance que j'aurais manqué
 
@@ -294,7 +294,7 @@ R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.m
 2. **La question 23** (le tableau de bord de Stripe) : les genres reçus par le point d'accès, sa version d'API et celle du compte, la clé de l'atelier. À lire avant la migration.
 3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12.
 4. **L'index unique des références de recharge chez Neon** ([phase-2.md](phase-2.md), constat 12) : proposé de ne pas le poser (la base quitte Neon) ; la base de l'option B l'a dès sa création, et `droits_neon.py … lire` compte les doublons avant le gel. À poser seulement si tu préfères (une écriture de plus chez Neon).
-5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé (PR 269).
+5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé et déployé (PR 269).
 6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47) ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel.
 7. **R54** : la console n'enverra le statut que s'il a changé (phase 6).
 8. **R58 et R59** (des ordres de livraison très improbables : deux abonnements payés ; ou une facture payée après la résiliation de son abonnement) : la refonte proposée par la relecture (le statut gardé par abonnement, le garde des dates seulement entre événements d'un même abonnement ou contre un geste de MEGGA, la résiliation posée avec le lien qu'elle défait), dans une PR à part après celle-ci, ou rien de plus que le journal et la console de MEGGA.
