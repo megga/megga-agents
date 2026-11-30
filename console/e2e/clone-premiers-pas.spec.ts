@@ -148,7 +148,9 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0841 intégrations/)).toBeVisible();
+  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0837 intégrations/)).toBeVisible();
+  await page.getByLabel("Chercher une intégration").fill("quick books");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("notion");
   await page.getByRole("button", { name: "Notion", exact: true }).click();
   await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
@@ -216,7 +218,8 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   // « Passer » la question 6 garde les limites sûres, sans fenêtre.
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
-  expect(await lire()).toMatchObject({ regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "", passees: [6] });
+  // La règle écrite reste : une limite ne se perd jamais d'un clic.
+  expect(await lire()).toMatchObject({ regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] });
 
   // L'avatar choisi devient le clone : une image et son prénom.
   await page.goto(`${APP}/clone/premiers-pas?etape=1b`);

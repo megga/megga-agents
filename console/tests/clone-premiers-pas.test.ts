@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
 import {
   AVATAR,
   avatarValide,
@@ -6,12 +9,16 @@ import {
   cleReponses,
   DUREE_MS,
   etapeDe,
+  compacte,
+  CORVEES,
   FAMILLES,
+  ID_OUTIL,
   LIMITES_SURES,
   lireReponses,
   noterPassee,
   oublierPremiersPas,
   perimees,
+  milliers,
   passerRegles,
   pourVous,
   precedente,
@@ -126,10 +133,10 @@ describe("le passage d'un écran à l'autre", () => {
     for (const v of [null, undefined, "", "7", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
   });
 
-  it("garde les limites sûres quand on passe la question 6, sans la règle écrite", () => {
+  it("garde les limites sûres quand on passe la question 6, et la règle écrite", () => {
     const r = passerRegles({ ...vides(), regles: ["accepter_rdv"], regleAutre: "Jamais le dimanche" });
     expect(r.regles).toEqual([...LIMITES_SURES]);
-    expect(r.regleAutre).toBe("");
+    expect(r.regleAutre).toBe("Jamais le dimanche");
     expect(r.passees).toEqual([6]);
     expect(LIMITES_SURES.every((x) => REGLES.includes(x))).toBe(true);
   });
@@ -202,11 +209,39 @@ describe("ce que le navigateur garde", () => {
 
   it("propose « Pour vous » d'après les corvées, puis la liste de la toile, seize au plus et sans doublon", () => {
     expect(pourVous([])).toEqual(["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"]);
-    const p = pourVous(["publier_reseaux", "repondre_mails"]);
-    expect(p.slice(0, 6)).toEqual(["linkedin", "instagram", "facebook", "canva", "gmail", "outlook"]);
+    // Un outil par corvée, à tour de rôle : aucune corvée ne perd son premier outil.
+    const p = pourVous(["repondre_mails", "publier_reseaux"]);
+    expect(p.slice(0, 6)).toEqual(["gmail", "linkedin", "outlook", "instagram", "facebook", "canva"]);
     expect(p).toHaveLength(16);
     expect(new Set(p).size).toBe(16);
-    for (const f of Object.values(FAMILLES)) expect(f.length).toBeGreaterThan(0);
+    const toutes = pourVous([...CORVEES]);
+    expect(toutes.length).toBeLessThanOrEqual(16);
+    expect(toutes).toEqual(expect.arrayContaining(["gmail", "googlecalendar", "quickbooks", "stripe", "googledrive", "typeform", "shopify", "linkedin", "notion"]));
+  });
+
+  it("a un catalogue sain : des identifiants uniques et permis, chaque outil des familles et de « Pour vous » présent", () => {
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string; p?: number; k?: number }[];
+    expect(catalogue).toHaveLength(NOMBRE_INTEGRATIONS);
+    const ids = new Set(catalogue.map((e) => e.s));
+    expect(ids.size).toBe(catalogue.length);
+    expect(new Set(catalogue.map((e) => e.n)).size).toBe(catalogue.length);
+    for (const e of catalogue) {
+      expect(ID_OUTIL.test(e.s), e.s).toBe(true);
+      expect(e.p === undefined || ((e.p === 0 || e.p === 1) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < 930), e.s).toBe(true);
+      // Jamais le nom d'un partenaire.
+      expect(e.n, e.s).not.toMatch(/composio/i);
+    }
+    for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
+  });
+
+  it("écrit les milliers avec l'insécable, et cherche sans espaces ni signes", () => {
+    expect(milliers(1837)).toBe("1\u00a0837");
+    expect(milliers(12)).toBe("12");
+    expect(milliers(1234567)).toBe("1\u00a0234\u00a0567");
+    expect(compacte("Quick Books")).toBe(compacte("QuickBooks"));
+    expect(compacte("Google-Drive")).toBe("googledrive");
+    expect(compacte("monday.com")).toBe("mondaycom");
+    expect(compacte("Réseaux")).toBe("reseaux");
   });
 
   it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {

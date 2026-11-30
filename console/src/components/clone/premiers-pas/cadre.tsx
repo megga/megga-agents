@@ -4,6 +4,7 @@ import { poppins } from "@/app/admin/police";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { ActiverEntree } from "@/components/clone/entree-activer";
 import { TITRE } from "@/components/clone/entree-styles";
+import { IconeClone } from "@/components/clone/icones";
 import { QUESTIONS } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import type { Pose, Scene } from "./scenes";
@@ -114,9 +115,7 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
             onClick={retour}
             className="absolute top-(--haut) left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-(--haut-t) max-[700px]:left-2"
           >
-            <svg viewBox="0 0 256 256" className="size-[18px]" aria-hidden>
-              <path fill="currentColor" d="M228 128a12 12 0 0 1-12 12H69l51.52 51.51a12 12 0 0 1-17 17l-72-72a12 12 0 0 1 0-17l72-72a12 12 0 0 1 17 17L69 116h147a12 12 0 0 1 12 12" />
-            </svg>
+            <IconeClone nom="chevronGauche" className="size-5" />
           </button>
         )}
         <h1 className={`${TITRE} outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${retour ? "pl-[34px] max-[700px]:pl-8" : ""}`}>{titre}</h1>
