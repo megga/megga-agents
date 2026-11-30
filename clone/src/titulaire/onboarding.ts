@@ -3,13 +3,14 @@
 // son champ), garde le clone choisi, puis construit le clone tout de suite, en trois étapes réelles :
 //  - les réponses : le travail dans le portrait, l'exemple de message et la façon d'écrire dans le style, les limites dans
 //    l'autonomie (envoyer, accepter un rendez-vous) ou en règles écrites, traduites comme celles de l'accueil ;
-//  - les outils : gardés comme souhaités (et comptés : la demande, Q10) ;
-//  - les missions : une par corvée, proposées, acceptées à « Entrer » ; celles qui touchent une limite, « avec votre
-//    accord ».
-// Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Une étape qui échoue s'arrête là ; « Réessayer »
-// reprend depuis elle, avec les réponses gardées chiffrées jusqu'à la fin de la construction.
+//  - les outils : gardés comme souhaités (le clone les connaît ; seul leur nombre est compté, jamais leurs noms) ;
+//  - les missions : une par corvée, proposées, acceptées à « Entrer » ; « avec votre accord » pour tout ce qui agit ou
+//    envoie (la première fois est toujours proposée), seules les lectures et les préparations se font seules.
+// Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Chaque étape s'écrit d'un bloc avec sa marque « fait » :
+// une étape qui échoue (ou une instance relancée au milieu) n'a rien écrit, et « Réessayer » reprend depuis elle, avec les
+// réponses gardées chiffrées jusqu'à la fin de la construction.
 
-import { DOMAINES, type Autonomie, type Domaine, type Genre, type NiveauAutonomie } from "./autonomie";
+import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import { aTraduire } from "./regles";
 import { contientSecret } from "./secrets";
@@ -36,8 +37,8 @@ export const CORVEES: Record<string, { texte: string; domaine: Domaine; genre: G
   preparer_reunions: { texte: "Préparer les réunions", domaine: "agenda", genre: "preparer" },
   chercher_info: { texte: "Chercher une information", domaine: "administratif", genre: "lire" },
 };
-/** Une corvée écrite par le titulaire : de l'administratif, à faire seul (ses limites décident du reste). */
-const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "agir" as Genre };
+/** Une corvée écrite par le titulaire : de l'administratif ; ce qu'elle fera faire n'est pas connu, donc avec son accord. */
+const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "engager" as Genre };
 
 /** Les limites de la question 6. Envoyer et accepter un rendez-vous se règlent dans l'autonomie ; payer et supprimer (engager)
  * restent toujours à valider (le plancher de MEGGA) ; les autres deviennent des règles écrites. */
@@ -51,6 +52,8 @@ export const ADRESSES = { tu: "Tutoyer les clients", vous: "Vouvoyer les clients
 
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
 const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
+/** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
+const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
 
 export type ReponsesAccueil = {
   clone: { mascotte: Mascotte } | { avatar: true; nom: string };
@@ -96,8 +99,9 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
   else if (cl && typeof cl === "object" && cl.avatar === true) {
     const nom = texteLibre(cl.nom, "clone", LIMITES.nom);
     if (estRefus(nom)) return nom;
-    // Le nom sous lequel le clone se présente : ni tiret long ni point médian (commun/config.ts, nom_agent).
-    if (!nom || /[—–·]/.test(nom)) return refus("clone");
+    // Des lettres, des espaces, l'apostrophe et le trait d'union, comme le prénom du titulaire : rien qui forge une ligne
+    // dans les consignes du clone (retours à la ligne, caractères invisibles).
+    if (!nom || !PRENOM.test(nom)) return refus("clone");
     clone = { avatar: true, nom };
   } else return refus("clone");
 
@@ -113,7 +117,8 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
   let ecriture: ReponsesAccueil["ecriture"];
   if (c.ecriture !== undefined && c.ecriture !== null) {
     const e = c.ecriture as Record<string, unknown>;
-    if (typeof e !== "object") return refus("ecriture");
+    // La question 5 : son premier champ est la longueur (la console y ramène).
+    if (typeof e !== "object" || Array.isArray(e)) return refus("longueur");
     if (typeof e.longueur !== "string" || !Object.hasOwn(LONGUEURS, e.longueur)) return refus("longueur");
     if (typeof e.adresse !== "string" || !Object.hasOwn(ADRESSES, e.adresse)) return refus("adresse");
     const exemple = texteLibre(e.exemple, "exemple", LIMITES.exemple);
@@ -146,6 +151,8 @@ export function lireReponsesAccueil(c: Record<string, unknown>): ReponsesAccueil
 /** Le clone choisi, gardé chiffré ; le nom du clone devient aussi celui sous lequel il se présente. */
 export async function poserProfil(m: Magasin, clone: ReponsesAccueil["clone"]): Promise<void> {
   m.poser("profil", await m.c(JSON.stringify(clone), "reglages:profil"));
+  // Une mascotte choisie : une image importée avant, puis abandonnée, ne reste pas.
+  if ("mascotte" in clone) m.sql("DELETE FROM avatar");
   const nom = "mascotte" in clone ? clone.mascotte : clone.nom;
   try {
     m.poserConfig({ ...m.config(), nom_agent: nom });
@@ -184,34 +191,39 @@ export async function commencer(m: Magasin, r: ReponsesAccueil): Promise<Constru
 }
 
 /**
- * Construire depuis la première étape pas encore faite (la première fois, ou après un échec). Chaque étape est gardée dès
- * qu'elle est faite ; une étape qui échoue s'arrête là, en échec. Finie, les réponses gardées s'effacent.
+ * Construire depuis la première étape pas encore faite (la première fois, après un échec, ou après une instance relancée au
+ * milieu). Chaque étape est préparée (tout chiffré), puis écrite d'un bloc avec sa marque « fait » : rien n'est jamais écrit
+ * deux fois. Une étape qui échoue s'arrête là, en échec ; finie, les réponses gardées s'effacent.
  */
 export async function construire(m: Magasin): Promise<Construction> {
   const c = lireConstruction(m);
-  const brut = m.reglage("construction_reponses");
-  if (!c || c.finie || !brut) return c ?? { etapes: [], finie: false, missions: [] };
-  const r = JSON.parse(await m.d(brut, "reglages:construction")) as ReponsesAccueil;
-  for (const e of c.etapes) {
-    if (e.etat === "fait") continue;
-    e.etat = "en_cours";
-    garder(m, c);
-    try {
-      if (e.cle === "reponses") Object.assign(e, await etapeReponses(m, r));
-      else if (e.cle === "outils") Object.assign(e, await etapeOutils(m, r));
-      else {
-        const ids = await etapeMissions(m, r);
-        c.missions = ids;
-        e.nombre = ids.length;
-      }
-      e.etat = "fait";
+  if (!c || c.finie) return c ?? { etapes: [], finie: false, missions: [] };
+  const suivante = () => c.etapes.find((e) => e.etat !== "fait");
+  try {
+    const brut = m.reglage("construction_reponses");
+    if (!brut) throw new Error("réponses perdues");
+    const r = JSON.parse(await m.d(brut, "reglages:construction")) as ReponsesAccueil;
+    for (let e = suivante(); e; e = suivante()) {
+      e.etat = "en_cours";
       garder(m, c);
-    } catch (x) {
-      console.log(JSON.stringify({ construction: "echec", etape: e.cle, genre: x instanceof Error ? x.name : "inconnue" }));
-      e.etat = "echec";
-      garder(m, c);
-      return c;
+      const etape = e;
+      const pret = etape.cle === "reponses" ? await preparerReponses(m, r) : etape.cle === "outils" ? await preparerOutils(m, r) : await preparerMissions(m, r);
+      m.ctx.storage.transactionSync(() => {
+        const fin = pret.ecrire();
+        Object.assign(etape, fin.etape);
+        if (fin.missions) c.missions = fin.missions;
+        etape.etat = "fait";
+        garder(m, c);
+      });
+      // Après : la traduction des règles écrites, au mieux (une règle restée sans traduction est rattrapée plus tard).
+      await pret.apres?.().catch((x: unknown) => console.log(JSON.stringify({ construction: "traduction", genre: x instanceof Error ? x.name : "inconnue" })));
     }
+  } catch (x) {
+    console.log(JSON.stringify({ construction: "echec", etape: suivante()?.cle, genre: x instanceof Error ? x.name : "inconnue" }));
+    const e = suivante();
+    if (e) e.etat = "echec";
+    garder(m, c);
+    return c;
   }
   c.finie = true;
   garder(m, c);
@@ -219,8 +231,11 @@ export async function construire(m: Magasin): Promise<Construction> {
   return c;
 }
 
-/** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. Tout chiffré d'abord, puis écrit d'un coup. */
-async function etapeReponses(m: Magasin, r: ReponsesAccueil): Promise<{ nombre: number; sur: number }> {
+/** Une étape prête : ses écritures, synchrones (un seul bloc), et ce qui suit, au mieux. */
+type Prete = { ecrire: () => { etape: Partial<EtapeConstruction>; missions?: number[] }; apres?: () => Promise<void> };
+
+/** Les réponses : le travail, la façon d'écrire et l'exemple, les limites. */
+async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const maintenant = Date.now();
   const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientA(r.travail) ? 1 : 0 } : null;
   const exemple = r.ecriture?.exemple ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
@@ -229,61 +244,90 @@ async function etapeReponses(m: Magasin, r: ReponsesAccueil): Promise<{ nombre: 
   // Les limites sans réglage d'autonomie, et la règle écrite : des règles dures, traduites puis montrées (lot C4.3).
   const ecrites = [...r.regles.flatMap((x) => (REGLES_ECRITES[x] ? [REGLES_ECRITES[x]] : [])), ...(r.regleAutre ? [r.regleAutre] : [])];
   const dures = await Promise.all(ecrites.map((t) => m.c(t, "regles:texte")));
-
-  if (fait) m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
-  if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
-  for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 0, ?)", p, maintenant);
   const ids: number[] = [];
-  for (const d of dures) {
-    m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
-    ids.push(m.dernier());
-  }
-  // Les limites réglées dans l'autonomie : seulement plus prudentes, jamais moins (le départ est déjà prudent).
-  const c = m.config();
-  const a: Autonomie = structuredClone(c.clone.autonomie);
-  const prudent = (d: Domaine, g: Genre) => {
-    if (a[d][g] === "agir") a[d][g] = "proposer";
+  return {
+    ecrire: () => {
+      if (fait) m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
+      if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
+      for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 0, ?)", p, maintenant);
+      for (const d of dures) {
+        m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
+        ids.push(m.dernier());
+      }
+      // Les limites réglées dans l'autonomie : seulement plus prudentes, jamais moins (le départ est déjà prudent).
+      const c = m.config();
+      const a: Autonomie = structuredClone(c.clone.autonomie);
+      const prudent = (d: Domaine, g: Genre) => {
+        if (a[d][g] === "agir") a[d][g] = "proposer";
+      };
+      if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
+      if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
+      m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
+      return { etape: { nombre: 6 - r.passees.length, sur: 6 } };
+    },
+    apres: async () => {
+      for (const id of ids) await aTraduire(m, id);
+    },
   };
-  if (r.regles.includes("envoyer_message")) for (const d of DOMAINES) prudent(d, "envoyer");
-  if (r.regles.includes("accepter_rdv")) for (const g of ["envoyer", "engager"] as Genre[]) prudent("agenda", g);
-  m.poserConfig({ ...c, clone: { ...c.clone, autonomie: a } });
-  for (const id of ids) await aTraduire(m, id);
-  return { nombre: 6 - r.passees.length, sur: 6 };
 }
 
-/** Les outils souhaités : gardés pour le clone (il propose de les connecter) et comptés pour MEGGA (la demande, Q10). */
-async function etapeOutils(m: Magasin, r: ReponsesAccueil): Promise<{ nombre: number }> {
-  m.poser("outils_souhaites", await m.c(JSON.stringify(r.outils), "reglages:outils"));
-  for (const s of r.outils) m.compter(`souhait_${s}`);
-  return { nombre: r.outils.length };
+/** Les outils souhaités : gardés chiffrés pour le clone ; seul leur nombre est compté pour MEGGA, jamais leurs noms. */
+async function preparerOutils(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
+  const outils = await m.c(JSON.stringify(r.outils), "reglages:outils");
+  return {
+    ecrire: () => {
+      m.poser("outils_souhaites", outils);
+      if (r.outils.length) m.compter("outils_souhaites", r.outils.length);
+      return { etape: { nombre: r.outils.length } };
+    },
+  };
 }
 
-/** Le niveau d'une action dans l'autonomie du titulaire ; engager reste toujours à valider (le plancher de MEGGA). */
-function niveauDe(m: Magasin, domaine: Domaine, genre: Genre): NiveauAutonomie {
-  return genre === "engager" ? "proposer" : m.config().clone.autonomie[domaine][genre];
+/**
+ * Avec l'accord du titulaire, ou seul ? Seules une lecture et une préparation se font seules, quand son autonomie le
+ * permet ; tout ce qui agit ou envoie est proposé la première fois (docs/clone-agent/05), et engager toujours.
+ */
+function niveauMission(m: Magasin, domaine: Domaine, genre: Genre): "agir" | "proposer" {
+  return (genre === "lire" || genre === "preparer") && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
 }
 
 /** Les missions : une par corvée, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */
-async function etapeMissions(m: Magasin, r: ReponsesAccueil): Promise<number[]> {
+async function preparerMissions(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const maintenant = Date.now();
   const liste = [
     ...r.corvees.map((x) => ({ texte: CORVEES[x].texte, domaine: CORVEES[x].domaine, genre: CORVEES[x].genre })),
     ...(r.corveeAutre ? [{ texte: r.corveeAutre, ...CORVEE_AUTRE }] : []),
   ];
   const chiffrees = await Promise.all(liste.map(async (x) => ({ ...x, description: await m.c(x.texte, "missions:description"), corvee: await m.c(x.texte, "missions:corvee") })));
-  const ids: number[] = [];
-  for (const x of chiffrees) {
-    m.sql(
-      "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
-      x.description,
-      x.corvee,
-      x.domaine,
-      niveauDe(m, x.domaine, x.genre),
-      maintenant,
-    );
-    ids.push(m.dernier());
-  }
-  return ids;
+  return {
+    ecrire: () => {
+      const ids: number[] = [];
+      for (const x of chiffrees) {
+        m.sql(
+          "INSERT INTO missions (description_c, corvee_c, domaine, etat, autonomie, cree_le) VALUES (?, ?, ?, 'proposee', ?, ?)",
+          x.description,
+          x.corvee,
+          x.domaine,
+          niveauMission(m, x.domaine, x.genre),
+          maintenant,
+        );
+        ids.push(m.dernier());
+      }
+      return { etape: { nombre: ids.length }, missions: ids };
+    },
+  };
+}
+
+/** Une construction pas finie dont une étape est restée « en cours » sans construction active (une instance relancée au
+ * milieu) : elle se dit en échec, pour que « Réessayer » la reprenne. */
+export function vue(c: Construction, active: boolean): { etapes: EtapeConstruction[]; finie: boolean } {
+  return { etapes: active ? c.etapes : c.etapes.map((e) => (e.etat === "en_cours" ? { ...e, etat: "echec" } : e)), finie: c.finie };
+}
+
+/** Les outils souhaités, pour le clone. */
+export async function outilsSouhaites(m: Magasin): Promise<string[]> {
+  const o = m.reglage("outils_souhaites");
+  return o ? (JSON.parse(await m.d(o, "reglages:outils")) as string[]) : [];
 }
 
 /** Les missions de la construction encore là (le titulaire peut en retirer), telles qu'il les verra à l'écran 8. */

@@ -443,9 +443,21 @@ export class Titulaire extends DurableObject<Env> {
 
   // ---------- L'onboarding de la console (lot 6 de l'audit, onboarding.ts) ----------
 
+  /** Une construction est en train de s'écrire dans cette instance (une étape « en cours » sans elle : une relance). */
+  private construit = false;
+
   private async etatConstruction() {
     const c = onboarding.lireConstruction(this.m);
-    return { construction: c ? { etapes: c.etapes, finie: c.finie } : null, missions: await onboarding.missionsPretes(this.m, c) };
+    return { construction: c ? onboarding.vue(c, this.construit) : null, missions: await onboarding.missionsPretes(this.m, c) };
+  }
+
+  private async construire() {
+    this.construit = true;
+    try {
+      return onboarding.vue(await onboarding.construire(this.m), true);
+    } finally {
+      this.construit = false;
+    }
   }
 
   /**
@@ -459,26 +471,27 @@ export class Titulaire extends DurableObject<Env> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      if (m.reglage("accueil_termine") === "1") return { statut: 409, erreur: "déjà construit" };
-      if (onboarding.lireConstruction(m)) return { statut: 409, erreur: "construction en cours" };
+      const avant = onboarding.lireConstruction(m);
+      if (m.reglage("accueil_termine") === "1" || avant?.finie) return { statut: 409, erreur: "déjà construit" };
+      if (avant) return { statut: 409, erreur: "construction en cours" };
       const r = onboarding.lireReponsesAccueil(corps);
       if ("champ" in r) return { statut: 400, ...r };
+      // Un avatar choisi arrive avant les réponses (PUT /profil/avatar) : sans lui, le clone n'aurait pas de visage.
+      if ("avatar" in r.clone && !m.sql("SELECT 1 FROM avatar WHERE id = 1").length) return { statut: 400, erreur: "clone invalide : l'avatar manque", champ: "clone" };
       await onboarding.poserProfil(m, r.clone);
       await onboarding.commencer(m, r);
-      const c = await onboarding.construire(m);
-      return { statut: 202, construction: { etapes: c.etapes, finie: c.finie } };
+      return { statut: 202, construction: await this.construire() };
     });
   }
 
-  /** « Réessayer » : la construction reprend depuis l'étape en échec ; 409 s'il n'y en a pas. */
+  /** « Réessayer » : une construction pas finie (une étape en échec, ou restée en cours) reprend là où elle s'est arrêtée. */
   async reprendreConstruction(): Promise<{ statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 409; erreur: string }> {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
       const avant = onboarding.lireConstruction(m);
-      if (!avant || !avant.etapes.some((e) => e.etat === "echec")) return { statut: 409, erreur: "rien en échec" };
-      const c = await onboarding.construire(m);
-      return { statut: 202, construction: { etapes: c.etapes, finie: c.finie } };
+      if (!avant || avant.finie) return { statut: 409, erreur: "rien en échec" };
+      return { statut: 202, construction: await this.construire() };
     });
   }
 
@@ -493,6 +506,8 @@ export class Titulaire extends DurableObject<Env> {
       const c = onboarding.lireConstruction(m);
       if (!c) return m.reglage("accueil_termine") === "1" ? { ok: true } : { ok: false, erreur: "construction en cours" };
       if (!c.finie) return { ok: false, erreur: "construction en cours" };
+      // Rejoué : rien ne change (une mission remise en proposition depuis le portrait le reste).
+      if (m.reglage("accueil_termine") === "1") return { ok: true };
       if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
       m.poser("accueil_termine", 1);
       m.poser("accueil_etape", "fin");
