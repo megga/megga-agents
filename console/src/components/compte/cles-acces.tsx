@@ -6,11 +6,12 @@ import { useDemande } from "@/components/admin/demande";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
-import { cadre, titreBloc } from "@/components/admin/formulaire";
+import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import { navigateurDe } from "@/lib/navigateur";
 import { type Facteurs, PREUVE_ATTENDUE } from "@/lib/preuve";
+import { useHabitsCompte } from "./habits";
 import { FenetrePreuve } from "./preuve";
 
 // Les clés d'accès d'un compte (WebAuthn, l'extension passkey de Better Auth) : la connexion préférée, sans mot de passe ni
@@ -23,10 +24,22 @@ import { FenetrePreuve } from "./preuve";
 
 export type Cle = { id: string; nom: string | null; creeLe: string };
 
-const bouton = "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60";
+/** L'habit de la console ; le logiciel du clone donne le sien (habits.tsx). */
+const CONSOLE = {
+  cadre,
+  titre: titreBloc,
+  etiquette,
+  champ,
+  bouton: "rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60",
+  bouton2: "rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover",
+  petit: "rounded-full px-3 py-1.5 text-[13.5px] font-semibold text-muted-ink hover:bg-hover hover:text-ink",
+  lien: "font-bold text-ink hover:underline",
+  ligne: "trait flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5",
+};
 
 export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: { cles: Cle[]; facteurs: Facteurs; sansFacteur?: React.ReactNode; parCourriel?: boolean }) {
   const router = useRouter();
+  const h = useHabitsCompte(CONSOLE);
   const { demander, fenetre } = useDemande();
   const [erreur, setErreur] = useState<string | null>(null);
   const [fait, setFait] = useState<string | null>(null);
@@ -83,13 +96,13 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
     });
 
   return (
-    <section className={cadre} data-testid="cles-acces">
+    <section className={h.cadre} data-testid="cles-acces">
       {fenetre}
-      <h2 className={titreBloc}>{TS.cles}</h2>
+      <h2 className={h.titre}>{TS.cles}</h2>
       {cles.length ? (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {cles.map((c) => (
-            <li key={c.id} className="trait flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5">
+            <li key={c.id} className={h.ligne}>
               <span className="flex min-w-0 flex-col">
                 <b className="truncate text-[14.5px] font-bold">{c.nom || TS.cleSansNom}</b>
                 <span className="text-[12.5px] text-muted-ink" suppressHydrationWarning>
@@ -100,7 +113,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
                 <button
                   type="button"
                   disabled={envoi}
-                  className="rounded-full px-3 py-1.5 text-[13.5px] font-semibold text-muted-ink hover:bg-hover hover:text-ink"
+                  className={h.petit}
                   onClick={() => setRenommee({ id: c.id, nom: c.nom || "" })}
                 >
                   {TS.renommerCle}
@@ -108,7 +121,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
                 <button
                   type="button"
                   disabled={envoi}
-                  className="rounded-full px-3 py-1.5 text-[13.5px] font-semibold text-muted-ink hover:bg-hover hover:text-ink"
+                  className={h.petit}
                   onClick={() => demander(TS.retirerCleConfirmer(c.nom || TS.cleSansNom), TS.retirerCle, () => void retirer(c.id))}
                 >
                   {TS.retirerCle}
@@ -124,7 +137,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
                   }}
                 >
                   <span className="flex min-w-[200px] flex-1 flex-col gap-1.5">
-                    <Label htmlFor={`cle-nom-${c.id}`} className="text-[13px] font-semibold text-muted-ink">{TS.cleNom}</Label>
+                    <Label htmlFor={`cle-nom-${c.id}`} className={h.etiquette}>{TS.cleNom}</Label>
                     <Input
                       id={`cle-nom-${c.id}`}
                       required
@@ -132,13 +145,13 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
                       maxLength={60}
                       value={renommee.nom}
                       onChange={(e) => setRenommee({ id: c.id, nom: e.target.value })}
-                      className="h-10 rounded-xl bg-bg px-3 text-[14.5px] text-ink"
+                      className={h.champ}
                     />
                   </span>
-                  <button type="submit" disabled={envoi || !renommee.nom.trim()} className={bouton}>{TS.renommerCle}</button>
-                  <button type="button" className="rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover" onClick={() => setRenommee(null)}>
+                  <button type="button" className={h.bouton2} onClick={() => setRenommee(null)}>
                     {TS.annuler}
                   </button>
+                  <button type="submit" disabled={envoi || !renommee.nom.trim()} className={h.bouton}>{TS.renommerCle}</button>
                 </form>
               )}
             </li>
@@ -154,7 +167,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
           {TS.reconnecter}
           <button
             type="button"
-            className="font-bold text-ink hover:underline"
+            className={h.lien}
             onClick={async () => {
               await authClient.signOut();
               router.replace("/connexion");
@@ -166,7 +179,7 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
         </p>
       )}
       <div>
-        <button type="button" disabled={envoi} className={bouton} onClick={() => void ajouter()}>
+        <button type="button" disabled={envoi} className={h.bouton} onClick={() => void ajouter()}>
           {TS.ajouterCle}
         </button>
       </div>

@@ -1,3 +1,4 @@
+import { Panne } from "@/components/clone/etats";
 import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
 import { auClone } from "@/lib/clone";
 import type { Ingestion } from "@/lib/clone-accueil";
@@ -12,9 +13,11 @@ export default async function PageSources() {
   return (
     <>
       <EnTeteEcran titre={TC.mesSources} />
-      <CorpsEcran>{etat ? <EcranSources initial={etat} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+      <CorpsEcran>{etat ? <EcranSources initial={etat} /> : <Panne />}</CorpsEcran>
     </>
   );
 }
+
+export const metadata = { title: TC.mesSources };
 
 export const instant = false;

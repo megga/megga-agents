@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
@@ -13,6 +13,9 @@ import { lireJson } from "./gestes";
 // /api/clone/messages ; la réponse arrive d'un bloc, quand elle est prête (choix de Julien du 22.11.2026). Après un échec,
 // la conversation est relue à la porte, qui fait foi : un message déjà traité n'est jamais à renvoyer. Une réponse peut porter
 // des cartes : une application à connecter (connexion.tsx), avec son état relu dans la liste des outils.
+
+/** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
+const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[] };
 
@@ -42,7 +45,6 @@ async function lireEtats(): Promise<Map<string, string> | null> {
  * carte, où le retour s'affiche (sinon, sous la conversation).
  */
 export function Conversation({ retour = null, service = null }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null }) {
-  const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
@@ -55,6 +57,9 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
   // Le retour sur sa carte, le temps de la session de l'écran (l'adresse redevient celle de la conversation).
   const [retourCarte] = useState(service && (retour === "refuse" || retour === "erreur") ? { service, retour } : null);
   const [annonce, setAnnonce] = useState("");
+  // La conversation illisible au chargement (la porte n'a pas répondu) ; et les messages partis hors ligne, jamais arrivés.
+  const [illisible, setIllisible] = useState(false);
+  const [nonEnvoyes, setNonEnvoyes] = useState<ReadonlySet<string>>(new Set());
   const fond = useRef<HTMLDivElement>(null);
   const zone = useRef<HTMLTextAreaElement>(null);
   const defile = useRef<HTMLDivElement>(null);
@@ -73,10 +78,11 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
 
   useEffect(() => {
     // Le retour de l'écran de connexion lu une fois : l'adresse redevient celle de la conversation.
-    if (retour) router.replace("/clone");
-  }, [retour, router]);
+    // L'adresse nettoyée sans naviguer, comme dans Applications : l'écran monté reste le seul.
+    if (retour) window.history.replaceState(null, "", "/clone");
+  }, [retour]);
 
-  useEffect(() => {
+  const charger = useCallback(() => {
     void lireEtats().then((e) => e && setEtats(e));
     void lire().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
@@ -84,11 +90,36 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
         plusAncien.current = page.premier;
         setEchanges((e) => [...page.l, ...e.filter((x) => typeof x.id === "string")]);
         setPlusAnciens(page.plein);
-      } else setErreur(TC.erreurGenerale);
+      }
+      setIllisible(!page);
       setCharge(true);
+      // Le message en cours avant une session expirée ou un rechargement revient au champ. La clé reste : l'effet qui suit la
+      // réécrit dès que la conversation est chargée (un retour sur la conversation la relit sans la perdre).
+      try {
+        const garde = sessionStorage.getItem(SAISIE_GARDEE);
+        if (garde) setTexte((t) => t || garde);
+      } catch {
+        // le stockage refusé : rien à reprendre
+      }
     });
-    if (window.matchMedia?.("(pointer: fine)").matches) zone.current?.focus();
   }, []);
+
+  useEffect(() => {
+    charger();
+    if (window.matchMedia?.("(pointer: fine)").matches) zone.current?.focus();
+  }, [charger]);
+
+  // Le message en cours se garde dans l'onglet à mesure qu'il s'écrit : une session expirée (vue par n'importe quel appel)
+  // ou un rechargement ne le perd pas.
+  useEffect(() => {
+    if (!charge) return;
+    try {
+      if (texte) sessionStorage.setItem(SAISIE_GARDEE, texte);
+      else sessionStorage.removeItem(SAISIE_GARDEE);
+    } catch {
+      // le stockage refusé : le texte reste au moins dans le champ
+    }
+  }, [texte, charge]);
 
   useLayoutEffect(() => {
     const d = defile.current;
@@ -164,29 +195,51 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
     }, 20_000);
   }
 
-  async function envoyer() {
-    const t = texte.trim();
+  /** Un message à la porte : celui du champ, ou un message parti hors ligne, renvoyé (Réessayer). */
+  async function envoyer(renvoi?: string) {
+    const t = (renvoi ?? texte).trim();
     if (!t || !charge || attend || synchro) return;
     // Tout ce qui est à l'écran porte l'identifiant de la porte (relu après chaque réponse) : les messages d'après sont neufs.
     const connu = Math.max(0, ...echanges.map((x) => (typeof x.id === "number" ? x.id : 0)));
-    const local = `local-${Date.now()}`;
     const tour = ++envois.current;
-    enAttente.current.set(local, { t, connu });
-    setTexte("");
-    if (zone.current) zone.current.style.height = "auto";
+    const local = `local-${tour}`;
+    if (renvoi === undefined) {
+      setTexte("");
+      if (zone.current) zone.current.style.height = "auto";
+    }
     setErreur(null);
     setEchanges((e) => [...e, { id: local, auteur: "titulaire", texte: t }]);
+    // Hors ligne, rien ne part : la bulle le dit, avec « Réessayer » (la toile, .non-envoye).
+    if (!navigator.onLine) return setNonEnvoyes((n) => new Set(n).add(local));
+    enAttente.current.set(local, { t, connu });
     setAttend(true);
     setAnnonce(TC.enAttente);
     const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte: t }) }).catch(() => null);
     const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown } | null;
+    // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
+    // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
+    // message, la suite le relit (plus bas).
+    if (r?.status === 401) {
+      setAttend(false);
+      setAnnonce("");
+      enAttente.current.delete(local);
+      setEchanges((e) => e.filter((x) => x.id !== local));
+      setTexte((avant) => rendu(avant, t));
+      // Gardé tout de suite : la conversation peut être cachée (un autre écran ouvert), et son effet ne tourne plus.
+      try {
+        if (!sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
+      } catch {
+        // le texte reste au moins dans le champ
+      }
+      return;
+    }
     // Un refus clair (texte refusé, trop de messages) : rien n'est parti. La bulle s'efface et le texte revient au champ.
     if (r && (r.status === 400 || r.status === 429)) {
       setAttend(false);
       setAnnonce("");
       setEchanges((e) => e.filter((x) => x.id !== local));
       enAttente.current.delete(local);
-      setTexte(t);
+      setTexte((avant) => rendu(avant, t));
       return setErreur(corps?.erreur ?? TC.erreurGenerale);
     }
     if (r?.ok) {
@@ -225,10 +278,44 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
               {TC.plusAnciens}
             </button>
           )}
-          {charge && !echanges.length && <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />}
+          {illisible ? (
+            <Panne
+              texte={TC.conversationIndisponible}
+              reessayer={() => {
+                setIllisible(false);
+                charger();
+              }}
+            />
+          ) : (
+            charge && !echanges.length && <VisageClone className="flotte mx-auto mt-[12vh] size-[120px]" />
+          )}
           {echanges.map((m) =>
             m.auteur === "titulaire" ? (
-              <MessageMoi key={m.id}>{m.texte}</MessageMoi>
+              <Fragment key={m.id}>
+                <MessageMoi>{m.texte}</MessageMoi>
+                {nonEnvoyes.has(String(m.id)) && (
+                  <p className="-mt-1 mb-0 flex items-center justify-end gap-2.5 text-[13px] leading-[18px] font-medium text-c-rouge">
+                    {TC.nonEnvoye}
+                    {/* Pas pendant un autre envoi : la bulle partirait sans que le message ne parte. */}
+                    <button
+                      type="button"
+                      disabled={!charge || attend || synchro}
+                      className="text-c-texte hover:underline disabled:opacity-40 disabled:hover:no-underline"
+                      onClick={() => {
+                        setEchanges((e) => e.filter((x) => x.id !== m.id));
+                        setNonEnvoyes((n) => {
+                          const reste = new Set(n);
+                          reste.delete(String(m.id));
+                          return reste;
+                        });
+                        void envoyer(m.texte);
+                      }}
+                    >
+                      {TC.reessayer}
+                    </button>
+                  </p>
+                )}
+              </Fragment>
             ) : (
               <MessageClone
                 key={m.id}

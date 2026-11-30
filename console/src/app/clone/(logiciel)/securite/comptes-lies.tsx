@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
-import { CARTE as cadre, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
+import { CARTE as cadre, R_PETIT as petit, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { LogoFournisseur } from "@/components/connexion/fournisseurs";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -18,7 +18,6 @@ import { TC } from "@/lib/textes-clone";
 export type CompteLie = { fournisseur: Fournisseur; adresse: string | null; lieLe: string };
 
 const NOM: Record<Fournisseur, string> = { google: "Google", microsoft: "Microsoft", apple: "Apple" };
-const petit = "h-9 rounded-full bg-hover px-3 text-[14px] font-medium text-ink hover:bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] disabled:opacity-60";
 const date = (iso: string) => new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "Europe/Zurich" }).format(new Date(iso));
 
 export function ComptesLies({ lies, actifs, facteurs, retour }: {

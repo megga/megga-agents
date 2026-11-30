@@ -1,3 +1,4 @@
+import { Panne } from "@/components/clone/etats";
 import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
 import { auClone } from "@/lib/clone";
 import { etatApprentissage } from "@/lib/clone-apprentissage";
@@ -15,9 +16,11 @@ export default async function PageApprendre() {
   return (
     <>
       <EnTeteEcran titre={TC.apprendre.titre} large />
-      <CorpsEcran large>{etat ? <EcranApprendre initial={etat} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+      <CorpsEcran large>{etat ? <EcranApprendre initial={etat} /> : <Panne />}</CorpsEcran>
     </>
   );
 }
+
+export const metadata = { title: TC.apprendre.titre };
 
 export const instant = false;

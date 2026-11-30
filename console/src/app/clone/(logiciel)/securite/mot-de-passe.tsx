@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { useDemande } from "@/components/admin/demande";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
-import { CARTE as cadre, CHAMP as champ, ETIQUETTE as etiquette, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
+import { BOUTON as bouton, CARTE as cadre, CHAMP as champ, ETIQUETTE as etiquette, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
@@ -16,8 +16,6 @@ import { TC } from "@/lib/textes-clone";
 // fois, et « Déconnecter les autres appareils », coché d'abord. Le geste se confirme, puis attend la preuve d'identité
 // (api/clone/mot-de-passe). Un compte né de Google, Microsoft ou Apple, sans mot de passe (existe à false), en crée un : le
 // nouveau deux fois, « Déconnecter les autres appareils » aussi, la confirmation et la même preuve.
-
-const bouton = "inline-flex h-9 items-center justify-center rounded-full bg-c-accent px-3 text-[14px] font-medium text-white disabled:opacity-60";
 
 export function ChangerMotDePasse({ facteurs, intro, id = "mot-de-passe", existe = true }: { facteurs: Facteurs; intro?: string; id?: string; existe?: boolean }) {
   const router = useRouter();

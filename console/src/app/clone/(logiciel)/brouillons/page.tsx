@@ -1,3 +1,4 @@
+import { Panne } from "@/components/clone/etats";
 import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
 import { auClone } from "@/lib/clone";
 import type { Brouillon } from "@/lib/clone-accueil";
@@ -12,9 +13,11 @@ export default async function PageBrouillons() {
   return (
     <>
       <EnTeteEcran titre={TC.brouillons} />
-      <CorpsEcran>{liste ? <EcranBrouillons initial={liste} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+      <CorpsEcran>{liste ? <EcranBrouillons initial={liste} /> : <Panne />}</CorpsEcran>
     </>
   );
 }
+
+export const metadata = { title: TC.brouillons };
 
 export const instant = false;

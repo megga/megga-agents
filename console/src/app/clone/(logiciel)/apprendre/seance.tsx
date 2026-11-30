@@ -69,9 +69,12 @@ export function Fin({ avant, apres, phrase, suite }: { avant: number; apres: num
   );
 }
 
-/** Le bento : il grandit depuis le bouton (cx-fen), plein écran sur téléphone, et sa taille ne bouge pas d'une étape à l'autre. */
+/**
+ * Le bento : il grandit depuis le bouton (cx-fen), plein écran sur téléphone, et sa taille ne bouge pas d'une étape à l'autre.
+ * Porté hors de l'écran, il suit la largeur de la fenêtre du navigateur ; ce qu'il contient suit la sienne.
+ */
 export const BENTO =
-  "cx-fen flex w-full flex-col gap-4 rounded-[26px] px-[26px] pt-[22px] pb-[26px] @max-[700px]:h-dvh @max-[700px]:max-w-none @max-[700px]:rounded-none @max-[700px]:px-[18px] @max-[700px]:pt-3.5";
+  "cx-fen @container flex w-full flex-col gap-4 rounded-[26px] px-[26px] pt-[22px] pb-[26px] max-[700px]:h-dvh max-[700px]:max-w-none max-[700px]:rounded-none max-[700px]:px-[18px] max-[700px]:pt-3.5";
 
 export function Seance({ etat, depart, fermer, relire }: { etat: EtatApprentissage; depart: string; fermer: () => void; relire: () => Promise<EtatApprentissage | null> }) {
   const [ouvert, setOuvert] = useState(true);

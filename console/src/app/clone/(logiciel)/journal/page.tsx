@@ -1,3 +1,4 @@
+import { Panne } from "@/components/clone/etats";
 import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
 import { auClone } from "@/lib/clone";
 import type { LigneJournal } from "@/lib/clone-validation";
@@ -12,9 +13,11 @@ export default async function PageJournal() {
   return (
     <>
       <EnTeteEcran titre={TC.journal} />
-      <CorpsEcran>{liste ? <EcranJournal lignes={liste} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
+      <CorpsEcran>{liste ? <EcranJournal lignes={liste} /> : <Panne />}</CorpsEcran>
     </>
   );
 }
+
+export const metadata = { title: TC.journal };
 
 export const instant = false;

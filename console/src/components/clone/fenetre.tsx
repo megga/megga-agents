@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ACTIONS_FENETRE, FENETRE_BASE, TITRE_FENETRE } from "./styles";
 
 export { BOUTON, BOUTON2, BOUTON2_FEN } from "./styles";
 
@@ -11,7 +12,7 @@ export { BOUTON, BOUTON2, BOUTON2_FEN } from "./styles";
 /** La rangée des actions d'une fenêtre : le lien discret à gauche, puis Annuler et le geste à droite (règle de Julien du 27.11.2026). */
 export function ActionsFenetre({ lien, children }: { lien?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
+    <div className={ACTIONS_FENETRE}>
       {lien && <span className="mr-auto">{lien}</span>}
       {children}
     </div>
@@ -29,8 +30,8 @@ export function Fenetre({ ouvert, fermer, titre, children, large = false }: {
 }) {
   return (
     <Dialog open={ouvert} onOpenChange={(o) => !o && fermer()}>
-      <DialogContent showCloseButton={false} className={`flex w-[calc(100%-32px)] flex-col gap-[22px] rounded-2xl p-7 text-[15px] leading-6 ${large ? "max-w-[440px] sm:max-w-[440px]" : "max-w-[400px] sm:max-w-[400px]"}`}>
-        <DialogTitle className="m-0 pr-0 text-[22px] leading-7 font-medium tracking-[-0.6px] text-balance text-c-texte">{titre}</DialogTitle>
+      <DialogContent showCloseButton={false} className={`${FENETRE_BASE} ${large ? "max-w-[440px] sm:max-w-[440px]" : "max-w-[400px] sm:max-w-[400px]"}`}>
+        <DialogTitle className={TITRE_FENETRE}>{titre}</DialogTitle>
         {children}
       </DialogContent>
     </Dialog>

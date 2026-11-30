@@ -1,5 +1,6 @@
 "use client";
 
+import { oublierSaisie } from "@/components/clone/etats";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { authClient } from "@/lib/auth-client";
 import { TC } from "@/lib/textes-clone";
@@ -18,6 +19,7 @@ export function FenetreDeconnexion({ ouvert, fermer }: { ouvert: boolean; fermer
             await authClient.signOut();
             // Une vraie navigation : Next garderait sinon les écrans du titulaire, cachés, dans la page (cacheComponents).
             fermer();
+            oublierSaisie();
             window.location.replace("/connexion");
           }}
         >
