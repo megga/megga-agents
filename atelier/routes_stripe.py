@@ -140,13 +140,14 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
-            # Jamais relié de nouveau, jamais « actif ». Hors d'un rejugement (sa fin de session déjà lue), un événement neuf :
-            # sa fin de session lue après sa résiliation, l'ordre de Stripe n'étant pas garanti ; un second paiement possible
-            # si un autre abonnement du client est connu (relecture des deux dernières rondes).
-            if o.get("payment_status") == "paid" and not rejuge:
+            # Jamais relié de nouveau, jamais « actif ». Signalé seulement pour un abonnement résilié sans avoir jamais été
+            # relié (resilies_sans_lien : sa fin de session jamais lue, l'ordre de Stripe n'étant pas garanti) ; jugé second
+            # au rejugement, son paiement est à rembourser (relecture des dernières rondes).
+            if o.get("payment_status") == "paid" and sub in (s.get("resilies_sans_lien") or []):
                 autres = [x for x in [s.get("abonnement"), *(s.get("resilies") or [])] if x and x != sub]
-                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : à vérifier%s", sub, client,
-                            " (un second paiement à rembourser ?)" if autres else "")
+                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : %s", sub, client,
+                            "un second paiement, à rembourser" if rejuge else
+                            "à vérifier (un second paiement à rembourser ?)" if autres else "à vérifier")
             return "abonnement résilié rejoué"
         if sub in (s.get("seconds_resilies") or []):
             # Un second abonnement de nos liens, résilié avant que sa fin de session soit lue (l'ordre de Stripe n'est pas
@@ -244,7 +245,10 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
         # Le sien ; ou, sans abonnement relié, un abonnement de nos liens (metadata.forfait) : jamais celui d'un autre produit.
         ecrit = abonnements.fusionner_stripe(
             client, lambda actuel: {"abonnement": None,
-                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:]},
+                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:],
+                                    # Résilié pendant qu'aucun n'était relié : jamais relié (le signal de sa fin de session).
+                                    **({} if actuel.get("abonnement") == fin else {"resilies_sans_lien": [
+                                        *[x for x in actuel.get("resilies_sans_lien") or [] if x != fin], fin][-RESILIES:]})},
             garde=lambda actuel: actuel.get("abonnement") == fin or (not actuel.get("abonnement") and bool(meta.get("forfait"))))
         if ecrit is None:
             return "autre abonnement ignoré"
