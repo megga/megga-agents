@@ -479,7 +479,7 @@ test("le relevé chiffré garde les SLI de la base : des nombres seulement, rang
   assert.equal(nettoyer({ forme: 1, jours: { "2026-11-28": {} } }).base, undefined);
 });
 
-test("les routes de la base : restaurer, effacer, exporter, les exports et leur en-tête ; l'atelier attend sa phase", async () => {
+test("les routes de la base : restaurer, effacer, exporter, les exports et leur en-tête ; l'atelier, sans l'effacement", async () => {
   const o = cellule();
   const appels = [];
   const agent = new Proxy(o.a, {
@@ -514,7 +514,9 @@ test("les routes de la base : restaurer, effacer, exporter, les exports et leur 
   const entete = await appel("/admin/clients/exercices/base/exports/quotidien/20261128T020000Z-0123456789abcdef.export", "GET");
   assert.equal(await entete.text(), enTete, "l'en-tête seul, jamais le contenu");
   assert.equal((await appel("/admin/clients/exercices/base/exports/quotidien/../x", "GET")).status, 404);
-  assert.equal((await appel("/admin/atelier/base/restaurer", "POST", { quand: "2026-11-28T10:00:00Z" })).status, 404);
+  // L'atelier se restaure depuis la phase 5 ; il ne garde aucune personne : pas d'effacement (porte/test/atelier-base.test.js).
+  assert.equal((await appel("/admin/atelier/base/restaurer", "POST", { quand: "2026-11-28T10:00:00Z" })).status, 200);
+  assert.equal((await appel("/admin/atelier/base/effacer", "POST", { personne: "+41790000001" })).status, 404);
   assert.equal((await recevoir(new Request("https://porte/admin/clients/exercices/base/effacer", { method: "POST", body: "{}" }), env)).status, 401);
 });
 

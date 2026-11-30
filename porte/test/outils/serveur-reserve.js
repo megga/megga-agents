@@ -75,7 +75,10 @@ const objet = {
   reserveRestauration: (a) => etat.compteRenduRestauration(a),
   reserveMigration: (a) => etat.compteRenduMigration(a),
 };
-const IDENTITE = { famille: "clients", identifiant: "essai-local", juridiction: "eu", objet: "0".repeat(64) };
+// Le propriétaire des essais : un client (par défaut), ou l'atelier (phase 5 de la base) : RESERVE_FAMILLE=atelier,
+// RESERVE_IDENTIFIANT=megga, RESERVE_PROPRIETAIRE=megga (celui que la migration et la restauration annoncent au service).
+const IDENTITE = { famille: process.env.RESERVE_FAMILLE ?? "clients", identifiant: process.env.RESERVE_IDENTIFIANT ?? "essai-local", juridiction: "eu", objet: "0".repeat(64) };
+const PROPRIETAIRE = process.env.RESERVE_PROPRIETAIRE ?? "essai-recopie";
 
 /** Ce qu'on garde d'une requête : sa forme, jamais un contenu ni l'en-tête authorization. */
 function capter(requete, reponse, octets, ms) {
@@ -185,7 +188,7 @@ async function harnais(url, methode) {
   if (action === "objets") return [...r2.objets.values()].map((o) => ({ cle: o.key, octets: o.size }));
   if (action === "restaurer" && methode === "POST") {
     const quand = url.searchParams.get("quand");
-    return etat.ouvrirRestauration(quand ? { quand: Number(quand), proprietaire: "essai-recopie" } : { export: url.searchParams.get("export"), cle_donnees: url.searchParams.get("cle_donnees"), proprietaire: "essai-recopie" });
+    return etat.ouvrirRestauration(quand ? { quand: Number(quand), proprietaire: PROPRIETAIRE } : { export: url.searchParams.get("export"), cle_donnees: url.searchParams.get("cle_donnees"), proprietaire: PROPRIETAIRE });
   }
   if (action === "terminer" && methode === "POST") {
     await etat.retirerBail();
@@ -194,7 +197,7 @@ async function harnais(url, methode) {
   if (action === "retirer" && methode === "POST") return { retire: await etat.retirerBail() };
   if (action === "migrer" && methode === "POST") {
     await etat.incarnation(undefined);
-    return url.searchParams.get("genre") === "retour" ? etat.ouvrirRetour({ proprietaire: "essai-recopie" }) : etat.ouvrirMigration({ proprietaire: "essai-recopie" });
+    return url.searchParams.get("genre") === "retour" ? etat.ouvrirRetour({ proprietaire: PROPRIETAIRE }) : etat.ouvrirMigration({ proprietaire: PROPRIETAIRE });
   }
   if (action === "terminer_migration" && methode === "POST") {
     await etat.retirerBail();

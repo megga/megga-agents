@@ -195,32 +195,8 @@ def test_la_recompense_au_premier_paiement_une_seule_fois(atelier):
     assert lignes["f1"]["recharges"]["conversations"] == 200 and lignes["exemple"]["recharges"]["conversations"] == 100
 
 
-def test_sans_la_recopie_confirmee_les_courriels_partent_quand_meme(atelier, monkeypatch):
-    """Sous l'option B (plan de la base chez Cloudflare, 5.5), un événement de Stripe dont la recopie n'est pas confirmée
-    répond 503 et sera relivré. Ce rejeu ne rend plus les e-mails du parrainage, les crédits étant déjà donnés : ils
-    partent dès le premier passage, et le rejeu ne les double pas."""
-    from noyau import base_locale
-
-    t = atelier
-    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
-    payer(t, "f1", "cus_1", "sub_1", statut="unpaid", courriel="filleul@f1.ch")
-    t.porte.courriels.clear()
-
-    def en_retard(*_a, **_k):
-        raise base_locale.RecopieNonConfirmee("recopie en retard")
-
-    monkeypatch.setattr(base_locale, "confirmer", en_retard)
-    paye = {"id": "in_1", "customer": "cus_1", "amount_paid": 29000, "subscription": "sub_1", "metadata": {}}
-    assert evenement(t, "invoice.paid", paye).status_code == 503
-    attendues = {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
-    prevenus = [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
-                ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
-    assert offertes(t) == attendues and sujets(t) == prevenus
-    # Relivré par Stripe, la recopie confirmée : acquitté, sans crédit ni e-mail de plus.
-    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
-    r = evenement(t, "invoice.paid", paye)
-    assert r.status_code == 200 and r.json() == {"recu": True}
-    assert offertes(t) == attendues and sujets(t) == prevenus
+# Sous l'option B, les e-mails de la récompense attendent la recopie confirmée des crédits (phase 5 de la base) :
+# tests/test_atelier_base.py, sur les deux moteurs.
 
 
 def test_la_fin_du_paiement_recompense_et_garde_l_adresse(atelier):
@@ -247,20 +223,22 @@ def test_une_remise_arretee_a_mi_chemin_se_reprend(atelier, monkeypatch):
     t.porte.courriels.clear()
     vrai, pannes = Abonnements.recharger, {"n": 1}
 
-    def recharger(self, client, conversations, prix, source, quand=None, reference=None):
+    def recharger(self, client, conversations, prix, source, quand=None, reference=None, **k):
         if reference == "parrainage:f1:parrain" and pannes["n"]:
             pannes["n"] -= 1
             raise RuntimeError("base injoignable")
-        return vrai(self, client, conversations, prix, source, quand, reference)
+        return vrai(self, client, conversations, prix, source, quand, reference, **k)
 
     monkeypatch.setattr(Abonnements, "recharger", recharger)
     with pytest.raises(RuntimeError):
         payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"]}
-    # Stripe relivre : le crédit du parrain est repris, celui du filleul n'est pas donné deux fois.
+    # Stripe relivre : le crédit du parrain est repris, celui du filleul n'est pas donné deux fois. Les deux sont prévenus :
+    # l'e-mail du filleul, dû depuis son crédit, n'est plus perdu (phase 5 de la base).
     payer(t, "f1", "cus_1", "sub_1", courriel="filleul@f1.ch")
     assert offertes(t) == {"f1": ["parrainage:f1:filleul"], "exemple": ["parrainage:f1:parrain"]}
-    assert sujets(t) == [("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
+    assert sujets(t) == [("filleul@f1.ch", "100 conversations offertes pour votre premier abonnement"),
+                         ("parrain@exemple.ch", "Votre parrainage vous rapporte 100 conversations")]
 
 
 def test_le_plafond_de_l_annee(atelier):
@@ -407,5 +385,6 @@ def test_l_effacement(tmp_path):
     assert p.code("b")["code"] != b
     # Sans parrain, le filleul reçoit encore les siennes au paiement.
     abonnements.regler("c", Abonnement(forfait="essentiel", statut="essai", debut=AUJOURDHUI))
-    assert p.recompenser("c") == []  # aucune adresse : aucun courriel
+    assert p.recompenser("c") == "recompense"
+    assert p.a_envoyer(p.dus()) == []  # aucune adresse : aucun courriel
     assert [(r["client"], r["reference"]) for r in abonnements.recharges(0)] == [("c", "parrainage:c:filleul")]

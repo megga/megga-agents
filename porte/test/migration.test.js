@@ -433,7 +433,7 @@ test("un service de migration muet (une image sans amorce) est arrêté après q
   assert.ok(o.journal.some((j) => j[0] === "signal"), "arrêté en douceur");
 });
 
-test("les refus de la migration : déjà sur l'option B, sans base Neon, un gel de restauration ; et l'atelier attend sa phase", async () => {
+test("les refus de la migration : déjà sur l'option B, sans base Neon, un gel de restauration", async () => {
   const sans = cellule({ secrets: null });
   await sans.a.geler("x");
   await assert.rejects(sans.a.migrer(), /aucune base Neon/);
@@ -461,7 +461,8 @@ test("les refus de la migration : déjà sur l'option B, sans base Neon, un gel 
   assert.equal((await appel("/admin/clients/canari/base/migrer")).status, 200);
   assert.equal((await appel("/admin/clients/canari/base/revenir")).status, 200);
   assert.deepEqual(appels, ["migrer", "revenir"]);
-  assert.equal((await appel("/admin/atelier/base/migrer")).status, 404);
+  // L'atelier a sa migration depuis la phase 5 (porte/test/atelier-base.test.js).
+  assert.equal((await appel("/admin/atelier/base/migrer")).status, 200);
   assert.equal((await recevoir(new Request("https://porte/admin/clients/canari/base/migrer", { method: "POST" }), env)).status, 401);
 });
 

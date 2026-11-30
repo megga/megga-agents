@@ -398,3 +398,78 @@ Sur l'accord de Julien (plan, 6.3 ; question 9) : une cellule de `megga-agents` 
 ### Four Seasons Properties : la répétition
 
 Avant la vague 2, annoncée à Julien (quoi, quand, l'effet pour le client) et faite sur son accord : une branche Neon de sa base, une cellule d'essai qui pointe sur cette branche (où elle vit : question 15 du plan), la migration et le retour arrière chronométrés. La répétition donne la durée réelle du gel ; le créneau se convient avec le client.
+
+## 12. Migrer l'atelier de Neon vers l'option B, et le retour arrière
+
+Plan, 6.4 ; [phase-5.md](phase-5.md) ; ADR-019 et ADR-020. Le même déroulé que pour une cellule (déroulé 11), avec les mêmes outils. Sa base Neon est `megga_atelier`, et son propriétaire est « megga » (le nom de son objet). Les routes sont `/admin/atelier/base/…` au lieu de `/admin/clients/<id>/base/…`. Ni l'effacement d'une personne (l'atelier n'en garde aucune), ni l'exercice (le client des exercices seul).
+
+**Ce que le gel de l'atelier arrête** : la porte répond 503 (avec `Retry-After`) aux événements de Stripe, qui les relivre de lui-même (jusqu'à trois jours), aux relevés des pilotes des installations hors Cloudflare, qui réessaient à la minute suivante, et à l'API de l'atelier : la console de MEGGA et l'espace des clients (abonnements, paiements, mises en service). Le déclencheur de la porte (toutes les 5 minutes) reçoit aussi 503 : jusqu'au dégel, aucune alerte de client n'est évaluée et aucune recharge n'est prélevée (les clients, eux, servent normalement). Prévenir l'équipe ; choisir un moment sans mise en service prévue.
+
+**Préalables** :
+- La phase 5 déployée (« Fusionne et déploie »), et l'atelier démarré sur la nouvelle image : `GET /admin/atelier/base`, `versions.porte` celui du déploiement. Ce premier démarrage, encore sur Neon, pose le propriétaire « megga » dans `megga_atelier`, la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage ([phase-5.md](phase-5.md), 6). L'outil des droits le vérifie, en lecture (rien ne change) : `.venv/bin/python -I scripts/droits_neon.py .env.local megga_atelier megga lire` doit dire `"proprietaire_conforme": true`, `"lecture_seule": false` et `"recharges_en_double": 0`. Sinon, une facture de recharge est comptée deux fois chez Neon (une base créée avant l'index unique des références, [phase-2.md](phase-2.md), constat 12) : la base de l'option B a cet index, et l'import la refuserait pendant le gel (« megga_recharges : une ligne refusée par une contrainte de la base cible »). Ne pas geler : décider d'abord avec Julien de la ligne à garder.
+- **Au moins trois jours depuis ce premier démarrage** (R47) : le rattrapage ne relit jamais un événement créé avant lui, et Stripe relivre un événement pendant trois jours au plus.
+- Le rattrapage marche déjà sur Neon : `porte "$PORTE/atelier/stripe/rattrapage"` doit dire `"rattrape": true` (ou `"erreur"` avec la raison ; une clé sans droit sur les événements le dit, R49).
+- L'adresse de l'atelier est la directe (sans « -pooler »), comme pour une cellule (déroulé 11, étape 1).
+- **Aucun déploiement pendant un service de l'atelier** (la copie, la vérification, le retour arrière, une restauration) : un déploiement qui change l'image remplace le conteneur (R45), et le service échoue, sans perte, l'atelier restant gelé. Ou la question 20 tranchée avant.
+
+### 1. Préparer
+
+La branche Neon de l'instant, sans expiration, sur l'accord de Julien : `avant-cloudflare-atelier` (console de Neon, comme au déroulé 11). L'état et les versions :
+
+```bash
+porte "$PORTE/admin/atelier/base"
+```
+
+### 2. Geler, puis retirer le droit d'écriture
+
+```bash
+porte -X POST -H "content-type: application/json" -d '{"raison":"migration de l atelier vers l option B"}' "$PORTE/admin/atelier/base/geler"
+```
+
+Puis Julien, depuis la racine du dépôt principal :
+
+```bash
+.venv/bin/python -I scripts/droits_neon.py .env.local megga_atelier megga retirer
+```
+
+La réponse doit dire `"fait": true`, `"lecture_seule": true` et `"autres_sessions": 0`.
+
+### 3. Migrer, et suivre
+
+```bash
+porte -X POST "$PORTE/admin/atelier/base/migrer"
+```
+
+```bash
+printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py "$PORTE" atelier <id de la migration> docs/base-cloudflare/mesures/migration-atelier-<date>.json
+```
+
+« atelier » désigne l'atelier (un identifiant réservé : aucun client ne s'appelle ainsi). La copie crée les tables de l'atelier avant l'import, d'après l'export (ADR-020) ; une table d'un autre schéma pleine chez Neon fait refuser la copie, comme pour une cellule. **En échec** : comme au déroulé 11 (`droits_neon.py … megga_atelier megga rendre`, acquitter, dégeler) ; l'atelier repart sur Neon et Stripe relivre ce qu'il a reçu en 503.
+
+### 4. Basculer, dégeler, vérifier
+
+La bascule est faite par l'objet ; l'atelier reste gelé. Lire le compte rendu (aucun écart, des lignes comparées), puis :
+
+```bash
+porte -X POST "$PORTE/admin/atelier/base/degeler"
+```
+
+Vérifier :
+- `GET /admin/atelier/base` : `recopie.active: true`, le témoin qui avance, `amorce.protocoles` qui contient 3 ;
+- le rattrapage, au premier démarrage sur l'option B (le dégel démarre l'atelier par l'export de la surveillance, ou la première requête) :
+
+```bash
+porte "$PORTE/atelier/stripe/rattrapage"
+```
+
+`"rattrape": true`, et `traites` : les événements que le gel a fait manquer, traités avant l'ouverture de la route (ADR-019) ;
+- dans le tableau de bord de Stripe (Julien) : les livraisons en 503 pendant le gel passent en 200 à leur relance (déjà traitées par le rattrapage, elles ne sont pas retraitées) ;
+- les abonnements et le pilotage : `porte "$PORTE/atelier/abonnements"` et `porte "$PORTE/atelier/installations"` (le dernier relevé de chaque installation de nouveau récent).
+
+### 5. Surveiller 24 heures
+
+Comme au déroulé 11 : `GET /admin/atelier/base`, champ `surveillance` ; un export juste après le dégel, puis chaque heure ; ensuite l'export de chaque nuit (`exports`). L'atelier dort entre deux requêtes : son alarme ne le réveille que pour un export dû. **Personne n'est prévenu d'une alerte de la base de l'atelier** (R53, question 24) : ses alertes restent dans son objet, et les règles d'alerte ne lisent que les clients. Pendant les 24 heures, lire soi-même `GET /admin/atelier/base` (champs `alertes` et `surveillance`) à chaque heure, avec `porte "$PORTE/atelier/stripe/rattrapage"`.
+
+### 6. Le retour arrière
+
+1. Geler (étape 2) ; 2. Julien rend le droit d'écriture : `droits_neon.py .env.local megga_atelier megga rendre` ; 3. `porte -X POST "$PORTE/admin/atelier/base/revenir"`, suivi par `suivre_migration.py … atelier <id> …` ; 4. sans écart, lire les alertes en cours, puis dégeler : l'atelier repart sur Neon. Le registre des événements de Stripe revient avec la base : un événement traité sur l'option B, relivré ensuite, n'est pas retraité ; le rattrapage du démarrage sur Neon reprend du dernier traité.

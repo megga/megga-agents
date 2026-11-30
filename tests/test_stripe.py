@@ -28,11 +28,35 @@ class FauxStripe:
         self.fermer, self.etat, self.annuler = 200, "open", 200  # les réponses de expire, de GET session et de DELETE
         self.pendant_session = None
         self.creer = 200  # la réponse de la création d'une session  # appelé pendant la création d'une session : un webhook qui arrive au même moment
+        # Les événements que rend GET /v1/events (le rattrapage au démarrage de l'atelier, phase 5 de la base), dans l'ordre
+        # de leur création ; et la réponse de cette route.
+        self.evenements: list[dict] = []
+        self.lister = 200
+
+    def liste(self, r: httpx.Request) -> httpx.Response:
+        """GET /v1/events comme Stripe : les plus récents d'abord, filtrés par types[] et created[gte], par pages
+        (limit, starting_after)."""
+        if self.lister != 200:
+            # Comme Stripe : une clé refusée est citée en partie dans le message (jamais à garder ni à montrer).
+            message = "Invalid API Key provided: sk_test_****sai" if self.lister == 401 else "indisponible"
+            return httpx.Response(self.lister, json={"error": {"message": message}})
+        q = r.url.params
+        genres = {v for k, v in q.multi_items() if k.startswith("types[")}
+        depuis = int(q.get("created[gte]") or 0)
+        tries = [e for e in reversed(self.evenements) if (not genres or e["type"] in genres) and e["created"] >= depuis]
+        tries.sort(key=lambda e: -e["created"])  # stable : à la même seconde, le dernier créé d'abord
+        apres = q.get("starting_after")
+        if apres:
+            tries = tries[[e["id"] for e in tries].index(apres) + 1:]
+        n = int(q.get("limit") or 10)
+        return httpx.Response(200, json={"object": "list", "data": tries[:n], "has_more": len(tries) > n})
 
     def __call__(self, r: httpx.Request):
         corps = {k: v[0] for k, v in parse_qs(r.content.decode()).items()}
         self.appels.append((r.method, r.url.path, corps, r.headers.get("idempotency-key")))
         p = r.url.path
+        if r.method == "GET" and p == "/v1/events":
+            return self.liste(r)
         if p == "/v1/customers":
             return httpx.Response(200, json={"id": "cus_1"})
         if p == "/v1/checkout/sessions":
@@ -72,8 +96,13 @@ def signer(corps: bytes, t: int | None = None) -> str:
     return f"t={t},v1=" + hmac.new(SECRET.encode(), f"{t}.".encode() + corps, hashlib.sha256).hexdigest()
 
 
-def evenement(t, genre: str, objet: dict):
-    corps = json.dumps({"id": "evt_1", "type": genre, "data": {"object": objet}}).encode()
+def evenement(t, genre: str, objet: dict, ident: str | None = None, cree: int | None = None):
+    """Un événement de Stripe signé, envoyé à l'atelier. Chacun a son identifiant (comme chez Stripe), sauf `ident` donné :
+    le même événement relivré ; `cree` : l'heure de sa création chez Stripe (created)."""
+    e = {"id": ident or f"evt_{os.urandom(8).hex()}", "object": "event", "type": genre, "data": {"object": objet}}
+    if cree is not None:
+        e["created"] = cree
+    corps = json.dumps(e).encode()
     return t.post("/stripe", content=corps, headers={"stripe-signature": signer(corps)})
 
 
@@ -378,17 +407,23 @@ def test_sous_l_option_b_un_evenement_n_est_acquitte_qu_apres_sa_recopie(atelier
             requete, _ = super().get_request()
             return requete, ("litestream", 0)
 
+    # Le rattrapage du démarrage d'abord (phase 5) : sinon les 503 qui suivent seraient ceux de la route encore fermée, pas
+    # ceux de la recopie (relecture de la phase 5).
+    assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 200
     monkeypatch.setenv("MEGGA_RECOPIE", "1")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/a.db")
     monkeypatch.setenv("MEGGA_LITESTREAM_SOCKET", chemin)
+    non_confirmee = {"erreur": "recopie non confirmée"}
     # Litestream injoignable : refusé.
-    assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+    r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
+    assert r.status_code == 503 and r.json() == non_confirmee
     serveur = Serveur(chemin, _Litestream)
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     try:
         _Litestream.appels = []
         _Litestream.reponse = {"txid": 9, "replicated_txid": 7}  # pas encore dans R2
-        assert evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}}).status_code == 503
+        r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
+        assert r.status_code == 503 and r.json() == non_confirmee
         _Litestream.reponse = {"txid": 9, "replicated_txid": 9}
         r = evenement(atelier, "invoice.paid", {"customer": "cus_1", "metadata": {}})
         assert r.status_code == 200 and r.json() == {"recu": True}

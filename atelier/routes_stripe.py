@@ -5,6 +5,7 @@
   POST /atelier/recharges/evaluer            MEGGA : prélève une recharge pour chaque client sous son seuil ; la porte
                                              l'appelle toutes les 5 minutes, après les alertes
   POST /stripe                               Stripe : ses événements, signés (paiement, échec, résiliation, recharge)
+  GET  /atelier/stripe/rattrapage            MEGGA : l'état du rattrapage des événements depuis le démarrage (phase 5 de la base)
 
 Le statut d'un abonnement suit Stripe : payé, actif ; échec de paiement, en retard ; résilié, parti. Une recharge n'est
 comptée qu'une fois sa facture payée (l'événement), une seule fois par facture. Garde-fous : une tentative par heure et par
@@ -12,6 +13,16 @@ client, RECHARGES_MAX tentatives par mois d'abonnement, rien sans un seuil chois
 
 Le premier abonnement vraiment payé d'un client récompense son parrainage (atelier/parrainage.py) ; les courriels partent
 après, depuis la route du webhook, sans jamais la faire échouer. La fin du paiement garde l'adresse donnée à Stripe.
+
+Sur l'option B de la base (phase 5 ; docs/base-cloudflare/README.md, 6.4, et ADR-015), un événement est une écriture
+critique, et Stripe ne garantit ni l'ordre ni l'unicité des livraisons :
+- chaque événement est traité une seule fois, par son identifiant (atelier/evenements.py) ; relivré, il est acquitté
+  sans être retraité ;
+- jamais un statut plus ancien sur un plus récent (Abonnements.statut, avec l'heure de création de l'événement) ;
+- il n'est acquitté qu'après sa recopie confirmée dans R2 ; ce qui sort de l'atelier (les e-mails du parrainage,
+  l'annulation d'un second abonnement) ne part qu'après elle ;
+- au démarrage, le rattrapage relit les événements manqués (GET /v1/events : un gel, une restauration), du plus ancien au
+  plus récent, et la route attend qu'il ait réussi.
 """
 
 from __future__ import annotations
@@ -23,15 +34,19 @@ import logging
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError, DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as AttenteDuPool
 
-from noyau import base_locale
+from noyau import base_locale, stockage
 
 from .avertir import COURRIEL
+from .evenements import Evenements
 from .forfaits import Abonnements, lire_catalogue, prix_du_mois, vue
-from .parrainage import Parrainages, envoyer
+from .parrainage import Parrainages, envoyer_dus
 from .regles import Refus
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur, verifier_signature
 
@@ -65,6 +80,16 @@ def montant(centimes: int, devise: str) -> float:
 
 
 SECOND_ABONNEMENT = "second abonnement ignoré"  # ce que traiter rend ; la route du webhook l'annule alors chez Stripe
+# Ce que devient ce résultat au registre, une fois l'annulation tentée : faite, ou refusée pour de bon (déjà annulé ?).
+SECOND_ANNULE = "second abonnement annulé"
+SECOND_NON_ANNULE = "second abonnement non annulé"
+# Les genres d'événements que traiter sait appliquer : ceux que le rattrapage relit chez Stripe.
+GENRES = ("checkout.session.completed", "invoice.paid", "invoice.payment_failed", "customer.subscription.updated",
+          "customer.subscription.deleted")
+# La route attend la fin du rattrapage au plus ce temps ; au-delà, 503 (Stripe relivrera).
+ATTENTE_RATTRAPAGE_S = 8.0
+# Un rattrapage en échec (Stripe ou R2 injoignables) se réessaie, de plus en plus tard.
+REESSAIS_RATTRAPAGE_S = (5, 15, 30, 60, 120, 300)
 # Une création de session réservée en base par un processus de l'atelier : tenue au plus ce temps, plus long que tous ses
 # appels à Stripe (quatre au plus, 30 s chacun) ; son auteur n'écrit sa session que s'il la tient encore.
 RESERVEE_S = 150
@@ -78,19 +103,33 @@ def adresse(o: dict) -> dict:
     return {"courriel": a} if isinstance(a, str) and len(a) <= 254 and COURRIEL.fullmatch(a) else {}
 
 
-def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None,
-            a_prevenir: list | None = None) -> str:
+def abonnement_de_la_facture(o: dict) -> str | None:
+    """L'abonnement d'une facture : `subscription` avant la version 2025-03-31.basil de l'API de Stripe,
+    `parent.subscription_details.subscription` depuis (« Invoicing resources now specify how they were generated », lu le
+    29.11.2026). Le webhook suit la version de son point d'accès, GET /v1/events celle du compte à la création de
+    l'événement : les deux formes peuvent arriver (relecture de la phase 5)."""
+    parent = o.get("parent") if isinstance(o.get("parent"), dict) else {}
+    details = parent.get("subscription_details") if isinstance(parent.get("subscription_details"), dict) else {}
+    sub = o.get("subscription") or details.get("subscription")
+    if isinstance(sub, dict):  # un objet développé
+        sub = sub.get("id")
+    return sub if isinstance(sub, str) and sub else None
+
+
+def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None, rejuge: bool = False) -> str:
     """Un événement de Stripe appliqué aux abonnements ; rend ce qui a été fait (pour le journal), sans rien de privé.
-    Les courriels du parrainage à envoyer s'ajoutent à `a_prevenir` (envoyés par la route, hors de cette fonction)."""
+    Les e-mails du parrainage dus sont marqués dans la base (Parrainages.recompenser) et partent après la recopie confirmée
+    (Parrainages.a_envoyer, depuis la route), jamais d'ici. Un statut ne s'applique que si l'événement n'est pas plus ancien
+    que celui qui a posé le statut courant (Abonnements.statut, `quand`)."""
 
     def recompenser() -> None:
         # Le premier abonnement payé : le parrainage du client, s'il en a un ; rejoué sans effet.
         if parrainages is not None:
-            messages = parrainages.recompenser(client)
-            if a_prevenir is not None:
-                a_prevenir.extend(messages)
+            parrainages.recompenser(client)
 
     genre = evenement.get("type") or ""
+    cree = evenement.get("created")
+    quand = cree if isinstance(cree, int) and not isinstance(cree, bool) else None
     o = (evenement.get("data") or {}).get("object") or {}
     meta = o.get("metadata") or {}
     client = meta.get("client") if meta.get("client") in abonnements.tous() else abonnements.par_client_stripe(o.get("customer") or "")
@@ -101,19 +140,47 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
-            return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
-        relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None,
-                                                      **adresse(o)},
+            # Jamais relié de nouveau, jamais « actif ». Signalé seulement pour un abonnement résilié sans avoir jamais été
+            # relié (resilies_sans_lien : sa fin de session jamais lue, l'ordre de Stripe n'étant pas garanti) ; jugé second
+            # au rejugement, son paiement est à rembourser (relecture des dernières rondes).
+            if o.get("payment_status") == "paid" and sub in (s.get("resilies_sans_lien") or []):
+                autres = [x for x in [s.get("abonnement"), *(s.get("resilies") or [])] if x and x != sub]
+                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : %s", sub, client,
+                            "un second paiement, à rembourser" if rejuge else
+                            "à vérifier (un second paiement à rembourser ?)" if autres else "à vérifier")
+            return "abonnement résilié rejoué"
+        if sub in (s.get("seconds_resilies") or []):
+            # Un second abonnement de nos liens, résilié avant que sa fin de session soit lue (l'ordre de Stripe n'est pas
+            # garanti) : jamais relié ; son paiement reste à rembourser par MEGGA, comme pour un second annulé (relecture de
+            # la troisième ronde : il disparaissait sans un mot).
+            log.warning("second abonnement Stripe pour %s : %s, déjà résilié%s", client, sub,
+                        " : à rembourser" if o.get("payment_status") == "paid" else "")
+            return "second abonnement résilié"
+        def lien(actuel: dict) -> dict:
+            # Rejugé et relié maintenant (un second, le premier résilié) : son histoire repart de l'heure de sa fin de
+            # session, posée dans la transaction même du lien ; un statut plus récent écrit ensuite (sa résiliation, une mise
+            # à jour) garde la main par le garde ordinaire (relecture des rondes : le statut forcé l'effaçait).
+            neuf = rejuge and isinstance(quand, int) and actuel.get("abonnement") != sub
+            return {"client": o.get("customer"), "abonnement": sub, "session": None, **adresse(o),
+                    **({"statut_quand": quand} if neuf else {})}
+
+        relie = abonnements.fusionner_stripe(client, lien,
                                              garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
-                                             and sub not in (actuel.get("resilies") or []))
+                                             and sub not in (actuel.get("resilies") or [])
+                                             and sub not in (actuel.get("seconds_resilies") or []))
         if relie is None:
+            # Résilié entre la lecture et le lien (noté parmi les résiliés) : rejugé sur l'état relu, sans annulation inutile
+            # (relecture de la cinquième ronde).
+            relu = abonnements.stripe(client)
+            if sub in (relu.get("seconds_resilies") or []) or sub in (relu.get("resilies") or []):
+                return traiter(evenement, abonnements, parrainages, rejuge)
             # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
             # MEGGA rembourse le premier paiement (journal de l'atelier).
             log.warning("second abonnement Stripe pour %s : %s", client, sub)
             return SECOND_ABONNEMENT
         # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid.
         if o.get("payment_status") in ("paid", "no_payment_required"):
-            abonnements.statut(client, "actif")
+            abonnements.statut(client, "actif", quand)
         if o.get("payment_status") == "paid":  # jamais un essai gratuit
             recompenser()
         return "abonnement relié"
@@ -138,42 +205,101 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
             **({"recharge_en_cours": None} if (actuel.get("recharge_en_cours") or {}).get("facture") == facture else {})})
         return "recharge refusée"
     # Les événements d'un autre abonnement (un second payé malgré tout, puis ignoré) ne changent jamais le statut du client.
-    dorigine = o.get("id") if genre.startswith("customer.subscription.") else o.get("subscription")
-    if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
+    dorigine = o.get("id") if genre.startswith("customer.subscription.") else abonnement_de_la_facture(o)
+    # Un abonnement résilié, relié autrefois ou second (relecture de la quatrième ronde : un événement en retard d'un second
+    # résilié rendait « actif » un client sans abonnement).
+    resilie = dorigine in (s.get("resilies") or []) or dorigine in (s.get("seconds_resilies") or [])
+    if dorigine and (resilie or (s.get("abonnement") and dorigine != s["abonnement"])):
+        if genre == "customer.subscription.deleted" and meta.get("forfait") and not resilie:
+            # Un second abonnement de nos liens, résilié sans avoir été relié : noté à part (seconds_resilies), jamais relié
+            # ensuite, et sa fin de session, lue après, le signale à rembourser (relecture des deux dernières rondes). Écrit
+            # seulement si un autre abonnement est encore relié ; sinon (relié ou délié entre-temps), rejugé sur l'état du
+            # moment.
+            ecrit = abonnements.fusionner_stripe(
+                client, lambda actuel: {"seconds_resilies": [*[x for x in actuel.get("seconds_resilies") or [] if x != dorigine],
+                                                             dorigine][-RESILIES:]},
+                garde=lambda actuel: bool(actuel.get("abonnement")) and actuel.get("abonnement") != dorigine)
+            if ecrit is None:
+                return traiter(evenement, abonnements, parrainages, rejuge)
+            return "second abonnement résilié"
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
-        abonnements.statut(client, "actif")
+        abonnements.statut(client, "actif", quand)
         # Une facture de l'abonnement relié, vraiment payée (pas un essai à zéro) : le paiement attendu d'une session
         # « unpaid », ou le même premier paiement que la fin de session (rejoué sans effet).
         if dorigine and dorigine == s.get("abonnement") and int(o.get("amount_paid") or 0) > 0:
             recompenser()
         return "mois payé"
     if genre == "invoice.payment_failed":
-        abonnements.statut(client, "retard")
+        abonnements.statut(client, "retard", quand)
         return "paiement refusé"
     if genre == "customer.subscription.updated":
         etat = o.get("status")
         if etat in ("past_due", "unpaid"):
-            abonnements.statut(client, "retard")
+            abonnements.statut(client, "retard", quand)
         elif etat == "active":
-            abonnements.statut(client, "actif")
+            abonnements.statut(client, "actif", quand)
         return f"abonnement {etat}"
     if genre == "customer.subscription.deleted":
         fin = o.get("id")
         # Le sien ; ou, sans abonnement relié, un abonnement de nos liens (metadata.forfait) : jamais celui d'un autre produit.
         ecrit = abonnements.fusionner_stripe(
             client, lambda actuel: {"abonnement": None,
-                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:]},
+                                    "resilies": [*[x for x in actuel.get("resilies") or [] if x != fin], fin][-RESILIES:],
+                                    # Résilié pendant qu'aucun n'était relié : jamais relié (le signal de sa fin de session).
+                                    **({} if actuel.get("abonnement") == fin else {"resilies_sans_lien": [
+                                        *[x for x in actuel.get("resilies_sans_lien") or [] if x != fin], fin][-RESILIES:]})},
             garde=lambda actuel: actuel.get("abonnement") == fin or (not actuel.get("abonnement") and bool(meta.get("forfait"))))
         if ecrit is None:
             return "autre abonnement ignoré"
-        abonnements.statut(client, "parti")
+        abonnements.statut(client, "parti", quand)
         return "abonnement résilié"
     return "ignoré"
 
 
+def passagere(erreur: BaseException) -> bool:
+    """Une erreur de la base ou du réseau (une connexion perdue, une base occupée, un délai) : elle passera. Le rattrapage
+    échoue alors et se réessaie ; seul un événement que l'atelier ne sait pas appliquer est sauté (relecture de la ronde :
+    une erreur passagère sautait l'événement, et la fenêtre de relecture pouvait passer au-delà de lui pour toujours)."""
+    if isinstance(erreur, (OperationalError, InterfaceError, DisconnectionError, AttenteDuPool, OSError)):
+        return True
+    # Les classes SQLSTATE de Postgres qui disent l'état de la base, pas la valeur : la connexion (08), une transaction en
+    # lecture seule (25 : une base Neon dont le droit d'écriture n'a pas été rendu, ADR-018), un conflit (40), les
+    # ressources (53), une intervention (57), le système (58) (relecture de la seconde ronde).
+    origine = getattr(erreur, "orig", None)
+    etat = getattr(origine, "sqlstate", None) or getattr(origine, "pgcode", None)
+    return isinstance(erreur, DBAPIError) and isinstance(etat, str) and etat[:2] in ("08", "25", "40", "53", "57", "58")
+
+
+def appliquer(evenement: dict, abonnements: Abonnements, parrainages: Parrainages | None = None,
+              registre: Evenements | None = None) -> str:
+    """Un événement traité une seule fois, par son identifiant (atelier/evenements.py) : déjà au registre, son résultat
+    d'alors, sans le retraiter ; sinon traité, puis noté. Une autre livraison au même instant le traite aussi (traiter se
+    rejoue sans doublon) ; la première notée reste."""
+    ident = evenement.get("id")
+    suivi = registre is not None and isinstance(ident, str) and 0 < len(ident) <= 255
+    if suivi:
+        deja = registre.fait(ident)
+        if deja == SECOND_ABONNEMENT:
+            # Une annulation encore à faire : rejugée sur l'état du moment (le premier abonnement a pu être résilié depuis ;
+            # traiter se rejoue sans doublon), jamais une décision figée (relecture de la phase 5).
+            # Relié maintenant, son histoire repart de l'heure de l'événement, posée avec le lien (traiter) : son statut
+            # passe le garde, la résiliation du premier étant plus récente (relecture des rondes).
+            fait = traiter(evenement, abonnements, parrainages, rejuge=True)
+            if fait != SECOND_ABONNEMENT:
+                registre.changer(ident, fait, si=SECOND_ABONNEMENT)
+            return fait
+        if deja is not None:
+            return deja
+    fait = traiter(evenement, abonnements, parrainages)
+    if suivi:
+        registre.noter(ident, evenement.get("type") or "", evenement.get("created"), fait)
+    return fait
+
 def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonnements, client_de, rassembler_tout,
-           stripe: Stripe | None, secret: str | None, parrainages: Parrainages | None = None, porte=None) -> None:
+           stripe: Stripe | None, secret: str | None, registre: Evenements, parrainages: Parrainages | None = None,
+           porte=None) -> SimpleNamespace:
+    """Les routes de Stripe ; rend le rattrapage (boucle, à lancer au démarrage du serveur, et son état, pour /sante)."""
     verrou = asyncio.Lock()
     sessions: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)  # par client, à part des recharges
 
@@ -299,6 +425,10 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return {"branche": False, "recharges": []}
         if verrou.locked():
             return {"branche": True, "recharges": [], "deja_en_cours": True}
+        # Rien n'est prélevé avant le rattrapage : la base peut avoir reculé (une restauration), et une clé d'idempotence
+        # de plus d'un jour ne protège plus d'un second prélèvement chez Stripe (relecture de la phase 5).
+        if not await attendre(ATTENTE_RATTRAPAGE_S):
+            return {"branche": True, "recharges": [], "attente": "rattrapage"}
         async with verrou:
             return {"branche": True, "recharges": await recharger_sous_le_seuil()}
 
@@ -364,6 +494,141 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                     if not (k == "recharge_en_cours" and v and v.get("facture") in (actuel.get("factures_reglees") or []))})
         return faites
 
+    # Ce qui ne se fait qu'une fois la recopie confirmée (ADR-015) : rien ne sort de l'atelier pour une écriture qu'une
+    # panne pourrait encore effacer.
+
+    async def annuler_second(e: dict) -> bool:
+        """Le second abonnement payé (deux sessions ouvertes) annulé chez Stripe : plus aucun prélèvement ; le remboursement
+        de son premier paiement reste à MEGGA. Seulement un abonnement payé par nos liens (metadata.forfait, posé par
+        lien_abonnement), jamais celui d'un autre produit. Le résultat entre au registre : relivré, l'événement n'annule plus
+        rien. Rend faux si Stripe est indisponible (à reprendre)."""
+        o = (e.get("data") or {}).get("object") or {}
+        second, ident = o.get("subscription"), e.get("id")
+        if stripe is None or not isinstance(second, str) or not (o.get("metadata") or {}).get("forfait"):
+            return True
+        try:
+            await stripe.annuler_abonnement(second)
+            log.warning("second abonnement Stripe %s annulé : à rembourser", second)
+            fin = SECOND_ANNULE
+        except StripeErreur as err:
+            if err.statut >= 500 or err.statut == 429:  # passager : Stripe renverra l'événement
+                log.warning("second abonnement Stripe %s non annulé, nouvel essai : %s", second, err.message)
+                return False
+            log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, err.message)
+            fin = SECOND_NON_ANNULE
+        if isinstance(ident, str) and ident:
+            await bd(registre.changer, ident, fin, SECOND_ABONNEMENT)
+        return True
+
+    async def avant_recopie() -> list:
+        """Les e-mails du parrainage dus, relevés avant la confirmation : seuls ceux-là partent après elle. Une erreur ici les
+        laisse dus pour la confirmation suivante, sans faire échouer l'événement (relecture de la ronde)."""
+        if parrainages is None:
+            return []
+        try:
+            return await bd(parrainages.dus)
+        except Exception as e:  # noqa: BLE001
+            log.warning("courriels du parrainage non relevés : %s", type(e).__name__)
+            return []
+
+    async def apres_recopie(faits: list[tuple[dict, str]], dus: list) -> bool:
+        """Les e-mails du parrainage relevés avant la recopie (dus), puis l'annulation des seconds abonnements ; faux si une
+        annulation est à reprendre."""
+        await envoyer_dus(porte, parrainages, dus)
+        ok = True
+        for e, fait in faits:
+            if fait == SECOND_ABONNEMENT:
+                ok = await annuler_second(e) and ok
+        return ok
+
+    # Le rattrapage au démarrage (plan, 6.4) : les événements qu'un gel (503), une restauration ou un retour arrière ont fait
+    # manquer, relus chez Stripe. Sans la clé de Stripe, rien à relire.
+    # « ouvert » : la route sert ; « rattrape » : le rattrapage a réussi. Une clé sans droit sur les événements (401, 403)
+    # ne se réparera pas seule : le rattrapage est alors impossible, et la route ouvre quand même (comme avant la phase 5),
+    # plutôt que de refuser tous les paiements ; /sante le dit (relecture de la phase 5).
+    etat = {"ouvert": stripe is None, "rattrape": False, "en_cours": False, "erreur": None, "lus": 0, "traites": 0, "sautes": []}
+
+    async def rattraper() -> None:
+        depuis = await bd(registre.depuis)
+        liste = await stripe.evenements(depuis, GENRES)
+        faits, traites, en_echec = [], 0, []
+        for e in liste:  # du plus ancien au plus récent
+            deja = await bd(registre.fait, e["id"])
+            try:
+                fait = deja if deja not in (None, SECOND_ABONNEMENT) else await bd(appliquer, e, abonnements, parrainages, registre)
+            except Exception as err:  # noqa: BLE001
+                if passagere(err):
+                    raise  # la base, le réseau : le rattrapage échoue, réessayé ; jamais un événement sauté
+                # Un événement que traiter ne sait pas appliquer : sauté, jamais noté (retenté au rattrapage suivant, et par
+                # les relances de Stripe, qui reçoivent 500 comme avant) ; il ne bloque ni les autres ni la route (relecture).
+                log.warning("rattrapage : l'événement %s de Stripe n'a pas pu être traité (%s) : sauté", e["id"], type(err).__name__)
+                en_echec.append(e["id"])
+                continue
+            traites += deja is None
+            faits.append((e, fait))
+        dus = await avant_recopie()
+        await asyncio.to_thread(base_locale.confirmer)
+        if not await apres_recopie(faits, dus):
+            raise StripeErreur(503, "un second abonnement reste à annuler")
+        await bd(registre.purger)
+        etat.update(lus=len(liste), traites=traites, sautes=en_echec[:20])
+        if traites:
+            log.warning("rattrapage des événements de Stripe : %d traité(s) sur %d relu(s)", traites, len(liste))
+
+    async def une_fois() -> bool:
+        # Un seul passage à la fois (la boucle du démarrage, une route) : un autre en cours est attendu, jamais doublé (deux
+        # passages ensemble annulaient deux fois un second abonnement ; relecture de la phase 5). Sur une même boucle
+        # asyncio, le test et la pose qui suivent ne sont séparés par aucune attente.
+        while etat["en_cours"]:
+            await asyncio.sleep(0.05)
+        if etat["ouvert"]:
+            return True
+        etat["en_cours"] = True
+        try:
+            await rattraper()
+            sautes = etat.get("sautes") or []
+            etat.update(ouvert=True, rattrape=True,
+                        erreur=f"{len(sautes)} événement(s) sauté(s), à reprendre : {', '.join(sautes)}"[:200] if sautes else None)
+            return True
+        except StripeErreur as e:
+            if e.statut in (401, 403):  # le message de Stripe cite une partie de la clé : jamais gardé
+                etat.update(ouvert=True, erreur=f"rattrapage impossible : la clé de Stripe n'a pas le droit de lire les événements ({e.statut})")
+                log.error("%s", etat["erreur"])
+                return True
+            etat["erreur"] = f"Stripe : {e.message[:120]}"
+        except base_locale.RecopieNonConfirmee as e:
+            etat["erreur"] = str(e)[:120]
+        except Exception as e:  # noqa: BLE001 (la base, le réseau : un nouvel essai plus tard ; jamais une valeur au journal)
+            etat["erreur"] = stockage.message(e, 120) if isinstance(e, DBAPIError) else type(e).__name__
+        finally:
+            etat["en_cours"] = False
+        log.warning("rattrapage des événements de Stripe en échec : %s", etat["erreur"])
+        return False
+
+    async def attendre(delai: float) -> bool:
+        """La route ouverte : tout de suite si elle l'est, sinon le rattrapage mené ici (ou attendu s'il est en cours), `delai`
+        au plus."""
+        if etat["ouvert"]:
+            return True
+        try:
+            return await asyncio.wait_for(une_fois(), delai)
+        except asyncio.TimeoutError:
+            return False
+
+    @r.get("/stripe/rattrapage")
+    async def etat_du_rattrapage(qui=Depends(identite)):
+        """MEGGA : où en est le rattrapage des événements de Stripe depuis le démarrage (la route ouverte, le rattrapage fait,
+        la dernière erreur, les événements relus et traités) ; à lire après une bascule de l'atelier (déroulé 12)."""
+        megga(qui)
+        return {k: etat[k] for k in ("ouvert", "rattrape", "erreur", "lus", "traites")}
+
+    async def boucle() -> None:
+        """Au démarrage du serveur : le rattrapage, réessayé de plus en plus tard jusqu'à réussir ; la route l'attend."""
+        n = 0
+        while not await une_fois():
+            await asyncio.sleep(REESSAIS_RATTRAPAGE_S[min(n, len(REESSAIS_RATTRAPAGE_S) - 1)])
+            n += 1
+
     @app.post("/stripe")
     async def evenement(requete: Request):
         """Un événement de Stripe : pas de jeton, une signature (STRIPE_SIGNATURE)."""
@@ -380,34 +645,24 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
         except ValueError as err:
             log.warning("événement Stripe refusé : %s", err)
             return JSONResponse({"erreur": "signature"}, status_code=400)
-        a_prevenir: list[dict] = []
-        fait = await bd(traiter, e, abonnements, parrainages, a_prevenir)
+        if not isinstance(e, dict):
+            return JSONResponse({"erreur": "événement illisible"}, status_code=400)
+        # La route n'ouvre qu'après le rattrapage : les événements manqués passent d'abord, dans l'ordre.
+        if not await attendre(ATTENTE_RATTRAPAGE_S):
+            return JSONResponse({"erreur": "rattrapage des événements en cours"}, status_code=503)
+        fait = await bd(appliquer, e, abonnements, parrainages, registre)
         log.info("Stripe %s : %s", e.get("type"), fait)
+        dus = await avant_recopie()
         # Une écriture critique (plan de la base chez Cloudflare, 5.5) : sous l'option B, l'événement n'est acquitté
-        # qu'après sa recopie confirmée dans R2. Sinon, 503 : Stripe le renvoie, et son traitement se rejoue sans
-        # doublon (une recharge par facture, un abonnement relié une fois).
-        confirme = True
+        # qu'après sa recopie confirmée dans R2. Sinon, 503 : Stripe le renvoie ; déjà au registre, il n'est pas retraité,
+        # et ce qui suit la recopie (les e-mails, l'annulation) se fait à ce moment-là, une seule fois.
         try:
             await asyncio.to_thread(base_locale.confirmer)
         except base_locale.RecopieNonConfirmee as err:
             log.warning("Stripe %s traité mais %s : non acquitté", e.get("type"), err)
-            confirme = False
-        # Les e-mails du parrainage partent même sans la recopie confirmée : le rejeu ne les rendrait plus, les crédits
-        # étant déjà donnés. Si la base est perdue avant sa recopie, le rejeu les redonne et les renvoie une fois de plus.
-        await envoyer(porte, a_prevenir)
-        if not confirme:
             return JSONResponse({"erreur": "recopie non confirmée"}, status_code=503)
-        o = (e.get("data") or {}).get("object") or {}
-        second = o.get("subscription")
-        # Seulement un abonnement payé par nos liens (metadata.forfait, posé par lien_abonnement) : jamais celui d'un autre produit.
-        if fait == SECOND_ABONNEMENT and stripe is not None and isinstance(second, str) and (o.get("metadata") or {}).get("forfait"):
-            try:  # plus aucun prélèvement sur le second ; le remboursement de son premier paiement reste à MEGGA
-                await stripe.annuler_abonnement(second)
-                log.warning("second abonnement Stripe %s annulé : à rembourser", second)
-            except StripeErreur as err:
-                if err.statut >= 500 or err.statut == 429:  # passager : Stripe renverra l'événement
-                    log.warning("second abonnement Stripe %s non annulé, nouvel essai : %s", second, err.message)
-                    return JSONResponse({"erreur": "Stripe indisponible"}, status_code=503)
-                log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, err.message)
+        if not await apres_recopie([(e, fait)], dus):
+            return JSONResponse({"erreur": "Stripe indisponible"}, status_code=503)
         return {"recu": True}
 
+    return SimpleNamespace(boucle=boucle, etat=etat)

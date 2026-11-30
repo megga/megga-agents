@@ -200,8 +200,9 @@ test("l'atelier démarre en service « atelier », avec sa base et sans les secr
   await atelier.demarrer();
   const [[quoi, o]] = a.journal;
   assert.equal(quoi, "start");
+  // Le jeton interne de l'atelier (sa demande d'export, phase 5 de la base) : celui de son nom d'objet.
   assert.deepEqual(o.env, { MEGGA_SERVICE: "atelier", DATABASE_URL: "postgresql://atelier", ADMIN_TOKEN: "admin", PORTE_URL: "https://porte", ANTHROPIC_API_KEY: "a", DEEPSEEK_API_KEY: "d",
-    ELEVENLABS_API_KEY: "e" });
+    ELEVENLABS_API_KEY: "e", INTERNE_TOKEN: await jetonInterne("admin", "megga") });
   const sans = new Atelier(ctx().ctx, envW);
   await assert.rejects(sans.demarrer(), /DATABASE_URL/);
 });

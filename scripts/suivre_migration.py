@@ -5,7 +5,8 @@ chaque étape avec son heure, puis écrit le compte rendu de réconciliation du 
     printf '%s' "$ADMIN" | .venv/bin/python -I scripts/suivre_migration.py <porte> <client> <id> <sortie.json> [délai en s]
 
 <id> : l'identifiant que la route a rendu (`…/base/migrer` ou `…/base/revenir`, champ `id`) : le journal ne suit que cette
-migration, jamais la précédente.
+migration, jamais la précédente. <client> : l'identifiant du client, ou « atelier » pour l'atelier (phase 5 ; déroulé 12),
+lu alors sur /admin/atelier/base (« atelier » est réservé : aucun client ne s'appelle ainsi).
 
 Le jeton d'administration arrive sur l'entrée standard (jamais en argument : il serait dans `ps` et l'historique). Le
 compte rendu ne porte que ce que la route rend : des étapes, des heures, des comptes de lignes et de tables, des noms de
@@ -33,7 +34,8 @@ INCONNU_S = 600.0
 
 
 def lire_base(porte: str, client: str, jeton: str) -> dict:
-    req = urllib.request.Request(f"{porte.rstrip('/')}/admin/clients/{client}/base",
+    chemin = "/admin/atelier/base" if client == "atelier" else f"/admin/clients/{client}/base"
+    req = urllib.request.Request(f"{porte.rstrip('/')}{chemin}",
                                  # Un user-agent nommé : Cloudflare refuse celui de urllib par défaut (erreur 1010, vu sur le banc le 29.11.2026).
                                  headers={"authorization": f"Bearer {jeton}", "user-agent": "megga-suivre-migration"})
     with urllib.request.urlopen(req, timeout=30) as r:

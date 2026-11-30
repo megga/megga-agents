@@ -20,6 +20,18 @@ import httpx
 API = "https://api.stripe.com/v1"
 # Un événement plus vieux est refusé : un rejeu ne passe pas (la tolérance de Stripe).
 TOLERANCE_S = 300
+# Le rattrapage au démarrage (phase 5 de la base) : des pages de 100 événements, au plus ce nombre de pages (20 000
+# événements) ; au-delà, il échoue plutôt que de tourner sans fin.
+PAGES_MAX = 200
+
+
+def adresse_api(env: dict) -> str:
+    """L'adresse de l'API : celle de Stripe ; MEGGA_STRIPE_API, pour les essais de bout en bout, seulement vers ce poste
+    (la clé part avec chaque appel : jamais vers un autre hôte)."""
+    import re
+
+    autre = (env.get("MEGGA_STRIPE_API") or "").rstrip("/")
+    return autre if re.fullmatch(r"http://(127\.0\.0\.1|localhost):[0-9]{2,5}/v1", autre) else API
 # Les devises sans centimes chez Stripe (https://docs.stripe.com/currencies#zero-decimal), parmi celles qu'on peut vendre.
 SANS_CENTIMES = frozenset({"JPY", "KRW", "VND", "CLP", "XOF", "XAF"})
 
@@ -71,9 +83,10 @@ def verifier_signature(corps: bytes, entete: str, secret: str, maintenant: float
 
 
 class Stripe:
-    def __init__(self, cle: str, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, cle: str, transport: httpx.AsyncBaseTransport | None = None, api: str = API):
         self._cle = cle
         self._transport = transport
+        self._api = api
 
     async def _appel(self, methode: str, chemin: str, donnees: dict | None = None, idem: str | None = None) -> dict:
         entetes = {"authorization": f"Bearer {self._cle}"}
@@ -83,7 +96,7 @@ class Stripe:
         if methode == "POST":
             entetes["content-type"] = "application/x-www-form-urlencoded"
         async with httpx.AsyncClient(transport=self._transport, timeout=30) as c:
-            r = await c.request(methode, API + chemin, headers=entetes, content=urlencode(champs) if methode == "POST" else None,
+            r = await c.request(methode, self._api + chemin, headers=entetes, content=urlencode(champs) if methode == "POST" else None,
                                 params=champs if methode == "GET" else None)
         try:
             corps = r.json()
@@ -128,6 +141,21 @@ class Stripe:
     async def annuler_abonnement(self, abonnement: str) -> None:
         """Annule un abonnement tout de suite (un second, payé par erreur) : plus aucun prélèvement ; le remboursement reste à MEGGA."""
         await self._appel("DELETE", f"/subscriptions/{abonnement}")
+
+    async def evenements(self, depuis: int, genres: tuple[str, ...]) -> list[dict]:
+        """Les événements de ces genres créés depuis `depuis` (secondes), du plus ancien au plus récent (GET /v1/events :
+        30 jours au plus, les plus récents d'abord, par pages de 100). À la même seconde, l'ordre de Stripe est gardé."""
+        tous: list[dict] = []
+        apres = None
+        for _ in range(PAGES_MAX):
+            page = await self._appel("GET", "/events", {"created": {"gte": int(depuis)}, "types": list(genres), "limit": 100,
+                                                        "starting_after": apres})
+            donnees = [e for e in page.get("data") or [] if isinstance(e, dict) and isinstance(e.get("id"), str)]
+            tous += donnees
+            if not page.get("has_more") or not donnees:
+                return list(reversed(tous))
+            apres = donnees[-1]["id"]
+        raise StripeErreur(0, f"plus de {PAGES_MAX} pages d'événements à rattraper")
 
     async def portail(self, client_stripe: str, retour: str) -> str:
         """Le portail du client : sa carte, ses factures, la résiliation."""

@@ -329,6 +329,15 @@ def copier(local: str, proprietaire: str, registre: dict) -> dict:
     version = version_des_tables(source)
     if version != stockage.SCHEMA_VERSION:
         raise Refus(f"base Neon à la version {version} des tables, image à la {stockage.SCHEMA_VERSION} : la laisser démarrer sur cette image avant la copie")
+    # La base doit garder ce propriétaire, comme pour le retour (R40) : posé au premier démarrage sur l'image de la phase 4
+    # (un client) ou de la phase 5 (l'atelier, avec le repère de son rattrapage). Sans lui, la copie passait, puis le retour
+    # était refusé (relecture de la phase 5).
+    e = stockage.moteur(source)
+    with e.connect() as c:
+        garde = stockage._proprietaire_lu(c, stockage._tables(e, c))
+    if garde != proprietaire:
+        raise Refus("la base Neon ne garde aucun propriétaire : la laisser démarrer sur cette image avant la copie" if garde is None
+                    else "la base Neon garde un autre propriétaire : rien n'est copié")
     laissees = tables_laissees(source)
     pleines = sorted(n for n, oui in laissees.items() if oui)
     if pleines:
