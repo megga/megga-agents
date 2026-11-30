@@ -40,9 +40,12 @@ export async function lier(b: Base, utilisateur: string, l: Lien): Promise<void>
 
 export class RefusPorte extends Error {
   readonly statut: number;
-  constructor(statut: number, message: string) {
+  /** Le champ en cause, quand la porte le nomme (un refus 400). */
+  readonly champ?: string;
+  constructor(statut: number, message: string, champ?: string) {
     super(message);
     this.statut = statut;
+    this.champ = champ;
   }
 }
 
@@ -187,6 +190,17 @@ async function avecPreuve(titulaire: string, base: string, forte: number | undef
 }
 
 async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<T> {
+  const r = await reponseDuClone(titulaire, chemin, corps, o);
+  // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
+  if (!r.ok) {
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined);
+  }
+  return r.json() as Promise<T>;
+}
+
+/** La réponse brute du clone à un appel au nom du titulaire, sa session redemandée une fois si elle est refusée. */
+async function reponseDuClone(titulaire: string, chemin: string, corps: unknown, o: { env: Env; delaiMs: number; methode?: "PUT" | "DELETE"; forte?: number }): Promise<Response> {
   const { env, delaiMs, methode, forte } = o;
   const appeler = (jeton: string) =>
     fetch(`${env.CLONE_URL!.replace(/\/+$/, "")}${chemin}`, {
@@ -201,17 +215,31 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
     await r.body?.cancel();
     r = await appeler(await avecPreuve(titulaire, await sessionDe(titulaire, env, jeton), forte, env));
   }
-  // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
-  if (!r.ok) throw new RefusPorte(r.status, ((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? `porte ${r.status}`);
-  return r.json() as Promise<T>;
+  return r;
 }
 
 /**
- * La session de la porte d'un titulaire, pour un appel que la console ne fait pas elle-même (CopilotKit et son agent AG-UI,
- * lot C2.3) : elle reste côté serveur, jamais dans le navigateur.
+ * Une image que le clone garde pour son titulaire (l'avatar de son clone, GET /profil/avatar, lot 6) : WebP, PNG ou JPEG, de
+ * 400 Ko au plus ; null s'il n'y en a pas ou si ce n'en est pas une. RefusPorte sur un autre refus.
  */
-export function sessionDuClone(titulaire: string, env: Env = process.env): Promise<string> {
-  return sessionDe(titulaire, env);
+export async function imageDuClone(titulaire: string, chemin: string, env: Env = process.env): Promise<{ type: string; octets: ArrayBuffer } | null> {
+  const r = await reponseDuClone(titulaire, chemin, undefined, { env, delaiMs: 10_000 });
+  if (r.status === 404) {
+    await r.body?.cancel();
+    return null;
+  }
+  if (!r.ok) {
+    await r.body?.cancel();
+    throw new RefusPorte(r.status, `porte ${r.status}`);
+  }
+  const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+  // Une image d'un autre type, ou annoncée trop lourde, n'est pas lue du tout.
+  if (!["image/webp", "image/png", "image/jpeg"].includes(type) || Number(r.headers.get("content-length") ?? 0) > 400_000) {
+    await r.body?.cancel();
+    return null;
+  }
+  const octets = await r.arrayBuffer();
+  return octets.byteLength > 0 && octets.byteLength <= 400_000 ? { type, octets } : null;
 }
 
 /** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */
@@ -233,6 +261,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM compte_connexion WHERE utilisateur = ?",
       "DELETE FROM compte_photo WHERE utilisateur = ?",
       "DELETE FROM clone_compte WHERE utilisateur = ?",
+      // L'identifiant de support (lib/clone-support.ts).
+      "DELETE FROM clone_support WHERE utilisateur = ?",
       // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
       "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',

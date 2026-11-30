@@ -4,7 +4,7 @@ import { Console } from "@/components/console/console";
 import { espaceDArrivee } from "@/lib/accueil";
 import { accesDe } from "@/lib/admin/membres";
 import { lister } from "@/lib/agents";
-import { session } from "@/lib/auth";
+import { codeMailAttendu, PAGE_CODE_MAIL, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import { attenteDe } from "@/lib/fournisseurs";
@@ -19,6 +19,8 @@ export default async function Accueil() {
   if (!app && !serveurAgents()) redirect("/admin");
   const s = await session();
   if (!s) redirect("/connexion");
+  // Un membre entré par son mot de passe seul : le code reçu par e-mail d'abord (sur l'adresse de l'admin).
+  if (codeMailAttendu(s)) redirect(app ? versConsole(PAGE_CODE_MAIL, h) : PAGE_CODE_MAIL);
   // Membre de l'admin : exactement ceux à qui /admin s'ouvre (gardePage), pour que le menu ne mène jamais à une page 404.
   const b = await pret();
   // Le titulaire d'un clone : son clone, sur l'espace client.

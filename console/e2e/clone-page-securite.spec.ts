@@ -2,6 +2,8 @@ import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // La page Sécurité d'un clone (docs/clone-agent/24, étape 1), avec la vraie porte (CLONE_DIR) : un compte sans clé ni
 // application, reconnecté par son mot de passe, change son prénom après la preuve d'identité par un code reçu au courriel ;
@@ -30,7 +32,7 @@ async function recu(voulu: (texte: string) => boolean): Promise<string> {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -71,12 +73,12 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill((await recu((t) => /\d{6}/.test(t))).match(/\d{6}/)![0]);
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page).toHaveURL(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Reconnecté par le mot de passe : la session n'a plus de preuve.
   await page.context().clearCookies({ name: /session/ });
@@ -86,13 +88,13 @@ test("la page Sécurité : prénom, mot de passe, appareils, clé renommée, cod
 
   // Le prénom : la confirmation, puis la preuve par un code reçu au courriel.
   await page.goto(`${APP}/clone/securite`);
-  await expect(page.getByRole("heading", { name: "Sécurité" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Compte et sécurité" })).toBeVisible();
   await capture(page, "page-securite");
   const prenom = page.getByTestId("prenom");
   await prenom.getByLabel("Votre prénom").fill("Camille-Rose");
   await prenom.getByRole("button", { name: "Enregistrer" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Enregistrer", exact: true }).click();
-  const preuve = page.getByRole("dialog");
+  await fenetre(page).getByRole("button", { name: "Enregistrer", exact: true }).click();
+  const preuve = fenetre(page);
   await expect(preuve).toContainText("Confirmez votre identité");
   await preuve.getByRole("button", { name: "Recevoir un code par e-mail" }).click();
   await preuve.getByLabel("Code reçu par e-mail").fill((await recu((t) => t.includes("confirmer votre identité"))).match(/\d{6}/)![0]);

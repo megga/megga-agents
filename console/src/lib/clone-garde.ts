@@ -35,3 +35,11 @@ export async function gardeClone() {
   if (e.etape === "sans-clone") redirect("/clone/inscription");
   return e;
 }
+
+/** La requête d'une adresse d'avant, gardée telle quelle pour l'adresse où elle mène (?compte=…, ?lie=…). */
+export function requete(r: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(r)) if (typeof v === "string") q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}

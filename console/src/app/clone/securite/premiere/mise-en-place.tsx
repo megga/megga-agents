@@ -33,7 +33,7 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
   const router = useRouter();
   const qr = useMemo(() => (uri ? renderSVG(uri, { border: 1 }) : ""), [uri]);
   const passer = (
-    <button type="button" className={LIEN} onClick={() => { router.replace("/clone"); router.refresh(); }}>
+    <button type="button" className={LIEN} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>
       {TC.passer}
     </button>
   );
@@ -134,7 +134,7 @@ export function MiseEnPlace({ motDePasse: avecMotDePasse = true }: { motDePasse?
           <DialogTitle className="text-[22px] leading-[27.5px] font-medium tracking-[-0.66px]">{TC.codesNotesConfirmer}</DialogTitle>
           <Actions>
             <Button type="button" className={BOUTON2_FEN} onClick={() => setConfirmer(false)}>{TC.annuler}</Button>
-            <Button type="button" className={BOUTON} onClick={() => { router.replace("/clone"); router.refresh(); }}>{TC.codesNotes}</Button>
+            <Button type="button" className={BOUTON} onClick={() => { router.replace("/clone/premiers-pas"); router.refresh(); }}>{TC.codesNotes}</Button>
           </Actions>
         </DialogContent>
       </Dialog>

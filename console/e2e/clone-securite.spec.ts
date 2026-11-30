@@ -2,6 +2,8 @@ import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // La sécurité d'un clone (décision de Thomas du 26.11.2026, le plancher) : le titulaire pose une clé d'accès juste après
 // l'inscription, se connecte avec elle, pose la double authentification (le code lu dans l'application, calculé ici d'après
@@ -27,20 +29,19 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -65,8 +66,8 @@ const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode
 
 async function seDeconnecter(page: Page) {
   await page.goto(`${APP}/clone`);
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
   await expect(page).toHaveURL(/\/connexion$/);
 }
@@ -91,18 +92,18 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
   await page.getByRole("button", { name: /^Clé d'accès/ }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
-  // Sécurité, depuis le menu : la clé est là.
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Sécurité" }).click();
-  await expect(page).toHaveURL(`${APP}/clone/securite`);
+  // Compte et sécurité, depuis les Réglages : la clé est là.
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("link", { name: "Compte et sécurité" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/reglages/compte`);
   await expect(page.getByTestId("cles-acces").getByRole("listitem")).toHaveCount(1);
 
   // La connexion par la clé d'accès, sans mot de passe ni code.
@@ -131,9 +132,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
-  // Une proposition à valider : la fin de l'accueil, les mails en « Proposer », un mail préparé.
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
+  // Une proposition à valider : les mails en « Proposer », un mail préparé.
   await page.goto(`${APP}/clone/autonomie`);
   const jauge = page.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Proposer" }).click();
@@ -156,13 +155,13 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   });
   await carte.getByRole("button", { name: "Envoyer" }).click();
   // La confirmation se ferme, et la preuve d'identité s'ouvre à sa place.
-  await page.getByRole("dialog").getByRole("button", { name: "Envoyer", exact: true }).click();
-  const fenetre = page.getByRole("dialog");
-  await expect(fenetre).toContainText("Confirmez votre identité");
-  await expect(fenetre.getByLabel("Le code de votre application")).toBeVisible();
+  await fenetre(page).getByRole("button", { name: "Envoyer", exact: true }).click();
+  const ouverte = fenetre(page);
+  await expect(ouverte).toContainText("Confirmez votre identité");
+  await expect(ouverte.getByLabel("Le code de votre application")).toBeVisible();
   await capture(page, "securite-preuve");
-  await fenetre.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
-  await expect(fenetre).toHaveCount(0);
+  await ouverte.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
+  await expect(ouverte).toHaveCount(0);
   await expect(carte.getByText("Identité confirmée. Validez de nouveau.")).toBeVisible();
 
   // De nouveau : la session neuve, forte, part à la porte avec la validation, et le mail part.

@@ -4,7 +4,12 @@ import { POST as inscrire } from "@/app/api/clone/inscription/route";
 import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
-import PageSecuriteClone from "@/app/clone/securite/page";
+import PageAide from "@/app/clone/(logiciel)/aide/page";
+import PageBrouillons from "@/app/clone/(logiciel)/brouillons/page";
+import PageQuestions from "@/app/clone/(logiciel)/questions/page";
+import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
+import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
+import PageSources from "@/app/clone/(logiciel)/sources/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { nouveauCode, verifierCode } from "@/lib/clone-code";
@@ -68,6 +73,14 @@ const refuserCompte = () =>
 const comptes = async () => (await etat.db.tous<{ email: string }>('SELECT email FROM "user"')).map((u) => u.email);
 
 describe("l'inscription d'un clone", () => {
+  it("refuse une inscription venue d'un autre site, sans rien créer", async () => {
+    const c = await avecCode(CORPS);
+    const r = await inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "https://ailleurs.example" }, body: JSON.stringify(c) }));
+    expect(r.status).toBe(403);
+    expect(await comptes()).toEqual([]);
+    expect(porte.appels).toEqual([]);
+  });
+
   it("crée le compte et le clone, les lie, ouvre la session, même sur invitation", async () => {
     const r = await envoyer(await avecCode(CORPS));
     expect(r.status).toBe(201);
@@ -208,11 +221,35 @@ describe("l'inscription d'un clone", () => {
     await expect(gardeClone()).rejects.toThrow("redirect:/clone/inscription");
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
     expect(await gardeClone()).toMatchObject({ etape: "pret", deuxFacteurs: false });
-    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy(); // proposée, pas imposée
+    const compte = () => ContenuReglages({ chemin: ["compte"], recherche: {}, pleinePage: true });
+    expect(await compte()).toBeTruthy(); // proposée, pas imposée
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
     expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
-    // Posée ou non, Sécurité reste ouverte : les clés d'accès et la double authentification s'y gèrent.
-    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy();
+    // Posée ou non, Compte et sécurité reste ouvert : les clés d'accès et la double authentification s'y gèrent.
+    expect(await compte()).toBeTruthy();
+    // L'adresse d'avant y mène, avec le retour d'un fournisseur (Comptes liés), que Better Auth y envoie toujours.
+    await expect(PageSecuriteClone({ searchParams: Promise.resolve({ lie: "google" }) } as never)).rejects.toThrow("redirect:/clone/reglages/compte?lie=google");
+  });
+
+  it("Aide : l'identifiant de support, tiré à la première visite, puis le même (lot 4 de l'audit)", async () => {
+    const aide = () => ContenuReglages({ chemin: ["aide"], recherche: {}, pleinePage: false });
+    await expect(aide()).rejects.toThrow("redirect:/connexion");
+    // L'adresse d'avant mène à la section des Réglages.
+    await expect(PageAide()).rejects.toThrow("redirect:/clone/reglages/aide");
+    etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
+    expect(await aide()).toBeTruthy();
+    const lu = async () => (await etat.db.tous<{ identifiant: string }>("SELECT identifiant FROM clone_support WHERE utilisateur = 'u1'")).map((l) => l.identifiant);
+    const [identifiant] = await lu();
+    expect(identifiant).toMatch(/^MG-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/);
+    await aide();
+    expect(await lu()).toEqual([identifiant]);
+  });
+
+  it("Questions, Brouillons, Mes sources : leurs adresses d'avant mènent à leur place (Q12 de l'audit)", async () => {
+    await expect(PageQuestions()).rejects.toThrow("redirect:/clone/apprendre");
+    await expect(PageBrouillons()).rejects.toThrow("redirect:/clone/a-valider");
+    await expect(PageSources()).rejects.toThrow("redirect:/clone/reglages/applications/gmail");
   });
 
   it("un lien qui ne s'écrit pas défait le compte et le titulaire", async () => {
@@ -225,8 +262,15 @@ describe("l'inscription d'un clone", () => {
 });
 
 describe("le code envoyé au courriel", () => {
-  const demander = (ip: string, courriel = "x@exemple.fr") =>
-    demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify({ courriel }) }));
+  const demander = (ip: string, courriel = "x@exemple.fr", origine = "http://localhost") =>
+    demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip, origin: origine }, body: JSON.stringify({ courriel }) }));
+
+  it("refuse une demande venue d'un autre site, ou sans origine, et n'envoie rien", async () => {
+    expect((await demander("203.0.113.20", "a@exemple.fr", "https://ailleurs.example")).status).toBe(403);
+    const sans = await demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": "203.0.113.21" }, body: JSON.stringify({ courriel: "a@exemple.fr" }) }));
+    expect(sans.status).toBe(403);
+    expect(await etat.db.un("SELECT courriel FROM clone_code WHERE courriel = 'a@exemple.fr'")).toBeUndefined();
+  });
 
   it("répond pareil pour tout courriel valable, et limite à 5 demandes par heure, par adresse comme par courriel", async () => {
     const statuts = [];

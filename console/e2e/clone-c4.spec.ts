@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C4.1 (docs/clone-agent/18-plan-c4.md) : le clone prépare des actions (le faux modèle appelle
 // l'outil demandé, « OUTIL nom {…} »), le titulaire les lit dans « À valider » (l'action en mots, ce qui l'a provoquée,
@@ -23,14 +25,13 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string, attendre = true) {
+async function dire(page: Page, texte: string) {
   const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
   await champ.fill(texte);
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
   await champ.press("Enter");
   await expect(champ).toHaveValue("");
   // La réponse arrivée, le bouton revient (le champ vide le grise : un signe y est posé le temps de le voir).
-  if (!attendre) return;
   await champ.fill(".");
   await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 60_000 });
   await champ.fill("");
@@ -45,7 +46,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -68,18 +69,15 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
-  // Rien à valider encore ; puis la fin de l'accueil, et les mails en « Proposer ».
+  // Rien à valider encore ; puis les mails en « Proposer ».
   await page.goto(`${APP}/clone/a-valider`);
   await expect(page.getByText("Rien à valider.")).toBeVisible();
-  await page.goto(`${APP}/clone`);
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
   await page.goto(`${APP}/clone/autonomie`);
   const jauge = page.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Proposer" }).click();
@@ -95,9 +93,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await outil(page, "envoyer_mail", { a: julie, sujet: "Re: Rendez-vous de jeudi", corps });
   await outil(page, "creer_evenement", { titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: ["Paul <paul@cabinet-exemple.fr>"] });
 
-  // Le menu mène à la file.
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "À valider" }).click();
+  // La barre mène à la file (son raccourci).
+  await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "À valider" }).click();
   await expect(page).toHaveURL(`${APP}/clone/a-valider`);
   const cartes = page.locator('[data-testid^="carte-"]');
   await expect(cartes).toHaveCount(2);
@@ -122,13 +119,13 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   // Modifier : le texte corrigé sur place, envoyé après confirmation.
   await mail.getByRole("textbox").fill("Bonjour Julie,\n\nParfait pour jeudi à 10 h.\n\nBelle journée");
   await mail.getByRole("button", { name: "Envoyer" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Envoyer votre version ?");
+  await expect(fenetre(page)).toContainText("Envoyer votre version ?");
   await confirmer(page, "Envoyer");
   await expect(cartes).toHaveCount(1);
 
   // Non : l'invitation est refusée.
   await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Écarter cette action ?");
+  await expect(fenetre(page)).toContainText("Écarter cette action ?");
   await confirmer(page, "Écarter");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
 
@@ -143,7 +140,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
     await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Envoyer ce mail ?");
+    await expect(fenetre(page)).toContainText("Envoyer ce mail ?");
     await confirmer(page, "Envoyer");
     await expect(cartes).toHaveCount(6 - i);
   }
@@ -162,15 +159,14 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await capture(page, "c4-5-a-valider-telephone");
   await page.setViewportSize({ width: 1280, height: 720 });
   await lot.getByRole("button", { name: "Tout valider (2)" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Valider 2 mails à envoyer ?");
+  await expect(fenetre(page)).toContainText("Valider 2 mails à envoyer ?");
   await confirmer(page, "Valider");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
   await expect(lot).toHaveCount(0);
 
   // Le journal : chaque geste, avec son résultat ; ouvert, ce qui est parti.
   await page.goto(`${APP}/clone`);
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Journal" }).click();
+  await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]');
   await expect(lignes).toHaveCount(10);

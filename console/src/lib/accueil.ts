@@ -2,7 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
-import { sessionDe } from "@/lib/auth";
+import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
 import { ATTENTE_ACTIVER_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
@@ -217,6 +217,8 @@ export async function gardeEspace(client: string): Promise<Acces> {
 export async function accesAccueil(requete: Request, client: string): Promise<Acces> {
   const s = await sessionDe(requete);
   if (!s) throw new Refus(401, TA.connectezVous);
+  // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail (comme la garde de l'admin).
+  if (codeMailAttendu(s)) throw new Refus(401, TA.codeMailAttendu);
   const a = await accesDe(await pret(), s.user);
   if (!a || !voitClient(a, client) || !peut(a, DROIT_ACCUEIL) || !peut(a, "clients.voir")) throw new Refus(404, TA.introuvable);
   if (requete.method !== "GET" && requete.method !== "HEAD" && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);

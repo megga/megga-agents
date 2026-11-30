@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { Refus } from "@/lib/agents";
-import { session, sessionDe } from "@/lib/auth";
+import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
@@ -138,6 +138,8 @@ function gardeDe<P extends Record<string, string>>(
   return marquer<P>(async (requete, ctx) => {
     const s = await sessionDe(requete);
     if (!s) return Response.json({ erreur: TA.connectezVous }, { status: 401 });
+    // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail.
+    if (codeMailAttendu(s)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const db = await pret();
     const params = await ctx.params;
     const corps = await lireCorps(requete);
@@ -211,6 +213,8 @@ export async function gardeMembrePage(droit?: Droit, client?: string): Promise<A
   // Sur l'espace client, la connexion des clients ramène à « / », qui mène à l'espace ; sur l'admin, l'entrée de l'équipe
   // mène à /admin.
   if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
+  // Entré par son mot de passe seul : le code reçu par e-mail d'abord.
+  if (codeMailAttendu(s)) redirect(PAGE_CODE_MAIL);
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;

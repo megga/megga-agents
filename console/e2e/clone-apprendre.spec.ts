@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Apprendre (docs/clone-agent/20-learning.md) : l'écran du mode Learning, d'après la toile du logiciel. Un titulaire branche
 // Gmail sur la boîte synthétique « camille », ouvre Apprendre, répond à une séance de questions (une réponse trop courte, un
@@ -26,14 +28,6 @@ async function codeRecu(): Promise<string> {
   throw new Error("aucun code reçu");
 }
 
-async function dire(page: Page, texte: string) {
-  const champ = page.getByRole("textbox", { name: "Écrire à votre clone" });
-  await champ.fill(texte);
-  await expect(page.getByRole("button", { name: "Envoyer" })).toBeEnabled({ timeout: 30_000 });
-  await champ.press("Enter");
-  await expect(champ).toHaveValue("");
-}
-
 async function capture(page: Page, nom: string) {
   if (!process.env.E2E_CAPTURES) return;
   // Les mouvements (une barre qui avance, un score qui compte) finissent avant la capture.
@@ -42,7 +36,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -67,25 +61,23 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6), un métier dit.
+  await passerPremiersPas(page, APP, "Je suis graphiste.");
 
-  // Gmail branché par l'accueil : le jeu lira la boîte synthétique.
-  const fil = page.getByTestId("fil-accueil-clone");
-  await dire(page, "Je suis graphiste.");
-  await dire(page, "Mes factures partent de mon Gmail.");
-  await fil.getByTestId("carte-compte-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
+  // Gmail, connecté depuis Mes comptes : le jeu lira la boîte synthétique.
+  await page.goto(`${APP}/clone/comptes`);
+  await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   await confirmer(page, "Connecter Gmail");
-  await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
+  await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 
-  // Apprendre est dans le menu ; l'ancienne adresse du jeu y mène.
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await expect(page.getByRole("menuitem", { name: "Apprendre" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Qui a écrit ça ?" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // Apprendre est un raccourci de la barre (le logiciel, hors des Réglages) ; l'ancienne adresse du jeu y mène.
+  await page.goto(`${APP}/clone`);
+  const barre = page.getByRole("navigation", { name: "Vos agents" });
+  await expect(barre.getByRole("link", { name: "Apprendre" })).toBeVisible();
+  await expect(barre.getByRole("link", { name: "Qui a écrit ça ?" })).toHaveCount(0);
   await page.goto(`${APP}/clone/jeu`);
   await expect(page).toHaveURL(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
@@ -96,7 +88,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // Le mode Learning s'allume d'un geste, sans confirmation.
   await ecran.getByRole("switch", { name: "Mode Learning" }).click();
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(fenetre(page)).toHaveCount(0);
 
   // Une séance de questions.
   const avant = await score(page);

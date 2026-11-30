@@ -25,8 +25,9 @@ export function PremiereFois({ motDePasse = true }: { motDePasse?: boolean }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const router = useRouter();
+  // L'onboarding d'abord (lot 6) : il mène lui-même au logiciel quand il est déjà fini.
   const allerAuClone = () => {
-    router.replace("/clone");
+    router.replace("/clone/premiers-pas");
     router.refresh();
   };
 

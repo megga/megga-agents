@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EcranUtilisation } from "@/app/clone/utilisation/ecran";
+import { EcranUtilisation } from "@/app/clone/(logiciel)/utilisation/ecran";
 import { AUTRES, dateCourte, dateLongue, GRIS_AUTRES, joursDe, MAX_COULEURS, minutesRendues, nb, utilisationDe, vueDe } from "@/lib/clone-utilisation";
 import { TC } from "@/lib/textes-clone";
 

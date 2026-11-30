@@ -33,6 +33,16 @@ export async function demandePermise(b: Base, ip: string, courriel: string, env:
   return permis(b, [empreinte(`ip:${ip}`, env), empreinte(`courriel:${courriel}`, env)], maintenant);
 }
 
+/** Un export de plus pour ce compte (Mes données) ; false au-delà de 5 dans l'heure. À part des essais de mot de passe : l'un n'épuise jamais l'autre. */
+export async function exportPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`export:${utilisateur}`, env)], maintenant);
+}
+
+/** De nouveaux codes de secours pour ce compte ; false au-delà de 5 dans l'heure (chacun part en alerte par e-mail). */
+export async function renouvellementPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
+  return permis(b, [empreinte(`secours:${utilisateur}`, env)], maintenant);
+}
+
 /** Un essai de mot de passe de plus pour ce compte (l'effacement d'un clone) ; false au-delà de 5 dans l'heure. */
 export async function essaiPermis(b: Base, utilisateur: string, env: Env = process.env, maintenant = new Date()): Promise<boolean> {
   return permis(b, [empreinte(`essai:${utilisateur}`, env)], maintenant);
@@ -53,11 +63,11 @@ async function permis(b: Base, cles: string[], maintenant: Date): Promise<boolea
 
 /**
  * La clé d'un code lié à un compte (docs/clone-agent/24) : son motif (l'adresse actuelle ou la nouvelle d'un changement
- * d'adresse, le mot de passe oublié, la preuve d'identité), le compte et l'adresse où il part. Un code d'inscription (dont
+ * d'adresse, le mot de passe oublié, la preuve d'identité, la connexion d'un membre de l'équipe), le compte et l'adresse où il part. Un code d'inscription (dont
  * la clé est le courriel seul) n'en vaut donc jamais un, un code demandé par un compte ne sert pas à un autre, et une
  * demande n'efface pas le code d'un autre motif.
  */
-export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
+export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | "connexion", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
 
 /** Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. */
 export async function nouveauCode(b: Base, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<string> {
