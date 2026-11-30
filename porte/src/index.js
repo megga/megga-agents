@@ -31,6 +31,8 @@
 //   POST /admin/courriel           {a, sujet, texte} un courriel d'alerte de l'atelier, par Cloudflare Email Service
 //                                  (liaison COURRIEL, expéditeur COURRIEL_DE ; jeton ADMIN_TOKEN)
 //   PUT  /admin/atelier/secrets    la base de l'atelier (jeton ADMIN_TOKEN), écriture seule
+//   PUT  /admin/atelier/relais {a} l'adresse où l'atelier relaie les alertes de sa base (src/alertes.js), écriture seule ;
+//                                  une adresse vide la retire ; POST /admin/atelier/relais/essai envoie un courriel d'essai
 //   GET  /admin/clients/:id/base   l'état de la base d'une cellule : gel, recopie de l'option B (sans secret), versions
 //   POST /admin/clients/:id/base/geler {raison}
 //                                  le gel (docs/base-cloudflare/README.md, 5.6) puis l'arrêt doux : aucun service normal,
@@ -81,7 +83,7 @@
 // Le routeur megga-whatsapp (megga-erp) et l'app « Alix FSP » ne passent pas ici.
 import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, inscrire, lister } from "./annuaire.js";
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
-import { envoyerCourriel, evaluerAlertes, evaluerRecharges } from "./alertes.js";
+import { envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
@@ -142,6 +144,8 @@ export async function recevoir(requete, env, ctx) {
   const suivi = url.pathname.match(/^\/admin\/clients\/([^/]+)\/suivi(\/.*)?$/);
   if (suivi && requete.method === "GET") return suivre(requete, env, suivi[1], suivi[2] ?? "", url.searchParams);
   if (url.pathname === "/admin/atelier/secrets" && requete.method === "PUT") return secretsAtelier(requete, env);
+  if (url.pathname === "/admin/atelier/relais" && requete.method === "PUT") return relaisAtelier(requete, env);
+  if (url.pathname === "/admin/atelier/relais/essai" && requete.method === "POST") return essaiRelais(requete, env);
   const base = url.pathname.match(/^\/admin\/(?:clients\/([^/]+)|atelier)\/base(?:\/(geler|degeler|acquitter|activer|restaurer|effacer|exporter|exports|exercice|migrer|revenir)(\/.*)?)?$/);
   if (base) return baseCellule(requete, env, base[1] ?? null, base[2] ?? "", base[3] ?? "");
   if (url.pathname === "/admin/redemarrer" && requete.method === "POST") return redemarrerTout(requete, env);
@@ -648,10 +652,44 @@ async function secretsAtelier(requete, env) {
   }
 }
 
-/** Toutes les 5 minutes (triggers.crons) : l'évaluation des alertes, puis les recharges sous le seuil (Stripe). */
+/** PUT /admin/atelier/relais {a} : l'adresse du relais des alertes de l'atelier, jamais rendue ; vide, elle est retirée. */
+async function relaisAtelier(requete, env) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  const atelier = atelierDe(env);
+  if (!atelier) return texte("atelier absent", 503);
+  let corps;
+  try {
+    corps = await requete.json();
+  } catch {
+    return texte("corps", 400);
+  }
+  if (typeof corps?.a !== "string") return texte("{a} attendu", 400);
+  try {
+    return texte((await atelier.poserRelais(corps.a)) ? "adresse posée" : "adresse retirée");
+  } catch (e) {
+    return texte(String(e?.message ?? e).slice(0, 100), 400);
+  }
+}
+
+/** POST /admin/atelier/relais/essai : un courriel d'essai à l'adresse du relais (503 sans adresse, 502 refusé). */
+async function essaiRelais(requete, env) {
+  if (!autorise(requete, env)) return texte("refusé", 401);
+  const atelier = atelierDe(env);
+  if (!atelier) return texte("atelier absent", 503);
+  const r = await atelier.envoyerRelais("Atelier : essai du relais des alertes", "Le relais des alertes de l'atelier marche.");
+  if (r === null) return texte("relais non réglé", 503);
+  return r ? texte("envoyé") : texte("envoi refusé", 502);
+}
+
+/**
+ * Toutes les 5 minutes (triggers.crons) : l'évaluation des alertes, le relais des alertes de l'atelier (après elle, ou
+ * deux minutes sans réponse), puis les recharges sous le seuil (Stripe).
+ */
 export function declencher(_controle, env, ctx) {
   const atelier = atelierDe(env);
-  ctx.waitUntil(evaluerAlertes(env, atelier));
+  const evaluation = evaluerAlertes(env, atelier);
+  ctx.waitUntil(evaluation);
+  ctx.waitUntil(relayerAlertesAtelier(atelier, evaluation));
   ctx.waitUntil(evaluerRecharges(env, atelier));
 }
 

@@ -9,7 +9,7 @@
 // L'atelier (lot 5) tourne de la même façon : un objet, un conteneur de la même image.
 import { DurableObject } from "cloudflare:workers";
 import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
-import { ALERTES_BASE, alertesDeLaBase } from "./alertes.js";
+import { ALERTES_BASE, INJOIGNABLE, INJOIGNABLE_MS, adresseValide, alertesDeLaBase, courrielDuRelais, francais, heureUtc } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
@@ -466,11 +466,11 @@ class Conteneur extends DurableObject {
 
   /**
    * Le conteneur répond de nouveau : les pannes en cours sont marquées résolues, avec l'heure, sauf celles qu'une personne
-   * doit acquitter et celles de la base, que leur mesure lève (evaluerBase).
+   * doit acquitter et celles que leur mesure lève : la base (evaluerBase), l'atelier injoignable (Atelier.relayerAlertes).
    */
   async resoudreAlertes() {
     const alertes = (await this.ctx.storage.get("alertes")) ?? [];
-    const garder = (a) => a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) || ALERTES_BASE.has(a.quoi);
+    const garder = (a) => a.resolue || ALERTES_A_ACQUITTER.has(a.quoi) || ALERTES_BASE.has(a.quoi) || a.quoi === INJOIGNABLE;
     if (alertes.every(garder)) return;
     const maintenant = Date.now();
     await this.ctx.storage.put("alertes", alertes.map((a) => (garder(a) ? a : { ...a, resolue: maintenant })));
@@ -1836,6 +1836,85 @@ export class Atelier extends Conteneur {
 
   secretsPermis() {
     return SECRETS_POSES_ATELIER;
+  }
+
+  /** L'état de la base, et celui du relais de ses alertes (jamais l'adresse). */
+  async base() {
+    const [adresse, relais, declencheur] = [await this.ctx.storage.get("relais_adresse"), await this.ctx.storage.get("relais_alertes"), await this.ctx.storage.get("declencheur")];
+    return {
+      ...(await super.base()),
+      relais: { actif: Boolean(adresse && this.env.COURRIEL && this.env.COURRIEL_DE), genres: relais?.genres ?? [], dernier: relais?.dernier ?? null, declencheur: declencheur ?? null },
+    };
+  }
+
+  /**
+   * L'adresse où l'atelier relaie les alertes de sa base (PUT /admin/atelier/relais ; question 24 du plan de la base) :
+   * rangée dans l'objet, jamais rendue ; une adresse vide la retire. Rend vrai si une adresse est posée.
+   */
+  async poserRelais(adresse) {
+    if (adresse === "") {
+      await this.ctx.storage.delete("relais_adresse");
+      return false;
+    }
+    const a = adresseValide(adresse);
+    if (!a) throw new Error("adresse invalide");
+    await this.ctx.storage.put("relais_adresse", a);
+    return true;
+  }
+
+  /** Un courriel du relais par la liaison de la porte : vrai s'il est parti, faux s'il est refusé, null sans réglage. */
+  async envoyerRelais(sujet, texte) {
+    const a = await this.ctx.storage.get("relais_adresse");
+    if (!a || !this.env.COURRIEL || !this.env.COURRIEL_DE) return null;
+    try {
+      await this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, text: texte.split("\n").map(francais).join("\n") });
+      return true;
+    } catch (e) {
+      // Ni l'adresse ni le texte ne sont journalisés.
+      console.error("relais des alertes de l'atelier, courriel en échec :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60));
+      return false;
+    }
+  }
+
+  /**
+   * Le relais des alertes de l'atelier, à chaque passe du déclencheur (src/alertes.js, relayerAlertesAtelier) ; `statut`
+   * celui de l'évaluation des alertes (0 : sans réponse ; null : pas d'évaluation). Un échec du déclencheur qui dure
+   * 15 minutes devient l'alerte « injoignable », levée à la première évaluation réussie. Puis, si une adresse est posée,
+   * un courriel pour les genres d'alerte apparus depuis le dernier envoi et pour ceux levés depuis ; rien d'autre. Un
+   * envoi refusé se reprend à la passe suivante. Une seule passe à la fois.
+   */
+  relayerAlertes(statut = null, maintenant = Date.now()) {
+    this.relais ??= this.relayer(statut, maintenant).finally(() => (this.relais = undefined));
+    return this.relais;
+  }
+
+  async relayer(statut, maintenant) {
+    const stock = this.ctx.storage;
+    if (typeof statut === "number") {
+      const d = (await stock.get("declencheur")) ?? { echec_depuis: null };
+      if (statut >= 200 && statut < 300) {
+        if (d.echec_depuis) await stock.put("declencheur", { echec_depuis: null, statut });
+        const alertes = (await stock.get("alertes")) ?? [];
+        if (alertes.some((a) => !a.resolue && a.quoi === INJOIGNABLE))
+          await stock.put("alertes", alertes.map((a) => (!a.resolue && a.quoi === INJOIGNABLE ? { ...a, resolue: maintenant } : a)));
+      } else {
+        const depuis = d.echec_depuis ?? maintenant;
+        await stock.put("declencheur", { echec_depuis: depuis, statut });
+        if (maintenant - depuis >= INJOIGNABLE_MS) await this.noterAlerte(INJOIGNABLE, `aucune réponse au déclencheur depuis le ${heureUtc(depuis)}`);
+      }
+    }
+    if (!(await stock.get("relais_adresse")) || !this.env.COURRIEL || !this.env.COURRIEL_DE) return { actif: false };
+    const enCours = ((await stock.get("alertes")) ?? []).filter((a) => !a.resolue);
+    const genres = [...new Set(enCours.map((a) => a.quoi))];
+    const avant = (await stock.get("relais_alertes"))?.genres ?? [];
+    const nouveaux = genres.filter((q) => !avant.includes(q));
+    const leves = avant.filter((q) => !genres.includes(q));
+    if (!nouveaux.length && !leves.length) return { actif: true, envoye: false };
+    const { sujet, texte } = courrielDuRelais({ nouvelles: enCours.filter((a) => nouveaux.includes(a.quoi)), leves, gel: Boolean(await this.gel()) });
+    const parti = await this.envoyerRelais(sujet, texte);
+    if (parti) await stock.put("relais_alertes", { genres, dernier: maintenant });
+    console.log(JSON.stringify({ evt: "relais_atelier", nouveaux, leves, envoye: Boolean(parti) }));
+    return { actif: true, envoye: Boolean(parti), nouveaux, leves };
   }
 
   async redemarrer() {

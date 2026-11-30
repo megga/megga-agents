@@ -74,9 +74,13 @@ test("le déclencheur demande l'évaluation à l'atelier, avec le jeton de MEGGA
   assert.equal(await evaluerAlertes({ ADMIN_TOKEN: "admin" }, null), null);
 
   const attendus = [];
+  const relais = [];
+  atelier.relayerAlertes = async (statut) => (relais.push(statut), "relayé");
   const env = { ADMIN_TOKEN: "admin", ATELIER: { jurisdiction: () => ({ getByName: () => atelier }) } };
   declencher({}, env, { waitUntil: (p) => attendus.push(p) });
-  assert.deepEqual(await Promise.all(attendus), [200, 200]);
+  // L'évaluation, le relais des alertes de l'atelier (avec le statut de l'évaluation), les recharges.
+  assert.deepEqual(await Promise.all(attendus), [200, "relayé", 200]);
+  assert.deepEqual(relais, [200]);
   // Après les alertes, les recharges sous le seuil (Stripe).
   assert.deepEqual(vues.slice(1).map((v) => v[1]), ["/atelier/alertes/evaluer", "/atelier/recharges/evaluer"]);
   assert.equal(await evaluerRecharges({ ADMIN_TOKEN: "admin" }, null), null);
