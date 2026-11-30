@@ -431,6 +431,20 @@ Sur l'accord de Julien (« Oui, les huit », point 4). Le banc `megga-agents-ban
 
 Une vingtaine de secondes sans atelier ; aucune alerte ensuite. Le vrai `GET /v1/events` (les genres, la date de début, les pages) a donc répondu à la requête de l'atelier, ce que seul le faux Stripe des essais avait fait jusque-là. R49 est levé.
 
+### 5.15 Le relais en service (30.11.2026)
+
+**Fusionné**, sur l'ordre de Julien (« Oui, les trois »), chaque PR avec sa CI entièrement verte et sa tête vérifiée : la PR 283 (`7e06a5f0`), la PR 284 (`640e74e5`), la PR 286 (`2e893e27`).
+
+**Déployé**, sur l'ordre exprès de Julien (« Oui, déploie »), après l'annonce de ce que le déploiement ferait à Four Seasons Properties et à `megga-estates` (aucune coupure ; leur liste d'alertes tenue par la nouvelle règle) : le flux `déployer` (run 46437405768, lancé à 14 h 18 UTC), en « garder ». Rien de l'image n'avait changé depuis son dernier déploiement (la phase 5, 5.10), ni la configuration des conteneurs. La porte étiquetée `2e893e277c65` sert tout le trafic dès 14 h 18 min 52 s UTC ; aucune image construite.
+
+**Vérifié**, sans adresse ni contenu affichés :
+- les trois applications de conteneurs inchangées (modifiées à 10 h 03 et 10 h 04 UTC, par la phase 5) : l'atelier une instance, l'Europe deux ;
+- l'atelier sur la nouvelle porte, sans gel ni alerte, son relais présent ; Four Seasons Properties et `megga-estates` sans alerte ;
+- l'adresse posée par Julien (`PUT /admin/atelier/relais`, lancé par lui), au journal de l'atelier sans l'adresse ; l'e-mail d'essai reçu par Julien : l'envoi depuis l'objet de l'atelier marche (ce que les essais ne pouvaient pas montrer) ; `relais.actif` vrai, aucun échec ;
+- dix minutes d'écoute de la porte, de 14 h 31 à 14 h 41 UTC : 16 événements, tous réussis, dont deux passes du déclencheur (l'évaluation des alertes et des recharges par l'atelier) ; aucune exception, erreur ni avertissement. Une première écoute, de 14 h 19 à 14 h 29 UTC, ne compte pas : sa lecture prenait chaque ligne pour un événement, et wrangler en écrit un sur plusieurs lignes ; elle n'a rien vu.
+
+**Décidé par Julien** le même jour : personne n'est prévenu de la coupure de la console pendant le gel ; la migration au plus tôt.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
