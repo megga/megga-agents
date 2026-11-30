@@ -28,14 +28,18 @@ function directe(db: DatabaseSync, dans: (f: (tx: Base) => Promise<unknown>) => 
 export function baseSqlite(chemin: string): Base {
   if (chemin !== ":memory:") mkdirSync(dirname(chemin), { recursive: true });
   const db = new DatabaseSync(chemin);
+  // Les réglages de l'option B (docs/base-cloudflare/phase-6.md, section 3.3 ; ceux du noyau, README 5.5). Sous Litestream
+  // (MEGGA_RECOPIE=1) seulement, et avant toute autre instruction : attendre un verrou au lieu d'échouer net. Litestream
+  // prend la base un instant (quand il commence à la suivre, à un point de contrôle) : le passage en WAL ci-dessous
+  // échouait pendant ce temps (mesuré par l'intégration continue). Hors de lui, le verrou reste celui d'aujourd'hui :
+  // next build, dont les ouvriers ouvrent ce fichier ensemble pour pré-rendre, casse quand ils s'attendent (mesuré,
+  // docs/base-cloudflare/phase-6-lot-2.md).
+  if (process.env.MEGGA_RECOPIE === "1") db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(chemin === ":memory:" ? "PRAGMA foreign_keys = ON;" : "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-  // Les réglages de l'option B (docs/base-cloudflare/phase-6.md, section 3.3 ; ceux du noyau, README 5.5) : le WAL sans
-  // fsync à chaque commit, les pages libérées remises à zéro. Sous Litestream (MEGGA_RECOPIE=1) seulement : attendre un
-  // verrou au lieu d'échouer net (un point de contrôle de Litestream le prend un instant), et lui seul mène les points de
-  // contrôle. Hors de lui, le verrou reste celui d'aujourd'hui : next build, dont les ouvriers ouvrent ce fichier ensemble
-  // pour pré-rendre, casse quand ils s'attendent (mesuré, docs/base-cloudflare/phase-6-lot-2.md).
+  // Le WAL sans fsync à chaque commit, les pages libérées remises à zéro ; sous Litestream, lui seul mène les points de
+  // contrôle.
   db.exec("PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;");
-  if (process.env.MEGGA_RECOPIE === "1") db.exec("PRAGMA busy_timeout = 5000; PRAGMA wal_autocheckpoint = 0;");
+  if (process.env.MEGGA_RECOPIE === "1") db.exec("PRAGMA wal_autocheckpoint = 0;");
 
   let file: Promise<unknown> = Promise.resolve();
   /** f passe quand tout ce qui a été lancé avant lui est fini, réussi ou non. */

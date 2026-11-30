@@ -65,6 +65,30 @@ describe("les réglages de SQLite", () => {
     return { libere: once(autre, "close") }; // dans un objet : une promesse rendue telle quelle serait attendue ici
   }
 
+  it("sous Litestream, l'ouverture attend aussi : le passage en WAL pendant qu'un autre lien tient la base", async () => {
+    // Ce que l'intégration continue a montré : une base neuve, que Litestream commence à suivre (il la passe en WAL et y crée
+    // ses tables) au moment où la console l'ouvre. Ici, un autre processus la tient en BEGIN EXCLUSIVE 400 ms.
+    vi.stubEnv("MEGGA_RECOPIE", "1");
+    const chemin = fichier();
+    const autre = spawn(process.execPath, [
+      "-e",
+      `const { DatabaseSync } = require("node:sqlite");
+       const db = new DatabaseSync(${JSON.stringify(chemin)});
+       db.exec("CREATE TABLE _essai (x); BEGIN EXCLUSIVE; INSERT INTO _essai VALUES (1);");
+       process.stdout.write("verrou\\n");
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+       db.exec("COMMIT");
+       db.close();`,
+    ]);
+    await once(autre.stdout, "data");
+    const t0 = Date.now();
+    const b = baseSqlite(chemin);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(100);
+    expect(await pragma(b, "journal_mode")).toBe("wal");
+    await once(autre, "close");
+    await b.fermer();
+  });
+
   it("sous Litestream, une écriture pendant qu'un autre lien tient le verrou attend, sans remonter SQLITE_BUSY", async () => {
     vi.stubEnv("MEGGA_RECOPIE", "1");
     const chemin = fichier();
