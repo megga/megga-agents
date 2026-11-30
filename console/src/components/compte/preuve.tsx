@@ -5,7 +5,7 @@ import { FENETRE, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
-import { EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse, PREUVE_MS } from "@/lib/preuve";
+import { EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { cn } from "@/lib/utils";
 import { useHabitsCompte } from "./habits";
@@ -14,14 +14,15 @@ import { useHabitsCompte } from "./habits";
 // identité »), dans une session déjà ouverte. D'abord le choix d'une méthode, en lignes : la clé d'accès, l'application
 // d'authentification, un code de secours (jamais au plancher : `secours` à false, la ligne n'y est pas). L'application seule
 // mène droit à son code. Puis le code, « Code reçu », avec « Autre méthode » à gauche quand il y en a une autre, « Annuler »
-// et « Valider » à droite ; un mauvais code fait trembler le champ, sans phrase (dite aux lecteurs d'écran, et écrite quand
-// le mouvement est réduit) ; une panne se dit en clair, comme une session fermée. Better Auth marque alors la session
-// (lib/auth.ts) : la clé ou le code de l'application la marquent forte (le plancher du clone), un code de secours seulement
-// prouvée. Un compte de clone sans clé ni application (`parCourriel`) reçoit un code à son courriel dès l'ouverture
-// (api/clone/preuve, docs/clone-agent/24), l'adresse masquée, et peut le renvoyer : au plancher aussi, sa seule preuve
-// (décision de Julien du 29.11.2026, Q6 de l'audit ; lib/clone-session.ts, preuvePlancher). La porte garde le compte de ses
-// essais : un code qui vaut encore n'est pas renvoyé à l'ouverture, un code mort est remplacé. Chaque ouverture repart de
-// zéro. `fait` suit une preuve réussie (refaire le geste, relire la page).
+// et « Valider » à droite ; un mauvais code fait trembler le champ, sans phrase (dite aux lecteurs d'écran ; le mouvement
+// réduit, la secousse s'efface et le trait rouge reste, comme la toile) ; une panne se dit en clair, comme une session
+// fermée. Better Auth marque alors la session (lib/auth.ts) : la clé ou le code de l'application la marquent forte (le
+// plancher du clone), un code de secours seulement prouvée. Un compte de clone sans clé ni application (`parCourriel`)
+// reçoit un code à son courriel dès l'ouverture (api/clone/preuve, docs/clone-agent/24), l'adresse masquée, et peut le
+// renvoyer : au plancher aussi, sa seule preuve (décision de Julien du 29.11.2026, Q6 de l'audit ; lib/clone-session.ts,
+// preuvePlancher). La route garde le compte de ses essais : un code qui vaut encore n'est pas renvoyé à l'ouverture, un
+// code mort est remplacé. Cinq mauvais codes d'affilée ferment la session, par l'application comme par courriel. Chaque
+// ouverture repart de zéro. `fait` suit une preuve réussie (refaire le geste, relire la page).
 
 /**
  * Dans l'admin, l'habit des fenêtres de la coquille Dossiers (la toile, .fen) : ses couleurs n'existent que sous .dossiers.
@@ -54,7 +55,7 @@ type Habit = typeof TOILE;
  */
 const ANCIEN: Habit = {
   ...TOILE,
-  fenetrePreuve: "flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-x-hidden overflow-y-auto rounded-[24px] p-6 text-[15px] leading-6 sm:max-w-[400px]",
+  fenetrePreuve: "flex max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-x-hidden overflow-y-auto rounded-[24px] p-6 text-[15px] leading-6 shadow-doux sm:max-w-[400px]",
   champCode: "h-[58px] w-full rounded-xl bg-hover pl-[0.5em] text-center text-[26px] leading-none font-medium tracking-[0.5em] text-ink outline-none aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--rouge,var(--accent))]",
   methode:
     "flex min-h-[68px] w-full items-center gap-3.5 rounded-[18px] bg-hover px-3.5 py-3 text-left text-ink transition-[background-color,scale] duration-200 hover:bg-line active:scale-[0.985] aria-busy:cursor-default aria-busy:bg-line",
@@ -68,14 +69,6 @@ const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
 type Etape = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
 /** Le code par courriel parti : à quelle adresse (la porte la dit), et s'il en remplaçait un autre. */
 type Envoi = { courriel: string; renvoye: boolean };
-
-/**
- * L'heure de la dernière preuve donnée dans cette page qui vaut au plancher (la clé, l'application, le code par courriel ;
- * jamais un code de secours). Comme la toile (`prouve`), une carte au plancher ne la redemande pas pendant 10 minutes ; celle
- * de la connexion ne compte pas : la carte demande la sienne, qui tient lieu de confirmation.
- */
-let preuveDonneeLe = 0;
-export const preuveDonneeRecemment = (maintenant = Date.now()) => maintenant - preuveDonneeLe < PREUVE_MS;
 
 /** Un code de secours tel que Better Auth le garde (cinq signes, un tiret, cinq signes) : sans espaces, le tiret remis s'il manque. */
 function codeSecours(saisi: string): string {
@@ -116,8 +109,7 @@ export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS
           occupe={occupe}
           setOccupe={setOccupe}
           fermer={fermer}
-          reussie={async (auPlancher) => {
-            if (auPlancher) preuveDonneeLe = Date.now();
+          reussie={async () => {
             fermer();
             await fait();
           }}
@@ -137,8 +129,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
   occupe: boolean;
   setOccupe: (o: boolean) => void;
   fermer: () => void;
-  /** La preuve donnée ; `auPlancher` : elle vaut au plancher (tout sauf un code de secours). */
-  reussie: (auPlancher: boolean) => Promise<void>;
+  reussie: () => Promise<void>;
 }) {
   const methodes: Etape[] = [...(facteurs.cle ? (["cle"] as const) : []), ...(facteurs.code ? (["appli"] as const) : []), ...(facteurs.code && secoursPermis ? (["secours"] as const) : [])];
   const depart: Etape = methodes.length === 0 ? (parCourriel ? "mail" : "aucun") : methodes.length === 1 && methodes[0] === "appli" ? "appli" : "choix";
@@ -196,10 +187,12 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     secouer();
   }
 
-  /** La session fermée (expirée, ou close après cinq mauvais codes) : dite ici, et par-dessus dans le logiciel du clone. */
-  function expiree() {
-    setErreur(TC.sessionExpiree);
-    window.dispatchEvent(new Event(EVENEMENT_SESSION_EXPIREE));
+  /**
+   * La session fermée (expirée, ou close après cinq mauvais codes) : le logiciel du clone l'annonce par-dessus (SessionExpiree,
+   * qui le prend à son compte) ; ailleurs, la fenêtre la dit.
+   */
+  function fermee() {
+    if (window.dispatchEvent(new Event(EVENEMENT_SESSION_EXPIREE, { cancelable: true }))) setErreur(TC.sessionExpiree);
   }
 
   function aller(e: Etape) {
@@ -211,9 +204,9 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
   }
 
   /**
-   * Le code par courriel. À l'ouverture, la porte garde celui qui vaut encore, sans rien renvoyer ; « Renvoyer le code », ou
-   * un code mort (expiré, ou après ses essais), en demandent un neuf, qui remplace l'autre. Un code mort garde la secousse
-   * et sa raison ; la ligne sous le titre dit le nouvel envoi.
+   * Le code par courriel. À l'ouverture, la route garde celui qui vaut encore, sans rien renvoyer ; « Renvoyer le code », ou
+   * un code mort (expiré, ou déjà donné ailleurs), en demandent un neuf, qui remplace l'autre. Parti, le champ repart vide
+   * et sans trait rouge ; la ligne sous le titre dit le nouvel envoi.
    */
   async function envoyerCode(motif: "ouverture" | "renvoi" | "mort") {
     if (envoiEnRoute) return;
@@ -228,10 +221,11 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
         signal: AbortSignal.timeout(20_000),
       });
       const c = (await r.json().catch(() => ({}))) as { courriel?: unknown; erreur?: string };
-      if (r.status === 401) return expiree();
+      if (r.status === 401) return fermee();
       if (!r.ok || typeof c.courriel !== "string") return setErreur(c.erreur ?? TC.erreurGenerale);
       setEnvoi({ courriel: c.courriel, renvoye: motif !== "ouverture" });
       setCode("");
+      setRaison(null);
       champ.current?.focus();
     } catch {
       setErreur(TC.erreurGenerale);
@@ -240,7 +234,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     }
   }
 
-  // Un compte sans clé ni application : le code part dès l'ouverture (ou la porte garde celui qui vaut encore).
+  // Un compte sans clé ni application : le code part dès l'ouverture (ou la route garde celui qui vaut encore).
   useEffect(() => {
     if (depart !== "mail") return;
     // Hors du rendu, une fois : une ouverture montée deux fois n'envoie qu'un code.
@@ -269,7 +263,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
       setEtape("choix");
       return setErreur(TS.erreurCle);
     }
-    await reussie(true);
+    await reussie();
   }
 
   async function valider(e: React.FormEvent) {
@@ -282,7 +276,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     if (!v) return rate(null);
     setErreur(null);
     setOccupe(true);
-    let issue: "bon" | "faux" | "mort" | "fermee" | "panne" = "panne";
+    let issue: "bon" | "faux" | "mort" | "fermee" | "trop" | "panne" = "panne";
     let texte: string | null = null;
     try {
       if (etape === "mail") {
@@ -299,20 +293,35 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
         const options = { fetchOptions: { signal: AbortSignal.timeout(20_000) } };
         const { error } = etape === "secours" ? await authClient.twoFactor.verifyBackupCode({ code: v, ...options }) : await authClient.twoFactor.verifyTotp({ code: v, ...options });
         // Seuls ces deux codes disent un mauvais code ; sans session (401, faute du cookie de double authentification), la
-        // session est fermée ; le reste est une panne.
-        issue = !error ? "bon" : error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE" ? "faux" : error.status === 401 ? "fermee" : "panne";
+        // session est fermée ; trop d'essais en peu de temps (429) se disent ; le reste est une panne.
+        issue = !error
+          ? "bon"
+          : error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE"
+            ? "faux"
+            : error.status === 401
+              ? "fermee"
+              : error.status === 429
+                ? "trop"
+                : "panne";
       }
     } catch {
       issue = "panne";
     } finally {
       setOccupe(false);
     }
-    if (issue === "bon") return reussie(etape !== "secours");
-    if (issue === "fermee") return expiree();
+    if (issue === "bon") return reussie();
+    if (issue === "fermee") return fermee();
+    if (issue === "trop") return setErreur(TC.erreurTropDeDemandes);
     if (issue === "faux" || issue === "mort") {
       rate(texte ?? TS.erreurCode);
-      // Expiré, ou après ses essais : un code neuf part (la toile : « Nouveau code envoyé à »).
-      if (issue === "mort") void envoyerCode("mort");
+      // Expiré : un code neuf part (la toile : « Nouveau code envoyé à »).
+      if (issue === "mort") return void envoyerCode("mort");
+      // Au cinquième mauvais code de l'application ou de secours, Better Auth ferme la session sans que sa réponse le dise
+      // (lib/auth.ts) : elle se relit.
+      if (etape !== "mail") {
+        const { data, error } = await authClient.getSession().catch(() => ({ data: undefined, error: true }));
+        if (!error && !data) fermee();
+      }
       return;
     }
     setErreur(texte ?? TC.erreurGenerale);
@@ -372,10 +381,10 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
                 setCode(e.target.value);
                 setRaison(null);
               }}
-              className={cn(h.champCode, etape === "secours" && "pl-[0.16em] text-[22px] tracking-[0.16em]")}
+              // leading-none redit : cn retire une hauteur de ligne suivie d'une taille de texte.
+              className={cn(h.champCode, etape === "secours" && "pl-[0.16em] text-[22px] leading-none tracking-[0.16em]")}
             />
-            {/* La raison d'un mauvais code : aux lecteurs d'écran ; écrite aussi quand le mouvement est réduit (pas de secousse). */}
-            <span role="alert" className={raison ? `sr-only motion-reduce:not-sr-only ${h.erreur}` : "sr-only"}>
+            <span role="alert" className="sr-only">
               {raison}
             </span>
           </div>

@@ -20,7 +20,7 @@ export const CARTE = "flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-t
 export const TITRE_BLOC = "m-0 text-[16px] leading-[22px] font-medium text-c-texte";
 /** Un champ dans une carte (la toile, .r-champ) : le fond de la page, sans liseré ; un léger trait au clavier seulement. */
 export const CHAMP =
-  "h-11 rounded-[10px] border-0 bg-c-fond px-3.5 text-[14.5px] text-c-texte shadow-none placeholder:text-c-texte-3 focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]";
+  "h-11 rounded-[10px] border-0 bg-c-fond px-3.5 text-[14.5px] text-c-texte shadow-none placeholder:text-c-texte-3 focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]";
 /** L'étiquette d'un champ. */
 export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 

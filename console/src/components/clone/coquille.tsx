@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { retenirCompteOnglet } from "./compte-onglet";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -117,6 +118,8 @@ export function Coquille({
       // le stockage refusé : rien n'y est gardé
     }
   }, [utilisateur]);
+  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
+  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();

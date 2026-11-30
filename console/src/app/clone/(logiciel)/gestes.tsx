@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
@@ -14,12 +15,12 @@ import { TC } from "@/lib/textes-clone";
 
 /** Une lecture qui ne lève jamais : null sur une panne, un refus ou un corps illisible. */
 export async function lireJson<T>(chemin: string): Promise<T | null> {
-  const r = await fetch(chemin, { cache: "no-store" }).catch(() => null);
+  const r = await fetch(chemin, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   return r?.ok ? ((await r.json().catch(() => null)) as T | null) : null;
 }
 
 export async function poster(chemin: string, corps: unknown): Promise<{ ok: boolean; corps: Record<string, unknown> }> {
-  const r = await fetch(chemin, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+  const r = await fetch(chemin, { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
   return { ok: !!r?.ok, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
@@ -257,7 +258,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
-                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
+                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
                 />
                 <button
                   type="button"

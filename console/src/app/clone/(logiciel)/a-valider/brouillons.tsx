@@ -86,7 +86,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
         maxLength={8000}
         rows={Math.min(14, Math.max(5, texte.split("\n").length + 1))}
         onChange={(e) => setTexte(e.target.value)}
-        className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
+        className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
       />
       <span role="status" className={souci ? "text-[14px] text-c-texte-2" : "sr-only"}>
         {souci}

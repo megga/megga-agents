@@ -6,7 +6,7 @@ import { POST as routeAppareils } from "@/app/api/clone/activite/route";
 import { POST as routeSecours } from "@/app/api/clone/codes-secours/route";
 import { POST as routeMotDePasse } from "@/app/api/clone/mot-de-passe/route";
 import { POST as routeNom } from "@/app/api/clone/nom/route";
-import { POST as routePreuve } from "@/app/api/clone/preuve/route";
+import { GET as routePreuveFacteurs, POST as routePreuve } from "@/app/api/clone/preuve/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
@@ -135,7 +135,7 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(cookie) })).rejects.toMatchObject(refusSansPreuve);
   });
 
-  it("un code qui vaut encore n'est pas renvoyé ; « Renvoyer le code » en envoie un neuf ; un code mort le dit", async () => {
+  it("un code qui vaut encore n'est pas renvoyé ; « Renvoyer le code » en envoie un neuf ; un code expiré le dit", async () => {
     const { cookie } = await inscrire();
     const envoyer = async (corps: Record<string, unknown> = {}) => (await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer", ...corps })).json();
     const verifier = async (code: string) => {
@@ -146,22 +146,45 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     const avant = etat.courriels.length;
     expect(await envoyer()).toEqual({ courriel: COURRIEL });
     expect(etat.courriels).toHaveLength(avant + 1);
+    const premier = dernier();
     // La fenêtre rouverte : le même code, sans courriel de plus.
     expect(await envoyer()).toEqual({ courriel: COURRIEL, deja: true });
     expect(etat.courriels).toHaveLength(avant + 1);
     // Renvoyer : un code neuf, qui remplace l'autre.
     expect(await envoyer({ renvoyer: true })).toEqual({ courriel: COURRIEL });
     expect(etat.courriels).toHaveLength(avant + 2);
-    const code = dernier();
-    const faux = code === "000000" ? "000001" : "000000";
-    // Quatre mauvais codes le disent ; le cinquième dit aussi que le code est mort, et le bon ne vaut plus.
-    for (let i = 0; i < 4; i++) expect(await verifier(faux)).toEqual({ erreur: TC.erreurCode });
-    expect(await verifier(faux)).toEqual({ erreur: TC.erreurCode, mort: true });
-    expect(await verifier(code)).toEqual({ erreur: TC.erreurCode, mort: true });
-    // Mort, il n'est plus gardé : l'envoi suivant en fait partir un neuf, qui prouve.
+    const second = dernier();
+    if (premier !== second) expect(await verifier(premier)).toEqual({ erreur: TC.erreurCode });
+    // Expiré, le bon code le dit (mort) ; l'envoi suivant en fait partir un neuf, qui prouve et remet les essais à zéro.
+    await etat.db.ecrire("UPDATE clone_code SET expire_le = ?", new Date(Date.now() - 1000).toISOString());
+    expect(await verifier(second)).toEqual({ erreur: TC.erreurCode, mort: true });
     expect(await envoyer()).toEqual({ courriel: COURRIEL });
     expect(etat.courriels).toHaveLength(avant + 3);
     expect(await verifier(dernier())).toBeNull();
+    expect(Number((await etat.db.un<{ n: unknown }>('SELECT "echecsPreuve" AS n FROM session'))?.n ?? 0)).toBe(0);
+  });
+
+  it("cinq mauvais codes d'affilée par courriel ferment la session, comme ceux de l'application", async () => {
+    const { cookie } = await inscrire();
+    await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer" });
+    const faux = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0] === "000000" ? "000001" : "000000";
+    for (let i = 0; i < 4; i++) {
+      const r = await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux });
+      expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurCode }]);
+    }
+    expect((await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux })).status).toBe(401);
+    expect(await vivante(cookie)).toBe(false);
+    expect(porte.appels.map((a) => a.chemin)).toContain("/interne/revoquer");
+    expect(genres()).toContain("codes_faux");
+  });
+
+  it("ce que le compte peut donner comme preuve, lu à l'instant", async () => {
+    const lire = (cookie: string) => routePreuveFacteurs(new Request("http://localhost/api/clone/preuve", { headers: { cookie } }));
+    const { cookie } = await inscrire();
+    expect(await (await lire(cookie)).json()).toEqual({ facteurs: { cle: false, code: false } });
+    const { cookie: apres } = await poserDouble(cookie);
+    expect(await (await lire(apres)).json()).toEqual({ facteurs: { cle: false, code: true } });
+    expect((await lire("")).status).toBe(401);
   });
 
   it("un courriel qui ne part pas emporte son code : l'envoi suivant en fait partir un", async () => {
