@@ -228,14 +228,6 @@ export async function imageDuClone(titulaire: string, chemin: string, env: Env =
   return octets.byteLength > 0 && octets.byteLength <= 400_000 ? { type, octets } : null;
 }
 
-/**
- * La session de la porte d'un titulaire, pour un appel que la console ne fait pas elle-même (CopilotKit et son agent AG-UI,
- * lot C2.3) : elle reste côté serveur, jamais dans le navigateur.
- */
-export function sessionDuClone(titulaire: string, env: Env = process.env): Promise<string> {
-  return sessionDe(titulaire, env);
-}
-
 /** Tout ce que le clone garde de son titulaire, lisible (GET /export de la porte). */
 export function exporterALaPorte(titulaire: string, env: Env = process.env): Promise<unknown> {
   return auClone(titulaire, "/export", undefined, env);

@@ -3,6 +3,7 @@ import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // La sécurité d'un clone (décision de Thomas du 26.11.2026, le plancher) : le titulaire pose une clé d'accès juste après
 // l'inscription, se connecte avec elle, pose la double authentification (le code lu dans l'application, calculé ici d'après
@@ -97,7 +98,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
   await page.getByRole("button", { name: /^Clé d'accès/ }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Compte et sécurité, depuis les Réglages : la clé est là.
   await page.getByRole("link", { name: "Réglages" }).click();
@@ -132,8 +134,6 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await expect(page).toHaveURL(`${APP}/clone`);
 
   // Une proposition à valider : la fin de l'accueil, les mails en « Proposer », un mail préparé.
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
   await page.goto(`${APP}/clone/autonomie`);
   const jauge = page.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Proposer" }).click();

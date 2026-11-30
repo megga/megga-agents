@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des mains Google (lot C4.2) : le titulaire branche Gmail, autorise les actions dans Mes comptes, valide un
 // mail (signé, avec sa signature à l'aperçu), l'annule dans sa fenêtre, en valide un autre qui part vraiment chez le faux
@@ -71,9 +72,8 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Mes comptes : Gmail branché en lecture, puis l'autorisation d'agir, donnée par le titulaire lui-même.
   await page.goto(`${APP}/clone/comptes`);

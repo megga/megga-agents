@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Apprendre (docs/clone-agent/20-learning.md) : l'écran du mode Learning, d'après la toile du logiciel. Un titulaire branche
 // Gmail sur la boîte synthétique « camille », ouvre Apprendre, répond à une séance de questions (une réponse trop courte, un
@@ -71,7 +72,8 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Gmail branché par l'accueil : le jeu lira la boîte synthétique.
   const fil = page.getByTestId("fil-accueil-clone");

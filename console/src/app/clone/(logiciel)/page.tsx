@@ -1,35 +1,29 @@
+import { redirect } from "next/navigation";
 import { Panne } from "@/components/clone/etats";
 import { EnTeteConversation } from "@/components/clone/fil";
-import { auClone } from "@/lib/clone";
-import type { EtatAccueil } from "@/lib/clone-accueil";
 import { gardeClone } from "@/lib/clone-garde";
-import { profilDuClone } from "@/lib/clone-profil";
+import { etatDuClone, profilDuClone } from "@/lib/clone-profil";
 import { ID_OUTIL } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
-import { AccueilClone } from "./accueil";
 import { Conversation } from "./conversation";
 
-// L'espace du clone : l'accueil tant qu'il n'est pas terminé (lot C2.3), puis la conversation avec le clone (lot C1.5b), dans
-// le même fil, sous la pastille du clone (toile, Main). ?compte= : le retour du branchement d'un compte Google ; ?outils= et
-// ?service= : celui de la connexion d'une application, partie de sa carte dans la conversation.
+// L'espace du clone : la conversation avec le clone (lot C1.5b), sous la pastille du clone (toile, Main). L'onboarding passe
+// avant (lot 6 de l'audit) : l'entrée du logiciel, où mènent la connexion et la première protection, y reprend tant qu'il
+// n'est pas fini, à sa dernière question ; les autres écrans restent ouverts (Q18 : jamais imposé). L'accueil
+// conversationnel n'est plus (Q12).
+// ?outils= et ?service= : le retour de la connexion d'une application, partie de sa carte dans la conversation.
 export default async function EspaceClone({ searchParams }: PageProps<"/clone">) {
   const e = await gardeClone();
-  const { compte, outils, service } = await searchParams;
-  // La porte injoignable : un souci, jamais la conversation payante à la place de l'accueil gratuit.
-  const accueil = await auClone<EtatAccueil>(e.lien.titulaire, "/accueil").catch(() => null);
-  const retour = compte === "branche" || compte === "refuse" || compte === "erreur" ? compte : null;
+  const { outils, service } = await searchParams;
+  // La porte injoignable : un souci, jamais une conversation qui ne répondrait pas.
+  const etat = await etatDuClone(e.lien.titulaire);
+  if (etat && etat.termine !== true) redirect("/clone/premiers-pas");
   const retourOutils = outils === "branche" || outils === "refuse" || outils === "erreur" ? outils : null;
   const serviceRetour = typeof service === "string" && ID_OUTIL.test(service) ? service : null;
   return (
     <>
       <EnTeteConversation />
-      {!accueil ? (
-        <Panne texte={TC.conversationIndisponible} />
-      ) : !accueil.termine ? (
-        <AccueilClone etatInitial={accueil} retour={retour} />
-      ) : (
-        <Conversation retour={retourOutils} service={serviceRetour} />
-      )}
+      {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation retour={retourOutils} service={serviceRetour} />}
     </>
   );
 }

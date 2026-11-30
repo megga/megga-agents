@@ -6,7 +6,8 @@ import { origines } from "@/lib/hotes";
 
 // Le retour de l'écran de consentement d'un fournisseur (Google au lot C2.3, Microsoft au lot C4.5 du clone) : l'adresse
 // déclarée chez lui (docs/clone-agent/15). Le code et l'état vont à la porte, au nom du titulaire de la session : l'état n'y
-// vaut que pour lui, une fois, 10 minutes. Puis retour à l'espace du clone, qui dit seulement si c'est branché.
+// vaut que pour lui, une fois, 10 minutes. Puis retour à Mes comptes, qui dit seulement si c'est branché : depuis que
+// l'accueil conversationnel n'est plus (lot 6 de l'audit, Q12), c'est le seul écran d'où une boîte se connecte.
 
 /** L'adresse de l'espace client (app.megga.ai), jamais celle de l'admin (console.megga.ai). */
 const espace = (requete: Request) => origines().app ?? new URL(requete.url).origin;
@@ -20,10 +21,9 @@ export const temoinRetour = (f: Fournisseur, depuisComptes: boolean) =>
 
 export async function retourCompte(requete: Request, f: Fournisseur): Promise<Response> {
   const effacer = temoinRetour(f, false);
-  /** Retour à l'espace, ou à Mes comptes si l'on en est parti (le témoin posé par le lien), qui s'efface. */
+  /** Retour à Mes comptes ; le témoin posé par le lien s'efface. */
   const vers = (resultat: "branche" | "refuse" | "erreur") => {
-    const depuisComptes = (requete.headers.get("cookie") ?? "").split(/;\s*/).includes(`${RETOUR_TEMOIN}=comptes`);
-    const u = new URL(depuisComptes ? "/clone/comptes" : "/clone", espace(requete));
+    const u = new URL("/clone/comptes", espace(requete));
     u.searchParams.set("compte", resultat);
     return new Response(null, { status: 303, headers: { location: u.toString(), "set-cookie": effacer } });
   };

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
 // synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
@@ -71,7 +72,8 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Mes sources, avant tout compte (Q12 de l'audit : sur la page de leur application, l'adresse d'avant y mène) : un seul
   // lien par service à brancher, même quand deux cartes en dépendent (Gmail).

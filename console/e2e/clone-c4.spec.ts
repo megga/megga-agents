@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des écrans de C4.1 (docs/clone-agent/18-plan-c4.md) : le clone prépare des actions (le faux modèle appelle
 // l'outil demandé, « OUTIL nom {…} »), le titulaire les lit dans « À valider » (l'action en mots, ce qui l'a provoquée,
@@ -72,14 +73,13 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
 
   // Rien à valider encore ; puis la fin de l'accueil, et les mails en « Proposer ».
   await page.goto(`${APP}/clone/a-valider`);
   await expect(page.getByText("Rien à valider.")).toBeVisible();
   await page.goto(`${APP}/clone`);
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
   await page.goto(`${APP}/clone/autonomie`);
   const jauge = page.getByTestId("jauge-mails");
   await jauge.getByRole("radio", { name: "Proposer" }).click();

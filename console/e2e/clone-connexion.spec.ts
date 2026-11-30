@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { fenetre } from "./fenetre";
+import { passerPremiersPas } from "./premiers-pas";
 
 // Connecter une application depuis la conversation : le clone propose le service dont la demande a besoin (le faux modèle
 // appelle l'outil demandé, « OUTIL proposer_connexion {…} »), sa carte arrive avec la réponse, « Connecter » ouvre la
@@ -62,10 +63,9 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
+  // L'onboarding avant le logiciel (lot 6).
+  await passerPremiersPas(page, APP);
   // La fin de l'accueil : la conversation.
-  await dire(page, "C'est tout.", false);
-  await expect(page.getByTestId("fil-accueil-clone")).toHaveCount(0, { timeout: 30_000 });
 
   // Deux propositions : un service du catalogue (son logo officiel), un service d'essai (sans logo connu : son initiale).
   await dire(page, 'OUTIL proposer_connexion {"service":"notion"}');
