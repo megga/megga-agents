@@ -157,10 +157,9 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await capture(page, "securite-preuve");
   await ouverte.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
   await expect(ouverte).toHaveCount(0);
-  await expect(carte.getByText("Identité confirmée. Validez de nouveau.")).toBeVisible();
 
-  // De nouveau : la session neuve, forte, part à la porte avec la validation, et le mail part.
-  await carte.getByRole("button", { name: "Envoyer" }).click();
+  // La preuve faite, le geste repart seul (comme la toile) : la session neuve, forte, part à la porte avec la validation,
+  // et le mail part, sans second clic.
   await expect(carte).toHaveCount(0);
   expect(erreurs).toEqual([]);
 });

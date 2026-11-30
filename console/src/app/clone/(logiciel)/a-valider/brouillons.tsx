@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BOUTON2_FEN } from "@/components/clone/styles";
 import { type Brouillon, nomDe } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { cadre, PLEIN, poster } from "../gestes";
+import { cadre, OCCUPE, PLEIN, poster } from "../gestes";
 
 // Les brouillons du premier service (lot C3.4, docs/clone-agent/03), dans À valider (Q12 de l'audit) : des réponses à des
 // mails qui attendent, écrites par le clone. Le texte se corrige sur place. Rien ne part : le titulaire copie le brouillon et
@@ -16,6 +16,7 @@ export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> 
   const [occupe, setOccupe] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const preparer = async () => {
+    if (occupe) return;
     // L'attente se voit sur le bouton (« Préparation en cours »).
     setNote(null);
     setOccupe(true);
@@ -34,13 +35,13 @@ export function PreparerBrouillons({ relire }: { relire: () => Promise<unknown> 
     <div className={cadre} data-testid="preparer">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <b className="min-w-0 text-[15px] font-medium">{TC.premierService}</b>
-        <button type="button" className={PLEIN} disabled={occupe} onClick={() => void preparer()}>{occupe ? TC.preparation : TC.preparer}</button>
+        <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => void preparer()}>
+          {occupe ? TC.preparation : TC.preparer}
+        </button>
       </div>
-      {note && (
-        <span role="status" className="text-[14px] text-c-texte-2">
-          {note}
-        </span>
-      )}
+      <span role="status" className={note ? "text-[14px] text-c-texte-2" : "sr-only"}>
+        {note}
+      </span>
     </div>
   );
 }
@@ -55,6 +56,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (minuteur.current && clearTimeout(minuteur.current)), []);
   const agir = async (geste: "garde" | "ecarte") => {
+    if (occupe) return;
     setSouci(null);
     setOccupe(true);
     try {
@@ -79,19 +81,18 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
       </div>
       <textarea
         value={texte}
+        readOnly={occupe}
         aria-label={b.sujet}
         maxLength={8000}
         rows={Math.min(14, Math.max(5, texte.split("\n").length + 1))}
         onChange={(e) => setTexte(e.target.value)}
         className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
       />
-      {souci && (
-        <span role="status" className="text-[14px] text-c-texte-2">
-          {souci}
-        </span>
-      )}
+      <span role="status" className={souci ? "text-[14px] text-c-texte-2" : "sr-only"}>
+        {souci}
+      </span>
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" className="mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte" disabled={occupe} onClick={() => void agir("ecarte")}>
+        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void agir("ecarte")}>
           {TC.ecarter}
         </button>
         <button
@@ -118,7 +119,7 @@ export function CarteBrouillon({ brouillon: b, relire }: { brouillon: Brouillon;
         {b.etat === "garde" && texte.trim() === b.texte.trim() ? (
           <span className="inline-flex h-9 items-center px-1 text-[14px] font-medium text-c-texte-2">{TC.garde}</span>
         ) : (
-          <button type="button" className={PLEIN} disabled={occupe || !texte.trim()} onClick={() => void agir("garde")}>
+          <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} disabled={!texte.trim()} onClick={() => void agir("garde")}>
             {TC.garder}
           </button>
         )}

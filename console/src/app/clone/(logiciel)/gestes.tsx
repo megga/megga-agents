@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
@@ -23,7 +23,23 @@ export async function poster(chemin: string, corps: unknown): Promise<{ ok: bool
   return { ok: !!r?.ok, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
-/** Une confirmation avant chaque geste : la question, Annuler (ou un autre mot pour renoncer), et le geste, à droite. */
+/**
+ * Une relecture dont seule la dernière demandée s'applique : des gestes au clic peuvent se croiser, et une réponse ancienne
+ * arrivée tard ne ramène jamais un état dépassé.
+ */
+export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () => Promise<void> {
+  const derniere = useRef(0);
+  return useCallback(async () => {
+    const n = ++derniere.current;
+    const v = await lireJson<T>(chemin);
+    if (v && n === derniere.current) appliquer(v);
+  }, [chemin, appliquer]);
+}
+
+/** Un bouton occupé par son geste : aria-disabled, pas disabled, pour que le focus y reste pendant l'attente et après un refus. */
+export const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
+
+/** Une confirmation avant un geste qui retire, déconnecte, connecte, annule ou engage : la question, Annuler (ou un autre mot pour renoncer), et le geste, à droite. */
 export function Confirmer({
   question,
   action,
@@ -114,11 +130,15 @@ export function BrancherCompte({
   );
 }
 
-/** Une mission proposée : l'accepter ou la refuser, d'un clic (le bouton poussé est la réponse). */
+/**
+ * Une mission proposée : l'accepter ou la refuser, d'un clic (le bouton poussé est la réponse). Comme dans À valider :
+ * Accepter à droite, Refuser discret à gauche.
+ */
 function GesteMission({ mission, relire }: { mission: Portrait["missions"][number]; relire: () => Promise<unknown> }) {
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   const decider = async (valeur: "acceptee" | "refusee") => {
+    if (occupe) return;
     setOccupe(true);
     setSouci(null);
     try {
@@ -129,10 +149,18 @@ function GesteMission({ mission, relire }: { mission: Portrait["missions"][numbe
     }
   };
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={CONTOUR} disabled={occupe} onClick={() => void decider("refusee")}>{TC.refuser}</button>
-      <button type="button" className={PLEIN} disabled={occupe} onClick={() => void decider("acceptee")}>{TC.accepter}</button>
-      {souci && <span className={SOUCI}>{souci}</span>}
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
+        <button type="button" aria-disabled={occupe} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void decider("refusee")}>
+          {TC.refuser}
+        </button>
+        <button type="button" aria-disabled={occupe} className={`${PLEIN} ${OCCUPE}`} onClick={() => void decider("acceptee")}>
+          {TC.accepter}
+        </button>
+      </div>
+      <span role="status" className={souci ? SOUCI : "sr-only"}>
+        {souci}
+      </span>
     </div>
   );
 }
@@ -194,7 +222,8 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
     setSouci(null);
     try {
       const r = await poster("/api/clone/portrait", { genre: e.ligne.genre, id: e.ligne.id, valeur });
-      if (r.ok) setEdition(null);
+      // Gardée : la correction se ferme (elle seule ; aucune autre ne s'ouvre pendant l'envoi).
+      if (r.ok) setEdition((cur) => (cur && cur.ligne.id === e.ligne.id && cur.ligne.genre === e.ligne.genre ? null : cur));
       else setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
       await relire();
     } finally {
@@ -225,9 +254,15 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
                 />
-                <button type="button" className={CONTOUR} disabled={envoi} onClick={() => setEdition(null)}>{TC.annuler}</button>
-                <button type="submit" className={PLEIN} disabled={envoi || !edition.valeur.trim()}>{TC.enregistrer}</button>
-                {souci && <span className={"w-full " + SOUCI}>{souci}</span>}
+                <button type="button" aria-disabled={envoi} className={`${CONTOUR} ${OCCUPE}`} onClick={() => !envoi && setEdition(null)}>
+                  {TC.annuler}
+                </button>
+                <button type="submit" aria-disabled={envoi} className={`${PLEIN} ${OCCUPE}`} disabled={!edition.valeur.trim()}>
+                  {TC.enregistrer}
+                </button>
+                <span role="status" className={souci ? "w-full " + SOUCI : "sr-only"}>
+                  {souci}
+                </span>
               </form>
             ) : (
               <div key={`${l.genre}-${l.id}`} className="group flex flex-wrap items-start gap-x-2 gap-y-1 rounded-xl px-2 py-1.5 hover:bg-c-eleve">
@@ -235,7 +270,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 {l.source && <span className="flex-none text-[12.5px] text-c-texte-3">{l.source}</span>}
                 {l.aConfirmer && <span className="flex-none text-[12.5px] font-medium text-c-texte-2">{TC.aConfirmer}</span>}
                 {l.genre === "mission" && missionDe(l.id)?.etat === "acceptee" && <span className="flex-none text-[12.5px] font-semibold">{TC.acceptee}</span>}
-                <span className="flex flex-none gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
+                <span className={`flex flex-none gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 ${envoi ? "invisible" : ""}`}>
                   {l.valeur !== null && (
                     <button type="button" className="text-[13px] font-medium text-c-texte-2 hover:text-c-texte" onClick={() => setEdition({ ligne: l, valeur: l.valeur ?? "" })}>
                       {TC.corriger}
@@ -256,7 +291,9 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
           )}
         </div>
       ))}
-      {souci && !edition && <span className={SOUCI}>{souci}</span>}
+      <span role="status" className={souci && !edition ? SOUCI : "sr-only"}>
+        {edition ? null : souci}
+      </span>
       <Confirmer
         question={TC.retirerConfirmer}
         action={TC.retirer}
@@ -274,49 +311,62 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
 
 /**
  * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Un choix s'applique au clic, sans
- * confirmation (règle de Julien du 26.11.2026 pour l'autonomie) ; les choix partent l'un après l'autre, dans l'ordre. Un
- * refus de la porte ramène la jauge au dernier réglage gardé et le dit. Elle part du réglage enregistré.
+ * confirmation (règle de Julien du 26.11.2026 pour l'autonomie). Un seul envoi à la fois : un choix fait pendant l'envoi
+ * part à sa suite (seul le dernier d'une rafale part). Au clavier, les flèches s'arrêtent aux bouts : jamais d'« Observer »
+ * à « Agir » d'une flèche. La jauge montre le réglage gardé par la porte ; un refus l'y ramène et le dit.
  */
-export function Jauge({ domaine, etat, relire }: {
+export function Jauge({ domaine, enregistre, garder, relire }: {
   domaine: string;
-  etat: EtatAccueil;
+  /** Le réglage gardé par la porte. */
+  enregistre: Niveau | null;
+  /** Les curseurs que la porte renvoie après un réglage. */
+  garder: (autonomie: EtatAccueil["autonomie"]) => void;
+  /** Relire l'état, quand la réponse ne dit pas ce qui est gardé (une panne, un refus). */
   relire: () => Promise<unknown>;
 }) {
-  const enregistre = etat.autonomie[domaine] ?? null;
-  const [choix, setChoix] = useState<Niveau | null>(enregistre);
+  // Le choix montré tant que la porte ne l'a pas gardé.
+  const [attente, setAttente] = useState<Niveau | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
-  // Le dernier réglage que la porte a gardé, les choix encore en route, et leur file.
-  const garde = useRef<Niveau | null>(enregistre);
-  const enRoute = useRef(0);
-  const file = useRef<Promise<void>>(Promise.resolve());
+  // Le dernier choix voulu, pas encore parti ; et l'envoi en route.
+  const voulu = useRef<Niveau | null>(null);
+  const enRoute = useRef(false);
   const nomDomaine = TC.domaines[domaine] ?? domaine;
-  const choisir = (niveau: Niveau) => {
-    if (niveau === choix) return;
-    setSouci(null);
-    setChoix(niveau);
-    enRoute.current += 1;
-    file.current = file.current.then(async () => {
-      const r = await poster("/api/clone/autonomie", { domaine, niveau });
-      if (r.ok) garde.current = niveau;
-      enRoute.current -= 1;
-      if (enRoute.current) return;
-      // La file vidée : la jauge dit ce que la porte garde.
-      if (!r.ok) {
-        setChoix(garde.current);
-        setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+  const montre = attente ?? enregistre;
+  const envoyer = async () => {
+    enRoute.current = true;
+    try {
+      while (voulu.current !== null) {
+        const niveau = voulu.current;
+        const r = await poster("/api/clone/autonomie", { domaine, niveau });
+        // Un choix plus récent attend : il part à son tour, et dit seul ce que la porte garde.
+        if (voulu.current !== niveau) continue;
+        voulu.current = null;
+        const autonomie = r.corps.autonomie;
+        if (r.ok && autonomie && typeof autonomie === "object") garder(autonomie as EtatAccueil["autonomie"]);
+        else {
+          if (!r.ok) setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
+          await relire();
+        }
+        if (voulu.current === null) setAttente(null);
       }
-      await relire();
-    });
+    } finally {
+      enRoute.current = false;
+    }
+  };
+  const choisir = (niveau: Niveau) => {
+    if (niveau === montre) return;
+    setSouci(null);
+    setAttente(niveau);
+    voulu.current = niveau;
+    if (!enRoute.current) void envoyer();
   };
   return (
     <div className={cadre} data-testid={`jauge-${domaine}`}>
       <b className="font-medium">{nomDomaine}</b>
-      <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={choix} choisir={choisir} />
-      {souci && (
-        <span role="status" className={SOUCI}>
-          {souci}
-        </span>
-      )}
+      <Glisse libelle={nomDomaine} valeurs={NIVEAUX} nom={(n) => TC.niveaux[n]} valeur={montre} choisir={choisir} boucle={false} />
+      <span role="status" className={souci ? SOUCI : "sr-only"}>
+        {souci}
+      </span>
     </div>
   );
 }

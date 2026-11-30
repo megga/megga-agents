@@ -291,9 +291,7 @@ export const TC = {
   lire: "Lire",
   // Le nom d'une source dans une phrase, avec son article.
   sourceDans: { gmail_envoyes: "vos mails envoyés", gmail_recus: "vos mails reçus", agenda: "votre agenda" } as Record<string, string>,
-  lireConfirmer: (s: string, n: number) => `Lire ${s} ${n === 1 ? "du dernier mois" : `des ${n} derniers mois`} ?`,
   arreter: "Arrêter",
-  arreterConfirmer: (s: string) => `Arrêter la lecture de ${s} ?`,
   effacerSource: "Effacer",
   effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s} ?`,
   lus: (lus: number, sur: number) => (sur > lus ? `${lus} sur ${sur}` : `${lus}`),
@@ -392,7 +390,6 @@ export const TC = {
   dejaTraitee: "Déjà traitée.",
   // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente.
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
-  identiteConfirmee: "Identité confirmée. Validez de nouveau.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
   actionsNonAutorisees: "Actions non autorisées dans Mes comptes.",
   aRebrancher: "Compte à reconnecter.",
@@ -411,6 +408,8 @@ export const TC = {
   signature: "Signature",
   regleInterdit: "Une de vos règles l'interdit.",
   valider: "Valider",
+  // Un engagement (payer, signer, supprimer...) se confirme avant de partir.
+  engagerConfirmer: "Valider cette action ?",
   genresAction: {
     "mails:envoyer": "Mails à envoyer",
     "mails:agir": "Mails à ranger",

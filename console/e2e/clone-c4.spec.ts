@@ -6,7 +6,8 @@ import { passerPremiersPas } from "./premiers-pas";
 // Le parcours des écrans de C4.1 (docs/clone-agent/18-plan-c4.md) : le clone prépare des actions (le faux modèle appelle
 // l'outil demandé, « OUTIL nom {…} »), le titulaire les lit dans « À valider » (l'action en mots, ce qui l'a provoquée,
 // l'aperçu exact), en envoie une après l'avoir corrigée, en refuse une, en valide cinq d'un même genre, puis valide le reste
-// en lot ; le journal dit tout. Chaque geste passe par sa confirmation. Le clone tourne en local avec un faux modèle (CLONE_DIR).
+// en lot ; le journal dit tout. Chaque geste part au clic, sans fenêtre (règle de Julien du 26.11.2026). Le clone tourne en
+// local avec un faux modèle (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 

@@ -141,6 +141,17 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   const duree = (Date.now() - debut) / 60_000;
   expect(duree).toBeLessThan(15);
 
+  // Une ligne du portrait corrigée : enregistrée au clic, sans fenêtre (comme la toile), et gardée.
+  const portrait = reprise.getByTestId("portrait");
+  await portrait.locator("div.group", { hasText: "Graphiste indépendante à Lausanne." }).getByRole("button", { name: "Corriger" }).click();
+  await portrait.getByRole("textbox").fill("Graphiste indépendante à Genève.");
+  await portrait.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(portrait.getByRole("textbox")).toHaveCount(0);
+  await expect(fenetre(reprise)).toHaveCount(0);
+  await expect(portrait).toContainText("Graphiste indépendante à Genève.");
+  await reprise.reload();
+  await expect(reprise.getByTestId("portrait")).toContainText("Graphiste indépendante à Genève.");
+
   // Un mot de passe donné quand même dans la conversation : jamais gardé, le clone le dit, et le fil relu ne l'a plus.
   await reprise.goto(`${APP}/clone`);
   await dire(reprise, "Mon mot de passe Gmail est Tournesol-8841-Brume.");
@@ -152,7 +163,6 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   // L'autonomie : la jauge des mails, réglée au clic, sans confirmation (règle de Julien du 26.11.2026), gardée.
   await reprise.goto(`${APP}/clone/autonomie`);
   await reglerJauge(reprise, "mails", "Agir et rendre compte");
-  await expect(reprise.getByTestId("jauge-mails").getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
   await reprise.reload();
   await expect(reprise.getByTestId("jauge-mails").getByRole("radio", { name: "Agir et rendre compte" })).toHaveAttribute("aria-checked", "true");
   await capture(reprise, "4-autonomie");

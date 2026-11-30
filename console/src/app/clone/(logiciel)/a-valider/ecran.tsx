@@ -8,17 +8,17 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
+import { cadre, Confirmer, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
 // de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
-// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Valider et Écarter
-// s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse) ; seule
-// l'annulation d'un envoi se confirme. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve
-// d'identité récente : la carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la
-// porte renouvelée. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la
-// file reste.
+// Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Valider et
+// Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse) ; se
+// confirment seulement un engagement (payer, signer, supprimer... : la règle garde la confirmation pour ce qui paie ou
+// supprime) et l'annulation d'un envoi. Au plancher, la porte attend une preuve d'identité récente : la carte la demande (clé
+// d'accès ou code), puis le geste repart seul, avec la session de la porte renouvelée (comme la toile). À la suite, les
+// brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la file reste.
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
@@ -40,28 +40,19 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
     }, Math.max(0, envoi.part - Date.now()) + 1000);
     return () => clearTimeout(t);
   }, [envoi]);
-  const relire = useCallback(async () => {
-    const l = await lireJson<Carte[]>("/api/clone/a-valider");
-    if (l) setListe(l);
-  }, []);
-  const relireBrouillons = useCallback(async () => {
-    const l = await lireJson<Brouillon[]>("/api/clone/brouillons");
-    if (l) setBrouillons(l);
-  }, []);
-  const corriger = useCallback((id: number, oui: boolean) => {
-    setCorrigees((s) => {
-      if (s.has(id) === oui) return s;
-      const n = new Set(s);
-      if (oui) n.add(id);
-      else n.delete(id);
-      return n;
-    });
-  }, []);
+  // Les cartes dont le geste est en route : leur lot attend, et l'annulation d'un envoi aussi (elle viserait l'envoi d'avant).
+  const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
+  const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
+  const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
+  const corriger = useCallback((id: number, oui: boolean) => setCorrigees((s) => basculer(s, id, oui)), []);
+  const occuper = useCallback((id: number, oui: boolean) => setEnRoute((s) => basculer(s, id, oui)), []);
+  const occupee = enRoute.size > 0 || lotEnRoute !== null;
   // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
   const validerLot = async (g: string, l: Carte[]) => {
+    if (lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
     setNote(null);
     setLotEnRoute(g);
     try {
@@ -84,9 +75,10 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           <b className="min-w-0 truncate font-medium">{TC.genresAction[g]}</b>
           <button
             type="button"
-            className={PLEIN}
-            disabled={lotEnRoute !== null || l.some((c) => corrigees.has(c.id))}
-            aria-label={`${TC.toutValider(l.length)} : ${TC.genresAction[g]}`}
+            className={`${PLEIN} ${OCCUPE}`}
+            disabled={l.some((c) => corrigees.has(c.id))}
+            aria-disabled={lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
+            aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
             onClick={() => void validerLot(g, l)}
           >
             {TC.toutValider(l.length)}
@@ -101,7 +93,13 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
             </p>
           )}
           {envoi !== null && (
-            <button type="button" className="text-[14px] font-medium text-c-texte hover:underline" onClick={() => setAnnuler(envoi.id)} data-testid="annuler-envoi">
+            <button
+              type="button"
+              aria-disabled={occupee}
+              className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
+              onClick={() => !occupee && setAnnuler(envoi.id)}
+              data-testid="annuler-envoi"
+            >
               {TC.annulerEnvoi}
             </button>
           )}
@@ -111,6 +109,8 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
         <CarteAValider
           key={c.id}
           carte={c}
+          bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
+          occuper={occuper}
           facteurs={facteurs}
           relire={relire}
           signaler={(t, e) => {
@@ -132,14 +132,25 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
         fermer={() => setAnnuler(null)}
         renoncer={TC.laisserPartir}
         faire={async () => {
-          const r = await poster("/api/clone/journal", { geste: "annuler", id: annuler });
-          // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir.
-          if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi(null);
+          const cible = annuler;
+          const r = await poster("/api/clone/journal", { geste: "annuler", id: cible });
+          // Annulé, ou plus annulable : le bouton disparaît ; une panne le garde, le mail pouvant encore partir. Un envoi
+          // plus récent garde le sien.
+          if (r.ok || r.corps.erreur === TC.dejaParti) setEnvoi((e) => (e?.id === cible ? null : e));
           setNote(r.ok ? TC.envoiAnnule : typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
         }}
       />
     </>
   );
+}
+
+/** Un ensemble d'identifiants, avec ou sans id (le même s'il ne change pas). */
+function basculer(s: Set<number>, id: number, oui: boolean): Set<number> {
+  if (s.has(id) === oui) return s;
+  const n = new Set(s);
+  if (oui) n.add(id);
+  else n.delete(id);
+  return n;
 }
 
 /** Une ligne de l'aperçu : son nom, puis sa valeur. */
@@ -202,12 +213,17 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
 
 function CarteAValider({
   carte: c,
+  bloquee,
+  occuper,
   facteurs,
   relire,
   signaler,
   corriger,
 }: {
   carte: Carte;
+  /** Son lot est en route : la carte attend, sans geste ni correction. */
+  bloquee: boolean;
+  occuper: (id: number, oui: boolean) => void;
   facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
@@ -218,15 +234,20 @@ function CarteAValider({
   // Le geste en route : les deux boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
+  // Un engagement (payer, signer, supprimer...) se confirme : la règle garde la confirmation pour ce qui paie ou supprime.
+  const [confirmer, setConfirmer] = useState(false);
   // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte.
   const [preuve, setPreuve] = useState(false);
   const modifie = corps !== null && texte !== corps;
   const cause = causeEnMots(c.cause, c.apercu);
+  const engagement = c.genre === "engager";
+  const attend = occupe || bloquee;
   const agir = async (g: "oui" | "non") => {
-    if (occupe) return;
+    if (attend) return;
     signaler(null);
     setSouci(null);
     setOccupe(true);
+    occuper(c.id, true);
     try {
       const decision = g === "non" ? "non" : modifie ? "modifier" : "oui";
       const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
@@ -258,6 +279,7 @@ function CarteAValider({
       await relire();
     } finally {
       setOccupe(false);
+      occuper(c.id, false);
     }
   };
   return (
@@ -276,6 +298,7 @@ function CarteAValider({
       {corps !== null && (
         <textarea
           value={texte}
+          readOnly={attend}
           aria-label={phrase(c.apercu)}
           maxLength={20000}
           rows={Math.min(14, Math.max(5, texte.split("\n").length + 1))}
@@ -288,25 +311,31 @@ function CarteAValider({
       )}
       {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
       {estMail(c.apercu) && c.apercu.signature && <Ligne nom={TC.signature}>{c.apercu.signature}</Ligne>}
-      {souci && (
-        <span role="status" className="text-[14px] text-c-texte-2">
-          {souci}
-        </span>
-      )}
+      <span role="status" className={souci ? "text-[14px] text-c-texte-2" : "sr-only"}>
+        {souci}
+      </span>
       {/* Le geste à droite, « Écarter » discret à gauche (règle de Julien du 27.11.2026). « Écarter » : jamais « Refuser », qui se lirait « décliner » sur une invitation. */}
       <div className="flex flex-wrap-reverse items-center justify-end gap-2.5">
-        <button type="button" className="mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte" disabled={occupe} onClick={() => void agir("non")}>
+        <button type="button" aria-disabled={attend} className={`mr-auto text-[14px] font-medium text-c-texte-2 hover:text-c-texte ${OCCUPE}`} onClick={() => void agir("non")}>
           {TC.ecarter}
         </button>
-        <button type="button" className={PLEIN} disabled={occupe || (corps !== null && !texte.trim())} onClick={() => void agir("oui")}>
+        <button
+          type="button"
+          aria-disabled={attend}
+          className={`${PLEIN} ${OCCUPE}`}
+          disabled={corps !== null && !texte.trim()}
+          onClick={() => (engagement ? !attend && setConfirmer(true) : void agir("oui"))}
+        >
           {verbe(c.apercu)}
         </button>
       </div>
+      <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
         facteurs={facteurs}
         ouvert={preuve}
         fermer={() => setPreuve(false)}
-        fait={() => setSouci(TC.identiteConfirmee)}
+        // La preuve faite, le geste repart seul : le bouton poussé était déjà la réponse (comme la toile).
+        fait={() => void agir("oui")}
         secours={false}
         sansFacteur={
           <>

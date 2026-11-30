@@ -4,8 +4,8 @@ import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des mains Google (lot C4.2) : le titulaire branche Gmail, autorise les actions dans Mes comptes, valide un
 // mail (signé, avec sa signature à l'aperçu), l'annule dans sa fenêtre, en valide un autre qui part vraiment chez le faux
-// Gmail ; le journal dit Annulé, puis Validé avec le lien vers le fil. Chaque geste passe par sa confirmation. Le clone tourne
-// en local avec un faux modèle et un faux Google (CLONE_DIR).
+// Gmail ; le journal dit Annulé, puis Validé avec le lien vers le fil. Connecter, autoriser et annuler un envoi se
+// confirment ; envoyer part au clic. Le clone tourne en local avec un faux modèle et un faux Google (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -113,8 +113,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await confirmer(page, "Annuler l'envoi");
   await expect(page.getByText("Envoi annulé.")).toBeVisible();
 
-  // Le deuxième : envoyé, puis annulé depuis le journal.
+  // Le deuxième : envoyé (la porte l'a pris : il attend dans sa fenêtre), puis annulé depuis le journal.
   await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
+  await expect(page.getByText("Envoi en cours")).toBeVisible();
   await page.goto(`${APP}/clone/journal`);
   await page.getByRole("button", { name: /^Annuler l'envoi/ }).click();
   await confirmer(page, "Annuler l'envoi");

@@ -1,25 +1,23 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { BOUTON2_FEN } from "@/components/clone/styles";
 import type { Question } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
-import { lireJson, PLEIN, poster } from "../gestes";
+import { OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
 
-// Les questions du clone (lot C3.4), dans Apprendre (Q12 de l'audit) : ce qu'il a lu et veut vérifier. Oui confirme, non
-// oublie ; la réponse s'applique au clic, comme dans la toile (règle de Julien du 26.11.2026). Sans question, la carte n'est
-// pas là.
+// Les questions du clone (lot C3.4), dans Apprendre (Q12 de l'audit) : ce qu'il a lu et veut vérifier. Oui le confirme, non
+// l'écarte ; la réponse s'applique au clic, comme dans la toile (règle de Julien du 26.11.2026). Sans question, la carte
+// n'est pas là.
 
 export function QuestionsClone({ initial, className = "" }: { initial: Question[]; className?: string }) {
   const [liste, setListe] = useState<Question[]>(initial);
   // La réponse en route : les boutons attendent la porte.
   const [enRoute, setEnRoute] = useState<number | null>(null);
   const [souci, setSouci] = useState<string | null>(null);
-  const relire = useCallback(async () => {
-    const l = await lireJson<Question[]>("/api/clone/questions");
-    if (l) setListe(l);
-  }, []);
+  const relire = useRelecture<Question[]>("/api/clone/questions", setListe);
   const repondre = async (q: Question, oui: boolean) => {
+    if (enRoute !== null) return;
     setSouci(null);
     setEnRoute(q.id);
     try {
@@ -39,20 +37,18 @@ export function QuestionsClone({ initial, className = "" }: { initial: Question[
         <div key={q.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl bg-c-fond py-2.5 pr-2.5 pl-3.5" data-testid={`question-${q.id}`}>
           <span className="min-w-0 flex-1 basis-[240px] text-[14.5px] leading-[21px]">{q.texte}</span>
           <div className="ml-auto flex flex-none items-center gap-2.5">
-            <button type="button" className={BOUTON2_FEN} disabled={enRoute !== null} onClick={() => void repondre(q, false)}>
+            <button type="button" aria-disabled={enRoute !== null} className={`${BOUTON2_FEN} ${OCCUPE}`} onClick={() => void repondre(q, false)}>
               {TC.non}
             </button>
-            <button type="button" className={PLEIN} disabled={enRoute !== null} onClick={() => void repondre(q, true)}>
+            <button type="button" aria-disabled={enRoute !== null} className={`${PLEIN} ${OCCUPE}`} onClick={() => void repondre(q, true)}>
               {TC.oui}
             </button>
           </div>
         </div>
       ))}
-      {souci && (
-        <p role="status" className="m-0 text-[14px] text-c-texte-2">
-          {souci}
-        </p>
-      )}
+      <p role="status" className={souci ? "m-0 text-[14px] text-c-texte-2" : "sr-only"}>
+        {souci}
+      </p>
     </section>
   );
 }

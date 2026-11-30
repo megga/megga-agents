@@ -3,8 +3,8 @@ import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours de C4.2c : le titulaire branche l'agenda, autorise les actions, puis valide une modification d'événement (avant
-// et après à l'aperçu) et une réponse à une invitation ; le journal dit les deux, avec le lien vers l'événement. Chaque geste
-// passe par sa confirmation. Le clone tourne en local avec un faux modèle et un faux Google (CLONE_DIR).
+// et après à l'aperçu) et une réponse à une invitation ; le journal dit les deux, avec le lien vers l'événement. Connecter et
+// autoriser se confirment ; valider part au clic. Le clone tourne en local avec un faux modèle et un faux Google (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 

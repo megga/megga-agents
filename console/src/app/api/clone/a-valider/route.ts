@@ -6,9 +6,9 @@ import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
-// d'action déjà sûr, pour les cartes que le titulaire a vues. Il confirme chaque geste à l'écran avant cet appel.
-// Au plancher (un engagement : payer, signer, supprimer...), la porte exige une authentification forte de moins de 10 minutes :
-// la réponse le dit (preuve: true), l'écran demande la clé d'accès ou le code, puis le titulaire valide de nouveau.
+// d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; seul un engagement
+// (payer, signer, supprimer...) s'y confirme d'abord. Au plancher, la porte exige une authentification forte de moins de
+// 10 minutes : la réponse le dit (preuve: true), l'écran demande la clé d'accès ou le code, puis le geste repart.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
