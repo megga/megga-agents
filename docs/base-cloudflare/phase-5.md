@@ -445,6 +445,8 @@ Une vingtaine de secondes sans atelier ; aucune alerte ensuite. Le vrai `GET /v1
 
 **Décidé par Julien** le même jour : personne n'est prévenu de la coupure de la console pendant le gel ; la migration au plus tôt.
 
+**Contrôlé chez Stripe** (R47), en lecture seule, à 14 h 48 UTC, sur le compte du point d'accès de la porte : aucun événement des cinq genres de l'atelier dans les 30 derniers jours (la limite de la liste de Stripe), et aucun événement, de quelque genre, dont un webhook attend encore sa livraison. Le compte a bien des événements d'autres genres : le filtre marche. Aucune relance de Stripe d'un événement d'avant le repère ne peut donc arriver après la migration : R47 n'a plus d'objet. La date de la migration reste à la décision de Julien.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
