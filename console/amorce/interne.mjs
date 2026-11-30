@@ -29,6 +29,11 @@ const ROUTES = new Set(["/interne/vider", "/interne/exporter"]);
 const FLUX = /^\/api\/(copilotkit|accueil\/[^/]+\/copilotkit)(\/|$)/;
 
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Un code de texte (celui de la cause d'abord), sinon le nom : jamais un message, jamais le code numérique d'une DOMException. */
+const codeOuNom = (e) => {
+  const texte = (x) => (typeof x === "string" && x ? x : null);
+  return texte(e?.cause?.code) ?? texte(e?.code) ?? texte(e?.name) ?? "erreur";
+};
 const chemin = (url) => {
   try {
     return new URL(url ?? "/", "http://console").pathname;
@@ -137,7 +142,7 @@ export function installer({ jeton = process.env.INTERNE_TOKEN, exporter = null, 
       return repondre(res, 200, { cle: r.cle, octets: r.octets, lignes: r.lignes, duree_s: r.duree_s });
     } catch (e) {
       // Le message d'une erreur de la sauvegarde ne porte ni contenu ni clé (console/sauvegarde) ; les autres, leur nom.
-      const erreur = e?.name === "ErreurSauvegarde" ? String(e.message) : String(e?.code ?? e?.name ?? "erreur");
+      const erreur = e?.name === "ErreurSauvegarde" ? String(e.message) : codeOuNom(e);
       console.log(JSON.stringify({ evt: "console_export_echec", genre: d?.genre, erreur: erreur.slice(0, 200) }));
       return repondre(res, 503, { erreur: erreur.slice(0, 200) });
     }

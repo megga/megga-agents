@@ -103,10 +103,13 @@ jobs:
           echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
       - run: npm ci
       - run: node migration/construire.mjs .outils/migration.mjs
+      # Exigés : sans le binaire, sans Postgres ou sans l'outil, les essais échouent au lieu de se sauter en silence.
       - run: node --test "amorce/test/*.test.mjs"
         env:
           CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
           MEGGA_OUTIL_MIGRATION: ${{ github.workspace }}/console/.outils/migration.mjs
+          MEGGA_LITESTREAM_EXIGE: "1"
+          MEGGA_MIGRATION_EXIGEE: "1"
 
   # L'image de la console (console/Dockerfile), celle que le conteneur du Worker megga-console construit : elle se construit,
   # démarre sans base Postgres ni serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),

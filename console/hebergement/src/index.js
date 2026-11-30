@@ -409,14 +409,18 @@ export class ConsoleConteneur extends Conteneur {
 
   /**
    * L'écart de recopie, lu sur /api/sante (base.ecart_s, console/src/lib/donnees/recopie.ts) : les SLI de la base pour ses
-   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle.
+   * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle. Avec le jeton
+   * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet).
    */
   async releverBase(maintenant = Date.now()) {
     const c = this.ctx.container;
     if (!c?.running) return null;
     let ecart = null;
     try {
-      const r = await c.getTcpPort(this.constructor.port).fetch(`http://container${this.constructor.cheminSante}`, { signal: AbortSignal.timeout(SANTE_MS) });
+      const r = await c.getTcpPort(this.constructor.port).fetch(`http://container${this.constructor.cheminSante}`, {
+        headers: { "x-megga-interne": await this.jeton() },
+        signal: AbortSignal.timeout(SANTE_MS),
+      });
       const d = await r.json().catch(() => null);
       const e = d?.base?.ecart_s;
       if (r.ok && typeof e === "number" && Number.isFinite(e) && e >= 0) ecart = e;

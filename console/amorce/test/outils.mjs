@@ -250,3 +250,6 @@ export class Banc {
 }
 
 export const litestreamPresent = () => Boolean(LITESTREAM && existsSync(LITESTREAM));
+// MEGGA_LITESTREAM_EXIGE=1 (le flux console.yml, job amorce) : les essais avec le vrai binaire ne se sautent jamais en
+// silence ; sans lui, chaque fichier d'essai échoue dès son chargement (relecture de la phase 6, point 3).
+if (process.env.MEGGA_LITESTREAM_EXIGE === "1" && !litestreamPresent()) throw new Error("MEGGA_LITESTREAM_EXIGE : le binaire de Litestream manque (MEGGA_LITESTREAM_ESSAI)");

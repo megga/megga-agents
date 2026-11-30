@@ -14,9 +14,9 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import { TABLES_DE_GARDE as GARDE_DE_LA_LISTE } from "../../migration/liste.ts";
 import { sauvegarder } from "../../sauvegarde/index.mjs";
-import { ECHEC_SERVICE, Refus } from "../amorce.mjs";
+import { ECHEC_SERVICE, Refus, nomErreur } from "../amorce.mjs";
 import { fluxLong, installer, jetonValide } from "../interne.mjs";
-import { migrer } from "../migration.mjs";
+import { empreintesPourLObjet, migrer } from "../migration.mjs";
 import { TABLES_DE_GARDE } from "../tables.mjs";
 import { AMORCE, Banc, SECRET, attendreQue, dossierEssai, envDeBase, fausseReserve, litestreamPresent, pause, portLibre, script } from "./outils.mjs";
 
@@ -154,6 +154,14 @@ describe("les routes internes de la console (interne.mjs)", () => {
     assert.equal((await interne(port, "/interne/exporter", { corps: undefined })).statut, 400);
   });
 
+  it("le nom d'une erreur : un code de texte, celui de la cause d'abord ; jamais le code numérique d'un délai dépassé", () => {
+    assert.equal(nomErreur(new DOMException("délai", "TimeoutError")), "TimeoutError");
+    assert.equal(nomErreur(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } })), "ECONNREFUSED");
+    assert.equal(nomErreur(Object.assign(new Error("x"), { code: "ENOTFOUND" })), "ENOTFOUND");
+    assert.equal(nomErreur(Object.assign(new Error("postgres://u:secret@hote/base"), { code: 42 })), "Error");
+    assert.equal(nomErreur(null), "Erreur");
+  });
+
   it("les tables de garde de l'amorce sont celles de la liste du lot 6", () => {
     assert.deepEqual([...TABLES_DE_GARDE], [...GARDE_DE_LA_LISTE]);
   });
@@ -170,15 +178,22 @@ const s = createServer((req, res) => {
   if (req.url === "/bloque") return;
   res.end("console");
 });
-process.on("SIGTERM", () => s.close(() => process.exit(143)));
+// Les façons de sortir en 143 : process.exit(143) (Next 16.4.6), le code posé puis process.exit(), une fin naturelle.
+const sortie = process.env.ESSAI_SORTIE ?? "exit";
+process.on("SIGTERM", () => s.close(() => {
+  if (sortie === "exit") process.exit(143);
+  else if (sortie === "code-puis-exit") { process.exitCode = 143; process.exit(); }
+  else if (sortie === "code-naturel") process.exitCode = 143;
+  else process.exit(1);
+}));
 s.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("pret"));
 `;
 
-  async function lancer(t, attenteS) {
+  async function lancer(t, attenteS, sortie = "exit") {
     const d = dossierEssai(t);
     const next = script(join(d, "server.js"), NEXT);
     const port = await portLibre();
-    const p = spawn(process.execPath, [CONSOLE_MJS, next], { env: { ...envDeBase(), PORT: String(port), INTERNE_TOKEN: JETON, MEGGA_ATTENTE_REQUETES_S: String(attenteS) }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [CONSOLE_MJS, next], { env: { ...envDeBase(), PORT: String(port), INTERNE_TOKEN: JETON, MEGGA_ATTENTE_REQUETES_S: String(attenteS), ESSAI_SORTIE: sortie }, stdio: ["ignore", "pipe", "pipe"] });
     const journal = [];
     p.stdout.on("data", (m) => journal.push(String(m)));
     p.fini = new Promise((ok) => p.on("exit", (code, signal) => ok({ code, signal })));
@@ -204,6 +219,14 @@ s.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("pret"));
     assert.ok(tSortie >= 1000 && tSortie < 3000, `sortie en ${tSortie} ms`);
     assert.match(journal.join(""), /"evt":"console_sigterm","en_cours":2,"fermes":1/);
     console.log(JSON.stringify({ mesure: "console.mjs, SIGTERM", flux_ferme_ms: tFlux, sortie_ms: tSortie, attente_s: 1 }));
+  });
+
+  it("143 devient 0 d'où qu'il vienne (process.exit, process.exitCode, une fin naturelle) ; un autre code reste", async (t) => {
+    for (const [sortie, attendu] of [["exit", 0], ["code-puis-exit", 0], ["code-naturel", 0], ["autre", 1]]) {
+      const { p } = await lancer(t, 1, sortie);
+      p.kill("SIGTERM");
+      assert.deepEqual(await p.fini, { code: attendu, signal: null }, sortie);
+    }
   });
 
   it("l'arrêt doux de la porte : /interne/vider d'abord, puis SIGTERM ; la sortie suit aussitôt", async (t) => {
@@ -261,6 +284,15 @@ else if (mode === "refus") {
     process.env.ESSAI_OUTIL = "lent";
     await assert.rejects(migrer("revenir", "/data/base.db", {}, { outil, delai: 300 }), /migration \(revenir\) trop longue/);
     await assert.rejects(migrer("copier", "/data/base.db", {}, { outil: join(d, "absent.mjs") }), /l'outil de la migration manque dans cette image/);
+  });
+
+  it("les empreintes rendues à l'objet : à la copie, Neon et l'attendu ; au retour, Neon après l'écriture s'il y en a ; rien à la vérification", () => {
+    const neon = { user: { lignes: 4, sha256: "a".repeat(64) } };
+    const attendu = { user: { lignes: 4, sha256: "b".repeat(64) } };
+    assert.deepEqual(empreintesPourLObjet("copie", { neon, attendu, lignes: 30, ecarts: [] }), { neon, attendu });
+    assert.deepEqual(empreintesPourLObjet("retour", { neon, lignes: 30, ecarts: ["user"] }), { neon });
+    assert.deepEqual(empreintesPourLObjet("retour", { lignes: 30, ecarts: [] }), {}, "un outil qui n'a rien écrit ne rend rien");
+    assert.deepEqual(empreintesPourLObjet("verification", { neon, attendu }), {});
   });
 });
 
@@ -404,6 +436,10 @@ const sansMigration = !litestreamPresent()
       : !existsSync(join(CONSOLE, "node_modules", "better-auth"))
         ? "dépendances de la console absentes (npm ci)"
         : false;
+// MEGGA_MIGRATION_EXIGEE=1 (le flux) : la migration de bout en bout ne se saute jamais en silence.
+it("la migration de bout en bout est exigée par le flux", { skip: process.env.MEGGA_MIGRATION_EXIGEE !== "1" && "seulement sous MEGGA_MIGRATION_EXIGEE" }, () => {
+  assert.equal(sansMigration, false, `MEGGA_MIGRATION_EXIGEE : ${sansMigration}`);
+});
 
 describe("avec Litestream et Postgres : la migration de la console, de bout en bout, et son retour arrière", { skip: sansMigration }, () => {
   /** La base « Neon » d'essai (neon-essai.ts, sous le chargeur) : creer, retirer, rendre, compter, fermer. */

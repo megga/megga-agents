@@ -6,7 +6,7 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Arret, ECHEC_SERVICE, Evenement, Refus, configuration, journal, lancerAvecTube, litestream, rapporter, reglages, sansNeon, socketDe } from "./amorce.mjs";
+import { Arret, ECHEC_SERVICE, Evenement, Refus, configuration, journal, lancerAvecTube, litestream, nomErreur, rapporter, reglages, sansNeon, socketDe } from "./amorce.mjs";
 
 /** Un délai en secondes lu dans l'environnement (les essais le raccourcissent), rendu en millisecondes. */
 function delaiMs(nom, defaut) {
@@ -25,7 +25,7 @@ const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const arrondi = (x) => Math.round(x * 100) / 100;
 
 /** La raison d'une erreur qu'on peut journaliser : la nôtre, ou son code ou son nom, jamais son message (une adresse). */
-export const raisonDe = (e) => (e instanceof Refus || e?.name === "ErreurSauvegarde" ? String(e.message) : String(e?.cause?.code ?? e?.code ?? e?.name ?? "erreur")).slice(0, 200);
+export const raisonDe = (e) => (e instanceof Refus || e?.name === "ErreurSauvegarde" ? String(e.message) : nomErreur(e)).slice(0, 200);
 
 /** L'état de la réserve, que l'amorce passe sur l'entrée standard, en une ligne JSON. */
 export async function lireEtat(entree = process.stdin) {

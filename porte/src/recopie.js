@@ -87,6 +87,12 @@ const MIGRATION_FINIE = new Set(["basculee", "revenue", "echec"]);
 // La clé du stockage qui garde les empreintes de la copie (le contenu des tables, haché), à part de l'état de la recopie
 // que la réserve relit à chaque écriture ; jamais rendue par une route d'administration.
 export const CLE_EMPREINTES = "migration_empreintes";
+// Les empreintes de Neon relevées à la copie, gardées après la bascule : au retour arrière, l'objet les rend au service,
+// pour qu'il vérifie que Neon n'a pas changé depuis la copie avant de l'écraser (relecture de la phase 6, point 8). Un
+// retour qui a écrit chez Neon rend celles de Neon après son écriture : elles remplacent celles de la copie, sans quoi un
+// retour échoué ferait refuser tous les suivants. Levées quand la cellule est revenue sur Neon. Jamais rendues par une
+// route d'administration.
+export const CLE_NEON_COPIE = "migration_neon_copie";
 // Les tables qu'un compte rendu de migration peut nommer : celles du noyau (megga_*, agno_*). Une autre famille donne sa
 // liste fermée à l'état de sa recopie (`tables`) : la console de MEGGA, ses 25 tables (phase 6, lot 3 ;
 // console/migration/liste.ts). Un nom hors de la liste rend le compte rendu mal formé.
@@ -460,13 +466,17 @@ export class EtatRecopie {
       if (secret && r.cle_donnees) sortie.restauration.cle_donnees = r.cle_donnees;
     }
     // Le service « migration » reçoit son étape ; la vérification, avec le secret (une seule fois), les empreintes que la
-    // copie a relevées : celles de Neon et celles attendues de la recopie.
+    // copie a relevées : celles de Neon et celles attendues de la recopie ; le retour, de même, celles de Neon à la copie.
     const m = e.migration;
     if (e.bail.service === "migration" && m) {
       sortie.migration = { id: m.id, etape: m.etape, proprietaire: m.proprietaire ?? null };
       if (secret && m.etape === "verification") {
         const empreintes = await this.stockage.get(CLE_EMPREINTES);
         if (empreintes?.id === m.id) Object.assign(sortie.migration, { neon: empreintes.neon, attendu: empreintes.attendu, touchees: empreintes.touchees });
+      }
+      if (secret && m.etape === "retour") {
+        const copie = await this.stockage.get(CLE_NEON_COPIE);
+        if (copie?.neon) sortie.migration.neon = copie.neon;
       }
     }
     return sortie;
@@ -568,6 +578,13 @@ export class EtatRecopie {
       // Les empreintes (des hachés du contenu) à part, pour la vérification ; l'état de la recopie n'en garde que le compte.
       await this.stockage.put(CLE_EMPREINTES, { id: m.id, neon, attendu, touchees });
     }
+    if (m.etape === "retour" && c.neon !== undefined) {
+      // Le retour a écrit chez Neon : Neon porte maintenant cette écriture, que le retour réussisse ou non. Le retour suivant
+      // comparera Neon à ces empreintes-ci, plus à celles de la copie (CLE_NEON_COPIE).
+      const neon = empreintesValides(c.neon, this.tableValide);
+      if (!neon) return { ok: false, code: "forme" };
+      await this.stockage.put(CLE_NEON_COPIE, { id: m.id, neon });
+    }
     m.rapport = rapport;
     await this.enregistrer();
     return { ok: true };
@@ -630,6 +647,8 @@ export class EtatRecopie {
       e.lignees ??= {};
       e.lignees[m.lignee] = { ouverte: maintenant, fermee: null };
       Object.assign(m, { verification: rapport, etape: "basculee", basculee: maintenant, finie: maintenant, rapport: null });
+      const empreintes = await this.stockage.get(CLE_EMPREINTES);
+      if (empreintes?.neon) await this.stockage.put(CLE_NEON_COPIE, { id: m.id, neon: empreintes.neon });
       await this.stockage.delete?.(CLE_EMPREINTES);
       await this.enregistrer();
       return { bascule: true, lignee: m.lignee };
@@ -639,6 +658,8 @@ export class EtatRecopie {
     this.abandonner(m.lignee);
     if (e.lignee === m.lignee) this.ligneeNeuveCourante();
     Object.assign(m, { retour: rapport, etape: "revenue", revenue: maintenant, finie: maintenant, rapport: null });
+    // Neon porte maintenant la base de l'option B : les empreintes de la copie ne disent plus rien.
+    await this.stockage.delete?.(CLE_NEON_COPIE);
     await this.enregistrer();
     return { retour: true, lignee: m.lignee };
   }

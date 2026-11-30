@@ -43,7 +43,7 @@ export function stockageMemoire() {
  * échec de start() ; `repondre(chemin, requete)` : une réponse propre à un chemin (sinon 200 « console »).
  */
 export function conteneur({ sante = 200, demarre = null, repondre = null } = {}) {
-  const journal = { starts: [], requetes: [], inactivite: [], interceptions: [], signaux: [], detruit: 0, santes: 0 };
+  const journal = { starts: [], requetes: [], inactivite: [], interceptions: [], signaux: [], detruit: 0, santes: 0, santesJetons: [] };
   const c = {
     running: false,
     async interceptOutboundHttp(hote, cible) {
@@ -72,6 +72,7 @@ export function conteneur({ sante = 200, demarre = null, repondre = null } = {})
           const chemin = new URL(r.url).pathname;
           if (chemin === "/api/sante") {
             journal.santes++;
+            journal.santesJetons.push(r.headers.get("x-megga-interne"));
             const s = typeof sante === "function" ? sante() : sante;
             if (s instanceof Error) throw s;
             if (s instanceof Response) return s;

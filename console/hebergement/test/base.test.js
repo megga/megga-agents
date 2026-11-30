@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Atelier, Conteneur, OUTILS_DE_LA_BASE, exporterDUneCellule, jetonInterne } from "../../../porte/src/agent.js";
+import { CLE_EMPREINTES, CLE_NEON_COPIE } from "../../../porte/src/recopie.js";
 import { TABLES } from "../../migration/liste.ts";
 import Worker, { ConsoleConteneur, VEILLE_MS, adresseNeonDirecte, cheminInterne } from "../src/index.js";
 import { ADMIN, CLE_PUBLIQUE, NEON, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
@@ -213,13 +214,21 @@ test("la veille sous l'option B : l'écart de recopie lu sur /api/sante, l'expor
     options: { sante: () => Response.json({ ok: true, revision: "x", base: ecart === null ? { erreur: "ECONNREFUSED" } : { txid: 9, txid_recopie: 9, ecart_txid: 0, ecart_s: ecart } }) },
   });
   await o.recopie().activer(true);
+  // L'export du jour passe par l'enveloppe de la classe (exporterSiDu, emprunté, appelle this.exporter) : comptée ici.
+  const parLaClasse = [];
+  const enveloppe = o.exporter;
+  o.exporter = (genre, maintenant) => (parLaClasse.push(genre), enveloppe.call(o, genre, maintenant));
   const deux = Date.UTC(2026, 11, 1, 2);
   await o.veiller(deux);
   const sli = await o.ctx.storage.get("base_sli");
   assert.deepEqual(sli.ecart_recopie_s, { actuel: 0.4, p95: null, max: 0.4, echantillons: 1, rates: 0 });
+  // La santé lue par la veille porte le jeton interne : sans lui, elle ne rend pas l'état de la recopie.
+  assert.equal(journal.santesJetons.at(-1), await jetonInterne(ADMIN, "console"));
   // L'export du jour, demandé au conteneur à /interne/exporter (après 1 h UTC), le mensuel d'abord le premier du mois.
   const exports = journal.requetes.filter((r) => r.chemin === "/interne/exporter").map((r) => JSON.parse(r.corps).genre);
   assert.deepEqual(exports, ["mensuel", "quotidien"]);
+  assert.deepEqual(parLaClasse, ["mensuel", "quotidien"], "exporterSiDu passe par l'enveloppe de la classe");
+  assert.equal(journal.requetes.filter((r) => r.chemin === "/interne/exporter").every((r) => r.entetes["x-megga-interne"]), true);
   assert.equal((await o.ctx.storage.get("exports")).dernier.genre, "quotidien");
   // Un écart qui grandit : l'alerte de la base ; une lecture ratée compte comme telle ; revenu à rien, l'alerte se lève.
   ecart = 300;
@@ -290,6 +299,69 @@ test("le compte rendu d'une migration de la console nomme ses tables ; un nom ho
   }
   assert.deepEqual(await o.reserveMigration({ bail: bail.bail, secret: e.bail.secret, compte_rendu: base }), { ok: true });
   assert.deepEqual((await r.charger()).migration.rapport.ecarts, []);
+});
+
+test("après la bascule, les empreintes de Neon de la copie sont gardées et rendues au retour ; un retour qui a écrit puis échoué les remplace", async () => {
+  const horloge = horlogeEssai();
+  try {
+    const { o } = objet({ secrets: { DATABASE_URL: NEON } });
+    const r = o.recopie();
+    const empreintes = (sha) => Object.fromEntries(TABLES.map((t) => [t.nom, { lignes: 1, sha256: sha.repeat(64) }]));
+    const neonCopie = empreintes("a");
+    // Un passage du service « migration » : un bail, ce que la réserve lui rend, son compte rendu, puis l'arrêt.
+    const passage = async (compteRendu) => {
+      const b = await r.nouveauBail("migration");
+      const etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
+      assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: { ok: true, ecarts: [], touchees: [], lignes: 25, tables: 25, duree_s: 1, comparees: 25, ...compteRendu } }), { ok: true });
+      await r.retirerBail();
+      return { etat, fin: await r.terminerMigration() };
+    };
+    await o.ctx.storage.put("gel", { depuis: Date.now(), raison: "migration", restauration: false });
+    await muet(() => o.migrer());
+    const e = await r.charger();
+    e.temoins[e.migration.lignee] = 3; // la copie recopiée jusqu'au TXID 3
+    await r.enregistrer();
+    assert.deepEqual((await passage({ etape: "copie", txid: 3, neon: neonCopie, attendu: empreintes("b") })).fin, { suite: "verification" });
+    const verif = await passage({ etape: "verification" });
+    assert.deepEqual(verif.etat.migration.neon, neonCopie, "la vérification reçoit les empreintes de la copie");
+    assert.equal(verif.fin.bascule, true);
+    // Basculée : les empreintes de la copie oubliées, celles de Neon gardées à part.
+    assert.equal(await o.ctx.storage.get(CLE_EMPREINTES), undefined);
+    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonCopie);
+    // La fin de la bascule, comme l'alarme la fait : l'adresse rangée sous DATABASE_URL_NEON, l'étape close.
+    await muet(() => o.finirMigration());
+    assert.deepEqual(await o.ctx.storage.get("secrets"), { DATABASE_URL_NEON: NEON });
+    // Le retour arrière : la cellule gelée par une personne, puis le service reçoit les empreintes de Neon à la copie.
+    await muet(() => o.revenir());
+    let b = await r.nouveauBail("migration");
+    let etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
+    assert.deepEqual([etat.migration.etape, etat.migration.neon], ["retour", neonCopie]);
+    // Une seule fois, avec le secret : un second appel ne les rend plus.
+    assert.equal((await r.pourReserve({ bail: b.bail, protocoles: [1, 2, 3] })).migration.neon, undefined);
+    // Ce retour écrit chez Neon, puis trouve un écart : il échoue, et Neon porte son écriture. Les empreintes d'après
+    // l'écriture, mal formées (une table hors de la liste), sont refusées ; bien formées, elles remplacent celles de la copie.
+    const neonApres = empreintes("c");
+    const retour = (compteRendu) => ({ ok: true, etape: "retour", ecarts: [], touchees: [], lignes: 25, tables: 25, duree_s: 1, comparees: 25, ...compteRendu });
+    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ ecarts: ["user"], neon: { ...neonApres, inconnue: neonApres.user } }) }), { ok: false, code: "forme" });
+    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonCopie);
+    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ ecarts: ["user"], neon: neonApres }) }), { ok: true });
+    await r.retirerBail();
+    assert.match((await r.terminerMigration()).raison, /écarts dans 1 table/);
+    await muet(() => o.finirMigration());
+    assert.deepEqual((await o.ctx.storage.get(CLE_NEON_COPIE)).neon, neonApres);
+    // Le retour suivant reçoit ce que Neon porte vraiment : les empreintes d'après l'écriture.
+    await muet(() => o.revenir());
+    b = await r.nouveauBail("migration");
+    etat = await r.pourReserve({ bail: b.bail, remettre: true, protocoles: [1, 2, 3] });
+    assert.deepEqual([etat.migration.etape, etat.migration.neon], ["retour", neonApres]);
+    assert.deepEqual(await o.reserveMigration({ bail: b.bail, secret: etat.secret, compte_rendu: retour({ neon: empreintes("d") }) }), { ok: true });
+    await r.retirerBail();
+    assert.equal((await r.terminerMigration()).retour, true);
+    // Revenue sur Neon : les empreintes gardées ne disent plus rien.
+    assert.equal(await o.ctx.storage.get(CLE_NEON_COPIE), undefined);
+  } finally {
+    horloge.remettre();
+  }
 });
 
 /** Le Worker avec l'objet de la console derrière CONSOLE, comme getByName le rendrait (RPC : ses méthodes, en direct). */

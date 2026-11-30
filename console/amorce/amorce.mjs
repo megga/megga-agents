@@ -72,10 +72,22 @@ export const reglages = {
 //    standard ({cle, entrees : [{e, quand}]}) ; il efface dans la base SQLite de la console, avant Litestream, ce que le
 //    registre désigne, et sa dernière ligne de sortie est un résumé JSON ({effacees}) ; un code non nul est un refus.
 //    Sur une lignée jamais écrite, la base n'existe pas encore : rien à effacer.
-//  - restauration.mjs et migration.mjs (lots 3, 5 et 6) : « node <service>.mjs <base> », lancés à la place de la console
-//    sous le service du même nom ; l'état rendu par la réserve (le secret du bail compris) en JSON sur l'entrée
-//    standard ; ils mènent le service (ils peuvent importer les outils exportés ici) et rendent eux-mêmes compte à la
-//    réserve ; leur code de sortie est celui du conteneur. La migration seule reçoit l'adresse Neon (DATABASE_URL_NEON).
+//  - restauration.mjs et migration.mjs (lot 3, avec les lots 5 et 6) : « node <service>.mjs <base> », lancés à la place
+//    de la console sous le service du même nom ; l'état rendu par la réserve (le secret du bail compris) en JSON sur
+//    l'entrée standard ; leur code de sortie est celui du conteneur. La migration seule reçoit l'adresse Neon
+//    (DATABASE_URL_NEON, jamais CONSOLE_BASE_URL). Les étapes, celles du noyau (noyau/amorce.py, service_restauration
+//    et service_migration), dans cet ordre, sans en sauter une :
+//    restauration : l'état local effacé ; la base rendue (à un instant, depuis la lignée source ; ou depuis un export,
+//      la clé de données reçue avec le secret) ; le registre d'effacements rejoué ; la base recopiée dans la lignée
+//      neuve jusqu'à ce que le TXID recopié atteigne le TXID local, Litestream arrêté en douceur ; enfin le compte
+//      rendu à /_restauration, avec ce TXID. Sans compte rendu, l'objet ne bascule jamais ;
+//    migration, copie : l'état local effacé ; la copie depuis Neon (le registre rejoué par l'outil) ; la recopie
+//      jusqu'au TXID ; le compte rendu à /_migration, avec le TXID et les empreintes de Neon et de la copie ;
+//    migration, vérification : une vraie restauration de la lignée, vérifiée contre le témoin ; la comparaison à Neon
+//      et aux empreintes de la copie ; le compte rendu ;
+//    migration, retour : la restauration de la lignée courante ; le registre rejoué ; la base ramenée dans Neon (le
+//      registre rejoué de nouveau, les empreintes de Neon relevées à la copie passées à l'outil) ; le compte rendu.
+//    Un refus est rendu à l'objet avec sa raison, le conteneur sort en échec (3) ; un SIGTERM sort sans rien rendre.
 export const ACCROCHES = { effacements: "effacements.mjs", restauration: "restauration.mjs", migration: "migration.mjs" };
 const accroche = (nom) => join(reglages.accroches, ACCROCHES[nom]);
 
@@ -126,8 +138,16 @@ class ErreurHttp extends Error {
   }
 }
 
-/** Le nom d'une erreur, sans son message (qui pourrait citer une adresse). */
-const nomErreur = (e) => (e instanceof ErreurHttp ? e.message : (e?.cause?.code ?? e?.code ?? e?.name ?? "Erreur"));
+/**
+ * Le nom d'une erreur, sans son message (qui pourrait citer une adresse) : un code de texte (ECONNREFUSED, ENOTFOUND),
+ * celui de sa cause d'abord, sinon son nom. Jamais le code numérique d'une DOMException : un délai dépassé porte le code
+ * 23, et la santé disait « réserve muette (23) » au lieu de « TimeoutError » (relecture de la phase 6, point 1).
+ */
+export const nomErreur = (e) => {
+  if (e instanceof ErreurHttp) return e.message;
+  const texte = (x) => (typeof x === "string" && x ? x : null);
+  return texte(e?.cause?.code) ?? texte(e?.code) ?? texte(e?.name) ?? "Erreur";
+};
 const arrondi = (x) => Math.round(x * 100) / 100;
 const estObjet = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
