@@ -2,12 +2,13 @@ name: console
 
 # La console MEGGA (console/) : à part de tests.yml, que d'autres lots modifient.
 # L'atelier d'essai de l'admin (console/agents/atelier_essai.py) lance le vrai atelier, lit le noyau, les gabarits (packs/) et les dépendances Python (pyproject.toml) : leurs changements la relancent.
+# Les sauvegardes de la console (console/sauvegarde) s'essaient contre la vraie entrée des exports de la porte (porte/src) et le vrai outil du noyau (noyau/sauvegarde.py) : leurs changements la relancent aussi.
 on:
   pull_request:
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
   push:
     branches: [main]
-    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", ".github/workflows/console.yml"]
+    paths: ["console/**", "atelier/**", "noyau/**", "packs/**", "pyproject.toml", "porte/src/**", "porte/test/outils/**", "porte/test/bouchons/**", ".github/workflows/console.yml"]
 
 permissions:
   contents: read
@@ -91,3 +92,20 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx wrangler deploy --dry-run --containers-rollout=none --outdir /tmp/console
+
+  # Les sauvegardes chiffrées de la console (console/sauvegarde, phase 6, lot 5) : le chiffrement par enveloppe en Node,
+  # l'envoi par la vraie entrée des exports de la porte sur un R2 simulé, la restauration, et la compatibilité croisée
+  # avec le vrai outil Python du noyau, dans les deux sens. Sans le Python du dépôt, le job échoue (il ne passe rien).
+  sauvegarde:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: uv venv --python 3.12 && uv pip install -e ".[test]"
+      - run: npm test
+        working-directory: console/sauvegarde
+        env:
+          MEGGA_PYTHON_EXIGE: "1"
