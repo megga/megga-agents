@@ -101,6 +101,80 @@ export async function evaluerAlertes(env, atelier) {
   }
 }
 
+// Le relais des alertes de l'atelier (question 24 du plan de la base chez Cloudflare ; R53). Les règles d'alerte de
+// l'atelier ne lisent que les clients, et l'atelier ne peut pas se prévenir lui-même quand il est arrêté ou gelé. À chaque
+// passe du déclencheur, l'objet de l'atelier (src/agent.js, Atelier.relayerAlertes) envoie donc lui-même un e-mail à
+// MEGGA, à l'adresse posée par PUT /admin/atelier/relais, pour les alertes de sa base : une fois par genre tant qu'il
+// reste en cours, puis quand il est levé. Un genre de plus, que sa mesure lève (ou une personne, en acquittant) :
+// « injoignable », l'atelier sans réponse à son déclencheur depuis 15 minutes. L'objet répond même quand le conteneur est
+// arrêté ou gelé ; s'il tombe lui-même, ou le déclencheur, rien ne part (une limite connue).
+export const INJOIGNABLE = "injoignable";
+export const INJOIGNABLE_MS = 15 * 60 * 1000;
+// Une évaluation sans réponse après ce délai compte comme un échec du déclencheur (son relais n'attend pas plus).
+export const EVALUATION_MAX_MS = 2 * 60 * 1000;
+// Un envoi qui ne répond pas après ce délai compte comme refusé : le relais n'est jamais retenu par lui (relecture de la
+// PR 284) ; il se reprend à la passe suivante (s'il était parti quand même, l'e-mail part deux fois).
+export const ENVOI_MAX_MS = 30_000;
+// Les pannes qui ne sont pas de la base : une requête transmise au conteneur en échec (« transmission ») se lève au
+// démarrage suivant ; relayée, elle enverrait un e-mail à chaque va-et-vient. Si l'atelier ne répond plus, l'alerte
+// « injoignable » le dit (relecture de la PR 284).
+export const NON_RELAYEES = new Set(["transmission"]);
+
+/** Une adresse e-mail bien formée, ou null. */
+export const adresseValide = (a) => (typeof a === "string" && ADRESSE.test(a) ? a : null);
+
+const deux = (n) => String(n).padStart(2, "0");
+/** Une heure UTC lisible : « 30.11.2026, 14 h 05 UTC ». */
+export function heureUtc(ms) {
+  const d = new Date(ms);
+  return `${deux(d.getUTCDate())}.${deux(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}, ${deux(d.getUTCHours())} h ${deux(d.getUTCMinutes())} UTC`;
+}
+
+/**
+ * L'e-mail d'un relais : les alertes nouvelles (genre, message, heure), le gel s'il y en a un, les genres levés depuis le
+ * dernier envoi, et où lire le détail. Des genres, des messages techniques et des heures : jamais un contenu, une adresse ou
+ * un secret. Borné à TEXTE_MAX : les alertes nouvelles qui n'y tiennent plus sont comptées (« et N autres ») ; le gel, les
+ * levées et le détail y sont toujours (relecture de la PR 284).
+ */
+export function courrielDuRelais({ nouvelles = [], leves = [], gel = false } = {}) {
+  let sujet;
+  if (nouvelles.length) sujet = nouvelles.every((a) => a.quoi === INJOIGNABLE) && !leves.length ? "Atelier : plus de réponse" : nouvelles.length > 1 ? "Atelier : alertes de la base" : "Atelier : alerte de la base";
+  else sujet = leves.length === 1 && leves[0] === INJOIGNABLE ? "Atelier : de nouveau joignable" : leves.length > 1 ? "Atelier : alertes levées" : "Atelier : alerte levée";
+  const fin = [...(gel ? ["L'atelier est gelé."] : []), ...leves.slice(0, 40).map((q) => `Levée : ${String(q).slice(0, 60)}`), "Détail : GET /admin/atelier/base"];
+  const lignes = [];
+  let place = TEXTE_MAX - fin.join("\n").length - 60; // 60 : la ligne « et N autres »
+  let restantes = nouvelles.length;
+  for (const a of nouvelles) {
+    const l = `${a.quoi} : ${String(a.message ?? "").slice(0, 200)} (${heureUtc(a.quand)})`;
+    if (l.length + 1 > place) break;
+    lignes.push(l);
+    place -= l.length + 1;
+    restantes -= 1;
+  }
+  if (restantes) lignes.push(`Et ${restantes} autre(s) alerte(s).`);
+  return { sujet, texte: [...lignes, ...fin].join("\n") };
+}
+
+/**
+ * Le relais, à chaque passe du déclencheur : après l'évaluation des alertes par l'atelier, dont il reçoit le statut
+ * (0 : injoignable ; null : pas d'évaluation), ou après `attente` sans réponse, compté comme un échec. Ne lève rien.
+ */
+export async function relayerAlertesAtelier(atelier, evaluation, attente = EVALUATION_MAX_MS) {
+  if (!atelier) return null;
+  let minuteur;
+  const delai = new Promise((r) => {
+    minuteur = setTimeout(() => r(0), attente);
+  });
+  const statut = await Promise.race([Promise.resolve(evaluation).catch(() => 0), delai]);
+  clearTimeout(minuteur);
+  try {
+    return await atelier.relayerAlertes(statut);
+  } catch (e) {
+    console.error("relais des alertes de l'atelier :", String(e?.message ?? e).slice(0, 120));
+    return null;
+  }
+}
+
 /** Toutes les 5 minutes aussi, après les alertes : l'atelier prélève une recharge pour chaque client sous son seuil (Stripe). */
 export async function evaluerRecharges(env, atelier) {
   if (!atelier || !env.ADMIN_TOKEN) return null;

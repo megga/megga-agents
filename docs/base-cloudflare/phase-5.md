@@ -282,7 +282,7 @@ R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.m
 ### 5.9 Le mode de défaillance que j'aurais manqué
 
 - **Une base Neon qui n'a pas démarré sur l'image de la phase 5** : la copie la refuse désormais (pas de propriétaire). Sans ce premier démarrage, rien ne migre ; c'est voulu (R47 demande trois jours après lui).
-- **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Personne n'en est prévenu (R53).
+- **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Le relais des alertes ne le voit pas (5.12) : il se lit dans `GET /atelier/stripe/rattrapage`.
 - **Les égalités de `created`** : le garde laisse passer le dernier arrivé (R48).
 - **Un e-mail perdu ou doublé** dans la seconde d'une panne brutale (R51), dans le RPO de 2.2 ; ou après un arrêt du serveur dont l'envoi en cours dépasse son attente (R51).
 - **La complexité des e-mails du parrainage** : six rondes ont été nécessaires pour les tenir (une tâche par envoi, des essais espacés, les issues de la porte, la reprise des retraits). Chaque règle a son essai ; un changement à venir de ce code doit les relire tous (`tests/test_atelier_base.py`, les sections des relectures).
@@ -324,11 +324,78 @@ Sur l'ordre exprès de Julien (« Oui, maintenant »), après l'annonce de ce qu
 7. **Les deux exemplaires hors ligne de la clé privée des sauvegardes** (R28, question 7) : exigés avant la première cellule de production qui porte de vraies données, ici l'atelier. Rien ne les dit faits : à confirmer par Julien avant le gel.
 8. **R54** : en phase 6 (la console).
 
+### 5.12 Le relais des alertes de l'atelier (question 24, 30.11.2026)
+
+**Pourquoi** : les règles d'alerte de l'atelier ne lisent que les clients, et l'atelier ne peut pas se prévenir lui-même quand il est arrêté ou gelé (R53). Une restauration ou une migration ratée le laisserait gelé sans bruit, et le déclencheur n'évaluerait plus les alertes des clients ni les recharges.
+
+**Ce qui est fait** (la porte seule ; `porte/src/alertes.js`, `porte/src/agent.js`, `porte/src/index.js`) :
+- à chaque passe du déclencheur (5 minutes), après l'évaluation des alertes, l'objet de l'atelier envoie lui-même un e-mail à MEGGA, par la liaison d'e-mail de la porte, pour les alertes de sa base : une fois par genre tant qu'il reste en cours, puis une fois quand il est levé. L'objet répond même quand le conteneur est arrêté ou gelé. Les pannes de transmission (une requête au conteneur en échec, un démarrage raté compris, levée au démarrage suivant) ne sont pas relayées : une panne intermittente, où l'évaluation réussit de temps en temps, n'atteint jamais 15 minutes d'échec de suite et n'envoie rien (une limite) ;
+- un genre de plus, `injoignable` : l'atelier sans réponse à son déclencheur depuis 15 minutes (un statut hors de 2xx, ou aucune réponse après 2 minutes ; un gel aussi). Une évaluation réussie le lève ; un démarrage du conteneur, non ; une personne peut l'acquitter, mais il revient à la passe suivante tant que l'échec dure (sans nouvel e-mail) ;
+- la liste des alertes de chaque objet (les cellules des clients comprises) : au-delà de 10, seuls partent les alertes levées, puis les doublons en cours d'un genre qui se lève seul ; jamais une alerte à acquitter, jamais la dernière alerte en cours d'un genre (comme `injoignable` ou `base_export`). À la borne de 30 : d'abord le plus ancien doublon d'un genre à acquitter (le genre reste), puis la plus ancienne alerte d'un genre qui se lève seul, sauf `injoignable` (sa mesure la reposera) ; la plus ancienne en dernier recours, qu'aucun ensemble de genres d'aujourd'hui n'atteint. Un genre signalé qui n'est plus en cours est dit levé, même si sa levée est sortie de la liste ; à la borne seulement, un genre poussé dehors peut être dit levé, puis de nouveau signalé ;
+- l'adresse se pose par `PUT /admin/atelier/relais` (`{"a": …}`), vérifiée par la porte puis rangée dans l'objet, jamais rendue ; une adresse vide la retire ; le geste entre au journal de l'atelier, sans l'adresse ; une adresse posée reçoit les alertes déjà en cours. `POST /admin/atelier/relais/essai` envoie un e-mail d'essai. `GET /admin/atelier/base` dit si le relais est actif (champ `relais`), les genres signalés, le dernier envoi, l'échec en cours (effacé par un envoi réussi, l'e-mail d'essai compris, ou quand plus rien n'attend) et l'état du déclencheur. Une adresse posée pendant un envoi, même la même, reçoit les alertes en cours à la passe suivante ;
+- l'e-mail dit le genre, le message technique et l'heure de chaque alerte, le gel s'il y en a un, les genres levés : jamais un contenu, une adresse ou un secret. Borné à 4 000 caractères : les alertes en trop sont comptées, les levées et le détail restent. Un envoi refusé, ou sans réponse après 30 s, se reprend à la passe suivante et se voit dans `relais.echec` ; un envoi abouti mais plus lent que 30 s repart à chaque passe tant qu'il reste lent. Une alerte apparue puis levée entre deux passes (par sa mesure ou par une personne), ou pendant une panne de l'envoi, n'est jamais dite. Sans adresse, rien ne part ; l'état du déclencheur et l'alerte `injoignable` se tiennent quand même.
+
+**La relecture de la PR 284** (indépendante, le 30.11.2026 ; chaque constat revérifié avant d'être présenté à Julien, corrigé sur son accord, « Oui, corrige tout ») :
+
+| Constat | Gravité | Suite |
+|---|---|---|
+| Derrière dix alertes à acquitter en cours, `injoignable` était poussée hors de la liste aussitôt posée : jamais gardée, jamais envoyée (essayé : 25 minutes d'échecs, rien) | important | corrigé : jamais poussée hors de la liste |
+| Un envoi qui ne répond jamais retenait le relais pour de bon (les passes suivantes perdaient leur statut) | mineur | corrigé : l'envoi borné à 30 s |
+| Un relais en échec ne se voyait nulle part | mineur | corrigé : `relais.echec` (l'heure et le code) |
+| La pose de l'adresse n'entrait pas au journal | mineur | corrigé : au journal, sans l'adresse |
+| Une erreur de l'objet rendait 500, ou 400 comme une adresse refusée | mineur | corrigé : l'adresse vérifiée par la porte d'abord ; une erreur de l'objet rend 503 |
+| Une alerte poussée hors de la liste sans être levée était dite levée, puis nouvelle | mineur | corrigé : levé seulement si la levée se lit dans la liste |
+| Une panne de transmission qui va et vient pouvait envoyer un e-mail à chaque passe | mineur | corrigé : pas relayée (`injoignable` dit un atelier qui ne répond plus) |
+| La borne du texte pouvait couper les levées | mineur | corrigé : les alertes en trop sont comptées |
+| Une nouvelle adresse ne recevait pas les alertes en cours | mineur | corrigé |
+| Cinq mutants passaient la suite au vert (une attente nulle par défaut, un 4xx compté réussi, les levées tues avec du nouveau, l'adresse journalisée par le relais ou par la route) | mineur | essais ajoutés |
+| La commande de pose (`read -rs -p`) échouait sous zsh ; deux phrases inexactes ; « courriel » au lieu d'« e-mail » | mineur | corrigés |
+| Le relais vit dans l'objet qu'il surveille : si l'objet ou le déclencheur tombe, rien ne part | limite | écrite (R53) |
+
+**La seconde relecture** (les corrections relues comme du code neuf ; chaque constat revérifié, corrigé sur l'accord de Julien, « Oui, corrige ») :
+
+| Constat | Gravité | Suite |
+|---|---|---|
+| Le défaut d'`injoignable` touchait aussi `base_export` : derrière dix alertes à acquitter, poussée dehors aussitôt posée (essayé) ; il existait avant cette PR, pour les clients aussi | important | corrigé : jamais la dernière alerte en cours d'un genre ; seuls partent les levées et les doublons qui se lèvent seuls |
+| Un genre levé dont l'entrée sortait de la liste restait signalé pour toujours : sa réapparition n'envoyait rien (essayé) | important, rare | corrigé : oublié sans rien annoncer, sa prochaine apparition repart |
+| « Jamais poussée hors de la liste » faux à la borne de 30 | mineur | écrit : la liste reste bornée à 30 |
+| Une adresse posée pendant un envoi ne recevait pas les alertes en cours | mineur | corrigé : rien d'écrit si l'adresse a changé pendant l'envoi |
+| L'échec restait affiché alors que plus rien n'attendait ; l'e-mail d'essai ne l'effaçait pas | mineur | corrigé |
+| Un envoi plus lent que 30 s repart à chaque passe, pas « deux fois » ; une panne intermittente n'envoie rien ; l'acquittement d'`injoignable` ; « courriel » dans deux commentaires | mineur | écrits ou corrigés |
+| Douze trous de la suite (la marge du texte, le compte des alertes en trop, la borne de 30, l'état après un échec, …) | mineur | essais ajoutés |
+| La plateforme : un déclenchement cron peut durer 15 minutes, la limite de 30 s de `waitUntil` ne vaut que pour une requête HTTP (documentation de Cloudflare, Limits, mise à jour le 25.11.2026) : le relais, 2 min 30 au plus, tient | question | vérifiée |
+
+**La troisième relecture** (le commit de la seconde relue comme du code neuf ; aucun constat important ; chaque mineur revérifié, corrigé sur l'accord de Julien, « Oui, corrige ») :
+
+| Constat | Gravité | Suite |
+|---|---|---|
+| À la borne de 30, une alerte à acquitter seule de son genre partait avant des alertes de la base (une petite régression, en saturation seulement) | mineur | corrigé : à la borne, d'abord le plus ancien doublon à acquitter, puis la plus ancienne qui se lève seule, jamais `injoignable` |
+| Une levée sortie de la liste avant la passe n'était jamais dite | mineur | corrigé : un genre signalé qui n'est plus en cours est dit levé (sous la borne, il l'a forcément été) |
+| La même adresse reposée pendant un envoi ne recevait pas les alertes en cours | mineur | corrigé : la pose est comptée, et une passe qui la voit changer n'écrit rien |
+| À la borne seulement : un e-mail en double, une levée perdue | mineur | réduit par la règle de la borne ; écrit |
+| L'échec effacé dans l'envoi même : une erreur du stockage comptait un e-mail parti comme refusé | mineur | corrigé : effacé hors de l'envoi |
+| Quatre trous de la suite (l'ordre « les levées d'abord », un e-mail d'essai refusé, la borne, l'oubli après un échec) ; un titre d'essai trop large | mineur | essais ajoutés ou repris |
+| Trois phrases périmées (`docs/atelier.md`, l'en-tête de l'essai, une phrase de 5.12) | mineur | corrigées |
+
+**Essais** : 24 essais (`porte/test/relais.test.js`) et celui du déclencheur repris ; la porte, 282 sur 282. Quarante-trois mutants du relais et de la tenue de la liste, essayés sur les seuls essais du relais et des alertes (deux essais de la phase 4, fragiles sous charge, ne comptent pas) : quarante-deux tués ; un survit, équivalent (le dernier recours de la borne de 30, qu'aucun ensemble de genres d'aujourd'hui n'atteint).
+
+**Reste** : l'atelier n'a toujours pas de relevé de sa base (ni l'écart de recopie, ni la taille, ni le disque) : sans lui, ces alertes n'existent pas pour l'atelier ; l'âge du dernier export, lui, est jugé par son alarme (`base_export`). Le relevé demanderait de changer l'image (un déploiement en « remplacer ») : pas avant la migration.
+
+**Pour le mettre en service**, sur l'ordre de Julien : la fusion, puis un déploiement en « garder » (le Worker seul ; aucun conteneur touché) ; puis Julien pose l'adresse, saisie en masqué (`read -rs`, comme au déroulé 6), et l'essai :
+
+```bash
+read -rs A && printf '{"a":"%s"}' "$A" | porte -X PUT -H "content-type: application/json" --data @- "$PORTE/admin/atelier/relais"; unset A
+```
+
+```bash
+porte -X POST "$PORTE/admin/atelier/relais/essai"
+```
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
 2. **La question 23** (le tableau de bord de Stripe) : les genres reçus par le point d'accès, sa version d'API et celle du compte, la clé de l'atelier. **Lu le 30.11.2026** : les cinq genres, en version `2026-05-27.dahlia` ; la clé ne peut pas lire les événements (R49). **Décidé** : Julien lui ajoute ce droit, puis l'atelier est relancé (5.11).
-3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12. **Décidé le 30.11.2026** : le relais par la porte, avant la migration (5.11).
+3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12. **Décidé le 30.11.2026** : le relais par la porte, avant la migration (5.11). **Construit** : 5.12.
 4. **L'index unique des références de recharge chez Neon** ([phase-2.md](phase-2.md), constat 12) : proposé de ne pas le poser (la base quitte Neon) ; la base de l'option B l'a dès sa création, et `droits_neon.py … lire` compte les doublons avant le gel. **Décidé le 30.11.2026** : pas posé.
 5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé et déployé (PR 269). **Décidé le 30.11.2026** : oui, les 1er et 2 décembre (5.11).
 6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47), donc pas avant le 03.12.2026 à 10 h UTC ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel. **Décidé le 30.11.2026** : le jeudi 03.12, pas avant 11 h 05 UTC, vers 14 h UTC ; Thomas prévenu au moins (5.11). La migration se fait sur l'ordre exprès de Julien, après l'annonce de ce qu'elle fera.
