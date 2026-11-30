@@ -1,10 +1,10 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icone } from "@/components/admin/icones";
 import { IconeClone } from "@/components/clone/icones";
 import { BOUTON, BOUTON2, CHAMP } from "@/components/clone/entree-styles";
-import { compacte, type Corvee, FAMILLES, LIMITES, milliers, pourVous } from "@/lib/clone-premiers-pas";
+import { chercher, type Corvee, FAMILLES, LIMITES, milliers, pourVous } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Boutons, Carte } from "./cadre";
 import planche0 from "./outils/planche-0.webp";
@@ -22,7 +22,7 @@ const P = TC.premiersPas;
 /** Une intégration du catalogue : son nom, son identifiant, et la place de son logo (planche p, case k de 30 par rang). */
 export type Integration = { n: string; s: string; p?: number; k?: number };
 /** Le nombre d'intégrations du catalogue (l'essai le vérifie) : le champ le dit dès l'arrivée, sans attendre le chargement. */
-export const NOMBRE_INTEGRATIONS = 1837;
+export const NOMBRE_INTEGRATIONS = 1772;
 const PLANCHES = [planche0.src, planche1.src];
 type Famille = keyof typeof FAMILLES | "pourVous" | "toutes";
 const ORDRE: Famille[] = ["pourVous", "messages", "agenda", "fichiers", "ventes", "compta", "reseaux", "organisation", "toutes"];
@@ -68,10 +68,16 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
     };
   }, [essai]);
 
+  // Un geste stable pour les tuiles mémoïsées : cocher n'en redessine qu'une, même dans « Toutes ».
+  const geste = useRef(basculer);
+  useLayoutEffect(() => {
+    geste.current = basculer;
+  });
+  const cocher = useCallback((s: string) => geste.current(s), []);
+
   const parId = useMemo(() => new Map(tout.map((e) => [e.s, e])), [tout]);
-  const cherche = compacte(q);
   const vus = q.trim()
-    ? tout.filter((e) => cherche && (compacte(e.n).includes(cherche) || compacte(e.s).includes(cherche)))
+    ? chercher(tout, q)
     : famille === "toutes"
       ? tout
       : (famille === "pourVous" ? pourVous(corvees) : FAMILLES[famille]).flatMap((s) => parId.get(s) ?? []);
@@ -79,6 +85,8 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
 
   // Un groupe de boutons radio : les flèches passent d'une famille à l'autre ; Tab n'entre que sur la famille choisie.
   function clavier(e: React.KeyboardEvent) {
+    // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas une famille.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!pas) return;
     e.preventDefault();
@@ -136,14 +144,23 @@ export function Outils({ scene, choisis, basculer, corvees, retour, passer, cont
       <div className="-mx-1.5 h-[196px] overflow-y-auto px-1.5 [scrollbar-color:#37393E_transparent] [scrollbar-width:thin] max-[700px]:h-[232px]">
         <div className="grid grid-cols-4 gap-2 max-[700px]:grid-cols-2">
           {vus.map((e) => (
-            <Tuile key={e.s} e={e} on={choisis.includes(e.s)} eteinte={plein && !choisis.includes(e.s)} basculer={basculer} />
+            <Tuile key={e.s} e={e} on={choisis.includes(e.s)} eteinte={plein && !choisis.includes(e.s)} basculer={cocher} />
           ))}
         </div>
         <div role="status">
           {souci ? (
             <p className="m-0 flex flex-wrap items-center gap-3 px-1 py-3.5 text-[15px] text-muted-ink">
-              {TC.erreurGenerale}
-              <button type="button" className={BOUTON2} onClick={() => setEssai((n) => n + 1)}>{TC.reessayer}</button>
+              {TC.souci}
+              <button
+                type="button"
+                className={BOUTON2}
+                onClick={() => {
+                  setSouci(false);
+                  setEssai((n) => n + 1);
+                }}
+              >
+                {TC.reessayer}
+              </button>
             </p>
           ) : (
             tout.length > 0 && vus.length === 0 && <p className="m-0 px-1 py-3.5 text-[15px] text-muted-ink">{P.aucuneIntegration}</p>
