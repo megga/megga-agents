@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { lienParrainage, vueClone, type VueParrainageClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../gestes";
+import { cadre, Confirmer, CONTOUR, lireJson, PLEIN, poster } from "../(logiciel)/gestes";
 
 // Le parrainage du titulaire (docs/parrainage.md) : ce que chacun gagne, le lien à copier et à partager (le partage du
 // téléphone quand le navigateur l'offre), le code, les nombres (jamais qui), et changer de code derrière une confirmation.
@@ -54,7 +54,7 @@ export function EcranParrainage({ initial, origine }: { initial: VueParrainageCl
         </p>
       )}
       {(parrain !== null || filleul !== null) && (
-        <section className={cadre(false)}>
+        <section className={cadre}>
           <b>{TC.parrainageGains}</b>
           {parrain !== null && <span>{TC.gainParrain(nombre(parrain))}</span>}
           {filleul !== null && <span>{TC.gainFilleul(nombre(filleul))}</span>}
@@ -65,11 +65,11 @@ export function EcranParrainage({ initial, origine }: { initial: VueParrainageCl
         </section>
       )}
       {vue.suspendu ? (
-        <p role="status" className={cadre(false) + " m-0 font-semibold"}>
+        <p role="status" className={cadre + " m-0 font-semibold"}>
           {TC.parrainageSuspendu}
         </p>
       ) : (
-        <section className={cadre(false)} data-testid="lien-parrainage">
+        <section className={cadre} data-testid="lien-parrainage">
           <b>{TC.votreLien}</b>
           {vue.code ? (
             <>

@@ -1,5 +1,5 @@
 import { Bandeau } from "@/components/admin/erreurs";
-import { cadre, champ, titreBloc } from "@/components/admin/formulaire";
+import { cadre, titreBloc } from "@/components/admin/formulaire";
 import { ChoixPopulation, OngletsClones } from "@/components/admin/population";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
