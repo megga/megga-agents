@@ -1,0 +1,338 @@
+{
+ "date": "2026-11-30T11:54:16Z",
+ "base": "atelier_banc_202611301154",
+ "durees_s": {
+  "base_neuve": 2.26,
+  "fabrique": 8.19,
+  "demarrage_neon": 192.3,
+  "gel": 2.16,
+  "droits_retires": 0.63,
+  "migration": 47.01,
+  "degel_b": 0.19,
+  "demarrage_b": 7.6,
+  "gel_total": 58.64,
+  "ecriture_b": 0.26,
+  "export": 0.89,
+  "restauration": 15.87,
+  "demarrage_apres_restauration": 9.1,
+  "gel_retour": 15.4,
+  "droits_rendus": 0.58,
+  "retour": 47.09,
+  "degel_neon": 0.27,
+  "demarrage_neon_apres": 7.6,
+  "gel_final": 0.9
+ },
+ "etapes": {
+  "fabrique": {
+   "tables_de_l_atelier": 6,
+   "abonnements": 2,
+   "recharges": 1,
+   "evenements": 2
+  },
+  "secrets": [
+   "DATABASE_URL"
+  ],
+  "neon": {
+   "forfaits": {
+    "statut": 200,
+    "corps": {
+     "devise": "CHF",
+     "multiplicateur": 3,
+     "forfaits": [
+      {
+       "id": "essentiel",
+       "nom": "Essentiel",
+       "prix_mensuel": 290,
+       "conversations": 1000,
+       "remise_annuelle": 0,
+       "recharge": {
+        "conversations": 500,
+        "prix": 120
+       }
+      }
+     ],
+     "retour_paiement": "https://megga.ai"
+    },
+    "ms": 202
+   },
+   "droits": {
+    "lecture_seule": false,
+    "autres_sessions": 2
+   }
+  },
+  "gel": {
+   "gel": {
+    "depuis": 1796039866806,
+    "raison": "phase 5 : migration de l'atelier du banc",
+    "restauration": false
+   },
+   "arret": {
+    "tournait": true,
+    "doux": true,
+    "vide_ms": 0,
+    "arret_ms": 2001
+   }
+  },
+  "sessions_fermees": 1,
+  "droits_apres_retrait": {
+   "lecture_seule": true,
+   "autres_sessions": 0
+  },
+  "migrer": {
+   "id": "764f9cf1a62d7e3c",
+   "lignee": 1,
+   "etape": "copie"
+  },
+  "migration": {
+   "etape": "basculee",
+   "raison": null,
+   "copie": {
+    "ok": true,
+    "duree_s": 12.35,
+    "lignes": 9,
+    "tables": 13,
+    "ecarts": [],
+    "touchees": [],
+    "effacees": 0,
+    "comparees": 9,
+    "quand": 1796039887043,
+    "txid": 1
+   },
+   "verification": {
+    "ok": true,
+    "duree_s": 15.64,
+    "lignes": 9,
+    "tables": 49,
+    "ecarts": [],
+    "touchees": [],
+    "effacees": 0,
+    "comparees": 9,
+    "quand": 1796039910777
+   },
+   "journal": [
+    {
+     "t_s": 0.1,
+     "etape": "copie",
+     "lance": false
+    },
+    {
+     "t_s": 5.3,
+     "etape": "copie",
+     "lance": true
+    },
+    {
+     "t_s": 21.0,
+     "etape": "verification",
+     "lance": false
+    },
+    {
+     "t_s": 26.1,
+     "etape": "verification",
+     "lance": true
+    },
+    {
+     "t_s": 41.6,
+     "etape": "verification",
+     "lance": true
+    },
+    {
+     "t_s": 46.7,
+     "etape": "basculee",
+     "lance": true
+    }
+   ]
+  },
+  "option_b": {
+   "forfaits": {
+    "statut": 200,
+    "corps": {
+     "devise": "CHF",
+     "multiplicateur": 3,
+     "forfaits": [
+      {
+       "id": "essentiel",
+       "nom": "Essentiel",
+       "prix_mensuel": 290,
+       "conversations": 1000,
+       "remise_annuelle": 0,
+       "recharge": {
+        "conversations": 500,
+        "prix": 120
+       }
+      }
+     ],
+     "retour_paiement": "https://megga.ai"
+    },
+    "ms": 156
+   },
+   "recopie": {
+    "active": true,
+    "lignee": 1,
+    "temoins": {
+     "1": 2
+    }
+   },
+   "amorce": {
+    "protocoles": [
+     1,
+     2,
+     3
+    ],
+    "quand": 1796039918298
+   },
+   "surveillance": {
+    "a_venir": false,
+    "depuis": 1796039917639,
+    "jusqua": 1796126317639,
+    "en_cours": true,
+    "alertes": []
+   },
+   "alertes": []
+  },
+  "ecriture_b": {
+   "statut": 200,
+   "corps": {
+    "devise": "CHF",
+    "multiplicateur": 4,
+    "forfaits": [
+     {
+      "id": "essentiel",
+      "nom": "Essentiel",
+      "prix_mensuel": 290,
+      "conversations": 1000,
+      "remise_annuelle": 0,
+      "recharge": {
+       "conversations": 500,
+       "prix": 120
+      }
+     }
+    ],
+    "retour_paiement": "https://megga.ai"
+   },
+   "ms": 116
+  },
+  "export": {
+   "cle": "quotidien/20261130T115846Z-c2800f20df9476fb.export",
+   "octets": 1494,
+   "lignes": 9,
+   "duree_s": 0.61,
+   "erreur": null
+  },
+  "restaurer": {
+   "id": "6c8037ead99e73e9",
+   "cible": 2,
+   "source": null,
+   "etape": "service"
+  },
+  "restauration": {
+   "id": "6c8037ead99e73e9",
+   "genre": "export",
+   "demandee": 1796039927622,
+   "finie": 1796039943015,
+   "duree_s": 15.4,
+   "service_s": 4.03,
+   "ok": true,
+   "lignee": 2,
+   "raison": null
+  },
+  "apres_restauration": {
+   "forfaits": {
+    "statut": 200,
+    "corps": {
+     "devise": "CHF",
+     "multiplicateur": 4,
+     "forfaits": [
+      {
+       "id": "essentiel",
+       "nom": "Essentiel",
+       "prix_mensuel": 290,
+       "conversations": 1000,
+       "remise_annuelle": 0,
+       "recharge": {
+        "conversations": 500,
+        "prix": 120
+       }
+      }
+     ],
+     "retour_paiement": "https://megga.ai"
+    },
+    "ms": 149
+   }
+  },
+  "revenir": {
+   "id": "333ab14836449e89",
+   "lignee": 2,
+   "etape": "retour"
+  },
+  "retour": {
+   "etape": "revenue",
+   "raison": null,
+   "retour": {
+    "ok": true,
+    "duree_s": 36.89,
+    "lignes": 9,
+    "tables": 49,
+    "ecarts": [],
+    "touchees": [],
+    "effacees": 0,
+    "comparees": 9,
+    "quand": 1796040012107
+   },
+   "journal": [
+    {
+     "t_s": 0.1,
+     "etape": "retour",
+     "lance": false
+    },
+    {
+     "t_s": 5.3,
+     "etape": "retour",
+     "lance": true
+    },
+    {
+     "t_s": 46.9,
+     "etape": "revenue",
+     "lance": true
+    }
+   ]
+  },
+  "neon_apres": {
+   "forfaits": {
+    "statut": 200,
+    "corps": {
+     "devise": "CHF",
+     "multiplicateur": 4,
+     "forfaits": [
+      {
+       "id": "essentiel",
+       "nom": "Essentiel",
+       "prix_mensuel": 290,
+       "conversations": 1000,
+       "remise_annuelle": 0,
+       "recharge": {
+        "conversations": 500,
+        "prix": 120
+       }
+      }
+     ],
+     "retour_paiement": "https://megga.ai"
+    },
+    "ms": 218
+   },
+   "multiplicateur_dans_la_branche": 4.0
+  },
+  "fin": {
+   "gel": {
+    "depuis": 1796040024677,
+    "raison": "phase 5 : fin du scénario",
+    "restauration": false
+   },
+   "alertes": []
+  }
+ },
+ "versions": {
+  "porte": "be95782b-dfc7-4695-8275-2a982d0528f7",
+  "etiquette": "",
+  "protocole": 2
+ }
+}
