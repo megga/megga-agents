@@ -10,8 +10,8 @@ l'heure de son dernier démarrage. Le scénario note chaque coupure (la santé m
 un relevé que le banc lui-même n'a pas servi (une erreur de réseau, 401 ou 404) n'en est pas une, mais un 500 rendu par
 l'objet de la cellule, ou un délai dépassé, en est une. Avec « arrêt doux après », il demande à cet instant l'arrêt doux
 de la porte : la coupure d'un redémarrage voulu, comptée depuis la fin de l'arrêt doux. Il s'arrête à la durée maximale,
-ou 90 s après la fin d'une coupure d'au moins 6 s (un accroc plus court ne l'arrête pas). Quoi qu'il arrive en route, la
-cellule est gelée et la sortie écrite.
+ou 90 s après la fin d'une coupure d'au moins deux relevés et 6 s (un accroc, ou un seul relevé en délai dépassé, ne
+l'arrête pas). Quoi qu'il arrive en route, la cellule est gelée et la sortie écrite.
 
 À la fin, chaque personne relit ses messages dans la base : chaque tour acquitté doit y être, une seule fois, tour par
 tour (le texte porte l'étiquette du passage et le numéro du tour). Un banc qui ne rend pas encore les textes (compter,
@@ -38,7 +38,12 @@ from pathlib import Path
 
 PERSONNES = 60
 LIMITE_COMPTER = 200  # compter lit au plus 200 messages par personne (banc/src/phase1.js)
-COUPURE_MIN_S = 6.0  # la durée d'une coupure qui compte : un accroc plus court n'arrête pas le scénario
+COUPURE_MIN_S = 6.0  # une coupure qui compte : au moins deux relevés muets et cette durée
+
+
+def compte(c: list, fin: float) -> bool:
+    """Une coupure qui compte : deux relevés muets au moins (un seul délai dépassé dure déjà 8 s) et COUPURE_MIN_S."""
+    return c[2] >= 2 and (c[1] or fin) - c[0] >= COUPURE_MIN_S
 
 
 def adresse_du_banc(url: str) -> str:
@@ -173,24 +178,27 @@ def mesurer(b: Banc, cellule: str, r: dict, duree: float, doux_apres: float | No
                     coupures.append([x["debut"], None, 1, {x["statut"]}])
             elif ouverte:
                 coupures[-1][1] = time.time()
-        finies = [c for c in coupures if c[1] is not None and c[1] - c[0] >= COUPURE_MIN_S]
+        finies = [c for c in coupures if c[1] is not None and compte(c, c[1])]
         if finies and time.time() - finies[0][1] > 90:
             break
         time.sleep(1.2)  # un tour toutes les 1,4 s environ : sous la limite de la clé du banc (60 par minute)
+    # La fin de la mesure : avant d'attendre les tours en vol, qui ne comptent pas dans la durée d'une coupure ouverte.
+    fin_boucle = time.time()
     for f in fils:
         f.join(130)
     r["fin"] = time.strftime("%H:%M:%S", time.gmtime())
     fin_doux = doux_fait.pop("fin") if doux_fait else None
     r["arret_doux"] = doux_fait
-    maintenant = time.time()
+    maintenant = fin_boucle
     r["coupures"] = [{"debut_s": round(c[0] - t0, 1), "fin_s": round(c[1] - t0, 1) if c[1] else None, "duree_s": round((c[1] or maintenant) - c[0], 1),
                       "releves_muets": c[2], "statuts": sorted(c[3], key=str)} for c in coupures]
     r["releves_du_banc_rates"] = sum(1 for _, x in etats if x["banc"])
-    longue = next((c for c in coupures if (c[1] or maintenant) - c[0] >= COUPURE_MIN_S), coupures[0] if coupures else None)
+    longue = next((c for c in coupures if compte(c, maintenant)), coupures[0] if coupures else None)
     r["coupure"] = {"debut_s": round(longue[0] - t0, 1) if longue else None, "fin_s": round(longue[1] - t0, 1) if longue and longue[1] else None}
     if fin_doux:
-        # La coupure de l'arrêt doux : la première qui finit après lui, jamais une coupure finie avant. null : aucune.
-        apres = next((c for c in coupures if c[1] and c[1] >= fin_doux and c[1] - c[0] >= COUPURE_MIN_S), None)
+        # La coupure de l'arrêt doux, sans seuil : la première qui finit après lui, déjà ouverte à sa fin ou commencée dans
+        # les 15 s qui suivent ; jamais une coupure finie avant, ni une plus tardive sans lien. null : aucune.
+        apres = next((c for c in coupures if c[1] and c[1] >= fin_doux and c[0] <= fin_doux + 15), None)
         r["arret_doux"]["coupure_depuis_fin_s"] = round(apres[1] - fin_doux, 1) if apres else None
     acquittes = [t for t in tours if t["statut"] == 200]
     r["tours"] = {"envoyes": len(tours), "acquittes": len(acquittes),

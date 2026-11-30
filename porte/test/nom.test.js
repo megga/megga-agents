@@ -172,7 +172,24 @@ test("R46 : une panne du stockage à l'écriture du nom ne coûte rien à un app
   assert.equal(stock.m.get("nom"), undefined, "le nom n'a pas pu être gardé");
 });
 
-test("R46 : sans nom connu, l'environnement du conteneur est refusé, sans lire l'annuaire", async () => {
+test("R46 : le nom est gardé sous blockConcurrencyWhile à la construction, avant tout autre événement", async () => {
+  const stock = stockageMemoire();
+  const gardes = [];
+  const ctx = {
+    id: { name: "client-a", toString: () => "a".repeat(64) },
+    blockConcurrencyWhile: (f) => (gardes.push(f), f()),
+    waitUntil: () => {},
+    storage: { ...stock, getAlarm: async () => null, setAlarm: async () => {} },
+    container: { running: false },
+    exports: {},
+  };
+  new AgentEurope(ctx, { ADMIN_TOKEN: "admin", ANNUAIRE: annuaire() });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(gardes.length, 1, "la garde du nom passe par blockConcurrencyWhile");
+  assert.equal(stock.m.get("nom"), "client-a");
+});
+
+test("R46 : sans nom connu, l'environnement du conteneur est refusé", async () => {
   const stock = stockageMemoire();
   await stock.put("secrets", { DATABASE_URL: "postgresql://essai" });
   const db = annuaire();
@@ -210,6 +227,15 @@ test("R46 : un objet qui n'a jamais connu son nom ne range aucun relevé, ne mar
   assert.deepEqual(db.ranges, []);
   assert.equal(stock.m.get("releve_le"), undefined, "l'essai n'est pas marqué : le passage suivant réessaie");
   assert.deepEqual(demandes, [], "rien n'est demandé au conteneur");
+});
+
+test("R46 : le relevé ne lève jamais, même quand le stockage tombe en relisant le nom", async () => {
+  const stock = stockageMemoire();
+  const casse = { ...stock, get: async (k) => (k === "nom" ? Promise.reject(new Error("stockage")) : stock.get(k)) };
+  const { a: anonyme } = cellule(undefined, casse, annuaire());
+  const port = { fetch: async () => Promise.reject(new Error("le conteneur n'est jamais appelé")) };
+  assert.equal(await releverSiDu(anonyme, port, "jeton", Date.now()), false);
+  assert.equal(stock.m.get("releve_le"), undefined);
 });
 
 test("R46 : le journal d'administration d'un objet sans nom porte le nom gardé", async () => {
