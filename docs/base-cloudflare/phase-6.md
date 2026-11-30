@@ -50,7 +50,7 @@ Thomas (`tombuilds1`) n'a **aucune PR ouverte qui touche `console/`** ; ses PR o
 - **Le chemin SQLite existe déjà** (`donnees/sqlite.ts`, `node:sqlite`) : une seule connexion, toutes les opérations en file, les transactions en `BEGIN IMMEDIATE`. Réglages actuels : `journal_mode=WAL` et `foreign_keys=ON` seulement. **Manquent pour l'option B** : `busy_timeout`, `synchronous=NORMAL`, `secure_delete=ON`, et `wal_autocheckpoint=0` sous Litestream (5.5 du plan).
 - `donnees/postgres.ts` : `pg`, un Pool de 5 connexions, et **le verrou consultatif** `pg_advisory_xact_lock(4247)` dans chaque transaction, pour qu'elles passent l'une après l'autre comme sous SQLite. Sous l'option B, il disparaît avec le chemin Postgres de production : la file de `sqlite.ts` fait déjà ce travail.
 - **Les identités** : une seule colonne, `admin_journal.id`, en `BIGINT GENERATED ALWAYS AS IDENTITY` sous Postgres et `INTEGER PRIMARY KEY AUTOINCREMENT` sous SQLite (`admin/tables.ts`, ligne 45). Le schéma est déjà bi-moteur. Pour la migration : SQLite garde la valeur copiée telle quelle ; au **retour arrière**, Postgres refuse une valeur explicite dans une colonne `GENERATED ALWAYS` sans `OVERRIDING SYSTEM VALUE`, puis l'identité doit repartir au-dessus du maximum (`ALTER TABLE … ALTER COLUMN id RESTART WITH …`). L'import du noyau ne connaît pas ce cas : il est à écrire (lot 6).
-- **Les tables** : 19 tables de la console (`agent`, `admin_*`, `clone_*`, `compte_*`, `usage_agent`), plus celles de Better Auth, créées par `getMigrations` au démarrage (`user`, `session`, `account`, `verification`, `twoFactor`, `passkey`), environ 25 en tout. **À vérifier** : Better Auth choisit ses types selon le moteur (sous Postgres, des booléens et des horodatages ; sous SQLite, des entiers et du texte ou des nombres). Les empreintes doivent normaliser ces deux formes à l'identique (lot 6, premier essai).
+- **Les tables** : 19 tables de la console (`agent`, `admin_*`, `clone_*`, `compte_*`, `usage_agent`), plus celles de Better Auth, créées par `getMigrations` au démarrage (`user`, `session`, `account`, `verification`, `twoFactor`, `passkey`), environ 25 en tout. **Lu dans Better Auth 1.7.25** (`better-auth/dist/db/get-migration.mjs`, `@better-auth/core/dist/db/adapter/factory.mjs`) : ses types changent avec le moteur. Une date est un `timestamptz` sous Postgres et, sous SQLite, le texte de `toISOString()` (UTC, à la milliseconde, avec « Z ») ; un booléen est un `boolean` sous Postgres et 0 ou 1 sous SQLite ; un JSON est un `jsonb` sous Postgres et du texte sous SQLite. La copie doit écrire exactement ces formes, sinon Better Auth relit mal une session ou un facteur ; les empreintes normalisent les deux côtés à l'identique (lot 6, premier essai).
 - **Les photos en base64** : `compte_photo.donnees` garde la photo de profil d'un compte en base64, 200 Ko décodés au plus. Les avatars des clones partent à la porte du clone, pas dans cette base (`api/clone/premiers-pas`). **Estimé** : quelques Mo pour quelques dizaines de comptes ; la base Neon reste à mesurer (section 9, D4). Proposition : **garder les photos dans la base** pour la phase 6 (une petite base se restaure vite ; les sortir dans R2 ferait un second magasin, contraire au principe 9 du prompt) et les sortir seulement si la mesure le demande.
 - **Un second écrivain** : `npm run admin:inviter`, la commande qui crée l'invitation d'un superadmin, ouvre la base par `CONSOLE_BASE_URL` depuis le poste de qui la lance (`scripts/admin-inviter.ts`). Sous l'option B, la base est dans le conteneur : cette commande ne peut plus l'atteindre, et ne doit pas pouvoir écrire ailleurs. Elle devient une route d'administration du Worker (lot 3).
 
@@ -88,9 +88,12 @@ Les outils des cellules vivent dans `porte/src` : `reserve.js` (733 lignes, la r
 Trois obstacles **lus** :
 1. `Conteneur` n'est pas exportée, et `OUTILS_DE_LA_BASE` est interne à `agent.js`.
 2. `objetDe()` (`reserve.js`, ligne 691) tient une table fermée des familles : `clients/eu`, `clients/us`, `atelier/eu`. La famille `console` est connue de `recopie.js` (`FAMILLES`), mais n'a pas d'entrée dans cette table.
-3. L'incarnation s'inscrit aussi dans l'annuaire D1 (`assurerIncarnation`, `inscrireIncarnation`) ; le Worker de la console n'a pas cette liaison.
+3. Les outils supposent le conteneur du noyau : le port 8080 et les chemins `/sante`, `/interne/vider` et `/interne/exporter` sont des constantes de `agent.js` (lignes 19, 565, 679, 824, 1191), appelés avec le jeton interne `x-megga-interne`. La console écoute sur 3000 et répond sur `/api/sante`.
+4. La migration et le retour lisent l'adresse Neon dans le stockage de l'objet, sous `DATABASE_URL` puis `DATABASE_URL_NEON` (`agent.js`, lignes 910 à 1025), et la déplacent à la bascule. L'adresse de la console est un secret du Worker, `CONSOLE_BASE_URL`.
 
-**Proposition (lot 1)** : un changement de la porte sans effet sur elle. Exporter `Conteneur` et la liste des outils ; une entrée `console/eu` dans `objetDe`, vers une liaison `CONSOLE` ; un crochet qui permet à la console de garder son incarnation dans son seul objet. Le Worker de la console **importe ces modules depuis `porte/src`** (wrangler les met dans son paquet). La porte n'a pas besoin d'être redéployée : son comportement ne change pas, ses essais le prouvent. La forme propre, un module `porte/src/cellule.js` partagé (l'alternative notée par l'ADR-020), peut venir avec ce lot ou plus tard.
+L'incarnation, elle, ne pose pas de problème : `incarnationAnnuaire()` et `inscrireIncarnation()` sont déjà des crochets vides dans `Conteneur`, que l'atelier emploie sans annuaire (corrigé à la relecture : la première version de ce plan y voyait un obstacle).
+
+**Proposition (lot 1)** : un changement de la porte sans effet sur elle. Exporter `Conteneur` et la liste des outils ; une entrée `console/eu` dans `objetDe`, vers une liaison `CONSOLE` ; le port et le chemin de la santé lus sur la classe (deux champs statiques, les valeurs d'aujourd'hui par défaut). La console, de son côté, se plie au reste : elle sert `/interne/vider` et `/interne/exporter` avec le jeton interne, et son adresse Neon passe dans le stockage de son objet (Julien la pose en masqué par une route, comme pour un client), le secret du Worker retiré en phase 7. Le Worker de la console **importe ces modules depuis `porte/src`** (wrangler les met dans son paquet). La porte n'a pas besoin d'être redéployée : son comportement ne change pas, ses essais le prouvent. La forme propre, un module `porte/src/cellule.js` partagé (l'alternative notée par l'ADR-020), peut venir avec ce lot ou plus tard.
 
 Écarté : recopier les modules dans `console/hebergement` (deux copies d'un code de sûreté, qui divergeraient) ; mettre l'objet de la console dans le Worker `megga-agents` (chaque déploiement de la console toucherait celui qui sert tous les clients, et le plan veut son propre Worker).
 
@@ -98,8 +101,9 @@ Trois obstacles **lus** :
 
 - `ConsoleConteneur` hérite de `Conteneur` et emprunte les outils, comme l'atelier : famille `console`, identifiant `console`, juridiction `eu`, avec les interceptions `r2.megga.internal` et `exports.megga.internal` à côté de `courriel.interne`.
 - `wrangler.jsonc` : les liaisons `RECOPIES_EU` et `EXPORTS_EU` (les seaux existants, créés le 29.11.2026 ; la recopie de la console sous `console/console/<incarnation>/<lignée>/`), une alarme, les exports de `Reserve` et `Exports`.
-- **Le sommeil** : `setInactivityTimeout` est remplacé par l'alarme de l'objet. Après 15 minutes sans visite, l'**arrêt doux** (vider, SIGTERM, attente bornée au-dessus du `shutdown-timeout` de Litestream). Une visite pendant cet arrêt attend la fin du bail au lieu d'une erreur (plan, 6.5). La page d'attente reste celle d'aujourd'hui.
-- **Le gel** : la page d'attente en 503 pour tous, `app.megga.ai` compris.
+- **Le sommeil** : la porte emploie le même `setInactivityTimeout(15 minutes)` que la console (`agent.js`, lignes 20 et 565), mais **aucune cellule de l'option B ne dort en pratique** : un client est tenu éveillé par son alarme toutes les 4 minutes (`VEILLE_MS`), et l'atelier par le déclencheur de la porte toutes les 5 minutes (`porte/wrangler.jsonc`, `crons`). L'arrêt par inactivité sous Litestream (ce que la plateforme envoie, le délai qu'elle laisse à la dernière recopie) **n'a donc jamais été mesuré**, ni sur le banc ni en production. Si la console dort (D5), ce régime est à mesurer d'abord, ou à remplacer par l'arrêt doux mené par l'alarme. Si elle ne dort pas (recommandé), elle prend la veille des clients, sans rien inventer.
+- **Le gel** : la page d'attente en 503 pour tous, `app.megga.ai` compris (le gel de `Conteneur` répond en JSON ; la console garde sa page).
+- **Les chemins internes fermés au public** : ce Worker transmet tout au conteneur. `/interne/*` et la santé de l'amorce doivent être refusés quand ils viennent d'Internet, en plus du jeton interne.
 - **Les routes d'administration** (nouvelles : ce Worker n'en a pas) : `…/base` (l'état), `geler`, `degeler`, `migrer`, `revenir`, `restaurer`, `exporter`, `exports`, et l'invitation d'un superadmin qui remplace `admin:inviter`. Un jeton d'administration à part, posé par Julien.
 - **L'environnement** : `CONSOLE_BASE_URL` n'est plus remise au service normal une fois la console basculée (comme `DATABASE_URL_NEON`, 5.6) ; seul le service « migration » la reçoit. `SECRETS_REQUIS` change : l'adresse Neon cesse d'être exigée, et la console refuse de démarrer sur SQLite sans `MEGGA_RECOPIE=1` posé par l'objet (la garde d'aujourd'hui, transposée : jamais un SQLite perdu au sommeil).
 - `deployer-console.yml` : le choix « garder » ou « remplacer » à chaque déploiement, comme le flux de la porte (question 20, R45), au lieu de `--containers-rollout immediate` toujours.
@@ -116,8 +120,10 @@ Trois obstacles **lus** :
 
 **Recommandé : un outil propre à la console, en Node, qui suit le même protocole que l'ADR-017.** Le service « migration » du noyau est en Python et ne connaît que les tables `megga_*` et `agno_*` ; la console a `pg` et `node:sqlite` sous la main, et son propre schéma.
 
-- **Le protocole, inchangé** : le gel posé par une personne ; la base Neon mise en lecture seule (ADR-018, par `scripts/droits_neon.py`, que Julien fait ou ordonne) ; la copie dans une base SQLite vide, sous Litestream, dans une lignée jamais écrite, confirmée par la socket de contrôle ; puis un second démarrage, une **vraie restauration** depuis R2 vérifiée contre le témoin, et la comparaison. L'objet ne bascule qu'avec deux comptes rendus sans écart. La cellule reste gelée à la fin ; une personne lève le gel.
+- **Le protocole, inchangé** : le gel posé par une personne ; la base Neon mise en lecture seule (ADR-018), que Julien fait ou ordonne. **`scripts/droits_neon.py` ne sert pas tel quel** (lu) : il lit l'adresse dans `.env.local`, où celle de la console n'est pas, et il juge le propriétaire par les tables du noyau, que la console n'a pas. Il lui faut un mode pour la console : l'adresse tapée en masqué, et une garde propre (la base porte bien les tables de Better Auth et `admin_semis`) ; la copie dans une base SQLite vide, sous Litestream, dans une lignée jamais écrite, confirmée par la socket de contrôle ; puis un second démarrage, une **vraie restauration** depuis R2 vérifiée contre le témoin, et la comparaison. L'objet ne bascule qu'avec deux comptes rendus sans écart. La cellule reste gelée à la fin ; une personne lève le gel.
 - **Les mêmes empreintes** : par table, le nombre de lignes et un SHA-256 des lignes triées par clé primaire, valeurs normalisées. Les règles de normalisation sont celles de `stockage.empreintes`, **plus deux** : un horodatage de Better Auth (un objet `Date` sous Postgres, un texte ou un nombre sous SQLite) en texte ISO UTC à la milliseconde ; un booléen en 0 ou 1. Et 100 lignes tirées au hasard par table, comparées en entier.
+- **Le schéma** : la base SQLite naît du code de la console (`pret()` : les migrations de Better Auth, puis `preparer`), jamais d'une copie du schéma de Neon. Une colonne présente d'un côté et absente de l'autre fait refuser la copie.
+- **L'hôte direct** : la lecture seule ne tient pas par le regroupement de Neon (un hôte en « -pooler », R38). À vérifier à la mesure (D4) : `CONSOLE_BASE_URL` vise-t-elle l'hôte direct ?
 - **La liste des tables** : explicite, lue au début de la copie dans le schéma de la console et dans les migrations de Better Auth ; une table présente chez Neon et absente de la liste fait refuser la copie (rien ne reste derrière sans le dire).
 - **Le retour arrière**, sur la même route que les clients : la lignée courante restaurée et vérifiée, la base Neon rendue inscriptible, les tables vidées et remplies dans une seule transaction, `OVERRIDING SYSTEM VALUE` pour `admin_journal.id` puis l'identité remise au-dessus du maximum, les empreintes et 100 lignes comparées.
 - **Le registre d'effacements** : la console supprime des comptes. **À décider** (section 9, D6) : sans registre, une restauration à un instant antérieur fait revenir un compte supprimé. Proposition : le registre de la porte, déjà dans `Conteneur`, rempli par la suppression d'un compte, rejoué par l'amorce comme pour un client.
@@ -129,7 +135,7 @@ Trois obstacles **lus** :
 - **Sous l'option B** : chaque réveil tire un bail neuf, appelle `/_etat`, restaure la base depuis R2, lance Litestream, puis Next.js. **Mesuré sur le banc** pour le noyau : un démarrage complet, restauration comprise, de 9 à 11 s pour une petite base (phase-3.md, 3) ; une base de 40 Mio restaurée en 6,1 s (phase-1.md). **Estimé pour la console** : 3 à 8 s de plus qu'aujourd'hui, à mesurer sur le banc (lot 7).
 - **Le coût caché** : `app.megga.ai` sert les clients et les titulaires de clones. Un réveil de 10 à 15 s à la connexion d'un client se verra. Trois choix (section 9, D5) :
   1. garder le sommeil après 15 minutes (le plan aujourd'hui) ;
-  2. **ne jamais endormir la console** (recommandé) : aucune restauration à chaque visite, la recopie toujours en marche, un risque de moins (une visite pendant un arrêt). **Estimé** : de l'ordre de 10 à 20 dollars par mois pour un conteneur `basic` toujours allumé, à vérifier sur la grille de Cloudflare ;
+  2. **ne jamais endormir la console** (recommandé) : aucune restauration à chaque visite, la recopie toujours en marche, et surtout le même régime que les trois cellules déjà en production, au lieu d'un régime que personne n'a essayé (3.2). **Lu** : environ 7 dollars par mois pour une instance `basic` tenue éveillée (`agent.js`, ligne 90, le coût relevé pour un client) ;
   3. allonger le délai (par exemple 2 heures) : un compromis.
 
 ## 6. Les écritures de sécurité : deux options
@@ -152,7 +158,7 @@ Trois obstacles **lus** :
 2. **L'amorce** (`node --test`, le vrai binaire de Litestream, une réserve simulée) : témoin nul, témoin non nul, recopie vide ou tronquée refusée, réserve muette, secret déjà remis, SIGTERM relayé une fois, bail retiré qui arrête Next.js.
 3. **La porte et l'hébergement** : les essais de la porte inchangés et verts après le lot 1 ; ceux de `console/hebergement` pour l'emprunt (chaque outil emprunté lit ce qui existe dans `ConsoleConteneur`), le sommeil par l'arrêt doux, une visite pendant l'arrêt, le gel.
 4. **Les écritures de sécurité** : chaque chemin confirmé ; une panne brutale juste après l'acquittement ne perd rien ; une socket muette donne 503.
-5. **La migration** : Neon simulé par un Postgres local (jamais Neon), un aller, une vraie restauration, un retour, empreintes identiques, puis une insertion dans `admin_journal` après le retour ; les types de Better Auth comparés sur les deux moteurs.
+5. **La migration** : Neon simulé par un Postgres local (jamais Neon), un aller, une vraie restauration, un retour, empreintes identiques, puis une insertion dans `admin_journal` après le retour ; les types de Better Auth comparés sur les deux moteurs ; **une session ouverte sur Postgres reste valable après la copie, et une session révoquée reste refusée**, avec la double authentification et une clé d'accès posées avant.
 6. **Le parcours de bout en bout** sur SQLite sous Litestream : inscription, connexion, double authentification, clé d'accès, révocation, invitation, puis un redémarrage et tout retrouvé.
 7. **Le banc** (`megga-agents-banc`, sur l'accord de Julien) : une cellule « console » avec une base fabriquée ; le réveil chronométré ; la migration, une restauration depuis un export, le retour arrière ; un déploiement « remplacer » pendant une écriture de sécurité.
 
@@ -178,6 +184,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé.
 - **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
 - **D8. Le lot 1 dans la porte** : un changement sans effet sur elle, non redéployé ; d'accord pour qu'il touche `porte/src` ?
+- **D9. L'adresse Neon de la console dans le stockage de son objet** (pour la migration et le retour, comme un client) : tu la poses en masqué, une fois, par une route d'administration.
 
 **À voir avec Thomas** : son objection ; qui code la console pendant la phase 6 (les lots 2 à 4 touchent `console/src/lib/donnees`, `auth.ts` et l'hébergement, qu'il connaît) ; un gel des fonctions de la console pendant la bascule ; les branches en cours (`console-vitesse`, PR 271) ; la fin de la commande `admin:inviter`.
 
@@ -187,17 +194,17 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 
 | Lot | Contenu | Estimé |
 |---|---|---|
-| 0 | Les décisions D1 à D8 ; les branches rejointes ; la mesure de Neon | Julien |
-| 1 | La porte : `Conteneur` et les outils exportés, `console/eu` dans `objetDe`, l'incarnation sans annuaire ; essais de la porte verts ; aucun déploiement | 0,5 à 1 jour |
+| 0 | Les décisions D1 à D9 ; les branches rejointes ; la mesure de Neon | Julien |
+| 1 | La porte : `Conteneur` et les outils exportés, `console/eu` dans `objetDe`, le port et le chemin de la santé sur la classe ; essais de la porte verts ; aucun déploiement | 1 à 2 jours |
 | 2 | L'image : Litestream épinglé, l'amorce en Node, les réglages de SQLite, `/api/sante` enrichi | 2 à 3 jours |
 | 3 | L'hébergement : l'emprunt des outils, les interceptions, l'arrêt doux à la place du sommeil, le gel, les routes d'administration, l'invitation d'un superadmin, le flux « garder » ou « remplacer » | 2 à 3 jours |
 | 4 | Les écritures de sécurité confirmées, et le registre d'effacements (si D6) | 1 à 2 jours |
 | 5 | Les exports : chiffrement par enveloppe en Node, au format de l'ADR-013, lu par `python -m noyau.sauvegarde dechiffrer` ; la demande d'export de l'objet ; la restauration depuis un export | 2 à 3 jours |
-| 6 | La migration et le retour arrière en Node : empreintes, liste des tables, types de Better Auth, identité de `admin_journal` | 3 à 4 jours |
+| 6 | La migration et le retour arrière en Node : empreintes, liste des tables, types de Better Auth, identité de `admin_journal` ; le mode « console » de `droits_neon.py` | 3 à 4 jours |
 | 7 | Les essais 1 à 6, puis le banc (essai 7), sur accord | 2 jours, plus le banc |
 | 8 | Le déroulé 13 ; le déploiement de l'image en « remplacer » ; la bascule ; 24 heures, puis 14 jours | 1 jour, plus la surveillance |
 
-**Total estimé** : 13 à 19 jours de travail, puis 14 jours de surveillance avant la phase 7. Chaque lot est une PR vers la branche de la console, relue avant la suivante ; rien n'est fusionné ni déployé sans « Fusionne et déploie ».
+**Total estimé** : 14 à 20 jours de travail, puis 14 jours de surveillance avant la phase 7. Chaque lot est une PR vers la branche de la console, relue avant la suivante ; rien n'est fusionné ni déployé sans « Fusionne et déploie ».
 
 ## 11. Les risques
 
@@ -207,12 +214,14 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 | R61 | `admin:inviter` lancé après la bascule écrit dans une autre base (un SQLite local) ou dans Neon devenu en lecture seule | moyenne | moyen | la commande remplacée par une route (lot 3) ; elle refuse sans `CONSOLE_BASE` explicite |
 | R62 | `SQLITE_BUSY` pendant un point de contrôle de Litestream : un geste de sécurité échoue | moyenne sans parade | moyen | `busy_timeout` (lot 2), essai 1 |
 | R63 | Le réveil de 10 à 15 s se voit sur `app.megga.ai` | forte si le sommeil reste | moyen | D5 |
-| R64 | Le sommeil par la plateforme arrête le conteneur sans l'arrêt doux : la dernière seconde perdue | certaine sans parade | moyen | l'arrêt doux par l'alarme (lot 3) |
+| R64 | Le sommeil par inactivité sous Litestream n'a jamais été essayé (aucune cellule de l'option B ne dort) : une dernière recopie coupée, ou un réveil qui refuse | inconnue | moyen | D5 : ne pas dormir ; sinon, le mesurer sur le banc avant la bascule |
 | R65 | Un déploiement de la console en `immediate` remplace le conteneur pendant une écriture (R45 pour la console) | certaine aujourd'hui | moyen | le choix « garder » ou « remplacer » (lot 3) ; les écritures critiques confirmées |
-| R66 | Les types de Better Auth diffèrent entre les moteurs : des empreintes fausses, ou un retour arrière qui casse une colonne | moyenne | fort | normalisation écrite et essayée sur les deux moteurs avant tout banc (lot 6) |
+| R66 | Les types de Better Auth diffèrent entre les moteurs (lu, 2.2) : une date copiée sous une autre forme que `toISOString()` et les sessions ne se relisent plus | moyenne | fort | la copie écrit les formes de Better Auth ; l'essai de la session qui survit (essai 5), avant tout banc |
 | R67 | L'amorce en Node diverge de celle du noyau (un refus oublié) | moyenne | fort | les essais de l'amorce rejouent ceux de `tests/test_amorce.py`, cas par cas ; une relecture indépendante |
 | R68 | Un import de `porte/src` dans la console casse quand la porte change | moyenne | moyen | les essais de l'hébergement dans le flux de la porte aussi ; plus tard, `cellule.js` partagé |
 | R69 | Une restauration fait revenir un compte supprimé | moyenne sans registre | fort (RGPD) | D6 |
+| R70 | Une notification d'Apple (un compte supprimé, un accord retiré : `lireNotificationApple`) arrive pendant un gel et reçoit 503 ; si Apple ne la renvoie pas, une révocation est manquée | faible (Apple pas encore branché) | moyen | à vérifier dans la documentation d'Apple avant la bascule ; un gel court |
+| R71 | La console adopte des chemins internes (`/interne/*`) que son Worker transmet aujourd'hui depuis Internet | certaine sans parade | fort | refus au bord du Worker et jeton interne (lot 3), essai dédié |
 | R12 | Base Neon de la console supprimée avant sa migration | faible | fort | inchangé : phase 7 seulement après 30 jours |
 | R18 | Écritures de sécurité de la console perdues dans une panne | faible | fort | D3, lot 4 |
 
@@ -227,3 +236,16 @@ Relu en cherchant ce qui casse sans bruit :
 - **Le coût caché de la confirmation** : elle ne couvre que ce qui est écrit avant elle. Un crochet `after` qui confirme puis écrit encore (le journal, la révocation des sessions de la porte du clone) laisse ces dernières lignes hors de la confirmation ; il faut confirmer en dernier.
 - **La contradiction avec le plan** : le plan (6.5) proposait les photos dans R2 ; je recommande de les garder dans la base tant qu'aucune mesure ne l'exige (principe 9 du prompt). À trancher avec D4.
 - **Non trouvé** : l'objection de Thomas. Tant qu'elle n'est pas connue, une partie de ce plan peut être à revoir.
+
+## 13. La relecture du 30.11.2026 (demandée par Julien)
+
+Le plan relu ligne à ligne contre le code de la porte (`main`), celui de la console (`console-vitesse`) et Better Auth 1.7.25. Ce qui était faux ou manquait, corrigé ci-dessus :
+
+1. **Faux** : l'annuaire comme obstacle à l'incarnation. `Conteneur` a déjà les crochets, l'atelier s'en sert (3.1).
+2. **Manquait** : les outils empruntés supposent le port 8080, `/sante`, `/interne/vider`, `/interne/exporter` et une adresse Neon gardée dans le stockage de l'objet. Le lot 1 est plus gros que prévu (1 à 2 jours), et D9 s'ajoute (3.1, 9).
+3. **Faux** : le sommeil présenté comme un défaut propre à la console. La porte fait pareil, mais aucune cellule ne dort : le régime du sommeil sous Litestream n'a jamais été essayé. Le coût de ne pas dormir est connu, environ 7 dollars par mois, pas 10 à 20 (3.2, 5, R64).
+4. **Faux** : `droits_neon.py` employé tel quel. Il ne trouve ni l'adresse ni le propriétaire de la console (4).
+5. **À vérifier devenu lu** : les types de Better Auth sous chaque moteur ; un essai de plus, la session qui survit à la copie (2.2, 7, R66).
+6. **Manquait** : le schéma né du code et non de Neon ; l'hôte direct de Neon ; les chemins internes ouverts au public (R71) ; les notifications d'Apple pendant un gel (R70).
+
+Ce que la relecture n'a pas pu trancher : la taille et l'adresse de la base Neon (D4), l'objection de Thomas (D2), le comportement de la plateforme à l'arrêt par inactivité, la durée réelle d'un réveil de la console.
