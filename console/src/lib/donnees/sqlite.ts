@@ -29,6 +29,11 @@ export function baseSqlite(chemin: string): Base {
   if (chemin !== ":memory:") mkdirSync(dirname(chemin), { recursive: true });
   const db = new DatabaseSync(chemin);
   db.exec(chemin === ":memory:" ? "PRAGMA foreign_keys = ON;" : "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  // Les réglages de l'option B (docs/base-cloudflare/phase-6.md, section 3.3 ; ceux du noyau, README 5.5) : attendre un
+  // verrou au lieu d'échouer net (un point de contrôle de Litestream le prend un instant), le WAL sans fsync à chaque
+  // commit, les pages libérées remises à zéro. Sous Litestream (MEGGA_RECOPIE=1), lui seul mène les points de contrôle.
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;");
+  if (process.env.MEGGA_RECOPIE === "1") db.exec("PRAGMA wal_autocheckpoint = 0;");
 
   let file: Promise<unknown> = Promise.resolve();
   /** f passe quand tout ce qui a été lancé avant lui est fini, réussi ou non. */

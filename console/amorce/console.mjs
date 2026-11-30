@@ -1,0 +1,24 @@
+// La console sous Litestream (option B) : ce que lance « litestream replicate -exec », à la place de server.js.
+//
+//   node amorce/console.mjs <server.js>
+//
+// Next 16, sous SIGTERM, finit ses requêtes en cours puis sort avec le code 143 (130 sous SIGINT : 128 plus le numéro du
+// signal ; next/dist/server/lib/start-server.js). Litestream 0.5.18 prend tout code de sortie de son enfant autre qu'une
+// mort par signal pour une erreur : il sort aussitôt, sans fermer ses bases, donc sans sa dernière recopie. Mesuré le
+// 30.11.2026 sur ce poste, avec le vrai binaire : « Error: cannot wait for exec process: exit status 143 », code 1, et
+// une écriture acquittée juste avant l'arrêt absente de la recopie (amorce/test/litestream.test.mjs).
+// Ici, dans le même processus que la console, ces deux codes deviennent 0 : l'arrêt demandé est fini proprement, et
+// Litestream fait sa dernière recopie. Les autres codes restent tels quels.
+
+import { pathToFileURL } from "node:url";
+
+const SIGNAUX = new Set([143, 130]);
+const sortir = process.exit.bind(process);
+process.exit = (code) => sortir(SIGNAUX.has(code) ? 0 : code);
+
+const serveur = process.argv[2];
+if (!serveur) {
+  console.error("usage : node amorce/console.mjs <server.js>");
+  sortir(2);
+}
+await import(pathToFileURL(serveur).href);

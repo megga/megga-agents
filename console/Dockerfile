@@ -28,12 +28,24 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 
 WORKDIR /console
+# Litestream, la recopie de la base de l'option B (docs/base-cloudflare/phase-6.md, section 3.3 ; ADR-006) : la même
+# version et la même empreinte SHA-256 publiée par GitHub que socle/Dockerfile, installé ici, jamais au démarrage d'un
+# conteneur. Le changer : la capture des opérations et l'aller et retour de l'intégration continue d'abord.
+ADD --checksum=sha256:d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea \
+    https://github.com/benbjohnson/litestream/releases/download/v0.5.18/litestream-0.5.18-linux-x86_64.tar.gz /tmp/litestream.tar.gz
+RUN tar -xzf /tmp/litestream.tar.gz -C /usr/local/bin litestream && rm /tmp/litestream.tar.gz \
+    && test "$(litestream version)" = "0.5.18"
 COPY --from=construction /console/.next/standalone ./
 COPY --from=construction /console/.next/static ./.next/static
-# En ligne, la base est Postgres (CONSOLE_BASE_URL). Sans elle, la console écrit son fichier SQLite ici : le seul dossier où
-# l'utilisateur sans droits peut écrire (un essai local de l'image, la CI).
-RUN mkdir .donnees && chown node:node .donnees
+# L'amorce (amorce/amorce.mjs, sans dépendance, hors de Next) ; ses essais n'entrent pas dans l'image.
+COPY amorce/*.mjs ./amorce/
+# Hors de l'option B, la base est Postgres (CONSOLE_BASE_URL) ; un essai de l'image sans elle nomme son fichier SQLite
+# (CONSOLE_BASE) dans .donnees, le seul dossier de l'application où l'utilisateur sans droits peut écrire.
+# /data : la base de l'option B et l'état de Litestream (le disque éphémère du conteneur), à l'utilisateur node.
+RUN mkdir .donnees /data && chown node:node .donnees /data
 USER node
 
 EXPOSE 3000
-CMD ["node", "server.js"]
+# L'amorce : sans MEGGA_RECOPIE=1, elle se remplace par « node server.js », comme avant ; avec, elle restaure la base,
+# vérifiée contre le témoin, puis la confie à Litestream, qui lance la console.
+CMD ["node", "amorce/amorce.mjs"]
