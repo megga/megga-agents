@@ -14,11 +14,11 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import PROGRAMME from "../conteneur/banc.py";
 import AMORCE from "../conteneur/amorce.py";
 import PROGRAMME_B from "../conteneur/b.py";
-import { espaceB1, essaisR2 } from "./phase1.js";
+import { espaceAtelier, espaceB1, essaisR2 } from "./phase1.js";
 
 // La phase 1 (docs/base-cloudflare/phase-1.md) : le vrai code de la porte et l'image de production.
 // La phase 3 : l'entrée des exports (le vrai servirExports de la porte, sur le seau du banc).
-export { CelluleB1, Exports, FauxClaude, Mesure, Reserve, Signal } from "./phase1.js";
+export { CelluleAtelier, CelluleB1, Exports, FauxClaude, Mesure, Reserve, Signal } from "./phase1.js";
 
 const HOTE_BASE = "base.megga";
 // Option B : la recopie de la base du conteneur vers R2 passe par cette adresse, interceptée (aucune clé dans le conteneur).
@@ -591,6 +591,7 @@ export default {
     }
     if (!(await autorise(requete, env))) return new Response("refusé", { status: 401 });
     if (url.pathname.startsWith("/p1/")) return phase1(url, requete, env);
+    if (url.pathname.startsWith("/p5/")) return phase5(url, requete, env);
     // Une indication de lieu (weur, eeur) ne vaut qu'à la création de l'objet : une cellule neuve par essai.
     const espace = env.CELLULES.jurisdiction("eu");
     const indice = url.searchParams.get("indice");
@@ -708,6 +709,63 @@ async function enteteB1(env, c, cle) {
   const incarnation = (await c.base()).recopie?.incarnation;
   if (!m || !incarnation) return { erreur: "export inconnu" };
   const l = await env.EXPORTS_EU.list({ prefix: `${m[1]}/clients/` });
+  const o = l.objects.find((x) => x.key.endsWith(`/${incarnation}/${m[2]}`));
+  if (!o) return { erreur: "export inconnu" };
+  const debut = new Uint8Array(await (await env.EXPORTS_EU.get(o.key, { range: { offset: 0, length: 16384 } })).arrayBuffer());
+  const fin = debut.indexOf(10, debut.indexOf(10) + 1);
+  return { entete: btoa(String.fromCharCode(...debut.slice(0, fin + 1))) };
+}
+
+/**
+ * Les commandes de l'atelier du banc (phase 5 ; docs/base-cloudflare/phase-5.md) : /p5/<action>, derrière le jeton du
+ * banc, par les vraies méthodes de la porte. Un seul atelier, « megga », comme en production. Le secret : l'adresse d'une
+ * base fabriquée sur une branche Neon d'essai (jamais une base de production).
+ */
+async function phase5(url, requete, env) {
+  const action = url.pathname.slice(4);
+  const espace = espaceAtelier(env);
+  const a = espace.get(espace.idFromName("megga"));
+  const corps = requete.method === "POST" ? await requete.json().catch(() => ({})) : {};
+  try {
+    const actions = {
+      base: () => a.base(),
+      secrets: () => a.poserSecrets({ DATABASE_URL: String(corps.DATABASE_URL ?? "") }),
+      requete: () => a.requete(String(corps.chemin ?? "/sante"), String(corps.methode ?? "GET"), corps.corps ?? null),
+      geler: () => a.geler(corps.raison ?? "banc"),
+      degeler: () => a.degeler(),
+      acquitter: () => a.acquitter(),
+      migrer: () => a.migrer(),
+      revenir: () => a.revenir(),
+      exporter: () => a.exporter(corps.genre ?? "quotidien"),
+      exports: () => exportsAtelier(env, a),
+      entete: () => enteteAtelier(env, a, corps.cle),
+      restaurer: () => a.restaurer(corps.quand !== undefined ? { quand: Date.parse(corps.quand) } : { export: corps.export, cle_donnees: corps.cle_donnees }),
+      regler: () => a.regler(corps),
+    };
+    if (!actions[action]) return new Response("action inconnue", { status: 404 });
+    return Response.json(await actions[action]());
+  } catch (e) {
+    return Response.json({ ok: false, erreur: String(e?.message ?? e).slice(0, 300) }, { status: 500 });
+  }
+}
+
+/** Les exports de l'atelier du banc, dans le seau du banc (sous quotidien/atelier/ et mensuel/atelier/). */
+async function exportsAtelier(env, a) {
+  const incarnation = (await a.base()).recopie?.incarnation;
+  const sortie = [];
+  for (const genre of ["quotidien", "mensuel"]) {
+    const l = await env.EXPORTS_EU.list({ prefix: `${genre}/atelier/` });
+    for (const o of l.objects) if (incarnation && o.key.includes(`/${incarnation}/`)) sortie.push({ cle: `${genre}/${o.key.split("/").at(-1)}`, octets: o.size });
+  }
+  return { exports: sortie };
+}
+
+/** L'en-tête d'un export de l'atelier du banc (en base64) : sa clé de données s'ouvre sur le poste qui garde la clé du banc. */
+async function enteteAtelier(env, a, cle) {
+  const m = /^(quotidien|mensuel)\/([0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export)$/.exec(String(cle ?? ""));
+  const incarnation = (await a.base()).recopie?.incarnation;
+  if (!m || !incarnation) return { erreur: "export inconnu" };
+  const l = await env.EXPORTS_EU.list({ prefix: `${m[1]}/atelier/` });
   const o = l.objects.find((x) => x.key.endsWith(`/${incarnation}/${m[2]}`));
   if (!o) return { erreur: "export inconnu" };
   const debut = new Uint8Array(await (await env.EXPORTS_EU.get(o.key, { range: { offset: 0, length: 16384 } })).arrayBuffer());

@@ -11,7 +11,7 @@
 // retenue (une écriture en cours pendant un changement de bail), une réserve muette.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { AgentEurope, jetonInterne } from "../../porte/src/agent.js";
+import { AgentEurope, Atelier, jetonInterne } from "../../porte/src/agent.js";
 import { servirExports } from "../../porte/src/exports.js";
 import { servirReserve } from "../../porte/src/reserve.js";
 import CLIENT from "../conteneur/client-banc.json";
@@ -55,7 +55,8 @@ function forme(requete, statut) {
  * Claude et le signal la refusent jusqu'à son redémarrage. Repartir de cellules neuves.
  */
 function celluleDe(env, props) {
-  const espace = espaceB1(env);
+  // L'atelier du banc (phase 5) a son propre espace, comme celui de la porte (liaison ATELIER).
+  const espace = props?.famille === "atelier" ? espaceAtelier(env) : espaceB1(env);
   const nom = props?.identifiant ?? props?.nom;
   const id = typeof nom === "string" && nom ? espace.idFromName(nom) : null;
   if (!id || id.toString() !== props?.objet) throw new Error("cellule introuvable");
@@ -488,4 +489,75 @@ export async function essaisR2(env) {
   } while (jeton && pages < 10);
   resultat.pagination = { pages, cles_distinctes: vues.size, attendu: 1205 };
   return resultat;
+}
+
+/** L'espace de l'atelier du banc (phase 5), en juridiction UE comme celui de la porte ; en local, sans juridiction. */
+export function espaceAtelier(env) {
+  return env.BANC_LOCAL === "1" ? env.ATELIER : env.ATELIER.jurisdiction("eu");
+}
+
+/** Le jeton d'administration de l'atelier du banc : dérivé du jeton du banc, jamais celui de la production. */
+const jetonAtelier = (env) => hmac(env.BANC_JETON, "atelier du banc");
+
+/**
+ * L'atelier du banc (phase 5 de la base ; docs/base-cloudflare/phase-5.md) : la classe Atelier de la porte, avec les
+ * outils de la base qu'elle emprunte aux cellules, et l'image de production (le service « atelier »). Son objet
+ * s'appelle « megga », comme en production : le service de l'atelier exige ce propriétaire, et la copie le compare au
+ * nom de l'objet. Seuls changent, pour un banc sans client : l'environnement (ni annuaire, ni clé de Stripe, ni clé de
+ * pilotage ; le jeton d'administration dérivé du jeton du banc ; une porte injoignable, sous un nom qui ne se résout jamais), le jeton interne et les crochets
+ * de la réserve du banc. Sa base « Neon » est une base fabriquée sur une branche Neon d'essai, jamais une base de
+ * production (banc/scenario_phase5.py).
+ */
+export class CelluleAtelier extends Atelier {
+  async environnement() {
+    const env = { MEGGA_SERVICE: "atelier", ADMIN_TOKEN: await jetonAtelier(this.env), PORTE_URL: "https://porte.banc.invalid", INTERNE_TOKEN: await this.jeton(), AGNO_TELEMETRY: "false" };
+    // Sous l'option B, demarrerRecopie pose la base locale ; sur « Neon », l'adresse de la branche d'essai.
+    if (!(await this.recopie().active())) {
+      const secrets = (await this.ctx.storage.get("secrets")) ?? {};
+      if (!secrets.DATABASE_URL) throw new Error("secret de l'atelier du banc manquant : DATABASE_URL");
+      env.DATABASE_URL = secrets.DATABASE_URL;
+    }
+    return env;
+  }
+
+  async jeton() {
+    const nom = await this.nom();
+    if (!nom) throw new Error("nom de l'objet inconnu : pas de jeton interne");
+    return jetonInterne(this.env.BANC_JETON, nom);
+  }
+
+  incarnationAnnuaire() {
+    return undefined;
+  }
+
+  async inscrireIncarnation() {}
+
+  // La réserve du banc lit ses options et capte la forme des requêtes : rien à capter pour l'atelier.
+  async optionsBanc() {
+    return (await this.ctx.storage.get("banc")) ?? {};
+  }
+
+  async regler(options) {
+    const o = { ...(await this.optionsBanc()), ...options };
+    await this.ctx.storage.put("banc", o);
+    return o;
+  }
+
+  async capter() {}
+
+  /** Une requête de MEGGA à l'atelier, par sa vraie route (Atelier.fetch : le gel, le démarrage, une requête en cours). */
+  async requete(chemin = "/sante", methode = "GET", corps = null) {
+    if (!/^\/(sante|atelier\/[a-z0-9/_-]{1,80})$/.test(chemin) || !["GET", "PUT", "POST"].includes(methode)) throw new Error("requête du banc");
+    const debut = Date.now();
+    const entetes = { authorization: `Bearer ${await jetonAtelier(this.env)}`, ...(corps ? { "content-type": "application/json" } : {}) };
+    const r = await this.fetch(new Request(`https://atelier${chemin}`, { method: methode, headers: entetes, ...(corps ? { body: JSON.stringify(corps) } : {}) }));
+    const texte = await r.text();
+    let lu = null;
+    try {
+      lu = JSON.parse(texte);
+    } catch {
+      lu = texte.slice(0, 200);
+    }
+    return { statut: r.status, corps: lu, ms: Date.now() - debut };
+  }
 }

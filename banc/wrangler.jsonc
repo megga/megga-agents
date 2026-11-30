@@ -30,18 +30,30 @@
       "instance_type": "basic",
       "max_instances": 3,
       "constraints": { "jurisdiction": "eu" }
+    },
+    {
+      // La phase 5 : l'atelier du banc (la classe Atelier de la porte), sur la même image de production.
+      "class_name": "CelluleAtelier",
+      "image": "../socle/Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "basic",
+      "max_instances": 2,
+      "constraints": { "jurisdiction": "eu" }
     }
   ],
   // AGENTS_EUROPE : le nom de la liaison de la porte, pour que sa réserve (porte/src/reserve.js) retrouve l'objet.
   "durable_objects": {
     "bindings": [
       { "name": "CELLULES", "class_name": "Cellule" },
-      { "name": "AGENTS_EUROPE", "class_name": "CelluleB1" }
+      { "name": "AGENTS_EUROPE", "class_name": "CelluleB1" },
+      // ATELIER : le nom de la liaison de la porte, pour que sa réserve et son entrée des exports retrouvent l'atelier.
+      { "name": "ATELIER", "class_name": "CelluleAtelier" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Cellule"] },
-    { "tag": "v2", "new_sqlite_classes": ["CelluleB1"] }
+    { "tag": "v2", "new_sqlite_classes": ["CelluleB1"] },
+    { "tag": "v3", "new_sqlite_classes": ["CelluleAtelier"] }
   ],
   // Option B (phase 0 bis) : la recopie de la base du conteneur, dans un seau en juridiction UE, un dossier par client.
   // Le conteneur n'a aucune clé : il passe par l'interception http://r2.megga, que sert l'entrée « Reserve ».
