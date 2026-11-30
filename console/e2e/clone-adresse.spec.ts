@@ -89,7 +89,7 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   expect(await recu(AVANT, (t) => t.includes("utilise maintenant"))).toContain("n***@exemple.ch");
 
   // Sécurité montre la nouvelle adresse ; la connexion se fait avec elle, plus avec l'ancienne.
-  await page.getByRole("link", { name: "Retour" }).click();
+  await page.getByRole("link", { name: "Sécurité" }).click();
   await expect(page.getByText(APRES)).toBeVisible();
   await page.goto(`${APP}/clone`);
   await page.getByRole("button", { name: "Réglages" }).click();

@@ -194,6 +194,14 @@ export const TC = {
   sansReponse: "Pas encore de réponse.",
   enAttente: "Votre clone écrit",
   reglages: "Réglages",
+  // La coquille du logiciel (toile, Rail et barre du bas ; lot 5 de l'audit)
+  vosAgents: "Vos agents",
+  navigation: "Navigation",
+  conversations: "Conversations",
+  votreClone: "Votre clone",
+  rabattreBarre: "Rabattre la barre",
+  ouvrirBarre: "Ouvrir la barre",
+  toutesConversations: "Toutes les conversations",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
   aide: "Aide",
   aideEcrireAMegga: "Écrire à MEGGA",

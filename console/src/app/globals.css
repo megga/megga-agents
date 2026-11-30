@@ -511,3 +511,254 @@
 :is(.entree-clone, :root.entree-actif) .font-bold { font-weight: 500; }
 :is(.entree-clone, :root.entree-actif) .font-semibold { font-weight: 500; }
 :is(.entree-clone, :root.entree-actif) .text-marque { color: var(--rouge); }
+
+/*
+ * Le logiciel du titulaire (/clone, hors entrée) : la DA de la toile « Logiciel du clone » (project/app.css, lot 5 de l'audit).
+ * Clair par défaut, aux couleurs du site vitrine, même quand l'appareil est en sombre (Julien, 29.11.2026, Q17) ; le sombre
+ * Graphite (#121416) au choix, posé par data-theme-clone sur html (« sombre », ou « systeme » qui suit l'appareil). Les
+ * variables --c-* de la toile sont reprises telles quelles ; les jetons du code (bg-side, text-ink…) en sont tirés, comme pour
+ * l'admin (.dossiers) et l'entrée (.entree-clone) : toutes les pages du logiciel les prennent d'un coup. .logiciel-clone : la
+ * coquille ; html.logiciel-actif : posé tant qu'elle est ouverte, pour les fenêtres et les listes qui s'ouvrent hors d'elle.
+ */
+.logiciel-clone,
+:root.logiciel-actif {
+  --c-fond: #f7fafe;
+  --c-barre: #eff4fa;
+  --c-carte: #ebf1f8;
+  --c-eleve: #ffffff;
+  --c-champ: #e1eaf5;
+  --c-champ-2: #dce5f1;
+  --c-champ-3: #d9e3f0;
+  --c-champ-4: #d9e3f0;
+  --c-champ-5: #e1eaf5;
+  --c-champ-survol: #d5dfec;
+  --c-trait: #c9d6e6;
+  --c-gris-4: #9aa3b2;
+  --c-texte-3: #6b717c;
+  --c-texte-2: #5e636c;
+  --c-texte-15: #3a3f48;
+  --c-texte: #010714;
+  --c-souci: #fcefe3;
+  --c-accent: #05379a;
+  --c-vert: #1f945d;
+  --c-rouge-texte: #c62e2e;
+  --c-ambre: #b26a00;
+  --c-avis: #d97a0b;
+  --c-voile: rgba(1, 7, 20, 0.22);
+  --c-voile-fort: rgba(1, 7, 20, 0.36);
+  --c-ombre: rgba(10, 30, 70, 0.18);
+  --c-ombre-2: rgba(10, 30, 70, 0.16);
+  --c-accent-doux: rgba(5, 55, 154, 0.12);
+  --c-mix-bulle: 16%;
+  --c-pastille: #ffffff;
+  --c-pastille-survol: #eef1f5;
+  --c-jauge: #05379a;
+  --c-flottant: #ffffff;
+  --c-fenetre: #ffffff;
+  --c-jauge-fond: #dce5f1;
+  /* Les liserés : un seul point d'écran, d'une encre très légère. */
+  --c-lisere: rgba(1, 7, 20, 0.065);
+  color-scheme: light;
+
+  /* Les jetons du code, tirés de la toile : la page (fond), les cartes, les champs, les textes ; le bleu pour tout bouton plein. */
+  --bg: var(--c-carte);
+  --side: var(--c-fond);
+  --hover: var(--c-champ);
+  --line: var(--c-trait);
+  --ink: var(--c-texte);
+  --muted: var(--c-texte-2);
+  --faint: var(--c-texte-3);
+  --accent: var(--c-accent);
+  --on-accent: #ffffff;
+  --bleu: var(--c-accent);
+  --on-bleu: #ffffff;
+  --bleu-texte: var(--c-accent);
+  --rouge: var(--c-rouge-texte);
+  --coupe: var(--c-rouge-texte);
+  --ok: var(--c-vert);
+  --warn: var(--c-ambre);
+  --avis: var(--c-avis);
+  --soft: var(--c-souci);
+  --carte: var(--c-carte);
+  --champ: var(--c-champ);
+  --eleve: var(--c-eleve);
+  --champ-5: var(--c-champ-5);
+  --champ-survol: var(--c-champ-survol);
+  --trait-plein: var(--c-trait);
+  --flottant: var(--c-flottant);
+  --voile: var(--c-voile);
+  --ombre: var(--c-ombre);
+  --jauge-fond: var(--c-jauge-fond);
+  --trait: var(--c-lisere);
+  --trait-fort: var(--c-trait);
+  --shadow: 0 40px 90px var(--c-ombre);
+  --halo: opacity(1);
+  --background: var(--c-fond);
+  --foreground: var(--c-texte);
+  --card: var(--c-fenetre);
+  --card-foreground: var(--c-texte);
+  --popover: var(--c-flottant);
+  --popover-foreground: var(--c-texte);
+  --primary: var(--c-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--c-champ);
+  --secondary-foreground: var(--c-texte);
+  --muted-foreground: var(--c-texte-2);
+  --accent-foreground: var(--c-texte);
+  --destructive: var(--c-rouge-texte);
+  --border: var(--c-lisere);
+  --input: var(--c-lisere);
+  --ring: var(--c-texte);
+}
+/* Le sombre Graphite : choisi (« sombre »), ou celui de l'appareil quand on a choisi « Système ». */
+:root[data-theme-clone="sombre"] .logiciel-clone,
+:root[data-theme-clone="sombre"].logiciel-actif {
+  --c-fond: #121416;
+  --c-barre: #1b1d20;
+  --c-carte: #1e2023;
+  --c-eleve: #232528;
+  --c-champ: #27292d;
+  --c-champ-2: #292b2f;
+  --c-champ-3: #2b2d31;
+  --c-champ-4: #2d2f33;
+  --c-champ-5: #2f3135;
+  --c-champ-survol: #2f3135;
+  --c-trait: #37393e;
+  --c-gris-4: #5c5f66;
+  --c-texte-3: #7c7f87;
+  --c-texte-2: #a0a3aa;
+  --c-texte-15: #c9cbd1;
+  --c-texte: #ecedef;
+  --c-souci: #2b2321;
+  --c-accent: #0866ff;
+  --c-vert: #5dd392;
+  --c-rouge-texte: #ff6b6f;
+  --c-ambre: #ffb224;
+  --c-avis: #f2a33a;
+  --c-voile: rgba(8, 9, 11, 0.38);
+  --c-voile-fort: rgba(8, 9, 11, 0.66);
+  --c-ombre: rgba(0, 0, 0, 0.5);
+  --c-ombre-2: rgba(0, 0, 0, 0.45);
+  --c-accent-doux: rgba(8, 102, 255, 0.14);
+  --c-mix-bulle: 24%;
+  --c-pastille: rgba(255, 255, 255, 0.09);
+  --c-pastille-survol: rgba(255, 255, 255, 0.15);
+  --c-jauge: #ecedef;
+  --c-flottant: #27292d;
+  --c-fenetre: #1e2023;
+  --c-jauge-fond: #121416;
+  --c-lisere: rgba(255, 255, 255, 0.075);
+  /* En sombre, un mot en bleu se lit en blanc cassé : ce bleu en texte y est trop pâle (mode-sombre-graphite). */
+  --bleu-texte: var(--c-texte);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme-clone="systeme"] .logiciel-clone,
+  :root[data-theme-clone="systeme"].logiciel-actif {
+    --c-fond: #121416;
+    --c-barre: #1b1d20;
+    --c-carte: #1e2023;
+    --c-eleve: #232528;
+    --c-champ: #27292d;
+    --c-champ-2: #292b2f;
+    --c-champ-3: #2b2d31;
+    --c-champ-4: #2d2f33;
+    --c-champ-5: #2f3135;
+    --c-champ-survol: #2f3135;
+    --c-trait: #37393e;
+    --c-gris-4: #5c5f66;
+    --c-texte-3: #7c7f87;
+    --c-texte-2: #a0a3aa;
+    --c-texte-15: #c9cbd1;
+    --c-texte: #ecedef;
+    --c-souci: #2b2321;
+    --c-accent: #0866ff;
+    --c-vert: #5dd392;
+    --c-rouge-texte: #ff6b6f;
+    --c-ambre: #ffb224;
+    --c-avis: #f2a33a;
+    --c-voile: rgba(8, 9, 11, 0.38);
+    --c-voile-fort: rgba(8, 9, 11, 0.66);
+    --c-ombre: rgba(0, 0, 0, 0.5);
+    --c-ombre-2: rgba(0, 0, 0, 0.45);
+    --c-accent-doux: rgba(8, 102, 255, 0.14);
+    --c-mix-bulle: 24%;
+    --c-pastille: rgba(255, 255, 255, 0.09);
+    --c-pastille-survol: rgba(255, 255, 255, 0.15);
+    --c-jauge: #ecedef;
+    --c-flottant: #27292d;
+    --c-fenetre: #1e2023;
+    --c-jauge-fond: #121416;
+    --c-lisere: rgba(255, 255, 255, 0.075);
+    --bleu-texte: var(--c-texte);
+    color-scheme: dark;
+  }
+}
+.logiciel-clone,
+:root.logiciel-actif body {
+  font-family: var(--font-poppins), system-ui, sans-serif;
+  color: var(--c-texte);
+}
+:root.logiciel-actif body {
+  background: var(--c-fond);
+}
+/* Poppins se lit plus fort que Figtree : les graisses du code se ramènent à celles de la toile (500 et 600). */
+:is(.logiciel-clone, :root.logiciel-actif) .font-extrabold { font-weight: 500; }
+:is(.logiciel-clone, :root.logiciel-actif) .font-bold { font-weight: 600; }
+:is(.logiciel-clone, :root.logiciel-actif) .font-semibold { font-weight: 500; }
+/* Le rouge ne reste qu'au texte d'une erreur ou d'un geste qui détruit ; jamais au fond d'un bouton (Julien, 29.11.2026). */
+:is(.logiciel-clone, :root.logiciel-actif) .text-marque { color: var(--c-rouge-texte); }
+/* L'anneau de focus au clavier : l'encre, comme la toile (jamais le bleu, qui se confondrait avec un bouton). */
+:is(.logiciel-clone, :root.logiciel-actif) :focus-visible { outline-color: var(--c-texte); }
+
+/* Les fenêtres du logiciel (la toile, .voile et .fen) : le voile floute l'écran derrière, la fenêtre monte en grandissant un peu,
+   sans liseré ; elle garde le focus et se ferme à Échap (Base UI). */
+:root.logiciel-actif [data-slot="dialog-overlay"] {
+  background: var(--c-voile);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+:root.logiciel-actif [data-slot="dialog-overlay"][data-open] {
+  --tw-animation-duration: 0.4s;
+}
+:root.logiciel-actif [data-slot="dialog-content"] {
+  border-color: transparent;
+  background: var(--c-fenetre);
+  color: var(--c-texte);
+  box-shadow: 0 40px 90px var(--c-ombre);
+}
+:root.logiciel-actif [data-slot="dialog-content"][data-open] {
+  --tw-enter-translate-y: 14px;
+  --tw-enter-scale: 0.94;
+  --tw-animation-duration: 0.5s;
+  --tw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root.logiciel-actif :is([data-slot="dialog-overlay"], [data-slot="dialog-content"]) { animation: none; }
+}
+@theme inline {
+  --color-c-fond: var(--c-fond);
+  --color-c-barre: var(--c-barre);
+  --color-c-carte: var(--c-carte);
+  --color-c-eleve: var(--c-eleve);
+  --color-c-champ: var(--c-champ);
+  --color-c-champ-5: var(--c-champ-5);
+  --color-c-champ-survol: var(--c-champ-survol);
+  --color-c-trait: var(--c-trait);
+  --color-c-texte: var(--c-texte);
+  --color-c-texte-2: var(--c-texte-2);
+  --color-c-texte-3: var(--c-texte-3);
+  --color-c-accent: var(--c-accent);
+  --color-c-accent-doux: var(--c-accent-doux);
+  --color-c-rouge: var(--c-rouge-texte);
+  --color-c-vert: var(--c-vert);
+  --color-c-ambre: var(--c-ambre);
+  --color-c-avis: var(--c-avis);
+  --color-c-souci: var(--c-souci);
+  --color-c-fenetre: var(--c-fenetre);
+  --color-c-flottant: var(--c-flottant);
+  --color-c-pastille: var(--c-pastille);
+  --color-c-pastille-survol: var(--c-pastille-survol);
+  --color-c-jauge: var(--c-jauge);
+  --color-c-jauge-fond: var(--c-jauge-fond);
+}

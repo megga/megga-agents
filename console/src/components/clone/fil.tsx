@@ -1,0 +1,124 @@
+"use client";
+
+import { forwardRef } from "react";
+import { TC } from "@/lib/textes-clone";
+import { useOuvrirListe } from "./coquille";
+import { IconeClone } from "./icones";
+import { CLONE, VisageClone } from "./mascotte";
+
+export { CARTE_FIL, COLONNE, FIL } from "./styles";
+
+// Les pièces du fil de la conversation, comme la toile (Main : .fil, .colonne, .msg-clone, .bulle, .msg-moi, .saisie) : les
+// bulles du clone, un aplat de sa couleur sans liseré, avec son visage ; les vôtres, du gris des champs ; la barre de saisie
+// sur la carte, le bouton d'envoi plein. Aucun liseré dans le fil (règle de Julien du 17.11.2026).
+
+
+const STYLE_CLONE = { "--b": CLONE.couleur } as React.CSSProperties;
+
+/** Le clone parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
+export function MessageClone({ children, cartes }: { children?: React.ReactNode; cartes?: React.ReactNode }) {
+  return (
+    <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={STYLE_CLONE}>
+      <VisageClone className="mt-1.5 size-8" />
+      <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
+        {children && (
+          <div className="max-w-full rounded-[6px_20px_20px_20px] bg-[color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] px-4 py-2.5 whitespace-pre-wrap text-c-texte">{children}</div>
+        )}
+        {cartes}
+      </div>
+    </div>
+  );
+}
+
+/** Vous parlez : votre bulle, à droite. */
+export function MessageMoi({ children }: { children: React.ReactNode }) {
+  return <div className="max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-c-champ px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">{children}</div>;
+}
+
+/** Le clone écrit : ses trois points, dans sa bulle. */
+export function CloneEcrit() {
+  return (
+    <MessageClone>
+      <span className="points flex h-6 items-center" aria-hidden>
+        <i />
+        <i />
+        <i />
+      </span>
+    </MessageClone>
+  );
+}
+
+/** La barre de saisie : le champ sur la carte, et le bouton d'envoi plein (l'encre de la toile, .rond.plein). */
+export const Saisie = forwardRef<
+  HTMLTextAreaElement,
+  { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean }
+>(function Saisie({ texte, ecrire, envoyer, peutEnvoyer }, zone) {
+  return (
+    <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
+      <form
+        className="mx-auto flex min-h-14 max-w-[720px] items-end gap-1.5 rounded-[28px] bg-c-carte py-2 pr-2 pl-5"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          envoyer();
+        }}
+      >
+        <textarea
+          ref={zone}
+          rows={1}
+          value={texte}
+          maxLength={4000}
+          placeholder={TC.ecrire}
+          aria-label={TC.ecrire}
+          className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:outline-none"
+          onChange={(ev) => {
+            ecrire(ev.target.value);
+            ev.target.style.height = "auto";
+            ev.target.style.height = Math.min(ev.target.scrollHeight, 200) + "px";
+          }}
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) {
+              ev.preventDefault();
+              envoyer();
+            }
+          }}
+        />
+        <button
+          type="submit"
+          aria-label={TC.envoyer}
+          title={TC.envoyer}
+          disabled={!peutEnvoyer}
+          className="grid size-10 flex-none place-items-center rounded-full bg-c-texte text-c-fond transition-opacity disabled:opacity-40"
+        >
+          <IconeClone nom="envoyer" className="size-5" />
+        </button>
+      </form>
+    </div>
+  );
+});
+
+/**
+ * Le haut de la conversation (la toile, .tete-conv) : le clone dans sa pastille, au milieu, sur l'axe de la saisie ; sur un
+ * téléphone, le retour vers la liste à gauche.
+ */
+export function EnTeteConversation() {
+  const ouvrirListe = useOuvrirListe();
+  return (
+    <header className="relative flex h-[72px] flex-none items-center justify-center px-6 pt-3 @max-[700px]:h-16 @max-[700px]:px-14 @max-[700px]:pt-2">
+      <button
+        type="button"
+        aria-label={TC.toutesConversations}
+        onClick={ouvrirListe}
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+      >
+        <IconeClone nom="chevronGauche" className="size-5" />
+      </button>
+      <div className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] bg-c-carte pr-[18px] pl-1.5 text-c-texte">
+        <VisageClone className="size-9" />
+        <span className="min-w-0">
+          <h1 className="m-0 truncate text-[15px] leading-5 font-semibold">{CLONE.nom}</h1>
+          <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
+        </span>
+      </div>
+    </header>
+  );
+}

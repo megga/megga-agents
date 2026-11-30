@@ -95,9 +95,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await outil(page, "envoyer_mail", { a: julie, sujet: "Re: Rendez-vous de jeudi", corps });
   await outil(page, "creer_evenement", { titre: "Point budget", debut: "2026-12-01T14:00", fin: "2026-12-01T15:00", avec: ["Paul <paul@cabinet-exemple.fr>"] });
 
-  // Le menu mène à la file.
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "À valider" }).click();
+  // La barre mène à la file (son raccourci).
+  await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "À valider" }).click();
   await expect(page).toHaveURL(`${APP}/clone/a-valider`);
   const cartes = page.locator('[data-testid^="carte-"]');
   await expect(cartes).toHaveCount(2);
@@ -169,8 +168,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
 
   // Le journal : chaque geste, avec son résultat ; ouvert, ce qui est parti.
   await page.goto(`${APP}/clone`);
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Journal" }).click();
+  await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]');
   await expect(lignes).toHaveCount(10);
