@@ -544,6 +544,25 @@ Sur l'ordre exprès de Julien (« Oui, déploie »), après l'annonce de ce que 
 
 **Ce qu'on en tire** : le déploiement du Worker seul tient sa promesse. Aucun conteneur remplacé, aucune coupure : R45 ne joue pas. Le retour arrière serait un retour du seul Worker, vers la version du 29.11.2026.
 
+### 5.16 Les deux clients sur l'option B (30.11.2026)
+
+Sur l'ordre de Julien, le jour même de l'atelier ([phase-5.md](phase-5.md), 5.16) : « on va faire tout de suite tous les clients », pour ne plus dépendre de Neon avant l'arrivée de nouveaux clients. **Écarts au plan (6.3), décidés par Julien** : ni client des exercices ni canari d'abord ; trois bascules le même jour au lieu d'une ; pas de 7 puis 14 jours d'attente ; pas de répétition ni de créneau convenu pour Four Seasons Properties, annoncé à Julien (quoi, quand, l'effet) et fait sur son accord (« Oui, lance FSP »). Le déroulé 11, avec les outils de l'atelier ; le gel, le retrait du droit et la demande enchaînés par un script qui s'arrête au moindre écart.
+
+| | `megga-estates` | Four Seasons Properties |
+|---|---|---|
+| Chez Neon, en lecture seule, avant | propriétaire conforme ; 9,12 Mo, 24 tables, toutes dans la copie | propriétaire conforme ; 13,94 Mo, 24 tables, toutes dans la copie |
+| La branche, sans expiration | `avant-cloudflare-megga-estates` (`br-odd-resonance-bavme4fd`) | `avant-cloudflare-four-seasons-properties` (`br-morning-scene-bap9mldx`) |
+| Le gel (UTC) ; l'arrêt doux | 15 h 42 min 51 s ; 6,3 s | 15 h 48 min 31 s ; 7,8 s |
+| Le droit d'écriture retiré | lecture seule, aucune autre session | lecture seule, aucune autre session |
+| La migration, de la demande à la bascule | 96,7 s : la copie 34,7 s, la vérification 42,4 s | 113,4 s : la copie 34,2 s, la vérification 43,5 s |
+| Les lignes | 36, 36 comparées, 0 écart | 1 294, 492 comparées, 0 écart |
+| Le dégel (UTC) ; le gel en tout | 15 h 44 min 52 s ; environ 2 min 1 s | 15 h 50 min 48 s ; 137,9 s |
+| Après le dégel | recopie active, témoin de 1 à 2, amorce [1, 2, 3], export à 15 h 45 min 02 s (36 lignes), suivi 200, aucune alerte | recopie active, témoin de 1 à 2, amorce [1, 2, 3], export (1 294 lignes, 1,96 Mo), suivi 200, aucune alerte, aucun tour en échec |
+
+Les mesures : [mesures/migration-megga-estates-2026-11-30.json](mesures/migration-megga-estates-2026-11-30.json), [mesures/migration-four-seasons-properties-2026-11-30.json](mesures/migration-four-seasons-properties-2026-11-30.json). La dernière activité de Four Seasons Properties datait de 15 h 03 UTC : aucun message pendant son gel. L'atelier, relu après : aucune alerte, le déclencheur au vert.
+
+**Reste chez Neon** : les trois bases en lecture seule et leurs branches, pour un retour arrière (couvert 24 heures par l'accord de Julien, déroulé 11, étape 8) ; `neondb` ; la base de la console (phase 6, ensuite). **Pas fait** : le client des exercices et ses exercices en production, le canari, un effacement en production. **La surveillance** : 24 heures par cellule (un export chaque heure), puis 14 jours, avec le relevé de l'atelier qui lit aussi les alertes des deux cellules.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes qui l'attendent
 
 **Les décisions** (plan, section 10) :

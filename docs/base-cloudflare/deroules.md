@@ -297,7 +297,7 @@ Plan, 6.2 et 6.3 ; [phase-4.md](phase-4.md) ; ADR-017. Une seule bascule par jou
 
 ### 1. Préparer
 
-- La branche Neon de l'instant, sans date d'expiration, sur l'accord de Julien (console de Neon, projet `calm-king-39242423` : « Branches », « Create branch », nommée `avant-cloudflare-<client>`, sans « Expiration »). Elle se garde jusqu'au retrait de Neon (plan, 6.6).
+- La branche Neon de l'instant, sans date d'expiration, sur l'accord de Julien (console de Neon, projet `calm-king-39242423` : « Branches », « Create branch », nommée `avant-cloudflare-<client>`, « Auto-delete » sur « Never » : la console propose « After 1 day » par défaut, vu le 30.11.2026). Avant de geler, la retrouver dans la liste des branches, et « Expires : Never » dans sa page. Elle se garde jusqu'au retrait de Neon (plan, 6.6).
 - Le créneau : un moment creux du client ; les clients branchés par API reçoivent 503 pendant le gel (question 3 du plan).
 - L'état de la cellule et les versions :
 
@@ -401,7 +401,7 @@ Avant la vague 2, annoncée à Julien (quoi, quand, l'effet pour le client) et f
 
 ## 12. Migrer l'atelier de Neon vers l'option B, et le retour arrière
 
-Plan, 6.4 ; [phase-5.md](phase-5.md) ; ADR-019 et ADR-020. Le même déroulé que pour une cellule (déroulé 11), avec les mêmes outils. Sa base Neon est `megga_atelier`, et son propriétaire est « megga » (le nom de son objet). Les routes sont `/admin/atelier/base/…` au lieu de `/admin/clients/<id>/base/…`. Ni l'effacement d'une personne (l'atelier n'en garde aucune), ni l'exercice (le client des exercices seul).
+Plan, 6.4 ; [phase-5.md](phase-5.md) ; ADR-019 et ADR-020. Joué en production le 30.11.2026 : 104,3 s de gel en tout, aucun écart ([phase-5.md](phase-5.md), 5.16). Le même déroulé que pour une cellule (déroulé 11), avec les mêmes outils. Sa base Neon est `megga_atelier`, et son propriétaire est « megga » (le nom de son objet). Les routes sont `/admin/atelier/base/…` au lieu de `/admin/clients/<id>/base/…`. Ni l'effacement d'une personne (l'atelier n'en garde aucune), ni l'exercice (le client des exercices seul).
 
 **Ce que le gel de l'atelier arrête** : la porte répond 503 (avec `Retry-After`) aux événements de Stripe, qui les relivre de lui-même (jusqu'à trois jours), aux relevés des pilotes des installations hors Cloudflare, qui réessaient à la minute suivante, et à l'API de l'atelier : la console de MEGGA et l'espace des clients (abonnements, paiements, mises en service). Le déclencheur de la porte (toutes les 5 minutes) reçoit aussi 503 : jusqu'au dégel, aucune alerte de client n'est évaluée et aucune recharge n'est prélevée (les clients, eux, servent normalement). Un gel de plus de 15 minutes fait partir l'e-mail « Atelier : plus de réponse » du relais des alertes (question 24), puis « Atelier : de nouveau joignable » après le dégel. Prévenir l'équipe ; choisir un moment sans mise en service prévue. Sur le banc, le gel a duré 58,6 s en tout pour une base de quelques lignes ([phase-5.md](phase-5.md), 5.13) ; la vraie base y ajoute le temps de sa copie.
 
@@ -466,7 +466,8 @@ porte "$PORTE/atelier/stripe/rattrapage"
 
 `"rattrape": true`, et `traites` : les événements que le gel a fait manquer, traités avant l'ouverture de la route (ADR-019) ;
 - dans le tableau de bord de Stripe (Julien) : les livraisons en 503 pendant le gel passent en 200 à leur relance (déjà traitées par le rattrapage, elles ne sont pas retraitées) ;
-- les abonnements et le pilotage : `porte "$PORTE/atelier/abonnements"` et `porte "$PORTE/atelier/installations"` (le dernier relevé de chaque installation de nouveau récent).
+- les abonnements et le pilotage : `porte "$PORTE/atelier/abonnements"` et `porte "$PORTE/atelier/installations"` (le dernier relevé de chaque installation de nouveau récent) ;
+- le déclencheur : sa passe pendant le gel a reçu 503, ce que dit `relais.declencheur` (`echec_depuis`) ; la passe suivante, réussie, le lève (statut 200). Vu le 30.11.2026.
 
 ### 5. Surveiller 24 heures
 
