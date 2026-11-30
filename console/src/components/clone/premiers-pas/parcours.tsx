@@ -120,13 +120,10 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     enregistrer(n, e);
     pousser(e, etape);
   };
-  /** La question finie (répondue ou passée) : l'écran d'après, ou, après la dernière question codée, le logiciel. */
+  /** La question finie (répondue ou passée) : l'écran d'après (après la sixième, la construction). */
   const finir = (numero: number, passee: boolean, n: Reponses = r) => {
-    const apres = noterPassee(n, numero, passee);
     const e = suivante(etape);
-    if (e) return avancer(apres, e);
-    garder(apres);
-    router.replace("/clone");
+    if (e) avancer(noterPassee(n, numero, passee), e);
   };
   /**
    * Un écran qui prend la place du précédent dans l'historique (la construction : Précédent n'y revient pas). Appelé après une
@@ -270,14 +267,19 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
             const x = await fetch("/api/clone/premiers-pas", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
+              body: JSON.stringify({ reponses: r, utilisateur, ...("avatar" in r.clone ? { avatar } : {}) }),
             }).catch(() => null);
+            // Plus de session, ou celle d'un autre compte : le logiciel (ou la connexion) le dira.
+            if (x?.status === 401) {
+              window.location.replace("/clone");
+              return { panne: true };
+            }
             const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
             // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
             if (x?.status === 400) {
               remplacer("7", { envoye: false });
               const e = etapeDe(corps?.etape);
-              return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && question(e) !== null ? e : e === "1b" ? e : "6" };
+              return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && question(e) !== null ? e : "6" };
             }
             if (!x?.ok || !corps) return { panne: true };
             // Construit avant, ailleurs : ces réponses ne sont pas parties ; la page relit le clone de la porte.

@@ -37,7 +37,9 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { reponses?: unknown; avatar?: unknown } | null;
+  const c = (await requete.json().catch(() => null)) as { reponses?: unknown; avatar?: unknown; utilisateur?: unknown } | null;
+  // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
+  if (c && c.utilisateur !== t.utilisateur) return refus(401);
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));
@@ -46,12 +48,13 @@ export async function POST(requete: Request): Promise<Response> {
   // pris : ces réponses-ci sont parties au clone. Sinon, un autre onglet ou un autre appareil l'a construit avant : l'écran
   // montre le clone de la porte, pas le choix de ce navigateur.
   let pris = false;
-  let enCause: "avatar" | "reponses" = "avatar";
+  let enCause: "etat" | "avatar" | "reponses" = "etat";
   try {
     // Déjà construit (un deuxième onglet, un autre appareil) : rien ne repart, ni l'avatar ni les réponses.
     const avant = await etat(t.lien.titulaire);
     if (avant.construction || avant.termine) return Response.json({ ...avant, pris }, { headers: SANS_CACHE });
     if (avecAvatar) {
+      enCause = "avatar";
       const [entete, base64] = (c.avatar as string).split(",");
       await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
     }
@@ -62,10 +65,12 @@ export async function POST(requete: Request): Promise<Response> {
     // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.
     if (!(e instanceof RefusPorte && e.statut === 409)) {
       console.error("réponses de l'onboarding :", e instanceof RefusPorte ? e.statut : "panne");
-      if (!(e instanceof RefusPorte && e.statut === 400)) return refus(503);
-      // Un refus : la question en cause, pour y revenir (l'image, ou le champ que la porte nomme).
+      if (!(e instanceof RefusPorte && e.statut === 400) || enCause === "etat") return refus(503);
+      // Un refus : la question en cause, pour y revenir (l'image, ou le champ que la porte nomme ; le clone d'un avatar, à
+      // son écran, où sont l'image et le prénom).
       if (enCause === "avatar") return refus(400, TC.premiersPas.formatRefuse, "1b");
-      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etapeDuChamp(e.champ));
+      const etape = etapeDuChamp(e.champ);
+      return refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps, etape === "1" && avecAvatar ? "1b" : etape);
     }
   }
   try {
