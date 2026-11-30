@@ -2500,3 +2500,103 @@ def test_la_conclusion_en_echec_d_un_envoi_coupe_est_lue_et_journalisee(url, mon
         tout = [r.getMessage() for r in caplog.records]
     assert "courriel de parrainage : conclusion en échec (OperationalError)" in tout, tout
     assert not any("never retrieved" in m for m in tout), tout
+
+
+# La relecture de la cinquième ronde (5d20013c) : le signal d'une fin de session lue après la résiliation de son
+# abonnement mentait au rejugement et pour un abonnement seul ; la course corrigée perdait le « à rembourser » explicite.
+
+def etat_abonnement(t) -> tuple:
+    from atelier.forfaits import Abonnements
+
+    return Abonnements(t.url).stripe("exemple").get("abonnement"), statut(t)
+
+
+def journal_de_l_atelier(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "megga.atelier"]
+
+
+def test_une_relivraison_d_un_rejugement_deja_relie_ne_signale_pas_un_paiement_a_rembourser(atelier, monkeypatch, caplog):
+    """Le rejugement relie sub_2, la note du registre échoue (Stripe relivrera) ; le client résilie sub_2. Avant : la
+    relivraison disait sub_2 « résilié avant que sa fin de session soit lue », un second paiement à rembourser ; faux, elle
+    avait été lue et reliée (relecture de la cinquième ronde)."""
+    import logging
+
+    from sqlalchemy.exc import OperationalError
+
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    rejuge = second_en_attente(t, t0)
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai, pannes = Evenements.changer, {"n": 1}
+
+    def changer(self, *args, **k):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_stripe_evenements", {}, Exception("database is locked"))
+        return vrai(self, *args, **k)
+
+    monkeypatch.setattr(Evenements, "changer", changer)
+    with pytest.raises(OperationalError):
+        appliquer(rejuge, a, None, registre)
+    assert etat_abonnement(t) == ("sub_2", "actif")
+    assert evenement(t, "customer.subscription.deleted", FIN2, cree=t0 + 30).status_code == 200
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="megga.atelier"):
+        appliquer(rejuge, a, None, registre)
+    assert not any("sub_2" in m and "rembourser" in m for m in journal_de_l_atelier(caplog)), journal_de_l_atelier(caplog)
+
+
+def test_un_abonnement_seul_lu_apres_sa_resiliation_n_evoque_pas_un_second_paiement(atelier, caplog):
+    """Un seul abonnement, payé puis résilié, la résiliation livrée d'abord : le journal le signale (à vérifier), sans
+    évoquer un second paiement qui n'existe pas (relecture de la cinquième ronde)."""
+    import logging
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="megga.atelier"):
+        assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    journal = journal_de_l_atelier(caplog)
+    assert etat_abonnement(t) == (None, "parti")
+    assert any("sub_1" in m and "à vérifier" in m for m in journal) and not any("second paiement" in m for m in journal), journal
+
+
+def test_un_second_note_resilie_pendant_la_lecture_reste_signale_a_rembourser_sans_annulation_inutile(atelier, monkeypatch, caplog):
+    """La garde du lien refuse un second noté résilié pendant la lecture de sa fin de session. Avant : traité comme un second
+    vivant (SECOND_ABONNEMENT), une annulation inutile envoyée à Stripe, et pas de « à rembourser » au journal (relecture
+    de la cinquième ronde). Rejugé sur l'état relu : « déjà résilié : à rembourser »."""
+    import logging
+
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+    from atelier.evenements import Evenements
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai = Abonnements.fusionner_stripe
+    arme = {"oui": True}
+
+    def fusionner(self, client, champs, garde=None):
+        lien = champs({}) if callable(champs) else champs
+        if arme["oui"] and lien.get("abonnement") == "sub_2":
+            arme["oui"] = False
+            assert appliquer(evt("evt_fin2", "customer.subscription.deleted", FIN2, t0 + 15), a, None, registre) == "second abonnement résilié"
+            assert appliquer(evt("evt_fin1", "customer.subscription.deleted", FIN1, t0 + 20), a, None, registre) == "abonnement résilié"
+        return vrai(self, client, champs, garde)
+
+    monkeypatch.setattr(Abonnements, "fusionner_stripe", fusionner)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        r = evenement(t, "checkout.session.completed", {**PAYE, "subscription": "sub_2"}, ident="evt_second", cree=t0 + 10)
+    assert r.status_code == 200 and not arme["oui"]
+    assert etat_abonnement(t) == (None, "parti")
+    assert [p for m, p, _, _ in t.stripe.appels if m == "DELETE"] == [], "aucune annulation inutile"
+    assert any("sub_2" in m and "à rembourser" in m for m in journal_de_l_atelier(caplog)), journal_de_l_atelier(caplog)

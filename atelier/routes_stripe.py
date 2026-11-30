@@ -140,12 +140,13 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     if genre == "checkout.session.completed" and o.get("mode") == "subscription":
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
-            # Jamais relié de nouveau, jamais « actif ». Un événement neuf (le registre écarte les relivraisons) : sa fin de
-            # session lue après sa résiliation, l'ordre de Stripe n'étant pas garanti ; peut-être un second paiement, fait
-            # pendant qu'un autre abonnement vivait (relecture de la quatrième ronde).
-            if o.get("payment_status") == "paid":
-                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : à vérifier (un second "
-                            "paiement à rembourser ?)", sub, client)
+            # Jamais relié de nouveau, jamais « actif ». Hors d'un rejugement (sa fin de session déjà lue), un événement neuf :
+            # sa fin de session lue après sa résiliation, l'ordre de Stripe n'étant pas garanti ; un second paiement possible
+            # si un autre abonnement du client est connu (relecture des deux dernières rondes).
+            if o.get("payment_status") == "paid" and not rejuge:
+                autres = [x for x in [s.get("abonnement"), *(s.get("resilies") or [])] if x and x != sub]
+                log.warning("abonnement Stripe %s de %s résilié avant que sa fin de session soit lue : à vérifier%s", sub, client,
+                            " (un second paiement à rembourser ?)" if autres else "")
             return "abonnement résilié rejoué"
         if sub in (s.get("seconds_resilies") or []):
             # Un second abonnement de nos liens, résilié avant que sa fin de session soit lue (l'ordre de Stripe n'est pas
@@ -167,6 +168,11 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
                                              and sub not in (actuel.get("resilies") or [])
                                              and sub not in (actuel.get("seconds_resilies") or []))
         if relie is None:
+            # Résilié entre la lecture et le lien (noté parmi les résiliés) : rejugé sur l'état relu, sans annulation inutile
+            # (relecture de la cinquième ronde).
+            relu = abonnements.stripe(client)
+            if sub in (relu.get("seconds_resilies") or []) or sub in (relu.get("resilies") or []):
+                return traiter(evenement, abonnements, parrainages, rejuge)
             # Un second abonnement payé (deux sessions ouvertes) : jamais écrasé ; annulé tout de suite par la route du webhook,
             # MEGGA rembourse le premier paiement (journal de l'atelier).
             log.warning("second abonnement Stripe pour %s : %s", client, sub)
