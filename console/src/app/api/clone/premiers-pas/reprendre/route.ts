@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
-import { titulaireDe } from "@/lib/clone-session";
+import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // « Réessayer » à l'écran 7 bis (lot 6) : la construction repart de l'étape en échec (POST /accueil/reprendre).
@@ -9,7 +9,7 @@ const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
-  const t = await titulaireDe(requete);
+  const t = await titulaireDuCompte(requete);
   if (!t) return refus(401);
   try {
     await auClone(t.lien.titulaire, "/accueil/reprendre", {});

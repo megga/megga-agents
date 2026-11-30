@@ -1,7 +1,7 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, RefusPorte } from "@/lib/clone";
 import { avatarValide, etapeDuChamp, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
-import { titulaireDe } from "@/lib/clone-session";
+import { titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
@@ -23,7 +23,7 @@ async function etat(titulaire: string): Promise<EtatPremiersPas> {
 
 export async function GET(requete: Request): Promise<Response> {
   await connection(); // à la requête seulement, jamais pré-rendue à la construction
-  const t = await titulaireDe(requete);
+  const t = await titulaireDuCompte(requete);
   if (!t) return refus(401);
   try {
     return Response.json(await etat(t.lien.titulaire), { headers: SANS_CACHE });
@@ -35,11 +35,10 @@ export async function GET(requete: Request): Promise<Response> {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
-  const t = await titulaireDe(requete);
-  if (!t) return refus(401);
-  const c = (await requete.json().catch(() => null)) as { reponses?: unknown; avatar?: unknown; utilisateur?: unknown } | null;
   // Les réponses d'un onglet ouvert pour un autre compte (déconnecté, puis un autre connecté ailleurs) ne vont jamais à ce clone.
-  if (c && c.utilisateur !== t.utilisateur) return refus(401);
+  const t = await titulaireDuCompte(requete, true);
+  if (!t) return refus(401);
+  const c = (await requete.json().catch(() => null)) as { reponses?: unknown; avatar?: unknown } | null;
   if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
   // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
   const r = lireReponses(JSON.stringify(c.reponses));

@@ -1,4 +1,4 @@
-import { oublierPremiersPas, purgerPerimees } from "@/lib/clone-premiers-pas";
+import { ENTETE_COMPTE, oublierPremiersPas, purgerPerimees } from "@/lib/clone-premiers-pas";
 
 // Ce que l'onboarding garde dans le navigateur (lot 6), lu comme une source extérieure (useSyncExternalStore). Chaque onglet a
 // sa copie, lue une fois et tenue à chaque écriture ; un autre onglet qui écrit ou efface la fait relire (l'événement
@@ -75,4 +75,14 @@ export function oublierGarde() {
   COPIE.clear();
   OUVERTS.clear();
   prevenir();
+}
+
+/**
+ * Un appel de l'onboarding au nom du compte de l'onglet (ENTETE_COMPTE). La session perdue, ou passée à un autre compte : le
+ * logiciel (ou la connexion) prend la place de l'onglet. null sur une panne du réseau.
+ */
+export async function appeler(utilisateur: string, chemin: string, init: RequestInit = {}): Promise<Response | null> {
+  const r = await fetch(chemin, { cache: "no-store", ...init, headers: { ...(init.headers as Record<string, string> | undefined), [ENTETE_COMPTE]: utilisateur } }).catch(() => null);
+  if (r?.status === 401) window.location.replace("/clone");
+  return r;
 }

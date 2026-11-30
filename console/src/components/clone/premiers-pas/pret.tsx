@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import type { Construction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
+import { appeler } from "./garde";
 import { chargerCatalogue, type Integration, Logo } from "./outils";
 import { SCENES_8 } from "./scenes";
 
@@ -14,7 +15,9 @@ import { SCENES_8 } from "./scenes";
 
 const P = TC.premiersPas;
 
-export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs, entrer }: {
+export function Pret({ utilisateur, prenom, nom, mascotte, avatar, outils, pasFini, ailleurs, entrer }: {
+  /** Le compte de l'onglet : chaque appel le dit. */
+  utilisateur: string;
   prenom: string;
   nom: string;
   mascotte: Mascotte | null;
@@ -39,7 +42,7 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs,
 
   useEffect(() => {
     let vivant = true;
-    void lireEtat().then((e) => {
+    void lireEtat(utilisateur).then((e) => {
       if (!vivant) return;
       if (e?.termine) return ailleurs();
       setMissions(e?.missions ?? []);
@@ -76,13 +79,13 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs,
     if (retrait !== null) return;
     setRetrait(id);
     setErreur(null);
-    const r = await fetch("/api/clone/portrait", {
+    const r = await appeler(utilisateur, "/api/clone/portrait", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ genre: "mission", id, supprimer: true }),
-    }).catch(() => null);
+    });
     // Un refus : la mission a peut-être déjà été retirée (un autre onglet) ; la porte relue le dit.
-    const partie = r?.ok || ((await lireEtat())?.missions.every((m) => m.id !== id) ?? false);
+    const partie = r?.ok || ((await lireEtat(utilisateur))?.missions.every((m) => m.id !== id) ?? false);
     setRetrait(null);
     if (!partie) return setErreur(TC.erreurGenerale);
     const ordre = [...seul, ...accord].map((m) => m.id);
@@ -194,8 +197,8 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs,
 }
 
 /** L'état de la construction à la porte, tel que la console le rend ; null en panne. */
-async function lireEtat(): Promise<{ termine?: boolean; construction?: Construction | null; missions: MissionPrete[] } | null> {
-  const r = await fetch("/api/clone/premiers-pas", { cache: "no-store" }).catch(() => null);
+async function lireEtat(utilisateur: string): Promise<{ termine?: boolean; construction?: Construction | null; missions: MissionPrete[] } | null> {
+  const r = await appeler(utilisateur, "/api/clone/premiers-pas");
   const e = r?.ok ? ((await r.json().catch(() => null)) as { termine?: boolean; construction?: Construction | null; missions?: MissionPrete[] } | null) : null;
   return e ? { ...e, missions: e.missions ?? [] } : null;
 }

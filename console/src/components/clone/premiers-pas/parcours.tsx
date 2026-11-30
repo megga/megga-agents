@@ -23,7 +23,7 @@ import {
 import { TC } from "@/lib/textes-clone";
 import { Cadre } from "./cadre";
 import { Construire, type Envoi, type EtatConstruction } from "./construction";
-import { ecrire, lire, oublierGarde, prevenir, suivre } from "./garde";
+import { appeler, ecrire, lire, oublierGarde, prevenir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Pret } from "./pret";
 import { Avatar, ChoixClone, Corvees, Ecriture, Regles, Travail } from "./questions";
@@ -256,6 +256,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     case "7":
       ecran = (
         <Construire
+          utilisateur={utilisateur}
           nom={nom}
           mascotte={mascotte}
           avatar={visage}
@@ -264,15 +265,16 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           envoyer={async (): Promise<Envoi> => {
             // Le verrou avant l'envoi : Précédent ne rouvre plus les questions, un autre onglet n'envoie pas en même temps.
             remplacer("7", { envoye: true });
-            const x = await fetch("/api/clone/premiers-pas", {
+            const x = await appeler(utilisateur, "/api/clone/premiers-pas", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ reponses: r, utilisateur, ...("avatar" in r.clone ? { avatar } : {}) }),
-            }).catch(() => null);
-            // Plus de session, ou celle d'un autre compte : le logiciel (ou la connexion) le dira.
+              body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
+            });
+            // Plus de session, ou celle d'un autre compte : rien n'est parti, le verrou se lève (s'il reste des réponses à
+            // garder) ; l'onglet part vers le logiciel, ou la connexion.
             if (x?.status === 401) {
-              window.location.replace("/clone");
-              return { panne: true };
+              if (lire(cleReponses(utilisateur), utilisateur) !== null) remplacer("6", { envoye: false });
+              return { ailleurs: true };
             }
             const corps = (await x?.json().catch(() => null)) as (EtatConstruction & { erreur?: string; etape?: string; pris?: boolean }) | null;
             // Refusées : le verrou se lève, l'écran dit pourquoi et ramène à la question en cause.
@@ -302,6 +304,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     case "8":
       ecran = (
         <Pret
+          utilisateur={utilisateur}
           prenom={prenom}
           nom={nom}
           mascotte={mascotte}
@@ -314,7 +317,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           }}
           ailleurs={ailleurs}
           entrer={async () => {
-            const x = await fetch("/api/clone/premiers-pas/terminer", { method: "POST" }).catch(() => null);
+            const x = await appeler(utilisateur, "/api/clone/premiers-pas/terminer", { method: "POST" });
             if (!x?.ok) return TC.erreurGenerale;
             // Les réponses ont servi : rien ne reste dans le navigateur. Une vraie navigation vers le logiciel.
             oublierGarde();

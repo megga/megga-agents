@@ -237,6 +237,11 @@ export function noterPassee(r: Reponses, n: number, passee: boolean): Reponses {
 
 /** Où le navigateur garde les réponses et l'avatar : une clé par compte, jamais lue par un autre compte du même navigateur. */
 export const PREFIXE = "megga-premiers-pas";
+/**
+ * L'en-tête par lequel l'onboarding dit pour quel compte il agit : un onglet resté ouvert pour un compte (déconnecté, puis un
+ * autre connecté ailleurs) n'agit jamais sur l'autre.
+ */
+export const ENTETE_COMPTE = "x-megga-compte";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;
 export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisateur}`;
 
