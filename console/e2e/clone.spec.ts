@@ -58,7 +58,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.goto(`${APP}/clone/inscription`);
   await page.getByLabel("E-mail").fill(COURRIEL);
   await page.getByLabel("Mot de passe").fill(MOT_DE_PASSE);
-  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
+  // Deux temps (29.11.2026) : l'e-mail et le mot de passe, puis « Presque fini ».
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
   await page.getByLabel("Votre prénom").fill("Camille");
   await page.getByRole("button", { name: /Pays/ }).click();
@@ -78,6 +78,8 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
   await page.getByPlaceholder("Son prénom").fill("Lou");
   await page.getByRole("button", { name: "Continuer" }).click();
+  // Le clone d'un avatar : aucune scène de mascotte au-dessus de la carte.
+  await expect(page.locator("main img")).toHaveCount(0);
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Relancer les factures" }).click();

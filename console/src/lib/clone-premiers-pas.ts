@@ -251,8 +251,8 @@ export const PREFIXE = "megga-premiers-pas";
  */
 export const ENTETE_COMPTE = "x-megga-compte";
 /**
- * L'en-tête que le proxy pose sur l'adresse de la conversation (/clone) : la mise en page du logiciel décide l'onboarding avant
- * tout envoi, pour une vraie redirection sans éclair du logiciel.
+ * L'en-tête que le proxy pose sur l'adresse de la conversation (/clone) : la mise en page du logiciel décide l'onboarding
+ * avant la page ; la réponse (en flux) ne porte alors que la redirection, rien du logiciel.
  */
 export const ENTETE_CONVERSATION = "x-megga-conversation";
 export const cleReponses = (utilisateur: string) => `${PREFIXE}:${utilisateur}`;

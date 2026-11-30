@@ -75,7 +75,6 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await capture(page, "c3-0-sources-sans-compte");
   await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
-  await page.goto(`${APP}/clone`);
 
   // Gmail, connecté depuis Mes comptes (l'accueil conversationnel n'est plus, lot 6).
   await page.goto(`${APP}/clone/comptes`);

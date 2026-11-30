@@ -119,8 +119,8 @@ function GesteMission({ mission, relire }: { mission: Portrait["missions"][numbe
   const [souci, setSouci] = useState<string | null>(null);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={PLEIN} onClick={() => setGeste("acceptee")}>{TC.accepter}</button>
       <button type="button" className={CONTOUR} onClick={() => setGeste("refusee")}>{TC.refuser}</button>
+      <button type="button" className={PLEIN} onClick={() => setGeste("acceptee")}>{TC.accepter}</button>
       {souci && <span className={SOUCI}>{souci}</span>}
       <Confirmer
         question={geste === "refusee" ? TC.refuserConfirmer : TC.accepterConfirmer}
@@ -157,7 +157,7 @@ function lignes(p: Portrait): { titre: string; l: Ligne[] }[] {
   return [
     {
       titre: TC.sections.faits,
-      l: p.faits.map((f) => ({ genre: "fait" as const, id: f.id, texte: `${f.attribut} : ${f.valeur}`, valeur: f.valeur, source: sourceDe(f.source, f.vu), aConfirmer: !f.confirme })),
+      l: p.faits.map((f) => ({ genre: "fait" as const, id: f.id, texte: `${f.attribut} : ${f.valeur}`, valeur: f.valeur, source: sourceDe(f.source, f.vu), aConfirmer: !f.confirme })),
     },
     {
       titre: TC.sections.personnes,
@@ -210,8 +210,8 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
                   className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
                 />
-                <button type="submit" className={PLEIN} disabled={!edition.valeur.trim()}>{TC.enregistrer}</button>
                 <button type="button" className={CONTOUR} onClick={() => setEdition(null)}>{TC.annuler}</button>
+                <button type="submit" className={PLEIN} disabled={!edition.valeur.trim()}>{TC.enregistrer}</button>
                 {souci && <span className={"w-full " + SOUCI}>{souci}</span>}
               </form>
             ) : (
@@ -274,16 +274,15 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
 
 /**
  * Le curseur d'un domaine : une jauge à trois positions, sans rond, qui glisse. Rien ne change avant « Enregistrer » et sa
- * confirmation. depart : la position proposée (la suggestion de l'agent, ou le réglage enregistré).
+ * confirmation. Elle part du réglage enregistré.
  */
-export function Jauge({ domaine, depart, etat, relire }: {
+export function Jauge({ domaine, etat, relire }: {
   domaine: string;
-  depart: Niveau | null;
   etat: EtatAccueil;
   relire: () => Promise<unknown>;
 }) {
   const enregistre = etat.autonomie[domaine] ?? null;
-  const [choix, setChoix] = useState<Niveau | null>(depart);
+  const [choix, setChoix] = useState<Niveau | null>(enregistre);
   const [ouvert, setOuvert] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
   const nomDomaine = TC.domaines[domaine] ?? domaine;

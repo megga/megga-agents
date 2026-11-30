@@ -284,6 +284,12 @@ describe("ce que le navigateur garde", () => {
     expect(noms("@@")).toEqual([]);
   });
 
+  it("garde une mission jusqu'à 500 signes, comme la porte", () => {
+    const longue = (n: number) => [{ id: 1, description: "m".repeat(n), avecAccord: false }];
+    expect(lireMissions(longue(500))[0].description).toHaveLength(500);
+    expect(lireMissions(longue(501))[0].description).toHaveLength(500);
+  });
+
   it("garde le prénom d'un avatar que la porte acceptera (l'apostrophe d'un téléphone, les signes d'une écriture)", () => {
     expect(PRENOM_CLONE.test(prenomNormal("  N’Golo "))).toBe(true);
     expect(prenomNormal("N’Golo")).toBe("N'Golo");

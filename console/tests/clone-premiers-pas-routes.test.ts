@@ -223,4 +223,3 @@ describe("l'avatar et le profil du clone", () => {
     }
   });
 });
-

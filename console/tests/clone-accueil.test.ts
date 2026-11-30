@@ -79,7 +79,7 @@ describe("les routes de l'accueil", () => {
     expect(await (await lien(ecrit("/api/clone/comptes/lien", { service: "gmail" }))).json()).toEqual({ erreur: TC.erreurBranchement });
   });
 
-  it("le retour de Google : le code et l'état à la porte, puis l'espace du clone", async () => {
+  it("le retour de Google : le code et l'état à la porte, puis les Applications des Réglages", async () => {
     let r = await retourGoogle(new Request("https://app.megga.ai/api/clone/google?code=abc&state=etat-1&scope=x"));
     expect(r.status).toBe(303);
     expect(r.headers.get("location")).toBe("https://app.megga.ai/clone/reglages/applications?compte=branche");

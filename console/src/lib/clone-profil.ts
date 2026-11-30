@@ -8,7 +8,7 @@ import { lireProfilOuNull, PROFIL_DEFAUT, type Profil } from "./clone-premiers-p
  * Une lecture de la porte bornée dans le temps, la session de la porte comprise (elle peut attendre plus que l'appel) : passé
  * ce délai, sa valeur de repli. Le logiciel ne reste jamais blanc derrière une porte lente.
  */
-async function borne<T>(ms: number, lecture: () => Promise<T>, repli: T): Promise<T> {
+export async function borne<T>(ms: number, lecture: () => Promise<T>, repli: T): Promise<T> {
   let minuterie: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([lecture().catch(() => repli), new Promise<T>((r) => (minuterie = setTimeout(() => r(repli), ms)))]);

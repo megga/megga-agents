@@ -3,7 +3,8 @@ import type { EtatAccueil } from "@/lib/clone-accueil";
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
-// Où en est l'accueil du clone (lot C2.3) : l'étape, les comptes branchés, les curseurs. Lu à la porte, au nom du titulaire.
+// Où en est le clone (lot C2.3, puis lot 6) : l'onboarding fini, les comptes branchés, les curseurs. Lu à la porte, au nom du
+// titulaire.
 
 const refus = (statut: number) => Response.json({ erreur: TC.erreurGenerale }, { status: statut, headers: { "cache-control": "no-store" } });
 
