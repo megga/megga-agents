@@ -51,8 +51,30 @@ Thomas (`tombuilds1`) n'a **aucune PR ouverte qui touche `console/`** ; ses PR o
 - `donnees/postgres.ts` : `pg`, un Pool de 5 connexions, et **le verrou consultatif** `pg_advisory_xact_lock(4247)` dans chaque transaction, pour qu'elles passent l'une après l'autre comme sous SQLite. Sous l'option B, il disparaît avec le chemin Postgres de production : la file de `sqlite.ts` fait déjà ce travail.
 - **Les identités** : une seule colonne, `admin_journal.id`, en `BIGINT GENERATED ALWAYS AS IDENTITY` sous Postgres et `INTEGER PRIMARY KEY AUTOINCREMENT` sous SQLite (`admin/tables.ts`, ligne 45). Le schéma est déjà bi-moteur. Pour la migration : SQLite garde la valeur copiée telle quelle ; au **retour arrière**, Postgres refuse une valeur explicite dans une colonne `GENERATED ALWAYS` sans `OVERRIDING SYSTEM VALUE`, puis l'identité doit repartir au-dessus du maximum (`ALTER TABLE … ALTER COLUMN id RESTART WITH …`). L'import du noyau ne connaît pas ce cas : il est à écrire (lot 6).
 - **Les tables** : 19 tables de la console (`agent`, `admin_*`, `clone_*`, `compte_*`, `usage_agent`), plus celles de Better Auth, créées par `getMigrations` au démarrage (`user`, `session`, `account`, `verification`, `twoFactor`, `passkey`), environ 25 en tout. **Lu dans Better Auth 1.7.25** (`better-auth/dist/db/get-migration.mjs`, `@better-auth/core/dist/db/adapter/factory.mjs`) : ses types changent avec le moteur. Une date est un `timestamptz` sous Postgres et, sous SQLite, le texte de `toISOString()` (UTC, à la milliseconde, avec « Z ») ; un booléen est un `boolean` sous Postgres et 0 ou 1 sous SQLite ; un JSON est un `jsonb` sous Postgres et du texte sous SQLite. La copie doit écrire exactement ces formes, sinon Better Auth relit mal une session ou un facteur ; les empreintes normalisent les deux côtés à l'identique (lot 6, premier essai).
-- **Les photos en base64** : `compte_photo.donnees` garde la photo de profil d'un compte en base64, 200 Ko décodés au plus. Les avatars des clones partent à la porte du clone, pas dans cette base (`api/clone/premiers-pas`). **Estimé** : quelques Mo pour quelques dizaines de comptes ; la base Neon reste à mesurer (section 9, D4). Proposition : **garder les photos dans la base** pour la phase 6 (une petite base se restaure vite ; les sortir dans R2 ferait un second magasin, contraire au principe 9 du prompt) et les sortir seulement si la mesure le demande.
+- **Les photos en base64** : `compte_photo.donnees` garde la photo de profil d'un compte en base64, 200 Ko décodés au plus. Les avatars des clones partent à la porte du clone, pas dans cette base (`api/clone/premiers-pas`). **Mesuré** (2.2 bis) : une photo, 0,08 Mo. Proposition : **garder les photos dans la base** pour la phase 6 (une petite base se restaure vite ; les sortir dans R2 ferait un second magasin, contraire au principe 9 du prompt) et les sortir seulement si la mesure le demande.
 - **Un second écrivain** : `npm run admin:inviter`, la commande qui crée l'invitation d'un superadmin, ouvre la base par `CONSOLE_BASE_URL` depuis le poste de qui la lance (`scripts/admin-inviter.ts`). Sous l'option B, la base est dans le conteneur : cette commande ne peut plus l'atteindre, et ne doit pas pouvoir écrire ailleurs. Elle devient une route d'administration du Worker (lot 3).
+
+### 2.2 bis La base Neon, mesurée
+
+**Mesuré le 30.11.2026 vers 17 h UTC**, sur l'accord de Julien (« Oui, mesure »), depuis son Mac, l'adresse collée par lui en saisie masquée : une session `default_transaction_read_only`, le catalogue seul (aucune ligne lue, rien d'écrit). L'outil : un script de la session, hors du dépôt (`psycopg`, `pg_stat_user_tables`, `information_schema`). Le résultat : [mesures/console-neon-2026-11-30.json](mesures/console-neon-2026-11-30.json).
+
+| Fait | Valeur |
+|---|---|
+| Projet Neon | `megga-console`, à part du projet des clients ; une seule branche, `main` ; base `neondb` ; Postgres 18.7 |
+| Taille de la base | **9,04 Mo**, dont 0,94 Mo pour les tables et leurs index (le reste : le catalogue) |
+| Tables | **25**, toutes dans `public` : les 19 de la console et les 6 de Better Auth, aucune autre |
+| Lignes (estimées par les statistiques) | **44** ; 4 comptes, 3 sessions, 1 photo (0,08 Mo), 7 lignes au journal |
+| Colonnes | 119 `text`, 17 `timestamptz`, 12 `integer`, 6 `boolean`, 1 `bigint` ; **aucun `jsonb`** |
+| Identités et séquences | une seule : `admin_journal.id`, `GENERATED ALWAYS` |
+| Lecture seule par défaut de la base | non (rien n'est posé : l'état attendu avant une bascule) |
+| Autres sessions du rôle | 0 à l'instant de la mesure (la console sans visite) |
+| Hôte de l'adresse collée | direct, pas le regroupement |
+
+Ce que cela tranche :
+- **Une très petite base** : la copie, les empreintes et la restauration se comptent en secondes (estimé, d'après l'atelier : 9,03 Mo, 46 lignes, 65,1 s de migration et 104,3 s de gel).
+- **Les photos restent dans la base** : une photo, 0,08 Mo. Les sortir dans R2 n'a aucune raison aujourd'hui.
+- **Le schéma est celui du code** : 25 tables attendues, 25 trouvées ; pas de `jsonb`, donc deux formes seulement à normaliser (les dates et les booléens).
+- **Reste à vérifier** : l'adresse collée est celle que Neon donne aujourd'hui, directe. Celle que porte le secret `CONSOLE_BASE_URL` du Worker, posée il y a 11 jours, ne se relit pas : si elle passe par le regroupement, la lecture seule de l'ADR-018 ne la tient pas (R38). La parade : reposer l'adresse directe dans l'objet au moment de D9.
 
 ### 2.3 Les écritures de sécurité (lu dans `src/lib/auth.ts`, `preuve.ts`, `clone-code.ts`, `admin/membres.ts`)
 
@@ -179,7 +201,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D1. Les branches.** La console vit sur `console-vitesse` (73 commits hors de `main`) ; les outils de la base sont dans `main` (475 commits absents de `console-vitesse`). Proposition : fusionner `console-vitesse` dans `main` (la PR 271 d'abord, ou après), puis faire partir `deployer-console.yml` de `main`. Sans cela, la phase 6 ne peut pas se construire sans mêler les deux.
 - **D2. L'objection de Thomas** (question 4) : elle n'est écrite nulle part. Qu'est-elle, et est-elle levée ?
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1.
-- **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. Elle fixe le temps de réveil et la place des photos.
+- **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. **Faite le 30.11.2026** (2.2 bis) : 9,04 Mo, 25 tables, 44 lignes ; les photos restent dans la base.
 - **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
 - **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé.
 - **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
