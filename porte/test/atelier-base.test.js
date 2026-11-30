@@ -86,6 +86,18 @@ function atelier({ secrets = { DATABASE_URL: NEON, STRIPE_CLE: "sk_essai", STRIP
 
 const tic = () => new Promise((r) => setImmediate(r));
 
+/**
+ * Des tours de boucle jusqu'à ce que `condition` tienne (5 s au plus) : jamais un nombre fixe de tours quand ce qu'on
+ * attend passe par la crypto (le jeton interne) ou une autre tâche hors de la boucle, plus lente sur la machine de la CI.
+ */
+async function jusqua(condition, quoi = "la condition") {
+  const fin = Date.now() + 5_000;
+  while (!condition()) {
+    if (Date.now() > fin) throw new Error(`${quoi} n'arrive pas`);
+    await tic();
+  }
+}
+
 async function ecrire(etat, txid) {
   const e = await etat.charger();
   const d = await etat.debut({ bail: e.bail.id, operation: "put", niveau: 0, max: txid });
@@ -315,7 +327,7 @@ test("relecture : un redémarrage différé (posé pendant une requête) n'arrê
     await sonde;
   };
   const requete = o.a.fetch(new Request("http://atelier/atelier/alertes/evaluer", { method: "POST" }));
-  for (let i = 0; i < 20; i++) await tic();
+  await jusqua(() => o.c.running, "le démarrage du conteneur par la requête");
   // /admin/redemarrer après un déploiement : une requête en cours, le redémarrage est différé. Puis une restauration.
   assert.equal(await o.a.redemarrer(), true);
   await o.a.restaurer({ quand: Date.now() });
@@ -344,7 +356,7 @@ test("relecture : un export de l'atelier compte comme une requête en cours ; un
   await o.a.recopie().activer(true);
   await o.a.pret();
   const ex = o.a.exporter("quotidien");
-  for (let i = 0; i < 20; i++) await tic();
+  await jusqua(() => o.journal.some((j) => j[0] === "conteneur" && j[1] === "/interne/exporter"), "la demande d'export au conteneur");
   assert.equal(await o.a.redemarrer(), true, "différé");
   assert.equal(o.c.running, true, "l'export continue");
   lacherExport();
