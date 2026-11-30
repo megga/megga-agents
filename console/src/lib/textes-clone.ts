@@ -408,8 +408,6 @@ export const TC = {
   signature: "Signature",
   regleInterdit: "Une de vos règles l'interdit.",
   valider: "Valider",
-  // Un engagement (payer, signer, supprimer...) se confirme avant de partir.
-  engagerConfirmer: "Valider cette action ?",
   genresAction: {
     "mails:envoyer": "Mails à envoyer",
     "mails:agir": "Mails à ranger",

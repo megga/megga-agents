@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as valider } from "@/app/api/clone/a-valider/route";
 import { POST as effacer } from "@/app/api/clone/effacer/route";
 import { POST as exporter } from "@/app/api/clone/export/route";
 import { GET as lireConversation } from "@/app/api/clone/conversation/route";
@@ -183,6 +184,38 @@ describe("Mes données", () => {
     await prouver("forteLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
+  });
+});
+
+describe("le plancher d'À valider (Q6 de l'audit)", () => {
+  /** L'heure de la preuve que la console a dite à la porte (forte_le), en demandant la session de l'appel ; sinon undefined. */
+  const preuveDite = () =>
+    porte.appels
+      .filter((a) => a.chemin === "/interne/session" && a.corps)
+      .map((a) => (JSON.parse(a.corps!) as { forte_le?: number }).forte_le)
+      .find((f) => f !== undefined);
+  const oui = () => appel(valider, "/api/clone/a-valider", { geste: "oui", id: 7 });
+
+  it("un compte sans clé ni application : le code reçu par e-mail (preuveLe) est sa preuve au plancher", async () => {
+    await oui();
+    expect(preuveDite()).toBeUndefined();
+    porte.appels.length = 0;
+    await prouver("preuveLe");
+    await oui();
+    const dite = preuveDite();
+    expect(dite).toBeDefined();
+    expect(Math.abs(Date.now() - 60_000 - dite!)).toBeLessThan(5_000);
+  });
+
+  it("un compte avec une clé ou l'application : seule l'authentification forte compte, jamais le code par e-mail", async () => {
+    await deuxFacteurs();
+    await prouver("preuveLe");
+    await oui();
+    expect(preuveDite()).toBeUndefined();
+    porte.appels.length = 0;
+    await prouver("forteLe");
+    await oui();
+    expect(preuveDite()).toBeDefined();
   });
 });
 

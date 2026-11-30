@@ -1,9 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
-import { TS } from "@/lib/admin/textes-securite";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
 import type { Facteurs } from "@/lib/preuve";
@@ -14,11 +12,12 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
 // de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
 // Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Valider et
-// Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse) ; se
-// confirment seulement un engagement (payer, signer, supprimer... : la règle garde la confirmation pour ce qui paie ou
-// supprime) et l'annulation d'un envoi. Au plancher, la porte attend une preuve d'identité récente : la carte la demande (clé
-// d'accès ou code), puis le geste repart seul, avec la session de la porte renouvelée (comme la toile). À la suite, les
-// brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la file reste.
+// Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse) ; seule
+// l'annulation d'un envoi se confirme. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve
+// d'identité récente, qui tient lieu de confirmation : la carte la demande (la clé d'accès ou le code de l'application ; un
+// compte qui n'a ni l'une ni l'autre, un code reçu à son courriel, Q6 de l'audit), puis le geste repart seul, avec la
+// session de la porte renouvelée (comme la toile). À la suite, les brouillons du premier service (Q12 de l'audit) : une
+// panne de la porte les tait, la file reste.
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
@@ -232,13 +231,10 @@ function CarteAValider({
   // Le geste en route : les deux boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
-  // Un engagement (payer, signer, supprimer...) se confirme : la règle garde la confirmation pour ce qui paie ou supprime.
-  const [confirmer, setConfirmer] = useState(false);
   // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte.
   const [preuve, setPreuve] = useState(false);
   const modifie = corps !== null && texte !== corps;
   const cause = causeEnMots(c.cause, c.apercu);
-  const engagement = c.genre === "engager";
   const attend = occupe || bloquee;
   // apresPreuve : le geste repart seul après la preuve d'identité ; un second refus se dit, sans rouvrir la fenêtre.
   const agir = async (g: "oui" | "non", apresPreuve = false) => {
@@ -323,12 +319,11 @@ function CarteAValider({
           aria-disabled={attend}
           className={`${PLEIN} ${OCCUPE}`}
           disabled={corps !== null && !texte.trim()}
-          onClick={() => (engagement ? !attend && setConfirmer(true) : void agir("oui"))}
+          onClick={() => void agir("oui")}
         >
           {verbe(c.apercu)}
         </button>
       </div>
-      <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
         facteurs={facteurs}
         ouvert={preuve}
@@ -336,15 +331,8 @@ function CarteAValider({
         // La preuve faite, le geste repart seul : le bouton poussé était déjà la réponse (comme la toile).
         fait={() => void agir("oui", true)}
         secours={false}
-        sansFacteur={
-          <>
-            {TS.sansFacteur}{" "}
-            {/* La fenêtre se ferme en partant : les Réglages passent devant À valider, qui reste monté dessous. */}
-            <Link href="/clone/reglages/compte" className="font-medium text-c-texte hover:underline" onClick={() => setPreuve(false)}>
-              {TC.sectionsReglages.compte}
-            </Link>
-          </>
-        }
+        // Un compte sans clé ni application : le code reçu à son courriel, sa seule preuve, vaut au plancher (Q6 de l'audit).
+        parCourriel
       />
     </div>
   );

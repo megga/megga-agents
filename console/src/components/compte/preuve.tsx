@@ -17,7 +17,8 @@ import { useHabitsCompte } from "./habits";
 // code de secours, jamais : au plancher (`secours` à false), la fenêtre ne le propose pas et dit à quoi il sert. Une clé
 // d'accès ouvre une session neuve ; un code marque la session en cours. `fait` suit une preuve réussie (refaire le geste,
 // relire la page). Un compte de clone sans clé ni application (`parCourriel`) la donne par un code reçu à son courriel
-// (api/clone/preuve, docs/clone-agent/24) ; jamais au plancher.
+// (api/clone/preuve, docs/clone-agent/24) : au plancher aussi, sa seule preuve (décision de Julien du 29.11.2026, Q6 de
+// l'audit ; lib/clone-session.ts, preuvePlancher).
 
 /** L'habit de la console ; le logiciel du clone donne le sien (habits.tsx). */
 const CONSOLE = {
