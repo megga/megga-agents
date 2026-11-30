@@ -78,8 +78,9 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await page.locator('input[type="file"]').setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer: PNG });
   await page.getByPlaceholder("Son prénom").fill("Lou");
   await page.getByRole("button", { name: "Continuer" }).click();
-  // Le clone d'un avatar : aucune scène de mascotte au-dessus de la carte.
-  await expect(page.locator("main img")).toHaveCount(0);
+  // Le clone d'un avatar : aucune scène de mascotte au-dessus de la carte (les écrans d'entrée, gardés cachés par Next, ont
+  // les leurs : seul l'onboarding compte).
+  await expect(page.locator("[data-premiers-pas] img")).toHaveCount(0);
   await page.getByLabel("Votre travail").fill("Graphiste indépendante à Lausanne.");
   await page.getByRole("button", { name: "Continuer" }).click();
   await page.getByRole("button", { name: "Relancer les factures" }).click();
