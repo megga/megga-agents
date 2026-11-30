@@ -1,8 +1,9 @@
 // Le relais des alertes de l'atelier (question 24 du plan de la base chez Cloudflare ; R53) : à chaque passe du
 // déclencheur, l'objet de l'atelier envoie lui-même un e-mail à MEGGA pour les alertes de sa base, une fois par genre,
 // puis quand il est levé ; l'atelier sans réponse à son déclencheur depuis 15 minutes devient l'alerte « injoignable ».
-// La relecture de la PR 284 a ajouté : « injoignable » jamais poussée hors de la liste, l'envoi borné dans le temps,
-// l'échec visible, la pose au journal, les pannes de transmission non relayées, aucune fausse levée.
+// Les relectures de la PR 284 ont ajouté : la dernière alerte en cours d'un genre gardée dans la liste sous la borne de
+// 30, une règle à la borne, l'envoi borné dans le temps, l'échec visible, la pose au journal et comptée, les pannes de
+// transmission non relayées.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_MAX_MS, EVALUATION_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, courrielDuRelais, francais, heureUtc, relayerAlertesAtelier } from "../src/alertes.js";
@@ -174,6 +175,18 @@ test("l'envoi ne rend que son issue : jamais l'adresse, même par l'appel de l'o
   assert.equal(await atelier({ adresse: null }).a.envoyerRelais("Atelier : essai", "texte"), null);
 });
 
+test("une erreur du stockage après un e-mail parti ne le compte jamais comme refusé", async () => {
+  const o = atelier();
+  await o.stock.put("relais_alertes", { genres: [], dernier: null, echec: { quand: T0, code: "E_REFUS" } });
+  const get = o.a.ctx.storage.get;
+  o.a.ctx.storage.get = async (k) => {
+    if (k === "relais_alertes" && o.envoyes.length) throw new Error("stockage indisponible");
+    return get(k);
+  };
+  assert.deepEqual(await o.a.envoyerRelais("Atelier : essai", "texte"), { envoye: true });
+  assert.equal(o.envoyes.length, 1);
+});
+
 test("un envoi sans réponse est abandonné après son délai : le relais n'est jamais retenu, l'échec se voit", async () => {
   assert.equal(ENVOI_MAX_MS, 30_000);
   const o = atelier();
@@ -224,7 +237,7 @@ test("l'atelier sans réponse à son déclencheur 15 minutes : l'alerte « injoi
   assert.equal(o.envoyes.length, 2);
 });
 
-test("la dernière alerte en cours d'un genre ne sort jamais de la liste : « injoignable » et base_export derrière dix alertes à acquitter ; la liste bornée à 30", async () => {
+test("sous la borne de 30, la dernière alerte en cours d'un genre ne sort jamais de la liste : « injoignable » et base_export derrière dix alertes à acquitter", async () => {
   const o = atelier();
   o.stock.m.set("alertes", Array.from({ length: 10 }, (_, i) => alerte("recopie_bail", `lignée ${i} ouverte après 10 ms d'attente`)));
   await o.a.relayerAlertes(200, T0);
@@ -240,11 +253,40 @@ test("la dernière alerte en cours d'un genre ne sort jamais de la liste : « in
   alertes = o.stock.m.get("alertes");
   assert.deepEqual(alertes.filter((a) => a.quoi === "transmission").map((a) => a.message), ["réseau 4"]);
   assert.equal(alertes.length, 13);
-  // La borne de 30 : au-delà, les plus anciennes partent, quelles qu'elles soient.
-  for (let i = 10; i < 40; i++) await o.a.noterAlerte("recopie_bail", `lignée ${i}`);
+});
+
+test("au-delà de dix, les alertes levées partent avant les doublons", async () => {
+  const o = atelier();
+  o.stock.m.set("alertes", [alerte("base_export", "levée", T0, T0 + 1), ...Array.from({ length: 8 }, (_, i) => alerte("recopie_bail", `lignée ${i}`)), alerte("transmission", "réseau 0")]);
+  await o.a.noterAlerte("transmission", "réseau 1");
+  const alertes = o.stock.m.get("alertes");
+  assert.ok(!alertes.some((a) => a.quoi === "base_export")); // la levée est partie
+  assert.deepEqual(alertes.filter((a) => a.quoi === "transmission").map((a) => a.message), ["réseau 0", "réseau 1"]); // le doublon est resté
+});
+
+test("à la borne de 30 : d'abord les doublons à acquitter, puis la plus ancienne alerte qui se lève seule, jamais « injoignable »", async () => {
+  const o = atelier();
+  // Une alerte à acquitter seule de son genre (la plus ancienne), 26 doublons à acquitter, trois alertes de la base, injoignable.
+  o.stock.m.set("alertes", [alerte("recopie_restauration", "restauration en échec", T0 - 3), ...Array.from({ length: 25 }, (_, i) => alerte("webhooks", `gardés ${i}`)),
+    alerte("base_ecart", "écart"), alerte("base_taille", "taille"), alerte("base_disque", "disque"), alerte(INJOIGNABLE, "aucune réponse")]);
+  await o.a.noterAlerte("webhooks", "gardés 25"); // 31 : le plus ancien doublon à acquitter part
+  let alertes = o.stock.m.get("alertes");
+  assert.equal(alertes.length, 30);
+  assert.ok(alertes.some((a) => a.quoi === "recopie_restauration") && !alertes.some((a) => a.message === "gardés 0"));
+  assert.equal(alertes.filter((a) => a.quoi.startsWith("base_")).length, 3);
+  // Plus aucun doublon à acquitter : la plus ancienne alerte d'un genre qui se lève seul part, jamais injoignable.
+  o.stock.m.set("alertes", [alerte("recopie_restauration", "restauration en échec"), alerte(INJOIGNABLE, "aucune réponse"),
+    ...Array.from({ length: 12 }, (_, i) => alerte(["arret", "refus", "webhooks", "recopie_bail", "recopie_temoin", "recopie_plafond", "exports_plafond",
+      "recopie_incarnation", "recopie_effacements", "recopie_migration", "base_effacements", "base_purge"][i], `seule ${i}`)),
+    ...["base_ecart", "base_taille", "base_disque", "base_verrou", "base_restauration", "base_export", "transmission", "demarrage", "rappels", "genre_a", "genre_b",
+      "genre_c", "genre_d", "genre_e", "genre_f", "genre_g"].map((q) => alerte(q, "seule"))]);
+  assert.equal(o.stock.m.get("alertes").length, 30);
+  await o.a.noterAlerte("genre_h", "nouvelle");
   alertes = o.stock.m.get("alertes");
   assert.equal(alertes.length, 30);
-  assert.equal(alertes.at(-1).message, "lignée 39");
+  assert.ok(!alertes.some((a) => a.quoi === "base_ecart")); // la plus ancienne qui se lève seule
+  assert.ok(alertes.some((a) => a.quoi === INJOIGNABLE) && alertes.some((a) => a.quoi === "genre_h") && alertes.some((a) => a.quoi === "recopie_restauration"));
+  assert.equal(alertes.filter((a) => ["arret", "refus", "webhooks", "recopie_bail"].includes(a.quoi)).length, 4); // les alertes à acquitter restent
 });
 
 test("un statut hors de 2xx compte comme un échec du déclencheur (un 401, un 404, un 503)", async () => {
@@ -284,14 +326,16 @@ test("une panne de transmission n'est pas relayée, même quand elle va et vient
   assert.equal(o.envoyes.length, 0);
 });
 
-test("un genre levé dont l'entrée sort de la liste est oublié sans rien annoncer : sa prochaine apparition repart", async () => {
+test("un genre levé dont l'entrée est sortie de la liste avant la passe est dit levé ; sa prochaine apparition repart", async () => {
   const o = atelier();
   await o.a.noterAlerte("base_export", "aucun export réussi depuis 49 h");
   await o.a.relayerAlertes(200, T0);
   o.stock.m.set("alertes", o.stock.m.get("alertes").map((a) => ({ ...a, resolue: T0 + MINUTE })));
-  for (let i = 0; i < 10; i++) await o.a.noterAlerte("recopie_bail", `lignée ${i}`); // l'entrée levée sort de la liste
+  for (let i = 0; i < 10; i++) await o.a.noterAlerte("recopie_bail", `lignée ${i}`); // la levée sort de la liste avant la passe
+  assert.ok(!o.stock.m.get("alertes").some((a) => a.quoi === "base_export"));
   const r = await o.a.relayerAlertes(200, T0 + 5 * MINUTE);
-  assert.deepEqual([r.nouveaux, r.leves], [["recopie_bail"], []]); // ni levée annoncée, ni fausse levée
+  assert.deepEqual([r.nouveaux, r.leves], [["recopie_bail"], ["base_export"]]);
+  assert.ok(o.envoyes.at(-1).text.includes(francais("Levée : base_export")));
   assert.deepEqual(o.stock.m.get("relais_alertes").genres, ["recopie_bail"]);
   await o.a.acquitter();
   await o.a.relayerAlertes(200, T0 + 10 * MINUTE);
@@ -299,10 +343,6 @@ test("un genre levé dont l'entrée sort de la liste est oublié sans rien annon
   const r2 = await o.a.relayerAlertes(200, T0 + 2 * 24 * 60 * MINUTE);
   assert.deepEqual(r2.nouveaux, ["base_export"]);
   assert.equal(o.envoyes.at(-1).subject, "Atelier : alerte de la base");
-  // Sans rien à dire, un genre oublié sort aussi de la mémoire.
-  o.stock.m.set("alertes", []);
-  await o.a.relayerAlertes(200, T0 + 3 * 24 * 60 * MINUTE);
-  assert.deepEqual(o.stock.m.get("relais_alertes").genres, []);
 });
 
 test("une adresse posée de nouveau reçoit les alertes déjà en cours", async () => {
@@ -315,21 +355,23 @@ test("une adresse posée de nouveau reçoit les alertes déjà en cours", async 
   assert.deepEqual(o.envoyes.map((m) => m.to), [ADRESSE, "autre@example.com"]);
 });
 
-test("une adresse posée pendant un envoi reçoit, à la passe suivante, les alertes en cours", async () => {
-  const o = atelier();
-  o.stock.m.set("alertes", [alerte("refus", "image trop ancienne")]);
-  const send = o.liaison.send;
-  let lacher = null;
-  o.liaison.send = (m) => new Promise((r) => { lacher = () => (o.envoyes.push(m), r()); });
-  const passe = o.a.relayerAlertes(200, T0);
-  while (!lacher) await new Promise((r) => setImmediate(r));
-  await o.a.poserRelais("autre@example.com"); // pendant l'envoi
-  lacher();
-  await journaux(() => passe);
-  assert.equal(o.stock.m.get("relais_alertes"), undefined); // rien d'écrit après le changement d'adresse
-  o.liaison.send = send;
-  assert.equal((await o.a.relayerAlertes(200, T0 + 5 * MINUTE)).envoye, true);
-  assert.deepEqual(o.envoyes.map((m) => m.to), [ADRESSE, "autre@example.com"]);
+test("une adresse posée pendant un envoi, même la même, reçoit à la passe suivante les alertes en cours", async () => {
+  for (const nouvelle of ["autre@example.com", ADRESSE]) {
+    const o = atelier();
+    o.stock.m.set("alertes", [alerte("refus", "image trop ancienne")]);
+    const send = o.liaison.send;
+    let lacher = null;
+    o.liaison.send = (m) => new Promise((r) => { lacher = () => (o.envoyes.push(m), r()); });
+    const passe = o.a.relayerAlertes(200, T0);
+    while (!lacher) await new Promise((r) => setImmediate(r));
+    await o.a.poserRelais(nouvelle); // pendant l'envoi
+    lacher();
+    await journaux(() => passe);
+    assert.equal(o.stock.m.get("relais_alertes"), undefined, nouvelle); // rien d'écrit après la pose
+    o.liaison.send = send;
+    assert.equal((await o.a.relayerAlertes(200, T0 + 5 * MINUTE)).envoye, true, nouvelle);
+    assert.deepEqual(o.envoyes.map((m) => m.to), [ADRESSE, nouvelle]);
+  }
 });
 
 test("l'échec affiché s'efface quand plus rien n'attend, ou après un e-mail réussi, l'essai compris", async () => {
@@ -344,6 +386,9 @@ test("l'échec affiché s'efface quand plus rien n'attend, ou après un e-mail r
   await o.a.noterAlerte("arret", "arrêt de dernier recours");
   await journaux(() => o.a.relayerAlertes(200, T0 + 10 * MINUTE));
   assert.equal((await o.a.base()).relais.echec.code, "E_REFUS");
+  // Un e-mail d'essai refusé ne l'efface pas ; réussi, si.
+  await journaux(async () => assert.deepEqual(await o.a.envoyerRelais("Atelier : essai du relais des alertes", "essai"), { envoye: false, code: "E_REFUS" }));
+  assert.deepEqual((await o.a.base()).relais.echec, { quand: T0 + 10 * MINUTE, code: "E_REFUS" });
   o.liaison.refuser = false;
   assert.deepEqual(await o.a.envoyerRelais("Atelier : essai du relais des alertes", "essai"), { envoye: true });
   assert.equal((await o.a.base()).relais.echec, null);

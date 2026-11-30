@@ -455,17 +455,27 @@ class Conteneur extends DurableObject {
     // Au-delà de ALERTES_MAX, les plus anciennes partent : les résolues d'abord, puis les doublons en cours d'un genre qui se
     // lève seul (une autre alerte du même genre reste en cours). Jamais une alerte à acquitter, poussée dehors par d'autres
     // qui vont et viennent (relecture de la phase 3) ; jamais la dernière alerte en cours d'un genre : derrière dix alertes
-    // à acquitter, « injoignable » ou « base_export » partaient aussitôt posées (relectures de la PR 284). La liste reste
-    // bornée à ALERTES_EN_COURS_MAX : au-delà, les plus anciennes partent, quelles qu'elles soient.
-    const doublon = (a, k, liste) => !a.resolue && !ALERTES_A_ACQUITTER.has(a.quoi) && liste.some((b, j) => j !== k && !b.resolue && b.quoi === a.quoi);
+    // à acquitter, « injoignable » ou « base_export » partaient aussitôt posées (relectures de la PR 284).
+    const encore = (a, k, liste) => !a.resolue && liste.some((b, j) => j !== k && !b.resolue && b.quoi === a.quoi);
     let garder = alertes;
     while (garder.length > ALERTES_MAX) {
       let i = garder.findIndex((a) => a.resolue);
-      if (i < 0) i = garder.findIndex(doublon);
+      if (i < 0) i = garder.findIndex((a, k, l) => !ALERTES_A_ACQUITTER.has(a.quoi) && encore(a, k, l));
       if (i < 0) break;
       garder = garder.filter((_, k) => k !== i);
     }
-    await this.ctx.storage.put("alertes", garder.slice(-ALERTES_EN_COURS_MAX)).catch(() => {});
+    // À la borne de ALERTES_EN_COURS_MAX, il ne reste que des alertes à acquitter et des genres seuls qui se lèvent seuls :
+    // d'abord le plus ancien doublon d'un genre à acquitter (le genre reste dans la liste) ; puis la plus ancienne alerte
+    // d'un genre qui se lève seul, sauf « injoignable » (sa mesure, une base_*, la reposera) ; en dernier recours la plus
+    // ancienne, un filet qu'aucun ensemble de genres d'aujourd'hui n'atteint (13 genres à acquitter, une dizaine qui se
+    // lèvent seuls). Troisième relecture de la PR 284 : une alerte à acquitter partait avant les alertes de la base.
+    while (garder.length > ALERTES_EN_COURS_MAX) {
+      let i = garder.findIndex((a, k, l) => ALERTES_A_ACQUITTER.has(a.quoi) && encore(a, k, l));
+      if (i < 0) i = garder.findIndex((a) => !ALERTES_A_ACQUITTER.has(a.quoi) && a.quoi !== INJOIGNABLE);
+      if (i < 0) i = 0;
+      garder = garder.filter((_, k) => k !== i);
+    }
+    await this.ctx.storage.put("alertes", garder).catch(() => {});
   }
 
   /**
@@ -1854,14 +1864,16 @@ export class Atelier extends Conteneur {
 
   /**
    * L'adresse où l'atelier relaie les alertes de sa base (PUT /admin/atelier/relais ; question 24 du plan de la base) :
-   * rangée dans l'objet, jamais rendue ; une adresse vide la retire. Une adresse posée reçoit les alertes déjà en cours (la
-   * mémoire des genres signalés repart à zéro). Le geste entre au journal, sans l'adresse. Rend vrai si une adresse est posée.
+   * rangée dans l'objet, jamais rendue ; une adresse vide la retire. Une adresse posée, même la même, reçoit les alertes
+   * déjà en cours (la mémoire des genres signalés repart à zéro, et la pose compte : une passe en cours pendant elle n'écrit
+   * rien). Le geste entre au journal, sans l'adresse. Rend vrai si une adresse est posée.
    */
   async poserRelais(adresse) {
     const a = adresse === "" ? null : adresseValide(adresse);
     if (adresse !== "" && !a) throw new Error("adresse invalide");
     if (a) await this.ctx.storage.put("relais_adresse", a);
     else await this.ctx.storage.delete("relais_adresse");
+    await this.ctx.storage.put("relais_pose", ((await this.ctx.storage.get("relais_pose")) ?? 0) + 1);
     await this.ctx.storage.delete("relais_alertes");
     await this.auditer("relais", a ? "adresse posée" : "adresse retirée");
     return Boolean(a);
@@ -1880,10 +1892,6 @@ export class Atelier extends Conteneur {
         minuteur = setTimeout(() => refuser(Object.assign(new Error("délai"), { code: "delai" })), this.envoiMaxMs ?? ENVOI_MAX_MS);
       });
       await Promise.race([this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, text: texte.split("\n").map(francais).join("\n") }), delai]);
-      // Un envoi réussi (le relais, ou l'e-mail d'essai) efface l'échec affiché (seconde relecture de la PR 284).
-      const etat = await this.ctx.storage.get("relais_alertes");
-      if (etat?.echec) await this.ctx.storage.put("relais_alertes", { ...etat, echec: null });
-      return { envoye: true };
     } catch (e) {
       const code = String(e?.code ?? e?.name ?? "erreur").slice(0, 60);
       console.error("relais des alertes de l'atelier, e-mail en échec :", code);
@@ -1891,6 +1899,15 @@ export class Atelier extends Conteneur {
     } finally {
       clearTimeout(minuteur);
     }
+    // Un envoi réussi (le relais, ou l'e-mail d'essai) efface l'échec affiché (seconde relecture de la PR 284) ; hors de
+    // l'envoi : une erreur du stockage ici ne fait jamais compter comme refusé un e-mail parti (troisième relecture).
+    try {
+      const etat = await this.ctx.storage.get("relais_alertes");
+      if (etat?.echec) await this.ctx.storage.put("relais_alertes", { ...etat, echec: null });
+    } catch {
+      // l'échec reste affiché jusqu'au prochain envoi réussi
+    }
+    return { envoye: true };
   }
 
   /**
@@ -1922,31 +1939,29 @@ export class Atelier extends Conteneur {
         if (maintenant - depuis >= INJOIGNABLE_MS) await this.noterAlerte(INJOIGNABLE, `aucune réponse au déclencheur depuis le ${heureUtc(depuis)}`);
       }
     }
-    const adresse = await stock.get("relais_adresse");
-    if (!adresse || !this.env.COURRIEL || !this.env.COURRIEL_DE) return { actif: false };
-    const alertes = ((await stock.get("alertes")) ?? []).filter((a) => !NON_RELAYEES.has(a.quoi));
-    const enCours = alertes.filter((a) => !a.resolue);
+    if (!(await stock.get("relais_adresse")) || !this.env.COURRIEL || !this.env.COURRIEL_DE) return { actif: false };
+    const pose = (await stock.get("relais_pose")) ?? 0;
+    const enCours = ((await stock.get("alertes")) ?? []).filter((a) => !a.resolue && !NON_RELAYEES.has(a.quoi));
     const genres = [...new Set(enCours.map((a) => a.quoi))];
     const avant = (await stock.get("relais_alertes")) ?? { genres: [], dernier: null, echec: null };
-    // Un genre signalé qui n'est plus du tout dans la liste (sa levée en est sortie, ou la borne de 30 l'a poussé dehors) est
-    // oublié sans rien annoncer : sa prochaine apparition repart (seconde relecture de la PR 284). Levé : plus en cours,
-    // et sa levée se lit dans la liste.
-    const suivis = avant.genres.filter((q) => genres.includes(q) || alertes.some((a) => a.quoi === q));
-    const nouveaux = genres.filter((q) => !suivis.includes(q));
-    const leves = suivis.filter((q) => !genres.includes(q));
+    // Levé : un genre signalé qui n'est plus en cours, que sa levée soit encore dans la liste ou qu'elle en soit sortie (sous
+    // la borne de 30, la dernière alerte en cours d'un genre n'en sort jamais : sorti, il a été levé ou acquitté ; troisième
+    // relecture de la PR 284). À la borne seulement, un genre poussé dehors peut être dit levé, puis de nouveau signalé.
+    const nouveaux = genres.filter((q) => !avant.genres.includes(q));
+    const leves = avant.genres.filter((q) => !genres.includes(q));
     if (!nouveaux.length && !leves.length) {
-      // Rien à dire : les genres oubliés sortent de la mémoire, et un échec d'avant n'a plus rien qui l'attende.
-      if (suivis.length !== avant.genres.length || avant.echec) await stock.put("relais_alertes", { ...avant, genres: suivis, echec: null });
+      // Rien à dire : un échec d'avant n'a plus rien qui l'attende.
+      if (avant.echec) await stock.put("relais_alertes", { ...avant, echec: null });
       return { actif: true, envoye: false };
     }
     const { sujet, texte } = courrielDuRelais({ nouvelles: enCours.filter((a) => nouveaux.includes(a.quoi)), leves, gel: Boolean(await this.gel()) });
     const r = await this.envoyerRelais(sujet, texte);
     console.log(JSON.stringify({ evt: "relais_atelier", nouveaux, leves, envoye: Boolean(r?.envoye) }));
-    // L'adresse changée ou retirée pendant l'envoi : rien n'est écrit, la nouvelle adresse reçoit à la passe suivante les
-    // alertes en cours (poserRelais a effacé la mémoire ; seconde relecture de la PR 284).
-    if ((await stock.get("relais_adresse")) !== adresse) return { actif: true, envoye: Boolean(r?.envoye), nouveaux, leves };
+    // Une adresse posée pendant l'envoi, même la même : rien n'est écrit, elle reçoit à la passe suivante les alertes en cours
+    // (poserRelais a effacé la mémoire ; secondes et troisième relectures de la PR 284).
+    if (((await stock.get("relais_pose")) ?? 0) !== pose) return { actif: true, envoye: Boolean(r?.envoye), nouveaux, leves };
     if (r?.envoye) await stock.put("relais_alertes", { genres, dernier: maintenant, echec: null });
-    else await stock.put("relais_alertes", { ...avant, genres: suivis, echec: { quand: maintenant, code: r?.code ?? "non réglé" } });
+    else await stock.put("relais_alertes", { ...avant, echec: { quand: maintenant, code: r?.code ?? "non réglé" } });
     return { actif: true, envoye: Boolean(r?.envoye), nouveaux, leves };
   }
 
