@@ -74,9 +74,33 @@ const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
   preparer_reunions: ["googlecalendar", "zoom", "notion"],
   chercher_info: ["notion", "googledrive"],
 };
-/** « Pour vous » : les outils des corvées choisies d'abord, puis ceux de la toile ; seize au plus. */
+/**
+ * « Pour vous » : les outils des corvées choisies d'abord, un par corvée à tour de rôle (aucune corvée ne perd son premier
+ * outil), puis ceux de la toile ; seize au plus.
+ */
 export function pourVous(corvees: readonly Corvee[]): string[] {
-  return [...new Set([...corvees.flatMap((c) => OUTILS_DES_CORVEES[c]), ...POUR_VOUS_TOILE])].slice(0, 16);
+  const tours = Math.max(0, ...corvees.map((c) => OUTILS_DES_CORVEES[c].length));
+  const tires: string[] = [];
+  for (let i = 0; i < tours; i++) for (const c of corvees) if (OUTILS_DES_CORVEES[c][i]) tires.push(OUTILS_DES_CORVEES[c][i]);
+  return [...new Set([...tires, ...POUR_VOUS_TOILE])].slice(0, 16);
+}
+
+/** Un nombre écrit avec l'insécable des milliers, le même partout (Safari écrit 1'841 en fr-CH). */
+export function milliers(n: number): string {
+  return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+}
+
+/** Une recherche sans accents, sans majuscules, sans espaces ni signes : « quick books » trouve QuickBooks. */
+export const compacte = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+
+/**
+ * Les intégrations qui répondent à une recherche, par leur nom ou leur identifiant : « quick books » trouve QuickBooks, et
+ * une adresse se lit sans son domaine (« monday.com », « www.cal.com/rdv » trouvent Monday et Cal).
+ */
+export function chercher<T extends { n: string; s: string }>(liste: readonly T[], q: string): T[] {
+  const nom = q.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/\.[a-z]{2,6}$/, "");
+  const cherche = compacte(nom);
+  return cherche ? liste.filter((e) => compacte(e.n).includes(cherche) || compacte(e.s).includes(cherche)) : [];
 }
 
 /** Le clone choisi : une mascotte, ou un avatar importé avec son prénom. */
@@ -101,6 +125,8 @@ export type Reponses = {
   regleAutre: string;
   /** Les questions passées (2 à 6) : l'écran 7 compte les réponses données. */
   passees: number[];
+  /** Les réponses parties au clone (« Créer mon clone ») : plus de retour aux questions. */
+  envoye: boolean;
 };
 
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
@@ -122,6 +148,7 @@ export function vides(): Reponses {
     regles: [...LIMITES_SURES],
     regleAutre: "",
     passees: [],
+    envoye: false,
   };
 }
 
@@ -167,6 +194,7 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   r.exemple = texte(o.exemple, LIMITES.exemple);
   if (Array.isArray(o.regles)) r.regles = REGLES.filter((x) => (o.regles as unknown[]).includes(x));
   r.regleAutre = texte(o.regleAutre, LIMITES.autre);
+  r.envoye = o.envoye === true;
   if (Array.isArray(o.passees)) r.passees = [...new Set((o.passees as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 2 && (n as number) <= QUESTIONS))].sort((a, b) => a - b);
   return r;
 }
@@ -193,9 +221,12 @@ export function suivante(e: Etape): Etape | null {
   return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
 }
 
-/** Passer la question 6 garde les limites sûres : envoyer, payer, supprimer attendent votre accord (toile v270). */
+/**
+ * Passer la question 6 revient aux limites sûres, comme la toile (O6-Regles, v270) : envoyer, payer, supprimer attendent
+ * votre accord ; une autre limite cochée se retire, une règle déjà écrite reste.
+ */
 export function passerRegles(r: Reponses): Reponses {
-  return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES], regleAutre: "" };
+  return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES] };
 }
 
 /** Une question passée, ou répondue : elle entre dans `passees`, ou en sort. */
@@ -214,11 +245,10 @@ export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisate
  * tout sauf ce qui est à `garder` (un compte), à l'ouverture de l'onboarding, pour qu'aucun autre compte n'y laisse rien.
  */
 export function oublierPremiersPas(s: Pick<Storage, "length" | "key" | "removeItem">, garder?: string): void {
-  const miennes = garder === undefined ? [] : [cleReponses(garder), cleAvatar(garder)];
   const cles: string[] = [];
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);
-    if (k?.startsWith(PREFIXE) && !miennes.includes(k)) cles.push(k);
+    if (k?.startsWith(PREFIXE) && (garder === undefined || !k.endsWith(`:${garder}`))) cles.push(k);
   }
   for (const k of cles) s.removeItem(k);
 }
@@ -233,6 +263,23 @@ export function perimees(brut: string | null, maintenant: number): boolean {
     return typeof le !== "number" || maintenant - le > DUREE_MS || le > maintenant + 60_000;
   } catch {
     return true;
+  }
+}
+
+/**
+ * Les réponses périmées oubliées, avec leur avatar, et tout avatar resté seul : à l'ouverture de l'onboarding et à la
+ * connexion, pour qu'un onboarding abandonné ne reste pas dans un navigateur.
+ */
+export function purgerPerimees(s: Pick<Storage, "length" | "key" | "getItem" | "removeItem">, maintenant: number): void {
+  const cles: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const k = s.key(i);
+    if (k?.startsWith(PREFIXE)) cles.push(k);
+  }
+  for (const k of cles) {
+    const avatar = k.startsWith(`${PREFIXE}-avatar:`);
+    const reponses = avatar ? `${PREFIXE}:${k.slice(`${PREFIXE}-avatar:`.length)}` : k;
+    if (avatar ? s.getItem(reponses) === null || perimees(s.getItem(reponses), maintenant) : perimees(s.getItem(k), maintenant)) s.removeItem(k);
   }
 }
 
@@ -260,9 +307,9 @@ export function pourLaPorte(r: Reponses) {
     corveeAutre: si(3, sansVide(r.corveeAutre)),
     outils: si(4, r.outils),
     ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
-    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles).
+    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles) et la règle écrite.
     regles: r.regles,
-    regleAutre: si(6, sansVide(r.regleAutre)),
+    regleAutre: sansVide(r.regleAutre),
     passees: r.passees,
   };
 }
@@ -272,7 +319,8 @@ export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions
 export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
 export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
 export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
-export type Construction = { etapes: EtapeConstruction[]; finie: boolean };
+/** `echec` : une étape a échoué, même une que l'écran ne sait pas dire (« Réessayer » s'affiche toujours alors). */
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean; echec: boolean };
 export type MissionPrete = { id: number; description: string; avecAccord: boolean };
 
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000 ? (v as number) : undefined);
@@ -283,6 +331,7 @@ export function lireConstruction(v: unknown): Construction | null {
   const c = v as Record<string, unknown>;
   if (!Array.isArray(c.etapes)) return null;
   const etapes: EtapeConstruction[] = [];
+  const echec = (c.etapes as unknown[]).some((e) => !!e && typeof e === "object" && (e as Record<string, unknown>).etat === "echec");
   for (const e of c.etapes.slice(0, 10) as unknown[]) {
     if (!e || typeof e !== "object") continue;
     const x = e as Record<string, unknown>;
@@ -292,7 +341,7 @@ export function lireConstruction(v: unknown): Construction | null {
     const sur = entier(x.sur);
     etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
   }
-  return { etapes, finie: c.finie === true && etapes.every((e) => e.etat === "fait") };
+  return { etapes, finie: c.finie === true && !echec && etapes.every((e) => e.etat === "fait"), echec };
 }
 
 /** Les missions prêtes (GET /accueil, champ missions), écrites par le clone ; trente au plus. */

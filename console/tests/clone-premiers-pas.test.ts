@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
 import {
   AVATAR,
   avatarValide,
@@ -6,7 +9,11 @@ import {
   cleReponses,
   DUREE_MS,
   etapeDe,
+  chercher,
+  compacte,
+  CORVEES,
   FAMILLES,
+  ID_OUTIL,
   LIMITES_SURES,
   lireConstruction,
   lireMissions,
@@ -15,11 +22,13 @@ import {
   noterPassee,
   oublierPremiersPas,
   perimees,
+  milliers,
   passerRegles,
   PROFIL_DEFAUT,
   pourLaPorte,
   pourVous,
   precedente,
+  purgerPerimees,
   question,
   REGLES,
   suivante,
@@ -46,6 +55,7 @@ describe("les réponses gardées", () => {
       regles: ["envoyer_message", "payer", "supprimer"],
       regleAutre: "",
       passees: [],
+      envoye: false,
     });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
@@ -65,6 +75,7 @@ describe("les réponses gardées", () => {
       regles: ["payer", "repondre_week_end"],
       regleAutre: "Jamais après 20 heures",
       passees: [2],
+      envoye: true,
     };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
@@ -135,10 +146,10 @@ describe("le passage d'un écran à l'autre", () => {
     for (const v of [null, undefined, "", "9", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
   });
 
-  it("garde les limites sûres quand on passe la question 6, sans la règle écrite", () => {
+  it("garde les limites sûres quand on passe la question 6, et la règle écrite", () => {
     const r = passerRegles({ ...vides(), regles: ["accepter_rdv"], regleAutre: "Jamais le dimanche" });
     expect(r.regles).toEqual([...LIMITES_SURES]);
-    expect(r.regleAutre).toBe("");
+    expect(r.regleAutre).toBe("Jamais le dimanche");
     expect(r.passees).toEqual([6]);
     expect(LIMITES_SURES.every((x) => REGLES.includes(x))).toBe(true);
   });
@@ -152,14 +163,15 @@ describe("le passage d'un écran à l'autre", () => {
 });
 
 describe("ce que le navigateur garde", () => {
-  const stockage = (cles: string[]) => {
-    const m = new Map(cles.map((k) => [k, "x"]));
+  const stockage = (cles: string[] | Record<string, string>) => {
+    const m = new Map(Array.isArray(cles) ? cles.map((k) => [k, "x"]) : Object.entries(cles));
     return {
       m,
       get length() {
         return m.size;
       },
       key: (i: number) => [...m.keys()][i] ?? null,
+      getItem: (k: string) => m.get(k) ?? null,
       removeItem: (k: string) => void m.delete(k),
     };
   };
@@ -172,9 +184,23 @@ describe("ce que le navigateur garde", () => {
   });
 
   it("à l'ouverture, ne garde que les réponses du compte connecté", () => {
-    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), "clone-theme"]);
+    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), cleReponses("u11"), "clone-theme"]);
     oublierPremiersPas(s, "u1");
     expect([...s.m.keys()]).toEqual([cleReponses("u1"), cleAvatar("u1"), "clone-theme"]);
+  });
+
+  it("oublie les réponses périmées avec leur avatar, et un avatar resté seul", () => {
+    const t = Date.UTC(2026, 10, 30);
+    const s = stockage({
+      [cleReponses("frais")]: JSON.stringify({ le: t - 1000 }),
+      [cleAvatar("frais")]: "data:",
+      [cleReponses("vieux")]: JSON.stringify({ le: t - DUREE_MS - 1 }),
+      [cleAvatar("vieux")]: "data:",
+      [cleAvatar("seul")]: "data:",
+      "clone-theme": "sombre",
+    });
+    purgerPerimees(s, t);
+    expect([...s.m.keys()]).toEqual([cleReponses("frais"), cleAvatar("frais"), "clone-theme"]);
   });
 
   it("oublie les réponses de plus de trente jours, ou sans date", () => {
@@ -196,11 +222,49 @@ describe("ce que le navigateur garde", () => {
 
   it("propose « Pour vous » d'après les corvées, puis la liste de la toile, seize au plus et sans doublon", () => {
     expect(pourVous([])).toEqual(["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"]);
-    const p = pourVous(["publier_reseaux", "repondre_mails"]);
-    expect(p.slice(0, 6)).toEqual(["linkedin", "instagram", "facebook", "canva", "gmail", "outlook"]);
+    // Un outil par corvée, à tour de rôle : aucune corvée ne perd son premier outil.
+    const p = pourVous(["repondre_mails", "publier_reseaux"]);
+    expect(p.slice(0, 6)).toEqual(["gmail", "linkedin", "outlook", "instagram", "facebook", "canva"]);
     expect(p).toHaveLength(16);
     expect(new Set(p).size).toBe(16);
-    for (const f of Object.values(FAMILLES)) expect(f.length).toBeGreaterThan(0);
+    const toutes = pourVous([...CORVEES]);
+    expect(toutes.length).toBeLessThanOrEqual(16);
+    expect(toutes).toEqual(expect.arrayContaining(["gmail", "googlecalendar", "quickbooks", "stripe", "googledrive", "typeform", "shopify", "linkedin", "notion"]));
+  });
+
+  it("a un catalogue sain : des identifiants uniques et permis, chaque outil des familles et de « Pour vous » présent", () => {
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string; p?: number; k?: number }[];
+    expect(catalogue).toHaveLength(NOMBRE_INTEGRATIONS);
+    const ids = new Set(catalogue.map((e) => e.s));
+    expect(ids.size).toBe(catalogue.length);
+    expect(new Set(catalogue.map((e) => e.n)).size).toBe(catalogue.length);
+    for (const e of catalogue) {
+      expect(ID_OUTIL.test(e.s), e.s).toBe(true);
+      expect(e.p === undefined || ((e.p === 0 || e.p === 1) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < 930), e.s).toBe(true);
+      // Jamais le nom d'un partenaire ni d'un fournisseur de modèles, ni le mot technique « MCP » ; aucun doublon.
+      expect(e.n, e.s).not.toMatch(/composio|\bmcp\b|openai|anthropic|gemini|mistral|deepseek|^grok$|groq|cohere|perplexity/i);
+    }
+    for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
+  });
+
+  it("écrit les milliers avec l'insécable, et cherche sans espaces ni signes", () => {
+    expect(milliers(1837)).toBe("1\u00a0837");
+    expect(milliers(12)).toBe("12");
+    expect(milliers(1234567)).toBe("1\u00a0234\u00a0567");
+    expect(compacte("Quick Books")).toBe(compacte("QuickBooks"));
+    expect(compacte("Google-Drive")).toBe("googledrive");
+    expect(compacte("monday.com")).toBe("mondaycom");
+    expect(compacte("Réseaux")).toBe("reseaux");
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string }[];
+    const noms = (q: string) => chercher(catalogue, q).map((e) => e.n);
+    expect(noms("monday.com")).toContain("Monday");
+    expect(noms("https://www.cal.com/rdv")).toContain("Cal");
+    expect(noms("quick books")).toContain("QuickBooks");
+    expect(noms("google-drive")).toContain("Google Drive");
+    expect(noms("hub spot")).toContain("HubSpot");
+    expect(noms("customer.io")).toContain("Customer.io");
+    expect(noms(" .com ")).toEqual([]);
+    expect(noms("@@")).toEqual([]);
   });
 
   it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {
@@ -238,7 +302,9 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
     });
     const p = pourLaPorte(passerRegles({ ...r, passees: [2, 3, 4, 5], clone: { avatar: true, nom: "Lou" } }));
     expect(p).toMatchObject({ clone: { avatar: true, nom: "Lou" }, regles: ["envoyer_message", "payer", "supprimer"], passees: [2, 3, 4, 5, 6] });
-    for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture", "regleAutre"] as const) expect(p[k], k).toBeUndefined();
+    for (const k of ["travail", "corvees", "corveeAutre", "outils", "ecriture"] as const) expect(p[k], k).toBeUndefined();
+    // La règle écrite part toujours : passer la question 6 ne la retire pas.
+    expect(p.regleAutre).toBe("Jamais après 20 heures");
   });
 
   it("dit sa construction avec les seules étapes que l'écran connaît", () => {
@@ -263,8 +329,15 @@ describe("la porte du clone (contrat du 30.11.2026)", () => {
       ],
       // « finie » ne vaut que si toutes les étapes sont faites.
       finie: false,
+      echec: false,
     });
     expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }], finie: true })?.finie).toBe(true);
+    // Une étape inconnue en échec : rien à montrer pour elle, mais l'échec se dit (« Réessayer »), et rien n'est fini.
+    expect(lireConstruction({ etapes: [{ cle: "reponses", etat: "fait" }, { cle: "magie", etat: "echec" }], finie: true })).toEqual({
+      etapes: [{ cle: "reponses", etat: "fait" }],
+      finie: false,
+      echec: true,
+    });
   });
 
   it("rend les missions écrites par le clone, sans rien d'autre", () => {

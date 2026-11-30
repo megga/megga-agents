@@ -661,6 +661,8 @@ export const TC = {
     sur: (n: number, total: number) => `${n} sur ${total}`,
     aucun: "aucun",
     echec: "Échec",
+    /** L'état d'une étape, pour les lecteurs d'écran (l'écran le montre par une icône). */
+    etatEtape: { fait: "fait", en_cours: "en cours", attente: "en attente" },
     voici: (prenom: string, nom: string) => {
       const clone = nom ? `${nom}, votre clone` : "votre clone";
       return prenom ? `${prenom}, voici ${clone}` : `Voici ${clone}`;

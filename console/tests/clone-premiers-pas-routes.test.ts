@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as avatarClone } from "@/app/api/clone/avatar/route";
+import { GET as lireEtat, POST as envoyer } from "@/app/api/clone/premiers-pas/route";
+import { POST as reprendre } from "@/app/api/clone/premiers-pas/reprendre/route";
+import { POST as terminer } from "@/app/api/clone/premiers-pas/terminer/route";
+import { oublierSessions } from "@/lib/clone";
+import { vides } from "@/lib/clone-premiers-pas";
+import { profilDuClone } from "@/lib/clone-profil";
+import { TC } from "@/lib/textes-clone";
+
+// L'onboarding du clone et la porte (lot 6, contrat du 30.11.2026) : les routes de la console, au nom du titulaire seul, contre
+// une porte simulée qui répond chemin par chemin.
+
+const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => {} }));
+vi.mock("@/lib/clone-session", () => ({
+  titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
+}));
+
+type Appel = { methode: string; chemin: string; corps?: unknown };
+const porte = { appels: [] as Appel[], reponses: {} as Record<string, () => Response> };
+
+beforeEach(() => {
+  oublierSessions();
+  etat.titulaire = "t_essai";
+  porte.appels.length = 0;
+  porte.reponses = {};
+  vi.stubEnv("CLONE_URL", "http://porte.test");
+  vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+  vi.stubEnv("BETTER_AUTH_URL", "https://console.megga.ai");
+  vi.stubEnv("APP_URL", "https://app.megga.ai");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    const u = new URL(url);
+    if (u.pathname === "/interne/session") return Response.json({ jeton: "session-porte" });
+    const methode = init.method ?? "GET";
+    porte.appels.push({ methode, chemin: u.pathname, corps: init.body ? JSON.parse(String(init.body)) : undefined });
+    const r = porte.reponses[`${methode} ${u.pathname}`];
+    return r ? r() : Response.json({ erreur: "introuvable" }, { status: 404 });
+  }));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const ecrit = (chemin: string, corps: unknown, origine = "https://app.megga.ai") =>
+  new Request(`https://app.megga.ai${chemin}`, { method: "POST", headers: { "content-type": "application/json", origin: origine }, body: JSON.stringify(corps) });
+const accueil = (x: Record<string, unknown>) => () => Response.json({ etape: "fin", termine: false, comptes: [], autonomie: {}, ...x });
+const AVATAR = "data:image/webp;base64,UklGRg==";
+
+describe("l'envoi des réponses (« Créer mon clone »)", () => {
+  it("au titulaire de la session seul, depuis la console, avec des réponses", async () => {
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, "https://pirate.example"))).status).toBe(403);
+    etat.titulaire = null;
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(401);
+    expect((await lireEtat(new Request("https://app.megga.ai/api/clone/premiers-pas"))).status).toBe(401);
+    etat.titulaire = "t_essai";
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { autre: 1 }))).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+  });
+
+  it("envoie à la porte les réponses relues, sans rien d'une question passée, puis rend la construction relue", async () => {
+    let construite = false;
+    porte.reponses["GET /accueil"] = () =>
+      accueil({
+        construction: construite ? { etapes: [{ cle: "reponses", etat: "fait", nombre: 4, sur: 6 }, { cle: "magie", etat: "en_cours" }], finie: false } : null,
+        missions: [{ id: 1, description: "Relancer les factures", avecAccord: true, secret: "x" }],
+      })();
+    porte.reponses["POST /accueil/reponses"] = () => ((construite = true), Response.json({ construction: null }, { status: 202 }));
+    const r = await envoyer(
+      ecrit("/api/clone/premiers-pas", {
+        reponses: { ...vides(), clone: { mascotte: "Kumo" }, travail: "Graphiste", corvees: ["envoyer_devis", "voler"], outils: ["notion"], passees: [4] },
+      }),
+    );
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      termine: false,
+      construction: { etapes: [{ cle: "reponses", etat: "fait", nombre: 4, sur: 6 }], finie: false, echec: false },
+      missions: [{ id: 1, description: "Relancer les factures", avecAccord: true }],
+    });
+    const envoi = porte.appels.find((a) => a.chemin === "/accueil/reponses")!;
+    expect(envoi.corps).toMatchObject({ clone: { mascotte: "Kumo" }, travail: "Graphiste", corvees: ["envoyer_devis"], regles: ["envoyer_message", "payer", "supprimer"], passees: [4] });
+    expect(envoi.corps).not.toHaveProperty("outils");
+    expect(porte.appels.some((a) => a.chemin === "/profil/avatar")).toBe(false);
+  });
+
+  it("envoie l'avatar avant les réponses, et le refuse s'il manque", async () => {
+    porte.reponses["GET /accueil"] = accueil({ construction: null });
+    porte.reponses["PUT /profil/avatar"] = () => Response.json({ ok: true });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 202 });
+    const avecAvatar = { ...vides(), clone: { avatar: true, nom: "Lou" } };
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar }))).status).toBe(400);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: "data:image/svg+xml;base64,PHN2Zz4=" }))).status).toBe(400);
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: avecAvatar, avatar: AVATAR }))).status).toBe(200);
+    const chemins = porte.appels.map((a) => `${a.methode} ${a.chemin}`);
+    expect(chemins.indexOf("PUT /profil/avatar")).toBeLessThan(chemins.indexOf("POST /accueil/reponses"));
+    expect(porte.appels.find((a) => a.chemin === "/profil/avatar")!.corps).toEqual({ image: "UklGRg==", type: "image/webp" });
+  });
+
+  it("ne renvoie rien à un clone déjà construit, et dit le refus de la porte", async () => {
+    porte.reponses["GET /accueil"] = accueil({ construction: { etapes: [], finie: false } });
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: { ...vides(), clone: { avatar: true, nom: "Lou" } }, avatar: AVATAR }))).status).toBe(200);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/accueil"]);
+
+    porte.appels.length = 0;
+    porte.reponses["GET /accueil"] = accueil({ construction: null });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "un secret dans le texte" }, { status: 400 });
+    const r = await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }));
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ erreur: TC.erreurSecret });
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({ erreur: "construction en cours" }, { status: 409 });
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(200);
+    porte.reponses["POST /accueil/reponses"] = () => Response.json({}, { status: 500 });
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }))).status).toBe(503);
+  });
+});
+
+describe("« Réessayer » et « Entrer »", () => {
+  it("depuis la console seulement ; un 409 de la reprise se relit, celui de la fin se dit", async () => {
+    expect((await reprendre(ecrit("/api/clone/premiers-pas/reprendre", {}, "https://pirate.example"))).status).toBe(403);
+    expect((await terminer(ecrit("/api/clone/premiers-pas/terminer", {}, "https://pirate.example"))).status).toBe(403);
+    porte.reponses["POST /accueil/reprendre"] = () => Response.json({ erreur: "rien en échec" }, { status: 409 });
+    expect((await reprendre(ecrit("/api/clone/premiers-pas/reprendre", {}))).status).toBe(200);
+    porte.reponses["POST /accueil/terminer"] = () => Response.json({ erreur: "construction en cours" }, { status: 409 });
+    expect((await terminer(ecrit("/api/clone/premiers-pas/terminer", {}))).status).toBe(409);
+    porte.reponses["POST /accueil/terminer"] = () => Response.json({ ok: true });
+    expect((await terminer(ecrit("/api/clone/premiers-pas/terminer", {}))).status).toBe(200);
+  });
+});
+
+describe("l'avatar et le profil du clone", () => {
+  const image = (type: string, octets: Uint8Array<ArrayBuffer>) => () => new Response(octets, { headers: { "content-type": type } });
+  const lire = (etag?: string) => avatarClone(new Request("https://app.megga.ai/api/clone/avatar", { headers: etag ? { "if-none-match": etag } : {} }));
+
+  it("au titulaire seul, une image toujours revalidée, et rien qui ne soit une image permise", async () => {
+    etat.titulaire = null;
+    expect((await lire()).status).toBe(401);
+    etat.titulaire = "t_essai";
+    expect((await lire()).status).toBe(404);
+    porte.reponses["GET /profil/avatar"] = image("image/png", new Uint8Array([1, 2, 3]));
+    const r = await lire();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/png");
+    expect(r.headers.get("cache-control")).toBe("private, no-cache");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    const etag = r.headers.get("etag")!;
+    expect((await lire(etag)).status).toBe(304);
+    // Un autre compte, la même image : une autre empreinte, jamais la copie d'un autre.
+    etat.titulaire = "t_autre";
+    expect((await lire(etag)).status).toBe(200);
+    porte.reponses["GET /profil/avatar"] = image("image/svg+xml", new Uint8Array([1]));
+    expect((await lire()).status).toBe(404);
+    porte.reponses["GET /profil/avatar"] = image("image/webp", new Uint8Array(400_001));
+    expect((await lire()).status).toBe(404);
+  });
+
+  it("le profil : celui de la porte, Zephi à défaut", async () => {
+    expect(await profilDuClone("t_sans")).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+    porte.reponses["GET /profil"] = () => Response.json({ nom: "Lou", mascotte: null, avatar: true });
+    expect(await profilDuClone("t_lou")).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+  });
+});

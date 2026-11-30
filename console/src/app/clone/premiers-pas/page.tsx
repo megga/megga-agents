@@ -3,6 +3,7 @@ import { PremiersPas } from "@/components/clone/premiers-pas/parcours";
 import { auClone } from "@/lib/clone";
 import { etapeClone } from "@/lib/clone-garde";
 import { lireConstruction } from "@/lib/clone-premiers-pas";
+import { profilDuClone } from "@/lib/clone-profil";
 
 // L'onboarding du clone (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding) : après l'inscription et la première
 // protection, avant le logiciel, hors de sa coquille. Les questions se suivent dans cette page (parcours.tsx). La porte dit où
@@ -12,11 +13,13 @@ export default async function PagePremiersPas() {
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
   // La porte injoignable : les questions restent possibles (elles vivent dans le navigateur) ; l'écran 7 dira l'échec.
-  const a = await auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil").catch(() => null);
+  const a = await auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil", undefined, process.env, 5_000).catch(() => null);
   if (a?.termine === true) redirect("/clone");
   const c = lireConstruction(a?.construction);
+  // La construction partie : le clone de la porte prime sur les réponses du navigateur (un autre appareil, des réponses effacées).
+  const profil = c ? await profilDuClone(e.lien.titulaire) : null;
   // Une clé par compte : un écran gardé caché par Next ne passe jamais d'un compte à l'autre.
-  return <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} construction={c ? (c.finie ? "8" : "7") : null} />;
+  return <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} construction={c ? (c.finie ? "8" : "7") : null} profil={profil} />;
 }
 
 // Propre à chaque titulaire : rendue à la demande, après la vérification de la session.

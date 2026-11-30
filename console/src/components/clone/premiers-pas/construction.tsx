@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BOUTON } from "@/components/clone/entree-styles";
-import type { Construction, EtapeConstruction, Mascotte } from "@/lib/clone-premiers-pas";
+import { BOUTON, Erreur } from "@/components/clone/entree-styles";
+import { IconeClone } from "@/components/clone/icones";
+import type { Construction, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { SCENES_7 } from "./scenes";
 
@@ -15,7 +16,9 @@ const P = TC.premiersPas;
 const PAS_MS = 1000;
 const ESSAIS = 120;
 
-export type EtatConstruction = { construction: Construction | null; missions: { id: number; description: string; avecAccord: boolean }[] };
+export type EtatConstruction = { construction: Construction | null; missions: MissionPrete[] };
+/** L'envoi des réponses : l'état rendu, ou un refus (une réponse que le clone ne prend pas : on y revient) ou une panne. */
+export type Envoi = { etat: EtatConstruction } | { refus: string } | { panne: true };
 
 /** La valeur au bout d'une ligne : le compte des réponses, des outils, ou l'échec. */
 function valeur(e: EtapeConstruction): string {
@@ -26,23 +29,29 @@ function valeur(e: EtapeConstruction): string {
   return "";
 }
 
-export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
+export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
   /** Le nom du clone (sa mascotte, ou le prénom de son avatar). */
   nom: string;
   mascotte: Mascotte | null;
-  /** L'avatar importé (data URL), quand le clone en a un. */
+  /** L'image de l'avatar (data URL, ou son adresse à la console), quand le clone en a un. */
   avatar: string | null;
-  /** Envoyer les réponses (« Créer mon clone ») : null si elles sont déjà parties, sinon l'état rendu, ou une erreur. */
-  envoyer: (() => Promise<EtatConstruction | null>) | null;
+  /** Envoyer les réponses (« Créer mon clone ») ; null si elles sont déjà parties. */
+  envoyer: (() => Promise<Envoi>) | null;
   /** Tout est fait : l'écran 8. */
   pret: () => void;
+  /** Un refus du clone : revenir aux questions pour le corriger. */
+  revenir: () => void;
 }) {
   const [construction, setConstruction] = useState<Construction | null>(null);
-  // Les réponses qui ne sont pas parties (la porte injoignable) : l'échec se dit sur la première ligne.
+  // Les réponses qui ne sont pas parties : la porte injoignable (« Réessayer »), ou un refus (le texte, et le retour).
   const [nonEnvoyees, setNonEnvoyees] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
   const [attente, setAttente] = useState(false);
+  const [occupe, setOccupe] = useState(false);
   const essais = useRef(0);
   const fini = useRef(false);
+  // L'écran monté : rien ne continue après lui (Précédent, ou l'écran gardé caché par Next).
+  const vivant = useRef(true);
   const tic = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const suivre = useCallback(
@@ -50,13 +59,14 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
       clearTimeout(tic.current);
       const r = await fetch("/api/clone/premiers-pas", { cache: "no-store" }).catch(() => null);
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatConstruction | null) : null;
+      if (!vivant.current) return;
       if (e?.construction) setConstruction(e.construction);
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
-        tic.current = setTimeout(pret, 700);
+        tic.current = setTimeout(() => vivant.current && pret(), 700);
         return;
       }
-      if (e?.construction?.etapes.some((x) => x.etat === "echec")) return;
+      if (e?.construction?.echec) return;
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },
@@ -65,12 +75,15 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
 
   const partir = useCallback(async () => {
     setNonEnvoyees(false);
+    setRefus(null);
     setAttente(false);
     essais.current = 0;
     if (envoyer) {
       const e = await envoyer();
-      if (!e) return setNonEnvoyees(true);
-      if (e.construction) setConstruction(e.construction);
+      if (!vivant.current) return;
+      if ("refus" in e) return setRefus(e.refus);
+      if ("panne" in e) return setNonEnvoyees(true);
+      if (e.etat.construction) setConstruction(e.etat.construction);
     }
     void suivre();
   }, [envoyer, suivre]);
@@ -81,33 +94,44 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
     depart.current = partir;
   });
   useEffect(() => {
+    vivant.current = true;
     const t = setTimeout(() => void depart.current(), 0);
     return () => {
+      vivant.current = false;
       clearTimeout(t);
       clearTimeout(tic.current);
     };
   }, []);
 
   async function reessayer() {
-    if (nonEnvoyees) return void partir();
-    if (construction?.etapes.some((x) => x.etat === "echec")) {
-      const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
-      if (!r?.ok) return;
-      setConstruction((c) => (c ? { ...c, etapes: c.etapes.map((x) => (x.etat === "echec" ? { ...x, etat: "en_cours" } : x)) } : c));
+    if (occupe) return;
+    setOccupe(true);
+    try {
+      if (nonEnvoyees) return await partir();
+      if (construction?.echec) {
+        const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
+        if (!r?.ok || !vivant.current) return;
+        setConstruction((c) => (c ? { ...c, echec: false, etapes: c.etapes.map((x) => (x.etat === "echec" ? { ...x, etat: "en_cours" } : x)) } : c));
+      }
+      setAttente(false);
+      essais.current = 0;
+      void suivre();
+    } finally {
+      setOccupe(false);
     }
-    setAttente(false);
-    essais.current = 0;
-    void suivre();
   }
 
   // Avant la première réponse de la porte : les réponses partent ; l'échec, quand elles ne sont pas parties.
   const etapes: EtapeConstruction[] = construction?.etapes.length
     ? construction.etapes
-    : [{ cle: "reponses", etat: nonEnvoyees ? "echec" : "en_cours" }];
-  // Trop long : l'étape en cours le dit comme un échec, et « Réessayer » relit la porte.
-  const lignes = attente ? etapes.map((x) => (x.etat === "en_cours" ? { ...x, etat: "echec" as const } : x)) : etapes;
-  const echoue = lignes.some((x) => x.etat === "echec");
+    : [{ cle: "reponses", etat: nonEnvoyees || refus ? "echec" : "en_cours" }];
+  // Trop long : la première étape pas encore faite le dit comme un échec, et « Réessayer » relit la porte.
+  const bloquee = attente ? etapes.findIndex((x) => x.etat !== "fait") : -1;
+  const lignes = etapes.map((x, i) => (i === bloquee ? { ...x, etat: "echec" as const } : x));
+  const echoue = !refus && (nonEnvoyees || attente || !!construction?.echec || lignes.some((x) => x.etat === "echec"));
   const s = mascotte ? SCENES_7[mascotte] : null;
+  // Une scène posée à côté de la carte (Zephi) : sous 1 000 px de large, elle prend la place du téléphone, au-dessus.
+  const aCote = !!s && s.ordi.g.startsWith("calc(100%");
 
   return (
     <div
@@ -137,20 +161,30 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
               "--xt": s.tel.centre ? "-50%" : "0",
             } as React.CSSProperties
           }
-          className="pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none translate-x-(--x) select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt) max-[700px]:translate-x-(--xt)"
+          className={`pointer-events-none absolute top-(--t) right-(--d) left-(--g) z-[2] h-auto w-(--l) max-w-none translate-x-(--x) select-none max-[700px]:top-(--tt) max-[700px]:right-(--dt) max-[700px]:left-(--gt) max-[700px]:w-(--lt) max-[700px]:translate-x-(--xt) ${aCote ? "max-[1000px]:top-(--tt) max-[1000px]:right-(--dt) max-[1000px]:left-(--gt) max-[1000px]:w-(--lt) max-[1000px]:translate-x-(--xt)" : ""}`}
         />
       )}
       {!s && avatar && (
         <span className="absolute top-[-100px] left-1/2 z-[2] grid h-[150px] w-[120px] -translate-x-1/2 place-items-center overflow-hidden rounded-[18px] bg-line max-[700px]:top-[-76px] max-[700px]:h-[120px] max-[700px]:w-[96px]">
-          {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi, encore dans le navigateur */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone */}
           <img src={avatar} alt="" className="block size-full object-cover" />
         </span>
       )}
       <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-[72px] pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[46px] max-[700px]:pb-6">
-        <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
+        {refus && (
+          <button
+            type="button"
+            aria-label={TC.retour}
+            onClick={revenir}
+            className="absolute top-[27px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-[19px] max-[700px]:left-2"
+          >
+            <IconeClone nom="chevronGauche" className="size-5" />
+          </button>
+        )}
+        <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
           {P.seConstruit(nom)}
         </h1>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite" aria-busy={!echoue && !refus && !construction?.finie}>
           {lignes.map((e) => {
             const v = valeur(e);
             return (
@@ -159,9 +193,7 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] ${e.etat === "fait" ? "text-muted-ink" : e.etat === "attente" ? "text-faint" : "bg-champ font-medium text-ink"}`}
               >
                 {e.etat === "fait" ? (
-                  <svg viewBox="0 0 256 256" aria-hidden className="size-4 flex-none">
-                    <path fill="currentColor" d="m232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183L215.51 63.51a12 12 0 0 1 17 17Z" />
-                  </svg>
+                  <IconeClone nom="coche" className="size-4" />
                 ) : e.etat === "echec" ? (
                   <svg viewBox="0 0 24 24" aria-hidden className="size-4 flex-none text-rouge">
                     <path d="M22,12A10,10,0,1,1,12,2,10,10,0,0,1,22,12" fill="currentColor" opacity="0.4" />
@@ -175,14 +207,16 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret }: {
                   />
                 )}
                 {P.construction[e.cle]}
+                {e.etat !== "echec" && <span className="sr-only">, {P.etatEtape[e.etat]}</span>}
                 {v && <b className={`ml-auto ${e.etat === "echec" ? "font-medium text-rouge" : "font-normal text-muted-ink"}`}>{v}</b>}
               </li>
             );
           })}
         </ul>
+        {refus && <Erreur texte={refus} />}
         {echoue && (
           <div className="flex justify-end">
-            <button type="button" className={BOUTON} onClick={() => void reessayer()}>
+            <button type="button" disabled={occupe} className={BOUTON} onClick={() => void reessayer()}>
               {TC.reessayer}
             </button>
           </div>
