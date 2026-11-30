@@ -186,7 +186,7 @@ Ce qui reste ouvert :
 
 ## 8. Ce que Julien doit décider
 
-1. **Le changement de `porte/src/recopie.js`** (une liste fermée de tables, sans effet sur la porte, ses essais inchangés et verts, la porte pas redéployée), comme D8 pour le lot 1 : d'accord ?
+1. **Le changement de `porte/src/recopie.js`** (une liste fermée de tables, sans effet sur la porte, ses essais inchangés et verts, la porte pas redéployée), comme D8 pour le lot 1. **Accordé par Julien le 30.11.2026** (« Oui, accordé ») ; la porte n'a pas à être redéployée.
 2. **`ADMIN_TOKEN` de la console** : une valeur à part de celle de la porte (recommandé).
 3. **`admin:inviter` sans base nommée refuse** (R61) : sur un poste, il faut maintenant `CONSOLE_BASE=.donnees/console.sqlite`. D'accord ?
 4. **20 s pour les requêtes en cours à l'arrêt** : au-delà, elles sont coupées pour que la dernière recopie se fasse.
