@@ -1,8 +1,8 @@
 # Phase 5 : l'atelier, compte rendu
 
-29.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Rien n'est fusionné ni déployé. Aucun accès à Neon, pas même en lecture : « Neon » est ici un Postgres local. Le banc n'est pas touché (la session de R45 l'emploie).
+29 et 30.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Rien n'est fusionné ni déployé. Aucun accès à Neon, pas même en lecture : « Neon » est ici un Postgres local. Le banc n'est pas touché (la session de R45 l'emploie).
 
-**État : l'atelier sur l'option B est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). L'essai sur le banc et la migration en production attendent l'accord de Julien (section 6). Les critères de sortie de la phase demandent la production : ils ne sont pas tenus (section 4).
+**État : l'atelier sur l'option B est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). Chaque ronde de corrections a ensuite été relue comme du code neuf, six fois, jusqu'à ne plus trouver que des défauts du journal (5.2 à 5.7) ; les cas restants, préexistants et très improbables, sont écrits (R56 à R59). L'essai sur le banc et la migration en production attendent l'accord de Julien (section 6). Les critères de sortie de la phase demandent la production : ils ne sont pas tenus (section 4).
 
 ## 1. Ce qui est fait
 
@@ -25,9 +25,9 @@
 | `tests/test_atelier_base.py` (nouveau), `porte/test/atelier-base.test.js` (nouveau), `tests/test_migration.py`, `tests/test_stripe.py`, `tests/test_parrainage.py`, `porte/test/*.test.js`, `porte/test/outils/serveur-reserve.js` | les essais (section 2) |
 | `docs/base-cloudflare/README.md` | 1.2, 5.5, 6.4, ADR-012 (l'atelier reçoit les routes), ADR-019 et 020, R47 à R55, questions 21 à 24, l'historique |
 | `docs/base-cloudflare/deroules.md` | le déroulé 12 : migrer l'atelier, et le retour arrière |
-| `docs/base-cloudflare/mesures/atelier-locale-2026-11-29.json` | les mesures de l'essai de bout en bout |
+| `docs/base-cloudflare/mesures/atelier-locale-2026-11-29.json`, `…-2026-11-30.json` | les mesures de l'essai de bout en bout (le premier passage, le code final) |
 
-Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), `d2ca255a` (la ronde des trois relectures, 5.1), `4e5c1a56` (la relecture de cette ronde, 5.2), `7f9435ba` (la relecture de la seconde ronde, 5.3), `36db41e4` (la relecture de la troisième ronde, 5.4), `5d20013c` (la relecture de la quatrième ronde, 5.5), `a31387f2` (la relecture de la cinquième ronde, 5.6), puis la relecture de la sixième ronde (5.7).
+Commits sur `megga/base-phase-5-atelier` (base : `main` à `f2755324`) : `d1f75a5a` (le code et les essais), `85369782` (l'atelier emprunte les outils au lieu de les déplacer, la correction de R46 touchant ces lignes ; le journal de pilotage suit l'atelier), `f0d80a3a` (un seul rattrapage à la fois, la route d'état, le plan, le déroulé 12), `d2ca255a` (la ronde des trois relectures, 5.1), `4e5c1a56` (la relecture de cette ronde, 5.2), `7f9435ba` (la relecture de la seconde ronde, 5.3), `36db41e4` (la relecture de la troisième ronde, 5.4), `5d20013c` (la relecture de la quatrième ronde, 5.5), `a31387f2` (la relecture de la cinquième ronde, 5.6), `093ef269` (la relecture de la sixième ronde, 5.7), puis ce compte rendu.
 
 ## 2. Mesuré
 
@@ -54,22 +54,22 @@ Lieu : le Mac de développement (Apple M, macOS), Python 3.12.13, Node 26.13.0, 
 MEGGA_LITESTREAM_ESSAI=<binaire> TEST_POSTGRES_URL=<base neuve> MEGGA_ATELIER_SORTIE=<fichier> .venv/bin/python -m pytest -q tests/test_atelier_base.py -k bout_en_bout
 ```
 
-38,5 s en tout. Mesures ([mesures/atelier-locale-2026-11-29.json](mesures/atelier-locale-2026-11-29.json)) :
+Deux passages mesurés : sur `d2ca255a` le 29.11.2026 ([mesures/atelier-locale-2026-11-29.json](mesures/atelier-locale-2026-11-29.json), 38,5 s en tout) et sur le code final, `093ef269`, le 30.11.2026, dans la suite Postgres, sans autre charge sur le poste ([mesures/atelier-locale-2026-11-30.json](mesures/atelier-locale-2026-11-30.json)). Le tableau donne le second ; le premier entre parenthèses quand il diffère :
 
 | Étape | Mesure |
 |---|---|
 | sur « Neon » : deux clients, un parrainage, des paiements ; chaque événement au registre | le propriétaire « megga » posé |
 | pendant le gel, Stripe crée un événement que l'atelier ne reçoit pas (une recharge payée) | |
-| la migration : refusée tant que la base peut écrire ; puis la copie et la vérification après une vraie restauration | 3,51 s de la demande à la bascule ; copie 2,0 s, vérification 1,5 s ; 17 tables, 17 lignes, 17 comparées à chaque étape ; 0 écart |
-| le démarrage sur l'option B et le rattrapage | 1,26 s ; Stripe rend 3 événements, 1 traité (celui du gel), avant l'ouverture de la route |
-| R2 retenu 12 s : un événement de Stripe reçoit 503, aucun e-mail | revenu 12,0 s après, en 2 relivraisons ; les deux e-mails du parrainage partent alors, une seule fois |
+| la migration : refusée tant que la base peut écrire ; puis la copie et la vérification après une vraie restauration | 3,02 s (3,51 s) de la demande à la bascule ; copie 1,74 s (2,0 s), vérification 1,27 s (1,5 s) ; 17 tables, 17 lignes, 17 comparées à chaque étape ; 0 écart |
+| le démarrage sur l'option B et le rattrapage | 1,05 s (1,26 s) ; Stripe rend 3 événements, 1 traité (celui du gel), avant l'ouverture de la route |
+| R2 retenu 12 s : un événement de Stripe reçoit 503, aucun e-mail | acquitté dès la première relivraison (le 29.11 : 12,0 s plus tard, en 2 relivraisons) ; les deux e-mails du parrainage partent alors, une seule fois |
 | un 200, puis une panne brutale tout de suite | rien de perdu (probable, pas certain : Litestream peut avoir recopié dans la seconde) |
-| l'export chiffré de l'atelier | 2 828 octets, rangé sous `quotidien/atelier/megga/` |
-| une recharge payée après l'export, puis la restauration depuis l'export (le service des clients) | service 1,1 s ; 2,42 s de la demande à la route ouverte ; la base à l'état de l'export, puis la recharge rendue par le rattrapage (4 relus, 1 traité) ; aucun e-mail de nouveau |
-| le retour arrière : refusé tant que la base est en lecture seule ; puis tout revient sur « Neon » | 2,23 s ; 26 lignes comparées, 0 écart ; sur « Neon », 4 événements relus, 0 retraité ; un événement relivré n'est pas retraité |
+| l'export chiffré de l'atelier | 2 826 octets (2 828), rangé sous `quotidien/atelier/megga/` |
+| une recharge payée après l'export, puis la restauration depuis l'export (le service des clients) | service 1,03 s (1,1 s) ; 2,1 s (2,42 s) de la demande à la route ouverte ; la base à l'état de l'export, puis la recharge rendue par le rattrapage (4 relus, 1 traité) ; aucun e-mail de nouveau |
+| le retour arrière : refusé tant que la base est en lecture seule ; puis tout revient sur « Neon » | 1,93 s (2,23 s) ; 26 lignes comparées, 0 écart ; sur « Neon », 4 événements relus, 0 retraité ; un événement relivré n'est pas retraité |
 | les journaux | ni l'adresse, ni le rôle, ni le mot de passe de « Neon », ni la clé de Stripe |
 
-Un passage sur quatre échouait avant que l'essai relivre comme Stripe : après une confirmation expirée (R2 retenu), la suivante échoue encore environ 12 s (R50). L'essai relivre désormais pendant 120 s au plus ; mesuré : 12 s, 2 relivraisons.
+Un passage sur quatre échouait avant que l'essai relivre comme Stripe : après une confirmation expirée (R2 retenu), la suivante peut échouer encore un moment (R50 : 12 s le 29.11 ; aucune attente le 30.11). L'essai relivre désormais pendant 120 s au plus.
 
 ### 2.3 Les suites
 
@@ -112,6 +112,14 @@ Sur `5d20013c` (la relecture de la quatrième ronde), le 30.11.2026 :
 |---|---|
 | Python, SQLite, avec le vrai Litestream | 911 réussis, 37 sautés, 221,7 s |
 | Python, Postgres local (une base neuve), l'essai de bout en bout compris | 1 093 réussis, 4 sautés, 526,8 s |
+| La porte | 231 sur 231, 32 s |
+
+Sur `093ef269` (le code final), le 30.11.2026, sans autre charge sur le poste :
+
+| Suite | Résultat |
+|---|---|
+| Python, SQLite, avec le vrai Litestream | 917 réussis, 37 sautés, 204,8 s |
+| Python, Postgres local (une base neuve), l'essai de bout en bout compris | 1 105 réussis, 4 sautés, 409,0 s |
 | La porte | 231 sur 231, 32 s |
 
 Un premier passage de la porte, sous la charge de deux relectures et de la suite Postgres en même temps, a vu échouer une fois un essai de la phase 4 (`migration.test.js`, « un arrêt doux encore dans son attente finit avant le lancement du service « migration » ») : il n'attend que deux tours de la boucle pour voir le SIGTERM. Seul, il passe 5 fois sur 5 ; la suite entière, rejouée, 227 sur 227. Cette ronde ne touche pas le code qu'il exerce (des constantes et la classe `Atelier`). À rendre robuste à part.
@@ -263,7 +271,7 @@ La ronde `a31387f2` relue comme du code neuf, par la même relecture que la cinq
 | « Un autre abonnement du client est connu » compte aussi les anciens (la liste des résiliés n'a pas d'âge) : un client revenu peut lire « un second paiement à rembourser ? » ; préexistant, réduit | mineur (le journal seul) | laissé : la phrase est une question, à vérifier |
 | La résiliation du relié refusée par une facture du même abonnement payée après elle et livrée avant : un seul abonnement suffit | important par l'effet, très improbable, préexistant | écrit à part : R59 (sorti de R58) |
 
-Cette dernière correction applique la piste que la relecture avait essayée dans sa copie (les essais de la ronde, et les 128 essais de l'atelier, de Stripe, des forfaits et du parrainage, au vert) ; elle n'a pas eu de septième relecture. Les rondes se resserrent : la première relecture avait trouvé cinq constats importants, celle-ci n'a trouvé que des défauts du journal.
+Cette dernière correction (`093ef269`) applique la piste que la relecture avait essayée dans sa copie ; la même relecture a vérifié l'application : identique à sa piste ligne pour ligne, ses essais et ceux de la ronde au vert sur les deux moteurs, les trois nouveaux rouges sur `a31387f2`. Les rondes se resserrent : la première relecture avait trouvé cinq constats importants, la dernière seulement des défauts du journal.
 
 ### 5.8 Le registre
 
@@ -274,7 +282,9 @@ R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.m
 - **Une base Neon qui n'a pas démarré sur l'image de la phase 5** : la copie la refuse désormais (pas de propriétaire). Sans ce premier démarrage, rien ne migre ; c'est voulu (R47 demande trois jours après lui).
 - **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Personne n'en est prévenu (R53).
 - **Les égalités de `created`** : le garde laisse passer le dernier arrivé (R48).
-- **Un e-mail perdu ou doublé** dans la seconde d'une panne brutale (R51), dans le RPO de 2.2.
+- **Un e-mail perdu ou doublé** dans la seconde d'une panne brutale (R51), dans le RPO de 2.2 ; ou après un arrêt du serveur dont l'envoi en cours dépasse son attente (R51).
+- **La complexité des e-mails du parrainage** : six rondes ont été nécessaires pour les tenir (une tâche par envoi, des essais espacés, les issues de la porte, la reprise des retraits). Chaque règle a son essai ; un changement à venir de ce code doit les relire tous (`tests/test_atelier_base.py`, les sections des relectures).
+- **Les ordres de livraison à deux abonnements** (R58, R59) : très improbables, mais un client peut y rester « parti » en payant, ou « actif » sans abonnement, jusqu'à ce que MEGGA le voie ; le journal le signale dans les cas trouvés.
 
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 

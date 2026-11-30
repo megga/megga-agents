@@ -1,0 +1,21 @@
+{
+  "quand": "2026-11-30T02:04:58Z",
+  "bascule_s": 3.02,
+  "demarrage_et_rattrapage_s": 1.05,
+  "recopie_revenue_s": 0.0,
+  "relivraisons": 1,
+  "restauration_export_s": 2.1,
+  "copie_s": 1.74,
+  "verification_s": 1.27,
+  "retour_s": 1.93,
+  "service_restauration_s": 1.03,
+  "lignes": 17,
+  "tables": 17,
+  "comparees": [
+    17,
+    17,
+    26
+  ],
+  "export_octets": 2826,
+  "ecarts": 0
+}
