@@ -40,13 +40,14 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
     }, Math.max(0, envoi.part - Date.now()) + 1000);
     return () => clearTimeout(t);
   }, [envoi]);
-  // Les cartes dont le geste est en route : leur lot attend, et l'annulation d'un envoi aussi (elle viserait l'envoi d'avant).
+  // Les cartes dont le geste est en route : leur lot les attend ; et un mail en route fait attendre l'annulation d'un envoi
+  // (sa réponse peut ouvrir une nouvelle fenêtre : l'annulation viserait l'envoi d'avant).
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
   const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const corriger = useCallback((id: number, oui: boolean) => setCorrigees((s) => basculer(s, id, oui)), []);
   const occuper = useCallback((id: number, oui: boolean) => setEnRoute((s) => basculer(s, id, oui)), []);
-  const occupee = enRoute.size > 0 || lotEnRoute !== null;
+  const mailEnRoute = liste.some((c) => enRoute.has(c.id) && estMail(c.apercu));
   // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
@@ -85,26 +86,23 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           </button>
         </div>
       ))}
-      {(note || envoi !== null) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {note && (
-            <p role="status" className="m-0 text-[14px] text-muted-ink">
-              {note}
-            </p>
-          )}
-          {envoi !== null && (
-            <button
-              type="button"
-              aria-disabled={occupee}
-              className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
-              onClick={() => !occupee && setAnnuler(envoi.id)}
-              data-testid="annuler-envoi"
-            >
-              {TC.annulerEnvoi}
-            </button>
-          )}
-        </div>
-      )}
+      {/* La note, une zone d'état toujours là (annoncée quand elle change) ; l'annulation d'un envoi, à côté. */}
+      <div className={note || envoi !== null ? "flex flex-wrap items-center gap-3" : "sr-only"}>
+        <p role="status" className={note ? "m-0 text-[14px] text-muted-ink" : "sr-only"}>
+          {note}
+        </p>
+        {envoi !== null && (
+          <button
+            type="button"
+            aria-disabled={mailEnRoute}
+            className={`text-[14px] font-medium text-c-texte hover:underline ${OCCUPE}`}
+            onClick={() => !mailEnRoute && setAnnuler(envoi.id)}
+            data-testid="annuler-envoi"
+          >
+            {TC.annulerEnvoi}
+          </button>
+        )}
+      </div>
       {liste.map((c) => (
         <CarteAValider
           key={c.id}
@@ -242,7 +240,8 @@ function CarteAValider({
   const cause = causeEnMots(c.cause, c.apercu);
   const engagement = c.genre === "engager";
   const attend = occupe || bloquee;
-  const agir = async (g: "oui" | "non") => {
+  // apresPreuve : le geste repart seul après la preuve d'identité ; un second refus se dit, sans rouvrir la fenêtre.
+  const agir = async (g: "oui" | "non", apresPreuve = false) => {
     if (attend) return;
     signaler(null);
     setSouci(null);
@@ -255,7 +254,7 @@ function CarteAValider({
         const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
         if (r.corps.preuve === true) {
           setSouci(erreur);
-          setPreuve(true);
+          if (!apresPreuve) setPreuve(true);
           return;
         }
         // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.
@@ -335,7 +334,7 @@ function CarteAValider({
         ouvert={preuve}
         fermer={() => setPreuve(false)}
         // La preuve faite, le geste repart seul : le bouton poussé était déjà la réponse (comme la toile).
-        fait={() => void agir("oui")}
+        fait={() => void agir("oui", true)}
         secours={false}
         sansFacteur={
           <>

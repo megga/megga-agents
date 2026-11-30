@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
-import { type EtatAccueil, NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
+import { NIVEAUX, type Niveau, type Portrait } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 
 // Les gestes de l'espace du clone (lots C2.3 et C2.4), sur les écrans Portrait, Applications (l'ancienne Mes comptes) et
@@ -24,15 +24,19 @@ export async function poster(chemin: string, corps: unknown): Promise<{ ok: bool
 }
 
 /**
- * Une relecture dont seule la dernière demandée s'applique : des gestes au clic peuvent se croiser, et une réponse ancienne
- * arrivée tard ne ramène jamais un état dépassé.
+ * Une relecture qui ne revient jamais en arrière : des gestes au clic peuvent se croiser, et une réponse partie plus tôt,
+ * arrivée après une plus récente, ne ramène pas un état dépassé (une relecture en panne laisse la précédente en place).
  */
 export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () => Promise<void> {
-  const derniere = useRef(0);
+  const demandee = useRef(0);
+  const appliquee = useRef(0);
   return useCallback(async () => {
-    const n = ++derniere.current;
+    const n = ++demandee.current;
     const v = await lireJson<T>(chemin);
-    if (v && n === derniere.current) appliquer(v);
+    if (v && n > appliquee.current) {
+      appliquee.current = n;
+      appliquer(v);
+    }
   }, [chemin, appliquer]);
 }
 
@@ -249,6 +253,7 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 <input
                   autoFocus
                   value={edition.valeur}
+                  readOnly={envoi}
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
@@ -315,14 +320,14 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
  * part à sa suite (seul le dernier d'une rafale part). Au clavier, les flèches s'arrêtent aux bouts : jamais d'« Observer »
  * à « Agir » d'une flèche. La jauge montre le réglage gardé par la porte ; un refus l'y ramène et le dit.
  */
-export function Jauge({ domaine, enregistre, garder, relire }: {
+export function Jauge({ domaine, enregistre, garder, lire }: {
   domaine: string;
   /** Le réglage gardé par la porte. */
   enregistre: Niveau | null;
-  /** Les curseurs que la porte renvoie après un réglage. */
-  garder: (autonomie: EtatAccueil["autonomie"]) => void;
-  /** Relire l'état, quand la réponse ne dit pas ce qui est gardé (une panne, un refus). */
-  relire: () => Promise<unknown>;
+  /** Le réglage de ce domaine, tel que la porte le garde (les autres jauges gardent le leur). */
+  garder: (domaine: string, niveau: Niveau | null) => void;
+  /** Relire ce que la porte garde pour ce domaine, quand la réponse ne le dit pas (une panne, un refus) ; undefined en panne. */
+  lire: (domaine: string) => Promise<Niveau | null | undefined>;
 }) {
   // Le choix montré tant que la porte ne l'a pas gardé.
   const [attente, setAttente] = useState<Niveau | null>(null);
@@ -341,11 +346,13 @@ export function Jauge({ domaine, enregistre, garder, relire }: {
         // Un choix plus récent attend : il part à son tour, et dit seul ce que la porte garde.
         if (voulu.current !== niveau) continue;
         voulu.current = null;
-        const autonomie = r.corps.autonomie;
-        if (r.ok && autonomie && typeof autonomie === "object") garder(autonomie as EtatAccueil["autonomie"]);
+        const garde = (r.corps.autonomie as Record<string, unknown> | undefined)?.[domaine];
+        if (r.ok && (NIVEAUX as readonly unknown[]).includes(garde)) garder(domaine, garde as Niveau);
         else {
           if (!r.ok) setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
-          await relire();
+          const lu = await lire(domaine);
+          // Un choix fait pendant la relecture part à son tour : il dira lui-même ce que la porte garde.
+          if (lu !== undefined && voulu.current === null) garder(domaine, lu);
         }
         if (voulu.current === null) setAttente(null);
       }
