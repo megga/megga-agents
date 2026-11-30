@@ -126,10 +126,14 @@ export function Carte({ scene, large = false, sansScene = false, retour, titre, 
   );
 }
 
-/** La rangée des boutons, à droite : « Passer » (ou le geste second) juste à gauche du bouton plein (Julien et Thomas, 25.11). */
-export function Boutons({ avant, children }: { avant?: React.ReactNode; children: React.ReactNode }) {
+/**
+ * La rangée des boutons, à droite : « Passer » (ou le geste second) juste à gauche du bouton plein (Julien et Thomas, 25.11) ;
+ * `gauche` : une ligne discrète au bout gauche (« 4 choisis »). Sur téléphone, le bouton second prend la place qui reste.
+ */
+export function Boutons({ gauche, avant, children }: { gauche?: React.ReactNode; avant?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2.5 max-[700px]:flex-nowrap max-[700px]:[&>*:not(:last-child)]:flex-1">
+    <div className="flex flex-wrap items-center justify-end gap-2.5 max-[700px]:flex-nowrap max-[700px]:[&>button:not(:last-child)]:flex-1">
+      {gauche && <span className="mr-auto">{gauche}</span>}
       {avant}
       {children}
     </div>

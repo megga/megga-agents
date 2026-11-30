@@ -6,12 +6,17 @@ import {
   cleReponses,
   DUREE_MS,
   etapeDe,
+  FAMILLES,
+  LIMITES_SURES,
   lireReponses,
   noterPassee,
   oublierPremiersPas,
   perimees,
+  passerRegles,
+  pourVous,
   precedente,
   question,
+  REGLES,
   suivante,
   vides,
 } from "@/lib/clone-premiers-pas";
@@ -22,12 +27,40 @@ import { TC } from "@/lib/textes-clone";
 
 describe("les réponses gardées", () => {
   it("partent de zéro : rien de prérempli, Nilo coché d'avance, la question 1", () => {
-    expect(vides()).toEqual({ etape: "1", clone: { mascotte: "Nilo" }, nomAvatar: "", travail: "", corvees: [], corveeAutre: "", passees: [] });
+    expect(vides()).toEqual({
+      etape: "1",
+      clone: { mascotte: "Nilo" },
+      nomAvatar: "",
+      travail: "",
+      corvees: [],
+      corveeAutre: "",
+      outils: [],
+      longueur: "courts",
+      adresse: "selon",
+      exemple: "",
+      regles: ["envoyer_message", "payer", "supprimer"],
+      regleAutre: "",
+      passees: [],
+    });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
 
   it("se relisent telles qu'elles ont été gardées", () => {
-    const r = { etape: "3", clone: { mascotte: "Zephi" }, nomAvatar: "Lou", travail: "Graphiste", corvees: ["envoyer_devis", "relancer_factures"], corveeAutre: "Mes notes", passees: [2] };
+    const r = {
+      etape: "6",
+      clone: { mascotte: "Zephi" },
+      nomAvatar: "Lou",
+      travail: "Graphiste",
+      corvees: ["envoyer_devis", "relancer_factures"],
+      corveeAutre: "Mes notes",
+      outils: ["gmail", "notion"],
+      longueur: "detailles",
+      adresse: "vous",
+      exemple: "Bonjour Julie,",
+      regles: ["payer", "repondre_week_end"],
+      regleAutre: "Jamais après 20 heures",
+      passees: [2],
+    };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
     expect(lireReponses(JSON.stringify(a)).clone).toEqual({ avatar: true, nom: "Lou" });
@@ -42,6 +75,11 @@ describe("les réponses gardées", () => {
         corvees: ["envoyer_devis", "pirater", 3, "envoyer_devis"],
         corveeAutre: "x".repeat(900),
         passees: [1, 2, 2, 7, "3", 6.5, 6],
+        outils: ["gmail", "Gmail", "../x", "gmail", 4, "a".repeat(61)],
+        longueur: "fleuve",
+        adresse: "toi",
+        exemple: 7,
+        regles: ["payer", "tout_faire"],
       }),
     );
     expect(r.etape).toBe("1");
@@ -50,6 +88,11 @@ describe("les réponses gardées", () => {
     expect(r.corvees).toEqual(["envoyer_devis"]);
     expect(r.corveeAutre).toHaveLength(500);
     expect(r.passees).toEqual([2, 6]);
+    expect(r.outils).toEqual(["gmail"]);
+    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", ""]);
+    expect(r.regles).toEqual(["payer"]);
+    // Aucune limite cochée reste un choix : il se relit tel quel.
+    expect(lireReponses(JSON.stringify({ regles: [] })).regles).toEqual([]);
     // Un avatar sans prénom n'est pas un clone : on revient à la mascotte par défaut.
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "   " } })).clone).toEqual({ mascotte: "Nilo" });
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "N".repeat(80) } })).clone).toEqual({ avatar: true, nom: "N".repeat(40) });
@@ -58,7 +101,7 @@ describe("les réponses gardées", () => {
 
 describe("le passage d'un écran à l'autre", () => {
   it("compte 1 bis comme la question 1, pour la barre", () => {
-    expect(["1", "1b", "2", "3"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3]);
+    expect(["1", "1b", "2", "3", "4", "5", "6"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3, 4, 5, 6]);
   });
 
   it("revient au choix du clone depuis l'avatar et depuis la question 2", () => {
@@ -66,18 +109,28 @@ describe("le passage d'un écran à l'autre", () => {
     expect(precedente("1b")).toBe("1");
     expect(precedente("2")).toBe("1");
     expect(precedente("3")).toBe("2");
+    expect(precedente("6")).toBe("5");
   });
 
   it("va à la question 2 après le choix ou l'avatar ; rien après la dernière question codée", () => {
     expect(suivante("1")).toBe("2");
     expect(suivante("1b")).toBe("2");
     expect(suivante("2")).toBe("3");
-    expect(suivante("3")).toBeNull();
+    expect(suivante("5")).toBe("6");
+    expect(suivante("6")).toBeNull();
   });
 
   it("lit l'écran de l'adresse seulement s'il existe", () => {
     expect(etapeDe("1b")).toBe("1b");
     for (const v of [null, undefined, "", "7", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
+  });
+
+  it("garde les limites sûres quand on passe la question 6, sans la règle écrite", () => {
+    const r = passerRegles({ ...vides(), regles: ["accepter_rdv"], regleAutre: "Jamais le dimanche" });
+    expect(r.regles).toEqual([...LIMITES_SURES]);
+    expect(r.regleAutre).toBe("");
+    expect(r.passees).toEqual([6]);
+    expect(LIMITES_SURES.every((x) => REGLES.includes(x))).toBe(true);
   });
 
   it("note une question passée, puis répondue", () => {
@@ -131,7 +184,18 @@ describe("ce que le navigateur garde", () => {
       expect(avatarValide(v), String(v).slice(0, 40)).toBe(false);
   });
 
-  it("a un texte pour chaque corvée", () => {
+  it("propose « Pour vous » d'après les corvées, puis la liste de la toile, seize au plus et sans doublon", () => {
+    expect(pourVous([])).toEqual(["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"]);
+    const p = pourVous(["publier_reseaux", "repondre_mails"]);
+    expect(p.slice(0, 6)).toEqual(["linkedin", "instagram", "facebook", "canva", "gmail", "outlook"]);
+    expect(p).toHaveLength(16);
+    expect(new Set(p).size).toBe(16);
+    for (const f of Object.values(FAMILLES)) expect(f.length).toBeGreaterThan(0);
+  });
+
+  it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {
+    for (const r of REGLES) expect(TC.premiersPas.regles[r]).toBeTruthy();
+    for (const f of [...Object.keys(FAMILLES), "pourVous", "toutes"] as const) expect(TC.premiersPas.famille[f as keyof typeof TC.premiersPas.famille]).toBeTruthy();
     for (const c of ["repondre_mails", "caler_rdv", "envoyer_devis", "relancer_factures", "ranger_factures", "formulaires", "suivre_commande", "resilier_abonnement", "publier_reseaux", "comptes_rendus", "preparer_reunions", "chercher_info"] as const)
       expect(TC.premiersPas.corvees[c]).toBeTruthy();
   });
