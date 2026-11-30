@@ -148,7 +148,9 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0841 intégrations/)).toBeVisible();
+  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0837 intégrations/)).toBeVisible();
+  await page.getByLabel("Chercher une intégration").fill("quick books");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("notion");
   await page.getByRole("button", { name: "Notion", exact: true }).click();
   await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
@@ -262,7 +264,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await page.getByRole("button", { name: "Réessayer" }).click();
   // Les réponses sont parties une fois, telles que le contrat les décrit.
   expect(envoyees).toHaveLength(1);
-  expect(envoyees[0]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "", passees: [6] } });
+  expect(envoyees[0]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
   // 8. Votre clone est prêt : les missions écrites par le clone, « Avec votre accord », les outils choisis, « Entrer ».
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=8`, { timeout: 10_000 });

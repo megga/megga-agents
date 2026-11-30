@@ -74,10 +74,24 @@ const OUTILS_DES_CORVEES: Record<Corvee, string[]> = {
   preparer_reunions: ["googlecalendar", "zoom", "notion"],
   chercher_info: ["notion", "googledrive"],
 };
-/** « Pour vous » : les outils des corvées choisies d'abord, puis ceux de la toile ; seize au plus. */
+/**
+ * « Pour vous » : les outils des corvées choisies d'abord, un par corvée à tour de rôle (aucune corvée ne perd son premier
+ * outil), puis ceux de la toile ; seize au plus.
+ */
 export function pourVous(corvees: readonly Corvee[]): string[] {
-  return [...new Set([...corvees.flatMap((c) => OUTILS_DES_CORVEES[c]), ...POUR_VOUS_TOILE])].slice(0, 16);
+  const tours = Math.max(0, ...corvees.map((c) => OUTILS_DES_CORVEES[c].length));
+  const tires: string[] = [];
+  for (let i = 0; i < tours; i++) for (const c of corvees) if (OUTILS_DES_CORVEES[c][i]) tires.push(OUTILS_DES_CORVEES[c][i]);
+  return [...new Set([...tires, ...POUR_VOUS_TOILE])].slice(0, 16);
 }
+
+/** Un nombre écrit avec l'insécable des milliers, le même partout (Safari écrit 1'841 en fr-CH). */
+export function milliers(n: number): string {
+  return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+}
+
+/** Une recherche sans accents, sans majuscules, sans espaces ni signes : « quick books » trouve QuickBooks. */
+export const compacte = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 
 /** Le clone choisi : une mascotte, ou un avatar importé avec son prénom. */
 export type CloneChoisi = { mascotte: Mascotte } | { avatar: true; nom: string };
@@ -193,9 +207,12 @@ export function suivante(e: Etape): Etape | null {
   return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
 }
 
-/** Passer la question 6 garde les limites sûres : envoyer, payer, supprimer attendent votre accord (toile v270). */
+/**
+ * Passer la question 6 garde les limites sûres : envoyer, payer, supprimer attendent votre accord (toile v270) ; une règle
+ * déjà écrite reste, comme dans la toile : une limite ne se perd jamais d'un clic.
+ */
 export function passerRegles(r: Reponses): Reponses {
-  return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES], regleAutre: "" };
+  return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES] };
 }
 
 /** Une question passée, ou répondue : elle entre dans `passees`, ou en sort. */
