@@ -148,7 +148,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0837 intégrations/)).toBeVisible();
+  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0772 intégrations/)).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("quick books");
   await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("notion");

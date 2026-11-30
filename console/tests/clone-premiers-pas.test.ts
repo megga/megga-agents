@@ -9,6 +9,7 @@ import {
   cleReponses,
   DUREE_MS,
   etapeDe,
+  chercher,
   compacte,
   CORVEES,
   FAMILLES,
@@ -240,8 +241,8 @@ describe("ce que le navigateur garde", () => {
     for (const e of catalogue) {
       expect(ID_OUTIL.test(e.s), e.s).toBe(true);
       expect(e.p === undefined || ((e.p === 0 || e.p === 1) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < 930), e.s).toBe(true);
-      // Jamais le nom d'un partenaire.
-      expect(e.n, e.s).not.toMatch(/composio/i);
+      // Jamais le nom d'un partenaire ni d'un fournisseur de modèles, ni le mot technique « MCP » ; aucun doublon.
+      expect(e.n, e.s).not.toMatch(/composio|\bmcp\b|openai|anthropic|gemini|mistral|deepseek|^grok$|groq|cohere|perplexity/i);
     }
     for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
   });
@@ -254,6 +255,16 @@ describe("ce que le navigateur garde", () => {
     expect(compacte("Google-Drive")).toBe("googledrive");
     expect(compacte("monday.com")).toBe("mondaycom");
     expect(compacte("Réseaux")).toBe("reseaux");
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string }[];
+    const noms = (q: string) => chercher(catalogue, q).map((e) => e.n);
+    expect(noms("monday.com")).toContain("Monday");
+    expect(noms("https://www.cal.com/rdv")).toContain("Cal");
+    expect(noms("quick books")).toContain("QuickBooks");
+    expect(noms("google-drive")).toContain("Google Drive");
+    expect(noms("hub spot")).toContain("HubSpot");
+    expect(noms("customer.io")).toContain("Customer.io");
+    expect(noms(" .com ")).toEqual([]);
+    expect(noms("@@")).toEqual([]);
   });
 
   it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {

@@ -93,6 +93,16 @@ export function milliers(n: number): string {
 /** Une recherche sans accents, sans majuscules, sans espaces ni signes : « quick books » trouve QuickBooks. */
 export const compacte = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 
+/**
+ * Les intégrations qui répondent à une recherche, par leur nom ou leur identifiant : « quick books » trouve QuickBooks, et
+ * une adresse se lit sans son domaine (« monday.com », « www.cal.com/rdv » trouvent Monday et Cal).
+ */
+export function chercher<T extends { n: string; s: string }>(liste: readonly T[], q: string): T[] {
+  const nom = q.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/\.[a-z]{2,6}$/, "");
+  const cherche = compacte(nom);
+  return cherche ? liste.filter((e) => compacte(e.n).includes(cherche) || compacte(e.s).includes(cherche)) : [];
+}
+
 /** Le clone choisi : une mascotte, ou un avatar importé avec son prénom. */
 export type CloneChoisi = { mascotte: Mascotte } | { avatar: true; nom: string };
 
@@ -212,8 +222,8 @@ export function suivante(e: Etape): Etape | null {
 }
 
 /**
- * Passer la question 6 garde les limites sûres : envoyer, payer, supprimer attendent votre accord (toile v270) ; une règle
- * déjà écrite reste, comme dans la toile : une limite ne se perd jamais d'un clic.
+ * Passer la question 6 revient aux limites sûres, comme la toile (O6-Regles, v270) : envoyer, payer, supprimer attendent
+ * votre accord ; une autre limite cochée se retire, une règle déjà écrite reste.
  */
 export function passerRegles(r: Reponses): Reponses {
   return { ...noterPassee(r, 6, true), regles: [...LIMITES_SURES] };
