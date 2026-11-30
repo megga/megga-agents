@@ -1,8 +1,8 @@
 # Phase 5 : l'atelier, compte rendu
 
-29 et 30.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Rien n'est fusionné ni déployé. Aucun accès à Neon, pas même en lecture : « Neon » est ici un Postgres local. Le banc n'est pas touché (la session de R45 l'emploie).
+29 et 30.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Fusionné dans `main` le 30.11.2026 (PR 276) et déployé le même jour, sur l'ordre de Julien, en « remplacer » (5.10). Aucun accès à Neon, pas même en lecture : « Neon » est ici un Postgres local. Le banc n'est pas touché (la session de R45 l'emploie).
 
-**État : l'atelier sur l'option B est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). Chaque ronde de corrections a ensuite été relue comme du code neuf, six fois, jusqu'à ne plus trouver que des défauts du journal (5.2 à 5.7) ; les cas restants, préexistants et très improbables, sont écrits (R56 à R59). L'essai sur le banc et la migration en production attendent l'accord de Julien (section 6). Les critères de sortie de la phase demandent la production : ils ne sont pas tenus (section 4).
+**État : l'atelier sur l'option B est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). Chaque ronde de corrections a ensuite été relue comme du code neuf, six fois, jusqu'à ne plus trouver que des défauts du journal (5.2 à 5.7) ; les cas restants, préexistants et très improbables, sont écrits (R56 à R59). L'essai sur le banc et la migration en production attendent l'accord de Julien (section 6). Le code est en production depuis le 30.11.2026 (5.10) ; la migration de l'atelier, pas avant le 03.12.2026 (R47). Les critères de sortie de la phase demandent la production : ils ne sont pas tenus (section 4).
 
 ## 1. Ce qui est fait
 
@@ -288,13 +288,32 @@ R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.m
 - **La complexité des e-mails du parrainage** : six rondes ont été nécessaires pour les tenir (une tâche par envoi, des essais espacés, les issues de la porte, la reprise des retraits). Chaque règle a son essai ; un changement à venir de ce code doit les relire tous (`tests/test_atelier_base.py`, les sections des relectures).
 - **Les ordres de livraison à deux abonnements** (R58, R59) : très improbables, mais un client peut y rester « parti » en payant, ou « actif » sans abonnement, jusqu'à ce que MEGGA le voie ; le journal le signale dans les cas trouvés.
 
+### 5.10 Le déploiement de la phase 5 (30.11.2026)
+
+Sur l'ordre exprès de Julien (« Oui, maintenant »), après l'annonce de ce que le déploiement ferait à Four Seasons Properties, à `megga-estates` et à l'atelier : chaque conteneur remplacé, une à deux minutes de coupure, aucune autre base que celle de l'atelier touchée. La PR 276 est fusionnée dans `main` à 9 h 58 UTC (`82f46b7f`), sa CI entièrement verte d'abord.
+
+**Ce qui tournait avant** (relevé à 10 h 00 UTC) : la porte étiquetée `eba868e284bf`, la correction de R46 déployée le matin même, le Worker seul ([phase-4.md](phase-4.md), 5.15) ; les applications de conteneurs inchangées depuis le 29.11.2026, sur l'image `790b1a055ce8` ; Four Seasons Properties et `megga-estates` allumés, sans alerte, leurs derniers relevés à 9 h 45.
+
+**Ce qui est parti.** `main` à `82f46b7f` : la phase 5. Onze fichiers de l'image avaient changé depuis son dernier déploiement (`atelier/`, `noyau/stockage.py`, `noyau/migration.py`) : « remplacer ». La version du schéma du noyau ne change pas, et ce qui change dans `noyau/stockage.py` ne sert qu'aux migrations et aux restaurations : les bases des clients ne sont pas touchées au démarrage.
+
+**Le flux** (run 46395870524, lancé à 10 h 00 UTC, « remplacer ») : les essais de la porte, aucune migration de l'annuaire, puis `wrangler deploy`. La nouvelle image (`sha256:aa7c96a45bd0…`) est posée sur les trois applications de conteneurs ; la porte étiquetée `82f46b7f79d0` sert 100 % du trafic dès 10 h 01 UTC. `scripts/apres_deploiement.sh` n'est pas lancé : il ajouterait une coupure ([deploiement.md](../deploiement.md)).
+
+**Le remplacement** (relevé toutes les 30 s) : à 10 h 03 UTC, les trois applications passent à zéro instance ; elles sont prêtes à 10 h 04 ; la veille relance une cellule à 10 h 05, l'atelier à 10 h 05, l'autre cellule à 10 h 06. Deux à trois minutes de coupure par cellule (R45 : « une à deux minutes, parfois plus »).
+
+**Vérifié**, sans adresse ni contenu affichés :
+- les trois applications de conteneurs sur la nouvelle version (mises à jour à 10 h 03 et 10 h 04 UTC) : Europe deux instances, l'atelier une, les États-Unis aucune ;
+- les premiers relevés sur la nouvelle image (révision `82f46b7f79d0`) : Four Seasons Properties à 10 h 18 UTC, `megga-estates` à 10 h 17, aucune panne sur 24 heures ; les deux cellules allumées, sans alerte ;
+- dix minutes d'écoute de la porte (de 10 h 02 à 10 h 12 UTC) : 31 événements, tous réussis, dont les évaluations des alertes et des recharges par l'atelier, au cron des 5 minutes ; aucune exception, erreur ni avertissement.
+
+**Pas vérifié** : ce que le premier démarrage de l'atelier a écrit dans `megga_atelier` (R52), faute d'accès à Neon depuis cette session. Ses évaluations réussies après sa relance montrent qu'il sert.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
-1. **Relire la PR, puis « Fusionne et déploie »**, avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
+1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
 2. **La question 23** (le tableau de bord de Stripe) : les genres reçus par le point d'accès, sa version d'API et celle du compte, la clé de l'atelier. À lire avant la migration.
 3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12.
 4. **L'index unique des références de recharge chez Neon** ([phase-2.md](phase-2.md), constat 12) : proposé de ne pas le poser (la base quitte Neon) ; la base de l'option B l'a dès sa création, et `droits_neon.py … lire` compte les doublons avant le gel. À poser seulement si tu préfères (une écriture de plus chez Neon).
 5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé et déployé (PR 269).
-6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47) ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel.
+6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47), donc pas avant le 03.12.2026 à 10 h UTC ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel.
 7. **R54** : la console n'enverra le statut que s'il a changé (phase 6).
 8. **R58 et R59** (des ordres de livraison très improbables : deux abonnements payés ; ou une facture payée après la résiliation de son abonnement) : la refonte proposée par la relecture (le statut gardé par abonnement, le garde des dates seulement entre événements d'un même abonnement ou contre un geste de MEGGA, la résiliation posée avec le lien qu'elle défait), dans une PR à part après celle-ci, ou rien de plus que le journal et la console de MEGGA.
