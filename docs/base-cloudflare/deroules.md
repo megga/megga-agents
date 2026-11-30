@@ -410,6 +410,7 @@ Plan, 6.4 ; [phase-5.md](phase-5.md) ; ADR-019 et ADR-020. Le même déroulé qu
 - **Au moins trois jours depuis ce premier démarrage** (R47) : le rattrapage ne relit jamais un événement créé avant lui, et Stripe relivre un événement pendant trois jours au plus. Ce premier démarrage a eu lieu le 30.11.2026 vers 10 h 05 UTC : pas avant le 03.12.2026 à 11 h 05 UTC (trois jours et une heure, la marge du code).
 - Le rattrapage marche déjà sur Neon : `porte "$PORTE/atelier/stripe/rattrapage"` doit dire `"rattrape": true` (ou `"erreur"` avec la raison ; une clé sans droit sur les événements le dit, R49). La clé restreinte de l'atelier doit avoir le droit de lire les événements (« Events », en lecture) : le 30.11.2026, elle ne l'avait pas (403). Le rattrapage ne se refait qu'au démarrage : après un changement de la clé, relancer l'atelier (un gel, puis un dégel), puis relire.
 - Les deux exemplaires hors ligne de la clé privée des sauvegardes (déroulé 2, question 7 du plan) : l'atelier est la première cellule de production qui porte de vraies données.
+- Le relais des alertes de l'atelier en service (question 24, [phase-5.md](phase-5.md), 5.12) : `GET /admin/atelier/base` dit `"relais": {"actif": true, …}`, et le courriel d'essai (`POST /admin/atelier/relais/essai`) est arrivé.
 - L'adresse de l'atelier est la directe (sans « -pooler »), comme pour une cellule (déroulé 11, étape 1).
 - **Aucun déploiement pendant un service de l'atelier** (la copie, la vérification, le retour arrière, une restauration) : un déploiement qui change l'image remplace le conteneur (R45), et le service échoue, sans perte, l'atelier restant gelé. Ou la question 20 tranchée avant.
 
@@ -469,7 +470,7 @@ porte "$PORTE/atelier/stripe/rattrapage"
 
 ### 5. Surveiller 24 heures
 
-Comme au déroulé 11 : `GET /admin/atelier/base`, champ `surveillance` ; un export juste après le dégel, puis chaque heure ; ensuite l'export de chaque nuit (`exports`). L'atelier dort entre deux requêtes : son alarme ne le réveille que pour un export dû. **Personne n'est prévenu d'une alerte de la base de l'atelier** (R53, question 24) : ses alertes restent dans son objet, et les règles d'alerte ne lisent que les clients. Pendant les 24 heures, lire soi-même `GET /admin/atelier/base` (champs `alertes` et `surveillance`) à chaque heure, avec `porte "$PORTE/atelier/stripe/rattrapage"`.
+Comme au déroulé 11 : `GET /admin/atelier/base`, champ `surveillance` ; un export juste après le dégel, puis chaque heure ; ensuite l'export de chaque nuit (`exports`). L'atelier dort entre deux requêtes : son alarme ne le réveille que pour un export dû. Les règles d'alerte ne lisent que les clients : **les alertes de la base de l'atelier passent par son relais** (question 24, [phase-5.md](phase-5.md), 5.12), un courriel à MEGGA par genre, puis à sa levée, et l'alerte `injoignable` après 15 minutes sans réponse au déclencheur. Le relais ne voit pas ce que l'atelier ne mesure pas (ni l'écart de recopie, ni la taille, ni le disque : R53). Pendant les 24 heures, lire aussi soi-même `GET /admin/atelier/base` (champs `alertes`, `surveillance` et `relais`) à chaque heure, avec `porte "$PORTE/atelier/stripe/rattrapage"`.
 
 ### 6. Le retour arrière
 

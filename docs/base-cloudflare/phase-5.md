@@ -324,11 +324,35 @@ Sur l'ordre exprès de Julien (« Oui, maintenant »), après l'annonce de ce qu
 7. **Les deux exemplaires hors ligne de la clé privée des sauvegardes** (R28, question 7) : exigés avant la première cellule de production qui porte de vraies données, ici l'atelier. Rien ne les dit faits : à confirmer par Julien avant le gel.
 8. **R54** : en phase 6 (la console).
 
+### 5.12 Le relais des alertes de l'atelier (question 24, 30.11.2026)
+
+**Pourquoi** : les règles d'alerte de l'atelier ne lisent que les clients, et l'atelier ne peut pas se prévenir lui-même quand il est arrêté ou gelé (R53). Une restauration ou une migration ratée le laisserait gelé sans bruit, et le déclencheur n'évaluerait plus les alertes des clients ni les recharges.
+
+**Ce qui est fait** (la porte seule ; `porte/src/alertes.js`, `porte/src/agent.js`, `porte/src/index.js`) :
+- à chaque passe du déclencheur (5 minutes), après l'évaluation des alertes, l'objet de l'atelier envoie lui-même à MEGGA, par la liaison de courriel de la porte, les alertes de sa base : une fois par genre tant qu'il reste en cours, puis une fois quand il est levé. L'objet répond même quand le conteneur est arrêté ou gelé ;
+- un genre de plus, `injoignable` : l'atelier sans réponse à son déclencheur depuis 15 minutes (une évaluation sans réponse après 2 minutes compte comme un échec ; un gel aussi). Seule une évaluation réussie le lève, pas un simple démarrage du conteneur ;
+- l'adresse se pose par `PUT /admin/atelier/relais` (`{"a": …}`), rangée dans l'objet et jamais rendue ; une adresse vide la retire ; `POST /admin/atelier/relais/essai` envoie un courriel d'essai ; `GET /admin/atelier/base` dit si le relais est actif (champ `relais`), les genres signalés et l'état du déclencheur ;
+- le courriel dit le genre, le message technique et l'heure de chaque alerte, le gel s'il y en a un, les genres levés : jamais un contenu, une adresse ou un secret. Un envoi refusé se reprend à la passe suivante. Sans adresse, rien ne part et rien ne change.
+
+**Essais** : 9 essais nouveaux (`porte/test/relais.test.js`) et celui du déclencheur repris ; la porte, 267 sur 267. Huit mutants du relais, tous tués : `injoignable` levé par un démarrage, un envoi refusé marqué comme parti, deux passes ensemble sans verrou, le seuil de 15 minutes ignoré, le déclencheur sans relais, les levées jamais dites, une adresse non vérifiée, une passe sans évaluation comptée comme un échec.
+
+**Reste** : l'atelier n'a toujours pas de relevé de sa base (ni l'écart de recopie, ni la taille, ni le disque) : sans lui, ces alertes n'existent pas pour l'atelier ; l'âge du dernier export, lui, est jugé par son alarme (`base_export`). Le relevé demanderait de changer l'image (un déploiement en « remplacer ») : pas avant la migration.
+
+**Pour le mettre en service**, sur l'ordre de Julien : la fusion, puis un déploiement en « garder » (le Worker seul ; aucun conteneur touché) ; puis Julien pose l'adresse, saisie en masqué, et l'essai :
+
+```bash
+read -rs -p "Adresse des alertes : " A && echo && printf '{"a":"%s"}' "$A" | porte -X PUT -H "content-type: application/json" --data @- "$PORTE/admin/atelier/relais"; unset A
+```
+
+```bash
+porte -X POST "$PORTE/admin/atelier/relais/essai"
+```
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
 2. **La question 23** (le tableau de bord de Stripe) : les genres reçus par le point d'accès, sa version d'API et celle du compte, la clé de l'atelier. **Lu le 30.11.2026** : les cinq genres, en version `2026-05-27.dahlia` ; la clé ne peut pas lire les événements (R49). **Décidé** : Julien lui ajoute ce droit, puis l'atelier est relancé (5.11).
-3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12. **Décidé le 30.11.2026** : le relais par la porte, avant la migration (5.11).
+3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12. **Décidé le 30.11.2026** : le relais par la porte, avant la migration (5.11). **Construit** : 5.12.
 4. **L'index unique des références de recharge chez Neon** ([phase-2.md](phase-2.md), constat 12) : proposé de ne pas le poser (la base quitte Neon) ; la base de l'option B l'a dès sa création, et `droits_neon.py … lire` compte les doublons avant le gel. **Décidé le 30.11.2026** : pas posé.
 5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé et déployé (PR 269). **Décidé le 30.11.2026** : oui, les 1er et 2 décembre (5.11).
 6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47), donc pas avant le 03.12.2026 à 10 h UTC ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel. **Décidé le 30.11.2026** : le jeudi 03.12, pas avant 11 h 05 UTC, vers 14 h UTC ; Thomas prévenu au moins (5.11). La migration se fait sur l'ordre exprès de Julien, après l'annonce de ce qu'elle fera.

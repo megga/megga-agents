@@ -195,7 +195,7 @@ test("le courriel du relais : des genres, des messages et des heures, sans tiret
   const long = courrielDuRelais({ nouvelles: Array.from({ length: 40 }, (_, i) => alerte(`genre_${i}`, "m".repeat(200))) });
   assert.ok(long.texte.length <= 4000);
   assert.equal(heureUtc(T0), "03.12.2026, 14 h 00 UTC");
-  for (const t of [c.sujet, c.texte]) assert.ok(!/[—–·]/.test(t));
+  for (const t of [c.sujet, c.texte]) assert.ok(!/[\u2014\u2013\u00b7]/.test(t));
 });
 
 test("le déclencheur : le relais après l'évaluation, avec son statut ; sans réponse, un échec après l'attente", async () => {
