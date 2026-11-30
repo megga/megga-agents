@@ -27,3 +27,15 @@ export const FIL =
   "min-h-0 flex-1 overflow-y-auto px-6 pt-10 pb-4 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] @max-[700px]:px-4 @max-[700px]:pt-2 @max-[700px]:pb-3";
 export const COLONNE = "mx-auto flex max-w-[720px] flex-col gap-[22px] @max-[700px]:gap-[18px]";
 export const CARTE_FIL = "ml-[42px] flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:ml-0 @max-[700px]:p-3.5";
+
+/** Les Réglages (la toile, Reglages : .r-groupe, .r-carte, .r-ligne, .r-txt, .r-petit) : un groupe et son titre, sa carte, une ligne. */
+export const GROUPE = "flex w-full flex-col gap-2";
+export const GROUPE_TITRE = "m-0 ml-3.5 text-[13px] leading-[18px] font-medium text-c-texte-3";
+export const R_CARTE = "flex flex-col gap-0.5 rounded-[18px] bg-c-carte p-1.5 text-c-texte";
+export const R_LIGNE = "flex min-h-14 flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-xl py-2 pr-2.5 pl-3";
+export const R_TXT = "flex min-w-0 flex-1 flex-col text-[14.5px] leading-[21px] text-c-texte";
+export const R_VAL = "text-[13px] leading-[19px] text-c-texte-2";
+/** Le petit bouton d'une ligne : gris ; plein (le bleu) ; rouge (le texte d'un geste qui détruit). */
+const PETIT = "inline-flex h-9 flex-none items-center justify-center gap-1.5 rounded-full border-0 bg-c-champ-5 px-3 text-[14px] font-medium whitespace-nowrap no-underline hover:bg-c-trait disabled:opacity-40";
+export const R_PETIT = `${PETIT} text-c-texte`;
+export const R_PETIT_ROUGE = `${PETIT} text-c-rouge`;

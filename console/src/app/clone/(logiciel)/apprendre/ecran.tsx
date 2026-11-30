@@ -111,7 +111,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
       case "sources":
         return { val: dQ, bouton: A.sources, lien: "/clone/sources" };
       default:
-        return { val: A.boite, bouton: A.connecter, lien: "/clone/comptes", bleu: true };
+        return { val: A.boite, bouton: A.connecter, lien: "/clone/reglages/applications", bleu: true };
     }
   })();
   // L'autre voie, quand elle est ouverte : les questions, ou le jeu.

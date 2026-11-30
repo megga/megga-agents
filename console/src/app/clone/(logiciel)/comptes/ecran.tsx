@@ -1,13 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { type EtatAccueil, fournisseurDe, SERVICES } from "@/lib/clone-accueil";
 import { TC } from "@/lib/textes-clone";
 import { BrancherCompte, cadre, Confirmer, CONTOUR, lireJson, poster } from "../gestes";
 
 export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour: "refuse" | "erreur" | null }) {
-  const router = useRouter();
   const [etat, setEtat] = useState<EtatAccueil>(initial);
   const [ouvert, setOuvert] = useState(false);
   // Un refus chez Google quand un compte est déjà branché : c'est l'autorisation d'agir qui a été refusée (lot C4.2), pas le compte.
@@ -22,8 +20,8 @@ export function EcranComptes({ initial, retour }: { initial: EtatAccueil; retour
   }, []);
   // Le retour de Google lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
-    if (retour) router.replace("/clone/comptes");
-  }, [retour, router]);
+    if (retour) window.history.replaceState(null, "", "/clone/reglages/applications");
+  }, [retour]);
 
   // Un compte à rebrancher (l'autorisation retirée chez Google, lot C3.1) reste le compte de l'écran : on le rebranche, ou
   // on le débranche.

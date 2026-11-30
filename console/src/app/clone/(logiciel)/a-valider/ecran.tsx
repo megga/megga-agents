@@ -313,8 +313,9 @@ function CarteAValider({
         sansFacteur={
           <>
             {TS.sansFacteur}{" "}
-            <Link href="/clone/securite" className="font-medium text-c-texte hover:underline">
-              {TC.securite}
+            {/* La fenêtre se ferme en partant : les Réglages passent devant À valider, qui reste monté dessous. */}
+            <Link href="/clone/reglages/compte" className="font-medium text-c-texte hover:underline" onClick={() => setPreuve(false)}>
+              {TC.sectionsReglages.compte}
             </Link>
           </>
         }

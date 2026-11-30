@@ -101,7 +101,7 @@ export function CarteApp({
           <span className="text-[13px] text-c-texte-2">{sous}</span>
         </span>
         {(connectee || aRevoir) && (
-          <Link href="/clone/comptes" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
+          <Link href="/clone/reglages/applications" className="flex h-9 items-center rounded-full px-3 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-champ hover:text-c-texte">
             {TC.gerer}
           </Link>
         )}

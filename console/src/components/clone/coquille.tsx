@@ -83,14 +83,17 @@ function useAValider(chemin: string): number | null {
 }
 
 export function Coquille({
+  prenom,
   police,
-  moi,
+  reglages,
   children,
 }: {
+  /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
+  prenom: string;
   /** Les classes de la police (Poppins), posées aussi sur html pour les fenêtres. */
   police: string;
-  /** Le titulaire, en bas de la barre : ce qui s'ouvre quand on le touche (ses réglages). */
-  moi: React.ReactNode;
+  /** Les Réglages ouverts par-dessus l'écran en cours (route interceptée), sinon rien. */
+  reglages: React.ReactNode;
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
@@ -159,9 +162,19 @@ export function Coquille({
                 </span>
               </Link>
             </div>
-            <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">{moi}</div>
+            <div className="flex-none px-2.5 pt-2 pb-3 group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:px-2.5">
+              <Link
+                href="/clone/reglages"
+                aria-label={`${prenom}, ${TC.reglages}`}
+                aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
+                className={`${MOI} ${chemin.startsWith("/clone/reglages") ? "bg-c-champ" : ""}`}
+              >
+                <CarteMoi prenom={prenom} />
+              </Link>
+            </div>
           </nav>
           <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${liste ? "@max-[700px]:hidden" : ""}`}>{children}</main>
+          {reglages}
           <nav aria-label={TC.navigation} className="hidden h-[68px] flex-none bg-c-barre px-1 pb-[env(safe-area-inset-bottom)] @max-[700px]:flex">
             <BoutonBas
               nom={TC.conversations}

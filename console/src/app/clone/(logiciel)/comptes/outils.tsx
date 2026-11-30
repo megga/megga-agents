@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { OutilVu, ServeurOutils } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
@@ -57,7 +56,6 @@ function Outils({ titre, outils }: { titre: string; outils: OutilVu[] }) {
 }
 
 export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; retour: "branche" | "refuse" | "erreur" | null }) {
-  const router = useRouter();
   const [liste, setListe] = useState(initial);
   const [geste, setGeste] = useState<Geste | null>(null);
   // La fenêtre garde son texte le temps de se fermer.
@@ -66,8 +64,8 @@ export function SectionOutils({ initial, retour }: { initial: ServeurOutils[]; r
   const [note, setNote] = useState<string | null>(retour === "refuse" ? TC.outilRefuse : retour === "erreur" ? TC.erreurGenerale : null);
   // Le retour de l'éditeur lu une fois : l'adresse redevient celle de l'écran.
   useEffect(() => {
-    if (retour) router.replace("/clone/comptes");
-  }, [retour, router]);
+    if (retour) window.history.replaceState(null, "", "/clone/reglages/applications");
+  }, [retour]);
   const relire = async () => {
     const l = await lireJson<ServeurOutils[]>("/api/clone/outils/liste");
     if (l) setListe(l);

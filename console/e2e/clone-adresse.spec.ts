@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { connexion } from "./connexion";
+import { fenetre } from "./fenetre";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un compte sans clé ni application, depuis Sécurité. Un code à
 // l'adresse actuelle, la nouvelle adresse, son code, la confirmation ; la vraie porte change l'annuaire et l'instance. Puis la
@@ -28,7 +29,7 @@ const codeA = async (a: string, sauf?: string) =>
   (await recu(a, (t) => { const c = t.match(/\d{6}/)?.[0]; return !!c && c !== sauf; })).match(/\d{6}/)![0];
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -89,11 +90,11 @@ test("changer de courriel : deux codes, la confirmation, puis la connexion avec 
   expect(await recu(AVANT, (t) => t.includes("utilise maintenant"))).toContain("n***@exemple.ch");
 
   // Sécurité montre la nouvelle adresse ; la connexion se fait avec elle, plus avec l'ancienne.
-  await page.getByRole("link", { name: "Sécurité" }).click();
+  await page.getByRole("region", { name: "Changer d'e-mail" }).getByRole("link", { name: "Compte et sécurité" }).click();
   await expect(page.getByText(APRES)).toBeVisible();
   await page.goto(`${APP}/clone`);
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await page.getByRole("menuitem", { name: "Se déconnecter" }).click();
+  await page.getByRole("link", { name: "Réglages" }).click();
+  await page.getByRole("dialog", { name: "Réglages" }).getByRole("button", { name: "Se déconnecter" }).click();
   await confirmer(page, "Se déconnecter");
   await expect(page).toHaveURL(/\/connexion$/);
   expect(await connexion(page, AVANT, MOT_DE_PASSE)).toBe(401);

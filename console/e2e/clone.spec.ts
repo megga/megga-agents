@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08) : une personne qui n'a jamais vu le produit
 // s'inscrit, fait connaissance avec l'agent d'accueil, accepte une mission, branche Gmail elle-même (le faux Google),
@@ -38,7 +39,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  await page.getByRole("dialog").getByRole("button", { name: action }).click();
+  await fenetre(page).getByRole("button", { name: action }).click();
 }
 
 test("de l'inscription au portrait et au premier compte branché, sans aide, en moins de 15 minutes", async ({ page }) => {

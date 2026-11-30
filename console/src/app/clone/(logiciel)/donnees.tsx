@@ -156,8 +156,8 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
         sansFacteur={
           <>
             {TS.sansFacteur}{" "}
-            <Link href="/clone/securite" className="font-medium text-c-texte hover:underline">
-              {TC.securite}
+            <Link href="/clone/reglages/compte" className="font-medium text-c-texte hover:underline">
+              {TC.sectionsReglages.compte}
             </Link>
           </>
         }

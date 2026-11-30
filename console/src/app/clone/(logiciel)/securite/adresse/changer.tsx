@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Erreur } from "@/components/clone/erreur";
+import { useAllerDansReglages } from "@/components/clone/reglages";
 import { BOUTON, CHAMP, ETIQUETTE } from "@/components/clone/styles";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,7 @@ function Actions({ children }: { children: React.ReactNode }) {
 
 export function ChangerAdresse({ actuelle, facteurs }: { actuelle: string; facteurs: Facteurs }) {
   const router = useRouter();
+  const aller = useAllerDansReglages();
   const [etape, setEtape] = useState<Etape>("debut");
   const [code, setCode] = useState("");
   const [nouvelle, setNouvelle] = useState("");
@@ -116,7 +118,7 @@ export function ChangerAdresse({ actuelle, facteurs }: { actuelle: string; facte
           <p className="m-0 text-[15px] text-c-texte-2">{TC.adresseDebut(actuelle)}</p>
           <Erreur texte={erreur} />
           <Actions>
-            <button type="button" disabled={envoi} className={ANNULER} onClick={() => router.push("/clone/securite")}>
+            <button type="button" disabled={envoi} className={ANNULER} onClick={() => aller("/clone/reglages/compte")}>
               {TC.annuler}
             </button>
             <button type="button" disabled={envoi} className={BOUTON} onClick={() => void commencer()}>
@@ -162,7 +164,7 @@ export function ChangerAdresse({ actuelle, facteurs }: { actuelle: string; facte
           <p className="m-0 text-[15px] font-medium text-c-texte">{TC.adresseConfirmer(actuelle, nouvelle)}</p>
           <Erreur texte={erreur} />
           <Actions>
-            <button type="button" disabled={envoi} className={ANNULER} onClick={() => router.push("/clone/securite")}>
+            <button type="button" disabled={envoi} className={ANNULER} onClick={() => aller("/clone/reglages/compte")}>
               {TC.annuler}
             </button>
             <button type="button" disabled={envoi} className={BOUTON} onClick={() => void confirmer()}>

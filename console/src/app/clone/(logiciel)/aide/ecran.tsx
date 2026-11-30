@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { TC } from "@/lib/textes-clone";
-import { cadre, CONTOUR } from "../gestes";
 
-// L'écran Aide, comme la toile : une ligne par geste, son nom à gauche, le bouton à droite.
+// Réglages, Aide, comme la toile : une ligne par geste, son nom à gauche, son petit bouton à droite.
 
 function Ligne({ texte, valeur, children }: { texte: string; valeur?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[14.5px] leading-[21px] text-c-texte">{texte}</span>
-        {valeur && <span className="font-mono text-[13px] tracking-wide text-c-texte-2 select-all">{valeur}</span>}
+    <div className={R_LIGNE}>
+      <span className={R_TXT}>
+        {texte}
+        {valeur && <span className={`${R_VAL} font-mono tracking-wide select-all`}>{valeur}</span>}
       </span>
       {children}
     </div>
@@ -33,17 +33,17 @@ export function EcranAide({ identifiant, contact }: { identifiant: string; conta
   return (
     <>
       {contact && (
-        <section className={cadre(false)} data-testid="aide-ecrire">
+        <section className={R_CARTE} data-testid="aide-ecrire">
           <Ligne texte={TC.aideEcrireAMegga}>
-            <a href={`mailto:${contact}`} className={CONTOUR + " inline-flex items-center"}>
+            <a href={`mailto:${contact}`} className={R_PETIT}>
               {TC.aideEcrire}
             </a>
           </Ligne>
         </section>
       )}
-      <section className={cadre(false)} data-testid="aide-support">
+      <section className={R_CARTE} data-testid="aide-support">
         <Ligne texte={TC.identifiantSupport} valeur={identifiant}>
-          <button type="button" className={CONTOUR} onClick={() => void copier()}>
+          <button type="button" className={R_PETIT} onClick={() => void copier()}>
             {copie ? TC.copie : TC.copier}
           </button>
           <span role="status" className="sr-only">{copie ? TC.copie : ""}</span>

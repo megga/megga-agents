@@ -1,23 +1,8 @@
-import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
-import { auClone } from "@/lib/clone";
-import { gardeClone } from "@/lib/clone-garde";
-import { utilisationDe } from "@/lib/clone-utilisation";
-import { TC } from "@/lib/textes-clone";
-import { EcranUtilisation } from "./ecran";
+import { redirect } from "next/navigation";
 
-// Utilisation (docs/clone-agent/25) : les crédits de la période, jour par jour, par application et par agent, d'après la
-// toile du logiciel (Réglages, Utilisation).
+// Utilisation est une section des Réglages (lot 5 de l'audit) : l'adresse d'avant y mène.
 export default async function PageUtilisation() {
-  const e = await gardeClone();
-  const u = await auClone<unknown>(e.lien.titulaire, "/utilisation")
-    .then(utilisationDe)
-    .catch(() => null);
-  return (
-    <>
-      <EnTeteEcran titre={TC.utilisation.titre} large />
-      <CorpsEcran large>{u ? <EcranUtilisation u={u} /> : <p role="alert" className="text-[14px] text-muted-ink">{TC.erreurGenerale}</p>}</CorpsEcran>
-    </>
-  );
+  redirect("/clone/reglages/utilisation");
 }
 
 export const instant = false;

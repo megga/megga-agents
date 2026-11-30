@@ -5,6 +5,7 @@ import { optionsAuth, sessionDeClonePermise } from "@/lib/auth";
 import { POST as demanderCode } from "@/app/api/clone/code/route";
 import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import PageAide from "@/app/clone/(logiciel)/aide/page";
+import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
@@ -192,22 +193,28 @@ describe("l'inscription d'un clone", () => {
     await expect(gardeClone()).rejects.toThrow("redirect:/clone/inscription");
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
     expect(await gardeClone()).toMatchObject({ etape: "pret", deuxFacteurs: false });
-    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy(); // proposée, pas imposée
+    const compte = () => ContenuReglages({ chemin: ["compte"], recherche: {}, pleinePage: true });
+    expect(await compte()).toBeTruthy(); // proposée, pas imposée
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: true } };
     expect(await gardeClone()).toMatchObject({ etape: "pret", prenom: "Ondine", lien: { titulaire: "t1" }, deuxFacteurs: true });
-    // Posée ou non, Sécurité reste ouverte : les clés d'accès et la double authentification s'y gèrent.
-    expect(await PageSecuriteClone({ searchParams: Promise.resolve({}) } as never)).toBeTruthy();
+    // Posée ou non, Compte et sécurité reste ouvert : les clés d'accès et la double authentification s'y gèrent.
+    expect(await compte()).toBeTruthy();
+    // L'adresse d'avant y mène, avec le retour d'un fournisseur (Comptes liés), que Better Auth y envoie toujours.
+    await expect(PageSecuriteClone({ searchParams: Promise.resolve({ lie: "google" }) } as never)).rejects.toThrow("redirect:/clone/reglages/compte?lie=google");
   });
 
   it("Aide : l'identifiant de support, tiré à la première visite, puis le même (lot 4 de l'audit)", async () => {
-    await expect(PageAide()).rejects.toThrow("redirect:/connexion");
+    const aide = () => ContenuReglages({ chemin: ["aide"], recherche: {}, pleinePage: false });
+    await expect(aide()).rejects.toThrow("redirect:/connexion");
+    // L'adresse d'avant mène à la section des Réglages.
+    await expect(PageAide()).rejects.toThrow("redirect:/clone/reglages/aide");
     etat.session = { user: { id: "u1", name: "Ondine", twoFactorEnabled: false } };
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES ('u1', 't1', 'europe', 'x')");
-    expect(await PageAide()).toBeTruthy();
+    expect(await aide()).toBeTruthy();
     const lu = async () => (await etat.db.tous<{ identifiant: string }>("SELECT identifiant FROM clone_support WHERE utilisateur = 'u1'")).map((l) => l.identifiant);
     const [identifiant] = await lu();
     expect(identifiant).toMatch(/^MG-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/);
-    await PageAide();
+    await aide();
     expect(await lu()).toEqual([identifiant]);
   });
 
