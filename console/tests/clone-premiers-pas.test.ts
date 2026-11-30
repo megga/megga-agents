@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { NOMBRE_INTEGRATIONS } from "@/components/clone/premiers-pas/outils";
 import {
   AVATAR,
   avatarValide,
@@ -6,13 +10,24 @@ import {
   cleReponses,
   DUREE_MS,
   etapeDe,
+  chercher,
+  compacte,
+  CORVEES,
+  type Corvee,
+  FAMILLES,
+  ID_OUTIL,
+  LIMITES_SURES,
   lireReponses,
   noterPassee,
   oublierPremiersPas,
   perimees,
+  milliers,
+  passerRegles,
+  pourVous,
   precedente,
   purgerPerimees,
   question,
+  REGLES,
   suivante,
   vides,
 } from "@/lib/clone-premiers-pas";
@@ -21,14 +36,46 @@ import { TC } from "@/lib/textes-clone";
 // L'onboarding du clone (lot 6) : les réponses gardées dans le navigateur, relues sans confiance, et le passage d'un écran à
 // l'autre.
 
+
+/** Les identifiants retirés du catalogue, en empreintes (sha256, 16 premiers caractères). */
+const INTERDITS = new Set(["0bb9de1b4e0c41ad", "10246bec2acecc72", "1482ed8cb020657c", "1addfc7201a8cb5d", "20d03b49f4243f7e", "2afda9d3420b7d7c", "2e3feb56f9c44125", "31d1b3d540ecf852", "36559dbb5a19a736", "3aa96e1e7c0afce9", "51ffdbdfb1f47f09", "59de2fe6bbcefc57", "5d72436256ada538", "64c1d2e9654377e5", "6f7ac1823da81d2e", "71e6d3836a653d5b", "72e8088a05b38ae3", "76e3c7bfe641ea12", "7d3194f79e645c42", "7f871cbf905f6e0c", "86b3f5bfc9b5d3f7", "98e3aa01fc64e00f", "9e365138bc2227d9", "add92b9cde2bdbf3", "ae679821f0649c15", "b207a34b47f7e932", "b23b068c8142639b", "b93006774cbdd4b2", "bbbb6b746b182bdf", "c92b65b13278b26f", "cdfddae0790110a0", "d1e75aca758154ee", "d44dcb440c54129b", "d53f78debfae1a1e", "e1517be14d06cdb7", "e26253ee9ba2b3be", "e5f29dca60cd4157", "e853b4e183ed0870", "ea3a5cbfec3a098b", "ebf5bcd5ff74022c", "f8849d864257947c", "f9afaef173eda770", "ff1028b517da85bd"]);
+
 describe("les réponses gardées", () => {
   it("partent de zéro : rien de prérempli, Nilo coché d'avance, la question 1", () => {
-    expect(vides()).toEqual({ etape: "1", clone: { mascotte: "Nilo" }, nomAvatar: "", travail: "", corvees: [], corveeAutre: "", passees: [] });
+    expect(vides()).toEqual({
+      etape: "1",
+      clone: { mascotte: "Nilo" },
+      nomAvatar: "",
+      travail: "",
+      corvees: [],
+      corveeAutre: "",
+      outils: [],
+      longueur: "courts",
+      adresse: "selon",
+      exemple: "",
+      regles: ["envoyer_message", "payer", "supprimer"],
+      regleAutre: "",
+      passees: [],
+    });
     for (const brut of [null, undefined, "", "{", "null", "[]", "42", '"texte"']) expect(lireReponses(brut), String(brut)).toEqual(vides());
   });
 
   it("se relisent telles qu'elles ont été gardées", () => {
-    const r = { etape: "3", clone: { mascotte: "Zephi" }, nomAvatar: "Lou", travail: "Graphiste", corvees: ["envoyer_devis", "relancer_factures"], corveeAutre: "Mes notes", passees: [2] };
+    const r = {
+      etape: "6",
+      clone: { mascotte: "Zephi" },
+      nomAvatar: "Lou",
+      travail: "Graphiste",
+      corvees: ["envoyer_devis", "relancer_factures"],
+      corveeAutre: "Mes notes",
+      outils: ["gmail", "notion"],
+      longueur: "detailles",
+      adresse: "vous",
+      exemple: "Bonjour Julie,",
+      regles: ["payer", "repondre_week_end"],
+      regleAutre: "Jamais après 20 heures",
+      passees: [2],
+    };
     expect(lireReponses(JSON.stringify(r))).toEqual(r);
     const a = { ...r, clone: { avatar: true, nom: "Lou" } };
     expect(lireReponses(JSON.stringify(a)).clone).toEqual({ avatar: true, nom: "Lou" });
@@ -43,6 +90,11 @@ describe("les réponses gardées", () => {
         corvees: ["envoyer_devis", "pirater", 3, "envoyer_devis"],
         corveeAutre: "x".repeat(900),
         passees: [1, 2, 2, 7, "3", 6.5, 6],
+        outils: ["gmail", "Gmail", "../x", "gmail", 4, "a".repeat(61)],
+        longueur: "fleuve",
+        adresse: "toi",
+        exemple: 7,
+        regles: ["payer", "tout_faire"],
       }),
     );
     expect(r.etape).toBe("1");
@@ -51,6 +103,11 @@ describe("les réponses gardées", () => {
     expect(r.corvees).toEqual(["envoyer_devis"]);
     expect(r.corveeAutre).toHaveLength(500);
     expect(r.passees).toEqual([2, 6]);
+    expect(r.outils).toEqual(["gmail"]);
+    expect([r.longueur, r.adresse, r.exemple]).toEqual(["courts", "selon", ""]);
+    expect(r.regles).toEqual(["payer"]);
+    // Aucune limite cochée reste un choix : il se relit tel quel.
+    expect(lireReponses(JSON.stringify({ regles: [] })).regles).toEqual([]);
     // Un avatar sans prénom n'est pas un clone : on revient à la mascotte par défaut.
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "   " } })).clone).toEqual({ mascotte: "Nilo" });
     expect(lireReponses(JSON.stringify({ clone: { avatar: true, nom: "N".repeat(80) } })).clone).toEqual({ avatar: true, nom: "N".repeat(40) });
@@ -59,7 +116,7 @@ describe("les réponses gardées", () => {
 
 describe("le passage d'un écran à l'autre", () => {
   it("compte 1 bis comme la question 1, pour la barre", () => {
-    expect(["1", "1b", "2", "3"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3]);
+    expect(["1", "1b", "2", "3", "4", "5", "6"].map((e) => question(e as "1"))).toEqual([1, 1, 2, 3, 4, 5, 6]);
   });
 
   it("revient au choix du clone depuis l'avatar et depuis la question 2", () => {
@@ -67,18 +124,28 @@ describe("le passage d'un écran à l'autre", () => {
     expect(precedente("1b")).toBe("1");
     expect(precedente("2")).toBe("1");
     expect(precedente("3")).toBe("2");
+    expect(precedente("6")).toBe("5");
   });
 
   it("va à la question 2 après le choix ou l'avatar ; rien après la dernière question codée", () => {
     expect(suivante("1")).toBe("2");
     expect(suivante("1b")).toBe("2");
     expect(suivante("2")).toBe("3");
-    expect(suivante("3")).toBeNull();
+    expect(suivante("5")).toBe("6");
+    expect(suivante("6")).toBeNull();
   });
 
   it("lit l'écran de l'adresse seulement s'il existe", () => {
     expect(etapeDe("1b")).toBe("1b");
     for (const v of [null, undefined, "", "7", "1B", "2 "]) expect(etapeDe(v), String(v)).toBeNull();
+  });
+
+  it("garde les limites sûres quand on passe la question 6, et la règle écrite", () => {
+    const r = passerRegles({ ...vides(), regles: ["accepter_rdv"], regleAutre: "Jamais le dimanche" });
+    expect(r.regles).toEqual([...LIMITES_SURES]);
+    expect(r.regleAutre).toBe("Jamais le dimanche");
+    expect(r.passees).toEqual([6]);
+    expect(LIMITES_SURES.every((x) => REGLES.includes(x))).toBe(true);
   });
 
   it("note une question passée, puis répondue", () => {
@@ -148,7 +215,63 @@ describe("ce que le navigateur garde", () => {
       expect(avatarValide(v), String(v).slice(0, 40)).toBe(false);
   });
 
-  it("a un texte pour chaque corvée", () => {
+  it("propose « Pour vous » d'après les corvées, puis la liste de la toile, seize au plus et sans doublon", () => {
+    expect(pourVous([])).toEqual(["gmail", "googlecalendar", "notion", "stripe", "figma", "googledrive", "whatsapp", "instagram", "linkedin", "canva", "dropbox", "trello", "calendly", "zoom", "quickbooks", "docusign"]);
+    // Un outil par corvée, à tour de rôle : aucune corvée ne perd son premier outil.
+    const p = pourVous(["repondre_mails", "publier_reseaux"]);
+    expect(p.slice(0, 6)).toEqual(["gmail", "linkedin", "outlook", "instagram", "facebook", "canva"]);
+    expect(p).toHaveLength(16);
+    expect(new Set(p).size).toBe(16);
+    const toutes = pourVous([...CORVEES]);
+    expect(toutes.length).toBeLessThanOrEqual(16);
+    expect(toutes).toEqual(expect.arrayContaining(["gmail", "googlecalendar", "quickbooks", "stripe", "googledrive", "typeform", "shopify", "linkedin", "notion"]));
+  });
+
+  it("a un catalogue sain : des identifiants uniques et permis, chaque outil des familles et de « Pour vous » présent", () => {
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string; p?: number; k?: number }[];
+    expect(catalogue).toHaveLength(NOMBRE_INTEGRATIONS);
+    const ids = new Set(catalogue.map((e) => e.s));
+    expect(ids.size).toBe(catalogue.length);
+    expect(new Set(catalogue.map((e) => e.n)).size).toBe(catalogue.length);
+    for (const e of catalogue) {
+      expect(ID_OUTIL.test(e.s), e.s).toBe(true);
+      // Trois planches de 30 cases par rang : 31 rangs pour les deux grandes, 2 pour la petite (la première vue).
+      expect(e.p === undefined || ([0, 1, 2].includes(e.p) && Number.isInteger(e.k) && e.k! >= 0 && e.k! < (e.p === 2 ? 60 : 930)), e.s).toBe(true);
+      // Ni notre fournisseur d'intégrations, ni un fournisseur de modèles d'IA (leurs identifiants, en empreintes : le dépôt est
+      // public), ni le mot technique « MCP ».
+      expect(INTERDITS.has(createHash("sha256").update(e.s).digest("hex").slice(0, 16)), e.s).toBe(false);
+      expect(e.n, e.s).not.toMatch(/\bmcp\b/i);
+    }
+    for (const s of [...Object.values(FAMILLES).flat(), ...pourVous([...CORVEES]), ...pourVous([])]) expect(ids.has(s), s).toBe(true);
+    // La première vue (familles, « Pour vous ») ne prend que la petite planche : les grandes attendent « Toutes » ou une recherche.
+    const parId = new Map(catalogue.map((e) => [e.s, e]));
+    for (const c of [[], ...CORVEES.map((x) => [x])] as Corvee[][]) for (const s of pourVous(c)) expect(parId.get(s)?.p, s).toBe(2);
+    for (const s of Object.values(FAMILLES).flat()) expect(parId.get(s)?.p, s).toBe(2);
+  });
+
+  it("écrit les milliers avec l'insécable, et cherche sans espaces ni signes", () => {
+    expect(milliers(1837)).toBe("1\u00a0837");
+    expect(milliers(12)).toBe("12");
+    expect(milliers(1234567)).toBe("1\u00a0234\u00a0567");
+    expect(compacte("Quick Books")).toBe(compacte("QuickBooks"));
+    expect(compacte("Google-Drive")).toBe("googledrive");
+    expect(compacte("monday.com")).toBe("mondaycom");
+    expect(compacte("Réseaux")).toBe("reseaux");
+    const catalogue = JSON.parse(readFileSync(join(__dirname, "../src/components/clone/premiers-pas/outils/catalogue.json"), "utf8")) as { n: string; s: string }[];
+    const noms = (q: string) => chercher(catalogue, q).map((e) => e.n);
+    expect(noms("monday.com")).toContain("Monday");
+    expect(noms("https://www.cal.com/rdv")).toContain("Cal");
+    expect(noms("quick books")).toContain("QuickBooks");
+    expect(noms("google-drive")).toContain("Google Drive");
+    expect(noms("hub spot")).toContain("HubSpot");
+    expect(noms("customer.io")).toContain("Customer.io");
+    expect(noms(" .com ")).toEqual([]);
+    expect(noms("@@")).toEqual([]);
+  });
+
+  it("a un texte pour chaque corvée, chaque limite et chaque famille", () => {
+    for (const r of REGLES) expect(TC.premiersPas.regles[r]).toBeTruthy();
+    for (const f of [...Object.keys(FAMILLES), "pourVous", "toutes"] as const) expect(TC.premiersPas.famille[f as keyof typeof TC.premiersPas.famille]).toBeTruthy();
     for (const c of ["repondre_mails", "caler_rdv", "envoyer_devis", "relancer_factures", "ranger_factures", "formulaires", "suivre_commande", "resilier_abonnement", "publier_reseaux", "comptes_rendus", "preparer_reunions", "chercher_info"] as const)
       expect(TC.premiersPas.corvees[c]).toBeTruthy();
   });

@@ -12,14 +12,17 @@ import {
   etapeDe,
   lireReponses,
   noterPassee,
+  passerRegles,
   precedente,
   question,
+  type Regle,
   type Reponses,
   suivante,
 } from "@/lib/clone-premiers-pas";
 import { Cadre } from "./cadre";
 import { ecrire, lire, prevenir, suivre } from "./garde";
-import { Avatar, ChoixClone, Corvees, Travail } from "./questions";
+import { Outils } from "./outils";
+import { Avatar, ChoixClone, Corvees, Ecriture, Regles, Travail } from "./questions";
 import { SCENES } from "./scenes";
 
 // Le parcours de l'onboarding (lot 6 de l'audit) : un écran par question, dans une seule page. Les réponses sont gardées dans
@@ -85,8 +88,8 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
     pousser(e, etape);
   };
   /** La question finie (répondue ou passée) : l'écran d'après, ou, après la dernière question codée, le logiciel. */
-  const finir = (numero: number, passee: boolean) => {
-    const apres = noterPassee(r, numero, passee);
+  const finir = (numero: number, passee: boolean, n: Reponses = r) => {
+    const apres = noterPassee(n, numero, passee);
     const e = suivante(etape);
     if (e) return avancer(apres, e);
     garder(apres);
@@ -152,6 +155,50 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
           retour={retour}
           passer={() => finir(3, true)}
           continuer={() => finir(3, !r.corvees.length && !r.corveeAutre.trim())}
+        />
+      );
+      break;
+    }
+    case "4":
+      ecran = (
+        <Outils
+          scene={scene}
+          choisis={r.outils}
+          basculer={(o) => garder({ ...r, outils: r.outils.includes(o) ? r.outils.filter((x) => x !== o) : [...r.outils, o] })}
+          corvees={r.corvees}
+          retour={retour}
+          passer={() => finir(4, true)}
+          continuer={() => finir(4, !r.outils.length)}
+        />
+      );
+      break;
+    case "5":
+      ecran = (
+        <Ecriture
+          scene={scene}
+          longueur={r.longueur}
+          adresse={r.adresse}
+          exemple={r.exemple}
+          changer={(c) => garder({ ...r, ...c })}
+          retour={retour}
+          passer={() => finir(5, true)}
+          continuer={() => finir(5, false)}
+        />
+      );
+      break;
+    case "6": {
+      const basculer = (x: Regle) => garder({ ...r, regles: r.regles.includes(x) ? r.regles.filter((y) => y !== x) : [...r.regles, x] });
+      ecran = (
+        <Regles
+          scene={scene}
+          choisies={r.regles}
+          basculer={basculer}
+          autre={r.regleAutre}
+          ecrireAutre={(regleAutre) => garder({ ...r, regleAutre })}
+          retour={retour}
+          // « Passer » garde les limites sûres (envoyer, payer, supprimer attendent votre accord), sans fenêtre (toile v270).
+          passer={() => finir(6, true, passerRegles(r))}
+          creer={() => finir(6, false)}
         />
       );
       break;

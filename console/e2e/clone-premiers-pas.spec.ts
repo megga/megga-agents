@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// L'onboarding du clone (lot 6 de l'audit), questions 1 à 3 : choisir son clone (ou importer un avatar avec un prénom), son
-// travail, ses corvées. Les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend à la même
+// L'onboarding du clone (lot 6 de l'audit), les six questions : choisir son clone (ou importer un avatar avec un prénom), son
+// travail, ses corvées, ses outils parmi tout le catalogue, sa façon d'écrire, ses règles. Les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend à la même
 // question, la flèche de la carte et le bouton Précédent du navigateur reviennent en arrière sans rien perdre. Sur ordinateur
 // et sur téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
 
@@ -34,7 +34,7 @@ async function capture(page: Page, nom: string) {
 const titre = (page: Page) => page.getByRole("heading", { level: 1 });
 const barre = (page: Page) => page.getByRole("progressbar");
 
-test("les trois premières questions, gardées d'un écran à l'autre", async ({ page }) => {
+test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   test.setTimeout(4 * 60_000);
   const erreurs: string[] = [];
   page.on("pageerror", (e) => erreurs.push(e.message));
@@ -141,22 +141,92 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   await page.goForward();
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  await page.getByRole("button", { name: "Continuer" }).click();
+
+  // 4. Les outils : tout le catalogue, une recherche, des familles ; « Pour vous » part des corvées (les devis : QuickBooks).
+  await expect(titre(page)).toHaveText(/Quels outils utilisez-vous/);
+  await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
+  await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
+  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0739 intégrations/)).toBeVisible();
+  await page.getByLabel("Chercher une intégration").fill("quick books");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
+  await page.getByLabel("Chercher une intégration").fill("notion");
+  await page.getByRole("button", { name: "Notion", exact: true }).click();
+  await page.getByLabel("Chercher une intégration").fill("zzzz introuvable");
+  await expect(page.getByText("Aucune intégration à ce nom.")).toBeVisible();
+  await page.getByRole("radio", { name: "Compta" }).click();
+  await expect(page.getByLabel("Chercher une intégration")).toHaveValue("");
+  // La grille au clavier : un seul arrêt de Tab (la première tuile), les flèches pour circuler.
+  await expect(page.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("tabindex", "0");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "-1");
+  await page.getByRole("button", { name: "Stripe", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "0");
+  await page.getByRole("button", { name: "Stripe", exact: true }).click();
+  await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
+  await capture(page, "premiers-pas-4");
+  await page.getByRole("button", { name: "Continuer" }).click();
+
+  // 5. La façon d'écrire : « Courts » et « Selon la personne » cochés d'avance, comme la toile.
+  await expect(titre(page)).toHaveText(/Comment écrivez-vous/);
+  await expect(page.getByRole("radio", { name: "Courts" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "Selon la personne" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Vous", exact: true }).click();
+  await page.getByLabel("Un message que vous avez envoyé").fill("Bonjour Julie,\nAvec plaisir !\nCamille");
+  await capture(page, "premiers-pas-5");
+  await page.getByRole("button", { name: "Continuer" }).click();
+
+  // 6. Les règles : les trois limites sûres cochées d'avance, six puces, et « Créer mon clone ».
+  await expect(titre(page)).toHaveText(/Que ne doit-il jamais faire seul/);
+  await expect(barre(page)).toHaveAccessibleName("Question 6 sur 6");
+  for (const l of ["Envoyer un message", "Payer", "Supprimer"]) await expect(page.getByRole("button", { name: l })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Accepter un rendez-vous" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Prendre un rendez-vous le mercredi")).toHaveCount(0);
+  await page.getByRole("button", { name: "Répondre le week-end" }).click();
+  await page.getByLabel("Autre règle").fill("Jamais après 20 heures");
+  await expect(page.getByRole("button", { name: "Créer mon clone" })).toBeVisible();
+  await capture(page, "premiers-pas-6");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "premiers-pas-6-tel");
+  await page.getByRole("button", { name: "Retour" }).click();
+  await page.getByRole("button", { name: "Retour" }).click();
+  await capture(page, "premiers-pas-4-tel");
+  await page.goForward();
+  await page.goForward();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // Les réponses, telles que le navigateur les garde pour « Créer mon clone ».
-  const gardees = await page.evaluate(() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)!;
-      if (k.startsWith("megga-premiers-pas:")) return JSON.parse(localStorage.getItem(k)!);
-    }
-    return null;
-  });
-  expect(gardees).toMatchObject({
-    etape: "3",
+  const lire = () =>
+    page.evaluate(() => {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)!;
+        if (k.startsWith("megga-premiers-pas:")) return JSON.parse(localStorage.getItem(k)!);
+      }
+      return null;
+    });
+  expect(await lire()).toEqual({
+    etape: "6",
+    le: expect.any(Number),
     clone: { mascotte: "Zephi" },
+    nomAvatar: "",
     travail: "Graphiste indépendante à Lausanne.",
     corvees: ["envoyer_devis"],
     corveeAutre: "Préparer mes notes de frais",
+    outils: ["notion", "stripe"],
+    longueur: "courts",
+    adresse: "vous",
+    exemple: "Bonjour Julie,\nAvec plaisir !\nCamille",
+    regles: ["envoyer_message", "payer", "supprimer", "repondre_week_end"],
+    regleAutre: "Jamais après 20 heures",
     passees: [],
   });
+  // « Passer » la question 6 garde les limites sûres, sans fenêtre.
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+  // La règle écrite reste : une limite ne se perd jamais d'un clic.
+  expect(await lire()).toMatchObject({ regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] });
 
   // L'avatar choisi devient le clone : une image et son prénom.
   await page.goto(`${APP}/clone/premiers-pas?etape=1b`);
@@ -175,9 +245,5 @@ test("les trois premières questions, gardées d'un écran à l'autre", async ({
   // Sans mascotte, aucune scène au-dessus de la carte.
   await expect(page.locator("main img")).toHaveCount(0);
 
-  // Après la dernière question codée, le logiciel.
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await page.getByRole("button", { name: "Passer" }).click();
-  await expect(page).toHaveURL(`${APP}/clone`);
   expect(erreurs).toEqual([]);
 });

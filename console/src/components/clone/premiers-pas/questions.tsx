@@ -2,13 +2,13 @@
 
 import { useRef, useState } from "react";
 import { BOUTON, BOUTON2, CHAMP } from "@/components/clone/entree-styles";
-import { AVATAR, avatarValide, CORVEES, type Corvee, LIMITES, MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
+import { ADRESSES, type Adresse, AVATAR, avatarValide, CORVEES, type Corvee, LIMITES, LONGUEURS, type Longueur, MASCOTTES, type Mascotte, REGLES, type Regle } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { Boutons, Carte } from "./cadre";
 import { CHOIX, type Scene } from "./scenes";
 
 // Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
-// O2-Travail, O3-Corvees). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
+// O2-Travail, O3-Corvees, O5-Ecriture, O6-Regles ; la question 4, les outils, est dans outils.tsx). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
 // et passe d'un écran à l'autre. Rien n'est prérempli (Julien, 30.11.2026), sauf la mascotte cochée d'avance à l'écran 1.
 
 const P = TC.premiersPas;
@@ -295,6 +295,118 @@ export function Corvees({ scene, choisies, basculer, autre, ecrireAutre, retour,
       />
       <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
         <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      </Boutons>
+    </Carte>
+  );
+}
+
+/** Des puces dont une seule se choisit (un groupe de boutons radio) : les flèches passent de l'une à l'autre et la choisissent. */
+function PucesRadio<T extends string>({ id, etiquette, valeurs, libelles, valeur, choisir }: {
+  id: string;
+  etiquette: string;
+  valeurs: readonly T[];
+  libelles: Record<T, string>;
+  valeur: T;
+  choisir: (v: T) => void;
+}) {
+  const groupe = useRef<HTMLDivElement>(null);
+  function clavier(e: React.KeyboardEvent) {
+    // Alt, Ctrl ou Cmd avec une flèche : le retour du navigateur, pas une autre puce.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!pas) return;
+    e.preventDefault();
+    const v = valeurs[(valeurs.indexOf(valeur) + pas + valeurs.length) % valeurs.length];
+    choisir(v);
+    groupe.current?.querySelector<HTMLButtonElement>(`[data-valeur="${v}"]`)?.focus();
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <span id={id} className="text-[15px] font-medium text-ink">{etiquette}</span>
+      <div ref={groupe} role="radiogroup" aria-labelledby={id} onKeyDown={clavier} className="flex flex-wrap gap-2 max-[700px]:gap-1.5">
+        {valeurs.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={v === valeur}
+            data-valeur={v}
+            tabIndex={v === valeur ? 0 : -1}
+            onClick={() => choisir(v)}
+            className={`${PUCE} aria-checked:bg-ink aria-checked:text-bg`}
+          >
+            {libelles[v]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 5. Votre façon d'écrire : la longueur des messages, tu ou vous, et un message déjà envoyé. */
+export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, passer, continuer }: {
+  scene?: Scene;
+  longueur: Longueur;
+  adresse: Adresse;
+  exemple: string;
+  changer: (c: { longueur?: Longueur; adresse?: Adresse; exemple?: string }) => void;
+  retour: () => void;
+  passer: () => void;
+  continuer: () => void;
+}) {
+  return (
+    <Carte scene={scene} retour={retour} titre={P.ecritureTitre}>
+      <PucesRadio id="premiers-pas-longueur" etiquette={P.vosMessages} valeurs={LONGUEURS} libelles={P.longueur} valeur={longueur} choisir={(v) => changer({ longueur: v })} />
+      <PucesRadio id="premiers-pas-adresse" etiquette={P.avecVosClients} valeurs={ADRESSES} libelles={P.adresse} valeur={adresse} choisir={(v) => changer({ adresse: v })} />
+      <div className="flex flex-col gap-2">
+        <label htmlFor="premiers-pas-exemple" className="text-[15px] font-medium text-ink">{P.unMessage}</label>
+        <textarea
+          id="premiers-pas-exemple"
+          maxLength={LIMITES.exemple}
+          value={exemple}
+          onChange={(e) => changer({ exemple: e.target.value })}
+          className={`block h-[104px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+        />
+      </div>
+      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      </Boutons>
+    </Carte>
+  );
+}
+
+/** 6. Vos règles : ce que le clone ne fait jamais seul ; les trois limites sûres sont cochées d'avance. */
+export function Regles({ scene, choisies, basculer, autre, ecrireAutre, retour, passer, creer }: {
+  scene?: Scene;
+  choisies: Regle[];
+  basculer: (r: Regle) => void;
+  autre: string;
+  ecrireAutre: (v: string) => void;
+  retour: () => void;
+  passer: () => void;
+  creer: () => void;
+}) {
+  return (
+    <Carte scene={scene} retour={retour} titre={P.reglesTitre}>
+      <div role="group" aria-label={P.reglesTitre} className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
+        {REGLES.map((r) => (
+          <button key={r} type="button" aria-pressed={choisies.includes(r)} onClick={() => basculer(r)} className={PUCE}>
+            {P.regles[r]}
+          </button>
+        ))}
+      </div>
+      <label htmlFor="premiers-pas-regle" className="sr-only">{P.autreRegle}</label>
+      <input
+        id="premiers-pas-regle"
+        type="text"
+        maxLength={LIMITES.autre}
+        placeholder={P.autreRegle}
+        value={autre}
+        onChange={(e) => ecrireAutre(e.target.value)}
+        className={CHAMP}
+      />
+      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={BOUTON} onClick={creer}>{P.creerClone}</button>
       </Boutons>
     </Carte>
   );
