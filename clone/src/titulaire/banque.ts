@@ -297,7 +297,8 @@ async function lacunes(m: Magasin): Promise<Question[]> {
 async function ancienneLigne(m: Magasin, mem: Memoire, cle: string): Promise<{ id: number; valeur: string } | null> {
   const id = mem.lignes[cle];
   if (id === undefined) return null;
-  const f = m.sql<{ valeur_c: string }>("SELECT valeur_c FROM faits WHERE id = ? AND source IN ('seance', 'seance_habitude')", id)[0];
+  // Un fait dit à l'onboarding de la console (source accueil) se remplace aussi à son rappel : jamais deux « métier ».
+  const f = m.sql<{ valeur_c: string }>("SELECT valeur_c FROM faits WHERE id = ? AND source IN ('seance', 'seance_habitude', 'accueil')", id)[0];
   return f ? { id, valeur: await m.d(f.valeur_c, "faits:valeur") } : null;
 }
 

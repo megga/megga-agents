@@ -5,14 +5,15 @@
 //    l'autonomie (envoyer, accepter un rendez-vous) ou en règles écrites, gardées en consignes : « jamais seul » veut dire
 //    avec son accord, jamais un refus (le clone les lit ; l'autonomie, prudente, fait proposer) ;
 //  - les outils : gardés comme souhaités (le clone les connaît ; seul leur nombre est compté, jamais leurs noms) ;
-//  - les missions : une par corvée, proposées, acceptées à « Entrer » ; « avec votre accord » pour tout ce qui agit ou
-//    envoie (la première fois est toujours proposée), seules les lectures et les préparations se font seules.
+//  - les missions : une par corvée, proposées, acceptées à « Entrer » ; « avec votre accord » pour ce que son autonomie ne
+//    laisse jamais faire seul (envoyer, et engager toujours), d'après son réglage réel.
 // Rien d'autre (Q10) : aucune compétence inventée, aucune fréquence. Chaque étape s'écrit d'un bloc avec sa marque « fait » :
 // une étape qui échoue (ou une instance relancée au milieu) n'a rien écrit, et « Réessayer » reprend depuis elle, avec les
 // réponses gardées chiffrées jusqu'à la fin de la construction.
 
 import { DOMAINES, type Autonomie, type Domaine, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
+import { marquerRepondue } from "./apprentissage";
 import { consigneScellee, poserConsigne } from "./regles";
 import { contientSecret } from "./secrets";
 import { contientA } from "../../passerelle/src/classes";
@@ -38,8 +39,9 @@ export const CORVEES: Record<string, { texte: string; domaine: Domaine; genre: G
   preparer_reunions: { texte: "Préparer les réunions", domaine: "agenda", genre: "preparer" },
   chercher_info: { texte: "Chercher une information", domaine: "administratif", genre: "lire" },
 };
-/** Une corvée écrite par le titulaire : de l'administratif ; ce qu'elle fera faire n'est pas connu, donc avec son accord. */
-const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "engager" as Genre };
+/** Une corvée écrite par le titulaire : de l'administratif ; ce qu'elle fera faire n'est pas connu, l'écran ne promet rien de
+ * plus que son autonomie (chaque action, le moment venu, passe par la décision du moteur). */
+const CORVEE_AUTRE = { domaine: "administratif" as Domaine, genre: "agir" as Genre };
 
 /** Les limites de la question 6. Envoyer et accepter un rendez-vous se règlent dans l'autonomie ; payer et supprimer (engager)
  * restent toujours à valider (le plancher de MEGGA) ; les autres deviennent des règles écrites. */
@@ -54,7 +56,7 @@ export const ADRESSES = { tu: "Tutoyer les clients", vous: "Vouvoyer les clients
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
 const ID_OUTIL = /^[a-z0-9_]{1,60}$/;
 /** Le prénom d'un avatar, devenu le nom sous lequel le clone se présente : la règle du prénom du titulaire (index.ts). */
-const PRENOM = /^[\p{L}][\p{L}' -]{0,39}$/u;
+const PRENOM = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
 /** Un prénom tapé sur un téléphone : les lettres composées, l'apostrophe typographique (« N’Golo ») ramenée à la droite. */
 const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'");
 
@@ -206,8 +208,8 @@ export async function construire(m: Magasin): Promise<Construction> {
   const suivante = (x: Construction) => x.etapes.findIndex((e) => e.etat !== "fait");
   try {
     const brut = m.reglage("construction_reponses");
-    if (!brut) throw new Error("réponses perdues");
-    const r = JSON.parse(await m.d(brut, "reglages:construction")) as ReponsesAccueil;
+    const r = brut ? ((await m.d(brut, "reglages:construction").then((t) => JSON.parse(t) as ReponsesAccueil).catch(() => null)) ?? null) : null;
+    if (!r) throw new ReponsesPerdues();
     for (let i = suivante(c); i >= 0; i = suivante(c)) {
       const cle = c.etapes[i].cle;
       const enCours: Construction = structuredClone(c);
@@ -230,6 +232,12 @@ export async function construire(m: Magasin): Promise<Construction> {
     }
   } catch (x) {
     console.log(JSON.stringify({ construction: "echec", etape: c.etapes[suivante(c)]?.cle, genre: x instanceof Error ? x.constructor.name : "inconnue" }));
+    // Des réponses perdues ou illisibles, et rien d'écrit : la construction s'efface, la console renvoie les réponses que le
+    // navigateur garde encore (jamais un titulaire enfermé devant l'écran 7).
+    if (x instanceof ReponsesPerdues && !c.etapes.some((e) => e.etat === "fait")) {
+      m.sql("DELETE FROM reglages WHERE cle IN ('construction', 'construction_reponses')");
+      return { etapes: [], finie: false, missions: [] };
+    }
     const echec: Construction = structuredClone(c);
     const i = suivante(echec);
     if (i >= 0) echec.etapes[i].etat = "echec";
@@ -239,6 +247,9 @@ export async function construire(m: Magasin): Promise<Construction> {
   return c;
 }
 
+/** Les réponses gardées le temps de la construction, perdues ou illisibles. */
+class ReponsesPerdues extends Error {}
+
 /** Une étape prête : ses écritures, synchrones, faites d'un seul bloc. */
 type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
 
@@ -246,7 +257,9 @@ type Prete = () => { etape: Partial<EtapeConstruction>; missions?: number[] };
 async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const maintenant = Date.now();
   const fait = r.travail ? { attribut: await m.c("métier", "faits:attribut"), valeur: await m.c(r.travail, "faits:valeur"), sensible: contientA(r.travail) ? 1 : 0 } : null;
-  const exemple = r.ecriture?.exemple ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
+  // Un exemple qui touche un sujet sensible (classe A) n'est pas gardé, comme à l'extraction et au jeu : il ferait passer tout le
+  // clone sur les modèles maison.
+  const exemple = r.ecriture?.exemple && !contientA(r.ecriture.exemple) ? await m.c(r.ecriture.exemple, "exemples:texte") : null;
   // La façon d'écrire : des préférences dites par le titulaire (dure 0), qui entrent dans son style.
   const preferences = r.ecriture ? [await m.c(LONGUEURS[r.ecriture.longueur], "regles:texte"), await m.c(ADRESSES[r.ecriture.adresse], "regles:texte")] : [];
   // Les limites sans réglage d'autonomie, et la règle écrite : des règles du titulaire, nées consignes (« jamais seul »).
@@ -254,9 +267,14 @@ async function preparerReponses(m: Magasin, r: ReponsesAccueil): Promise<Prete> 
   const dures = await Promise.all(ecrites.map((t) => m.c(t, "regles:texte")));
   const consigne = dures.length ? await consigneScellee(m) : "";
   return () => {
-    if (fait) m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
+    if (fait) {
+      m.sql("INSERT INTO faits (attribut_c, valeur_c, source, certitude, confirme, sensible, cree_le) VALUES (?, ?, 'accueil', 1, 1, ?, ?)", fait.attribut, fait.valeur, fait.sensible, maintenant);
+      // La séance ne redemande pas le métier tout de suite (question c1) : il se redemande à son rappel, et s'y remplace.
+      marquerRepondue(m, "c1", m.dernier());
+    }
     if (exemple) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le, qualite) VALUES ('mail', ?, 'accueil', ?, 1)", exemple, maintenant);
-    for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 0, ?)", p, maintenant);
+    // Les préférences d'écriture des mails, là où l'apprentissage les compare (une préférence apprise contraire s'y voit).
+    for (const p of preferences) m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, 'mails', 0, ?)", p, maintenant);
     for (const d of dures) {
       m.sql("INSERT INTO regles (texte_c, domaine, dure, cree_le) VALUES (?, NULL, 1, ?)", d, maintenant);
       poserConsigne(m, m.dernier(), consigne);
@@ -279,17 +297,21 @@ async function preparerOutils(m: Magasin, r: ReponsesAccueil): Promise<Prete> {
   const outils = await m.c(JSON.stringify(r.outils), "reglages:outils");
   return () => {
     m.poser("outils_souhaites", outils);
-    if (r.outils.length) m.compter("outils_souhaites", r.outils.length);
+    if (r.outils.length) {
+      m.compter("outils_souhaites", r.outils.length);
+      // La séance ne redemande pas les outils tout de suite (question c6).
+      marquerRepondue(m, "c6");
+    }
     return { etape: { nombre: r.outils.length } };
   };
 }
 
 /**
- * Avec l'accord du titulaire, ou seul ? Seules une lecture et une préparation se font seules, quand son autonomie le
- * permet ; tout ce qui agit ou envoie est proposé la première fois (docs/clone-agent/05), et engager toujours.
+ * Avec l'accord du titulaire, ou seul ? Ce que son autonomie laisse faire seul (« agir ») se fait seul, une fois la première
+ * proposée ; engager attend toujours son accord (le plancher de MEGGA), comme ce que son autonomie fait proposer.
  */
 function niveauMission(m: Magasin, domaine: Domaine, genre: Genre): "agir" | "proposer" {
-  return (genre === "lire" || genre === "preparer") && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
+  return genre !== "engager" && m.config().clone.autonomie[domaine][genre] === "agir" ? "agir" : "proposer";
 }
 
 /** Les missions : une par corvée, proposées, avec le niveau qu'elles auront (avec votre accord, ou seul). */

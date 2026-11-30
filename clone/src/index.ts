@@ -488,8 +488,8 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "PUT /profil/avatar": {
       // Une image de 400 Ko au plus, en base64 (un tiers de plus), dans un petit JSON.
       const c = await lireCorps(r, 600 * 1024);
-      await moi.poserAvatar(texte(c.image, "image", 560_000), texte(c.type, "type", 20));
-      return reponse({ ok: true });
+      const x = await moi.poserAvatar(texte(c.image, "image", 560_000), texte(c.type, "type", 20));
+      return x.ok ? reponse({ ok: true }) : erreur(x.erreur, 409);
     }
     case "GET /profil/avatar": {
       const a = await moi.avatar();

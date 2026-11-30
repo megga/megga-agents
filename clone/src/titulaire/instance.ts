@@ -525,22 +525,28 @@ export class Titulaire extends DurableObject<Env> {
     return { ...p, avatar: p.avatar && this.m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0 };
   }
 
-  /** L'avatar importé : une image PNG, JPEG ou WebP, vérifiée à ses octets, 400 Ko au plus, gardée chiffrée. */
-  async poserAvatar(image: string, type: string): Promise<void> {
-    const m = this.m;
-    m.titulaire;
-    // L'image vient avant les réponses ; une fois le clone construit, elle ne change plus d'ici (jamais une image orpheline).
-    if (onboarding.lireConstruction(m)) throw new Error("avatar déjà choisi");
-    const octets = onboarding.decoderBase64(image);
-    if (!(onboarding.TYPES_AVATAR as readonly string[]).includes(type) || !octets || !octets.length || octets.length > onboarding.AVATAR_MAX || !onboarding.signatureValide(octets, type))
-      throw new Error("image invalide");
-    const scellee = await m.c(image, "avatar:image");
-    m.sql(
-      "INSERT INTO avatar (id, type, image_c, maj_le) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, image_c = excluded.image_c, maj_le = excluded.maj_le",
-      type,
-      scellee,
-      Date.now(),
-    );
+  /**
+   * L'avatar importé : une image PNG, JPEG ou WebP, reconnue à sa signature, 400 Ko au plus, gardée chiffrée. Il vient avant
+   * les réponses ; une fois le clone construit (ou l'ancien accueil fini), il ne change plus d'ici (409) : jamais une image
+   * orpheline.
+   */
+  async poserAvatar(image: string, type: string): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (onboarding.lireConstruction(m) || m.reglage("accueil_termine") === "1") return { ok: false, erreur: "avatar déjà choisi" };
+      const octets = onboarding.decoderBase64(image);
+      if (!(onboarding.TYPES_AVATAR as readonly string[]).includes(type) || !octets || !octets.length || octets.length > onboarding.AVATAR_MAX || !onboarding.signatureValide(octets, type))
+        throw new Error("image invalide");
+      const scellee = await m.c(image, "avatar:image");
+      m.sql(
+        "INSERT INTO avatar (id, type, image_c, maj_le) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, image_c = excluded.image_c, maj_le = excluded.maj_le",
+        type,
+        scellee,
+        Date.now(),
+      );
+      return { ok: true };
+    });
   }
 
   /** L'avatar gardé (son type et son image en base64), ou null. */

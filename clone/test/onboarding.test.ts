@@ -63,15 +63,15 @@ describe("l'onboarding de la console", () => {
       finie: true,
     });
 
-    // Les missions, une par corvée : envoyer (et ce qu'il ne connaît pas, écrit par le titulaire) attend l'accord ; chercher
-    // une information se fait seul.
+    // Les missions, une par corvée, d'après l'autonomie réelle : envoyer attend l'accord (le départ prudent) ; chercher une
+    // information se fait seul ; une corvée écrite ne promet rien de plus que l'autonomie (agir, dans l'administratif).
     const accueil = (await appel("/accueil", jeton)).corps;
     expect(accueil.termine).toBe(false);
     expect(accueil.construction).toEqual(r.corps.construction);
     expect(accueil.missions.map((x: Json) => [x.description, x.avecAccord])).toEqual([
       ["Envoyer les devis", true],
       ["Chercher une information", false],
-      ["Préparer mes notes de frais", true],
+      ["Préparer mes notes de frais", false],
     ]);
 
     // Le portrait : le travail, la façon d'écrire (des préférences), les limites écrites et la règle du titulaire.
@@ -97,6 +97,13 @@ describe("l'onboarding de la console", () => {
     expect(garde.dures).toBe(2);
     // Seul le nombre d'outils souhaités part dans le relevé de MEGGA, jamais leurs noms.
     expect(garde.souhaits).toEqual([{ nom: "outils_souhaites", valeur: 2 }]);
+    // La séance ne redemande ni le métier (c1) ni les outils (c6) tout de suite ; les préférences d'écriture sont celles des mails.
+    const etude = await dans(titulaire, async (m) => ({
+      apprentissage: JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'apprentissage'")[0].valeur),
+      preferences: m.sql("SELECT domaine FROM regles WHERE dure = 0").map((x) => x.domaine),
+    }));
+    expect(Object.keys(etude.apprentissage.repondues).sort()).toEqual(["c1", "c6"]);
+    expect(etude.preferences).toEqual(["mails", "mails"]);
     // Les réponses ne restent pas : la construction finie, seul ce qu'elle a écrit demeure.
     expect(garde.brut).toBe(0);
     expect(garde.config.nom_agent).toBe("Kumo");
@@ -193,6 +200,15 @@ describe("l'onboarding de la console", () => {
     expect((await appel("/portrait", deux.jeton)).corps.faits).toEqual([]);
     expect((await appel("/accueil", deux.jeton)).corps.missions).toHaveLength(3);
 
+    // Des réponses gardées perdues, et rien d'écrit : la construction s'efface, la console renvoie les réponses du navigateur.
+    const perdue = await inscrire("onboarding-perdue@exemple.fr");
+    await dans(perdue.titulaire, async (m) => {
+      m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction', ?)", JSON.stringify({ etapes: [{ cle: "reponses", etat: "echec" }, { cle: "outils", etat: "attente" }, { cle: "missions", etat: "attente" }], finie: false, missions: [] }));
+    });
+    expect((await appel("/accueil/reprendre", perdue.jeton, {})).statut).toBe(202);
+    expect((await appel("/accueil", perdue.jeton)).corps.construction).toBeNull();
+    expect((await appel("/accueil/reponses", perdue.jeton, REPONSES)).statut).toBe(202);
+
     // Une construction qui n'a rien écrit laisse renvoyer des réponses : une panne durable n'enferme jamais le titulaire.
     const panne = await inscrire("onboarding-panne@exemple.fr");
     await dans(panne.titulaire, async (m) => {
@@ -201,7 +217,7 @@ describe("l'onboarding de la console", () => {
     expect((await appel("/accueil/reponses", panne.jeton, REPONSES)).statut).toBe(202);
     expect((await appel("/accueil", panne.jeton)).corps.construction.finie).toBe(true);
 
-    // Des réponses gardées illisibles : l'étape suivante se dit en échec, rien n'est écrit.
+    // Des réponses gardées illisibles, rien d'écrit : la construction s'efface (la console renvoie les réponses), rien n'est écrit.
     const autre = await inscrire("onboarding-illisible@exemple.fr");
     await dans(autre.titulaire, async (m) => {
       m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction_reponses', 'illisible')");
@@ -209,7 +225,8 @@ describe("l'onboarding de la console", () => {
     });
     const x = await appel("/accueil/reprendre", autre.jeton, {});
     expect(x.statut).toBe(202);
-    expect(x.corps.construction).toEqual({ etapes: [{ cle: "reponses", etat: "echec" }, { cle: "outils", etat: "attente" }, { cle: "missions", etat: "attente" }], finie: false });
+    expect(x.corps.construction).toEqual({ etapes: [], finie: false });
+    expect((await appel("/accueil", autre.jeton)).corps.construction).toBeNull();
     expect((await appel("/portrait", autre.jeton)).corps.faits).toEqual([]);
   });
 
@@ -242,6 +259,11 @@ describe("l'onboarding de la console", () => {
     expect((await appel("/conversation", jeton)).corps).toEqual([]);
     expect(await appel("/accueil", jeton, { message: "Bonjour" })).toMatchObject({ statut: 400, corps: { erreur: expect.stringContaining("onboarding") } });
     expect((await appel("/accueil", jeton)).corps.termine).toBe(false);
+    // Un exemple sensible n'est pas gardé (comme à l'extraction).
+    expect(await dans(titulaire, async (m) => m.sql("SELECT 1 FROM exemples").length)).toBe(1);
+    const sensible = await inscrire("onboarding-exemple-sensible@exemple.fr");
+    await appel("/accueil/reponses", sensible.jeton, { ...REPONSES, ecriture: { longueur: "courts", adresse: "vous", exemple: "Mon avocat a déposé plainte au tribunal." } });
+    expect(await dans(sensible.titulaire, async (m) => m.sql("SELECT 1 FROM exemples").length)).toBe(0);
     // Une mission sensible (un avocat) n'entre pas dans les consignes ; les autres, si.
     expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
     const consignes = await dans(titulaire, async (m) => (await dossier(m as never)).stable);
@@ -276,7 +298,16 @@ describe("l'onboarding de la console", () => {
     expect((await appel("/profil", jeton)).corps).toEqual({ nom: "N'Golo", mascotte: null, avatar: true });
     expect((await appel("/export", jeton)).corps.onboarding.avatar).toEqual({ type: "image/png", image: PNG });
     // Le clone construit, l'image ne change plus d'ici.
-    expect((await poser(PNG, "image/png")).statut).toBe(400);
+    expect(await poser(PNG, "image/png")).toEqual({ statut: 409, corps: { erreur: "avatar déjà choisi" } });
+
+    // Un prénom écrit avec des signes combinants (une écriture indienne) passe.
+    const indien = await inscrire("onboarding-avatar-priya@exemple.fr");
+    expect((await appel("/profil/avatar", indien.jeton, { image: PNG, type: "image/png" }, "PUT")).statut).toBe(200);
+    expect((await appel("/accueil/reponses", indien.jeton, { ...REPONSES, clone: { avatar: true, nom: "प्रिया" } })).statut).toBe(202);
+    // Un compte de l'ancien accueil, déjà fini : pas d'avatar orphelin.
+    const ancien = await inscrire("onboarding-avatar-ancien@exemple.fr");
+    await dans(ancien.titulaire, async (m) => void m.sql("INSERT INTO reglages (cle, valeur) VALUES ('accueil_termine', '1')"));
+    expect((await appel("/profil/avatar", ancien.jeton, { image: PNG, type: "image/png" }, "PUT")).statut).toBe(409);
 
     // Une mascotte choisie après un avatar : l'image ne reste pas.
     const autre = await inscrire("onboarding-avatar-mascotte@exemple.fr");
