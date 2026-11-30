@@ -239,7 +239,7 @@ class Abonnements:
                     return ligne.client
         return None
 
-    def statut(self, client: str, statut: str, quand: int | None = None, forcer: bool = False) -> bool:
+    def statut(self, client: str, statut: str, quand: int | None = None, forcer: bool = False, si_abonnement: str | None = None) -> bool:
         """Le statut d'un abonnement, d'après Stripe (payé, en retard, résilié). Lu et écrit dans une même transaction,
         la ligne verrouillée : un forfait changé au même instant n'est jamais remis à l'ancien (plan, 5.7).
 
@@ -249,13 +249,16 @@ class Abonnements:
         passe : Stripe ne dit pas lequel vient avant. Sans `quand`, le statut s'applique, comme avant.
 
         `forcer` : le statut s'applique et prend l'heure `quand`, même plus ancienne (le rejugement d'un second abonnement,
-        relié maintenant : son histoire repart de lui ; relecture de la seconde ronde)."""
+        relié maintenant : son histoire repart de lui ; relecture de la seconde ronde). `si_abonnement` : seulement si cet
+        abonnement est encore le relié, lu dans la même transaction (relecture de la troisième ronde)."""
         t = self._a
         with ecriture(self._e) as c:
             ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
             if ligne is None:
                 return False
             s = json.loads(ligne.stripe) if ligne.stripe else {}
+            if si_abonnement is not None and s.get("abonnement") != si_abonnement:
+                return False
             avant = s.get("statut_quand")
             if not forcer and quand is not None and isinstance(avant, (int, float)) and quand < avant:
                 return False

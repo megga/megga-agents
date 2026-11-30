@@ -323,8 +323,11 @@ class Parrainages:
                             with self._e.connect() as c:
                                 ligne = c.execute(select(p.c.parrain, p.c.a_prevenir, p.c.etat).where(p.c.filleul == filleul)).first()
                             du = ligne is not None and bool(ligne.a_prevenir & bit)
-                            message = self._message(filleul, ligne.parrain, bit, r, ligne.etat) if du else None
-                            if message is None and du:
+                            # Le parrainage fermé un instant par MEGGA : l'e-mail d'inscription d'un parrainage encore inscrit
+                            # attend sa réouverture, dû encore (relecture de la troisième ronde : il était perdu).
+                            attendre = du and bit == A_L_INSCRIPTION and ligne.etat == "inscrit" and not r.actif
+                            message = self._message(filleul, ligne.parrain, bit, r, ligne.etat) if du and not attendre else None
+                            if message is None and du and not attendre:
                                 self._retirer(filleul, bit)
                     except BaseException:
                         self._liberer(cle)
@@ -388,16 +391,35 @@ class Parrainages:
                 if n < ESSAIS:
                     return
                 log.warning("courriel de parrainage abandonné après %d essais : %s, %s", n, cle[0], NOMS_DES_BITS.get(cle[1], cle[1]))
-            try:
-                self._retirer(*cle)
-            except BaseException:
-                with self._verrou_envoi:
-                    self._a_retirer.add(cle)
-                raise
+            for essai in range(3):  # une base occupée un instant : réessayé ici, avant de le remettre à plus tard
+                try:
+                    self._retirer(*cle)
+                    break
+                except Exception:
+                    if essai == 2:
+                        with self._verrou_envoi:
+                            self._a_retirer.add(cle)
+                        raise
+                    time.sleep(0.2)
             with self._verrou_envoi:
                 self._essais.pop(cle, None)
         finally:
             self._liberer(cle)
+
+    def reprendre_les_retraits(self) -> None:
+        """Les retraits en échec d'e-mails partis (_a_retirer), repris : à l'arrêt du serveur, avant que leur trace en mémoire
+        ne se perde (relecture de la troisième ronde : l'e-mail repartait au démarrage). Ne lève rien."""
+        with self._verrou_envoi:
+            cles = list(self._a_retirer)
+        for cle in cles:
+            try:
+                self._retirer(*cle)
+            except Exception as e:  # noqa: BLE001
+                log.warning("courriel de parrainage : retrait en échec à l'arrêt (%s) : %s, %s", type(e).__name__, cle[0],
+                            NOMS_DES_BITS.get(cle[1], cle[1]))
+                continue
+            with self._verrou_envoi:
+                self._a_retirer.discard(cle)
 
     def envoye(self, message: dict) -> None:
         """L'e-mail est parti : son bit retiré de la base, puis libéré."""
@@ -558,7 +580,7 @@ async def _envoyer_un(porte, m: dict, parrainages: Parrainages | None) -> None:
         issue = issue_de(None)
     except asyncio.CancelledError:
         if parrainages is not None:
-            boucle.run_in_executor(None, parrainages.conclure, m, "parti")
+            boucle.run_in_executor(None, parrainages.conclure, m, "parti").add_done_callback(_lire)
         raise
     except Exception as e:  # noqa: BLE001 : jamais l'adresse au journal
         issue = issue_de(e)
@@ -567,6 +589,12 @@ async def _envoyer_un(porte, m: dict, parrainages: Parrainages | None) -> None:
     if parrainages is not None:
         # Dans un fil, attendu sous shield : coupé ici, le fil va au bout (le retrait, puis la clé libérée).
         await asyncio.shield(boucle.run_in_executor(None, parrainages.conclure, m, issue))
+
+
+def _lire(fait) -> None:
+    """La conclusion d'un envoi coupé, que personne n'attend : son erreur lue et journalisée (relecture)."""
+    if not fait.cancelled() and fait.exception() is not None:
+        log.warning("courriel de parrainage : conclusion en échec (%s)", type(fait.exception()).__name__)
 
 
 def _fini(tache: asyncio.Task) -> None:

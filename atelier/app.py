@@ -669,6 +669,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         # Un e-mail du parrainage en cours d'envoi va au bout (quelques secondes au plus) : coupé, il repartirait au
         # redémarrage alors que la porte l'a peut-être envoyé (relecture de la seconde ronde).
         await attendre_les_envois(5.0)
+        await asyncio.to_thread(parrainages.reprendre_les_retraits)
 
     app = FastAPI(title="megga-atelier", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
     app.state.versions = versions
@@ -750,4 +751,7 @@ def principal() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO)
-    uvicorn.run(creer(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False)
+    # Sous Litestream, comme le noyau : une requête qui traîne ne retient pas l'arrêt au-delà de 5 s (la dernière recopie
+    # attend) ; un e-mail du parrainage en cours va au bout dans sa tâche (relecture de la troisième ronde).
+    fin = {"timeout_graceful_shutdown": 5} if os.environ.get("MEGGA_RECOPIE") == "1" else {}
+    uvicorn.run(creer(), host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), access_log=False, **fin)

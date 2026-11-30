@@ -141,6 +141,13 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
         sub = o.get("subscription")
         if sub in (s.get("resilies") or []):
             return "abonnement résilié rejoué"  # Stripe renvoie un ancien paiement : jamais relié de nouveau, jamais « actif »
+        if sub in (s.get("seconds_resilies") or []):
+            # Un second abonnement de nos liens, résilié avant que sa fin de session soit lue (l'ordre de Stripe n'est pas
+            # garanti) : jamais relié ; son paiement reste à rembourser par MEGGA, comme pour un second annulé (relecture de
+            # la troisième ronde : il disparaissait sans un mot).
+            log.warning("second abonnement Stripe pour %s : %s, déjà résilié%s", client, sub,
+                        " : à rembourser" if o.get("payment_status") == "paid" else "")
+            return "second abonnement résilié"
         relie = abonnements.fusionner_stripe(client, {"client": o.get("customer"), "abonnement": sub, "session": None,
                                                       **adresse(o)},
                                              garde=lambda actuel: (not actuel.get("abonnement") or actuel["abonnement"] == sub)
@@ -153,7 +160,9 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
         # Actif seulement une fois payé : un paiement encore en attente passe par invoice.paid. Rejugé (un second abonnement
         # relié maintenant), son statut s'applique et prend l'heure de sa fin de session : son histoire repart de lui.
         if o.get("payment_status") in ("paid", "no_payment_required"):
-            abonnements.statut(client, "actif", quand, forcer=rejuge)
+            # Forcé seulement s'il est encore l'abonnement relié, lu dans la transaction du statut (une résiliation traitée
+            # entre le lien et le statut ; relecture de la troisième ronde).
+            abonnements.statut(client, "actif", quand, forcer=rejuge, si_abonnement=sub if rejuge else None)
         if o.get("payment_status") == "paid":  # jamais un essai gratuit
             recompenser()
         return "abonnement relié"
@@ -181,11 +190,17 @@ def traiter(evenement: dict, abonnements: Abonnements, parrainages: Parrainages 
     dorigine = o.get("id") if genre.startswith("customer.subscription.") else abonnement_de_la_facture(o)
     if dorigine and (dorigine in (s.get("resilies") or []) or (s.get("abonnement") and dorigine != s["abonnement"])):
         if genre == "customer.subscription.deleted" and meta.get("forfait") and dorigine not in (s.get("resilies") or []):
-            # Un abonnement de nos liens résilié sans être relié (un second, dont l'annulation automatique a échoué) : noté
-            # parmi les résiliés, un rejugement ne le reliera jamais (relecture de la seconde ronde).
-            abonnements.fusionner_stripe(client, lambda actuel: {
-                "resilies": [*[x for x in actuel.get("resilies") or [] if x != dorigine], dorigine][-RESILIES:]})
-            return "autre abonnement résilié"
+            # Un second abonnement de nos liens, résilié sans avoir été relié : noté à part (seconds_resilies), jamais relié
+            # ensuite, et sa fin de session, lue après, le signale à rembourser (relecture des deux dernières rondes). Écrit
+            # seulement si un autre abonnement est encore relié ; sinon (relié ou délié entre-temps), rejugé sur l'état du
+            # moment.
+            ecrit = abonnements.fusionner_stripe(
+                client, lambda actuel: {"seconds_resilies": [*[x for x in actuel.get("seconds_resilies") or [] if x != dorigine],
+                                                             dorigine][-RESILIES:]},
+                garde=lambda actuel: bool(actuel.get("abonnement")) and actuel.get("abonnement") != dorigine)
+            if ecrit is None:
+                return traiter(evenement, abonnements, parrainages, rejuge)
+            return "second abonnement résilié"
         return "autre abonnement ignoré"
     if genre == "invoice.paid":
         abonnements.statut(client, "actif", quand)

@@ -1898,7 +1898,7 @@ def test_le_rejugement_ne_relie_pas_un_second_abonnement_deja_resilie(atelier):
     assert evenement(t, "customer.subscription.deleted", fin1, cree=t0 + 20).status_code == 200
     assert evenement(t, "checkout.session.completed", second, ident="evt_second", cree=t0 + 10).status_code == 200
     s = Abonnements(t.url).stripe("exemple")
-    assert (s.get("abonnement"), statut(t)) == (None, "parti") and set(s["resilies"]) >= {"sub_1", "sub_2"}
+    assert (s.get("abonnement"), statut(t)) == (None, "parti") and "sub_1" in s["resilies"] and "sub_2" in s["seconds_resilies"]
 
 
 def test_le_rejugement_date_son_statut_et_une_resiliation_plus_tardive_passe(atelier):
@@ -2025,3 +2025,285 @@ def test_sans_e_mail_du_la_preparation_ne_lit_rien(url, monkeypatch):
     p = Parrainages(url, stockage.Reglages(url), Abonnements(url))
     monkeypatch.setattr(Parrainages, "reglage", lambda self: (_ for _ in ()).throw(AssertionError("lu")))
     assert p.a_envoyer([]) == []
+
+
+# La relecture de la troisième ronde (7f9435ba) : un second abonnement résilié avant sa fin de session, la résiliation
+# notée sans garde, le statut forcé du rejugement, un retrait en échec avant un arrêt, une fermeture passagère du
+# parrainage, l'arrêt de l'atelier sous Litestream ; et trois essais qui tuent des mutants que la suite laissait vivre.
+
+FIN1 = {"id": "sub_1", "customer": "cus_1", "metadata": {"client": "exemple", "forfait": "essentiel"}}
+FIN2 = {"id": "sub_2", "customer": "cus_1", "metadata": {"client": "exemple", "forfait": "essentiel"}}
+
+
+def evt(ident: str, genre: str, objet: dict, cree: int) -> dict:
+    return {"id": ident, "object": "event", "type": genre, "created": cree, "data": {"object": objet}}
+
+
+def second_en_attente(t, t0: int) -> dict:
+    """sub_1 relié (t0) ; sub_2 payé par une seconde session (t0 + 10), son annulation automatique en échec (503) : son
+    événement reste SECOND_ABONNEMENT au registre, à rejuger."""
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    second = {**PAYE, "subscription": "sub_2"}
+    t.stripe.annuler = 503
+    assert evenement(t, "checkout.session.completed", second, ident="evt_second", cree=t0 + 10).status_code == 503
+    t.stripe.annuler = 200
+    return evt("evt_second", "checkout.session.completed", second, t0 + 10)
+
+
+def test_un_second_abonnement_resilie_avant_sa_fin_de_session_reste_a_rembourser(atelier, caplog):
+    """sub_1 relié ; le client paie sub_2 par une seconde session, puis le résilie, et Stripe livre la résiliation avant la
+    fin de session. Avant : la fin de session devenait « abonnement résilié rejoué », sans un mot au journal ; un paiement
+    en double que personne ne rembourse (relecture de la troisième ronde)."""
+    import logging
+
+    from atelier.forfaits import Abonnements
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    assert evenement(t, "checkout.session.completed", PAYE, cree=t0).status_code == 200
+    assert evenement(t, "customer.subscription.deleted", FIN2, cree=t0 + 15).status_code == 200
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="megga.atelier"):
+        assert evenement(t, "checkout.session.completed", {**PAYE, "subscription": "sub_2"}, cree=t0 + 10).status_code == 200
+    journal = [r.getMessage() for r in caplog.records if r.name == "megga.atelier"]
+    assert any("second abonnement" in m and "sub_2" in m and "à rembourser" in m for m in journal), journal
+    assert (Abonnements(t.url).stripe("exemple").get("abonnement"), statut(t)) == ("sub_1", "actif")
+
+
+def test_la_resiliation_notee_d_un_second_ne_touche_pas_un_abonnement_relie_entre_temps(atelier, monkeypatch):
+    """Entre la lecture de l'état et l'écriture de la résiliation notée (un autre fil : sub_1 résilié, puis la fin de
+    session de sub_2 rejugée, qui le relie), sub_2 devient l'abonnement relié. Avant : noté résilié quand même, le client
+    restait « actif », relié à un abonnement mort (relecture de la troisième ronde)."""
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    rejuge = second_en_attente(t, t0)
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai = Abonnements.fusionner_stripe
+    arme = {"oui": True}
+
+    def fusionner(self, client, champs, garde=None):
+        if arme["oui"] and callable(champs) and "seconds_resilies" in champs({}):  # l'écriture de la résiliation notée
+            arme["oui"] = False
+            assert appliquer(evt("evt_fin1", "customer.subscription.deleted", FIN1, t0 + 20), a, None, registre) == "abonnement résilié"
+            assert appliquer(rejuge, a, None, registre) == "abonnement relié"
+        return vrai(self, client, champs, garde)
+
+    monkeypatch.setattr(Abonnements, "fusionner_stripe", fusionner)
+    appliquer(evt("evt_fin2", "customer.subscription.deleted", FIN2, t0 + 15), a, None, registre)
+    assert not arme["oui"], "la course a eu lieu"
+    s = a.stripe("exemple")
+    assert s.get("abonnement") is None and statut(t) == "parti", s
+
+
+def test_le_statut_force_du_rejugement_ne_passe_pas_sur_une_resiliation_ecrite_entre_temps(atelier, monkeypatch):
+    """Le rejugement relie sub_2, puis pose « actif » forcé dans une autre transaction ; la résiliation de sub_2 traitée
+    entre les deux (un autre fil). Avant : « actif » sans aucun abonnement (relecture de la troisième ronde)."""
+    from atelier.evenements import Evenements
+    from atelier.forfaits import Abonnements
+    from atelier.routes_stripe import appliquer
+
+    t = atelier
+    t0 = int(time.time()) - 3600
+    rejuge = second_en_attente(t, t0)
+    assert evenement(t, "customer.subscription.deleted", FIN1, cree=t0 + 20).status_code == 200
+    a, registre = Abonnements(t.url), Evenements(t.url)
+    vrai = Abonnements.statut
+    arme = {"oui": True}
+
+    def statut_(self, client, s, quand=None, **k):
+        if arme["oui"] and k.get("forcer"):
+            arme["oui"] = False
+            assert appliquer(evt("evt_fin2", "customer.subscription.deleted", FIN2, t0 + 15), a, None, registre) == "abonnement résilié"
+        return vrai(self, client, s, quand, **k)
+
+    monkeypatch.setattr(Abonnements, "statut", statut_)
+    assert appliquer(rejuge, a, None, registre) == "abonnement relié"
+    assert a.stripe("exemple").get("abonnement") is None and statut(t) == "parti"
+
+
+def test_un_retrait_en_echec_puis_un_arret_ordinaire_ne_renvoie_pas_l_e_mail(url, monkeypatch):
+    """L'e-mail au filleul part, le retrait de son bit échoue une fois (base occupée), puis l'atelier s'arrête normalement
+    avant la confirmation suivante. Avant : la reprise du retrait, en mémoire, était perdue ; l'e-mail repartait au
+    démarrage (relecture de la troisième ronde)."""
+    from sqlalchemy.exc import OperationalError
+
+    from atelier.parrainage import Parrainages
+
+    t = parrainage_avec(url, PorteAlertes())
+    vrai, pannes = Parrainages._retirer, {"n": 1}
+
+    def retirer(self, filleul, bit):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_parrainages", {}, Exception("database is locked"))
+        return vrai(self, filleul, bit)
+
+    monkeypatch.setattr(Parrainages, "_retirer", retirer)
+    with relancer(t) as t1:
+        time.sleep(0.3)
+        assert evenement(t1, "invoice.paid", PAYE_F1).status_code == 200
+    with relancer(t) as t2:
+        time.sleep(0.8)
+        assert evenement(t2, "invoice.payment_failed", ECHEC_P).status_code == 200
+    assert sorted(sujets(t2)) == PREVENUS, "chaque e-mail une fois"
+
+
+def test_la_conclusion_d_un_envoi_coupe_a_l_arret_reprend_son_retrait(url, monkeypatch, caplog):
+    """La porte a envoyé, sa réponse tarde au-delà de l'attente de l'arrêt : la tâche est coupée, comptée partie ; son
+    retrait échoue une fois (base occupée). Avant : l'exception jamais lue, la reprise perdue, l'e-mail renvoyé au
+    démarrage (relecture de la troisième ronde)."""
+    import logging
+
+    from sqlalchemy.exc import OperationalError
+
+    from atelier import app as module_app
+    from atelier import parrainage as module
+    from atelier.parrainage import Parrainages
+
+    vrai_attendre = module.attendre_les_envois
+    monkeypatch.setattr(module_app, "attendre_les_envois", lambda _delai: vrai_attendre(0.3))
+    porte = PorteQuiEnvoiePuisTarde()
+    t = parrainage_avec(url, porte)
+    monkeypatch.setattr(base_locale_module(), "confirmer", en_retard)
+    assert evenement(t, "invoice.paid", PAYE_F1, ident="evt_paye").status_code == 503
+    monkeypatch.setattr(base_locale_module(), "confirmer", lambda *_a, **_k: None)
+    vrai, pannes = Parrainages._retirer, {"n": 1}
+
+    def retirer(self, filleul, bit):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise OperationalError("UPDATE megga_parrainages", {}, Exception("database is locked"))
+        return vrai(self, filleul, bit)
+
+    monkeypatch.setattr(Parrainages, "_retirer", retirer)
+    porte.delai = 3.0
+    with caplog.at_level(logging.WARNING):
+        with relancer(t):
+            time.sleep(0.5)  # le premier e-mail est parti, sa réponse tarde : l'arrêt arrive
+        journal = [r.getMessage() for r in caplog.records]
+    porte.delai = 0.0
+    with relancer(t) as t3:
+        time.sleep(0.8)
+        assert evenement(t3, "invoice.payment_failed", ECHEC_P).status_code == 200
+    assert sorted(sujets(t3)) == PREVENUS, ("chaque e-mail une fois", journal)
+    assert not any("never retrieved" in m for m in journal), journal
+
+
+def base_locale_module():
+    from noyau import base_locale
+
+    return base_locale
+
+
+def test_l_e_mail_d_inscription_survit_a_une_fermeture_passagere(parrainage, monkeypatch):
+    """L'e-mail d'inscription dû ; MEGGA ferme le parrainage un instant, puis le rouvre (le parrainage reste « inscrit » et
+    sera récompensé). Avant : la première confirmation pendant la fermeture retirait le bit pour toujours (relecture)."""
+    from noyau import base_locale
+
+    t = parrainage
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    creer_filleul(t, "f1", "100000000000011", parrain=code_de(t))
+    assert t.porte.courriels == [] and dus(t) == [("f1", 8)]
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+    assert t.put("/atelier/parrainage", headers=MEGGA, json={"actif": False}).status_code == 200
+    assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200  # une confirmation pendant la fermeture
+    assert t.porte.courriels == [] and dus(t) == [("f1", 8)], "dû encore"
+    assert t.put("/atelier/parrainage", headers=MEGGA, json={"actif": True}).status_code == 200
+    assert evenement(t, "invoice.payment_failed", ECHEC_P).status_code == 200  # rouvert
+    assert [s for _, s, _ in t.porte.courriels] == [INSCRIPTION] and dus(t) == []
+
+
+class PorteQuiTardePuisEnvoie(PorteAlertes):
+    """La porte tarde, puis envoie."""
+
+    delai = 0.0
+
+    async def courriel(self, a, sujet, texte):
+        import asyncio
+
+        await asyncio.sleep(self.delai)
+        return await super().courriel(a, sujet, texte)
+
+
+def dus_puis_confirmes(t, monkeypatch) -> None:
+    """La récompense de f1 écrite, sa recopie en retard (503) : ses deux e-mails dus, pas encore partis."""
+    from noyau import base_locale
+
+    monkeypatch.setattr(base_locale, "confirmer", en_retard)
+    assert evenement(t, "invoice.paid", PAYE_F1, ident="evt_paye").status_code == 503
+    monkeypatch.setattr(base_locale, "confirmer", lambda *_a, **_k: None)
+
+
+def test_l_arret_attend_un_envoi_qui_n_est_pas_encore_parti(url, monkeypatch):
+    """L'arrêt arrive pendant que la porte tarde, avant qu'elle n'envoie : l'envoi va au bout (l'attente de l'arrêt). Sans
+    elle, la tâche coupée serait comptée partie, et l'e-mail jamais envoyé (un mutant que la suite laissait vivre)."""
+    porte = PorteQuiTardePuisEnvoie()
+    t = parrainage_avec(url, porte)
+    dus_puis_confirmes(t, monkeypatch)
+    porte.delai = 1.5
+    with relancer(t):
+        time.sleep(0.5)
+    porte.delai = 0.0
+    with relancer(t) as t3:
+        time.sleep(0.8)
+        assert evenement(t3, "invoice.payment_failed", ECHEC_P).status_code == 200
+    assert sorted(sujets(t3)) == PREVENUS
+
+
+def test_un_envoi_coupe_au_dela_de_l_attente_de_l_arret_n_est_pas_renvoye(url, monkeypatch):
+    """La porte a envoyé, sa réponse tarde au-delà de l'attente de l'arrêt (5 s ; ici 0,3 s) : la tâche coupée compte comme
+    partie. Sans cette branche, l'e-mail repartirait au démarrage (un mutant que la suite laissait vivre)."""
+    from atelier import app as module_app
+    from atelier import parrainage as module
+
+    vrai = module.attendre_les_envois
+    monkeypatch.setattr(module_app, "attendre_les_envois", lambda _delai: vrai(0.3))
+    porte = PorteQuiEnvoiePuisTarde()
+    t = parrainage_avec(url, porte)
+    dus_puis_confirmes(t, monkeypatch)
+    porte.delai = 3.0
+    with relancer(t):
+        time.sleep(0.5)
+    porte.delai = 0.0
+    with relancer(t) as t3:
+        time.sleep(0.8)
+        assert evenement(t3, "invoice.payment_failed", ECHEC_P).status_code == 200
+    assert sorted(sujets(t3)) == PREVENUS
+
+
+def test_un_rattachement_n_envoie_pas_les_e_mails_des_autres_meme_hors_delai(url, monkeypatch):
+    """Sans le délai d'espacement : le filtre du rattachement seul garde les e-mails dus des autres hors de sa requête (un
+    mutant que la suite laissait vivre)."""
+    sans_espacement(monkeypatch)
+    porte = PorteEnPanne()
+    t = parrainage_avec(url, porte)
+    porte.panne = True
+    assert evenement(t, "invoice.paid", PAYE_F1).status_code == 200
+    porte.panne, porte.delai = False, 1.0
+    creer_filleul(t, "f2", "100000000000012")
+    debut = time.monotonic()
+    r = t.put("/atelier/clients/f2/parrain", headers=MEGGA, json={"code": code_de(t)})
+    assert r.status_code == 200 and time.monotonic() - debut < 1.8
+    assert sujets(t) == [("parrain@exemple.ch", INSCRIPTION)]
+
+
+def test_l_arret_de_l_atelier_est_borne_sous_litestream(monkeypatch):
+    """Sous Litestream, l'atelier, comme le noyau, ne retient pas son arrêt au-delà de 5 s pour une requête qui traîne (la
+    dernière recopie attend). Avant : uvicorn sans limite ; une requête de Stripe qui envoyait ses e-mails un par un
+    retenait l'arrêt au-delà du budget de l'amorce (relecture de la troisième ronde)."""
+    import uvicorn
+
+    from atelier import app as module_app
+
+    vus = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: vus.append(k))
+    monkeypatch.setattr(module_app, "creer", lambda *a, **k: object())
+    monkeypatch.setenv("MEGGA_RECOPIE", "1")
+    module_app.principal()
+    monkeypatch.delenv("MEGGA_RECOPIE")
+    module_app.principal()
+    assert vus[0].get("timeout_graceful_shutdown") == 5 and "timeout_graceful_shutdown" not in vus[1], vus
