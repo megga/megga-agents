@@ -46,7 +46,7 @@ export const TS = {
   preuveTitre: "Confirmez votre identité",
   methodeAppli: "Application d'authentification",
   codeSecoursChamp: "Code de secours",
-  methodeSecoursSous: "Code à 8 caractères",
+  methodeSecoursSous: "Code à 10 caractères",
   sousAppli: "Code de votre application",
   codeRecu: "Code reçu",
   autreMethode: "Autre méthode",
