@@ -60,6 +60,7 @@ import { cleDeZone, Magasin } from "./magasin";
 import { executerTache, type ResultatTache, texteDe } from "./moteur";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
 import * as mains from "./mains";
+import * as onboarding from "./onboarding";
 import * as parrainage from "./parrainage";
 import * as tiers from "./tiers";
 import * as validation from "./validation";
@@ -435,7 +436,99 @@ export class Titulaire extends DurableObject<Env> {
       portraitMontre: m.sql("SELECT 1 FROM compteurs WHERE nom = 'accueil_portrait_s'").length > 0,
       comptes,
       autonomie: this.curseurs(),
+      // L'onboarding de la console (lot 6) : la construction en cours ou finie, et les missions qu'elle a écrites.
+      ...(await this.etatConstruction()),
     };
+  }
+
+  // ---------- L'onboarding de la console (lot 6 de l'audit, onboarding.ts) ----------
+
+  private async etatConstruction() {
+    const c = onboarding.lireConstruction(this.m);
+    return { construction: c ? { etapes: c.etapes, finie: c.finie } : null, missions: await onboarding.missionsPretes(this.m, c) };
+  }
+
+  /**
+   * Les réponses de l'onboarding, en une fois : relues (un refus nomme son champ), le clone choisi gardé tout de suite, puis
+   * la construction. Jamais deux fois : un onboarding déjà construit, ou l'ancien accueil fini, répond 409.
+   */
+  async repondreAccueil(corps: Record<string, unknown>): Promise<
+    { statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 400; erreur: string; champ: string } | { statut: 409; erreur: string }
+  > {
+    this.debit();
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (m.reglage("accueil_termine") === "1") return { statut: 409, erreur: "déjà construit" };
+      if (onboarding.lireConstruction(m)) return { statut: 409, erreur: "construction en cours" };
+      const r = onboarding.lireReponsesAccueil(corps);
+      if ("champ" in r) return { statut: 400, ...r };
+      await onboarding.poserProfil(m, r.clone);
+      await onboarding.commencer(m, r);
+      const c = await onboarding.construire(m);
+      return { statut: 202, construction: { etapes: c.etapes, finie: c.finie } };
+    });
+  }
+
+  /** « Réessayer » : la construction reprend depuis l'étape en échec ; 409 s'il n'y en a pas. */
+  async reprendreConstruction(): Promise<{ statut: 202; construction: { etapes: onboarding.EtapeConstruction[]; finie: boolean } } | { statut: 409; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const avant = onboarding.lireConstruction(m);
+      if (!avant || !avant.etapes.some((e) => e.etat === "echec")) return { statut: 409, erreur: "rien en échec" };
+      const c = await onboarding.construire(m);
+      return { statut: 202, construction: { etapes: c.etapes, finie: c.finie } };
+    });
+  }
+
+  /**
+   * « Entrer » : l'onboarding fini, le logiciel s'ouvre ; les missions encore proposées sont acceptées. Rejouable ; refusé
+   * tant que la construction n'est pas finie. Un compte de l'ancien accueil, déjà fini, n'a rien à terminer.
+   */
+  async terminerAccueil(): Promise<{ ok: true } | { ok: false; erreur: string }> {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      const c = onboarding.lireConstruction(m);
+      if (!c) return m.reglage("accueil_termine") === "1" ? { ok: true } : { ok: false, erreur: "construction en cours" };
+      if (!c.finie) return { ok: false, erreur: "construction en cours" };
+      if (c.missions.length) m.sql(`UPDATE missions SET etat = 'acceptee' WHERE etat = 'proposee' AND id IN (${c.missions.map(() => "?").join(", ")})`, ...c.missions);
+      m.poser("accueil_termine", 1);
+      m.poser("accueil_etape", "fin");
+      return { ok: true };
+    });
+  }
+
+  /** Le clone choisi à l'onboarding (Zephi avant lui), pour tout le logiciel de la console. */
+  async profil(): Promise<onboarding.Profil> {
+    this.m.titulaire;
+    const p = await onboarding.lireProfil(this.m);
+    return { ...p, avatar: p.avatar && this.m.sql("SELECT 1 FROM avatar WHERE id = 1").length > 0 };
+  }
+
+  /** L'avatar importé : une image PNG, JPEG ou WebP, vérifiée à ses octets, 400 Ko au plus, gardée chiffrée. */
+  async poserAvatar(image: string, type: string): Promise<void> {
+    const m = this.m;
+    m.titulaire;
+    const octets = onboarding.decoderBase64(image);
+    if (!(onboarding.TYPES_AVATAR as readonly string[]).includes(type) || !octets || !octets.length || octets.length > onboarding.AVATAR_MAX || !onboarding.signatureValide(octets, type))
+      throw new Error("image invalide");
+    const scellee = await m.c(image, "avatar:image");
+    m.sql(
+      "INSERT INTO avatar (id, type, image_c, maj_le) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, image_c = excluded.image_c, maj_le = excluded.maj_le",
+      type,
+      scellee,
+      Date.now(),
+    );
+  }
+
+  /** L'avatar gardé (son type et son image en base64), ou null. */
+  async avatar(): Promise<{ type: string; image: string } | null> {
+    const m = this.m;
+    m.titulaire;
+    const a = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
+    return a ? { type: a.type, image: await m.d(a.image_c, "avatar:image") } : null;
   }
 
   /**

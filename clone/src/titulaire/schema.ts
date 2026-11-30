@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 16;
+export const VERSION_SCHEMA = 17;
 
 /**
  * Les migrations d'une instance déjà née, de la version d'avant à celle-ci (docs/clone-agent/15). Une instance neuve naît
@@ -71,6 +71,8 @@ export const MIGRATIONS: Record<number, string[]> = {
   15: [],
   // La page Utilisation (docs/clone-agent/25) : les applications que chaque tâche a utilisées, des identifiants seulement.
   16: ["ALTER TABLE taches ADD COLUMN services TEXT"],
+  // Lot 6 de l'audit (l'onboarding de la console) : l'avatar importé, dans sa propre table (rien à migrer).
+  17: [],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -117,6 +119,8 @@ CREATE TABLE IF NOT EXISTS regles (
 CREATE TABLE IF NOT EXISTS missions (
   id INTEGER PRIMARY KEY, description_c TEXT NOT NULL, domaine TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'proposee', cree_le INTEGER NOT NULL,
   corvee_c TEXT, frequence TEXT, autonomie TEXT);
+-- L'avatar importé à l'onboarding (lot 6 de l'audit) : une seule image, chiffrée.
+CREATE TABLE IF NOT EXISTS avatar (id INTEGER PRIMARY KEY CHECK (id = 1), type TEXT NOT NULL, image_c TEXT NOT NULL, maj_le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS styles (contexte TEXT PRIMARY KEY, description_c TEXT NOT NULL, maj_le INTEGER NOT NULL, source TEXT);
 CREATE TABLE IF NOT EXISTS exemples (id INTEGER PRIMARY KEY, contexte TEXT NOT NULL, texte_c TEXT NOT NULL, source TEXT NOT NULL, cree_le INTEGER NOT NULL,
   ref INTEGER, qualite REAL NOT NULL DEFAULT 0);

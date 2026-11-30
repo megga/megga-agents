@@ -1,0 +1,185 @@
+// L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026) : les réponses en une fois, relues (un refus nomme
+// son champ), la construction tout de suite (le portrait, le style, les limites, les outils, les missions), « Réessayer »,
+// « Entrer », le clone choisi et son avatar, jamais deux fois, et l'ancien accueil qui reste fini.
+
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { appel, dans, inscrire, type Json } from "./c3-outils";
+
+/** Les réponses d'un titulaire pressé mais complet : Kumo, graphiste, deux corvées et une écrite, des limites. */
+const REPONSES = {
+  clone: { mascotte: "Kumo" },
+  travail: "Graphiste indépendante à Lausanne.",
+  corvees: ["envoyer_devis", "ranger_factures"],
+  corveeAutre: "Préparer mes notes de frais",
+  outils: ["notion", "stripe"],
+  ecriture: { longueur: "courts", adresse: "vous", exemple: "Bonjour Julie,\nAvec plaisir !\nCamille" },
+  regles: ["envoyer_message", "payer", "supprimer", "repondre_week_end"],
+  regleAutre: "Jamais après 20 heures",
+  passees: [],
+};
+
+/** Une image PNG d'un point. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+describe("l'onboarding de la console", () => {
+  it("relit les réponses : un secret, ou une valeur hors de la liste, est refusé en nommant son champ, et rien n'est gardé", async () => {
+    const { jeton } = await inscrire("onboarding-refus@exemple.fr");
+    const refus = async (x: Json) => (await appel("/accueil/reponses", jeton, { ...REPONSES, ...x })).corps as Json;
+    expect(await refus({ travail: "Mon mot de passe Gmail est Tournesol-8841-Brume." })).toEqual({ erreur: expect.stringContaining("secret"), champ: "travail" });
+    expect(await refus({ ecriture: { longueur: "courts", adresse: "vous", exemple: "mot de passe : Tournesol-8841-Brume" } })).toMatchObject({ champ: "exemple" });
+    expect(await refus({ corvees: ["voler"] })).toMatchObject({ champ: "corvees" });
+    expect(await refus({ corvees: ["envoyer_devis", "envoyer_devis"] })).toMatchObject({ champ: "corvees" });
+    expect(await refus({ ecriture: { longueur: "fleuves", adresse: "vous" } })).toMatchObject({ champ: "longueur" });
+    expect(await refus({ regles: ["tout"] })).toMatchObject({ champ: "regles" });
+    expect(await refus({ clone: { mascotte: "Godzilla" } })).toMatchObject({ champ: "clone" });
+    expect(await refus({ clone: { avatar: true, nom: "Lou — la seule" } })).toMatchObject({ champ: "clone" });
+    expect(await refus({ outils: ["../admin"] })).toMatchObject({ champ: "outils" });
+    expect(await refus({ regleAutre: "x".repeat(501) })).toEqual({ erreur: "regleAutre trop long", champ: "regleAutre" });
+    expect((await appel("/accueil/reponses", jeton, { ...REPONSES, passees: [1] })).statut).toBe(400);
+    // Rien de construit, le clone d'avant l'onboarding.
+    expect((await appel("/accueil", jeton)).corps).toMatchObject({ termine: false, construction: null, missions: [] });
+    expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Zephi", mascotte: "Zephi", avatar: false });
+  });
+
+  it("construit le clone tout de suite : le portrait, le style, les limites, les outils souhaités, les missions", async () => {
+    const { jeton, titulaire } = await inscrire("onboarding-construit@exemple.fr");
+    const r = await appel("/accueil/reponses", jeton, REPONSES);
+    expect(r.statut).toBe(202);
+    expect(r.corps.construction).toEqual({
+      etapes: [
+        { cle: "reponses", etat: "fait", nombre: 6, sur: 6 },
+        { cle: "outils", etat: "fait", nombre: 2 },
+        { cle: "missions", etat: "fait", nombre: 3 },
+      ],
+      finie: true,
+    });
+
+    // Les missions, une par corvée, avec la limite qui les touche : envoyer attend l'accord, ranger se fait seul.
+    const accueil = (await appel("/accueil", jeton)).corps;
+    expect(accueil.termine).toBe(false);
+    expect(accueil.construction).toEqual(r.corps.construction);
+    expect(accueil.missions.map((x: Json) => [x.description, x.avecAccord])).toEqual([
+      ["Envoyer les devis", true],
+      ["Ranger les factures", false],
+      ["Préparer mes notes de frais", false],
+    ]);
+
+    // Le portrait : le travail, la façon d'écrire (des préférences), les limites écrites et la règle du titulaire.
+    const portrait = (await appel("/portrait", jeton)).corps;
+    expect(portrait.faits.map((f: Json) => `${f.attribut} : ${f.valeur}`)).toContain("métier : Graphiste indépendante à Lausanne.");
+    const regles = portrait.regles.map((x: Json) => x.texte);
+    expect(regles).toEqual(expect.arrayContaining(["Des messages courts", "Vouvoyer les clients", "Ne jamais répondre seul le week-end", "Jamais après 20 heures"]));
+    expect(portrait.missions.map((x: Json) => x.etat)).toEqual(["proposee", "proposee", "proposee"]);
+
+    // Le clone choisi, partout ; il se présente sous son nom.
+    expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Kumo", mascotte: "Kumo", avatar: false });
+    const garde = await dans(titulaire, async (m) => ({
+      exemples: await Promise.all(m.sql("SELECT texte_c, source FROM exemples").map(async (x) => [await m.d(x.texte_c, "exemples:texte"), x.source])),
+      dures: m.sql("SELECT dure, domaine FROM regles WHERE dure = 1").length,
+      souhaits: m.sql("SELECT nom, valeur FROM compteurs WHERE nom LIKE 'souhait_%' ORDER BY nom"),
+      brut: m.sql("SELECT 1 FROM reglages WHERE cle = 'construction_reponses'").length,
+      config: JSON.parse(m.sql("SELECT valeur FROM reglages WHERE cle = 'config'")[0].valeur),
+    }));
+    expect(garde.exemples).toEqual([["Bonjour Julie,\nAvec plaisir !\nCamille", "accueil"]]);
+    expect(garde.dures).toBe(2);
+    expect(garde.souhaits).toEqual([
+      { nom: "souhait_notion", valeur: 1 },
+      { nom: "souhait_stripe", valeur: 1 },
+    ]);
+    // Les réponses ne restent pas : la construction finie, seul ce qu'elle a écrit demeure.
+    expect(garde.brut).toBe(0);
+    expect(garde.config.nom_agent).toBe("Kumo");
+    // Envoyer reste à valider partout ; rien n'est devenu moins prudent.
+    for (const d of ["mails", "agenda", "memoire", "administratif"]) expect(garde.config.clone.autonomie[d].envoyer).toBe("proposer");
+
+    // Jamais deux fois, même pendant ; puis « Entrer » accepte les missions encore là, et ouvre le logiciel.
+    expect(await appel("/accueil/reponses", jeton, REPONSES)).toEqual({ statut: 409, corps: { erreur: "construction en cours" } });
+    expect(await appel("/accueil/reprendre", jeton, {})).toEqual({ statut: 409, corps: { erreur: "rien en échec" } });
+    const retiree = accueil.missions[2].id;
+    expect((await appel("/portrait/corriger", jeton, { genre: "mission", id: retiree, supprimer: true })).statut).toBe(200);
+    expect((await appel("/accueil", jeton)).corps.missions.map((x: Json) => x.description)).toEqual(["Envoyer les devis", "Ranger les factures"]);
+    expect(await appel("/accueil/terminer", jeton, {})).toEqual({ statut: 200, corps: { ok: true } });
+    expect((await appel("/accueil", jeton)).corps).toMatchObject({ termine: true, etape: "fin" });
+    expect((await appel("/portrait", jeton)).corps.missions.map((x: Json) => x.etat)).toEqual(["acceptee", "acceptee"]);
+    expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(200);
+    expect(await appel("/accueil/reponses", jeton, REPONSES)).toEqual({ statut: 409, corps: { erreur: "déjà construit" } });
+
+    // L'export emporte le clone choisi et les outils souhaités.
+    const exporte = (await appel("/export", jeton)).corps;
+    expect(exporte.onboarding).toEqual({ clone: { mascotte: "Kumo" }, avatar: null, outils_souhaites: ["notion", "stripe"] });
+  });
+
+  it("une question passée n'écrit rien ; les limites gardent le départ prudent", async () => {
+    const { jeton } = await inscrire("onboarding-passe@exemple.fr");
+    const r = await appel("/accueil/reponses", jeton, { clone: { mascotte: "Nilo" }, regles: ["envoyer_message", "payer", "supprimer"], passees: [2, 3, 4, 5, 6] });
+    expect(r.corps.construction.etapes).toEqual([
+      { cle: "reponses", etat: "fait", nombre: 1, sur: 6 },
+      { cle: "outils", etat: "fait", nombre: 0 },
+      { cle: "missions", etat: "fait", nombre: 0 },
+    ]);
+    const portrait = (await appel("/portrait", jeton)).corps;
+    expect(portrait.faits).toEqual([]);
+    expect(portrait.regles).toEqual([]);
+    expect(portrait.missions).toEqual([]);
+    expect((await appel("/accueil", jeton)).corps.missions).toEqual([]);
+  });
+
+  it("« Réessayer » reprend depuis l'étape en échec, avec les réponses gardées", async () => {
+    const { jeton, titulaire } = await inscrire("onboarding-echec@exemple.fr");
+    // Une construction arrêtée à l'étape des outils (une panne), ses réponses encore gardées chiffrées.
+    await dans(titulaire, async (m) => {
+      m.sql("INSERT INTO reglages (cle, valeur) VALUES ('construction_reponses', ?)", await m.c(JSON.stringify({ ...REPONSES, clone: { mascotte: "Kumo" } }), "reglages:construction"));
+      m.sql(
+        "INSERT INTO reglages (cle, valeur) VALUES ('construction', ?)",
+        JSON.stringify({ etapes: [{ cle: "reponses", etat: "fait", nombre: 6, sur: 6 }, { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false, missions: [] }),
+      );
+    });
+    expect((await appel("/accueil/terminer", jeton, {})).statut).toBe(409);
+    const r = await appel("/accueil/reprendre", jeton, {});
+    expect(r.statut).toBe(202);
+    expect(r.corps.construction.finie).toBe(true);
+    expect(r.corps.construction.etapes.map((e: Json) => e.etat)).toEqual(["fait", "fait", "fait"]);
+    // L'étape faite avant ne se refait pas : aucun fait écrit deux fois (ici, aucun, elle était déjà comptée faite).
+    expect((await appel("/portrait", jeton)).corps.faits).toEqual([]);
+    expect((await appel("/accueil", jeton)).corps.missions).toHaveLength(3);
+  });
+
+  it("un compte de l'ancien accueil reste fini, et « Entrer » sans construction ne l'ouvre pas pour un autre", async () => {
+    const neuf = await inscrire("onboarding-neuf@exemple.fr");
+    expect(await appel("/accueil/terminer", neuf.jeton, {})).toEqual({ statut: 409, corps: { erreur: "construction en cours" } });
+    const ancien = await inscrire("onboarding-ancien@exemple.fr");
+    await dans(ancien.titulaire, async (m) => void m.sql("INSERT INTO reglages (cle, valeur) VALUES ('accueil_termine', '1')"));
+    expect((await appel("/accueil/terminer", ancien.jeton, {})).statut).toBe(200);
+    expect((await appel("/accueil", ancien.jeton)).corps).toMatchObject({ termine: true, construction: null, missions: [] });
+    expect(await appel("/accueil/reponses", ancien.jeton, REPONSES)).toEqual({ statut: 409, corps: { erreur: "déjà construit" } });
+  });
+
+  it("l'avatar : une vraie image, 400 Ko au plus, gardée chiffrée, rendue au seul titulaire", async () => {
+    const { jeton, titulaire } = await inscrire("onboarding-avatar@exemple.fr");
+    const poser = (image: string, type: string) => appel("/profil/avatar", jeton, { image, type }, "PUT");
+    // Un type qui ment sur ses octets, ou trop lourd : refusé.
+    expect((await poser(PNG, "image/jpeg")).statut).toBe(400);
+    expect((await poser(PNG, "image/svg+xml")).statut).toBe(400);
+    expect((await poser("pas du base64 !", "image/png")).statut).toBe(400);
+    expect((await poser(btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) + "x".repeat(400_001)), "image/png")).statut).toBe(400);
+    expect((await SELF.fetch("https://clone.megga.ai/profil/avatar", { headers: { authorization: `Bearer ${jeton}` } })).status).toBe(404);
+
+    expect(await poser(PNG, "image/png")).toEqual({ statut: 200, corps: { ok: true } });
+    const r = await SELF.fetch("https://clone.megga.ai/profil/avatar", { headers: { authorization: `Bearer ${jeton}` } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("image/png");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(btoa(String.fromCharCode(...new Uint8Array(await r.arrayBuffer())))).toBe(PNG);
+    // Gardée chiffrée, jamais en clair.
+    expect(await dans(titulaire, async (m) => m.sql("SELECT image_c FROM avatar")[0].image_c === PNG)).toBe(false);
+    // Sans session : rien.
+    expect((await SELF.fetch("https://clone.megga.ai/profil/avatar")).status).toBe(401);
+
+    // Le clone d'un avatar : son prénom, et l'image qui l'accompagne.
+    const c = await appel("/accueil/reponses", jeton, { ...REPONSES, clone: { avatar: true, nom: "Lou" } });
+    expect(c.statut).toBe(202);
+    expect((await appel("/profil", jeton)).corps).toEqual({ nom: "Lou", mascotte: null, avatar: true });
+    expect((await appel("/export", jeton)).corps.onboarding.avatar).toEqual({ type: "image/png", image: PNG });
+  });
+});

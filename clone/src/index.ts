@@ -472,6 +472,33 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "GET /accueil":
       return reponse(await moi.etatAccueil());
+    // L'onboarding de la console (lot 6 de l'audit, contrat du 30.11.2026).
+    case "POST /accueil/reponses":
+    case "POST /accueil/reprendre": {
+      const x = cle === "POST /accueil/reponses" ? await moi.repondreAccueil(await lireCorps(r)) : await moi.reprendreConstruction();
+      if (x.statut === 202) return reponse({ construction: x.construction }, 202);
+      return reponse({ erreur: x.erreur, ...("champ" in x ? { champ: x.champ } : {}) }, x.statut);
+    }
+    case "POST /accueil/terminer": {
+      const x = await moi.terminerAccueil();
+      return x.ok ? reponse({ ok: true }) : erreur(x.erreur, 409);
+    }
+    case "GET /profil":
+      return reponse(await moi.profil());
+    case "PUT /profil/avatar": {
+      // Une image de 400 Ko au plus, en base64 (un tiers de plus), dans un petit JSON.
+      const c = await lireCorps(r, 600 * 1024);
+      await moi.poserAvatar(texte(c.image, "image", 560_000), texte(c.type, "type", 20));
+      return reponse({ ok: true });
+    }
+    case "GET /profil/avatar": {
+      const a = await moi.avatar();
+      if (!a) return erreur("introuvable", 404);
+      const octets = Uint8Array.from(atob(a.image), (x) => x.charCodeAt(0));
+      return new Response(octets, {
+        headers: { "content-type": a.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+      });
+    }
     case "GET /portrait":
       return reponse(await moi.portrait());
     case "POST /portrait/corriger": {

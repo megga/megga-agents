@@ -349,6 +349,8 @@ export async function exporter(m: Magasin) {
     confidentialite: await journalConfidentialite(m, -1),
     // Les brouillons du premier service (C3.4), avec le texte gardé ou corrigé par le titulaire.
     brouillons,
+    // L'onboarding de la console (lot 6) : le clone choisi, l'avatar importé, les outils souhaités.
+    onboarding: await onboardingExporte(m),
     // Ce que le clone lit chez Google (C3.1) : le genre, la période et l'état, jamais le contenu.
     sources: m.sql<{ genre: string; mois: number; etat: string; lus: number; depuis: number; jusqua: number }>("SELECT genre, mois, etat, lus, depuis, jusqua FROM sources ORDER BY genre").map((x) => ({
       genre: x.genre,
@@ -464,4 +466,16 @@ export async function activiteDe(m: Magasin, ordre: "ASC" | "DESC"): Promise<Act
       ville: a.ville_c ? await m.d(a.ville_c, "activite:ville").catch(() => null) : null,
     });
   return l;
+}
+
+/** Ce que l'onboarding de la console a gardé (lot 6) : le clone choisi, l'avatar importé (en base64), les outils souhaités. */
+async function onboardingExporte(m: Magasin) {
+  const profil = m.reglage("profil");
+  const outils = m.reglage("outils_souhaites");
+  const avatar = m.sql<{ type: string; image_c: string }>("SELECT type, image_c FROM avatar WHERE id = 1")[0];
+  return {
+    clone: profil ? (JSON.parse(await m.d(profil, "reglages:profil")) as unknown) : null,
+    avatar: avatar ? { type: avatar.type, image: await m.d(avatar.image_c, "avatar:image") } : null,
+    outils_souhaites: outils ? (JSON.parse(await m.d(outils, "reglages:outils")) as string[]) : [],
+  };
 }
