@@ -172,7 +172,8 @@ describe("ce que le navigateur garde", () => {
   });
 
   it("à l'ouverture, ne garde que les réponses du compte connecté", () => {
-    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), cleReponses("u11"), "clone-theme"]);
+    // Une clé qui finit comme la sienne (« x:u1 ») n'est pas la sienne.
+    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), cleReponses("u11"), cleReponses("x:u1"), "clone-theme"]);
     oublierPremiersPas(s, "u1");
     expect([...s.m.keys()]).toEqual([cleReponses("u1"), cleAvatar("u1"), "clone-theme"]);
   });
