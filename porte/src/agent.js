@@ -9,7 +9,7 @@
 // L'atelier (lot 5) tourne de la même façon : un objet, un conteneur de la même image.
 import { DurableObject } from "cloudflare:workers";
 import { clientParId, incarnationDe, inscrireIncarnation } from "./annuaire.js";
-import { ALERTES_BASE, INJOIGNABLE, INJOIGNABLE_MS, adresseValide, alertesDeLaBase, courrielDuRelais, francais, heureUtc } from "./alertes.js";
+import { ALERTES_BASE, ENVOI_MAX_MS, INJOIGNABLE, INJOIGNABLE_MS, NON_RELAYEES, adresseValide, alertesDeLaBase, courrielDuRelais, francais, heureUtc } from "./alertes.js";
 import { ARRET_DOUX_MS, VIDER_MS, arreterEnDouceur } from "./arret.js";
 import { EFFACEMENTS_ALERTE, Registre } from "./effacements.js";
 import { signatureValide } from "./meta.js";
@@ -453,11 +453,12 @@ class Conteneur extends DurableObject {
     }
     alertes.push({ quand: Date.now(), quoi, message, resolue: null });
     // Au-delà de la limite, les plus anciennes partent : les résolues d'abord, puis celles qui se lèvent seules ; une alerte
-    // à acquitter n'est jamais poussée dehors par d'autres qui vont et viennent (relecture de la phase 3).
+    // à acquitter n'est jamais poussée dehors par d'autres qui vont et viennent (relecture de la phase 3), ni l'atelier
+    // injoignable en cours : derrière dix alertes à acquitter, elle partait aussitôt posée (relecture de la PR 284).
     let garder = alertes;
     while (garder.length > ALERTES_MAX) {
       let i = garder.findIndex((a) => a.resolue);
-      if (i < 0) i = garder.findIndex((a) => !ALERTES_A_ACQUITTER.has(a.quoi));
+      if (i < 0) i = garder.findIndex((a) => !ALERTES_A_ACQUITTER.has(a.quoi) && a.quoi !== INJOIGNABLE);
       if (i < 0) break;
       garder = garder.filter((_, k) => k !== i);
     }
@@ -1838,50 +1839,62 @@ export class Atelier extends Conteneur {
     return SECRETS_POSES_ATELIER;
   }
 
-  /** L'état de la base, et celui du relais de ses alertes (jamais l'adresse). */
+  /** L'état de la base, et celui du relais de ses alertes : actif, les genres signalés, le dernier envoi ou échec (jamais l'adresse). */
   async base() {
     const [adresse, relais, declencheur] = [await this.ctx.storage.get("relais_adresse"), await this.ctx.storage.get("relais_alertes"), await this.ctx.storage.get("declencheur")];
     return {
       ...(await super.base()),
-      relais: { actif: Boolean(adresse && this.env.COURRIEL && this.env.COURRIEL_DE), genres: relais?.genres ?? [], dernier: relais?.dernier ?? null, declencheur: declencheur ?? null },
+      relais: { actif: Boolean(adresse && this.env.COURRIEL && this.env.COURRIEL_DE), genres: relais?.genres ?? [], dernier: relais?.dernier ?? null,
+        echec: relais?.echec ?? null, declencheur: declencheur ?? null },
     };
   }
 
   /**
    * L'adresse où l'atelier relaie les alertes de sa base (PUT /admin/atelier/relais ; question 24 du plan de la base) :
-   * rangée dans l'objet, jamais rendue ; une adresse vide la retire. Rend vrai si une adresse est posée.
+   * rangée dans l'objet, jamais rendue ; une adresse vide la retire. Une adresse posée reçoit les alertes déjà en cours (la
+   * mémoire des genres signalés repart à zéro). Le geste entre au journal, sans l'adresse. Rend vrai si une adresse est posée.
    */
   async poserRelais(adresse) {
-    if (adresse === "") {
-      await this.ctx.storage.delete("relais_adresse");
-      return false;
-    }
-    const a = adresseValide(adresse);
-    if (!a) throw new Error("adresse invalide");
-    await this.ctx.storage.put("relais_adresse", a);
-    return true;
+    const a = adresse === "" ? null : adresseValide(adresse);
+    if (adresse !== "" && !a) throw new Error("adresse invalide");
+    if (a) await this.ctx.storage.put("relais_adresse", a);
+    else await this.ctx.storage.delete("relais_adresse");
+    await this.ctx.storage.delete("relais_alertes");
+    await this.auditer("relais", a ? "adresse posée" : "adresse retirée");
+    return Boolean(a);
   }
 
-  /** Un courriel du relais par la liaison de la porte : vrai s'il est parti, faux s'il est refusé, null sans réglage. */
+  /**
+   * Un e-mail du relais par la liaison de la porte, borné à ENVOI_MAX_MS : { envoye: true }, ou { envoye: false, code }
+   * (refusé, ou sans réponse : « delai ») ; null sans réglage. Ni l'adresse ni le texte ne sont journalisés.
+   */
   async envoyerRelais(sujet, texte) {
     const a = await this.ctx.storage.get("relais_adresse");
     if (!a || !this.env.COURRIEL || !this.env.COURRIEL_DE) return null;
+    let minuteur;
     try {
-      await this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, text: texte.split("\n").map(francais).join("\n") });
-      return true;
+      const delai = new Promise((_, refuser) => {
+        minuteur = setTimeout(() => refuser(Object.assign(new Error("délai"), { code: "delai" })), this.envoiMaxMs ?? ENVOI_MAX_MS);
+      });
+      await Promise.race([this.env.COURRIEL.send({ to: a, from: { email: this.env.COURRIEL_DE, name: "MEGGA" }, subject: sujet, text: texte.split("\n").map(francais).join("\n") }), delai]);
+      return { envoye: true };
     } catch (e) {
-      // Ni l'adresse ni le texte ne sont journalisés.
-      console.error("relais des alertes de l'atelier, courriel en échec :", String(e?.code ?? e?.name ?? "erreur").slice(0, 60));
-      return false;
+      const code = String(e?.code ?? e?.name ?? "erreur").slice(0, 60);
+      console.error("relais des alertes de l'atelier, e-mail en échec :", code);
+      return { envoye: false, code };
+    } finally {
+      clearTimeout(minuteur);
     }
   }
 
   /**
    * Le relais des alertes de l'atelier, à chaque passe du déclencheur (src/alertes.js, relayerAlertesAtelier) ; `statut`
-   * celui de l'évaluation des alertes (0 : sans réponse ; null : pas d'évaluation). Un échec du déclencheur qui dure
-   * 15 minutes devient l'alerte « injoignable », levée à la première évaluation réussie. Puis, si une adresse est posée,
-   * un courriel pour les genres d'alerte apparus depuis le dernier envoi et pour ceux levés depuis ; rien d'autre. Un
-   * envoi refusé se reprend à la passe suivante. Une seule passe à la fois.
+   * celui de l'évaluation des alertes (0 : sans réponse ; un statut hors de 2xx : un échec ; null : pas d'évaluation). Un
+   * échec du déclencheur qui dure 15 minutes devient l'alerte « injoignable », levée par la première évaluation réussie (ou
+   * par une personne, en acquittant), jamais par un simple démarrage du conteneur. Puis, si une adresse est posée, un
+   * e-mail pour les genres d'alerte apparus depuis le dernier envoi et pour ceux levés depuis ; rien d'autre. Un genre
+   * poussé hors de la liste bornée sans être levé n'est pas dit levé. Un envoi refusé ou sans réponse se reprend à la passe
+   * suivante, et se voit dans l'état (GET …/base, relais.echec). Une seule passe à la fois (l'envoi est borné dans le temps).
    */
   relayerAlertes(statut = null, maintenant = Date.now()) {
     this.relais ??= this.relayer(statut, maintenant).finally(() => (this.relais = undefined));
@@ -1904,17 +1917,22 @@ export class Atelier extends Conteneur {
       }
     }
     if (!(await stock.get("relais_adresse")) || !this.env.COURRIEL || !this.env.COURRIEL_DE) return { actif: false };
-    const enCours = ((await stock.get("alertes")) ?? []).filter((a) => !a.resolue);
+    const alertes = ((await stock.get("alertes")) ?? []).filter((a) => !NON_RELAYEES.has(a.quoi));
+    const enCours = alertes.filter((a) => !a.resolue);
     const genres = [...new Set(enCours.map((a) => a.quoi))];
-    const avant = (await stock.get("relais_alertes"))?.genres ?? [];
-    const nouveaux = genres.filter((q) => !avant.includes(q));
-    const leves = avant.filter((q) => !genres.includes(q));
+    const avant = (await stock.get("relais_alertes")) ?? { genres: [], dernier: null };
+    const nouveaux = genres.filter((q) => !avant.genres.includes(q));
+    // Levé : plus en cours, et sa levée se lit dans la liste. Un genre poussé hors de la liste bornée sans être levé reste
+    // signalé, sans rien annoncer (relecture de la PR 284).
+    const leves = avant.genres.filter((q) => !genres.includes(q) && alertes.some((a) => a.quoi === q));
+    const absents = avant.genres.filter((q) => !genres.includes(q) && !alertes.some((a) => a.quoi === q));
     if (!nouveaux.length && !leves.length) return { actif: true, envoye: false };
     const { sujet, texte } = courrielDuRelais({ nouvelles: enCours.filter((a) => nouveaux.includes(a.quoi)), leves, gel: Boolean(await this.gel()) });
-    const parti = await this.envoyerRelais(sujet, texte);
-    if (parti) await stock.put("relais_alertes", { genres, dernier: maintenant });
-    console.log(JSON.stringify({ evt: "relais_atelier", nouveaux, leves, envoye: Boolean(parti) }));
-    return { actif: true, envoye: Boolean(parti), nouveaux, leves };
+    const r = await this.envoyerRelais(sujet, texte);
+    if (r?.envoye) await stock.put("relais_alertes", { genres: [...genres, ...absents], dernier: maintenant, echec: null });
+    else await stock.put("relais_alertes", { ...avant, echec: { quand: maintenant, code: r?.code ?? "non réglé" } });
+    console.log(JSON.stringify({ evt: "relais_atelier", nouveaux, leves, envoye: Boolean(r?.envoye) }));
+    return { actif: true, envoye: Boolean(r?.envoye), nouveaux, leves };
   }
 
   async redemarrer() {

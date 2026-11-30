@@ -282,7 +282,7 @@ R47 à R52 (phase 5), R53 à R59 nouveaux, R51, R52 et R56 modifiés : [README.m
 ### 5.9 Le mode de défaillance que j'aurais manqué
 
 - **Une base Neon qui n'a pas démarré sur l'image de la phase 5** : la copie la refuse désormais (pas de propriétaire). Sans ce premier démarrage, rien ne migre ; c'est voulu (R47 demande trois jours après lui).
-- **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Personne n'en est prévenu (R53).
+- **Un événement de Stripe d'une forme inconnue** (une autre version d'API, un genre nouveau) : sauté par le rattrapage, 500 à la route, comme avant la phase 5 ; nommé dans `GET /atelier/stripe/rattrapage`. Le relais des alertes ne le voit pas (5.12) : il se lit dans `GET /atelier/stripe/rattrapage`.
 - **Les égalités de `created`** : le garde laisse passer le dernier arrivé (R48).
 - **Un e-mail perdu ou doublé** dans la seconde d'une panne brutale (R51), dans le RPO de 2.2 ; ou après un arrêt du serveur dont l'envoi en cours dépasse son attente (R51).
 - **La complexité des e-mails du parrainage** : six rondes ont été nécessaires pour les tenir (une tâche par envoi, des essais espacés, les issues de la porte, la reprise des retraits). Chaque règle a son essai ; un changement à venir de ce code doit les relire tous (`tests/test_atelier_base.py`, les sections des relectures).
@@ -329,19 +329,36 @@ Sur l'ordre exprès de Julien (« Oui, maintenant »), après l'annonce de ce qu
 **Pourquoi** : les règles d'alerte de l'atelier ne lisent que les clients, et l'atelier ne peut pas se prévenir lui-même quand il est arrêté ou gelé (R53). Une restauration ou une migration ratée le laisserait gelé sans bruit, et le déclencheur n'évaluerait plus les alertes des clients ni les recharges.
 
 **Ce qui est fait** (la porte seule ; `porte/src/alertes.js`, `porte/src/agent.js`, `porte/src/index.js`) :
-- à chaque passe du déclencheur (5 minutes), après l'évaluation des alertes, l'objet de l'atelier envoie lui-même à MEGGA, par la liaison de courriel de la porte, les alertes de sa base : une fois par genre tant qu'il reste en cours, puis une fois quand il est levé. L'objet répond même quand le conteneur est arrêté ou gelé ;
-- un genre de plus, `injoignable` : l'atelier sans réponse à son déclencheur depuis 15 minutes (une évaluation sans réponse après 2 minutes compte comme un échec ; un gel aussi). Seule une évaluation réussie le lève, pas un simple démarrage du conteneur ;
-- l'adresse se pose par `PUT /admin/atelier/relais` (`{"a": …}`), rangée dans l'objet et jamais rendue ; une adresse vide la retire ; `POST /admin/atelier/relais/essai` envoie un courriel d'essai ; `GET /admin/atelier/base` dit si le relais est actif (champ `relais`), les genres signalés et l'état du déclencheur ;
-- le courriel dit le genre, le message technique et l'heure de chaque alerte, le gel s'il y en a un, les genres levés : jamais un contenu, une adresse ou un secret. Un envoi refusé se reprend à la passe suivante. Sans adresse, rien ne part et rien ne change.
+- à chaque passe du déclencheur (5 minutes), après l'évaluation des alertes, l'objet de l'atelier envoie lui-même un e-mail à MEGGA, par la liaison d'e-mail de la porte, pour les alertes de sa base : une fois par genre tant qu'il reste en cours, puis une fois quand il est levé. L'objet répond même quand le conteneur est arrêté ou gelé. Les pannes de transmission (une requête au conteneur en échec, levée au démarrage suivant) ne sont pas relayées ;
+- un genre de plus, `injoignable` : l'atelier sans réponse à son déclencheur depuis 15 minutes (un statut hors de 2xx, ou aucune réponse après 2 minutes ; un gel aussi). Une évaluation réussie le lève, ou une personne en acquittant ; un simple démarrage du conteneur, non. Il n'est jamais poussé hors de la liste bornée des alertes ;
+- l'adresse se pose par `PUT /admin/atelier/relais` (`{"a": …}`), vérifiée par la porte puis rangée dans l'objet, jamais rendue ; une adresse vide la retire ; le geste entre au journal de l'atelier, sans l'adresse ; une adresse posée reçoit les alertes déjà en cours. `POST /admin/atelier/relais/essai` envoie un e-mail d'essai. `GET /admin/atelier/base` dit si le relais est actif (champ `relais`), les genres signalés, le dernier envoi, le dernier échec et l'état du déclencheur ;
+- l'e-mail dit le genre, le message technique et l'heure de chaque alerte, le gel s'il y en a un, les genres levés : jamais un contenu, une adresse ou un secret. Borné à 4 000 caractères : les alertes en trop sont comptées, les levées et le détail restent. Un envoi refusé, ou sans réponse après 30 s, se reprend à la passe suivante et se voit dans `relais.echec` ; s'il était parti quand même, l'e-mail part deux fois. Sans adresse, rien ne part ; l'état du déclencheur et l'alerte `injoignable` se tiennent quand même.
 
-**Essais** : 9 essais nouveaux (`porte/test/relais.test.js`) et celui du déclencheur repris ; la porte, 267 sur 267. Huit mutants du relais, tous tués : `injoignable` levé par un démarrage, un envoi refusé marqué comme parti, deux passes ensemble sans verrou, le seuil de 15 minutes ignoré, le déclencheur sans relais, les levées jamais dites, une adresse non vérifiée, une passe sans évaluation comptée comme un échec.
+**La relecture de la PR 284** (indépendante, le 30.11.2026 ; chaque constat revérifié avant d'être présenté à Julien, corrigé sur son accord, « Oui, corrige tout ») :
+
+| Constat | Gravité | Suite |
+|---|---|---|
+| Derrière dix alertes à acquitter en cours, `injoignable` était poussée hors de la liste aussitôt posée : jamais gardée, jamais envoyée (essayé : 25 minutes d'échecs, rien) | important | corrigé : jamais poussée hors de la liste |
+| Un envoi qui ne répond jamais retenait le relais pour de bon (les passes suivantes perdaient leur statut) | mineur | corrigé : l'envoi borné à 30 s |
+| Un relais en échec ne se voyait nulle part | mineur | corrigé : `relais.echec` (l'heure et le code) |
+| La pose de l'adresse n'entrait pas au journal | mineur | corrigé : au journal, sans l'adresse |
+| Une erreur de l'objet rendait 500, ou 400 comme une adresse refusée | mineur | corrigé : l'adresse vérifiée par la porte d'abord ; une erreur de l'objet rend 503 |
+| Une alerte poussée hors de la liste sans être levée était dite levée, puis nouvelle | mineur | corrigé : levé seulement si la levée se lit dans la liste |
+| Une panne de transmission qui va et vient pouvait envoyer un e-mail à chaque passe | mineur | corrigé : pas relayée (`injoignable` dit un atelier qui ne répond plus) |
+| La borne du texte pouvait couper les levées | mineur | corrigé : les alertes en trop sont comptées |
+| Une nouvelle adresse ne recevait pas les alertes en cours | mineur | corrigé |
+| Cinq mutants passaient la suite au vert (une attente nulle par défaut, un 4xx compté réussi, les levées tues avec du nouveau, l'adresse journalisée par le relais ou par la route) | mineur | essais ajoutés |
+| La commande de pose (`read -rs -p`) échouait sous zsh ; deux phrases inexactes ; « courriel » au lieu d'« e-mail » | mineur | corrigés |
+| Le relais vit dans l'objet qu'il surveille : si l'objet ou le déclencheur tombe, rien ne part | limite | écrite (R53) |
+
+**Essais** : 18 essais (`porte/test/relais.test.js`) et celui du déclencheur repris ; la porte, 276 sur 276. Vingt-cinq mutants du relais, chacun tué par la suite : les cinq que la relecture avait vus passer, les huit d'avant, et un par correction (la liste : le commit des corrections).
 
 **Reste** : l'atelier n'a toujours pas de relevé de sa base (ni l'écart de recopie, ni la taille, ni le disque) : sans lui, ces alertes n'existent pas pour l'atelier ; l'âge du dernier export, lui, est jugé par son alarme (`base_export`). Le relevé demanderait de changer l'image (un déploiement en « remplacer ») : pas avant la migration.
 
-**Pour le mettre en service**, sur l'ordre de Julien : la fusion, puis un déploiement en « garder » (le Worker seul ; aucun conteneur touché) ; puis Julien pose l'adresse, saisie en masqué, et l'essai :
+**Pour le mettre en service**, sur l'ordre de Julien : la fusion, puis un déploiement en « garder » (le Worker seul ; aucun conteneur touché) ; puis Julien pose l'adresse, saisie en masqué (`read -rs`, comme au déroulé 6), et l'essai :
 
 ```bash
-read -rs -p "Adresse des alertes : " A && echo && printf '{"a":"%s"}' "$A" | porte -X PUT -H "content-type: application/json" --data @- "$PORTE/admin/atelier/relais"; unset A
+read -rs A && printf '{"a":"%s"}' "$A" | porte -X PUT -H "content-type: application/json" --data @- "$PORTE/admin/atelier/relais"; unset A
 ```
 
 ```bash

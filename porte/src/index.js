@@ -83,7 +83,7 @@
 // Le routeur megga-whatsapp (megga-erp) et l'app « Alix FSP » ne passent pas ici.
 import { RefusAnnuaire, clientParId, clientParNumero, idValide, incarnationDe, inscrire, lister } from "./annuaire.js";
 import { defiAbonnement, egal, numerosDe, signatureValide } from "./meta.js";
-import { envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
+import { adresseValide, envoyerCourriel, evaluerAlertes, evaluerRecharges, relayerAlertesAtelier } from "./alertes.js";
 import { JOURS_LUS_MAX, lireReleves } from "./releves.js";
 import { ZONES, agentDe } from "./zones.js";
 import { LIAISONS, dossierDe } from "./recopie.js";
@@ -664,10 +664,13 @@ async function relaisAtelier(requete, env) {
     return texte("corps", 400);
   }
   if (typeof corps?.a !== "string") return texte("{a} attendu", 400);
+  if (corps.a !== "" && !adresseValide(corps.a)) return texte("adresse invalide", 400);
+  // Une erreur de l'objet (un ancien code juste après un déploiement, l'objet injoignable) n'est pas une adresse refusée.
   try {
     return texte((await atelier.poserRelais(corps.a)) ? "adresse posée" : "adresse retirée");
   } catch (e) {
-    return texte(String(e?.message ?? e).slice(0, 100), 400);
+    console.error("relais de l'atelier, pose de l'adresse :", String(e?.name ?? "erreur").slice(0, 60));
+    return texte("atelier injoignable : réessayer dans une minute", 503);
   }
 }
 
@@ -676,9 +679,15 @@ async function essaiRelais(requete, env) {
   if (!autorise(requete, env)) return texte("refusé", 401);
   const atelier = atelierDe(env);
   if (!atelier) return texte("atelier absent", 503);
-  const r = await atelier.envoyerRelais("Atelier : essai du relais des alertes", "Le relais des alertes de l'atelier marche.");
+  let r;
+  try {
+    r = await atelier.envoyerRelais("Atelier : essai du relais des alertes", "Le relais des alertes de l'atelier marche.");
+  } catch (e) {
+    console.error("relais de l'atelier, essai :", String(e?.name ?? "erreur").slice(0, 60));
+    return texte("atelier injoignable : réessayer dans une minute", 503);
+  }
   if (r === null) return texte("relais non réglé", 503);
-  return r ? texte("envoyé") : texte("envoi refusé", 502);
+  return r.envoye ? texte("envoyé") : texte(`envoi refusé (${r.code})`, 502);
 }
 
 /**
