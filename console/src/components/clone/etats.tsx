@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { oublierPremiersPas } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { IconeClone } from "./icones";
 import { BOUTON } from "./styles";
@@ -38,7 +39,8 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
 
 /**
  * Le message en cours d'écriture dans la conversation, gardé le temps de se reconnecter ou de recharger (sessionStorage, cet
- * onglet seulement) ; oublié à la déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
+ * onglet seulement), et les réponses de l'onboarding gardées dans ce navigateur (localStorage, lot 6) ; oubliés à la
+ * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
 export function oublierSaisie() {
@@ -46,6 +48,11 @@ export function oublierSaisie() {
     sessionStorage.removeItem(SAISIE_GARDEE);
   } catch {
     // le stockage refusé : rien n'y est gardé
+  }
+  try {
+    oublierPremiersPas(localStorage);
+  } catch {
+    // de même
   }
 }
 

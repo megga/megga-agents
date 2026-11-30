@@ -92,9 +92,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await confirmer(page, "Créer mon clone");
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
-  await page.getByRole("button", { name: "Créer mon clone" }).click();
+  await page.getByRole("button", { name: "Créer mon compte" }).click();
   await expect(page.getByRole("heading", { name: "Sécurisez votre compte" })).toBeVisible();
   await capture(page, "securite-premiere-fois");
   await page.getByRole("button", { name: /^Clé d'accès/ }).click();

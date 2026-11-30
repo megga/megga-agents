@@ -1,0 +1,255 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { BOUTON, BOUTON2, CHAMP } from "@/components/clone/entree-styles";
+import { AVATAR, avatarValide, CORVEES, type Corvee, LIMITES, MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
+import { TC } from "@/lib/textes-clone";
+import { Boutons, Carte } from "./cadre";
+import { CHOIX, type Scene } from "./scenes";
+
+// Les questions de l'onboarding, écran par écran (toile « Logiciel du clone », page Onboarding : O1-Clone, O1b-Photo,
+// O2-Travail, O3-Corvees). Chaque écran reçoit sa réponse et dit ce qui change ; le parcours (parcours.tsx) garde les réponses
+// et passe d'un écran à l'autre. Rien n'est prérempli (Julien, 30.11.2026), sauf la mascotte cochée d'avance à l'écran 1.
+
+const P = TC.premiersPas;
+
+/** Le bouton plein éteint de la toile (.btn.off) : le gris des champs, le texte discret. */
+const ETEINT = "h-9 rounded-full bg-champ px-3 text-[14px] font-medium text-faint cursor-default";
+/** Une puce de la toile : grise, blanche une fois choisie. */
+const PUCE =
+  "h-9 flex-none rounded-full bg-champ px-3.5 text-[14px] font-medium whitespace-nowrap text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:bg-ink aria-pressed:text-bg";
+/** Une liste qui défile dans sa hauteur, avec la barre fine de la toile. */
+const DEFILE = "overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]";
+
+/** 1. Choisir son clone : huit visages, un seul choisi ; ou un avatar importé (écran 1 bis). */
+export function ChoixClone({ prenom, choisi, choisir, versAvatar, continuer }: {
+  prenom: string;
+  /** La mascotte cochée ; aucune quand le clone est un avatar importé. */
+  choisi: Mascotte | null;
+  choisir: (m: Mascotte) => void;
+  versAvatar: () => void;
+  continuer: () => void;
+}) {
+  const groupe = useRef<HTMLDivElement>(null);
+  // Un groupe de boutons radio : les flèches passent d'un visage à l'autre et le choisissent ; Tab n'entre que sur le choisi.
+  function clavier(e: React.KeyboardEvent) {
+    const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!pas) return;
+    e.preventDefault();
+    const i = choisi ? MASCOTTES.indexOf(choisi) : -1;
+    const m = MASCOTTES[(i + pas + MASCOTTES.length) % MASCOTTES.length];
+    choisir(m);
+    groupe.current?.querySelector<HTMLButtonElement>(`[data-mascotte="${m}"]`)?.focus();
+  }
+  return (
+    <Carte large sansScene titre={P.choisirClone(prenom)}>
+      <div ref={groupe} role="radiogroup" aria-label={TC.votreClone} onKeyDown={clavier} className="grid grid-cols-4 gap-2.5 max-[700px]:gap-2">
+        {MASCOTTES.map((m, i) => {
+          const coche = m === choisi;
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={coche}
+              data-mascotte={m}
+              tabIndex={coche || (!choisi && i === 0) ? 0 : -1}
+              onClick={() => choisir(m)}
+              className="flex flex-col items-center gap-2.5 rounded-2xl bg-champ px-2 pt-4 pb-3 text-[14px] text-ink outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-checked:bg-line aria-checked:font-[600] max-[700px]:gap-1.5 max-[700px]:px-1 max-[700px]:pt-2.5 max-[700px]:pb-2 max-[700px]:text-[13px]"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
+              <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} className="block h-[92px] w-auto max-w-full object-contain max-[700px]:h-[60px]" />
+              {m}
+            </button>
+          );
+        })}
+      </div>
+      <Boutons avant={<button type="button" className={BOUTON2} onClick={versAvatar}>{P.importerAvatar}</button>}>
+        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      </Boutons>
+    </Carte>
+  );
+}
+
+/**
+ * L'image choisie, réduite dans le navigateur (512 px de côté au plus) : en WebP, en PNG si le navigateur ne sait pas écrire le
+ * WebP, en JPEG en dernier ; null si ce n'est pas une image qu'il sait lire, ou si elle reste trop lourde.
+ */
+async function reduire(f: File): Promise<string | null> {
+  if (!f.type.startsWith("image/")) return null;
+  const url = URL.createObjectURL(f);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, AVATAR.cote / Math.max(img.naturalWidth, img.naturalHeight));
+    const toile = document.createElement("canvas");
+    toile.width = Math.max(1, Math.round(img.naturalWidth * k));
+    toile.height = Math.max(1, Math.round(img.naturalHeight * k));
+    toile.getContext("2d")?.drawImage(img, 0, 0, toile.width, toile.height);
+    for (const type of ["image/webp", "image/png", "image/jpeg"]) {
+      const d = toile.toDataURL(type, 0.86);
+      if (d.startsWith(`data:${type};`) && avatarValide(d)) return d;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** 1 bis. Votre avatar : une image de la galerie (ou déposée sur l'ordinateur) devient le visage du clone, avec un prénom. */
+export function Avatar({ image: imageInitiale, nom: nomInitial, retour, continuer }: {
+  image: string | null;
+  nom: string;
+  retour: () => void;
+  continuer: (image: string, nom: string) => void;
+}) {
+  const [image, setImage] = useState<string | null>(imageInitiale);
+  const [nom, setNom] = useState(nomInitial);
+  const [survol, setSurvol] = useState(false);
+  const [erreur, setErreur] = useState(false);
+  const fichier = useRef<HTMLInputElement>(null);
+
+  async function prendre(f: File | undefined) {
+    setSurvol(false);
+    if (!f) return;
+    const d = await reduire(f);
+    if (!d) return setErreur(true);
+    setErreur(false);
+    setImage(d);
+  }
+  const pret = !!image && !!nom.trim();
+
+  return (
+    <Carte sansScene retour={retour} titre={P.avatarTitre}>
+      <input
+        ref={fichier}
+        type="file"
+        accept="image/*"
+        tabIndex={-1}
+        aria-hidden
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          void prendre(f);
+        }}
+      />
+      <div
+        role="img"
+        aria-label={P.avatarTitre}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setSurvol(true);
+        }}
+        onDragLeave={() => setSurvol(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          void prendre(e.dataTransfer.files[0]);
+        }}
+        className={`grid h-[368px] place-items-center overflow-hidden rounded-2xl transition-colors duration-200 ${survol ? "bg-hover text-muted-ink" : "bg-champ text-faint"}`}
+      >
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- l'image locale choisie, encore dans le navigateur
+          <img src={image} alt="" className="block max-h-full max-w-full object-contain motion-safe:animate-[av-entre_.4s_cubic-bezier(.22,1,.36,1)_both]" />
+        ) : (
+          <span className="flex flex-col items-center gap-2.5">
+            <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden>
+              <path opacity="0.4" d="M16.34 2H7.67C4.28 2 2 4.38 2 7.92v8.16C2 19.62 4.28 22 7.67 22h8.66c3.39 0 5.67-2.38 5.67-5.92V7.92C22 4.38 19.73 2 16.34 2Z" fill="currentColor" />
+              <path d="M11.28 9.53c0 1.37-1.12 2.49-2.49 2.49S6.3 10.9 6.3 9.53s1.12-2.49 2.49-2.49 2.49 1.12 2.49 2.49Zm8.96 4.12c-.23-.23-.48-.46-.73-.69-.95-.88-2.33-.88-3.28 0l-3.36 3.08c-.73.67-1.88.73-2.68.13l-.18-.13c-.82-.62-2-.55-2.74.17l-2.27 2.2c.25.84.8 1.53 1.53 1.97.43.25.93.4 1.47.4h8.66c.54 0 1.04-.15 1.47-.4 1.17-.71 1.87-1.98 1.87-3.43v-1.6l-.76-.7Z" fill="currentColor" />
+            </svg>
+            {erreur && <span role="alert" className="text-[14px] leading-5 font-medium text-rouge">{P.formatRefuse}</span>}
+          </span>
+        )}
+      </div>
+      <label htmlFor="avatar-prenom" className="sr-only">{P.sonPrenom}</label>
+      <input
+        id="avatar-prenom"
+        type="text"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={LIMITES.nom}
+        placeholder={P.sonPrenom}
+        value={nom}
+        onChange={(e) => setNom(e.target.value)}
+        className={CHAMP}
+      />
+      {image ? (
+        <Boutons avant={<button type="button" className={BOUTON2} onClick={() => fichier.current?.click()}>{P.changerImage}</button>}>
+          <button type="button" disabled={!pret} className={pret ? BOUTON : ETEINT} onClick={() => pret && continuer(image, nom.trim())}>
+            {TC.continuer}
+          </button>
+        </Boutons>
+      ) : (
+        <Boutons>
+          <button type="button" className={BOUTON} onClick={() => fichier.current?.click()}>{P.choisirImage}</button>
+        </Boutons>
+      )}
+    </Carte>
+  );
+}
+
+/** 2. Votre travail : en quelques mots, comme on le dirait. */
+export function Travail({ scene, texte, ecrire, retour, passer, continuer }: {
+  scene?: Scene;
+  texte: string;
+  ecrire: (v: string) => void;
+  retour: () => void;
+  passer: () => void;
+  continuer: () => void;
+}) {
+  return (
+    <Carte scene={scene} retour={retour} titre={P.travailTitre}>
+      <label htmlFor="premiers-pas-travail" className="sr-only">{P.travail}</label>
+      <textarea
+        id="premiers-pas-travail"
+        maxLength={LIMITES.travail}
+        value={texte}
+        onChange={(e) => ecrire(e.target.value)}
+        className={`block h-[132px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)] max-[700px]:h-[120px] ${DEFILE}`}
+      />
+      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      </Boutons>
+    </Carte>
+  );
+}
+
+/** 3. Ce que vous ne voulez plus faire : des puces à choisir, et autre chose en mots. */
+export function Corvees({ scene, choisies, basculer, autre, ecrireAutre, retour, passer, continuer }: {
+  scene?: Scene;
+  choisies: Corvee[];
+  basculer: (c: Corvee) => void;
+  autre: string;
+  ecrireAutre: (v: string) => void;
+  retour: () => void;
+  passer: () => void;
+  continuer: () => void;
+}) {
+  return (
+    <Carte scene={scene} retour={retour} titre={P.corveesTitre}>
+      <div className={`flex max-h-[136px] flex-wrap content-start gap-2 max-[700px]:max-h-[224px] max-[700px]:gap-1.5 ${DEFILE}`}>
+        {CORVEES.map((c) => (
+          <button key={c} type="button" aria-pressed={choisies.includes(c)} onClick={() => basculer(c)} className={PUCE}>
+            {P.corvees[c]}
+          </button>
+        ))}
+      </div>
+      <label htmlFor="premiers-pas-corvee" className="sr-only">{P.autreChose}</label>
+      <input
+        id="premiers-pas-corvee"
+        type="text"
+        maxLength={LIMITES.autre}
+        placeholder={P.autreChose}
+        value={autre}
+        onChange={(e) => ecrireAutre(e.target.value)}
+        className={CHAMP}
+      />
+      <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
+        <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
+      </Boutons>
+    </Carte>
+  );
+}

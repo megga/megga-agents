@@ -93,7 +93,7 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const titre = inscription ? T.inscriptionTitre : T.connexionTitre;
   const bas = clone && !inscription ? (
     <>
-      {TC.pasDeClone}{" "}
+      {TC.pasDeCompte}{" "}
       <a href="/clone/inscription" className="font-medium text-ink no-underline hover:underline">{TC.titre}</a>
     </>
   ) : inscriptionPossible ? (
