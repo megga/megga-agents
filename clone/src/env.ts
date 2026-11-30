@@ -26,7 +26,10 @@ export interface Env {
   COMPOSIO_TITULAIRES?: string;
   // Secrets.
   CLE_SESSION: string;
-  /** « 1 » : un engagement ne se valide qu'après une authentification forte récente (la session le dit, docs/clone-agent/05). */
+  /**
+   * « 1 » : au plancher, un engagement ne se valide qu'après une preuve récente, que la session dit (docs/clone-agent/05) :
+   * une authentification forte, ou le code reçu par e-mail d'un compte sans clé ni application (Q6 de l'audit).
+   */
   PLANCHER_PREUVE?: string;
   /** « 1 » : la coupure générale (docs/clone-agent/22) ; chaque clone s'arrête comme coupé par MEGGA, les droits restent. */
   COUPURE_GENERALE?: string;
