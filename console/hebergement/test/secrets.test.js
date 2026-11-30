@@ -54,6 +54,19 @@ test("pose un BETTER_AUTH_SECRET tiré au hasard, et les secrets repris de l'env
   rienAffiche(r);
 });
 
+test("pose le jeton d'administration de la console (ADMIN_TOKEN), repris de l'environnement, jamais affiché", () => {
+  const ADMIN = "jeton-admin-de-la-console-de-l-essai";
+  const r = lancer({ env: { ADMIN_TOKEN: ADMIN } });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.equal(r.poses.ADMIN_TOKEN, ADMIN);
+  assert.equal(r.poses.CONSOLE_BASE_URL, undefined); // l'adresse Neon d'avant D9 n'est plus exigée
+  assert.ok(!r.sortie.includes(ADMIN) && !r.journal.includes(ADMIN));
+  // Sur l'entrée, une ligne chacun, dans l'ordre : l'adresse Neon (ici vide), puis le jeton d'administration.
+  const entree = lancer({ entree: `\n${ADMIN}\n` });
+  assert.equal(entree.statut, 0, entree.sortie);
+  assert.deepEqual(Object.keys(entree.poses).sort(), ["ADMIN_TOKEN", "BETTER_AUTH_SECRET"]);
+});
+
 test("un champ vide passe son tour", () => {
   const r = lancer({ env: { CONSOLE_BASE_URL: BASE } });
   assert.equal(r.statut, 0, r.sortie);

@@ -1,62 +1,21 @@
-// Le Worker megga-console, sans Cloudflare : un faux ctx.container, sur le modèle de porte/test.
+// Le Worker megga-console, sans Cloudflare : un faux ctx.container, sur le modèle de porte/test. Ici : ce que la console
+// faisait avant la phase 6 et garde (la transmission, la page d'attente, l'aiguillage, le cache, les e-mails). La base,
+// la veille, le gel, l'arrêt doux et l'administration : base.test.js.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import Worker, { aiguiller, ConsoleConteneur, envoyerCourriel, environnement, HOTE_COURRIEL, PAGE_ATTENTE } from "../src/index.js";
+import { fileURLToPath } from "node:url";
+import { jetonInterne } from "../../../porte/src/agent.js";
+import Worker, { aiguiller, ConsoleConteneur, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
+import { ADMIN, SECRETS, VARS, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
 
-const SECRETS = { BETTER_AUTH_SECRET: "secret-auth", CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console" };
-const VARS = { BETTER_AUTH_URL: "https://console.megga.ai", ATELIER_URL: "https://megga-agents.api-963.workers.dev" };
-
-/**
- * Un faux conteneur : il note son démarrage et les requêtes reçues. sante : ce que rend /api/sante (un statut, ou une
- * erreur levée) ; demarre : un échec de start().
- */
-function conteneur({ sante = 200, demarre = null } = {}) {
-  const journal = { starts: [], requetes: [], inactivite: [], interceptions: [] };
-  const c = {
-    running: false,
-    async interceptOutboundHttp(hote, cible) {
-      journal.interceptions.push([hote, cible]);
-    },
-    start(opts) {
-      if (demarre) throw demarre;
-      journal.starts.push(opts);
-      c.running = true;
-    },
-    async setInactivityTimeout(ms) {
-      journal.inactivite.push(ms);
-    },
-    getTcpPort(port) {
-      return {
-        async fetch(entree, init) {
-          const r = new Request(entree, init);
-          if (new URL(r.url).pathname === "/api/sante") {
-            if (sante instanceof Error) throw sante;
-            return new Response(JSON.stringify({ ok: sante === 200 }), { status: sante });
-          }
-          journal.requetes.push({ port, url: r.url, entetes: Object.fromEntries(r.headers), corps: await r.text() });
-          return new Response("console", { status: 200 });
-        },
-      };
-    },
-  };
-  return { c, journal };
-}
-
-function objet(env, options) {
-  const { c, journal } = conteneur(options);
-  const ctx = { container: c, blockConcurrencyWhile: (f) => f(), exports: { CourrielSortant: (o) => ({ courriel: o }) } };
-  const o = new ConsoleConteneur(ctx, env);
-  o.attenteMs = 300; // le démarrage abandonne vite dans les essais
-  return { o, journal };
-}
-
-test("transmet à la console et écrase x-forwarded-for", async () => {
-  const { o, journal } = objet({ ...VARS, ...SECRETS });
+test("transmet à la console et écrase x-forwarded-for ; le jeton interne d'un visiteur ne passe jamais", async () => {
+  const { o, journal } = objet();
   const r = await o.fetch(new Request("https://console.megga.ai/admin?x=1", {
     method: "POST",
     body: "corps",
-    headers: { "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "1.2.3.4", cookie: "s=1" },
+    headers: { "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "1.2.3.4", cookie: "s=1", "x-megga-interne": "devine" },
   }));
   assert.equal(r.status, 200);
   assert.equal(await r.text(), "console");
@@ -67,17 +26,18 @@ test("transmet à la console et écrase x-forwarded-for", async () => {
   assert.equal(req.entetes["x-forwarded-host"], "console.megga.ai");
   assert.equal(req.entetes["x-forwarded-proto"], "https");
   assert.equal(req.entetes.cookie, "s=1");
+  assert.equal(req.entetes["x-megga-interne"], undefined);
   assert.equal(req.corps, "corps");
 });
 
 test("sans cf-connecting-ip, l'x-forwarded-for du client ne passe pas", async () => {
-  const { o, journal } = objet({ ...VARS, ...SECRETS });
+  const { o, journal } = objet();
   await o.fetch(new Request("https://console.megga.ai/", { headers: { "x-forwarded-for": "6.6.6.6" } }));
   assert.equal(journal.requetes[0].entetes["x-forwarded-for"], undefined);
 });
 
 test("transmet la ville que Cloudflare a vue, jamais celle du client", async () => {
-  const { o, journal } = objet({ ...VARS, ...SECRETS });
+  const { o, journal } = objet();
   const avecVille = Object.assign(new Request("https://console.megga.ai/", { headers: { "x-megga-ville": "Pirate" } }), { cf: { city: "Zürich" } });
   await o.fetch(avecVille);
   assert.equal(journal.requetes[0].entetes["x-megga-ville"], "Z%C3%BCrich");
@@ -85,8 +45,8 @@ test("transmet la ville que Cloudflare a vue, jamais celle du client", async () 
   assert.equal(journal.requetes[1].entetes["x-megga-ville"], undefined);
 });
 
-test("démarre le conteneur avec ses variables", async () => {
-  const { o, journal } = objet({ ...VARS, ...SECRETS, VERSION: { tag: "abc1234" } });
+test("sur Neon, démarre le conteneur avec ses variables, l'adresse de la base et le jeton interne", async () => {
+  const { o, journal } = objet({ env: { VERSION_PORTE: { id: "v1", tag: "abc1234" } } });
   await o.fetch(new Request("https://console.megga.ai/connexion"));
   assert.equal(journal.starts.length, 1);
   assert.equal(journal.starts[0].enableInternet, true);
@@ -96,76 +56,83 @@ test("démarre le conteneur avec ses variables", async () => {
     ATELIER_URL: "https://megga-agents.api-963.workers.dev",
     BETTER_AUTH_SECRET: "secret-auth",
     CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console",
+    INTERNE_TOKEN: await jetonInterne(ADMIN, "console"),
     CONSOLE_REVISION: "abc1234",
+    MEGGA_REVISION: "abc1234",
   });
   assert.ok(!("ATELIER_JETON" in journal.starts[0].env));
-  assert.deepEqual(journal.inactivite, [15 * 60 * 1000]);
+  assert.equal(journal.inactivite.at(-1), 15 * 60 * 1000);
   // Déjà démarré : la requête suivante ne le relance pas.
   await o.fetch(new Request("https://console.megga.ai/admin"));
   assert.equal(journal.starts.length, 1);
 });
 
+test("sur Neon, l'adresse rangée dans l'objet (D9) passe avant le secret du Worker ; sans ADMIN_TOKEN, pas de jeton interne", async () => {
+  const neon = "postgresql://role:x@ep-direct.eu-central-1.aws.neon.tech/neondb";
+  const { o, journal } = objet({ secrets: { DATABASE_URL: neon }, env: { ADMIN_TOKEN: undefined } });
+  await o.fetch(new Request("https://console.megga.ai/"));
+  assert.equal(journal.starts[0].env.CONSOLE_BASE_URL, neon);
+  assert.ok(!("INTERNE_TOKEN" in journal.starts[0].env));
+});
+
 test("remet les réglages de Google, Microsoft et Apple quand ils sont posés", () => {
-  const e = environnement({ ...VARS, ...SECRETS, GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs", APPLE_PRIVATE_KEY: "cle" });
+  const e = environnementConsole({ ...VARS, ...SECRETS, GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs", APPLE_PRIVATE_KEY: "cle" });
   assert.equal(e.GOOGLE_CLIENT_ID, "g");
   assert.equal(e.GOOGLE_CLIENT_SECRET, "gs");
   assert.equal(e.APPLE_PRIVATE_KEY, "cle");
-  assert.ok(!("MICROSOFT_CLIENT_ID" in environnement({ ...VARS, ...SECRETS })));
+  assert.ok(!("MICROSOFT_CLIENT_ID" in environnementConsole({ ...VARS, ...SECRETS })));
 });
 
-test("remet ATELIER_JETON quand il est posé", () => {
-  assert.equal(environnement({ ...VARS, ...SECRETS, ATELIER_JETON: "jeton" }).ATELIER_JETON, "jeton");
-});
-
-test("remet CONTACT_SECURITE quand elle est posée, rien sinon", () => {
-  assert.equal(environnement({ ...VARS, ...SECRETS, CONTACT_SECURITE: "securite@megga.ai" }).CONTACT_SECURITE, "securite@megga.ai");
-  assert.ok(!("CONTACT_SECURITE" in environnement({ ...VARS, ...SECRETS })));
+test("remet ATELIER_JETON et CONTACT_SECURITE quand ils sont posés ; jamais CONSOLE_BASE_URL sans qu'on la donne", () => {
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS, ATELIER_JETON: "jeton" }).ATELIER_JETON, "jeton");
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS, CONTACT_SECURITE: "securite@megga.ai" }).CONTACT_SECURITE, "securite@megga.ai");
+  assert.ok(!("CONTACT_SECURITE" in environnementConsole({ ...VARS, ...SECRETS })));
+  // Le secret du Worker n'est remis qu'à travers `neon`, que l'objet choisit (sur Neon seulement).
+  assert.ok(!("CONSOLE_BASE_URL" in environnementConsole({ ...VARS, ...SECRETS })));
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS }, { neon: "postgres://x" }).CONSOLE_BASE_URL, "postgres://x");
 });
 
 test("ne démarre pas sans ses secrets requis, et ne nomme que ce qui manque", async () => {
-  assert.throws(() => environnement({ ...VARS, BETTER_AUTH_SECRET: "x" }), /^Error: secrets manquants : CONSOLE_BASE_URL$/);
-  const erreurs = [];
-  const avant = console.error;
-  console.error = (...a) => erreurs.push(a.join(" "));
-  try {
-    const { o, journal } = objet({ ...VARS, CONSOLE_BASE_URL: SECRETS.CONSOLE_BASE_URL });
+  assert.throws(() => environnementConsole({ ...VARS, CONSOLE_BASE_URL: SECRETS.CONSOLE_BASE_URL }), /^Error: secrets manquants : BETTER_AUTH_SECRET$/);
+  // Sans BETTER_AUTH_SECRET : rien ne démarre, la page d'attente, et le journal ne nomme que le secret manquant.
+  const sans = await muet(async () => {
+    const { o, journal } = objet({ env: { BETTER_AUTH_SECRET: undefined } });
     const r = await o.fetch(new Request("https://console.megga.ai/"));
-    assert.equal(r.status, 503);
-    assert.equal(journal.starts.length, 0);
-  } finally {
-    console.error = avant;
-  }
-  assert.equal(erreurs.length, 1);
-  assert.match(erreurs[0], /BETTER_AUTH_SECRET/);
-  assert.doesNotMatch(erreurs[0], /mdp|neon\.test/); // jamais une valeur de secret dans le journal
+    return { statut: r.status, starts: journal.starts.length };
+  });
+  assert.deepEqual(sans.r, { statut: 503, starts: 0 });
+  assert.match(sans.lignes.join("\n"), /BETTER_AUTH_SECRET/);
+  assert.doesNotMatch(sans.lignes.join("\n"), /mdp|neon\.test/); // jamais une valeur de secret dans le journal
+  // Sur Neon sans aucune adresse (ni dans l'objet, ni dans le Worker) : rien ne démarre non plus.
+  const sansBase = await muet(async () => {
+    const { o, journal } = objet({ env: { CONSOLE_BASE_URL: undefined } });
+    const r = await o.fetch(new Request("https://console.megga.ai/"));
+    return { statut: r.status, starts: journal.starts.length };
+  });
+  assert.deepEqual(sansBase.r, { statut: 503, starts: 0 });
+  assert.match(sansBase.lignes.join("\n"), /secrets manquants : CONSOLE_BASE_URL/);
 });
 
-/** Une réponse est la page d'attente : 503, HTML, le texte français, rien de technique. */
-async function estPageAttente(r) {
-  assert.equal(r.status, 503);
-  assert.match(r.headers.get("content-type"), /^text\/html/);
-  assert.equal(r.headers.get("retry-after"), "10");
-  const texte = await r.text();
-  assert.equal(texte, PAGE_ATTENTE);
-  assert.match(texte, /La console se réveille/);
-  assert.match(texte, /lang="fr"/);
-  assert.doesNotMatch(texte, /error|erreur|exception|stack|conteneur|container|503|\bat\s/i);
-}
-
-test("répond la page d'attente si le conteneur ne démarre pas", async () => {
-  const avant = console.error;
-  console.error = () => {};
+test("répond la page d'attente si le conteneur ne démarre pas, sans rien transmettre", async () => {
+  const horloge = horlogeEssai();
   try {
-    // start() échoue
-    await estPageAttente(await objet({ ...VARS, ...SECRETS }, { demarre: new Error("no such image: boom") }).o.fetch(new Request("https://console.megga.ai/")));
-    // il démarre, mais /api/sante ne répond jamais
-    await estPageAttente(await objet({ ...VARS, ...SECRETS }, { sante: new Error("connection refused") }).o.fetch(new Request("https://console.megga.ai/")));
-    // il démarre, mais /api/sante répond mal
-    const { o, journal } = objet({ ...VARS, ...SECRETS }, { sante: 500 });
-    await estPageAttente(await o.fetch(new Request("https://console.megga.ai/admin")));
-    assert.equal(journal.requetes.length, 0); // rien n'a été transmis
+    await muet(async () => {
+      // start() échoue
+      await estPageAttente(await objet({ options: { demarre: new Error("no such image: boom") } }).o.fetch(new Request("https://console.megga.ai/")));
+      // il démarre, mais /api/sante ne répond jamais : la visite n'attend pas les 3 minutes du démarrage
+      const muette = objet({ options: { sante: new Error("connection refused") } });
+      await estPageAttente(await muette.o.fetch(new Request("https://console.megga.ai/")));
+      assert.equal(muette.attentes.length, 1, "le démarrage continue sans la visite");
+      // il démarre, mais /api/sante répond mal
+      const { o, journal, attentes } = objet({ options: { sante: 500 } });
+      await estPageAttente(await o.fetch(new Request("https://console.megga.ai/admin")));
+      assert.equal(journal.requetes.length, 0); // rien n'a été transmis
+      // Les démarrages abandonnés par les visites finissent seuls, en échec (180 s de l'horloge d'essai).
+      const fins = await Promise.allSettled([...muette.attentes, ...attentes]);
+      assert.equal(fins.length, 2);
+    });
   } finally {
-    console.error = avant;
+    horloge.remettre();
   }
 });
 
@@ -186,18 +153,13 @@ test("le Worker remet tout à l'objet unique de la console, en UE ; injoignable,
   const r = await Worker.fetch(new Request("https://console.megga.ai/api/sante"), env);
   assert.equal(await r.text(), "ok");
   assert.deepEqual(appels, [{ j: "eu", nom: "console", url: "https://console.megga.ai/api/sante" }]);
-
-  const avant = console.error;
-  console.error = () => {};
-  try {
+  await muet(async () => {
     const panne = { CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async () => { throw new Error("Durable Object reset"); } }) }) } };
     await estPageAttente(await Worker.fetch(new Request("https://console.megga.ai/"), panne));
-  } finally {
-    console.error = avant;
-  }
+  });
 });
 
-test("la configuration : deux origines (l'admin et la partie client), en UE, un seul conteneur", () => {
+test("la configuration : deux origines, en UE, un seul conteneur, les seaux de la recopie, la version et la veille", () => {
   const texte = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
   const config = JSON.parse(texte.replace(/^\s*\/\/.*$/gm, ""));
   assert.equal(config.name, "megga-console");
@@ -211,34 +173,27 @@ test("la configuration : deux origines (l'admin et la partie client), en UE, un 
   assert.equal(config.vars.APP_URL, "https://app.megga.ai");
   assert.deepEqual(config.containers, [{ class_name: "ConsoleConteneur", image: "../Dockerfile", image_build_context: "..",
     instance_type: "basic", max_instances: 1, constraints: { jurisdiction: "eu" } }]);
-  assert.doesNotMatch(texte, /BETTER_AUTH_SECRET"\s*:|CONSOLE_BASE_URL"\s*:|postgres:\/\//); // aucun secret dans le fichier
+  // Le nom que la réserve et l'entrée des exports attendent (porte/src/reserve.js, objetDe) ; la version que lit
+  // Conteneur.versions ; les seaux de la juridiction UE (porte/src/recopie.js, LIAISONS) ; la veille.
+  assert.deepEqual(config.durable_objects.bindings, [{ name: "CONSOLE", class_name: "ConsoleConteneur" }]);
+  assert.deepEqual(config.version_metadata, { binding: "VERSION_PORTE" });
+  assert.deepEqual(config.r2_buckets, [
+    { binding: "RECOPIES_EU", bucket_name: "megga-recopies-eu", jurisdiction: "eu" },
+    { binding: "EXPORTS_EU", bucket_name: "megga-exports-eu", jurisdiction: "eu" },
+  ]);
+  assert.deepEqual(config.triggers, { crons: ["*/5 * * * *"] });
+  // La clé publique des exports : la même que la porte, jamais la privée.
+  const porte = JSON.parse(readFileSync(new URL("../../../porte/wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  assert.equal(config.vars.SAUVEGARDES_CLE_PUBLIQUE, porte.vars.SAUVEGARDES_CLE_PUBLIQUE);
+  assert.doesNotMatch(texte, /BETTER_AUTH_SECRET"\s*:|CONSOLE_BASE_URL"\s*:|ADMIN_TOKEN"\s*:|postgres:\/\//); // aucun secret dans le fichier
 });
 
-test("la console n'est vérifiée qu'au réveil, puis revérifiée après une panne", async () => {
-  let santes = 0;
-  const { c } = conteneur();
-  const fetchPort = c.getTcpPort;
-  c.getTcpPort = (port) => {
-    const p = fetchPort(port);
-    return {
-      async fetch(entree, init) {
-        if (new URL(new Request(entree, init).url).pathname === "/api/sante") santes++;
-        return p.fetch(entree, init);
-      },
-    };
-  };
-  const o = new ConsoleConteneur({ container: c, blockConcurrencyWhile: (f) => f() }, { ...VARS, ...SECRETS });
+test("la console n'est vérifiée qu'au démarrage, puis revérifiée après une panne", async () => {
+  const { o, c, journal } = objet();
   for (let i = 0; i < 3; i++) assert.equal(await (await o.fetch(new Request("https://console.megga.ai/admin"))).text(), "console");
-  assert.equal(santes, 1);
-
+  assert.equal(journal.santes, 1);
   c.getTcpPort = () => ({ fetch: async () => { throw new Error("connexion refusée"); } });
-  const avant = console.error;
-  console.error = () => {};
-  try {
-    await estPageAttente(await o.fetch(new Request("https://console.megga.ai/admin")));
-  } finally {
-    console.error = avant;
-  }
+  await muet(async () => estPageAttente(await o.fetch(new Request("https://console.megga.ai/admin"))));
   assert.equal(o.repond, false);
 });
 
@@ -299,71 +254,61 @@ test("l'aiguillage : l'espace client sur app.megga.ai, l'admin sur console.megga
 });
 
 test("la redirection passe avant le cache et avant le conteneur", async () => {
-  let objet = 0;
+  let appels = 0;
   const env = {
     BETTER_AUTH_URL: "https://console.megga.ai",
     APP_URL: "https://app.megga.ai",
-    CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async () => (objet++, new Response("console")) }) }) },
+    CONSOLE: { jurisdiction: () => ({ getByName: () => ({ fetch: async () => (appels++, new Response("console")) }) }) },
   };
   const r = await Worker.fetch(new Request("https://app.megga.ai/admin/clients"), env, {});
   assert.equal(r.status, 308);
   assert.equal(r.headers.get("location"), "https://console.megga.ai/admin/clients");
-  assert.equal(objet, 0);
+  assert.equal(appels, 0);
   assert.equal(await (await Worker.fetch(new Request("https://app.megga.ai/accueil/x"), env, {})).text(), "console");
-  assert.equal(objet, 1);
+  assert.equal(appels, 1);
 });
 
-test("les courriels : l'adresse interne remise au conteneur et interceptée à chaque démarrage, seulement avec la liaison", async () => {
+test("les e-mails : l'adresse interne remise au conteneur et interceptée à chaque démarrage, seulement avec la liaison", async () => {
   const COURRIEL = { send: async () => {} };
-  assert.equal(environnement({ ...VARS, ...SECRETS }).COURRIEL_URL, undefined);
-  assert.equal(environnement({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }).COURRIEL_URL, undefined);
-  assert.equal(environnement({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }, true).COURRIEL_URL, "http://courriel.interne/envoyer");
-  const sans = objet({ ...VARS, ...SECRETS });
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS }).COURRIEL_URL, undefined);
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }).COURRIEL_URL, undefined);
+  assert.equal(environnementConsole({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" }, { courriel: true }).COURRIEL_URL, "http://courriel.interne/envoyer");
+  const sans = objet();
   await sans.o.fetch(new Request("https://console.megga.ai/"));
   assert.deepEqual(sans.journal.interceptions, []);
-  const avec = objet({ ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" });
+  const avec = objet({ env: { COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" } });
   await avec.o.fetch(new Request("https://console.megga.ai/"));
   assert.deepEqual(avec.journal.interceptions, [[HOTE_COURRIEL, { courriel: { props: {} } }]]);
   assert.equal(avec.journal.starts[0].env.COURRIEL_URL, "http://courriel.interne/envoyer");
 });
 
-test("les courriels ne coupent jamais la console : interception refusée, entrée absente, objet recréé sur un conteneur en marche", async () => {
+test("les e-mails ne coupent jamais la console : interception refusée, entrée absente, objet recréé sur un conteneur en marche", async () => {
   const COURRIEL = { send: async () => {} };
-  const env = { ...VARS, ...SECRETS, COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" };
-  const erreurs = [];
-  const avant = console.error;
-  console.error = (...a) => erreurs.push(a.join(" "));
-  try {
+  const env = { COURRIEL, COURRIEL_EXPEDITEUR: "code@notifications.megga.ai" };
+  const { lignes } = await muet(async () => {
     // L'interception échoue : la console répond quand même.
-    const { c, journal } = conteneur();
-    c.interceptOutboundHttp = async () => {
+    const refusee = objet({ env });
+    refusee.c.interceptOutboundHttp = async () => {
       throw new TypeError("refus");
     };
-    const o = new ConsoleConteneur({ container: c, blockConcurrencyWhile: (f) => f(), exports: { CourrielSortant: (x) => x } }, env);
-    o.attenteMs = 300;
-    assert.equal((await o.fetch(new Request("https://console.megga.ai/"))).status, 200);
-    assert.equal(journal.requetes.length, 1);
-    assert.equal(journal.starts[0].env.COURRIEL_URL, undefined); // pas d'adresse sans interception
+    assert.equal((await refusee.o.fetch(new Request("https://console.megga.ai/"))).status, 200);
+    assert.equal(refusee.journal.requetes.length, 1);
+    assert.equal(refusee.journal.starts[0].env.COURRIEL_URL, undefined); // pas d'adresse sans interception
     // Sans l'entrée CourrielSortant : pas d'adresse remise au conteneur, et une trace.
-    const sans = conteneur();
-    const o2 = new ConsoleConteneur({ container: sans.c, blockConcurrencyWhile: (f) => f() }, env);
-    o2.attenteMs = 300;
-    await o2.fetch(new Request("https://console.megga.ai/"));
-    assert.equal(sans.journal.starts[0].env.COURRIEL_URL, undefined);
+    const sansEntree = objet({ env });
+    delete sansEntree.ctx.exports.CourrielSortant;
+    await sansEntree.o.fetch(new Request("https://console.megga.ai/"));
+    assert.equal(sansEntree.journal.starts[0].env.COURRIEL_URL, undefined);
     // Un objet recréé sur le conteneur déjà en marche : pas de seconde interception.
-    const enMarche = conteneur();
+    const enMarche = objet({ env });
     enMarche.c.running = true;
-    const o3 = new ConsoleConteneur({ container: enMarche.c, blockConcurrencyWhile: (f) => f(), exports: { CourrielSortant: (x) => x } }, env);
-    o3.attenteMs = 300;
-    await o3.fetch(new Request("https://console.megga.ai/"));
+    await enMarche.o.fetch(new Request("https://console.megga.ai/"));
     assert.deepEqual(enMarche.journal.interceptions, []);
-  } finally {
-    console.error = avant;
-  }
-  assert.deepEqual(erreurs, ["courriels : interception impossible : TypeError", "courriels : l'entrée CourrielSortant manque"]);
+  });
+  assert.deepEqual(lignes, ["courriels : interception impossible : TypeError", "courriels : l'entrée CourrielSortant manque"]);
 });
 
-test("un courriel envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il est mal formé, sans rien dire de son contenu", async () => {
+test("un e-mail envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il est mal formé, sans rien dire de son contenu", async () => {
   const envois = [];
   const env = { COURRIEL_EXPEDITEUR: "code@notifications.megga.ai", COURRIEL: { send: async (m) => void envois.push(m) } };
   const poster = (corps, chemin = "/envoyer", e = env) =>
@@ -378,14 +323,29 @@ test("un courriel envoyé par la liaison, de l'adresse de MEGGA ; refusé s'il e
   assert.equal((await poster(bon, "/envoyer", { COURRIEL_EXPEDITEUR: "x@y.z" })).status, 503);
   const refus = { ...env, COURRIEL: { send: async () => { throw Object.assign(new Error("ondine@exemple.fr"), { code: "E_SENDER_NOT_VERIFIED" }); } } };
   const mal = { ...env, COURRIEL: { send: async () => { throw new TypeError("ondine@exemple.fr mal formée"); } } };
-  const erreurs = [];
-  const avant = console.error;
-  console.error = (...a) => erreurs.push(a.join(" "));
-  try {
+  const { lignes } = await muet(async () => {
     assert.equal((await poster(bon, "/envoyer", refus)).status, 502);
     assert.equal((await poster(bon, "/envoyer", mal)).status, 502);
-  } finally {
-    console.error = avant;
-  }
-  assert.deepEqual(erreurs, ["courriel refusé : E_SENDER_NOT_VERIFIED", "courriel refusé : TypeError"]);
+  });
+  assert.deepEqual(lignes, ["courriel refusé : E_SENDER_NOT_VERIFIED", "courriel refusé : TypeError"]);
+});
+
+test("l'administration de la console ne prend aucun chemin de Next : aucune page ni route sous /admin/console", () => {
+  const app = fileURLToPath(new URL("../../src/app", import.meta.url));
+  // Les segments sous app/admin et app/api/admin, sans les groupes « (x) » (ils ne comptent pas dans l'adresse).
+  const premiers = (dossier) => {
+    const vus = new Set();
+    const parcourir = (d) => {
+      for (const n of readdirSync(d)) {
+        if (!statSync(join(d, n)).isDirectory()) continue;
+        if (/^\(.*\)$/.test(n)) parcourir(join(d, n));
+        else vus.add(n);
+      }
+    };
+    parcourir(dossier);
+    return vus;
+  };
+  assert.ok(!premiers(join(app, "admin")).has("console"), "app/admin/console prendrait /admin/console");
+  // Les routes internes que la console sert elle-même ne sont pas sous /admin : /interne/… (refusées depuis Internet).
+  assert.ok(ConsoleConteneur.port === 3000);
 });
