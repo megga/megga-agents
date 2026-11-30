@@ -1,6 +1,7 @@
 import { base32 } from "@better-auth/utils/base32";
 import { createOTP } from "@better-auth/utils/otp";
 import { expect, type Page, test } from "@playwright/test";
+import { reglerJauge } from "./autonomie";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
@@ -134,12 +135,7 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
 
   // Une proposition à valider : les mails en « Proposer », un mail préparé.
   await page.goto(`${APP}/clone/autonomie`);
-  const jauge = page.getByTestId("jauge-mails");
-  await jauge.getByRole("radio", { name: "Proposer" }).click();
-  if (await jauge.getByRole("button", { name: "Enregistrer" }).count()) {
-    await jauge.getByRole("button", { name: "Enregistrer" }).click();
-    await confirmer(page, "Enregistrer");
-  }
+  await reglerJauge(page, "mails", "Proposer");
   await page.goto(`${APP}/clone`);
   await dire(page, `OUTIL envoyer_mail ${JSON.stringify({ a: "julie.martin@atelier-martin.fr", sujet: "Le devis", corps: "Bonjour Julie,\n\nC'est signé.\n\nBelle journée" })}`);
   await page.goto(`${APP}/clone/a-valider`);
@@ -153,20 +149,17 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
     premiere = false;
     await route.fulfill({ status: 403, json: { erreur: "Confirmez votre identité pour valider cet engagement.", preuve: true } });
   });
+  // Envoyer part au clic : la porte refuse, et la preuve d'identité s'ouvre.
   await carte.getByRole("button", { name: "Envoyer" }).click();
-  // La confirmation se ferme, et la preuve d'identité s'ouvre à sa place.
-  await fenetre(page).getByRole("button", { name: "Envoyer", exact: true }).click();
   const ouverte = fenetre(page);
   await expect(ouverte).toContainText("Confirmez votre identité");
   await expect(ouverte.getByLabel("Le code de votre application")).toBeVisible();
   await capture(page, "securite-preuve");
   await ouverte.getByRole("button", { name: "Utiliser ma clé d'accès" }).click();
   await expect(ouverte).toHaveCount(0);
-  await expect(carte.getByText("Identité confirmée. Validez de nouveau.")).toBeVisible();
 
-  // De nouveau : la session neuve, forte, part à la porte avec la validation, et le mail part.
-  await carte.getByRole("button", { name: "Envoyer" }).click();
-  await confirmer(page, "Envoyer");
+  // La preuve faite, le geste repart seul (comme la toile) : la session neuve, forte, part à la porte avec la validation,
+  // et le mail part, sans second clic.
   await expect(carte).toHaveCount(0);
   expect(erreurs).toEqual([]);
 });

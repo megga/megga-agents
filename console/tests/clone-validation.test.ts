@@ -239,9 +239,6 @@ describe("l'action en mots", () => {
     expect(causeEnMots({ genre: "mail" }, archive)).toBe(TC.causes.mailRecu);
     // Étiqueter le mail qui l'a provoqué : la cause redirait l'expéditeur et l'objet.
     expect(causeEnMots({ genre: "mail", de: julie, sujet: "jeudi" }, { outil: "etiqueter_mail", mail: { de: julie, sujet: "jeudi" }, etiquette: "x" })).toBeNull();
-    // Les libellés du lot se lisent dans une question.
-    expect(TC.toutValiderConfirmer(2, TC.genresAction["mails:agir"])).toBe("Valider 2 mails à ranger ?");
-    expect(TC.toutValiderConfirmer(3, TC.genresAction["agenda:envoyer"])).toBe("Valider 3 envois de l'agenda ?");
     expect(causeEnMots(null, archive)).toBeNull();
   });
 });

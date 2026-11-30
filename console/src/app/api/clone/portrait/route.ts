@@ -5,8 +5,9 @@ import { titulaireDe, titulaireDuCompte } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Le portrait du clone (lot C2.3) : le lire, et le corriger d'un geste (une ligne retirée, une mission acceptée ou refusée).
-// Le titulaire confirme chaque geste à l'écran avant cet appel, sauf le retrait d'une mission proposée à l'écran 8 de
-// l'onboarding (une croix, comme la toile O8, avant que rien n'ait commencé).
+// Une correction, une mission acceptée ou refusée partent au clic, à l'écran ; retirer une ligne s'y confirme d'abord, sauf
+// le retrait d'une mission proposée à l'écran 8 de l'onboarding (une croix, comme la toile O8, avant que rien n'ait
+// commencé).
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const GENRES = ["fait", "personne", "regle", "mission"];
