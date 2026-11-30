@@ -55,6 +55,13 @@ jobs:
       - run: node --conditions=react-server --disable-warning=ExperimentalWarning --import ./scripts/chargeur.mjs --test "migration/essais/*.test.ts"
         env:
           CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # L'outil de la migration construit en un fichier pour l'image (migration/construire.mjs, phase 6, lot 3) : les essais de
+      # la commande rejoués sur lui, lancé comme dans l'image (Node seul, NODE_ENV à production).
+      - run: node migration/construire.mjs .outils/migration.mjs
+      - run: node --conditions=react-server --disable-warning=ExperimentalWarning --import ./scripts/chargeur.mjs --test --test-name-pattern="la commande" migration/essais/gardes.test.ts
+        env:
+          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
+          MIGRATION_OUTIL: .outils/migration.mjs
       - run: npx playwright install --with-deps chromium
       # Les parcours sur Postgres : la console et la commande admin:inviter lisent CONSOLE_BASE_URL.
       - run: npm run test:e2e
@@ -64,11 +71,21 @@ jobs:
       - if: failure()
         run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; sed -n "/^# Page snapshot/,/^# Test source/p" "$1"' _ {} \; 2>/dev/null || true
 
-  # L'amorce de l'image (console/amorce, phase 6, lot 2) : ses essais avec node --test, le vrai binaire de Litestream et la
-  # vraie réserve de la porte (porte/test/outils/serveur-reserve.js, R2 simulé), d'où les chemins de la porte plus haut.
-  # Sans dépendance : la fausse console des essais lit le vrai src/lib/donnees/sqlite.ts, types retirés par Node.
+  # L'amorce de l'image (console/amorce, phase 6, lots 2 et 3) : ses essais avec node --test, le vrai binaire de Litestream
+  # et la vraie réserve de la porte (porte/test/outils/serveur-reserve.js, R2 simulé), d'où les chemins de la porte plus
+  # haut. La fausse console des essais lit le vrai src/lib/donnees/sqlite.ts, types retirés par Node. Les services à part
+  # (lot 3) de bout en bout : la restauration (à un instant, depuis un export chiffré), et la migration avec l'outil
+  # construit contre ce Postgres (jamais Neon), d'où les dépendances de la console.
   amorce:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18@sha256:e754b839f447639b7004895f4d8a4bfcb4e9dbe3a1bc035f27f646562a16fd61
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: console
@@ -84,7 +101,12 @@ jobs:
           echo "d3687b9fd0f2e9426bbd3da828429ff3f1dfc5c9b74d54fdf028e4ee510e7dea  $RUNNER_TEMP/litestream.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP" litestream
           echo "MEGGA_LITESTREAM_ESSAI=$RUNNER_TEMP/litestream" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: node migration/construire.mjs .outils/migration.mjs
       - run: node --test "amorce/test/*.test.mjs"
+        env:
+          CONSOLE_BASE_ESSAI_URL: postgres://postgres:postgres@localhost:5432/postgres
+          MEGGA_OUTIL_MIGRATION: ${{ github.workspace }}/console/.outils/migration.mjs
 
   # L'image de la console (console/Dockerfile), celle que le conteneur du Worker megga-console construit : elle se construit,
   # démarre sans base Postgres ni serveur d'agents, sur un fichier SQLite nommé exprès (CONSOLE_BASE, un essai de l'image),
@@ -128,6 +150,19 @@ jobs:
           echo "$SANTE"
           echo "$SANTE" | grep -q '"etat":"refus","raison":"réserve muette' || { docker logs option-b; exit 1; }
           test "$(docker exec option-b ls -A /data)" = "" || { docker exec option-b ls -la /data; exit 1; }
+          # La santé de l'amorce est signée : l'objet de la console ne la laisse jamais sortir vers Internet (lot 3).
+          curl -s -D - -o /dev/null localhost:3302/api/sante | grep -qi '^x-megga-amorce: preparation' || { docker logs option-b; exit 1; }
+      # Le lot 3 : les services « restauration » et « migration », l'outil de la migration construit (il répond à un usage
+      # faux par 2), la sauvegarde et pg à côté ; l'amorce annonce la version 3 de l'échange.
+      - name: Les services à part et leurs outils sont dans l'image
+        run: |
+          test "$(docker run --rm --entrypoint node megga-console:essai -e 'import("/console/amorce/amorce.mjs").then((m) => console.log(m.protocoles().join(",")))')" = "1,2,3"
+          set +e
+          docker run --rm --entrypoint node megga-console:essai amorce/outils/migration.mjs
+          code=$?
+          set -e
+          test "$code" = 2
+          docker run --rm --entrypoint node megga-console:essai -e 'Promise.all([import("/console/sauvegarde/index.mjs"), import("pg"), import("/console/amorce/restauration.mjs"), import("/console/amorce/migration.mjs"), import("/console/amorce/interne.mjs")]).then(([s, p]) => process.exit(typeof s.sauvegarder === "function" && typeof p.default.Pool === "function" ? 0 : 1))'
 
   # Le Worker megga-console (console/hebergement) : ses essais (un faux conteneur, secrets.sh avec un faux wrangler), puis
   # sa configuration lue par wrangler, sans rien déployer.
