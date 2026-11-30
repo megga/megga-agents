@@ -9,10 +9,12 @@ import { TC } from "@/lib/textes-clone";
 // La preuve d'identité d'un compte de clone sans clé d'accès ni application (docs/clone-agent/24, décision de Julien du
 // 26.11.2026) : un code reçu à l'adresse du compte.
 // - « envoyer » : le code part. 5 demandes par heure et par adresse IP, et par courriel.
-// - « verifier » : le bon code marque la session prouvée (preuveLe), pour 10 minutes : les modifications du compte s'ouvrent.
+// - « verifier » : le bon code marque la session prouvée (preuveLe), pour 10 minutes : les modifications du compte s'ouvrent ;
+//   et prouvée par courriel (courrielLe), la seule marque que le plancher accepte d'un tel compte.
 // Dès qu'un compte a une clé ou l'application, c'est elle qui prouve : ce code n'est plus proposé. Il ne pose jamais
-// l'authentification forte (forteLe) ; seule la suppression du compte l'accepte au plancher, faute d'autre preuve (décision
-// de Julien du 27.11.2026, api/clone/effacer).
+// l'authentification forte (forteLe) ; au plancher, faute d'autre preuve, il vaut pour supprimer le compte (décision de
+// Julien du 27.11.2026, api/clone/effacer) et pour valider un engagement (décision du 29.11.2026, Q6 de l'audit ;
+// lib/clone-session.ts, preuvePlancher), par sa marque à lui (courrielLe), jamais par preuveLe.
 
 const repondre = (statut: number, corps?: unknown) =>
   corps === undefined ? new Response(null, { status: statut, headers: { "cache-control": "no-store" } }) : Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
@@ -49,7 +51,8 @@ export async function POST(requete: Request): Promise<Response> {
 
   if (c?.geste === "verifier") {
     if (!(await verifierCode(b, cle, typeof c.code === "string" ? c.code : ""))) return refus(400, TC.erreurCode);
-    await (await auth().$context).internalAdapter.updateSession(s.session.token, { preuveLe: new Date() });
+    const maintenant = new Date();
+    await (await auth().$context).internalAdapter.updateSession(s.session.token, { preuveLe: maintenant, courrielLe: maintenant });
     return repondre(204);
   }
 

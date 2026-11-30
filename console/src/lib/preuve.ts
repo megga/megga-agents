@@ -1,10 +1,13 @@
-// Deux marques de session (décisions de Thomas du 26.11.2026, docs/clone-agent/05 et 24), gardées dans la session de la console
-// (lib/auth.ts) :
+// Trois marques de session (décisions de Thomas du 26.11.2026, docs/clone-agent/05 et 24 ; de Julien du 29.11.2026, Q6 de
+// l'audit), gardées dans la session de la console (lib/auth.ts) :
 // - forteLe, l'authentification forte : une clé d'accès, ou le code de l'application. La console la dit à la porte du clone
 //   (forte_le) quand elle demande une session pour valider une proposition : la porte exige qu'elle ait moins de 10 minutes
 //   pour un engagement au plancher. Un code de secours ne la pose jamais : il sert à qui a perdu son téléphone, pas à payer.
-// - preuveLe, la preuve d'identité : la clé, le code de l'application ou un code de secours. Elle ouvre les gestes sur les
-//   facteurs (poser une clé, retirer la double authentification...) pendant 10 minutes, jamais le plancher.
+// - courrielLe, le code reçu par e-mail d'un compte de clone sans clé ni application (api/clone/preuve) : pour un tel compte,
+//   c'est elle que la console dit à la porte au plancher (lib/clone-session.ts, preuvePlancher).
+// - preuveLe, la preuve d'identité : la clé, le code de l'application, un code de secours, le code par e-mail, l'inscription.
+//   Elle ouvre les gestes sur les facteurs (poser une clé, retirer la double authentification...) pendant 10 minutes, jamais
+//   le plancher.
 // Sans dépendance au serveur : les essais et les écrans s'en servent aussi.
 
 /** Au-delà, la console ne dit plus l'heure à la porte (la porte l'ignorerait aussi). */

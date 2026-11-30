@@ -12,6 +12,8 @@ import { TC } from "@/lib/textes-clone";
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
+  preuvePlancher: async (t: { forte?: number }) => t.forte,
+  facteursDuTitulaire: async () => ({ cle: true, code: false }),
 }));
 
 const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown };
@@ -55,9 +57,10 @@ describe("les routes de la file et du journal", () => {
     expect(porte.appels).toEqual([]);
     // Seulement les champs de la carte : ni l'entrée brute, ni la raison.
     const brute = { id: 1, domaine: "mails", genre: "envoyer", outil: "envoyer_mail", entree: { corps: "x" }, raison: "r", apercu: { outil: "envoyer_mail" }, cause: null, motif: "reglage", lot: false, cree: "c", expire: "e" };
-    porte.reponse = [brute];
-    const attendu = { id: 1, domaine: "mails", genre: "envoyer", outil: "envoyer_mail", apercu: { outil: "envoyer_mail" }, cause: null, motif: "reglage", lot: false, cree: "c", expire: "e" };
-    expect(await (await lireFile(lu("/api/clone/a-valider"))).json()).toEqual([attendu]);
+    // Au plancher, la porte le dit (plancher) ; rien d'autre que vrai ne passe pour vrai.
+    porte.reponse = [brute, { ...brute, id: 2, genre: "engager", plancher: true }, { ...brute, id: 3, plancher: "oui" }];
+    const attendu = { id: 1, domaine: "mails", genre: "envoyer", outil: "envoyer_mail", apercu: { outil: "envoyer_mail" }, cause: null, motif: "reglage", lot: false, plancher: false, cree: "c", expire: "e" };
+    expect(await (await lireFile(lu("/api/clone/a-valider"))).json()).toEqual([attendu, { ...attendu, id: 2, genre: "engager", plancher: true }, { ...attendu, id: 3 }]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/a-valider"]);
   });
 
@@ -96,6 +99,9 @@ describe("les routes de la file et du journal", () => {
       porte.reponse = { erreur };
       expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: attendu });
     }
+    // Faute de preuve au plancher : le refus le dit, avec les facteurs lus à l'instant (la fenêtre propose ce qui existe).
+    porte.reponse = { erreur: "preuve d'identité attendue : confirmez votre identité" };
+    expect(await (await file(ecrit({ geste: "oui", id: 1 }))).json()).toEqual({ erreur: TC.preuvePlancher, preuve: true, facteurs: { cle: true, code: false } });
     porte.statut = 500;
     expect((await file(ecrit({ geste: "oui", id: 1 }))).status).toBe(503);
   });

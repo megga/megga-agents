@@ -28,6 +28,8 @@ export type Carte = {
   cause: Cause;
   motif: string;
   lot: boolean;
+  /** Au plancher, la porte exigeant la preuve (PLANCHER_PREUVE) : le cadenas, et la preuve tient lieu de confirmation. */
+  plancher?: boolean;
   cree: string;
   expire: string;
 };
@@ -144,7 +146,7 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
 
 /** Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). */
 export function carte(x: Carte): Carte {
-  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: x.cause, motif: x.motif, lot: x.lot, cree: x.cree, expire: x.expire };
+  return { id: x.id, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: x.cause, motif: x.motif, lot: x.lot, plancher: x.plancher === true, cree: x.cree, expire: x.expire };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */

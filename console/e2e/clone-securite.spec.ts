@@ -9,7 +9,7 @@ import { passerPremiersPas } from "./premiers-pas";
 // La sécurité d'un clone (décision de Thomas du 26.11.2026, le plancher) : le titulaire pose une clé d'accès juste après
 // l'inscription, se connecte avec elle, pose la double authentification (le code lu dans l'application, calculé ici d'après
 // la clé affichée), se connecte avec son mot de passe puis son code. Puis la file « À valider » : la porte attend une preuve
-// d'identité (simulée à l'écran, la première fois), le titulaire la donne avec sa clé, et valide de nouveau ; la session
+// d'identité (simulée à l'écran, la première fois), le titulaire la donne avec sa clé, et le geste repart seul ; la session
 // neuve de la porte porte forte_le. Le navigateur a une clé d'accès virtuelle (Chromium). Le clone tourne en local (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
