@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BoutonsFournisseurs, Ou } from "@/components/connexion/fournisseurs";
 import { EntreeClone } from "@/components/clone/entree";
 import { Actions, BOUTON, BOUTON2, CHAMP, ETIQUETTE, Erreur, LIEN } from "@/components/clone/entree-styles";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { purgerPerimees } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -54,6 +55,14 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
   const [etape, setEtape] = useState<"repos" | "envoi" | "connecte">("repos");
   const inscription = inscriptionPossible && mode === "inscription";
   const router = useRouter();
+  // Un onboarding abandonné ne reste pas dans ce navigateur au-delà de trente jours (lot 6).
+  useEffect(() => {
+    try {
+      purgerPerimees(localStorage, Date.now());
+    } catch {
+      // le stockage refusé : rien n'y est gardé
+    }
+  }, []);
 
   /** La clé d'accès : la connexion préférée, sans mot de passe ni code. Renoncer dans le navigateur ne dit rien. */
   async function avecCle() {

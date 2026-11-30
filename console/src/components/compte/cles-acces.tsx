@@ -172,8 +172,8 @@ export function ClesAcces({ cles, facteurs, sansFacteur, parCourriel = false }: 
             onClick={async () => {
               await authClient.signOut();
               oublierSaisie();
-              router.replace("/connexion");
-              router.refresh();
+              // Une vraie navigation : Next garderait sinon les écrans du titulaire, cachés, dans la page (cacheComponents).
+              window.location.replace("/connexion");
             }}
           >
             {TS.seReconnecter}
