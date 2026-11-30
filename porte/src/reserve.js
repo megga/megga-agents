@@ -692,6 +692,9 @@ const OBJETS = {
   "clients/eu": { liaison: "AGENTS_EUROPE", juridiction: "eu" },
   "clients/us": { liaison: "AGENTS_ETATS_UNIS", juridiction: "us" },
   "atelier/eu": { liaison: "ATELIER", juridiction: "eu" },
+  // La console de MEGGA (phase 6) : son objet vit dans son propre Worker, megga-console, qui porte la liaison CONSOLE. La
+  // porte n'a pas cette liaison : chez elle, des props de cette famille restent refusées (« objet introuvable »).
+  "console/eu": { liaison: "CONSOLE", juridiction: "eu" },
 };
 
 /** L'objet du propriétaire, retrouvé par ses props (jamais par ce que le conteneur envoie). */
