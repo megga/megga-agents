@@ -294,10 +294,11 @@ describe("forte_le, dit à la porte du clone", () => {
     const { cookie, id } = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
     await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
-    porte.refus = "preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau";
+    porte.refus = "preuve d'identité attendue : confirmez votre identité";
     const r = await ecrit(cookie, { geste: "oui", id: 7 });
     expect(r.status).toBe(403);
-    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
+    // Avec les facteurs lus à l'instant : la fenêtre propose ce que le compte a vraiment (ici, ni clé ni application).
+    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true, facteurs: { cle: false, code: false } });
     // Un autre refus garde son sens.
     porte.refus = "proposition déjà expirée";
     expect(await (await ecrit(cookie, { geste: "oui", id: 7 })).json()).toEqual({ erreur: TC.expiree });

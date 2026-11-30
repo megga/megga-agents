@@ -408,6 +408,8 @@ export const TC = {
   signature: "Signature",
   regleInterdit: "Une de vos règles l'interdit.",
   valider: "Valider",
+  // Un engagement hors du plancher : il se confirme ; au plancher, la preuve d'identité en tient lieu.
+  engagerConfirmer: "Valider cette action ?",
   genresAction: {
     "mails:envoyer": "Mails à envoyer",
     "mails:agir": "Mails à ranger",

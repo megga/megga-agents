@@ -1,15 +1,16 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
 import { type Carte, carte } from "@/lib/clone-validation";
-import { preuvePlancher, titulaireDe } from "@/lib/clone-session";
+import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
-// d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran. Au plancher (un
-// engagement : payer, signer, supprimer...), la porte exige une preuve de moins de 10 minutes (preuvePlancher : la clé
-// d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu à son courriel) : la
-// réponse le dit (preuve: true), l'écran la demande, puis le geste repart.
+// d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; un engagement hors du
+// plancher s'y confirme d'abord. Au plancher (payer, signer, supprimer... : auPlancherModele de la porte, que la carte dit),
+// la porte exige une preuve de moins de 10 minutes (preuvePlancher : la clé d'accès ou le code de l'application ; pour un
+// compte qui n'a ni l'une ni l'autre, le code reçu à son courriel) : la réponse le dit (preuve: true) avec les facteurs lus
+// à l'instant, l'écran la demande, puis le geste repart.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
@@ -52,8 +53,10 @@ export async function POST(requete: Request): Promise<Response> {
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     // Le plancher : une preuve d'identité récente attendue (avant les autres refus).
-    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && estRefusSansPreuve(e.message))
-      return Response.json({ erreur: TC.preuvePlancher, preuve: true }, { status: 403, headers: { "cache-control": "no-store" } });
+    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && estRefusSansPreuve(e.message)) {
+      const facteurs = await facteursDuTitulaire(t).catch(() => null);
+      return Response.json({ erreur: TC.preuvePlancher, preuve: true, ...(facteurs ? { facteurs } : {}) }, { status: 403, headers: { "cache-control": "no-store" } });
+    }
     // Un outil tiers (lots C4.6a et C4.6b du clone) : avant les refus des comptes, dont les mots se ressemblent.
     if (statut === 429 && e instanceof RefusPorte && /plafond d'outils/.test(e.message)) return refus(409, TC.plafondOutils);
     if (statut === 400 && e instanceof RefusPorte && /serveur d'outils : à rebrancher/.test(e.message)) return refus(409, TC.outilARebrancher);

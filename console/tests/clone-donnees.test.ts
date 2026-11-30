@@ -70,8 +70,23 @@ afterEach(() => {
 const appel = (route: (r: Request) => Promise<Response>, chemin: string, corps?: unknown, entetes: Record<string, string> = {}) =>
   route(new Request(`http://localhost${chemin}`, { method: "POST", headers: { origin: "http://localhost", cookie, ...entetes }, body: corps === undefined ? undefined : JSON.stringify(corps) }));
 const deuxFacteurs = () => etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, id);
-/** Une preuve posée sur la session il y a `il_y_a` ms : le code par e-mail (preuveLe), la clé ou l'application (forteLe). */
-const prouver = (marque: "preuveLe" | "forteLe", il_y_a = 60_000) => etat.db.ecrire(`UPDATE session SET "${marque}" = ?`, new Date(Date.now() - il_y_a).toISOString());
+/**
+ * Une preuve posée sur la session il y a `il_y_a` ms : le code par e-mail (courrielLe, avec preuveLe comme le fait
+ * api/clone/preuve), une preuve d'identité seule (preuveLe : un code de secours, l'inscription), la clé ou l'application
+ * (forteLe). Rend l'heure posée.
+ */
+const prouver = async (marque: "courrielLe" | "preuveLe" | "forteLe", il_y_a = 60_000) => {
+  const le = new Date(Date.now() - il_y_a);
+  await etat.db.ecrire(`UPDATE session SET "${marque}" = ?`, le.toISOString());
+  if (marque === "courrielLe") await etat.db.ecrire('UPDATE session SET "preuveLe" = ?', le.toISOString());
+  return le.getTime();
+};
+/** Une clé d'accès posée sur le compte (par un autre appareil). */
+const poserCle = () =>
+  etat.db.ecrire(
+    'INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    "cle1", "Safari sur iOS", "cle-publique", id, "credential-1", 0, "multiDevice", true, new Date().toISOString(),
+  );
 const compteExiste = async () => !!(await etat.db.un('SELECT id FROM "user" WHERE id = ?', id));
 
 describe("Mes données", () => {
@@ -109,7 +124,7 @@ describe("Mes données", () => {
   });
 
   it("la suppression : la porte d'abord, puis tout le compte ; la session se ferme", async () => {
-    await prouver("preuveLe");
+    await prouver("courrielLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" }, { origin: "https://ailleurs.test" })).status).toBe(403);
     expect(porte.appels).toEqual([]);
     porte.effacer = 503;
@@ -129,7 +144,7 @@ describe("Mes données", () => {
   });
 
   it("un clone déjà effacé à la porte laisse supprimer le compte ; un autre 404 (une adresse mal posée) non", async () => {
-    await prouver("preuveLe");
+    await prouver("courrielLe");
     porte.effacer = 404;
     porte.message = "introuvable";
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(503);
@@ -140,7 +155,7 @@ describe("Mes données", () => {
   });
 
   it("supprimer le compte : une raison de la liste d'abord ; elle se garde à part, sans lien avec le compte", async () => {
-    await prouver("preuveLe");
+    await prouver("courrielLe");
     expect((await appel(effacer, "/api/clone/effacer", {})).status).toBe(400);
     expect((await appel(effacer, "/api/clone/effacer", { raison: "je-prefere-ne-pas-dire" })).status).toBe(400);
     expect((await appel(effacer, "/api/clone/effacer", { raison: "toString" })).status).toBe(400);
@@ -161,11 +176,15 @@ describe("Mes données", () => {
     const r = await appel(effacer, "/api/clone/effacer", { raison: "cher", motDePasse: MOT_DE_PASSE });
     expect(r.status).toBe(403);
     expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
-    await prouver("preuveLe", 11 * 60_000);
+    await prouver("courrielLe", 11 * 60_000);
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    // Une preuve d'identité qui ne vient pas d'un code par e-mail (un code de secours, l'inscription) : jamais au plancher.
+    await etat.db.ecrire('UPDATE session SET "courrielLe" = NULL');
+    await prouver("preuveLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
     expect(porte.appels).toEqual([]);
     expect(await compteExiste()).toBe(true);
-    await prouver("preuveLe");
+    await prouver("courrielLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(204);
     expect(await compteExiste()).toBe(false);
   });
@@ -194,28 +213,40 @@ describe("le plancher d'À valider (Q6 de l'audit)", () => {
       .filter((a) => a.chemin === "/interne/session" && a.corps)
       .map((a) => (JSON.parse(a.corps!) as { forte_le?: number }).forte_le)
       .find((f) => f !== undefined);
-  const oui = () => appel(valider, "/api/clone/a-valider", { geste: "oui", id: 7 });
-
-  it("un compte sans clé ni application : le code reçu par e-mail (preuveLe) est sa preuve au plancher", async () => {
-    await oui();
-    expect(preuveDite()).toBeUndefined();
+  const oui = async () => {
     porte.appels.length = 0;
+    oublierSessions();
+    await appel(valider, "/api/clone/a-valider", { geste: "oui", id: 7 });
+    return preuveDite();
+  };
+
+  it("un compte sans clé ni application : le code reçu par e-mail est sa preuve ; jamais un code de secours ni l'inscription", async () => {
+    expect(await oui()).toBeUndefined();
+    // preuveLe seule (un code de secours, une application jamais finie, l'inscription) : rien ne part.
     await prouver("preuveLe");
-    await oui();
-    const dite = preuveDite();
-    expect(dite).toBeDefined();
-    expect(Math.abs(Date.now() - 60_000 - dite!)).toBeLessThan(5_000);
+    expect(await oui()).toBeUndefined();
+    // Le code reçu par e-mail : son heure part, exactement.
+    const le = await prouver("courrielLe", 90_000);
+    expect(await oui()).toBe(le);
+    // Une authentification forte d'avant (la clé ou l'application retirée depuis) ne masque jamais le code par e-mail.
+    await prouver("forteLe", 3600_000);
+    expect(await oui()).toBe(le);
   });
 
-  it("un compte avec une clé ou l'application : seule l'authentification forte compte, jamais le code par e-mail", async () => {
+  it("un compte avec l'application : seule l'authentification forte compte, jamais le code par e-mail ni un code de secours", async () => {
     await deuxFacteurs();
-    await prouver("preuveLe");
-    await oui();
-    expect(preuveDite()).toBeUndefined();
-    porte.appels.length = 0;
-    await prouver("forteLe");
-    await oui();
-    expect(preuveDite()).toBeDefined();
+    await prouver("courrielLe");
+    expect(await oui()).toBeUndefined();
+    const forte = await prouver("forteLe", 30_000);
+    expect(await oui()).toBe(forte);
+  });
+
+  it("un compte avec une clé d'accès seule : pareil", async () => {
+    await poserCle();
+    await prouver("courrielLe");
+    expect(await oui()).toBeUndefined();
+    const forte = await prouver("forteLe", 45_000);
+    expect(await oui()).toBe(forte);
   });
 });
 
