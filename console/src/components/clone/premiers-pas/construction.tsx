@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
-import type { Construction, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
+import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { SCENES_7 } from "./scenes";
 
@@ -15,10 +15,12 @@ const P = TC.premiersPas;
 /** La porte relue toutes les secondes, deux minutes au plus. */
 const PAS_MS = 1000;
 const ESSAIS = 120;
+/** Les réponses dites parties, mais aucune construction à la porte après ces relectures : elles se renvoient. */
+const SANS_CONSTRUCTION = 5;
 
-export type EtatConstruction = { construction: Construction | null; missions: MissionPrete[] };
-/** L'envoi des réponses : l'état rendu, ou un refus (une réponse que le clone ne prend pas : on y revient) ou une panne. */
-export type Envoi = { etat: EtatConstruction } | { refus: string } | { panne: true };
+export type EtatConstruction = { termine?: boolean; construction: Construction | null; missions: MissionPrete[] };
+/** L'envoi des réponses : l'état rendu, ou un refus (une réponse que le clone ne prend pas : sa question) ou une panne. */
+export type Envoi = { etat: EtatConstruction } | { refus: string; etape: Etape } | { panne: true };
 
 /** La valeur au bout d'une ligne : le compte des réponses, des outils, ou l'échec. */
 function valeur(e: EtapeConstruction): string {
@@ -29,26 +31,34 @@ function valeur(e: EtapeConstruction): string {
   return "";
 }
 
-export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
+export function Construire({ nom, mascotte, avatar, dejaParties, envoyer, pret, revenir, ailleurs }: {
   /** Le nom du clone (sa mascotte, ou le prénom de son avatar). */
   nom: string;
   mascotte: Mascotte | null;
   /** L'image de l'avatar (data URL, ou son adresse à la console), quand le clone en a un. */
   avatar: string | null;
-  /** Envoyer les réponses (« Créer mon clone ») ; null si elles sont déjà parties. */
-  envoyer: (() => Promise<Envoi>) | null;
+  /** Les réponses déjà parties (la porte construit, ou ce navigateur les a envoyées) : l'écran suit, sans renvoyer. */
+  dejaParties: boolean;
+  /** Envoyer les réponses (« Créer mon clone ») ; la console ne renvoie rien à un clone déjà construit. */
+  envoyer: () => Promise<Envoi>;
   /** Tout est fait : l'écran 8. */
   pret: () => void;
-  /** Un refus du clone : revenir aux questions pour le corriger. */
-  revenir: () => void;
+  /** Un refus du clone : revenir à la question en cause pour la corriger. */
+  revenir: (etape: Etape) => void;
+  /** L'onboarding fini ailleurs (un autre onglet est entré) : le logiciel. */
+  ailleurs: () => void;
 }) {
   const [construction, setConstruction] = useState<Construction | null>(null);
-  // Les réponses qui ne sont pas parties : la porte injoignable (« Réessayer »), ou un refus (le texte, et le retour).
+  // Les réponses qui ne sont pas parties : la porte injoignable (« Réessayer »), ou un refus (le texte, et sa question).
   const [nonEnvoyees, setNonEnvoyees] = useState(false);
-  const [refus, setRefus] = useState<string | null>(null);
+  const [refus, setRefus] = useState<{ texte: string; etape: Etape } | null>(null);
   const [attente, setAttente] = useState(false);
   const [occupe, setOccupe] = useState(false);
+  // « Réessayer » qui n'a pas pu reprendre : un souci, dit sous les étapes.
+  const [souci, setSouci] = useState(false);
+  const titre = useRef<HTMLHeadingElement>(null);
   const essais = useRef(0);
+  const vides = useRef(0);
   const fini = useRef(false);
   // L'écran monté : rien ne continue après lui (Précédent, ou l'écran gardé caché par Next).
   const vivant = useRef(true);
@@ -60,6 +70,9 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
       const r = await fetch("/api/clone/premiers-pas", { cache: "no-store" }).catch(() => null);
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatConstruction | null) : null;
       if (!vivant.current) return;
+      if (e?.termine) return ailleurs();
+      // Aucune construction à la porte, plusieurs fois de suite : les réponses ne sont pas arrivées, « Réessayer » les renvoie.
+      if (e && !e.construction && ++vides.current >= SANS_CONSTRUCTION) return setNonEnvoyees(true);
       if (e?.construction) setConstruction(e.construction);
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
@@ -70,28 +83,33 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },
-    [pret],
+    [pret, ailleurs],
   );
 
-  const partir = useCallback(async () => {
-    setNonEnvoyees(false);
-    setRefus(null);
-    setAttente(false);
-    essais.current = 0;
-    if (envoyer) {
-      const e = await envoyer();
-      if (!vivant.current) return;
-      if ("refus" in e) return setRefus(e.refus);
-      if ("panne" in e) return setNonEnvoyees(true);
-      if (e.etat.construction) setConstruction(e.etat.construction);
-    }
-    void suivre();
-  }, [envoyer, suivre]);
+  const partir = useCallback(
+    async (renvoyer: boolean) => {
+      setNonEnvoyees(false);
+      setRefus(null);
+      setAttente(false);
+      essais.current = 0;
+      vides.current = 0;
+      if (renvoyer) {
+        const e = await envoyer();
+        if (!vivant.current) return;
+        if ("refus" in e) return setRefus({ texte: e.refus, etape: e.etape });
+        if ("panne" in e) return setNonEnvoyees(true);
+        if (e.etat.termine) return ailleurs();
+        if (e.etat.construction) setConstruction(e.etat.construction);
+      }
+      void suivre();
+    },
+    [envoyer, suivre, ailleurs],
+  );
 
-  // Les réponses partent une fois, à l'arrivée sur l'écran ; puis la porte est relue jusqu'à la fin.
-  const depart = useRef(partir);
+  // Les réponses partent une fois, à l'arrivée sur l'écran (sauf déjà parties) ; puis la porte est relue jusqu'à la fin.
+  const depart = useRef(() => partir(!dejaParties));
   useEffect(() => {
-    depart.current = partir;
+    depart.current = () => partir(!dejaParties);
   });
   useEffect(() => {
     vivant.current = true;
@@ -106,18 +124,24 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
   async function reessayer() {
     if (occupe) return;
     setOccupe(true);
+    setSouci(false);
     try {
-      if (nonEnvoyees) return await partir();
-      if (construction?.echec) {
-        const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
-        if (!r?.ok || !vivant.current) return;
-        setConstruction((c) => (c ? { ...c, echec: false, etapes: c.etapes.map((x) => (x.etat === "echec" ? { ...x, etat: "en_cours" } : x)) } : c));
+      if (nonEnvoyees) await partir(true);
+      else {
+        if (construction?.echec) {
+          const r = await fetch("/api/clone/premiers-pas/reprendre", { method: "POST" }).catch(() => null);
+          if (!vivant.current) return;
+          if (!r?.ok) return setSouci(true);
+          setConstruction((c) => (c ? { ...c, echec: false, etapes: c.etapes.map((x) => (x.etat === "echec" ? { ...x, etat: "en_cours" } : x)) } : c));
+        }
+        setAttente(false);
+        essais.current = 0;
+        void suivre();
       }
-      setAttente(false);
-      essais.current = 0;
-      void suivre();
+      // Le bouton s'en va : le titre reprend la main, pour le clavier et le lecteur d'écran.
+      titre.current?.focus({ preventScroll: true });
     } finally {
-      setOccupe(false);
+      if (vivant.current) setOccupe(false);
     }
   }
 
@@ -172,19 +196,24 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
       )}
       <div className="relative flex flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-[72px] pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[46px] max-[700px]:pb-6">
         {refus && (
+          // Sur la ligne du titre, comme la flèche des questions.
           <button
             type="button"
             aria-label={TC.retour}
-            onClick={revenir}
-            className="absolute top-[27px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-[19px] max-[700px]:left-2"
+            onClick={() => revenir(refus.etape)}
+            className="absolute top-[71px] left-[22px] grid size-9 place-items-center rounded-full text-ink outline-none hover:bg-champ focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink max-[700px]:top-[43px] max-[700px]:left-2"
           >
             <IconeClone nom="chevronGauche" className="size-5" />
           </button>
         )}
-        <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
+        <h1
+          ref={titre}
+          tabIndex={-1}
+          className={`m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink outline-none max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px] ${refus ? "pl-[34px] max-[700px]:pl-8" : ""}`}
+        >
           {P.seConstruit(nom)}
         </h1>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite" aria-busy={!echoue && !refus && !construction?.finie}>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-live="polite">
           {lignes.map((e) => {
             const v = valeur(e);
             return (
@@ -213,7 +242,8 @@ export function Construire({ nom, mascotte, avatar, envoyer, pret, revenir }: {
             );
           })}
         </ul>
-        {refus && <Erreur texte={refus} />}
+        {refus && <Erreur texte={refus.texte} />}
+        {souci && <Erreur texte={TC.souci} />}
         {echoue && (
           <div className="flex justify-end">
             <button type="button" disabled={occupe} className={BOUTON} onClick={() => void reessayer()}>

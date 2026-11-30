@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { FournirHabitsCompte } from "@/components/compte/habits";
-import type { Profil } from "@/lib/clone-premiers-pas";
+import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
@@ -89,6 +89,7 @@ function useAValider(chemin: string): number | null {
 
 export function Coquille({
   prenom,
+  utilisateur,
   profil,
   police,
   reglages,
@@ -96,6 +97,8 @@ export function Coquille({
 }: {
   /** Le titulaire, en bas de la barre : il ouvre ses Réglages. */
   prenom: string;
+  /** Son compte : les réponses d'onboarding d'un autre compte ne restent pas dans ce navigateur. */
+  utilisateur: string;
   /** Son clone, choisi à l'onboarding : une valeur venue du serveur, stable d'un rendu à l'autre. */
   profil: Profil;
   /** Les classes de la police (Poppins), posées aussi sur html pour les fenêtres. */
@@ -105,6 +108,15 @@ export function Coquille({
   children: React.ReactNode;
 }) {
   const chemin = usePathname();
+  // Un autre compte connecté avant sur ce navigateur : rien de ses réponses d'onboarding ne reste (lot 6), même si celui-ci
+  // n'ouvre jamais l'onboarding.
+  useEffect(() => {
+    try {
+      oublierPremiersPas(localStorage, utilisateur);
+    } catch {
+      // le stockage refusé : rien n'y est gardé
+    }
+  }, [utilisateur]);
   // Les Réglages ouverts par leur adresse sont l'écran lui-même ; ouverts par-dessus un écran, ils sont dans leur case.
   const reglagesEnPage = useSelectedLayoutSegment() === "reglages";
   const router = useRouter();

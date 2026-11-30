@@ -234,7 +234,11 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     { id: 12, description: "Préparer mes notes de frais", avecAccord: false },
   ];
   await page.route("**/api/clone/premiers-pas", async (route) => {
-    if (route.request().method() === "POST") envoyees.push(route.request().postDataJSON());
+    if (route.request().method() === "POST") {
+      envoyees.push(route.request().postDataJSON());
+      // Le premier envoi, refusé par le clone (un secret dans le message de la question 5).
+      if (envoyees.length === 1) return route.fulfill({ status: 400, json: { erreur: "Jamais de mot de passe ni de code.", etape: "5" } });
+    }
     await route.fulfill({ json: { termine: false, construction: etat(), missions } });
   });
   await page.route("**/api/clone/premiers-pas/reprendre", async (route) => {
@@ -252,6 +256,16 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     await route.fulfill({ json: { ok: true } });
   });
 
+  // Un refus du clone se dit sur l'écran 7, et la flèche ramène à la question en cause.
+  await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=7`);
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
+  await capture(page, "premiers-pas-7-refus");
+  await page.getByRole("button", { name: "Retour" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=5`);
+  await expect(titre(page)).toHaveText(/Comment écrivez-vous/);
+  await page.getByRole("button", { name: "Continuer" }).click();
+
   // « Passer » la question 6 garde les limites sûres, sans fenêtre, et le clone se construit.
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=7`);
@@ -264,9 +278,9 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByText("Ses compétences")).toHaveCount(0);
   await capture(page, "premiers-pas-7b");
   await page.getByRole("button", { name: "Réessayer" }).click();
-  // Les réponses sont parties une fois, telles que le navigateur les donne à la console.
-  expect(envoyees).toHaveLength(1);
-  expect(envoyees[0]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
+  // Les réponses sont parties une fois après le refus, telles que le navigateur les donne à la console.
+  expect(envoyees).toHaveLength(2);
+  expect(envoyees[1]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "Jamais après 20 heures", passees: [6] } });
 
   // 8. Votre clone est prêt : les missions écrites par le clone, « Avec votre accord », les outils choisis, « Entrer ».
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=8`, { timeout: 10_000 });

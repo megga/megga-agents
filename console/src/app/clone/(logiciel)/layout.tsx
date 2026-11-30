@@ -11,7 +11,7 @@ export default async function CoquilleLogiciel({ children, reglages }: LayoutPro
   const e = await gardeClone();
   const profil = await profilDuClone(e.lien.titulaire);
   return (
-    <Coquille prenom={e.prenom} profil={profil} police={poppins.variable} reglages={reglages}>
+    <Coquille prenom={e.prenom} utilisateur={e.utilisateur} profil={profil} police={poppins.variable} reglages={reglages}>
       {children}
     </Coquille>
   );

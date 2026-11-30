@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import type { Construction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
@@ -14,7 +14,7 @@ import { SCENES_8 } from "./scenes";
 
 const P = TC.premiersPas;
 
-export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }: {
+export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, ailleurs, entrer }: {
   prenom: string;
   nom: string;
   mascotte: Mascotte | null;
@@ -23,6 +23,8 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
   outils: string[];
   /** La construction n'est pas finie (une adresse qui menait ici trop tôt) : l'écran 7 reprend. */
   pasFini: () => void;
+  /** L'onboarding fini ailleurs (un autre onglet est entré) : le logiciel. */
+  ailleurs: () => void;
   /** « Entrer » : l'onboarding fini, le logiciel ; une erreur à dire sinon. */
   entrer: () => Promise<string | null>;
 }) {
@@ -31,18 +33,19 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [retrait, setRetrait] = useState<number | null>(null);
+  // Après un retrait, le clavier va à la mission suivante (ou au titre de la liste) : jamais perdu sur la page.
+  const suite = useRef<number | "titre" | null>(null);
+  const liste = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let vivant = true;
-    void fetch("/api/clone/premiers-pas", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ construction?: Construction | null; missions?: MissionPrete[] }>) : null))
-      .catch(() => null)
-      .then((e) => {
-        if (!vivant) return;
-        // L'écran 8 ne vient qu'une construction finie : sinon, l'écran 7 reprend (une porte en panne laisse l'écran, et « Entrer » le dira).
-        if (e && !e.construction?.finie) return pasFini();
-        setMissions(e?.missions ?? []);
-      });
+    void lireEtat().then((e) => {
+      if (!vivant) return;
+      if (e?.termine) return ailleurs();
+      setMissions(e?.missions ?? []);
+      // L'écran 8 ne vient qu'une construction finie : sinon, l'écran 7 reprend (une porte en panne laisse l'écran, et « Entrer » le dira).
+      if (e && !e.construction?.finie) pasFini();
+    });
     if (outils.length)
       chargerCatalogue().then(
         (c) => vivant && setCatalogue(c),
@@ -55,6 +58,20 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const s = suite.current;
+    if (s === null) return;
+    suite.current = null;
+    // La liste vidée s'en va : le titre de l'écran prend la main.
+    const cible =
+      (s === "titre" ? liste.current?.querySelector<HTMLElement>("h2") : liste.current?.querySelector<HTMLElement>(`[data-mission="${s}"] button`)) ??
+      document.querySelector<HTMLElement>("[data-premiers-pas] h1");
+    if (cible) {
+      if (cible.tagName !== "BUTTON") cible.tabIndex = -1;
+      cible.focus({ preventScroll: true });
+    }
+  }, [missions]);
+
   async function retirer(id: number) {
     if (retrait !== null) return;
     setRetrait(id);
@@ -64,8 +81,13 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ genre: "mission", id, supprimer: true }),
     }).catch(() => null);
+    // Un refus : la mission a peut-être déjà été retirée (un autre onglet) ; la porte relue le dit.
+    const partie = r?.ok || ((await lireEtat())?.missions.every((m) => m.id !== id) ?? false);
     setRetrait(null);
-    if (!r?.ok) return setErreur(TC.erreurGenerale);
+    if (!partie) return setErreur(TC.erreurGenerale);
+    const ordre = [...seul, ...accord].map((m) => m.id);
+    const i = ordre.indexOf(id);
+    suite.current = ordre[i + 1] ?? ordre[i - 1] ?? "titre";
     setMissions((m) => (m ? m.filter((x) => x.id !== id) : m));
   }
 
@@ -76,7 +98,7 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
   const s = mascotte ? SCENES_8[mascotte] : null;
 
   const ligne = (m: MissionPrete) => (
-    <li key={m.id} className="group flex items-center gap-2.5 py-1.5 text-[15px] leading-6 text-ink max-[700px]:py-[5px] max-[700px]:text-[14px] max-[700px]:leading-[22px]">
+    <li key={m.id} data-mission={m.id} className="group flex items-center gap-2.5 py-1.5 text-[15px] leading-6 text-ink max-[700px]:py-[5px] max-[700px]:text-[14px] max-[700px]:leading-[22px]">
       <span className="min-w-0 flex-1">{m.description}</span>
       <button
         type="button"
@@ -110,18 +132,18 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
         )}
         {!s && avatar && (
           <span className="grid h-[210px] w-[168px] place-items-center overflow-hidden rounded-[18px] bg-line max-[700px]:h-[150px] max-[700px]:w-[120px]">
-            {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi, encore dans le navigateur */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- l'avatar choisi (dans le navigateur, ou servi par la console) */}
             <img src={avatar} alt="" className="block size-full object-cover" />
           </span>
         )}
-        <h1 className="m-0 text-center text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
+        <h1 className="m-0 text-center text-[28px] outline-none leading-[35px] font-medium tracking-[-0.84px] text-balance text-ink max-[700px]:text-[24px] max-[700px]:leading-[30px] max-[700px]:tracking-[-0.6px]">
           {P.voici(prenom, nom)}
         </h1>
       </div>
       <div className="flex w-full flex-col gap-[22px] rounded-2xl bg-eleve px-9 pt-7 pb-8 max-[700px]:gap-[18px] max-[700px]:px-5 max-[700px]:pt-[22px] max-[700px]:pb-6">
         {(seul.length > 0 || accord.length > 0) && (
-          <section className="flex flex-col gap-2">
-            <h2 className="m-0 text-[15px] font-medium text-muted-ink">{P.cequIlFera}</h2>
+          <section ref={liste} className="flex flex-col gap-2">
+            <h2 className="m-0 text-[15px] font-medium text-muted-ink outline-none">{P.cequIlFera}</h2>
             {/* Une hauteur fixe pour les deux listes ensemble : l'écran ne grandit jamais. */}
             <div className="flex max-h-[200px] flex-col gap-0.5 overflow-y-auto [scrollbar-color:#37393E_transparent] [scrollbar-width:thin]">
               {seul.length > 0 && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{seul.map(ligne)}</ul>}
@@ -168,4 +190,11 @@ export function Pret({ prenom, nom, mascotte, avatar, outils, pasFini, entrer }:
       </div>
     </div>
   );
+}
+
+/** L'état de la construction à la porte, tel que la console le rend ; null en panne. */
+async function lireEtat(): Promise<{ termine?: boolean; construction?: Construction | null; missions: MissionPrete[] } | null> {
+  const r = await fetch("/api/clone/premiers-pas", { cache: "no-store" }).catch(() => null);
+  const e = r?.ok ? ((await r.json().catch(() => null)) as { termine?: boolean; construction?: Construction | null; missions?: MissionPrete[] } | null) : null;
+  return e ? { ...e, missions: e.missions ?? [] } : null;
 }
