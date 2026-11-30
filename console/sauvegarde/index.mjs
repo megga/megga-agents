@@ -36,7 +36,10 @@ export async function sauvegarder({ base, genre, publique, effacements = {}, tab
 /**
  * La restauration depuis un export, au fil : lu par l'entrée des exports, déchiffré avec sa clé de données, écrit en
  * base SQLite à `destination` (absente avant). Ni l'export chiffré ni un contenu clair ne sont écrits à côté.
- * Rend { octets, lignes, tables, effacements, duree_s }. Le registre d'effacements est rejoué ensuite, par l'amorce.
+ * Rend { octets, lignes, tables, effacements, duree_s }. Ce n'est qu'une étape du service « restauration » (comme
+ * noyau/amorce.py, service_restauration) : ensuite, le registre d'effacements rejoué sur la base, avant Litestream ; la
+ * base recopiée dans la lignée neuve ; puis le compte rendu à la réserve, avec le TXID recopié (sans lui, l'objet note un
+ * échec et ne bascule jamais).
  */
 export async function restaurer({ cle, cleDonnees, destination, tablesAttendues = [], ...options }) {
   const debut = performance.now();
