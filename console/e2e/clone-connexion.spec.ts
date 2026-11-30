@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Connecter une application depuis la conversation : le clone propose le service dont la demande a besoin (le faux modèle
 // appelle l'outil demandé, « OUTIL proposer_connexion {…} »), sa carte arrive avec la réponse, « Connecter » ouvre la
@@ -58,7 +59,7 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByText("J'accepte le traitement de mes données pour créer mon clone").click();
   await page.getByText("J'accepte que mon clone lise les comptes que je connecterai").click();
   await page.getByRole("button", { name: "Continuer", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Créer mon clone", exact: true }).click();
+  await fenetre(page).getByRole("button", { name: "Créer mon clone", exact: true }).click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon clone" }).click();
   await page.getByRole("button", { name: "Passer" }).click();
@@ -81,17 +82,17 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   // Connecter : la fenêtre (le clone, le trait, l'application ; ce que l'accès permet), puis l'écran du service. En local, le
   // clone ne joint aucun service : le refus se dit sur la carte, en rouge, avec « Réessayer ».
   await essai.getByRole("button", { name: "Connecter" }).click();
-  const fenetre = page.getByRole("dialog");
-  await expect(fenetre.getByText("Se connecter à Notes d'essai")).toBeVisible();
+  const ouverte = fenetre(page);
+  await expect(ouverte.getByText("Se connecter à Notes d'essai")).toBeVisible();
   // Elle grandit depuis le bouton de la carte (maquette : cx-fen), et y repart en se fermant.
-  expect(await fenetre.evaluate((e) => [getComputedStyle(e).animationName, e.style.getPropertyValue("--depart")])).toEqual(["cx-ouvre", expect.stringMatching(/^translate\(-?\d+px, -?\d+px\)$/)]);
-  await expect(fenetre).toContainText("LectureToujours autorisé");
-  await expect(fenetre).toContainText("ÉcritureApprobation nécessaire");
+  expect(await ouverte.evaluate((e) => [getComputedStyle(e).animationName, e.style.getPropertyValue("--depart")])).toEqual(["cx-ouvre", expect.stringMatching(/^translate\(-?\d+px, -?\d+px\)$/)]);
+  await expect(ouverte).toContainText("LectureToujours autorisé");
+  await expect(ouverte).toContainText("ÉcritureApprobation nécessaire");
   // Un serveur sans écran de connexion : pas de mot de passe à saisir.
-  await expect(fenetre).not.toContainText("Mot de passe");
+  await expect(ouverte).not.toContainText("Mot de passe");
   await capture(page, "connexion-fenetre-clair");
-  await fenetre.getByRole("button", { name: "Continuer" }).click();
-  await expect(fenetre).toHaveCount(0);
+  await ouverte.getByRole("button", { name: "Continuer" }).click();
+  await expect(ouverte).toHaveCount(0);
   await expect(essai).toContainText("Connexion impossible.");
   await expect(essai).not.toContainText("Laissez votre clone");
   await capture(page, "connexion-souci-clair");
@@ -106,12 +107,12 @@ test("une application proposée dans la conversation, connectée depuis sa carte
     r.fulfill({ json: [{ id: "essai", nom: "Notes d'essai", etat: "actif", outils: 2 }, { id: "notion", nom: "Notion", etat: "a_rebrancher", outils: 0 }] }),
   );
   await essai.getByRole("button", { name: "Réessayer" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Continuer" }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Connexion…" })).toBeDisabled();
+  await fenetre(page).getByRole("button", { name: "Continuer" }).click();
+  await expect(fenetre(page).getByRole("button", { name: "Connexion…" })).toBeDisabled();
   await capture(page, "connexion-attente-clair");
   await expect(essai).toContainText("Connectée");
   await expect(essai).not.toContainText("Connexion impossible.");
-  await expect(essai.getByRole("link", { name: "Gérer" })).toHaveAttribute("href", "/clone/comptes");
+  await expect(essai.getByRole("link", { name: "Gérer" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(essai.getByRole("button")).toHaveCount(0);
   await expect(notion).toContainText("Accès expiré");
   await expect(notion.getByRole("button", { name: "Reconnecter" })).toBeVisible();
@@ -132,10 +133,10 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await expect(page.getByTestId("carte-notion")).toContainText("Notion ne répond pas");
   // La fenêtre de Notion : son mot de passe se saisit chez Notion.
   await page.getByTestId("carte-notion").getByRole("button", { name: "Réessayer" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Mot de passeSaisi chez Notion");
-  await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
-  expect(await page.getByRole("dialog").evaluate((e) => getComputedStyle(e).animationName)).toBe("cx-ferme");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(fenetre(page)).toContainText("Mot de passeSaisi chez Notion");
+  await fenetre(page).getByRole("button", { name: "Annuler" }).click();
+  expect(await fenetre(page).evaluate((e) => getComputedStyle(e).animationName)).toBe("cx-ferme");
+  await expect(fenetre(page)).toHaveCount(0);
 
   // En sombre, et sur un téléphone.
   await page.emulateMedia({ colorScheme: "dark" });
@@ -144,7 +145,7 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await capture(page, "connexion-carte-sombre");
   await page.getByTestId("carte-notion").getByRole("button", { name: "Reconnecter" }).click();
   await capture(page, "connexion-fenetre-sombre");
-  await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
+  await fenetre(page).getByRole("button", { name: "Annuler" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.reload();

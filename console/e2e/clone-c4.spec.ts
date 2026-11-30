@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Le parcours des écrans de C4.1 (docs/clone-agent/18-plan-c4.md) : le clone prépare des actions (le faux modèle appelle
 // l'outil demandé, « OUTIL nom {…} »), le titulaire les lit dans « À valider » (l'action en mots, ce qui l'a provoquée,
@@ -45,7 +46,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -121,13 +122,13 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   // Modifier : le texte corrigé sur place, envoyé après confirmation.
   await mail.getByRole("textbox").fill("Bonjour Julie,\n\nParfait pour jeudi à 10 h.\n\nBelle journée");
   await mail.getByRole("button", { name: "Envoyer" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Envoyer votre version ?");
+  await expect(fenetre(page)).toContainText("Envoyer votre version ?");
   await confirmer(page, "Envoyer");
   await expect(cartes).toHaveCount(1);
 
   // Non : l'invitation est refusée.
   await cartes.nth(0).getByRole("button", { name: "Écarter" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Écarter cette action ?");
+  await expect(fenetre(page)).toContainText("Écarter cette action ?");
   await confirmer(page, "Écarter");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
 
@@ -142,7 +143,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
     await cartes.nth(0).getByRole("button", { name: "Envoyer" }).click();
-    await expect(page.getByRole("dialog")).toContainText("Envoyer ce mail ?");
+    await expect(fenetre(page)).toContainText("Envoyer ce mail ?");
     await confirmer(page, "Envoyer");
     await expect(cartes).toHaveCount(6 - i);
   }
@@ -161,7 +162,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await capture(page, "c4-5-a-valider-telephone");
   await page.setViewportSize({ width: 1280, height: 720 });
   await lot.getByRole("button", { name: "Tout valider (2)" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Valider 2 mails à envoyer ?");
+  await expect(fenetre(page)).toContainText("Valider 2 mails à envoyer ?");
   await confirmer(page, "Valider");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
   await expect(lot).toHaveCount(0);

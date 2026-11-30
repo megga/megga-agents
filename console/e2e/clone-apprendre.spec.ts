@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Apprendre (docs/clone-agent/20-learning.md) : l'écran du mode Learning, d'après la toile du logiciel. Un titulaire branche
 // Gmail sur la boîte synthétique « camille », ouvre Apprendre, répond à une séance de questions (une réponse trop courte, un
@@ -42,7 +43,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -95,7 +96,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   // Le mode Learning s'allume d'un geste, sans confirmation.
   await ecran.getByRole("switch", { name: "Mode Learning" }).click();
   await expect(ecran.getByRole("switch", { name: "Mode Learning" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(fenetre(page)).toHaveCount(0);
 
   // Une séance de questions.
   const avant = await score(page);

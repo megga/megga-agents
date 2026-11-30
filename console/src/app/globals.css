@@ -711,6 +711,11 @@
 /* L'anneau de focus au clavier : l'encre, comme la toile (jamais le bleu, qui se confondrait avec un bouton). */
 :is(.logiciel-clone, :root.logiciel-actif) :focus-visible { outline-color: var(--c-texte); }
 
+/* Vos bulles, d'une couleur choisie dans les Réglages (la toile, Main : --bulle-moi) ; neutres, le gris des champs. */
+:root[data-bulle-moi]:not([data-bulle-moi="neutre"]) .logiciel-clone {
+  --bulle-moi: color-mix(in srgb, var(--couleur-moi) var(--c-mix-bulle), var(--c-fond));
+}
+
 /* Les fenêtres du logiciel (la toile, .voile et .fen) : le voile floute l'écran derrière, la fenêtre monte en grandissant un peu,
    sans liseré ; elle garde le focus et se ferme à Échap (Base UI). */
 :root.logiciel-actif [data-slot="dialog-overlay"] {

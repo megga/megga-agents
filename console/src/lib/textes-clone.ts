@@ -35,7 +35,6 @@ export const TC = {
   pasDeClone: "Pas encore de clone ?",
   seConnecter: "Se connecter",
   // La sécurité : les clés d'accès et la double authentification
-  securite: "Sécurité",
   // L'activité et les alertes (docs/clone-agent/24, étape 3).
   activiteTitre: "Activité et appareils",
   activiteRecente: "Activité récente",
@@ -185,7 +184,7 @@ export const TC = {
   codeSecoursChamp: "Code de secours",
   // L'espace
   seDeconnecter: "Se déconnecter",
-  seDeconnecterConfirmer: "Se déconnecter ?",
+  seDeconnecterConfirmer: "Vous déconnecter ?",
   annuler: "Annuler",
   // La conversation
   ecrire: "Écrire à votre clone",
@@ -202,6 +201,31 @@ export const TC = {
   rabattreBarre: "Rabattre la barre",
   ouvrirBarre: "Ouvrir la barre",
   toutesConversations: "Toutes les conversations",
+  // Les Réglages en bento (toile, Reglages ; lot 5 de l'audit) : une seule place pour chaque réglage
+  sectionsReglages: {
+    general: "Général",
+    portrait: "Portrait",
+    autonomie: "Autonomie",
+    applications: "Applications",
+    confidentialite: "Confidentialité",
+    compte: "Compte et sécurité",
+    utilisation: "Utilisation",
+    aide: "Aide",
+  } as Record<string, string>,
+  fermerReglages: "Fermer les réglages",
+  groupeCompte: "Compte",
+  apparence: "Apparence",
+  langueRegion: "Langue et région",
+  theme: "Thème",
+  themes: { clair: "Clair", sombre: "Sombre", systeme: "Système" } as Record<string, string>,
+  vosBulles: "Vos bulles",
+  couleursBulles: { neutre: "Neutre", bleu: "Bleu", violet: "Violet", rose: "Rose", rouge: "Rouge", orange: "Orange", ambre: "Ambre", vert: "Vert", turquoise: "Turquoise" } as Record<string, string>,
+  orthographe: "Vérifier l'orthographe pendant la saisie",
+  copierAdresse: "Copier l'adresse e-mail",
+  adresseCopiee: "Adresse copiée",
+  toutesVosDonnees: "Toutes vos données",
+  supprimerLeCompte: "Supprimer le compte",
+  supprimer: "Supprimer",
   // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
   aide: "Aide",
   aideEcrireAMegga: "Écrire à MEGGA",
@@ -246,8 +270,6 @@ export const TC = {
   } as Record<string, string>,
   luDans: (n: number, recus = false) => `Lu dans ${n} mails${recus ? " reçus" : ""}`,
   // Les écrans Portrait, Comptes et Autonomie (lot C2.4)
-  monPortrait: "Mon portrait",
-  mesComptes: "Mes comptes",
   autonomie: "Autonomie",
   retour: "Retour",
   fournisseurs: { google: "Google", microsoft: "Microsoft" } as Record<string, string>,
@@ -430,11 +452,9 @@ export const TC = {
     refuser: "Bloqué",
   } as Record<string, string>,
   // Mes données
-  telecharger: "Télécharger mes données",
   telechargerConfirmer: "Télécharger toutes vos données ?",
   telechargerBouton: "Télécharger",
   // Supprimer le compte (décision de Julien du 27.11.2026) : pourquoi, des précisions, la confirmation, puis l'identité.
-  supprimerCompte: "Supprimer mon compte",
   pourquoiPartir: "Pourquoi partez-vous ?",
   raisonsDepart: {
     cher: "Trop cher",

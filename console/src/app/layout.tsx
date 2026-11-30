@@ -11,11 +11,13 @@ export const metadata: Metadata = {
 
 // Avant le premier affichage : le thème (choisi, sinon celui de l'appareil), et l'anneau de focus au clavier seulement. Le
 // logiciel du clone a le sien (data-theme-clone) : clair par défaut, même quand l'appareil est en sombre (Julien, 29.11.2026),
-// sombre ou « systeme » s'il a été choisi dans ses Réglages.
+// sombre ou « systeme » s'il a été choisi dans ses Réglages ; la couleur de vos bulles aussi (Réglages, Général).
 const DEMARRAGE = `(function(){var d=document.documentElement;function t(){var c=null;try{c=localStorage.getItem("theme")}catch(e){}
 var s=c?c==="sombre":matchMedia("(prefers-color-scheme: dark)").matches;d.setAttribute("data-theme",s?"douce":"light")}
 t();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",t);window.__theme=t;
 var k=null;try{k=localStorage.getItem("clone-theme")}catch(e){}d.setAttribute("data-theme-clone",k==="sombre"||k==="systeme"?k:"clair");
+var b=null;try{b=localStorage.getItem("clone-bulle-moi")}catch(e){}var C={bleu:"#3B82F6",violet:"#8B5CF6",rose:"#EC4899",rouge:"#EF4444",orange:"#F97316",ambre:"#F59E0B",vert:"#22C55E",turquoise:"#14B8A6"};
+if(b&&C[b]){d.setAttribute("data-bulle-moi",b);d.style.setProperty("--couleur-moi",C[b])}
 addEventListener("mousedown",function(){d.classList.add("souris")},true);
 addEventListener("keydown",function(e){if(e.key==="Tab")d.classList.remove("souris")},true)})();`;
 

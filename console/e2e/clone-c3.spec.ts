@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Le parcours des écrans de C3 (lot C3.6, docs/clone-agent/17-essais-c3.md) : un titulaire branche Gmail sur une boîte
 // synthétique (le faux Google de clone/e2e/, boîte « camille » : fr, en, de ; pro, proche), fait lire ses mails envoyés et
@@ -42,7 +43,7 @@ async function capture(page: Page, nom: string) {
 const TIERS = /^(Paul Durand|Anna Weber|John Carter|Maman|Tom Baker|Free)$/;
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -92,7 +93,7 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // Mes sources : les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
   await page.goto(`${APP}/clone/sources`);
   // L'agenda n'est pas branché : sa carte mène à Mes comptes, et ne le dit qu'une fois.
-  await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/comptes");
+  await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");

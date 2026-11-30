@@ -3,6 +3,7 @@
 import { forwardRef } from "react";
 import { TC } from "@/lib/textes-clone";
 import { useOuvrirListe } from "./coquille";
+import { useOrthographe } from "./preferences";
 import { IconeClone } from "./icones";
 import { CLONE, VisageClone } from "./mascotte";
 
@@ -32,7 +33,7 @@ export function MessageClone({ children, cartes }: { children?: React.ReactNode;
 
 /** Vous parlez : votre bulle, à droite. */
 export function MessageMoi({ children }: { children: React.ReactNode }) {
-  return <div className="max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-c-champ px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">{children}</div>;
+  return <div className="max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%]">{children}</div>;
 }
 
 /** Le clone écrit : ses trois points, dans sa bulle. */
@@ -53,6 +54,7 @@ export const Saisie = forwardRef<
   HTMLTextAreaElement,
   { texte: string; ecrire: (t: string) => void; envoyer: () => void; peutEnvoyer: boolean }
 >(function Saisie({ texte, ecrire, envoyer, peutEnvoyer }, zone) {
+  const orthographe = useOrthographe();
   return (
     <div className="flex-none px-6 pt-2 pb-6 @max-[700px]:px-3 @max-[700px]:pt-1 @max-[700px]:pb-3">
       <form
@@ -69,6 +71,7 @@ export const Saisie = forwardRef<
           maxLength={4000}
           placeholder={TC.ecrire}
           aria-label={TC.ecrire}
+          spellCheck={orthographe}
           className="min-h-10 flex-1 resize-none self-center border-0 bg-transparent px-0.5 py-2 text-[15px] leading-6 text-c-texte outline-none placeholder:text-c-texte-3 focus-visible:outline-none"
           onChange={(ev) => {
             ecrire(ev.target.value);

@@ -23,6 +23,7 @@ export type NomIconeClone =
   | "forfait"
   | "aide"
   | "coche"
+  | "copier"
   | "fermer";
 
 const C = "currentColor";
@@ -254,6 +255,12 @@ const TRACES: Record<NomIconeClone, ReactNode> = {
   ),
   coche: <path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke={C} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
   fermer: <path d="M6 6l12 12M18 6L6 18" fill="none" stroke={C} strokeWidth="1.6" strokeLinecap="round" />,
+  copier: (
+    <>
+      <rect x="2" y="2" width="14" height="14" rx="4.2" fill={C} opacity="0.4" />
+      <rect x="8" y="8" width="14" height="14" rx="4.2" fill={C} />
+    </>
+  ),
 };
 
 /** Une icône, carrée, à la taille donnée par sa classe (size-5 par défaut). */

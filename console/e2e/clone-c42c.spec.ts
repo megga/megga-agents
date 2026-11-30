@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fenetre } from "./fenetre";
 
 // Le parcours de C4.2c : le titulaire branche l'agenda, autorise les actions, puis valide une modification d'événement (avant
 // et après à l'aperçu) et une réponse à une invitation ; le journal dit les deux, avec le lien vers l'événement. Chaque geste
@@ -44,7 +45,7 @@ async function capture(page: Page, nom: string) {
 }
 
 async function confirmer(page: Page, action: string) {
-  const d = page.getByRole("dialog");
+  const d = fenetre(page);
   await d.getByRole("button", { name: action, exact: true }).click();
   await expect(d).toHaveCount(0);
 }
@@ -103,11 +104,11 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await capture(page, "c42c-1-a-valider");
 
   await modif.getByRole("button", { name: "Modifier" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Modifier cet événement ?");
+  await expect(fenetre(page)).toContainText("Modifier cet événement ?");
   await confirmer(page, "Modifier");
   await expect(cartes).toHaveCount(1);
   await cartes.nth(0).getByRole("button", { name: "Envoyer la réponse" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Envoyer cette réponse ?");
+  await expect(fenetre(page)).toContainText("Envoyer cette réponse ?");
   await confirmer(page, "Envoyer la réponse");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
 

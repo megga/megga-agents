@@ -1,0 +1,201 @@
+import { notFound } from "next/navigation";
+import { estAnnulation } from "@/app/connexion/erreurs";
+import { DoubleAuthentification } from "@/components/admin/double-authentification";
+import { IconeClone } from "@/components/clone/icones";
+import { LienReglages } from "@/components/clone/reglages";
+import { CARTE, R_CARTE, R_LIGNE, R_TXT, R_VAL, TITRE_BLOC } from "@/components/clone/styles";
+import { ClesAcces } from "@/components/compte/cles-acces";
+import { appareilsDe } from "@/lib/admin/compte";
+import { TA } from "@/lib/admin/textes";
+import { clesDe, facteursDe, fournisseursActifs, session } from "@/lib/auth";
+import { pret } from "@/lib/base";
+import { auClone } from "@/lib/clone";
+import type { EtatAccueil, Portrait } from "@/lib/clone-accueil";
+import { courrielDe, type gardeClone } from "@/lib/clone-garde";
+import { serveur, type ServeurOutils } from "@/lib/clone-outils";
+import { identifiantSupportDe } from "@/lib/clone-support";
+import { utilisationDe } from "@/lib/clone-utilisation";
+import { contactSecurite } from "@/lib/courriel";
+import { aUnMotDePasse, comptesLiesDe, estFournisseur, NOM_FOURNISSEUR } from "@/lib/fournisseurs";
+import { navigateurDe } from "@/lib/navigateur";
+import { TC } from "@/lib/textes-clone";
+import { EcranAide } from "../aide/ecran";
+import { EcranAutonomie } from "../autonomie/ecran";
+import { EcranComptes } from "../comptes/ecran";
+import { SectionOutils } from "../comptes/outils";
+import { EcranPortrait } from "../portrait/ecran";
+import { AppareilsClone } from "../securite/activite/appareils";
+import { ChangerAdresse } from "../securite/adresse/changer";
+import { CodesSecours } from "../securite/codes-secours";
+import { ComptesLies } from "../securite/comptes-lies";
+import { ChangerMotDePasse } from "../securite/mot-de-passe";
+import { Prenom } from "../securite/prenom";
+import { EcranUtilisation } from "../utilisation/ecran";
+import { ReglagesConfidentialite } from "./confidentialite";
+import { ReglagesGeneral } from "./general";
+
+// Les sections des Réglages, lues côté serveur pour le titulaire (toile, Reglages ; lot 5 de l'audit) : les écrans d'avant y
+// entrent tels quels (le portrait, l'autonomie, les comptes et les outils, la sécurité et l'activité, l'utilisation, l'aide).
+// La porte injoignable : la section le dit, le reste des Réglages reste ouvert.
+
+type Titulaire = Awaited<ReturnType<typeof gardeClone>>;
+export type Recherche = Record<string, string | string[] | undefined>;
+const un = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+const Panne = () => (
+  <p role="alert" className="m-0 text-[14px] text-c-texte-2">
+    {TC.erreurGenerale}
+  </p>
+);
+
+/** Ce que montre une adresse des Réglages : la section, et sa page s'il y en a une (son nom, au-dessus d'elle). */
+export async function sectionReglages(e: Titulaire, section: string, page: string | undefined, r: Recherche): Promise<{ contenu: React.ReactNode; sousPage?: string }> {
+  const db = await pret();
+  if (page && !(section === "compte" && (page === "activite" || page === "adresse"))) notFound();
+  switch (section) {
+    case "portrait": {
+      const p = await auClone<Portrait>(e.lien.titulaire, "/portrait").catch(() => null);
+      return { contenu: p ? <EcranPortrait initial={p} /> : <Panne /> };
+    }
+    case "autonomie": {
+      const etat = await auClone<EtatAccueil>(e.lien.titulaire, "/accueil").catch(() => null);
+      return { contenu: etat ? <EcranAutonomie initial={etat} /> : <Panne /> };
+    }
+    case "applications": {
+      const [etat, serveurs] = await Promise.all([
+        auClone<EtatAccueil>(e.lien.titulaire, "/accueil").catch(() => null),
+        // Les outils tiers (lots C4.6a et C4.6b du clone) : une panne les tait, les comptes restent.
+        auClone<unknown[]>(e.lien.titulaire, "/outils")
+          .then((l): ServeurOutils[] => (Array.isArray(l) ? l.map(serveur) : []))
+          .catch((): ServeurOutils[] => []),
+      ]);
+      // ?compte= : le retour de l'écran de consentement de Google ou de Microsoft ; ?outils= : celui d'un éditeur.
+      const compte = un(r.compte);
+      const outils = un(r.outils);
+      const retour = compte === "refuse" || compte === "erreur" ? compte : null;
+      // Le souci général déjà dit en haut de la section : jamais une seconde fois.
+      const retourOutils = outils === "branche" || outils === "refuse" || (outils === "erreur" && etat) ? outils : null;
+      return {
+        contenu: (
+          <>
+            {etat ? <EcranComptes initial={etat} retour={retour} /> : <Panne />}
+            <SectionOutils initial={serveurs} retour={retourOutils} />
+          </>
+        ),
+      };
+    }
+    case "confidentialite":
+      return { contenu: <ReglagesConfidentialite facteurs={await facteursDe(db, e.utilisateur)} /> };
+    case "compte":
+      if (page === "activite") return { contenu: await sectionActivite(e), sousPage: TC.activiteTitre };
+      if (page === "adresse")
+        return {
+          contenu: (
+            <section className={CARTE}>
+              <ChangerAdresse actuelle={await courrielDe(db, e.utilisateur)} facteurs={await facteursDe(db, e.utilisateur)} />
+            </section>
+          ),
+          sousPage: TC.adresseTitre,
+        };
+      return { contenu: await sectionCompte(e, r) };
+    case "utilisation": {
+      const u = await auClone<unknown>(e.lien.titulaire, "/utilisation")
+        .then(utilisationDe)
+        .catch(() => null);
+      return { contenu: u ? <EcranUtilisation u={u} /> : <Panne /> };
+    }
+    case "aide":
+      return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };
+    default:
+      return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={await courrielDe(db, e.utilisateur)} /> };
+  }
+}
+
+/**
+ * Compte et sécurité (docs/clone-agent/24, étape 1) : le prénom, l'e-mail (son changement, une page à part), le mot de passe
+ * (à créer pour un compte né d'un fournisseur), les comptes liés (Google, Microsoft, Apple), les clés d'accès, la double
+ * authentification et ses codes de secours, puis l'activité et les appareils (une page à part). Chaque modification se
+ * confirme, attend la preuve d'identité, s'écrit dans l'activité et part en e-mail d'alerte.
+ */
+async function sectionCompte(e: Titulaire, r: Recherche) {
+  const db = await pret();
+  const facteurs = await facteursDe(db, e.utilisateur);
+  const motDePasse = await aUnMotDePasse(db, e.utilisateur);
+  const prenom = (await db.un<{ name: string }>('SELECT name FROM "user" WHERE id = ?', e.utilisateur))?.name ?? "";
+  // Le retour de la page d'un fournisseur (Comptes liés) : lié, ou la phrase d'une erreur, jamais le texte reçu.
+  const lie = un(r.lie);
+  const erreur = un(r.error);
+  const retour = estFournisseur(lie)
+    ? { fait: TC.lienFait(NOM_FOURNISSEUR[lie]) }
+    : un(r.lien) === "erreur" && !estAnnulation(erreur)
+      ? { erreur: erreur === "account_already_linked_to_different_user" ? TC.lienAutreCompte : TC.erreurGenerale }
+      : null;
+  return (
+    <>
+      <Prenom prenom={prenom} facteurs={facteurs} />
+      <section className={R_CARTE} data-testid="adresse">
+        <div className={R_LIGNE}>
+          <span className={R_TXT}>
+            {TC.adresseActuelle}
+            <span className={R_VAL}>{await courrielDe(db, e.utilisateur)}</span>
+          </span>
+          <LienReglages href="/clone/reglages/compte/adresse" className="text-[14px] font-medium text-c-texte no-underline hover:underline">
+            {TC.adresseChanger}
+          </LienReglages>
+        </div>
+      </section>
+      <ChangerMotDePasse facteurs={facteurs} existe={motDePasse} />
+      <ComptesLies lies={await comptesLiesDe(db, e.utilisateur)} actifs={fournisseursActifs()} facteurs={facteurs} retour={retour} />
+      <ClesAcces cles={await clesDe(db, e.utilisateur)} facteurs={facteurs} parCourriel />
+      <DoubleAuthentification active={facteurs.code} facteurs={facteurs} parCourriel motDePasse={motDePasse} />
+      {facteurs.code && <CodesSecours facteurs={facteurs} />}
+      <section className={R_CARTE} data-testid="lien-activite">
+        <LienReglages href="/clone/reglages/compte/activite" className={`${R_LIGNE} flex-nowrap text-c-texte no-underline hover:bg-c-eleve`}>
+          <span className={R_TXT}>{TC.activiteTitre}</span>
+          <IconeClone nom="chevronDroite" className="size-4 text-c-texte-3" />
+        </LienReglages>
+      </section>
+    </>
+  );
+}
+
+type Activite = { le: string; genre: string; appareil: string | null; ville: string | null };
+
+/**
+ * Activité et appareils (docs/clone-agent/24, étapes 1 et 3) : les appareils connectés, avec leur ville ; déconnecter chacun
+ * des autres, ou tous, et « Ce n'était pas moi » ; puis l'activité récente, que l'instance du titulaire garde. Si la porte ne
+ * répond pas, les appareils restent, l'activité le dit.
+ */
+async function sectionActivite(e: Titulaire) {
+  const db = await pret();
+  const s = await session();
+  const appareils = await appareilsDe(db, e.utilisateur, s?.session.id ?? null);
+  const villes = new Map((await db.tous<{ id: string; ville: string | null }>('SELECT id, ville FROM session WHERE "userId" = ?', e.utilisateur)).map((l) => [l.id, l.ville]));
+  const activite = await auClone<Activite[]>(e.lien.titulaire, "/activite").catch(() => null);
+  return (
+    <>
+      <AppareilsClone
+        facteurs={await facteursDe(db, e.utilisateur)}
+        motDePasse={await aUnMotDePasse(db, e.utilisateur)}
+        appareils={appareils.map((a) => ({ id: a.id, nom: navigateurDe(a.agent), ville: villes.get(a.id) ?? null, depuis: TA.instant(a.ouverteLe), courant: a.courant }))}
+      />
+      <section className={CARTE} data-testid="activite-recente">
+        <h3 className={TITRE_BLOC}>{TC.activiteRecente}</h3>
+        {activite === null ? (
+          <p className="m-0 text-[14px] text-c-texte-2">{TC.activiteIndisponible}</p>
+        ) : activite.length === 0 ? (
+          <p className="m-0 text-[14px] text-c-texte-2">{TC.activiteVide}</p>
+        ) : (
+          <ul className="m-0 flex max-h-[420px] list-none flex-col gap-0.5 overflow-y-auto p-0 [scrollbar-width:thin]">
+            {activite.slice(0, 100).map((a, i) => (
+              <li key={`${a.le}-${i}`} className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 hover:bg-c-eleve">
+                <span className="text-[14.5px] leading-[21px] text-c-texte">{TC.activiteGenres[a.genre] ?? TC.activiteAutre}</span>
+                <span className="text-[13px] text-c-texte-2">{[TA.instant(a.le), a.appareil, a.ville ? TC.presDe(a.ville) : null].filter(Boolean).join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

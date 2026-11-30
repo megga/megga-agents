@@ -135,7 +135,7 @@ function CarteSource({ source: s, lien, demander }: { source: Source; lien: bool
         {/* Un service pas branché (jamais, débranché, ou à rebrancher) : le chemin vers Mes comptes, où il se branche avec sa
             confirmation. */}
         {lien && (
-          <Link href="/clone/comptes" className={CONTOUR + " inline-flex items-center"}>
+          <Link href="/clone/reglages/applications" className={CONTOUR + " inline-flex items-center"}>
             {(s.etat === "a_rebrancher" ? TC.rebrancher : TC.brancher)(TC.services[s.service] ?? s.service)}
           </Link>
         )}
