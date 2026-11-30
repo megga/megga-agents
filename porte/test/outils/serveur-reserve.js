@@ -50,7 +50,10 @@ const stock = {
   delete: async (k) => stockage.delete(k),
   list: async ({ prefix = "" } = {}) => new Map([...stockage].filter(([k]) => k.startsWith(prefix))),
 };
-const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`) });
+// RESERVE_TABLES : les tables qu'un compte rendu de migration peut nommer, séparées par des virgules (la console de MEGGA,
+// phase 6, lot 3) ; sans elle, celles du noyau.
+const TABLES = process.env.RESERVE_TABLES ? process.env.RESERVE_TABLES.split(",") : null;
+const etat = new EtatRecopie(stock, { attendre: (ms) => new Promise((r) => setTimeout(r, ms)), alerter: async (quoi, m) => console.error(`ALERTE ${quoi} : ${m}`), tables: TABLES });
 const registre = new Registre(stock);
 const r2 = new R2Simule();
 const r2Exports = new R2Simule();

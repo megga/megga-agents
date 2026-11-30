@@ -87,7 +87,11 @@ const MIGRATION_FINIE = new Set(["basculee", "revenue", "echec"]);
 // La clé du stockage qui garde les empreintes de la copie (le contenu des tables, haché), à part de l'état de la recopie
 // que la réserve relit à chaque écriture ; jamais rendue par une route d'administration.
 export const CLE_EMPREINTES = "migration_empreintes";
+// Les tables qu'un compte rendu de migration peut nommer : celles du noyau (megga_*, agno_*). Une autre famille donne sa
+// liste fermée à l'état de sa recopie (`tables`) : la console de MEGGA, ses 25 tables (phase 6, lot 3 ;
+// console/migration/liste.ts). Un nom hors de la liste rend le compte rendu mal formé.
 const NOM_TABLE = /^(megga|agno)_[a-z0-9_]{1,60}$/;
+const tableDuNoyau = (nom) => NOM_TABLE.test(nom);
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CLE_DONNEES = /^[0-9a-f]{64}$/;
 const CLE_EXPORT = /^(quotidien|mensuel)\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export$/;
@@ -130,33 +134,36 @@ function etatNeuf() {
   };
 }
 
-/** Des empreintes de tables bien formées ({table: {lignes, sha256}}), ou null. */
-function empreintesValides(x) {
+/** Des empreintes de tables bien formées ({table: {lignes, sha256}}), ou null. `nomValide` : les tables permises. */
+function empreintesValides(x, nomValide = tableDuNoyau) {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const sortie = {};
   for (const [nom, v] of Object.entries(x)) {
-    if (!NOM_TABLE.test(nom) || !Number.isSafeInteger(v?.lignes) || v.lignes < 0 || !SHA256_HEX.test(String(v?.sha256))) return null;
+    if (!nomValide(nom) || !Number.isSafeInteger(v?.lignes) || v.lignes < 0 || !SHA256_HEX.test(String(v?.sha256))) return null;
     sortie[nom] = { lignes: v.lignes, sha256: v.sha256 };
   }
   return Object.keys(sortie).length ? sortie : null;
 }
 
-/** Une liste de noms de tables (bornée), ou null si elle est mal formée. */
-function nomsDeTables(x, max = 200) {
-  if (!Array.isArray(x) || x.length > max || !x.every((n) => NOM_TABLE.test(String(n)))) return null;
+/** Une liste de noms de tables (bornée), ou null si elle est mal formée. `nomValide` : les tables permises. */
+function nomsDeTables(x, nomValide = tableDuNoyau, max = 200) {
+  if (!Array.isArray(x) || x.length > max || !x.every((n) => nomValide(String(n)))) return null;
   return [...new Set(x.map(String))].sort();
 }
 
 /**
  * L'état de la recopie d'un propriétaire, dans le stockage de son objet (une seule clé, « recopie »).
- * `stockage` : celui de l'objet (get, put). `attendre(ms)` : scheduler.wait dans un Worker.
+ * `stockage` : celui de l'objet (get, put). `attendre(ms)` : scheduler.wait dans un Worker. `tables` : les noms des tables
+ * qu'un compte rendu de migration peut citer, une liste fermée ; sans elle, celles du noyau (megga_*, agno_*).
  */
 export class EtatRecopie {
-  constructor(stockage, { maintenant = () => Date.now(), attendre = (ms) => scheduler.wait(ms), alerter = async () => {} } = {}) {
+  constructor(stockage, { maintenant = () => Date.now(), attendre = (ms) => scheduler.wait(ms), alerter = async () => {}, tables = null } = {}) {
     this.stockage = stockage;
     this.maintenant = maintenant;
     this.attendre = attendre;
     this.alerter = alerter;
+    const permises = tables ? new Set(tables) : null;
+    this.tableValide = permises ? (nom) => permises.has(nom) : tableDuNoyau;
     this.etat = null;
   }
 
@@ -548,14 +555,14 @@ export class EtatRecopie {
       await this.enregistrer();
       return { ok: true };
     }
-    const ecarts = nomsDeTables(c.ecarts ?? []);
-    const touchees = nomsDeTables(c.touchees ?? []);
+    const ecarts = nomsDeTables(c.ecarts ?? [], this.tableValide);
+    const touchees = nomsDeTables(c.touchees ?? [], this.tableValide);
     if (ecarts === null || touchees === null) return { ok: false, code: "forme" };
     const rapport = { ok: true, duree_s: duree(c.duree_s), lignes: nombre(c.lignes), tables: nombre(c.tables), ecarts, touchees, effacees: nombre(c.effacees) ?? 0,
       comparees: nombre(c.comparees), quand };
     if (m.etape === "copie") {
-      const neon = empreintesValides(c.neon);
-      const attendu = empreintesValides(c.attendu);
+      const neon = empreintesValides(c.neon, this.tableValide);
+      const attendu = empreintesValides(c.attendu, this.tableValide);
       if (!Number.isSafeInteger(c.txid) || c.txid < 1 || !neon || !attendu) return { ok: false, code: "forme" };
       rapport.txid = c.txid;
       // Les empreintes (des hachés du contenu) à part, pour la vérification ; l'état de la recopie n'en garde que le compte.
