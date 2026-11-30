@@ -15,6 +15,7 @@ import {
   passerRegles,
   pourVous,
   precedente,
+  purgerPerimees,
   question,
   REGLES,
   suivante,
@@ -142,14 +143,15 @@ describe("le passage d'un écran à l'autre", () => {
 });
 
 describe("ce que le navigateur garde", () => {
-  const stockage = (cles: string[]) => {
-    const m = new Map(cles.map((k) => [k, "x"]));
+  const stockage = (cles: string[] | Record<string, string>) => {
+    const m = new Map(Array.isArray(cles) ? cles.map((k) => [k, "x"]) : Object.entries(cles));
     return {
       m,
       get length() {
         return m.size;
       },
       key: (i: number) => [...m.keys()][i] ?? null,
+      getItem: (k: string) => m.get(k) ?? null,
       removeItem: (k: string) => void m.delete(k),
     };
   };
@@ -162,9 +164,23 @@ describe("ce que le navigateur garde", () => {
   });
 
   it("à l'ouverture, ne garde que les réponses du compte connecté", () => {
-    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), "clone-theme"]);
+    const s = stockage([cleReponses("u1"), cleAvatar("u1"), cleReponses("u2"), cleAvatar("u2"), cleReponses("u11"), "clone-theme"]);
     oublierPremiersPas(s, "u1");
     expect([...s.m.keys()]).toEqual([cleReponses("u1"), cleAvatar("u1"), "clone-theme"]);
+  });
+
+  it("oublie les réponses périmées avec leur avatar, et un avatar resté seul", () => {
+    const t = Date.UTC(2026, 10, 30);
+    const s = stockage({
+      [cleReponses("frais")]: JSON.stringify({ le: t - 1000 }),
+      [cleAvatar("frais")]: "data:",
+      [cleReponses("vieux")]: JSON.stringify({ le: t - DUREE_MS - 1 }),
+      [cleAvatar("vieux")]: "data:",
+      [cleAvatar("seul")]: "data:",
+      "clone-theme": "sombre",
+    });
+    purgerPerimees(s, t);
+    expect([...s.m.keys()]).toEqual([cleReponses("frais"), cleAvatar("frais"), "clone-theme"]);
   });
 
   it("oublie les réponses de plus de trente jours, ou sans date", () => {

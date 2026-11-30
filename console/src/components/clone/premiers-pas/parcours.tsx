@@ -12,8 +12,6 @@ import {
   etapeDe,
   lireReponses,
   noterPassee,
-  oublierPremiersPas,
-  perimees,
   passerRegles,
   precedente,
   question,
@@ -22,6 +20,7 @@ import {
   suivante,
 } from "@/lib/clone-premiers-pas";
 import { Cadre } from "./cadre";
+import { ecrire, lire, prevenir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Avatar, ChoixClone, Corvees, Ecriture, Regles, Travail } from "./questions";
 import { SCENES } from "./scenes";
@@ -32,52 +31,8 @@ import { SCENES } from "./scenes";
 // (décision C du 30.11.2026). Chaque écran a son adresse (?etape=2) : le bouton Précédent du navigateur revient à la question
 // d'avant, comme la flèche de la carte.
 
-/**
- * Le stockage du navigateur et l'adresse de la page, lus comme des sources extérieures (useSyncExternalStore) : rien au rendu du
- * serveur (undefined), la valeur du navigateur ensuite. Chaque onglet garde sa copie (lue une fois, tenue à chaque écriture) ;
- * un autre onglet qui écrit la fait relire (l'événement storage). Le stockage refusé (navigation privée, réglages) : la copie
- * de l'onglet tient lieu de tout, pour cette page.
- */
-const ABONNES = new Set<() => void>();
-const COPIE = new Map<string, string | null>();
-function suivre(f: () => void) {
-  const autreOnglet = (e: StorageEvent) => {
-    if (e.key === null) COPIE.clear();
-    else COPIE.delete(e.key);
-    f();
-  };
-  ABONNES.add(f);
-  window.addEventListener("popstate", f);
-  window.addEventListener("storage", autreOnglet);
-  return () => {
-    ABONNES.delete(f);
-    window.removeEventListener("popstate", f);
-    window.removeEventListener("storage", autreOnglet);
-  };
-}
-const prevenir = () => ABONNES.forEach((f) => f());
-function lire(cle: string): string | null {
-  if (!COPIE.has(cle)) {
-    let v: string | null = null;
-    try {
-      v = localStorage.getItem(cle);
-    } catch {
-      // refusé : rien de gardé
-    }
-    COPIE.set(cle, v);
-  }
-  return COPIE.get(cle) ?? null;
-}
-function ecrire(cle: string, v: string) {
-  COPIE.set(cle, v);
-  try {
-    localStorage.setItem(cle, v);
-  } catch {
-    // plein ou refusé : gardée dans la copie de l'onglet seulement
-  }
-  prevenir();
-}
-const useGarde = (cle: string) => useSyncExternalStore(suivre, () => lire(cle), () => undefined);
+/** L'adresse de la page, lue comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
+const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
 const useAdresse = () => useSyncExternalStore(suivre, () => window.location.search, () => undefined);
 type Historique = { premiersPas?: { avant?: Etape } };
 /** Un nouvel écran dans l'historique du navigateur, qui sait d'où il vient (la flèche de la carte y revient par Précédent). */
@@ -94,29 +49,14 @@ function reculer(e: Etape) {
 
 export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisateur: string }) {
   const router = useRouter();
-  const brut = useGarde(cleReponses(utilisateur));
-  const image = useGarde(cleAvatar(utilisateur));
+  const brut = useGarde(cleReponses(utilisateur), utilisateur);
+  const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const adresse = useAdresse();
   const stocke = useMemo(() => lireReponses(brut), [brut]);
   const avatar = useMemo(() => (avatarValide(image) ? image : null), [image]);
   // L'écran : celui de l'adresse (Précédent, Suivant), sinon la dernière question ouverte, où l'on reprend.
   const etape = etapeDe(new URLSearchParams(adresse ?? "").get("etape")) ?? stocke.etape;
   const pret = brut !== undefined && adresse !== undefined;
-
-  // À l'ouverture : rien d'un autre compte ne reste dans ce navigateur, ni des réponses de plus de trente jours.
-  useEffect(() => {
-    try {
-      oublierPremiersPas(localStorage, utilisateur);
-      if (perimees(localStorage.getItem(cleReponses(utilisateur)), Date.now())) {
-        localStorage.removeItem(cleReponses(utilisateur));
-        localStorage.removeItem(cleAvatar(utilisateur));
-        COPIE.clear();
-        prevenir();
-      }
-    } catch {
-      // le stockage refusé : rien n'y est gardé
-    }
-  }, [utilisateur]);
 
   // L'écran de départ reçoit son adresse : Précédent y revient après les questions suivantes.
   useEffect(() => {
@@ -180,7 +120,8 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
     case "1b":
       ecran = (
         <Avatar
-          image={avatar}
+          // La toile ne remontre l'image que si le clone est encore l'avatar ; le prénom, lui, revient toujours.
+          image={"avatar" in r.clone ? avatar : null}
           nom={r.nomAvatar}
           retour={retour}
           continuer={(img, nom) => {
