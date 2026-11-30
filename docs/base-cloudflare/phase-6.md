@@ -133,7 +133,7 @@ L'incarnation, elle, ne pose pas de problème : `incarnationAnnuaire()` et `insc
 
 - **Aujourd'hui (lu)** : un réveil démarre le conteneur, puis Next.js ; le premier visiteur attend `/api/sante` ou voit la page d'attente. **Non mesuré** : la durée de ce réveil.
 - **Sous l'option B** : chaque réveil tire un bail neuf, appelle `/_etat`, restaure la base depuis R2, lance Litestream, puis Next.js. **Mesuré sur le banc** pour le noyau : un démarrage complet, restauration comprise, de 9 à 11 s pour une petite base (phase-3.md, 3) ; une base de 40 Mio restaurée en 6,1 s (phase-1.md). **Estimé pour la console** : 3 à 8 s de plus qu'aujourd'hui, à mesurer sur le banc (lot 7).
-- **Le coût caché** : `app.megga.ai` sert les clients et les titulaires de clones. Un réveil de 10 à 15 s à la connexion d'un client se verra. Trois choix (section 9, D5) :
+- **Le coût caché** : `app.megga.ai` sert les clients et les titulaires de clones. Un réveil de 10 à 15 s à la connexion d'un client se verra. Trois choix (section 9, D5 ; **décidé le 30.11.2026 : le choix 2**) :
   1. garder le sommeil après 15 minutes (le plan aujourd'hui) ;
   2. **ne jamais endormir la console** (recommandé) : aucune restauration à chaque visite, la recopie toujours en marche, et surtout le même régime que les trois cellules déjà en production, au lieu d'un régime que personne n'a essayé (3.2). **Lu** : environ 7 dollars par mois pour une instance `basic` tenue éveillée (`agent.js`, ligne 90, le coût relevé pour un client) ;
   3. allonger le délai (par exemple 2 heures) : un compromis.
@@ -180,7 +180,7 @@ Sur le modèle du déroulé 12 (l'atelier, [deroules.md](deroules.md)), à écri
 - **D2. L'objection de Thomas** (question 4) : elle n'est écrite nulle part. Qu'est-elle, et est-elle levée ?
 - **D3. Les écritures de sécurité** : la recopie confirmée (recommandée) ou D1.
 - **D4. La mesure de la base Neon de la console**, en lecture seule (taille, tables, lignes), sur ton accord, l'adresse tapée par toi en masqué. Elle fixe le temps de réveil et la place des photos.
-- **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long.
+- **D5. Le sommeil** : garder 15 minutes, ne jamais endormir (recommandé), ou un délai plus long. **Décidé par Julien le 30.11.2026 : la console reste toujours allumée.** Elle prend la veille des clients (une alarme toutes les 4 minutes, qui relance le conteneur s'il s'est arrêté) ; une restauration n'a plus lieu qu'après un déploiement « remplacer », une panne ou un déplacement par la plateforme.
 - **D6. Le registre d'effacements pour la console** : oui (recommandé), pour qu'une restauration ne fasse jamais revenir un compte supprimé.
 - **D7. Le banc pour la phase 6** (essai 7), puis le créneau de bascule.
 - **D8. Le lot 1 dans la porte** : un changement sans effet sur elle, non redéployé ; d'accord pour qu'il touche `porte/src` ?
@@ -197,7 +197,7 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 | 0 | Les décisions D1 à D9 ; les branches rejointes ; la mesure de Neon | Julien |
 | 1 | La porte : `Conteneur` et les outils exportés, `console/eu` dans `objetDe`, le port et le chemin de la santé sur la classe ; essais de la porte verts ; aucun déploiement | 1 à 2 jours |
 | 2 | L'image : Litestream épinglé, l'amorce en Node, les réglages de SQLite, `/api/sante` enrichi | 2 à 3 jours |
-| 3 | L'hébergement : l'emprunt des outils, les interceptions, l'arrêt doux à la place du sommeil, le gel, les routes d'administration, l'invitation d'un superadmin, le flux « garder » ou « remplacer » | 2 à 3 jours |
+| 3 | L'hébergement : l'emprunt des outils, les interceptions, la veille des clients (D5), l'arrêt doux, le gel, les routes d'administration, l'invitation d'un superadmin, le flux « garder » ou « remplacer » | 2 à 3 jours |
 | 4 | Les écritures de sécurité confirmées, et le registre d'effacements (si D6) | 1 à 2 jours |
 | 5 | Les exports : chiffrement par enveloppe en Node, au format de l'ADR-013, lu par `python -m noyau.sauvegarde dechiffrer` ; la demande d'export de l'objet ; la restauration depuis un export | 2 à 3 jours |
 | 6 | La migration et le retour arrière en Node : empreintes, liste des tables, types de Better Auth, identité de `admin_journal` ; le mode « console » de `droits_neon.py` | 3 à 4 jours |
@@ -213,8 +213,8 @@ Les jours sont des jours de travail d'une session, essais compris, sans les atte
 | R60 | Les deux branches de la console et de la base restent séparées, et celle de la console avance chaque jour (18 commits et un déploiement pendant ce relevé) : la phase 6 construite sur une branche que le flux ne déploie pas, ou sur un code déjà changé | forte | fort | D1 avant le lot 1 ; chaque lot relit les fichiers qu'il touche à la tête de la branche |
 | R61 | `admin:inviter` lancé après la bascule écrit dans une autre base (un SQLite local) ou dans Neon devenu en lecture seule | moyenne | moyen | la commande remplacée par une route (lot 3) ; elle refuse sans `CONSOLE_BASE` explicite |
 | R62 | `SQLITE_BUSY` pendant un point de contrôle de Litestream : un geste de sécurité échoue | moyenne sans parade | moyen | `busy_timeout` (lot 2), essai 1 |
-| R63 | Le réveil de 10 à 15 s se voit sur `app.megga.ai` | forte si le sommeil reste | moyen | D5 |
-| R64 | Le sommeil par inactivité sous Litestream n'a jamais été essayé (aucune cellule de l'option B ne dort) : une dernière recopie coupée, ou un réveil qui refuse | inconnue | moyen | D5 : ne pas dormir ; sinon, le mesurer sur le banc avant la bascule |
+| R63 | Le réveil de 10 à 15 s se voit sur `app.megga.ai` | faible depuis D5 (après un déploiement « remplacer » ou une panne seulement) | moyen | D5, décidé : toujours allumée ; les déploiements « remplacer » aux heures creuses |
+| R64 | Le sommeil par inactivité sous Litestream n'a jamais été essayé (aucune cellule de l'option B ne dort) : une dernière recopie coupée, ou un réveil qui refuse | levé par D5 | moyen | D5, décidé : la console ne dort pas ; `setInactivityTimeout` reste un filet, repoussé par la veille |
 | R65 | Un déploiement de la console en `immediate` remplace le conteneur pendant une écriture (R45 pour la console) | certaine aujourd'hui | moyen | le choix « garder » ou « remplacer » (lot 3) ; les écritures critiques confirmées |
 | R66 | Les types de Better Auth diffèrent entre les moteurs (lu, 2.2) : une date copiée sous une autre forme que `toISOString()` et les sessions ne se relisent plus | moyenne | fort | la copie écrit les formes de Better Auth ; l'essai de la session qui survit (essai 5), avant tout banc |
 | R67 | L'amorce en Node diverge de celle du noyau (un refus oublié) | moyenne | fort | les essais de l'amorce rejouent ceux de `tests/test_amorce.py`, cas par cas ; une relecture indépendante |
