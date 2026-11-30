@@ -1,0 +1,8 @@
+{
+  "name": "megga-console-sauvegarde",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --import ../../porte/test/bouchons/enregistrer.js --test test/*.test.mjs"
+  }
+}
