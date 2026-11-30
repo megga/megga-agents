@@ -414,6 +414,23 @@ Sur l'accord de Julien (« Oui, les huit », point 4). Le banc `megga-agents-ban
 
 **Laissés en place** : l'atelier du banc, gelé sur « Neon », et la base `atelier_banc_202611301154` de la branche d'essai ; leur suppression attend l'accord écrit de Julien.
 
+### 5.14 La clé de Stripe corrigée, et le rattrapage sur Neon (question 23, 30.11.2026)
+
+**Vérifié d'abord, en lecture** (le tableau de bord de Stripe, dans le Chrome de Julien, à sa demande) : la clé restreinte « megga-agents » est celle de l'atelier. Son journal montre le refus de `GET /v1/events` à 10 h 05 min 15 s UTC (« more_permissions_required » : il lui manque « Events », en lecture). Le même journal donne la version d'API du compte : `2026-05-27.dahlia` (« Specified by account default »), la même que celle du point d'accès des webhooks. La clé n'a jamais été révélée ni copiée.
+
+**Corrigé**, sur l'ordre de Julien (« Fais le nécessaire ») : le droit « Events » passé de « None » à « Read » sur cette clé, rien d'autre ; relu ensuite, enregistré. La valeur de la clé ne change pas.
+
+**L'atelier relancé** (le rattrapage ne se refait qu'au démarrage), en production, sur Neon :
+
+| Heure (UTC) | Étape |
+|---|---|
+| 12 h 15 min 08 s | le gel ; l'arrêt doux en 3,5 s |
+| 12 h 15 min 12 s | le dégel |
+| 12 h 15 min 24 s | l'atelier démarré, le rattrapage en cours |
+| 12 h 15 min 29 s | `"ouvert": true, "rattrape": true`, aucune erreur ; 0 événement lu (aucun des cinq genres depuis le repère), 0 traité |
+
+Une vingtaine de secondes sans atelier ; aucune alerte ensuite. Le vrai `GET /v1/events` (les genres, la date de début, les pages) a donc répondu à la requête de l'atelier, ce que seul le faux Stripe des essais avait fait jusque-là. R49 est levé.
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
