@@ -5,7 +5,7 @@ import { BOUTON, Erreur } from "@/components/clone/entree-styles";
 import { IconeClone } from "@/components/clone/icones";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { appeler } from "./garde";
+import { appeler, enSortie } from "./garde";
 import { SCENES_7 } from "./scenes";
 
 // 7. Le clone se construit (toile O7-Analyse, T7-Analyse) ; 7 bis, la construction échoue (O7b-Echec) : les étapes que la
@@ -74,6 +74,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
     async function lire() {
       clearTimeout(tic.current);
       const r = await appeler(utilisateur, "/api/clone/premiers-pas");
+      // L'onglet s'en va (un autre compte, la session perdue, l'onboarding fini) : plus rien à relire.
+      if (r?.status === 401 || enSortie()) return;
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatConstruction | null) : null;
       if (!vivant.current) return;
       if (e?.termine) return ailleurs();
@@ -95,7 +97,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   /** Envoyer (ou non) puis suivre la porte ; rend false quand les réponses ne sont pas parties (une panne). */
   const partir = useCallback(
     async (renvoyer: boolean): Promise<boolean> => {
-      setNonEnvoyees(false);
+      // L'échec reste affiché pendant un renvoi (« Réessayer » garde sa place et le focus) ; il part avec la réponse.
       setRefus(null);
       setAttente(false);
       essais.current = 0;
@@ -104,6 +106,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         const e = await envoyer();
         if (!vivant.current) return true;
         if ("refus" in e) {
+          setNonEnvoyees(false);
           setRefus({ texte: e.refus, etape: e.etape });
           return true;
         }
@@ -116,6 +119,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
           ailleurs();
           return true;
         }
+        setNonEnvoyees(false);
         if (e.etat.construction) setConstruction(e.etat.construction);
       }
       void suivre();
@@ -144,11 +148,11 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
     setOccupe(true);
     setSouci(false);
     try {
-      // Un renvoi qui ne part toujours pas : le souci se dit sous les étapes, « Réessayer » revenu.
+      // Un renvoi qui ne part toujours pas : le souci se dit sous les étapes ; « Réessayer » garde le focus.
       if (nonEnvoyees) {
         const parties = await partir(true);
         if (!vivant.current) return;
-        if (!parties) setSouci(true);
+        if (!parties) return setSouci(true);
       } else {
         if (construction?.echec) {
           const r = await appeler(utilisateur, "/api/clone/premiers-pas/reprendre", { method: "POST" });
@@ -268,7 +272,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         {souci && <Erreur texte={TC.souci} />}
         {echoue && (
           <div className="flex justify-end">
-            <button type="button" disabled={occupe} className={BOUTON} onClick={() => void reessayer()}>
+            {/* aria-disabled, pas disabled : le focus reste sur le bouton pendant l'essai, et après un échec. */}
+            <button type="button" aria-disabled={occupe} className={`${BOUTON} aria-disabled:opacity-60`} onClick={() => void reessayer()}>
               {TC.reessayer}
             </button>
           </div>

@@ -225,7 +225,8 @@ export async function imageDuClone(titulaire: string, chemin: string, env: Env =
     throw new RefusPorte(r.status, `porte ${r.status}`);
   }
   const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
-  if (!["image/webp", "image/png", "image/jpeg"].includes(type)) {
+  // Une image d'un autre type, ou annoncée trop lourde, n'est pas lue du tout.
+  if (!["image/webp", "image/png", "image/jpeg"].includes(type) || Number(r.headers.get("content-length") ?? 0) > 400_000) {
     await r.body?.cancel();
     return null;
   }
