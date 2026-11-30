@@ -468,6 +468,8 @@ Elle passe en dernier, après l'atelier, quand ses lots sont dans `main` et que 
 - Litestream entre dans `console/Dockerfile`, et l'amorce s'y écrit en Node ou en shell ;
 - sa base Neon est retrouvée et mesurée en lecture seule au début de la phase 6.
 
+**Préparé le 30.11.2026** ([phase-6.md](phase-6.md)) : la console en production vient de `megga/console-vitesse` (`megga/console-connecter-bleu` est fusionnée dans `main`) ; le plan, les lots, les risques R60 à R69 et les décisions D1 à D8. Rien n'est construit.
+
 ### 6.6 Le retrait de Neon
 
 1. Tous les clients, l'atelier et la console sur Cloudflare depuis 30 jours, sans retour arrière.
