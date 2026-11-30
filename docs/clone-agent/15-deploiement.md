@@ -77,9 +77,11 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 - **Stripe** : la phase 0 est gratuite seulement (docs/clone-agent/08). `STRIPE_SIGNATURE` n'est pas requis : sans lui, `/stripe` n'existe pas. Entre le premier déploiement et les secrets (étapes 4 et 5), la porte répond 503 à tout.
 - **La zone États-Unis** : fermée (`ZONES_OUVERTES` vaut `europe`) ; `CLE_ZONE_ETATS_UNIS` n'est pas requis.
 
-## Le plancher et l'authentification forte (C4, décision de Thomas du 26.11.2026)
+## Le plancher et la preuve d'identité (C4, décision de Thomas du 26.11.2026 ; Q6 de l'audit)
 
-Un engagement attend toujours le « oui » du titulaire (tout outil tiers qui écrit en est un, sauf si MEGGA le classe autrement). Au plancher (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité : `auPlancher`, dans `clone/src/titulaire/tiers.ts`), avec `PLANCHER_PREUVE` à `1` (variable de la porte), ce « oui » demande en plus une authentification forte de moins de 10 minutes, quel que soit le motif de la proposition. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes de la clé d'accès ou de la double authentification) ; la porte la garde dans la session. **Laisser `PLANCHER_PREUVE` vide tant que la console ne l'envoie pas** : sinon aucun engagement ne se valide.
+Un engagement attend toujours le « oui » du titulaire (tout outil tiers qui écrit en est un, sauf si MEGGA le classe autrement). Au plancher (payer, signer, supprimer, un mot de passe, un moyen de paiement, un document d'identité, ou un outil inconnu : `auPlancherModele`, dans `clone/src/titulaire/tiers.ts`), avec `PLANCHER_PREUVE` à `1` (variable de la porte, posée dans `clone/wrangler.jsonc`), ce « oui » demande en plus une preuve d'identité de moins de 10 minutes, quel que soit le motif de la proposition : la clé d'accès ou le code de l'application ; pour un compte qui n'a ni l'une ni l'autre, le code reçu à son courriel (décision de Julien du 29.11.2026, Q6 de l'audit), jamais un code de secours. La console la dit en demandant la session (`POST /interne/session`, champ `forte_le`, l'heure en millisecondes) ; la porte la garde dans la session. La carte d'À valider le dit (`plancher`) : l'écran y met le cadenas, et la preuve y tient lieu de confirmation ; un autre engagement garde sa confirmation.
+
+Toujours la porte avant la console : sans `PLANCHER_PREUVE`, les cartes ne disent pas `plancher`, et l'écran garde la confirmation de chaque engagement. Pour revenir en arrière, la console d'abord ; ne jamais vider `PLANCHER_PREUVE` seul.
 
 ## À trancher avant d'ouvrir (revue de sécurité de C1.7b)
 

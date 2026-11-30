@@ -258,10 +258,13 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     // notée dans l'instance et visible du titulaire : personne ne peut ouvrir sa session sans qu'il le voie.
     const actuelle = await verifier(env.CLE_SESSION, typeof corps.session === "string" ? corps.session : null);
     if (!actuelle || actuelle.t !== ligne.id || (actuelle.g ?? 0) !== ligne.generation) await (await instance(env, ligne.id, ligne.zone)).noterConnexion();
-    // L'authentification forte que la console vient de faire (clé d'accès, double authentification), en millisecondes ; sinon,
-    // celle de la session renouvelée. Jamais dans le futur, jamais plus vieille que la session elle-même.
+    // La preuve que la console vient de recevoir (clé d'accès, code de l'application ; le code reçu par courriel pour un compte
+    // qui n'a ni l'une ni l'autre), en millisecondes ; sinon, celle de la session renouvelée. Jamais dans le futur : quelques
+    // secondes d'avance de l'horloge de la console sont ramenées à maintenant, au-delà elle est ignorée. Jamais plus vieille
+    // que 12 heures.
     const dite = Number(corps.forte_le);
-    const f = Number.isFinite(dite) && dite <= Date.now() && Date.now() - dite < 12 * 3600_000 ? dite : actuelle && actuelle.t === ligne.id ? actuelle.f : undefined;
+    const maintenant = Date.now();
+    const f = Number.isFinite(dite) && dite <= maintenant + 5_000 && maintenant - dite < 12 * 3600_000 ? Math.min(dite, maintenant) : actuelle && actuelle.t === ligne.id ? actuelle.f : undefined;
     return reponse({ jeton: await signer(env.CLE_SESSION, ligne.id, ligne.zone, Date.now(), { g: ligne.generation, dureeMs: SESSION_CONSOLE_MS, ...(f ? { f } : {}) }) });
   }
   if (geste === "revoquer") {

@@ -91,7 +91,7 @@ Une page publique (à créer, `SECURITE_POLITIQUE`) et le fichier `/.well-known/
 
 | Quoi | Qui | État |
 |---|---|---|
-| L'adresse du signalement (par exemple une boîte dédiée), puis `SECURITE_CONTACT` sur la porte | Thomas | à faire |
+| L'adresse du signalement, puis `SECURITE_CONTACT` sur la porte | Julien | fait (`mailto:support@megga.ai`, Q5 de l'audit, `clone/wrangler.jsonc`) |
 | La page publique de la politique (§ 7), puis `SECURITE_POLITIQUE` | Thomas | à faire |
 | L'autorité, le représentant dans l'Union, le formulaire, les textes types (§ 4) | le juriste | à faire |
 | Les numéros d'astreinte des deux associés, hors du dépôt | Thomas, Julien | à faire |
