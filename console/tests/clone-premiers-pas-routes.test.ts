@@ -69,6 +69,8 @@ describe("l'envoi des réponses (« Créer mon clone »)", () => {
     expect((await lireEtat(new Request("https://app.megga.ai/api/clone/premiers-pas"))).status).toBe(401);
     etat.titulaire = "t_essai";
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { autre: 1 }))).status).toBe(400);
+    // Un envoi trop lourd n'est pas lu.
+    expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides(), avatar: "x".repeat(700_000) }))).status).toBe(413);
     // L'onglet d'un autre compte (ou sans compte dit) : rien ne part.
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, undefined, "u2"))).status).toBe(401);
     expect((await envoyer(ecrit("/api/clone/premiers-pas", { reponses: vides() }, undefined, null))).status).toBe(401);

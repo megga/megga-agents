@@ -255,10 +255,12 @@ export const cleAvatar = (utilisateur: string) => `${PREFIXE}-avatar:${utilisate
  * tout sauf ce qui est à `garder` (un compte), à l'ouverture de l'onboarding, pour qu'aucun autre compte n'y laisse rien.
  */
 export function oublierPremiersPas(s: Pick<Storage, "length" | "key" | "removeItem">, garder?: string): void {
+  // Les deux clés exactes du compte à garder, jamais une fin de clé qui ressemblerait à la sienne.
+  const siennes = garder === undefined ? [] : [cleReponses(garder), cleAvatar(garder)];
   const cles: string[] = [];
   for (let i = 0; i < s.length; i++) {
     const k = s.key(i);
-    if (k?.startsWith(PREFIXE) && (garder === undefined || !k.endsWith(`:${garder}`))) cles.push(k);
+    if (k?.startsWith(PREFIXE) && !siennes.includes(k)) cles.push(k);
   }
   for (const k of cles) s.removeItem(k);
 }
@@ -371,10 +373,6 @@ export function lireMissions(v: unknown): MissionPrete[] {
 /** L'identité du clone (GET /profil) : une mascotte, ou un avatar avec son prénom. Zephi à défaut (toile, lot 5). */
 export type Profil = { nom: string; mascotte: Mascotte | null; avatar: boolean };
 export const PROFIL_DEFAUT: Profil = { nom: "Zephi", mascotte: "Zephi", avatar: false };
-export function lireProfil(v: unknown): Profil {
-  return lireProfilOuNull(v) ?? PROFIL_DEFAUT;
-}
-
 /** Le profil que la porte renvoie, relu ; null s'il n'a pas la forme attendue. */
 export function lireProfilOuNull(v: unknown): Profil | null {
   if (!v || typeof v !== "object") return null;

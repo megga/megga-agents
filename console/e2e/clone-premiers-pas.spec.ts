@@ -149,7 +149,7 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(barre(page)).toHaveAccessibleName("Question 4 sur 6");
   await expect(page.getByRole("radio", { name: "Pour vous" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("button", { name: "QuickBooks" })).toBeVisible();
-  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0772 intégrations/)).toBeVisible();
+  await expect(page.getByPlaceholder(/Chercher parmi 1\u00a0739 intégrations/)).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("quick books");
   await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeVisible();
   await page.getByLabel("Chercher une intégration").fill("notion");
@@ -158,6 +158,13 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
   await expect(page.getByText("Aucune intégration à ce nom.")).toBeVisible();
   await page.getByRole("radio", { name: "Compta" }).click();
   await expect(page.getByLabel("Chercher une intégration")).toHaveValue("");
+  // La grille au clavier : un seul arrêt de Tab (la première tuile), les flèches pour circuler.
+  await expect(page.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("tabindex", "0");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "-1");
+  await page.getByRole("button", { name: "Stripe", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "QuickBooks", exact: true })).toHaveAttribute("tabindex", "0");
   await page.getByRole("button", { name: "Stripe", exact: true }).click();
   await expect(page.getByText(/^2\s+choisis$/)).toBeVisible();
   await capture(page, "premiers-pas-4");

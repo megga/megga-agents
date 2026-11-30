@@ -23,7 +23,7 @@ import {
 import { TC } from "@/lib/textes-clone";
 import { Cadre } from "./cadre";
 import { Construire, type Envoi, type EtatConstruction } from "./construction";
-import { appeler, ecrire, lire, oublierGarde, prevenir, suivre } from "./garde";
+import { appeler, ecrire, effacer, lire, prevenir, quitter, sortir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Pret } from "./pret";
 import { Avatar, ChoixClone, Corvees, Ecriture, Regles, Travail } from "./questions";
@@ -65,6 +65,9 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   const router = useRouter();
   // L'écran 8 venu trop tôt (la construction pas finie à la porte) : l'écran 7 reprend, même si la page disait 8.
   const [revoir, setRevoir] = useState(false);
+  // La porte avait déjà une construction quand ce navigateur a envoyé (un autre appareil, ou un envoi d'avant dont la
+  // réponse s'est perdue) : le verrou reste, mais le clone montré est celui de la porte, et pas les outils de ce navigateur.
+  const [construitAvant, setConstruitAvant] = useState(false);
   const brut = useGarde(cleReponses(utilisateur), utilisateur);
   const image = useGarde(cleAvatar(utilisateur), utilisateur);
   const adresse = useAdresse();
@@ -80,7 +83,10 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   const lue = apres(demandee) && !apres(stocke.etape) && !verrou ? stocke.etape : demandee;
   // L'écran 8 se vérifie lui-même à la porte (la construction finie) ; sinon il rend la main à l'écran 7.
   const imposee: Etape = verrou === "8" ? "8" : verrou === "7" ? (lue === "8" ? "8" : "7") : lue;
-  const etape: Etape = revoir && imposee === "8" ? "7" : imposee;
+  // Un avatar sans son image (le stockage plein, ou l'image perdue) avant l'envoi : son écran reprend, le prénom rempli ; il
+  // ne part jamais comme une autre mascotte.
+  const sansImage = "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
+  const etape: Etape = revoir && imposee === "8" ? "7" : sansImage && imposee !== "1" ? "1b" : imposee;
   const pret = brut !== undefined && adresse !== undefined;
 
   // L'adresse suit l'écran montré (l'écran de départ, ou celui que la construction impose) : Précédent y revient ensuite.
@@ -88,13 +94,14 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     if (pret && etapeDe(new URLSearchParams(window.location.search).get("etape")) !== etape) window.history.replaceState({}, "", `?etape=${etape}`);
   }, [pret, etape]);
 
-  // Les réponses parties puis effacées par un autre onglet (« Entrer », ou la déconnexion) : le logiciel, ou la connexion.
-  const parties = useRef(false);
+  // Des réponses gardées, effacées par un autre onglet (« Entrer », la déconnexion) : le logiciel, ou la connexion ; jamais un
+  // geste de plus qui les réécrirait.
+  const gardees = useRef(false);
   useEffect(() => {
     if (!pret) return;
-    if (stocke.envoye) parties.current = true;
-    else if (parties.current && brut === null) window.location.replace("/clone");
-  }, [pret, brut, stocke.envoye]);
+    if (brut !== null) gardees.current = true;
+    else if (gardees.current) sortir("/clone");
+  }, [pret, brut]);
 
   // À chaque écran, le titre de la carte prend la main : un lecteur d'écran lit la nouvelle question ; la page repart du haut.
   useLayoutEffect(() => {
@@ -110,7 +117,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
   // Rien n'est dessiné avant la lecture du navigateur : aucun écran qui saute.
   if (!pret) return <Cadre question={null}>{null}</Cadre>;
 
-  // Un avatar sans son image (le stockage plein, ou effacé) n'est pas un clone : la mascotte par défaut reprend sa place.
+  // Un avatar sans son image n'est pas un clone : à l'écran 1, la mascotte par défaut s'y montre cochée (les autres écrans
+  // ramènent à l'écran 1 bis, plus haut).
   const r: Reponses = { ...stocke, etape, clone: "avatar" in stocke.clone && !avatar ? { mascotte: MASCOTTE_DEFAUT } : stocke.clone };
   const enregistrer = (n: Reponses, e: Etape) => ecrire(cleReponses(utilisateur), date({ ...n, etape: e }));
   /** Garder une réponse : à chaque geste, sans changer d'écran. */
@@ -140,14 +148,13 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
     if (e) reculer(e);
   };
 
-  // Le clone : celui de la porte une fois la construction partie, pour un navigateur qui n'a pas envoyé lui-même ; sinon
-  // celui des réponses (ce que ce navigateur a envoyé).
-  const duClone = construction && profil && !r.envoye ? profil : null;
-  /** L'onboarding fini ailleurs : rien ne reste dans le navigateur, le logiciel (une vraie navigation). */
-  const ailleurs = () => {
-    oublierGarde();
-    window.location.replace("/clone");
-  };
+  // Le clone : celui de la porte une fois la construction partie, pour un navigateur qui ne l'a pas envoyé lui-même ; sinon
+  // celui des réponses (ce que ce navigateur a envoyé). La porte qui ne le dit pas : un clone sans nom ni visage, jamais un
+  // autre que le sien.
+  const deLaPorte = !!construction && (!r.envoye || construitAvant);
+  const duClone = deLaPorte ? (profil ?? { nom: "", mascotte: null, avatar: false }) : null;
+  /** L'onboarding fini ailleurs : rien ne reste dans le navigateur, le logiciel (une vraie navigation, l'écran figé). */
+  const ailleurs = quitter;
   const mascotte = duClone ? duClone.mascotte : "mascotte" in r.clone ? r.clone.mascotte : null;
   const numero = question(etape);
   const scene = mascotte && numero ? SCENES[mascotte][numero] : undefined;
@@ -161,7 +168,11 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
         <ChoixClone
           prenom={prenom}
           choisi={mascotte}
-          choisir={(m) => garder({ ...r, clone: { mascotte: m } })}
+          choisir={(m) => {
+            // Une mascotte prend la place de l'avatar : son image ne reste pas dans le navigateur.
+            if (image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
+            garder({ ...r, clone: { mascotte: m } });
+          }}
           versAvatar={() => avancer(r, "1b")}
           continuer={() => avancer(r, "2")}
         />
@@ -284,9 +295,9 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
               return { refus: corps?.erreur ?? TC.erreurChamps, etape: e && question(e) !== null ? e : "6" };
             }
             if (!x?.ok || !corps) return { panne: true };
-            // Construit avant, ailleurs : ces réponses ne sont pas parties ; la page relit le clone de la porte.
+            // Construit avant (ailleurs, ou un envoi d'avant) : le verrou reste ; la page relit le clone de la porte.
             if (corps.pris === false) {
-              remplacer("7", { envoye: false });
+              setConstruitAvant(true);
               router.refresh();
             }
             return { etat: corps };
@@ -310,7 +321,7 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           mascotte={mascotte}
           avatar={visage}
           // Les outils, seulement s'ils sont partis au clone depuis ce navigateur, sans la question passée (Q10).
-          outils={r.envoye && !r.passees.includes(4) ? r.outils : []}
+          outils={r.envoye && !construitAvant && !r.passees.includes(4) ? r.outils : []}
           pasFini={() => {
             setRevoir(true);
             remplacer("7");
@@ -319,9 +330,8 @@ export function PremiersPas({ prenom, utilisateur, construction, profil }: {
           entrer={async () => {
             const x = await appeler(utilisateur, "/api/clone/premiers-pas/terminer", { method: "POST" });
             if (!x?.ok) return TC.erreurGenerale;
-            // Les réponses ont servi : rien ne reste dans le navigateur. Une vraie navigation vers le logiciel.
-            oublierGarde();
-            window.location.replace("/clone");
+            // Les réponses ont servi : rien ne reste dans le navigateur. Une vraie navigation vers le logiciel, l'écran figé.
+            quitter();
             return null;
           }}
         />
