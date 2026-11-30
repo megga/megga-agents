@@ -262,7 +262,7 @@ function PremierService() {
           void (async () => {
             try {
               const r = await poster("/api/clone/brouillons", { geste: "preparer" });
-              if (r.ok && Number(r.corps.prepares) > 0) router.push("/clone/brouillons");
+              if (r.ok && Number(r.corps.prepares) > 0) router.push("/clone/a-valider");
               else setNote(r.ok && r.corps.raison === "aucun" ? TC.aucunBrouillon : r.ok && r.corps.raison === "compte" ? TC.aucuneBoite : TC.erreurGenerale);
             } finally {
               setOccupe(false);

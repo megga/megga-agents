@@ -4,19 +4,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import { TS } from "@/lib/admin/textes-securite";
+import type { Brouillon } from "@/lib/clone-accueil";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { cadre, Confirmer, lireJson, PLEIN, poster } from "../gestes";
+import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
 // de ce qui partira. Oui fait partir l'action ; le texte d'un mail se corrige sur place avant (modifier) ; Écarter l'écarte.
 // Un genre d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée. Chaque geste passe par une
 // confirmation. Au plancher (un engagement : payer, signer, supprimer...), la porte attend une preuve d'identité récente : la
-// carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la porte renouvelée.
+// carte la demande (clé d'accès ou code), puis le titulaire valide de nouveau, avec la session de la porte renouvelée. À la
+// suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les tait, la file reste.
 
-export function EcranAValider({ initial, facteurs = { cle: false, code: false } }: { initial: Carte[]; facteurs?: Facteurs }) {
+export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
+  const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   const [lot, setLot] = useState<string | null>(null);
   // Le dernier lot ouvert : la fenêtre garde son texte le temps de se fermer.
   const [dernierLot, setDernierLot] = useState<string | null>(null);
@@ -39,6 +43,10 @@ export function EcranAValider({ initial, facteurs = { cle: false, code: false } 
     const l = await lireJson<Carte[]>("/api/clone/a-valider");
     if (l) setListe(l);
   }, []);
+  const relireBrouillons = useCallback(async () => {
+    const l = await lireJson<Brouillon[]>("/api/clone/brouillons");
+    if (l) setBrouillons(l);
+  }, []);
   const corriger = useCallback((id: number, oui: boolean) => {
     setCorrigees((s) => {
       if (s.has(id) === oui) return s;
@@ -55,7 +63,7 @@ export function EcranAValider({ initial, facteurs = { cle: false, code: false } 
   const choisi = dernierLot ? (lots.get(dernierLot) ?? []) : [];
   return (
     <>
-      {!liste.length && <p className="text-[14px] text-muted-ink">{TC.rienAValider}</p>}
+      {!liste.length && !brouillons?.length && <p className="text-[14px] text-muted-ink">{TC.rienAValider}</p>}
       {enLot.map(([g, l]) => (
         <div key={g} className="flex items-center justify-between gap-3 rounded-[18px] bg-c-carte p-4 text-c-texte @max-[700px]:p-3.5" data-testid={`lot-${g}`}>
           <b className="min-w-0 truncate font-medium">{TC.genresAction[g]}</b>
@@ -102,6 +110,10 @@ export function EcranAValider({ initial, facteurs = { cle: false, code: false } 
           corriger={corriger}
         />
       ))}
+      {brouillons?.map((b) => (
+        <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
+      ))}
+      {brouillons && <PreparerBrouillons relire={relireBrouillons} />}
       <Confirmer
         question={TC.annulerEnvoiConfirmer}
         action={TC.annulerEnvoi}

@@ -1,23 +1,8 @@
-import { Panne } from "@/components/clone/etats";
-import { CorpsEcran, EnTeteEcran } from "@/components/clone/en-tete";
-import { auClone } from "@/lib/clone";
-import type { Brouillon } from "@/lib/clone-accueil";
-import { gardeClone } from "@/lib/clone-garde";
-import { TC } from "@/lib/textes-clone";
-import { EcranBrouillons } from "./ecran";
+import { redirect } from "next/navigation";
 
-// Les brouillons du premier service (lot C3.4) : préparés dans l'app, jamais envoyés.
+// Les brouillons vivent dans À valider (Q12 de l'audit) : l'adresse d'avant y mène.
 export default async function PageBrouillons() {
-  const e = await gardeClone();
-  const liste = await auClone<Brouillon[]>(e.lien.titulaire, "/brouillons").catch(() => null);
-  return (
-    <>
-      <EnTeteEcran titre={TC.brouillons} />
-      <CorpsEcran>{liste ? <EcranBrouillons initial={liste} /> : <Panne />}</CorpsEcran>
-    </>
-  );
+  redirect("/clone/a-valider");
 }
-
-export const metadata = { title: TC.brouillons };
 
 export const instant = false;

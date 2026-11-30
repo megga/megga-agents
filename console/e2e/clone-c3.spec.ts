@@ -74,11 +74,14 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await page.getByRole("button", { name: "Passer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
-  // Mes sources, avant tout compte : un seul lien par service à brancher, même quand deux cartes en dépendent (Gmail).
+  // Mes sources, avant tout compte (Q12 de l'audit : sur la page de leur application, l'adresse d'avant y mène) : un seul
+  // lien par service à brancher, même quand deux cartes en dépendent (Gmail).
   await page.goto(`${APP}/clone/sources`);
+  await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
   await expect(page.getByRole("link", { name: "Connecter Gmail" })).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
   await capture(page, "c3-0-sources-sans-compte");
+  await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
+  await expect(page.getByRole("link", { name: "Connecter Agenda Google" })).toHaveCount(1);
   await page.goto(`${APP}/clone`);
 
   // L'accueil : un métier dit (il deviendra une question quand un mail dira autre chose), puis Gmail branché.
@@ -90,11 +93,15 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await expect(page).toHaveURL(`${APP}/clone`);
   await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
 
-  // Mes sources : les envoyés, puis les reçus, lus jusqu'au bout ; la progression se suit sans recharger.
-  await page.goto(`${APP}/clone/sources`);
-  // L'agenda n'est pas branché : sa carte mène à Mes comptes, et ne le dit qu'une fois.
+  // L'agenda n'est pas branché : sa carte mène à Applications, et ne le dit qu'une fois.
+  await page.goto(`${APP}/clone/reglages/applications/google_agenda`);
   await expect(page.getByTestId("source-agenda").getByRole("link", { name: "Connecter Agenda Google" })).toHaveAttribute("href", "/clone/reglages/applications");
   await expect(page.getByText("n'est pas branché")).toHaveCount(0);
+  // Mes sources de Gmail, depuis sa ligne dans Applications : les envoyés, puis les reçus, lus jusqu'au bout ; la progression
+  // se suit sans recharger.
+  await page.goto(`${APP}/clone/reglages/applications`);
+  await page.getByRole("link", { name: "Mes sources, Gmail" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/reglages/applications/gmail`);
   await capture(page, "c3-1-sources");
   const envoyes = page.getByTestId("source-gmail_envoyes");
   // Gmail branché : ses cartes n'ont plus de lien vers Mes comptes.
@@ -113,8 +120,8 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await expect(page.getByTestId("appris")).toBeVisible();
   await capture(page, "c3-2-sources-lues");
 
-  // Questions : le métier dit et celui des mails se contredisent ; le titulaire tranche.
-  await page.goto(`${APP}/clone/questions`);
+  // Questions, dans Apprendre : le métier dit et celui des mails se contredisent ; le titulaire tranche.
+  await page.goto(`${APP}/clone/apprendre`);
   const question = page.locator('[data-testid^="question-"]').first();
   await expect(question).toContainText("graphic designer");
   await capture(page, "c3-3-questions");
@@ -122,8 +129,8 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   await confirmer(page, "Non");
   await expect(page.locator('[data-testid^="question-"]')).toHaveCount(0);
 
-  // Brouillons : préparés, puis un gardé après correction, un autre écarté.
-  await page.goto(`${APP}/clone/brouillons`);
+  // Brouillons, dans À valider : préparés, puis un gardé après correction, un autre écarté.
+  await page.goto(`${APP}/clone/a-valider`);
   await page.getByTestId("preparer").getByRole("button", { name: "Préparer" }).click();
   await confirmer(page, "Préparer");
   const cartes = page.locator('[data-testid^="brouillon-"]');
