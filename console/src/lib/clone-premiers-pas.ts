@@ -132,6 +132,14 @@ export type Reponses = {
 /** Les longueurs gardées au plus : les mêmes que celles que le clone accepte. */
 export const LIMITES = { nom: 40, travail: 2000, autre: 500, exemple: 4000, outils: 100 } as const;
 
+/**
+ * Le prénom d'un avatar, que la porte garde comme le nom sous lequel le clone se présente : des lettres (et leurs signes),
+ * l'espace, l'apostrophe et le trait d'union, 40 au plus (la règle de la porte). Tapé sur un téléphone, l'apostrophe
+ * typographique devient la droite.
+ */
+export const PRENOM_CLONE = /^[\p{L}][\p{L}\p{M}' -]{0,39}$/u;
+export const prenomNormal = (t: string) => t.normalize("NFC").replace(/[’‘ʼ]/g, "'").trim();
+
 /** Les réponses de départ : rien de prérempli, chaque client est unique (Julien, 30.11.2026). */
 export function vides(): Reponses {
   return {
