@@ -9,6 +9,7 @@ import { createServer as serveurTcp, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TABLES } from "../../migration/liste.ts";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
 export const AMORCE = join(ICI, "..", "amorce.mjs");
@@ -181,7 +182,8 @@ export class Banc {
     b.portHarnais = await portLibre();
     b.reserve = spawn(process.execPath, ["--import", "./test/bouchons/enregistrer.js", "test/outils/serveur-reserve.js", String(b.portHarnais)], {
       cwd: PORTE,
-      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console" },
+      // Les tables de la console : les seules qu'un compte rendu de migration peut nommer (porte/src/recopie.js, lot 3).
+      env: { ...process.env, RESERVE_FAMILLE: "console", RESERVE_IDENTIFIANT: "console", RESERVE_PROPRIETAIRE: "console", RESERVE_TABLES: TABLES.map((t) => t.nom).join(",") },
       stdio: ["ignore", "pipe", "pipe"],
     });
     b.alertes = [];
@@ -210,6 +212,8 @@ export class Banc {
       envDeBase({
         MEGGA_RECOPIE: "1",
         MEGGA_RESERVE_URL: `http://127.0.0.1:${d.port}`,
+        // L'entrée des exports de ce démarrage (lot 3 : l'export, et la restauration depuis un export).
+        MEGGA_EXPORTS_URL: `http://127.0.0.1:${d.port_exports}`,
         MEGGA_LITESTREAM: LITESTREAM,
         MEGGA_DOSSIER_BASE: this.donnees,
         DATABASE_URL: `sqlite:///${this.donnees}/base.db`,
@@ -221,6 +225,7 @@ export class Banc {
       { fichier: join(this.dossier, `amorce-${d.port}.log`) },
     );
     this.processus.push(p);
+    this.dernier = d;
     if (attendreSante) {
       const ok = await attendreQue(async () => (await sonder(this.port)).statut === 200 || p.exitCode !== null || p.signalCode !== null, 60_000, 200);
       if (!ok || (await sonder(this.port)).statut !== 200) throw new Error(`la console ne répond pas :\n${p.journal().slice(-3000)}`);

@@ -129,8 +129,11 @@ describe("avec Litestream", { skip, concurrency: false }, () => {
     const base = join(d, "base.db");
     const config = `dbs:\n  - path: ${base}\n    replica:\n      type: file\n      path: ${join(d, "recopie")}\n      sync-interval: 1s\nlogging:\n  stderr: true\n`;
     const port = await portLibre();
+    // MEGGA_RECOPIE comme en production : busy_timeout en tout premier (lot 2, défaut 6). Sans lui, la fausse console
+    // tombait parfois sur le verrou que Litestream prend en commençant à suivre la base (« database is locked », vu dans
+    // l'image sous émulation au lot 3), et l'essai échouait avant d'arriver à ce qu'il montre.
     const p = lancerAvecTube(LITESTREAM, ["replicate", "-no-expand-env", "-config", "/dev/fd/3", "-exec", `${process.execPath} ${SERVEUR_ESSAI}`], config, {
-      env: { ...process.env, CONSOLE_BASE: base, PORT: String(port), NODE_OPTIONS: "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON" },
+      env: { ...process.env, MEGGA_RECOPIE: "1", CONSOLE_BASE: base, PORT: String(port), NODE_OPTIONS: "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON" },
     });
     let journal = "";
     p.stderr.on("data", (m) => (journal += m));

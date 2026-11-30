@@ -180,7 +180,11 @@ export function cheminBase(env = process.env) {
   return chemin;
 }
 
-/** La santé de la préparation (503), jusqu'au lancement de la console, ou pour toujours après un refus. */
+/**
+ * La santé de la préparation (503), jusqu'au lancement de la console, ou pour toujours après un refus. L'en-tête
+ * x-megga-amorce la signe : l'objet de la console ne transmet jamais cette réponse à une visite (sa raison ne sort pas),
+ * il montre la page d'attente (console/hebergement, lot 3).
+ */
 export class Sante {
   etat = { ok: false, etat: "restauration" };
 
@@ -193,6 +197,7 @@ export class Sante {
         "content-type": "application/json",
         "retry-after": "5",
         "cache-control": "no-store",
+        "x-megga-amorce": "preparation",
         "content-length": Buffer.byteLength(corps),
       });
       res.end(corps);
