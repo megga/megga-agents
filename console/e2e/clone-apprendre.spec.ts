@@ -81,11 +81,10 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await confirmer(page, "Connecter Gmail");
   await expect(fil.getByTestId("carte-compte-gmail")).toContainText("camille@boite.example");
 
-  // Apprendre est dans le menu ; l'ancienne adresse du jeu y mène.
-  await page.getByRole("button", { name: "Réglages" }).click();
-  await expect(page.getByRole("menuitem", { name: "Apprendre" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Qui a écrit ça ?" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // Apprendre est un raccourci de la barre ; l'ancienne adresse du jeu y mène.
+  const barre = page.getByRole("navigation", { name: "Vos agents" });
+  await expect(barre.getByRole("link", { name: "Apprendre" })).toBeVisible();
+  await expect(barre.getByRole("link", { name: "Qui a écrit ça ?" })).toHaveCount(0);
   await page.goto(`${APP}/clone/jeu`);
   await expect(page).toHaveURL(`${APP}/clone/apprendre`);
   const ecran = page.getByTestId("apprendre");
