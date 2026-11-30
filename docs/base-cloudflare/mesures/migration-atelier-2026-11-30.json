@@ -1,0 +1,115 @@
+{
+ "client": "atelier",
+ "id": "0705d6c41ebf742b",
+ "date": "2026-11-30T15:16:29Z",
+ "porte": {
+  "porte": "23fd4567-3d33-4bd9-8c62-e3cef5ae1536",
+  "etiquette": "2e893e277c65",
+  "protocole": 2
+ },
+ "amorce": {
+  "protocoles": [
+   1,
+   2,
+   3
+  ],
+  "quand": 1796051758269
+ },
+ "etape": "basculee",
+ "genre": "aller",
+ "lignee": 1,
+ "copie": {
+  "ok": true,
+  "duree_s": 25.83,
+  "lignes": 46,
+  "tables": 19,
+  "ecarts": [],
+  "touchees": [],
+  "effacees": 0,
+  "comparees": 46,
+  "quand": 1796051749787,
+  "txid": 1
+ },
+ "verification": {
+  "ok": true,
+  "duree_s": 27.06,
+  "lignes": 46,
+  "tables": 49,
+  "ecarts": [],
+  "touchees": [],
+  "effacees": 0,
+  "comparees": 46,
+  "quand": 1796051785393
+ },
+ "retour": null,
+ "raison": null,
+ "historique": {
+  "id": "0705d6c41ebf742b",
+  "genre": "aller",
+  "demandee": 1796051722775,
+  "finie": 1796051787857,
+  "duree_s": 65.1,
+  "etape": "basculee",
+  "ok": true,
+  "lignee": 1,
+  "raison": null,
+  "copie": {
+   "duree_s": 25.83,
+   "lignes": 46,
+   "tables": 19,
+   "effacees": 0,
+   "touchees": [],
+   "ecarts": [],
+   "comparees": 46
+  },
+  "verification": {
+   "duree_s": 27.06,
+   "lignes": 46,
+   "tables": 49,
+   "effacees": 0,
+   "touchees": [],
+   "ecarts": [],
+   "comparees": 46
+  },
+  "retour": null
+ },
+ "gel": {
+  "depuis": 1796051700673,
+  "raison": "migration de l atelier vers l option B",
+  "restauration": false
+ },
+ "journal": [
+  {
+   "quand": 1796051727.0854552,
+   "etape": "copie",
+   "lance": 1796051723033,
+   "conteneur": true,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796051753.088862,
+   "etape": "verification",
+   "lance": null,
+   "conteneur": true,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796051758.227535,
+   "etape": "verification",
+   "lance": 1796051757563,
+   "conteneur": true,
+   "gel": true,
+   "rapport": null
+  },
+  {
+   "quand": 1796051789.266381,
+   "etape": "basculee",
+   "lance": 1796051757563,
+   "conteneur": false,
+   "gel": true,
+   "rapport": null
+  }
+ ]
+}

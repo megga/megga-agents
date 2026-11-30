@@ -1,8 +1,8 @@
 # Phase 5 : l'atelier, compte rendu
 
-29 et 30.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Fusionné dans `main` le 30.11.2026 (PR 276) et déployé le même jour, sur l'ordre de Julien, en « remplacer » (5.10). Aucun accès à Neon, pas même en lecture : « Neon » est ici un Postgres local. Le banc n'est pas touché (la session de R45 l'emploie).
+29 et 30.11.2026. Plan : [README.md](README.md), sections 6.4 et 7 ; ADR-019 et 020. Prompt : [prompt.md](prompt.md). Déroulé : [deroules.md](deroules.md), 12. Fusionné dans `main` le 30.11.2026 (PR 276) et déployé le même jour, sur l'ordre de Julien, en « remplacer » (5.10). L'atelier est passé à l'option B en production le même jour (5.16). Pendant la construction, aucun accès à Neon, pas même en lecture (« Neon » y est un Postgres local), et le banc n'est pas touché.
 
-**État : l'atelier sur l'option B est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). Chaque ronde de corrections a ensuite été relue comme du code neuf, six fois, jusqu'à ne plus trouver que des défauts du journal (5.2 à 5.7) ; les cas restants, préexistants et très improbables, sont écrits (R56 à R59). L'essai sur le banc et la migration en production attendent l'accord de Julien (section 6). Le code est en production depuis le 30.11.2026 (5.10) ; la migration de l'atelier, le 30.11.2026, sur la décision de Julien, après un contrôle chez Stripe qui lève R47 (5.15). Les décisions qui la précèdent sont prises (5.11, 5.15) ; la clé de Stripe de l'atelier lit les événements depuis le 30.11.2026 (5.14). Les critères de sortie de la phase demandent la production : ils ne sont pas tenus (section 4).
+**État : l'atelier sert sur l'option B en production depuis le 30.11.2026, sans écart (5.16) ; il est construit et essayé en local, sur les deux moteurs, avec le vrai Litestream, de bout en bout** : la migration depuis « Neon », le rattrapage des événements de Stripe, un événement acquitté seulement après sa recopie, la restauration depuis un export, le retour arrière, sans écart (2.2). Trois relectures indépendantes ont trouvé cinq constats importants : quatre sont corrigés, le cinquième est écrit (R53, question 24). Chaque ronde de corrections a ensuite été relue comme du code neuf, six fois, jusqu'à ne plus trouver que des défauts du journal (5.2 à 5.7) ; les cas restants, préexistants et très improbables, sont écrits (R56 à R59). L'essai sur le banc (5.13) et la migration en production (5.16) sont faits, sur l'accord de Julien. Le code est en production depuis le 30.11.2026 (5.10) ; l'atelier est passé à l'option B le même jour, à 15 h 16 UTC, sans écart, après un contrôle chez Stripe qui lève R47 (5.15, 5.16). Les décisions qui la précèdent sont prises (5.11, 5.15) ; la clé de Stripe de l'atelier lit les événements depuis le 30.11.2026 (5.14). Les critères de sortie de la phase demandent 14 jours sans incident en production : la surveillance court jusqu'au 14.12.2026 (section 4).
 
 ## 1. Ce qui est fait
 
@@ -128,7 +128,7 @@ Un premier passage de la porte, sous la charge de deux relectures et de la suite
 
 ## 3. Estimé et à vérifier
 
-- **La durée de la migration de l'atelier en production** : la base `megga_atelier` n'a jamais été lue (pas même sa taille). En local, 3,5 s pour 17 lignes ; sur le banc, une cellule de client a demandé 167,9 s de la demande à la bascule, surtout des démarrages de conteneurs ([phase-4.md](phase-4.md), 2.5). Estimé : quelques minutes de gel. **Mesuré sur le banc le 30.11.2026** (5.13) : 47,0 s de la demande à la bascule, 58,6 s de gel en tout, pour une base fabriquée de 9 lignes ; s'y ajoute le temps de copier la vraie base, dont la taille n'est pas connue.
+- **La durée de la migration de l'atelier en production** : la base `megga_atelier` n'a jamais été lue (pas même sa taille). En local, 3,5 s pour 17 lignes ; sur le banc, une cellule de client a demandé 167,9 s de la demande à la bascule, surtout des démarrages de conteneurs ([phase-4.md](phase-4.md), 2.5). Estimé : quelques minutes de gel. **Mesuré sur le banc le 30.11.2026** (5.13) : 47,0 s de la demande à la bascule, 58,6 s de gel en tout, pour une base fabriquée de 9 lignes ; s'y ajoute le temps de copier la vraie base, dont la taille n'est pas connue. **Mesuré en production le 30.11.2026** (5.16) : la base fait 9,03 Mo et 46 lignes ; 65,1 s de la demande à la bascule, 104,3 s de gel en tout.
 - **Le vrai Stripe** : le faux Stripe imite `GET /v1/events` d'après sa documentation (les plus récents d'abord, `created[gte]`, `types[]`, `starting_after`) ; à vérifier contre le mode test de Stripe sur le banc. La version d'API du compte et du point d'accès, et les droits de la clé : question 23.
 - **Le premier démarrage sur `megga_atelier`** : ce qu'il écrit (R52) est essayé sur une base faite par l'ancien code (`test_une_base_d_atelier_d_avant_la_phase_5_se_met_a_jour_au_demarrage`), jamais sur la vraie.
 - **La vraie plateforme** : essayée sur le banc le 30.11.2026 (5.13) : la migration, une restauration depuis un export et le retour arrière de l'atelier, sans écart. Pas essayés sur la plateforme : le rattrapage de Stripe (aucune clé sur le banc ; il se vérifie sur Neon en production après la question 23) et le relais des alertes (5.12).
@@ -138,9 +138,9 @@ Un premier passage de la porte, sous la charge de deux relectures et de la suite
 
 | Critère | État |
 |---|---|
-| Livrable : l'atelier sur l'option B, avec Stripe confirmé et rattrapé | construit et essayé en local, sur les deux moteurs, de bout en bout ; sur le banc le 30.11.2026 (5.13) ; pas en production |
-| 14 jours sans incident | non tenu : rien en production |
-| Pilotage et abonnements inchangés | tenu en local (les essais de l'atelier, d'avant et nouveaux, passent sur les deux moteurs) ; en production, non tenu |
+| Livrable : l'atelier sur l'option B, avec Stripe confirmé et rattrapé | construit et essayé en local, sur les deux moteurs, de bout en bout ; sur le banc le 30.11.2026 (5.13) ; en production depuis le 30.11.2026, sans écart, le rattrapage fait au premier démarrage (5.16) |
+| 14 jours sans incident | en cours : du 30.11 au 14.12.2026 (5.16) |
+| Pilotage et abonnements inchangés | tenu en local (les essais de l'atelier, d'avant et nouveaux, passent sur les deux moteurs) ; en production, les routes répondent après la migration, sans abonnement ni installation à ce jour (5.16) : à suivre pendant les 14 jours |
 
 ## 5. Les risques et les relectures
 
@@ -449,6 +449,49 @@ Une vingtaine de secondes sans atelier ; aucune alerte ensuite. Le vrai `GET /v1
 
 **Les exemplaires hors ligne de la clé privée des sauvegardes** (R28, question 7) : la clé de production, vérifiée contre la clé publique de la production, mise aussi en PDF d'une page pour l'impression ; Julien confirme les copies rangées (« c'est rangé »). Leur lieu n'est pas écrit ici.
 
+### 5.16 La migration de l'atelier en production (30.11.2026)
+
+Le déroulé 12, en production, sur l'ordre exprès de Julien (« Branche créée, migre »), après l'annonce de ce que la migration ferait : la console de MEGGA et l'espace des clients coupés pendant le gel ; Stripe et le déclencheur en 503, Stripe relivrant de lui-même ; aucun effet pour Four Seasons Properties ni pour `megga-estates` ; aucun déploiement. Les outils lancés depuis un worktree à jour de `main` (`2e893e27`), avec le fichier des adresses du dépôt principal ; aucun secret affiché.
+
+**Relevé avant, en lecture** (14 h 58 UTC) : l'atelier sur Neon, sur la porte `2e893e277c65`, ni gel ni alerte ; son relais actif, sans échec ; le rattrapage `"rattrape": true`. Four Seasons Properties et `megga-estates` : la même porte, ni gel ni alerte. Aucun déploiement en cours (le flux `déployer` ne part qu'à la main).
+
+**Chez Neon, en lecture seule** (de 15 h 01 à 15 h 03 UTC, sur l'accord de Julien, « Oui, les deux ») :
+- `droits_neon.py … megga_atelier megga lire` : `"proprietaire_conforme": true`, `"lecture_seule": false`, `"recharges_en_double": 0` ; deux autres sessions ouvertes, celles de l'atelier qui tournait ;
+- la taille, lue dans le catalogue seul (aucune ligne lue) : 9,03 Mo, 19 tables, 46 lignes estimées ; toutes dans le schéma `ai`, avec nos préfixes ou ceux d'Agno : aucune table hors de la copie. La table du registre de Stripe est là (R52).
+
+**La branche** `avant-cloudflare-atelier` (`br-late-hill-barbzsss`), depuis « MEGGA Agents », la branche par défaut du projet, avec ses données de l'instant, sans expiration. Une première vérification, dans le Chrome de Julien, ne l'a pas trouvée : rien n'a été gelé. Puis elle a été créée dans son Chrome, sur son ordre (« Oui, crée-la »), à 15 h 14 min 45 s UTC, et relue : « Expires : Never ». La console de Neon propose « Auto-delete : After 1 day » par défaut : il faut choisir « Never » (déroulé 11, étape 1, repris).
+
+**La migration** ([mesures/migration-atelier-2026-11-30.json](mesures/migration-atelier-2026-11-30.json)) :
+
+| Heure (UTC) | Étape |
+|---|---|
+| 15 h 15 min 0,7 s | le gel ; l'arrêt doux en 4,3 s |
+| 15 h 15 min 16 s | le droit d'écriture retiré, en 6,6 s : `"fait": true`, `"lecture_seule": true`, `"autres_sessions": 0` ; aucune session à fermer |
+| 15 h 15 min 22,8 s | la migration demandée (`0705d6c41ebf742b`, lignée 1) |
+| 15 h 15 min 23,0 s | le service « migration » lancé : la copie |
+| 15 h 15 min 49,8 s | la copie faite, en 25,8 s : 46 lignes, 19 tables, 46 lignes comparées, 0 écart |
+| 15 h 15 min 57,6 s | le service relancé : la vérification, après une vraie restauration depuis R2 |
+| 15 h 16 min 25,4 s | la vérification faite, en 27,1 s : 46 lignes, 49 tables (une table absente compte comme vide), 46 comparées, 0 écart |
+| 15 h 16 min 27,9 s | la bascule, 65,1 s après la demande ; l'atelier reste gelé |
+| 15 h 16 min 45,0 s | le dégel, le compte rendu lu ; le service normal démarre aussitôt sur l'option B |
+
+**Le gel en tout** : 104,3 s, du gel au dégel (58,6 s sur le banc, 5.13). La copie et la vérification ont pris 25,8 s et 27,1 s, contre 12,4 s et 15,6 s sur le banc, pour 46 lignes au lieu de 9. Le reste du temps : l'arrêt doux, le retrait du droit, et le temps entre deux étapes.
+
+**Vérifié après le dégel** (de 15 h 16 à 15 h 23 UTC), sans adresse ni contenu affichés :
+- `GET /admin/atelier/base` : `recopie.active: true`, le bail du service normal, le témoin de la lignée 1 passé de 1 à 2, `amorce.protocoles` [1, 2, 3] à 15 h 16 min 45 s, aucune alerte ; la surveillance ouverte du dégel au 01.12.2026 à 15 h 16 min 45 s UTC ;
+- les exports : le mensuel et le quotidien juste après le dégel, à 15 h 16 min 44 s ; le quotidien : 46 lignes, 28 621 octets, 0,51 s ;
+- le rattrapage, au premier démarrage sur l'option B : `"rattrape": true`, aucune erreur, 0 événement lu, 0 traité (aucun événement de Stripe pendant le gel) ;
+- `GET /atelier/abonnements` et `GET /atelier/installations` répondent : aucun abonnement, aucune installation à ce jour ;
+- le déclencheur : sa passe de 15 h 15 a reçu 503 (le gel), ce que dit `relais.declencheur` ; celle de 15 h 20 a réussi et l'a levé (statut 200). Aucun e-mail du relais : moins de 15 minutes ;
+- Four Seasons Properties et `megga-estates` : la même porte, ni gel ni alerte, avant comme après ;
+- dix minutes d'écoute de la porte (`wrangler tail`, de 15 h 18 à 15 h 28 UTC) : 209 événements, tous réussis, dont deux passes du déclencheur (15 h 20 et 15 h 25), la recopie de l'atelier par la réserve (80 appels, et 59 pour son bail) et nos lectures ; aucune exception, erreur ni avertissement.
+
+**Ce qui reste chez Neon** : la base `megga_atelier`, en lecture seule (le droit d'écriture ne se rend que pour un retour arrière), et la branche `avant-cloudflare-atelier`, gardées jusqu'au retrait de Neon (plan, 6.6). Le retour arrière (déroulé 12, étape 6) est couvert par l'ordre de Julien jusqu'au 01.12.2026 à 15 h 16 UTC ; ensuite, sur son ordre.
+
+**La surveillance** : pendant 24 heures, un relevé chaque heure, à la minute 22 (`GET /admin/atelier/base` : `alertes`, `surveillance`, `relais`, les exports ; le rattrapage ; les alertes des deux cellules) ; puis 14 jours, du 01.12 au 14.12.2026, un relevé chaque matin à 9 h 05, heure de Paris, par une tâche planifiée sur le poste de Julien (« releve-atelier-14-jours », en lecture seule ; elle ne tourne que si l'application est ouverte). Le relais des alertes et l'export de chaque nuit tournent sur la plateforme, sans ce poste.
+
+**Ce que la migration ne prouve pas** : le traitement d'un événement de Stripe sur l'option B (aucun n'est arrivé, l'atelier n'a encore aucun abonnement), ni un relevé d'installation (aucune installation). R53 reste : l'atelier n'a pas de relevé de sa base (ni l'écart de recopie, ni la taille, ni le disque).
+
 ## 6. Ce que Julien doit décider, et l'ordre des étapes
 
 1. **Relire la PR, puis « Fusionne et déploie »** : **fait le 30.11.2026** (5.10). Avec « remplacer » dans le flux `déployer` : la phase change le code de l'atelier et du noyau, donc l'image ; le déploiement remplace les conteneurs actifs (R45, question 20 ; aux heures creuses). Au premier démarrage, encore sur Neon, l'atelier écrit dans `megga_atelier` le propriétaire « megga », la table `megga_stripe_evenements`, la colonne `a_prevenir` de `megga_parrainages` et le repère du rattrapage (R52). Aucune autre base n'est touchée.
@@ -456,6 +499,6 @@ Une vingtaine de secondes sans atelier ; aucune alerte ensuite. Le vrai `GET /v1
 3. **La question 24** (les alertes de la base de l'atelier, R53) : une destination avant la migration, ou la surveillance à la main du déroulé 12. **Décidé le 30.11.2026** : le relais par la porte, avant la migration (5.11). **Construit** : 5.12.
 4. **L'index unique des références de recharge chez Neon** ([phase-2.md](phase-2.md), constat 12) : proposé de ne pas le poser (la base quitte Neon) ; la base de l'option B l'a dès sa création, et `droits_neon.py … lire` compte les doublons avant le gel. **Décidé le 30.11.2026** : pas posé.
 5. **La question 21** (l'essai sur le banc) : après la question 20 (R45) ; R46 est corrigé et déployé (PR 269). **Décidé le 30.11.2026** : oui, les 1er et 2 décembre (5.11). **Fait le 30.11.2026** (5.13) : 58,6 s de gel, 0 écart.
-6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47), donc pas avant le 03.12.2026 à 10 h UTC ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel. **Décidé le 30.11.2026** : le jeudi 03.12, pas avant 11 h 05 UTC, vers 14 h UTC ; Thomas prévenu au moins (5.11). **Révisé le même jour** (5.15) : la migration le 30.11.2026, R47 levé par un contrôle chez Stripe ; personne n'est prévenu. La migration se fait sur l'ordre exprès de Julien, après l'annonce de ce qu'elle fera.
+6. **La question 22** (la migration en production, déroulé 12) : au moins trois jours après le déploiement (R47), donc pas avant le 03.12.2026 à 10 h UTC ; la branche `avant-cloudflare-atelier` ; qui prévenir de la coupure de la console pendant le gel. **Décidé le 30.11.2026** : le jeudi 03.12, pas avant 11 h 05 UTC, vers 14 h UTC ; Thomas prévenu au moins (5.11). **Révisé le même jour** (5.15) : la migration le 30.11.2026, R47 levé par un contrôle chez Stripe ; personne n'est prévenu. La migration se fait sur l'ordre exprès de Julien, après l'annonce de ce qu'elle fera. **Fait le 30.11.2026** (5.16) : 65,1 s de la demande à la bascule, 104,3 s de gel en tout, aucun écart ; la surveillance de 24 heures, puis de 14 jours.
 7. **R54** : la console n'enverra le statut que s'il a changé (phase 6).
 8. **R58 et R59** (des ordres de livraison très improbables : deux abonnements payés ; ou une facture payée après la résiliation de son abonnement) : la refonte proposée par la relecture (le statut gardé par abonnement, le garde des dates seulement entre événements d'un même abonnement ou contre un geste de MEGGA, la résiliation posée avec le lien qu'elle défait), dans une PR à part après celle-ci, ou rien de plus que le journal et la console de MEGGA. **Décidé le 30.11.2026** : rien avant la migration ; revus après les 14 jours de surveillance.
