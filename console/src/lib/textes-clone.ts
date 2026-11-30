@@ -30,6 +30,7 @@ export const TC = {
   changerDeCompte: "Changer de compte",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
+  nouveauCodeEnvoyeA: "Nouveau code envoyé à",
   huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
@@ -146,8 +147,6 @@ export const TC = {
   deconnecterAutresEffet: "Ils devront se reconnecter. Celui-ci reste connecté.",
   appareilDeconnecte: "Appareil déconnecté.",
   autresDeconnectes: "Autres appareils déconnectés.",
-  preuveParCourriel: "Recevoir un code par e-mail",
-  preuveCodeParti: (courriel: string) => `Un code vient de partir à ${courriel}.`,
   preuveCourrielTexte: (code: string) => `Votre code pour confirmer votre identité sur MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   // Le mot de passe oublié (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
@@ -388,7 +387,8 @@ export const TC = {
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
-  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente.
+  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
+  // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
   actionsNonAutorisees: "Actions non autorisées dans Mes comptes.",

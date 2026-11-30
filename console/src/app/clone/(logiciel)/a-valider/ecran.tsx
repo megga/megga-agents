@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
 import { type Apercu, type Carte, causeEnMots, estArchive, estEtiquette, estEvenement, estMail, estModification, estReponse, estTiers, groupe, phrase, plage, valeurArgument, verbe } from "@/lib/clone-validation";
-import type { Facteurs } from "@/lib/preuve";
+import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { cadre, Confirmer, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
+import { cadre, Confirmer, lireJson, OCCUPE, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05) : chaque carte dit l'action, ce qui l'a provoquée et l'aperçu exact
@@ -15,10 +15,22 @@ import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 // Écarter s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
 // engagement hors du plancher se confirme (la règle garde la confirmation pour ce qui paie ou supprime), comme l'annulation
 // d'un envoi. Au plancher (payer, signer, supprimer... : la carte le dit, plancher), le bouton porte le cadenas de la toile
-// et la porte attend une preuve d'identité récente, qui tient lieu de confirmation : la carte la demande (la clé d'accès ou
-// le code de l'application ; un compte qui n'a ni l'une ni l'autre, un code reçu à son courriel, Q6 de l'audit), puis le
-// geste repart seul, avec la session de la porte renouvelée (comme la toile). À la suite, les brouillons du premier service
-// (Q12 de l'audit) : une panne de la porte les tait, la file reste.
+// et la porte attend une preuve d'identité récente, qui tient lieu de confirmation : le clic ouvre la fenêtre de la preuve,
+// sur les facteurs lus à l'instant (la clé d'accès ou le code de l'application ; un compte qui n'a ni l'une ni l'autre, un
+// code reçu à son courriel, Q6 de l'audit), puis le geste repart seul, avec la session de la porte renouvelée. Comme la
+// toile (`prouve`), une preuve donnée dans À valider il y a moins de 10 minutes n'est pas redemandée ; celle d'un autre
+// écran ou de la connexion ne compte pas : pendant ces 10 minutes, une carte au plancher qui vient de prendre la place d'une
+// autre attend un instant avant d'accepter un clic (un clic de trop ne paie jamais). Un refus de la porte faute de preuve
+// ouvre aussi la fenêtre. Une carte partie avec le focus le passe à la suivante. À la suite, les brouillons du premier service (Q12 de l'audit) : une panne de la porte les
+// tait, la file reste.
+
+/**
+ * La dernière preuve donnée dans À valider (la toile, `prouve`, posée par sa seule fenêtre) : pendant 10 minutes, une carte
+ * au plancher part au clic sans la redemander.
+ */
+let preuveIci = 0;
+/** Après le départ d'une carte, le temps qu'une autre prenne sa place sous le pointeur : une carte au plancher attend. */
+const REMONTEE_MS = 600;
 
 export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
   const [liste, setListe] = useState<Carte[]>(initial);
@@ -41,13 +53,37 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
     return () => clearTimeout(t);
   }, [envoi]);
   // Les cartes dont le geste est en route : leur lot les attend ; et un mail en route fait attendre l'annulation d'un envoi
-  // (sa réponse peut ouvrir une nouvelle fenêtre : l'annulation viserait l'envoi d'avant).
+  // (sa réponse peut ouvrir une nouvelle fenêtre : l'annulation viserait l'envoi d'avant). Les mails à part, suivis jusqu'à
+  // leur réponse : une relecture venue entre-temps peut ôter la carte de la liste sans que son geste soit fini.
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
+  const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
   const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const corriger = useCallback((id: number, oui: boolean) => setCorrigees((s) => basculer(s, id, oui)), []);
-  const occuper = useCallback((id: number, oui: boolean) => setEnRoute((s) => basculer(s, id, oui)), []);
-  const mailEnRoute = liste.some((c) => enRoute.has(c.id) && estMail(c.apercu));
+  const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
+    setEnRoute((s) => basculer(s, id, oui));
+    setMailsEnRoute((s) => basculer(s, id, oui && mail));
+  }, []);
+  const mailEnRoute = mailsEnRoute.size > 0;
+  // Une carte partie avec le focus (son bouton, son texte) l'emporterait : il passe à la carte venue à sa place (ou à la
+  // dernière), jamais à un bouton, qu'une touche de trop ferait partir.
+  const cartes = useRef<HTMLDivElement>(null);
+  const partie = useCallback((rang: number) => {
+    requestAnimationFrame(() => {
+      const actif = document.activeElement;
+      if (actif && actif !== document.body) return;
+      const restantes = cartes.current?.querySelectorAll<HTMLElement>("[data-carte]");
+      if (restantes?.length) restantes[Math.min(rang, restantes.length - 1)].focus({ preventScroll: true });
+    });
+  }, []);
+  // L'heure du dernier départ d'une carte : celle qui remonte à sa place attend un instant avant d'accepter un clic.
+  const departLe = useRef(0);
+  const vues = useRef<number[]>([]);
+  useEffect(() => {
+    if (vues.current.some((id) => !liste.some((c) => c.id === id))) departLe.current = Date.now();
+    vues.current = liste.map((c) => c.id);
+  }, [liste]);
+  const stable = useCallback(() => Date.now() - departLe.current >= REMONTEE_MS, []);
   // Les genres sûrs et connus qui ont au moins deux cartes : une seule se valide sur sa carte.
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
@@ -103,22 +139,27 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
           </button>
         )}
       </div>
-      {liste.map((c) => (
-        <CarteAValider
-          key={c.id}
-          carte={c}
-          bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
-          occuper={occuper}
-          facteurs={facteurs}
-          relire={relire}
-          signaler={(t, e) => {
-            setNote(t);
-            // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
-            if (e) setEnvoi(e);
-          }}
-          corriger={corriger}
-        />
-      ))}
+      <div ref={cartes} className="contents">
+        {liste.map((c, i) => (
+          <CarteAValider
+            key={c.id}
+            carte={c}
+            rang={i}
+            partie={partie}
+            stable={stable}
+            bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
+            occuper={occuper}
+            facteurs={facteurs}
+            relire={relire}
+            signaler={(t, e) => {
+              setNote(t);
+              // Un nouvel envoi remplace le précédent ; un autre geste laisse l'annulation en place.
+              if (e) setEnvoi(e);
+            }}
+            corriger={corriger}
+          />
+        ))}
+      </div>
       {brouillons?.map((b) => (
         <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
       ))}
@@ -211,6 +252,9 @@ export function ApercuFixe({ apercu: a }: { apercu: Apercu }) {
 
 function CarteAValider({
   carte: c,
+  rang,
+  partie,
+  stable,
   bloquee,
   occuper,
   facteurs,
@@ -219,9 +263,14 @@ function CarteAValider({
   corriger,
 }: {
   carte: Carte;
+  /** Sa place dans la file, et ce qu'en fait la file quand elle part avec le focus. */
+  rang: number;
+  partie: (rang: number) => void;
+  /** Faux juste après le départ d'une carte : celle-ci vient peut-être de remonter sous le pointeur (au plancher, elle attend). */
+  stable: () => boolean;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
-  occuper: (id: number, oui: boolean) => void;
+  occuper: (id: number, oui: boolean, mail: boolean) => void;
   facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
@@ -232,12 +281,26 @@ function CarteAValider({
   // Le geste en route : les deux boutons attendent la réponse de la porte.
   const [occupe, setOccupe] = useState(false);
   const [souci, setSouci] = useState<string | null>(null);
-  // Le plancher : la fenêtre de la preuve d'identité, ouverte sur le refus de la porte, avec les facteurs qu'elle vient de lire.
+  // Le plancher : la fenêtre de la preuve d'identité, ouverte au clic, ou sur le refus de la porte avec les facteurs qu'elle
+  // vient de lire.
   const [preuve, setPreuve] = useState(false);
   const [facteursLus, setFacteursLus] = useState<Facteurs | null>(null);
   // Un engagement hors du plancher : sa confirmation.
   const [confirmer, setConfirmer] = useState(false);
   const modifie = corps !== null && texte !== corps;
+  // Partie avec le focus en elle (avant que le DOM ne l'ôte) : la file le passe à la suivante. Sa place, lue au départ.
+  const racine = useRef<HTMLDivElement>(null);
+  const place = useRef({ rang, partie });
+  useEffect(() => {
+    place.current = { rang, partie };
+  });
+  useLayoutEffect(() => {
+    const el = racine.current;
+    const p = place;
+    return () => {
+      if (el?.contains(document.activeElement)) p.current.partie(p.current.rang);
+    };
+  }, []);
   const cause = causeEnMots(c.cause, c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -247,7 +310,7 @@ function CarteAValider({
     signaler(null);
     setSouci(null);
     setOccupe(true);
-    occuper(c.id, true);
+    occuper(c.id, true, estMail(c.apercu));
     try {
       const decision = g === "non" ? "non" : modifie ? "modifier" : "oui";
       const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
@@ -284,11 +347,40 @@ function CarteAValider({
       await relire();
     } finally {
       setOccupe(false);
-      occuper(c.id, false);
+      occuper(c.id, false, false);
     }
   };
+  const valider = async () => {
+    if (attend) return;
+    setSouci(null);
+    if (c.plancher) {
+      // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
+      if (Date.now() - preuveIci >= PREUVE_MS) {
+        // Les facteurs lus à l'instant : une clé posée ou retirée ailleurs depuis l'ouverture de la page compte.
+        setOccupe(true);
+        const f = await lireJson<{ facteurs?: Facteurs }>("/api/clone/preuve");
+        setOccupe(false);
+        if (f?.facteurs) setFacteursLus(f.facteurs);
+        return setPreuve(true);
+      }
+      // Elle partirait d'un seul clic : venue à l'instant sous le pointeur, elle attend.
+      if (!stable()) return;
+    }
+    if (aConfirmer) return setConfirmer(true);
+    void agir("oui");
+  };
   return (
-    <div className={cadre} data-testid={`carte-${c.id}`}>
+    // Le focus y revient quand la carte d'avant est partie (tabIndex -1 : jamais au tabulateur) ; un fin liseré au clavier
+    // seulement (html.souris : jamais après un clic, même quand le navigateur prend ce focus pour un focus clavier).
+    <div
+      ref={racine}
+      className={`${cadre} outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]`}
+      data-testid={`carte-${c.id}`}
+      data-carte
+      tabIndex={-1}
+      role="group"
+      aria-label={phrase(c.apercu)}
+    >
       <div className="flex flex-col gap-0.5">
         <b className="min-w-0 text-[15px] font-medium">{phrase(c.apercu)}</b>
         {cause && (
@@ -311,7 +403,7 @@ function CarteAValider({
             setTexte(e.target.value);
             corriger(c.id, e.target.value !== corps);
           }}
-          className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
+          className="w-full resize-y rounded-[10px] border-0 bg-c-fond px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
         />
       )}
       {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
@@ -329,7 +421,7 @@ function CarteAValider({
           aria-disabled={attend}
           className={`${PLEIN} ${OCCUPE}`}
           disabled={corps !== null && !texte.trim()}
-          onClick={() => (aConfirmer ? !attend && setConfirmer(true) : void agir("oui"))}
+          onClick={() => void valider()}
         >
           {c.plancher && <Cadenas />}
           {verbe(c.apercu)}
@@ -337,11 +429,16 @@ function CarteAValider({
       </div>
       <Confirmer question={TC.engagerConfirmer} action={verbe(c.apercu)} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
+        sous={phrase(c.apercu)}
         facteurs={facteursLus ?? facteurs}
         ouvert={preuve}
         fermer={() => setPreuve(false)}
-        // La preuve faite, le geste repart seul : le bouton poussé était déjà la réponse (comme la toile).
-        fait={() => void agir("oui", true)}
+        // La preuve faite, le geste repart seul : le bouton poussé était déjà la réponse (comme la toile). Elle vaut 10 minutes
+        // pour les autres cartes au plancher (preuveIci).
+        fait={() => {
+          preuveIci = Date.now();
+          void agir("oui", true);
+        }}
         secours={false}
         // Un compte sans clé ni application : le code reçu à son courriel, sa seule preuve, vaut au plancher (Q6 de l'audit).
         parCourriel
@@ -350,7 +447,7 @@ function CarteAValider({
   );
 }
 
-/** Le cadenas de la toile (Iconly Bulk), sur le bouton d'une action au plancher : la preuve d'identité suivra. */
+/** Le cadenas de la toile (Iconly Bulk), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
     <svg viewBox="0 0 24 24" className="size-[18px] flex-none" fill="currentColor" aria-hidden="true" focusable="false">

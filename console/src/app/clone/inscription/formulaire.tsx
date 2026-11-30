@@ -222,7 +222,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-labelledby="etiquette-pays valeur-pays"
-              className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)]"
+              className="flex h-[46px] items-center justify-between rounded-full bg-champ pr-3.5 pl-4 text-left text-[15px] text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)]"
             >
               <span id="valeur-pays" className={choix ? "" : "text-faint"}>{choix?.nom ?? TC.choisirPays}</span>
               <HautBas className="size-4 text-muted-ink" />

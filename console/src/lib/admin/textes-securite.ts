@@ -41,13 +41,14 @@ export const TS = {
   cleDejaPosee: "Cette clé est déjà posée.",
   reconnecter: "Reconnectez-vous pour ajouter une clé d'accès.",
   seReconnecter: "Se reconnecter",
-  // La preuve d'identité : une clé d'accès, ou le code de la double authentification.
+  // La preuve d'identité (la toile, « Confirmez votre identité ») : le choix d'une méthode (la clé d'accès, l'application, un
+  // code de secours hors du plancher), puis son code ; un compte sans clé ni application reçoit un code à son e-mail.
   preuveTitre: "Confirmez votre identité",
-  avecCle: "Utiliser ma clé d'accès",
-  codeAppli: "Le code de votre application",
-  codeSecours: "Utiliser un code de secours",
+  methodeAppli: "Application d'authentification",
   codeSecoursChamp: "Code de secours",
-  secoursHorsPlancher: "Un code de secours ne valide pas un engagement. Il sert à poser une nouvelle clé ou application, dans Sécurité.",
-  confirmer: "Confirmer",
+  methodeSecoursSous: "Code à 8 caractères",
+  sousAppli: "Code de votre application",
+  codeRecu: "Code reçu",
+  autreMethode: "Autre méthode",
   sansFacteur: "Ajoutez d'abord une clé d'accès.",
 } as const;

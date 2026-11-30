@@ -13,7 +13,10 @@
 /** Au-delà, la console ne dit plus l'heure à la porte (la porte l'ignorerait aussi). */
 export const FORTE_MAX_MS = 12 * 3600_000;
 
-/** La fenêtre d'une preuve : forte au plancher (la porte), ou d'identité pour changer une clé ou la double authentification (ici). */
+/**
+ * La fenêtre d'une preuve : au plancher (la porte : la forte, ou le code reçu par e-mail d'un compte sans clé ni application),
+ * ou d'identité pour changer une clé ou la double authentification (ici).
+ */
 export const PREUVE_MS = 10 * 60_000;
 
 /** Une date lue de la session (Date, texte ISO, ou millisecondes), en millisecondes ; sinon undefined. */
@@ -23,7 +26,10 @@ export function enMs(v: unknown): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
-/** forte_le : l'heure de la dernière authentification forte, seulement si elle a moins de 12 heures et n'est pas dans le futur. */
+/**
+ * forte_le : l'heure d'une marque de la session (forteLe, ou courrielLe pour un compte sans clé ni application), seulement si
+ * elle a moins de 12 heures et n'est pas dans le futur.
+ */
 export function forteLe(v: unknown, maintenant = Date.now()): number | undefined {
   const t = enMs(v);
   return t !== undefined && t <= maintenant && maintenant - t < FORTE_MAX_MS ? t : undefined;
@@ -35,11 +41,28 @@ export function recente(v: unknown, maintenant = Date.now()): boolean {
   return t !== undefined && t <= maintenant && maintenant - t < PREUVE_MS;
 }
 
-/** Le refus de la porte qui demande une authentification forte récente, au plancher (clone/src/titulaire/instance.ts). */
+/** Le refus de la porte qui demande une preuve récente, au plancher (clone/src/titulaire/instance.ts). */
 export const estRefusSansPreuve = (message: string) => /preuve d'identité attendue/.test(message);
 
 /** Le code d'erreur de Better Auth quand un geste sur les facteurs forts attend une preuve récente (lib/auth.ts). */
 export const PREUVE_ATTENDUE = "PREUVE_ATTENDUE";
+
+/**
+ * L'adresse masquée de la fenêtre de la preuve (la toile, `masque`) : la première lettre, des points, la dernière (au-delà de
+ * deux), puis le domaine : « c•••••e@exemple.ch ».
+ */
+export function masquerAdresse(courriel: string): string {
+  const i = courriel.indexOf("@");
+  if (i < 1) return courriel;
+  const nom = courriel.slice(0, i);
+  return `${nom.charAt(0)}•••••${nom.length > 2 ? nom.slice(-1) : ""}${courriel.slice(i)}`;
+}
+
+/**
+ * La session fermée sous une fenêtre de preuve (expirée, ou close après cinq mauvais codes) : la fenêtre le dit, et le logiciel
+ * du clone l'annonce par-dessus (components/clone/etats.tsx, SessionExpiree), comme pour ses propres appels.
+ */
+export const EVENEMENT_SESSION_EXPIREE = "megga:session-expiree";
 
 /** Ce qu'un compte peut donner comme preuve : une clé d'accès, le code de sa double authentification. */
 export type Facteurs = { cle: boolean; code: boolean };

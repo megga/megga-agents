@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { EVENEMENT_SESSION_EXPIREE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { oublierGarde } from "./premiers-pas/garde";
 import { IconeClone } from "./icones";
@@ -105,8 +106,16 @@ export function SessionExpiree() {
       if (r.status === 401 && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
       return r;
     };
+    // La fenêtre de la preuve, qui parle aussi à Better Auth (hors de /api/clone/), dit la session fermée : elle est dite ici,
+    // une fois (preventDefault : la fenêtre ne la redit pas).
+    const voir = (e: Event) => {
+      e.preventDefault();
+      setExpiree(true);
+    };
+    window.addEventListener(EVENEMENT_SESSION_EXPIREE, voir);
     return () => {
       window.fetch = avant;
+      window.removeEventListener(EVENEMENT_SESSION_EXPIREE, voir);
     };
   }, []);
   return (

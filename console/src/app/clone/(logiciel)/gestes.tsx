@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { ActionsFenetre, BOUTON, BOUTON2, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
 import { Glisse } from "@/components/clone/glisse";
 import { CARTE } from "@/components/clone/styles";
@@ -14,12 +15,12 @@ import { TC } from "@/lib/textes-clone";
 
 /** Une lecture qui ne lève jamais : null sur une panne, un refus ou un corps illisible. */
 export async function lireJson<T>(chemin: string): Promise<T | null> {
-  const r = await fetch(chemin, { cache: "no-store" }).catch(() => null);
+  const r = await fetch(chemin, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   return r?.ok ? ((await r.json().catch(() => null)) as T | null) : null;
 }
 
 export async function poster(chemin: string, corps: unknown): Promise<{ ok: boolean; corps: Record<string, unknown> }> {
-  const r = await fetch(chemin, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+  const r = await fetch(chemin, { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
   return { ok: !!r?.ok, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
@@ -257,9 +258,18 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                   maxLength={l.genre === "personne" ? 80 : 500}
                   aria-label={l.texte}
                   onChange={(e) => setEdition({ ...edition, valeur: e.target.value })}
-                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]"
+                  className="h-11 min-w-0 flex-1 rounded-[10px] bg-c-fond px-3.5 text-[14.5px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
                 />
-                <button type="button" aria-disabled={envoi} className={`${CONTOUR} ${OCCUPE}`} onClick={() => !envoi && setEdition(null)}>
+                <button
+                  type="button"
+                  aria-disabled={envoi}
+                  className={`${CONTOUR} ${OCCUPE}`}
+                  onClick={() => {
+                    if (envoi) return;
+                    setEdition(null);
+                    setSouci(null);
+                  }}
+                >
                   {TC.annuler}
                 </button>
                 <button type="submit" aria-disabled={envoi} className={`${PLEIN} ${OCCUPE}`} disabled={!edition.valeur.trim()}>
@@ -277,7 +287,14 @@ export function PortraitVue({ portrait, relire }: { portrait: Portrait | null; r
                 {l.genre === "mission" && missionDe(l.id)?.etat === "acceptee" && <span className="flex-none text-[12.5px] font-semibold">{TC.acceptee}</span>}
                 <span className={`flex flex-none gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 ${envoi ? "invisible" : ""}`}>
                   {l.valeur !== null && (
-                    <button type="button" className="text-[13px] font-medium text-c-texte-2 hover:text-c-texte" onClick={() => setEdition({ ligne: l, valeur: l.valeur ?? "" })}>
+                    <button
+                      type="button"
+                      className="text-[13px] font-medium text-c-texte-2 hover:text-c-texte"
+                      onClick={() => {
+                        setSouci(null);
+                        setEdition({ ligne: l, valeur: l.valeur ?? "" });
+                      }}
+                    >
                       {TC.corriger}
                     </button>
                   )}
@@ -343,11 +360,16 @@ export function Jauge({ domaine, enregistre, garder, lire }: {
       while (voulu.current !== null) {
         const niveau = voulu.current;
         const r = await poster("/api/clone/autonomie", { domaine, niveau });
-        // Un choix plus récent attend : il part à son tour, et dit seul ce que la porte garde.
-        if (voulu.current !== niveau) continue;
-        voulu.current = null;
         const garde = (r.corps.autonomie as Record<string, unknown> | undefined)?.[domaine];
-        if (r.ok && (NIVEAUX as readonly unknown[]).includes(garde)) garder(domaine, garde as Niveau);
+        const gardee = r.ok && (NIVEAUX as readonly unknown[]).includes(garde) ? (garde as Niveau) : null;
+        // Un choix plus récent attend : il part à son tour, et dit ce que la porte garde ; celle-ci, gardée dès maintenant,
+        // reste sue s'il échoue.
+        if (voulu.current !== niveau) {
+          if (gardee) garder(domaine, gardee);
+          continue;
+        }
+        voulu.current = null;
+        if (gardee) garder(domaine, gardee);
         else {
           if (!r.ok) setSouci(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
           const lu = await lire(domaine);

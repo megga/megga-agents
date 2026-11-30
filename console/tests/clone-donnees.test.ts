@@ -196,6 +196,8 @@ describe("Mes données", () => {
     expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
     await prouver("preuveLe");
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
+    await prouver("courrielLe");
+    expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
     await prouver("forteLe", 11 * 60_000);
     expect((await appel(effacer, "/api/clone/effacer", { raison: "cher" })).status).toBe(403);
     expect(porte.appels).toEqual([]);
