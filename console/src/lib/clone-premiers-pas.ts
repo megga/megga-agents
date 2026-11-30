@@ -364,7 +364,7 @@ export function lireMissions(v: unknown): MissionPrete[] {
       if (!m || typeof m !== "object") return [];
       const x = m as Record<string, unknown>;
       const id = Number(x.id);
-      const description = typeof x.description === "string" ? x.description.trim().slice(0, 300) : "";
+      const description = typeof x.description === "string" ? x.description.trim().slice(0, LIMITES.autre) : "";
       return Number.isInteger(id) && id > 0 && description ? [{ id, description, avecAccord: x.avecAccord === true }] : [];
     })
     .slice(0, 30);
