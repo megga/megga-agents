@@ -2,7 +2,8 @@
 // - la première fois de ce qui change quelque chose est toujours proposée, pas seulement un envoi ;
 // - le plancher élargi : payer, signer, supprimer, changer un mot de passe ou un moyen de paiement, partager un document
 //   d'identité restent à valider, quoi que dise le catalogue ;
-// - et ce « oui »-là demande une authentification forte récente (la session le dit), quand MEGGA l'exige.
+// - et ce « oui »-là demande une preuve récente (la session le dit : une authentification forte, ou le code reçu par e-mail
+//   d'un compte sans clé ni application, Q6 de l'audit), quand MEGGA l'exige.
 
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -71,7 +72,7 @@ describe("le plancher élargi des outils tiers", () => {
   });
 });
 
-describe("le « oui » d'un engagement demande une authentification forte récente", () => {
+describe("le « oui » d'un engagement demande une preuve récente", () => {
   async function engagement(courriel: string) {
     const t = await inscrire(courriel);
     expect((await appel("/outils", t.jeton, { id: "essai" })).statut).toBe(201);
@@ -127,6 +128,9 @@ describe("le « oui » d'un engagement demande une authentification forte récen
     const { titulaire, id } = await engagement("plancher-futur@exemple.fr");
     const s = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 3600_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, s.corps.jeton, { decision: "oui" })).statut).toBe(400);
+    // Au-delà de 5 secondes d'avance, l'heure n'est pas crue (10 secondes : une marge pour une machine lente).
+    const trop = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 10_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
+    expect((await appel(`/a-valider/${id}`, trop.corps.jeton, { decision: "oui" })).statut).toBe(400);
     const avance = await appel("/interne/session", undefined, { titulaire, forte_le: Date.now() + 2_000 }, "POST", { authorization: `Bearer ${env.CLE_CONSOLE}` });
     expect((await appel(`/a-valider/${id}`, avance.corps.jeton, { decision: "oui" })).corps).toMatchObject({ etat: "valide" });
   });

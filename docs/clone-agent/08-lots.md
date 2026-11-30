@@ -140,7 +140,7 @@ Tranchés le 22.11.2026 ([14-verifications-c1.md](14-verifications-c1.md)) : le 
 
 ### Avant C4 (Julien, Thomas, juriste)
 
-5. **Le plancher de MEGGA** en v1 : oui ou non, quelles actions ([05-actions.md](05-actions.md)) ? **Tranché par Thomas le 26.11.2026 : oui, comme proposé** (payer, signer, supprimer, changer un mot de passe ou un moyen de paiement, partager un document d'identité ; une authentification forte récente au « oui »).
+5. **Le plancher de MEGGA** en v1 : oui ou non, quelles actions ([05-actions.md](05-actions.md)) ? **Tranché par Thomas le 26.11.2026 : oui, comme proposé** (payer, signer, supprimer, changer un mot de passe ou un moyen de paiement, partager un document d'identité ; une authentification forte récente au « oui » ; sans clé ni application, le code reçu par e-mail, décision de Julien du 29.11.2026, Q6 de l'audit).
 6. **La signature IA** des textes envoyés : réglage par défaut ([07-securite-conformite.md](07-securite-conformite.md)).
 7. **Le rôle de MEGGA** au sens du RGPD et la base légale pour les données des tiers ; l'AIPD.
 8. **MCP** : catalogue fermé ou serveurs ajoutés par le titulaire ?
