@@ -8,8 +8,11 @@ export type Mascotte = (typeof MASCOTTES)[number];
 /** La mascotte cochée d'avance à l'écran 1 (toile). */
 export const MASCOTTE_DEFAUT: Mascotte = "Nilo";
 
-/** Les écrans des questions, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), puis une question par écran. */
-export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6"] as const;
+/**
+ * Les écrans, dans l'ordre : 1 (choisir son clone), 1 bis (son avatar), une question par écran jusqu'à 6, puis 7 (le clone se
+ * construit) et 8 (votre clone est prêt).
+ */
+export const ETAPES = ["1", "1b", "2", "3", "4", "5", "6", "7", "8"] as const;
 export type Etape = (typeof ETAPES)[number];
 /** Le nombre de questions que la barre de progression compte (1 bis est la question 1). */
 export const QUESTIONS = 6;
@@ -168,19 +171,23 @@ export function lireReponses(brut: string | null | undefined): Reponses {
   return r;
 }
 
-/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1). */
-export function question(e: Etape): number {
-  return e === "1b" ? 1 : Number(e);
+/** Le numéro de la question d'un écran, pour la barre de progression (1 bis compte pour 1) ; null après les questions. */
+export function question(e: Etape): number | null {
+  const n = e === "1b" ? 1 : Number(e);
+  return n <= QUESTIONS ? n : null;
 }
 
-/** L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1. Après l'avatar, on revient au choix. */
+/**
+ * L'écran d'avant (la flèche de retour de la carte) ; aucun avant la question 1, ni une fois le clone en construction. Après
+ * l'avatar, on revient au choix.
+ */
 export function precedente(e: Etape): Etape | null {
-  if (e === "1") return null;
+  if (e === "1" || e === "7" || e === "8") return null;
   if (e === "1b" || e === "2") return "1";
   return ETAPES[ETAPES.indexOf(e) - 1];
 }
 
-/** L'écran d'après ; null après la dernière question codée. */
+/** L'écran d'après ; null après le dernier. */
 export function suivante(e: Etape): Etape | null {
   if (e === "1" || e === "1b") return "2";
   return ETAPES[ETAPES.indexOf(e) + 1] ?? null;
@@ -235,4 +242,80 @@ export const AVATAR = { cote: 512, poids: 400_000 } as const;
 /** Un avatar gardé : une image WebP, PNG ou JPEG encodée en base64, de poids raisonnable ; rien d'autre ne s'affiche. */
 export function avatarValide(v: unknown): v is string {
   return typeof v === "string" && v.length <= AVATAR.poids && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(v);
+}
+
+// La porte du clone (contrat écrit pour Thomas le 30.11.2026 : side-session-notes, lot6-contrat-porte-pour-thomas.md) : ce que
+// la console envoie à « Créer mon clone », et ce qu'elle relit de la construction et du clone. Rien de la porte n'arrive au
+// navigateur sans être relu champ par champ ; une forme inconnue ne s'affiche pas (Q10 : seulement ce que le clone fait).
+
+/** Les réponses telles que la porte les reçoit (POST /accueil/reponses) : une question passée n'envoie rien d'elle. */
+export function pourLaPorte(r: Reponses) {
+  const p = new Set(r.passees);
+  const si = <T>(n: number, v: T) => (p.has(n) ? undefined : v);
+  const sansVide = (v: string) => v.trim() || undefined;
+  return {
+    clone: "mascotte" in r.clone ? { mascotte: r.clone.mascotte } : { avatar: true, nom: r.clone.nom },
+    travail: si(2, sansVide(r.travail)),
+    corvees: si(3, r.corvees),
+    corveeAutre: si(3, sansVide(r.corveeAutre)),
+    outils: si(4, r.outils),
+    ecriture: si(5, { longueur: r.longueur, adresse: r.adresse, exemple: sansVide(r.exemple) }),
+    // Les limites partent toujours : passer la question 6 garde les trois limites sûres (passerRegles).
+    regles: r.regles,
+    regleAutre: si(6, sansVide(r.regleAutre)),
+    passees: r.passees,
+  };
+}
+
+/** Les étapes de la construction que l'écran 7 sait dire, dans l'ordre où la porte les donne. */
+export const CLES_CONSTRUCTION = ["reponses", "competences", "outils", "missions"] as const;
+export type CleConstruction = (typeof CLES_CONSTRUCTION)[number];
+export const ETATS_CONSTRUCTION = ["attente", "en_cours", "fait", "echec"] as const;
+export type EtapeConstruction = { cle: CleConstruction; etat: (typeof ETATS_CONSTRUCTION)[number]; nombre?: number; sur?: number };
+export type Construction = { etapes: EtapeConstruction[]; finie: boolean };
+export type MissionPrete = { id: number; description: string; avecAccord: boolean };
+
+const entier = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10_000 ? (v as number) : undefined);
+
+/** La construction lue à la porte (GET /accueil) ; null s'il n'y en a pas, ou si elle est illisible. */
+export function lireConstruction(v: unknown): Construction | null {
+  if (!v || typeof v !== "object") return null;
+  const c = v as Record<string, unknown>;
+  if (!Array.isArray(c.etapes)) return null;
+  const etapes: EtapeConstruction[] = [];
+  for (const e of c.etapes.slice(0, 10) as unknown[]) {
+    if (!e || typeof e !== "object") continue;
+    const x = e as Record<string, unknown>;
+    if (!(CLES_CONSTRUCTION as readonly unknown[]).includes(x.cle) || !(ETATS_CONSTRUCTION as readonly unknown[]).includes(x.etat)) continue;
+    if (etapes.some((y) => y.cle === x.cle)) continue;
+    const nombre = entier(x.nombre);
+    const sur = entier(x.sur);
+    etapes.push({ cle: x.cle as CleConstruction, etat: x.etat as EtapeConstruction["etat"], ...(nombre === undefined ? {} : { nombre }), ...(sur === undefined ? {} : { sur }) });
+  }
+  return { etapes, finie: c.finie === true && etapes.every((e) => e.etat === "fait") };
+}
+
+/** Les missions prêtes (GET /accueil, champ missions), écrites par le clone ; trente au plus. */
+export function lireMissions(v: unknown): MissionPrete[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .flatMap((m: unknown) => {
+      if (!m || typeof m !== "object") return [];
+      const x = m as Record<string, unknown>;
+      const id = Number(x.id);
+      const description = typeof x.description === "string" ? x.description.trim().slice(0, 300) : "";
+      return Number.isInteger(id) && id > 0 && description ? [{ id, description, avecAccord: x.avecAccord === true }] : [];
+    })
+    .slice(0, 30);
+}
+
+/** L'identité du clone (GET /profil) : une mascotte, ou un avatar avec son prénom. Zephi à défaut (toile, lot 5). */
+export type Profil = { nom: string; mascotte: Mascotte | null; avatar: boolean };
+export const PROFIL_DEFAUT: Profil = { nom: "Zephi", mascotte: "Zephi", avatar: false };
+export function lireProfil(v: unknown): Profil {
+  if (!v || typeof v !== "object") return PROFIL_DEFAUT;
+  const p = v as Record<string, unknown>;
+  if (estMascotte(p.mascotte)) return { nom: p.mascotte, mascotte: p.mascotte, avatar: false };
+  const nom = texte(p.nom, LIMITES.nom).trim();
+  return p.avatar === true && nom ? { nom, mascotte: null, avatar: true } : PROFIL_DEFAUT;
 }

@@ -48,6 +48,22 @@ import sceneZephi3 from "./images/scene-zephi-3.webp";
 import sceneZephi4 from "./images/scene-zephi-4.webp";
 import sceneZephi5 from "./images/scene-zephi-5.webp";
 import sceneZephi6 from "./images/scene-zephi-6.webp";
+import sceneNilo7 from "./images/scene-nilo-7.webp";
+import sceneNilo8 from "./images/scene-nilo-8.webp";
+import sceneMimo7 from "./images/scene-mimo-7.webp";
+import sceneMimo8 from "./images/scene-mimo-8.webp";
+import sceneLumo7 from "./images/scene-lumo-7.webp";
+import sceneLumo8 from "./images/scene-lumo-8.webp";
+import sceneBrio7 from "./images/scene-brio-7.webp";
+import sceneBrio8 from "./images/scene-brio-8.webp";
+import sceneKumo7 from "./images/scene-kumo-7.webp";
+import sceneKumo8 from "./images/scene-kumo-8.webp";
+import sceneTilo7 from "./images/scene-tilo-7.webp";
+import sceneTilo8 from "./images/scene-tilo-8.webp";
+import sceneOuma7 from "./images/scene-ouma-7.webp";
+import sceneOuma8 from "./images/scene-ouma-8.webp";
+import sceneZephi7 from "./images/scene-zephi-7.webp";
+import sceneZephi8 from "./images/scene-zephi-8.webp";
 
 // Les mascottes de l'onboarding, telles que la toile les pose (« Logiciel du clone », page Onboarding, table MASCOTTES des
 // écrans O2 à O8 et T2 à T8) : un visage par mascotte pour le choix de l'écran 1, puis, à chaque question, une scène propre à
@@ -130,4 +146,32 @@ export const SCENES: Record<Mascotte, Partial<Record<number, Scene>>> = {
     5: { image: sceneZephi5, ordi: { l: 320, t: -221, d: "-12px", socle: 229 }, tel: { l: 205, t: -141, d: "-8px", socle: 146 } },
     6: { image: sceneZephi6, ordi: { l: 170, t: -293, d: "24px", socle: 301 }, tel: { l: 109, t: -187, d: "15px", socle: 192 } },
   },
+};
+
+/**
+ * L'écran 7 (le clone se construit) : la scène au-dessus de la carte, centrée sur elle sauf exception (Zephi s'étire à côté
+ * de la carte, à droite ; sur téléphone, au-dessus), et la marge qu'elle demande au-dessus de la carte.
+ */
+export type Pose7 = { l: number; t: number; g: string; d: string; centre: boolean; socle: number };
+export const SCENES_7: Record<Mascotte, { image: StaticImageData; ordi: Pose7; tel: Pose7 }> = {
+  Nilo: { image: sceneNilo7, ordi: { l: 320, t: -282, g: "50%", d: "auto", centre: true, socle: 290 }, tel: { l: 205, t: -180, g: "50%", d: "auto", centre: true, socle: 185 } },
+  Mimo: { image: sceneMimo7, ordi: { l: 320, t: -316, g: "50%", d: "auto", centre: true, socle: 322 }, tel: { l: 205, t: -202, g: "50%", d: "auto", centre: true, socle: 206 } },
+  Lumo: { image: sceneLumo7, ordi: { l: 230, t: -284, g: "50%", d: "auto", centre: true, socle: 292 }, tel: { l: 147, t: -182, g: "50%", d: "auto", centre: true, socle: 187 } },
+  Brio: { image: sceneBrio7, ordi: { l: 330, t: -242, g: "50%", d: "auto", centre: true, socle: 292 }, tel: { l: 211, t: -155, g: "50%", d: "auto", centre: true, socle: 187 } },
+  Kumo: { image: sceneKumo7, ordi: { l: 300, t: -290, g: "50%", d: "auto", centre: true, socle: 298 }, tel: { l: 192, t: -185, g: "50%", d: "auto", centre: true, socle: 191 } },
+  Tilo: { image: sceneTilo7, ordi: { l: 190, t: -315, g: "50%", d: "auto", centre: true, socle: 322 }, tel: { l: 121, t: -201, g: "50%", d: "auto", centre: true, socle: 206 } },
+  Ouma: { image: sceneOuma7, ordi: { l: 230, t: -154, g: "60%", d: "auto", centre: true, socle: 160 }, tel: { l: 147, t: -98, g: "60%", d: "auto", centre: true, socle: 102 } },
+  Zephi: { image: sceneZephi7, ordi: { l: 180, t: -40, g: "calc(100% + 16px)", d: "auto", centre: false, socle: 0 }, tel: { l: 100, t: -222, g: "auto", d: "14px", centre: false, socle: 230 } },
+};
+
+/** L'écran 8 (votre clone est prêt) : la scène au-dessus du titre, de hauteur fixe, et son décalage à gauche. */
+export const SCENES_8: Record<Mascotte, { image: StaticImageData; ordi: number; tel: number }> = {
+  Nilo: { image: sceneNilo8, ordi: -18, tel: -12 },
+  Mimo: { image: sceneMimo8, ordi: -18, tel: -12 },
+  Lumo: { image: sceneLumo8, ordi: -18, tel: -12 },
+  Brio: { image: sceneBrio8, ordi: -18, tel: -12 },
+  Kumo: { image: sceneKumo8, ordi: -24, tel: -15 },
+  Tilo: { image: sceneTilo8, ordi: -10, tel: -6 },
+  Ouma: { image: sceneOuma8, ordi: -24, tel: -15 },
+  Zephi: { image: sceneZephi8, ordi: -20, tel: -13 },
 };

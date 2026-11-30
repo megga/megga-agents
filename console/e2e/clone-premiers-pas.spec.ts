@@ -213,10 +213,76 @@ test("les six questions, gardées d'un écran à l'autre", async ({ page }) => {
     regleAutre: "Jamais après 20 heures",
     passees: [],
   });
-  // « Passer » la question 6 garde les limites sûres, sans fenêtre.
+  // 7. Le clone se construit. La porte de ces essais n'a pas encore les routes de la construction (contrat écrit pour Thomas,
+  // 30.11.2026) : ses réponses sont jouées ici, du côté du navigateur, telles que le contrat les décrit.
+  const envoyees: unknown[] = [];
+  let lectures = 0;
+  let repris = false;
+  const fait = (cle: string, x = {}) => ({ cle, etat: "fait", ...x });
+  const etat = () => {
+    lectures++;
+    if (!repris && lectures < 3) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "en_cours", nombre: 1, sur: 2 }, { cle: "missions", etat: "attente" }], finie: false };
+    if (!repris) return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), { cle: "outils", etat: "echec" }, { cle: "missions", etat: "attente" }], finie: false };
+    return { etapes: [fait("reponses", { nombre: 5, sur: 6 }), fait("outils", { nombre: 2 }), fait("missions")], finie: true };
+  };
+  const missions = [
+    { id: 11, description: "Préparer et envoyer les devis demandés", avecAccord: true },
+    { id: 12, description: "Préparer mes notes de frais", avecAccord: false },
+  ];
+  await page.route("**/api/clone/premiers-pas", async (route) => {
+    if (route.request().method() === "POST") envoyees.push(route.request().postDataJSON());
+    await route.fulfill({ json: { termine: false, construction: etat(), missions } });
+  });
+  await page.route("**/api/clone/premiers-pas/reprendre", async (route) => {
+    repris = true;
+    await route.fulfill({ json: { ok: true } });
+  });
+  const retirees: unknown[] = [];
+  await page.route("**/api/clone/portrait", async (route) => {
+    retirees.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true } });
+  });
+  let termine = false;
+  await page.route("**/api/clone/premiers-pas/terminer", async (route) => {
+    termine = true;
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  // « Passer » la question 6 garde les limites sûres, sans fenêtre, et le clone se construit.
   await page.getByRole("button", { name: "Passer" }).click();
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=7`);
+  await expect(titre(page)).toHaveText("Zephi se construit");
+  await expect(barre(page)).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("5 sur 6");
+  await capture(page, "premiers-pas-7");
+  // 7 bis. L'échec se dit sur sa ligne ; « Réessayer » reprend.
+  await expect(page.getByRole("listitem").filter({ hasText: "Ses outils" })).toContainText("Échec");
+  await expect(page.getByText("Ses compétences")).toHaveCount(0);
+  await capture(page, "premiers-pas-7b");
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  // Les réponses sont parties une fois, telles que le contrat les décrit.
+  expect(envoyees).toHaveLength(1);
+  expect(envoyees[0]).toMatchObject({ reponses: { clone: { mascotte: "Zephi" }, regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "", passees: [6] } });
+
+  // 8. Votre clone est prêt : les missions écrites par le clone, « Avec votre accord », les outils choisis, « Entrer ».
+  await expect(page).toHaveURL(`${APP}/clone/premiers-pas?etape=8`, { timeout: 10_000 });
+  await expect(titre(page)).toHaveText("Camille, voici Zephi, votre clone");
+  await expect(page.getByText("Avec votre accord")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Notion" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Stripe" })).toBeVisible();
+  await capture(page, "premiers-pas-8");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "premiers-pas-8-tel");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Retirer « Préparer mes notes de frais »" }).click();
+  await expect(page.getByText("Préparer mes notes de frais")).toHaveCount(0);
+  expect(retirees).toEqual([{ genre: "mission", id: 12, supprimer: true }]);
+  await page.getByRole("button", { name: "Entrer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
-  expect(await lire()).toMatchObject({ regles: ["envoyer_message", "payer", "supprimer"], regleAutre: "", passees: [6] });
+  expect(termine).toBe(true);
+  // Les réponses ont servi : le navigateur n'en garde rien.
+  expect(await lire()).toBeNull();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 
   // L'avatar choisi devient le clone : une image et son prénom.
   await page.goto(`${APP}/clone/premiers-pas?etape=1b`);

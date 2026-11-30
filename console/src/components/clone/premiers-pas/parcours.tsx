@@ -21,8 +21,11 @@ import {
   type Reponses,
   suivante,
 } from "@/lib/clone-premiers-pas";
+import { TC } from "@/lib/textes-clone";
 import { Cadre } from "./cadre";
+import { Construire, type EtatConstruction } from "./construction";
 import { Outils } from "./outils";
+import { Pret } from "./pret";
 import { Avatar, ChoixClone, Corvees, Ecriture, Regles, Travail } from "./questions";
 import { SCENES } from "./scenes";
 
@@ -92,7 +95,12 @@ function reculer(e: Etape) {
   prevenir();
 }
 
-export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisateur: string }) {
+export function PremiersPas({ prenom, utilisateur, construction }: {
+  prenom: string;
+  utilisateur: string;
+  /** Où en est la construction à la porte : déjà partie (7), finie (8), ou pas encore (null). Elle prime sur le navigateur. */
+  construction: "7" | "8" | null;
+}) {
   const router = useRouter();
   const brut = useGarde(cleReponses(utilisateur));
   const image = useGarde(cleAvatar(utilisateur));
@@ -100,7 +108,12 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
   const stocke = useMemo(() => lireReponses(brut), [brut]);
   const avatar = useMemo(() => (avatarValide(image) ? image : null), [image]);
   // L'écran : celui de l'adresse (Précédent, Suivant), sinon la dernière question ouverte, où l'on reprend.
-  const etape = etapeDe(new URLSearchParams(adresse ?? "").get("etape")) ?? stocke.etape;
+  const apres = (e: Etape) => e === "7" || e === "8";
+  const demandee = etapeDe(new URLSearchParams(adresse ?? "").get("etape")) ?? stocke.etape;
+  // La construction ne s'ouvre qu'après « Créer mon clone » : une adresse qui y mène plus tôt reste à la dernière question.
+  const lue = apres(demandee) && !apres(stocke.etape) && !construction ? stocke.etape : demandee;
+  // Une construction déjà partie (un autre appareil, un rechargement) : plus de questions, l'écran de la construction.
+  const etape: Etape = construction === "8" ? "8" : construction === "7" && !apres(lue) ? "7" : lue;
   const pret = brut !== undefined && adresse !== undefined;
 
   // À l'ouverture : rien d'un autre compte ne reste dans ce navigateur, ni des réponses de plus de trente jours.
@@ -162,7 +175,9 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
   };
 
   const mascotte = "mascotte" in r.clone ? r.clone.mascotte : null;
-  const scene = mascotte ? SCENES[mascotte][question(etape)] : undefined;
+  const numero = question(etape);
+  const scene = mascotte && numero ? SCENES[mascotte][numero] : undefined;
+  const nom = "mascotte" in r.clone ? r.clone.mascotte : r.clone.nom;
 
   let ecran: React.ReactNode;
   switch (etape) {
@@ -262,10 +277,55 @@ export function PremiersPas({ prenom, utilisateur }: { prenom: string; utilisate
       );
       break;
     }
-  }
+    case "7":
+      ecran = (
+        <Construire
+          nom={nom}
+          mascotte={mascotte}
+          avatar={"avatar" in r.clone ? avatar : null}
+          // Les réponses partent une fois : pas si la porte a déjà sa construction.
+          envoyer={
+            construction
+              ? null
+              : async () => {
+                  const x = await fetch("/api/clone/premiers-pas", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ reponses: r, ...("avatar" in r.clone ? { avatar } : {}) }),
+                  }).catch(() => null);
+                  return x?.ok ? ((await x.json().catch(() => null)) as EtatConstruction | null) : null;
+                }
+          }
+          pret={() => avancer(r, "8")}
+        />
+      );
+      break;
+    case "8":
+      ecran = (
+        <Pret
+          prenom={prenom}
+          nom={nom}
+          mascotte={mascotte}
+          avatar={"avatar" in r.clone ? avatar : null}
+          outils={r.outils}
+          entrer={async () => {
+            const x = await fetch("/api/clone/premiers-pas/terminer", { method: "POST" }).catch(() => null);
+            if (!x?.ok) return TC.erreurGenerale;
+            // Les réponses ont servi : rien ne reste dans le navigateur. Une vraie navigation vers le logiciel.
+            try {
+              oublierPremiersPas(localStorage);
+            } catch {
+              // le stockage refusé : rien n'y était gardé
+            }
+            window.location.replace("/clone");
+            return null;
+          }}
+        />
+      );
+      break;  }
 
   return (
-    <Cadre question={question(etape)}>
+    <Cadre question={numero}>
       {/* Une clé par écran : chaque question part de son propre état (le champ, l'image, l'erreur). */}
       <div key={etape} className="contents">
         {ecran}

@@ -1,0 +1,61 @@
+import { origineAdmise } from "@/lib/admin/garde";
+import { auClone, RefusPorte } from "@/lib/clone";
+import { avatarValide, lireConstruction, lireMissions, lireReponses, pourLaPorte } from "@/lib/clone-premiers-pas";
+import { titulaireDe } from "@/lib/clone-session";
+import { TC } from "@/lib/textes-clone";
+
+// L'onboarding du clone (lot 6) et la porte : « Créer mon clone » envoie les réponses gardées dans le navigateur, en une fois
+// (POST /accueil/reponses, et l'avatar avant elles), puis l'écran 7 suit la construction (GET /accueil). Contrat écrit pour
+// Thomas le 30.11.2026 ; tout ce qui revient de la porte est relu champ par champ avant d'aller au navigateur.
+
+const SANS_CACHE = { "cache-control": "no-store" };
+const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: SANS_CACHE });
+
+export type EtatPremiersPas = { termine: boolean; construction: ReturnType<typeof lireConstruction>; missions: ReturnType<typeof lireMissions> };
+
+/** Où en est la construction du clone, telle que l'écran 7 la montre. */
+async function etat(titulaire: string): Promise<EtatPremiersPas> {
+  const a = await auClone<Record<string, unknown>>(titulaire, "/accueil");
+  return { termine: a.termine === true, construction: lireConstruction(a.construction), missions: lireMissions(a.missions) };
+}
+
+export async function GET(requete: Request): Promise<Response> {
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  try {
+    return Response.json(await etat(t.lien.titulaire), { headers: SANS_CACHE });
+  } catch (e) {
+    console.error("construction du clone :", e instanceof RefusPorte ? e.statut : "panne");
+    return refus(503);
+  }
+}
+
+export async function POST(requete: Request): Promise<Response> {
+  if (!origineAdmise(requete)) return refus(403);
+  const t = await titulaireDe(requete);
+  if (!t) return refus(401);
+  const c = (await requete.json().catch(() => null)) as { reponses?: unknown; avatar?: unknown } | null;
+  if (!c || !c.reponses || typeof c.reponses !== "object") return refus(400, TC.erreurChamps);
+  // Les réponses relues comme le navigateur les relit : seulement des valeurs permises.
+  const r = lireReponses(JSON.stringify(c.reponses));
+  const avecAvatar = "avatar" in r.clone;
+  if (avecAvatar && !avatarValide(c.avatar)) return refus(400, TC.erreurChamps);
+  try {
+    if (avecAvatar) {
+      const [entete, base64] = (c.avatar as string).split(",");
+      await auClone(t.lien.titulaire, "/profil/avatar", { image: base64, type: entete.slice(5, entete.indexOf(";")) }, process.env, 20_000, "PUT");
+    }
+    await auClone(t.lien.titulaire, "/accueil/reponses", pourLaPorte(r));
+  } catch (e) {
+    // Déjà envoyées (un deuxième clic, un autre onglet) : la construction suit son cours, l'écran la relit.
+    if (!(e instanceof RefusPorte && e.statut === 409)) {
+      console.error("réponses de l'onboarding :", e instanceof RefusPorte ? e.statut : "panne");
+      return e instanceof RefusPorte && e.statut === 400 ? refus(400, /secret/.test(e.message) ? TC.erreurSecret : TC.erreurChamps) : refus(503);
+    }
+  }
+  try {
+    return Response.json(await etat(t.lien.titulaire), { headers: SANS_CACHE });
+  } catch {
+    return refus(503);
+  }
+}

@@ -1,9 +1,9 @@
 import { Panne } from "@/components/clone/etats";
-import { CLONE } from "@/components/clone/mascotte";
 import { EnTeteConversation } from "@/components/clone/fil";
 import { auClone } from "@/lib/clone";
 import type { EtatAccueil } from "@/lib/clone-accueil";
 import { gardeClone } from "@/lib/clone-garde";
+import { profilDuClone } from "@/lib/clone-profil";
 import { ID_OUTIL } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
 import { AccueilClone } from "./accueil";
@@ -34,6 +34,10 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
   );
 }
 
-export const metadata = { title: CLONE.nom };
+/** Le nom du clone dans l'onglet : celui choisi à l'onboarding. */
+export async function generateMetadata() {
+  const e = await gardeClone();
+  return { title: (await profilDuClone(e.lien.titulaire)).nom };
+}
 
 export const instant = false;
