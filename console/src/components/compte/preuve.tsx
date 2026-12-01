@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FENETRE, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin/gestes-dossier";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
@@ -210,7 +211,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
     try {
       const r = await fetch("/api/clone/preuve", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...enteteCompte() },
         body: JSON.stringify({ geste: "envoyer", ...(motif === "ouverture" ? {} : { renvoyer: true }) }),
         signal: AbortSignal.timeout(20_000),
       });
@@ -276,7 +277,7 @@ function Corps({ h, facteurs, secoursPermis, parCourriel, sansFacteur, sous, occ
       if (etape === "mail") {
         const r = await fetch("/api/clone/preuve", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...enteteCompte() },
           body: JSON.stringify({ geste: "verifier", code: v }),
           signal: AbortSignal.timeout(20_000),
         });

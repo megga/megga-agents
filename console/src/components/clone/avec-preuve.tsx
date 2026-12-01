@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
@@ -15,7 +16,7 @@ export function useAvecPreuve(facteurs: Facteurs) {
   const [apres, setApres] = useState<(() => Promise<void>) | null>(null);
 
   async function poster(url: string, corps: unknown, refaire: () => Promise<void>): Promise<Response | null> {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) });
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) });
     if (r.ok) return r;
     const c = (await r.json().catch(() => ({}))) as { erreur?: string; preuve?: boolean };
     if (r.status === 403 && c.preuve) {

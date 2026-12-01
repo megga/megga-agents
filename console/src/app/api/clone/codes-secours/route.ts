@@ -1,11 +1,12 @@
 import { generateRandomString, symmetricEncrypt } from "better-auth/crypto";
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe } from "@/lib/clone";
 import type { Base } from "@/lib/donnees/base";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { renouvellementPermis } from "@/lib/clone-code";
+import { sessionDuCompte } from "@/lib/clone-session";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
@@ -54,7 +55,7 @@ async function renouveler(b: Base, utilisateur: string): Promise<string[]> {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return repondre(403, { erreur: TC.erreurGenerale });
-  const s = (await sessionDe(requete)) as Session | null;
+  const s = (await sessionDuCompte(requete)) as Session | null;
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return repondre(401, { erreur: TC.erreurGenerale });
   const c = (await requete.json().catch(() => null)) as { geste?: unknown } | null;

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
@@ -25,7 +26,7 @@ type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: stri
  * compte pour la page (sinon « plus anciens » disparaîtrait, ou la remontée tournerait sur place).
  */
 async function lire(avant?: number | string): Promise<{ l: Echange[]; plein: boolean; premier: number | string | null } | null> {
-  const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store" }).catch(() => null);
+  const r = await fetch(`/api/clone/conversation${avant ? `?avant=${avant}` : ""}`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   if (!r?.ok) return null;
   const brut = ((await r.json().catch(() => null)) as { echanges: (Echange & { cartes?: unknown })[] } | null)?.echanges;
   if (!brut) return null;
@@ -214,7 +215,7 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
     enAttente.current.set(local, { t, connu });
     setAttend(true);
     setAnnonce(TC.enAttente);
-    const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte: t }) }).catch(() => null);
+    const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ texte: t }) }).catch(() => null);
     const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown } | null;
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le

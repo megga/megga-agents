@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
 import { useAllerDansReglages } from "@/components/clone/reglages";
 import { BOUTON, CHAMP, ETIQUETTE } from "@/components/clone/styles";
@@ -41,7 +42,7 @@ export function ChangerAdresse({ actuelle, facteurs }: { actuelle: string; facte
     setEnvoi(true);
     setErreur(null);
     try {
-      const r = await fetch("/api/clone/adresse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) });
+      const r = await fetch("/api/clone/adresse", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) });
       if (r.ok) return r;
       const c = (await r.json().catch(() => ({}))) as { erreur?: string; preuve?: boolean };
       if (r.status === 403 && c.preuve) {
