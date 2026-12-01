@@ -358,6 +358,26 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Un achat de crédits remboursé par l'équipe (lot 3 de l'audit, 3.6) : `credits` quittent les achetés, au plus ce qu'il en
+   * reste, une seule fois par avoir. Rend la jauge relue.
+   */
+  async retirerAchetes(avoir: string, credits: number) {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(credits) || credits <= 0 || credits > 100_000) throw new Error("crédits invalides");
+      const k = `retrait:${avoir}`;
+      if (!m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", k)) {
+        m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
+        m.periode();
+        m.poser("credits_achetes", Math.max(0, Number(m.reglage("credits_achetes") ?? 0) - credits));
+        m.compter("credits_retires_remboursement", credits);
+      }
+      return m.jauge();
+    });
+  }
+
   /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
   async annoncerFilleul(filleul: string): Promise<boolean> {
     return parrainage.offrir(this.m, `parrainage:${filleul}:inscrit`, 0, "inscrit");

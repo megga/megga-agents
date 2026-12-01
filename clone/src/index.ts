@@ -391,8 +391,9 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
     return reponse({ etat });
   }
-  // L'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : le lire (abonnement, crédits,
-  // factures), rembourser une facture par un avoir, offrir des crédits, le lien de son portail de Stripe.
+  // L'argent des clones pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : la grille, l'argent d'un titulaire
+  // (abonnement, crédits, factures), rembourser une facture par un avoir, offrir des crédits, le lien de son portail de Stripe.
+  if (r.method === "GET" && chemin === "/interne/admin/grille") return reponse(argent.grille());
   if (r.method === "GET" && chemin === "/interne/admin/argent") {
     const a = await argent.lire(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
     return a ? reponse(a) : erreur("titulaire introuvable", 404);

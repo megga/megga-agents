@@ -151,6 +151,31 @@ describe("l'argent d'un titulaire pour l'équipe, paiement coupé (lot 3 de l'au
     expect((await appel("/interne/admin/portail", { jeton: ADMIN, corps: { titulaire: a.titulaire } })).statut).toBe(409);
   });
 
+  it("la grille des clones, de commun/offres.ts", async () => {
+    expect((await appel("/interne/admin/grille")).statut).toBe(401);
+    expect((await appel("/interne/admin/grille", { jeton: ADMIN })).corps).toEqual({
+      prix: { plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } },
+      credits: { plus: 400, pro: 2000, ultra: 4500 },
+      essai: { jours: 14, credits: 50 },
+      prixCredit: { plus: 60, pro: 55, ultra: 50 },
+      paquets: [100, 500, 1000],
+    });
+  });
+
+  it("une offre « aucune » (née en paiement ouvert, le paiement recoupé) : la clôture compte ses 25 crédits gratuits, les offerts restent", async () => {
+    const a = await inscrire("adm-argent3@exemple.fr");
+    const stub = await instanceDe(env, a.titulaire, "europe");
+    await runInDurableObject(stub, async (_i, etat) => {
+      etat.storage.sql.exec("UPDATE reglages SET valeur = 'aucune' WHERE cle = 'offre'");
+    });
+    await appel("/interne/admin/credits", { jeton: ADMIN, corps: { titulaire: a.titulaire, credits: 100, cle: `don-${crypto.randomUUID()}` } });
+    await runInDurableObject(stub, async (_i, etat) => {
+      etat.storage.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('credits_utilises', '25') ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur");
+      etat.storage.sql.exec("UPDATE reglages SET valeur = '2000-01' WHERE cle = 'periode'");
+    });
+    expect((await appel(`/interne/admin/argent?id=${a.titulaire}`, { jeton: ADMIN })).corps.abonnement.credits.offerts).toBe(100);
+  });
+
   it("offrir des crédits : 50, 100 ou 500, une fois par clé, qui ne périment pas ; un clone à court reprend", async () => {
     const a = await inscrire("adm-argent2@exemple.fr");
     const cle = `don-${crypto.randomUUID()}`;

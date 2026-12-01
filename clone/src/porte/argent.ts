@@ -1,12 +1,15 @@
 // L'argent d'un titulaire vu de l'équipe de MEGGA (lot 3 de l'audit, 3.6 ; toile v282, C-Clients, onglet Argent). La console
 // de l'équipe appelle ces gestes avec la clé d'administration (routes /interne/admin/…, index.ts) ; elle décide qui peut les
 // faire, garde le motif et l'accord de Thomas au-delà de 50, et note chaque geste à son journal. Ici :
-//  - lire : l'abonnement et les crédits de l'instance, les factures de Stripe et leurs avoirs (en lecture) ;
-//  - rembourser : un avoir de Stripe sur une facture payée, jamais au-delà de ce qui reste payé, une fois par clé ;
+//  - lire : l'abonnement et les crédits de l'instance, les factures de Stripe et leurs avoirs (en lecture, des nombres : ni
+//    l'adresse publique d'une facture, ni rien de ce que la page de Stripe montre du titulaire) ;
+//  - rembourser : un avoir de Stripe sur une facture payée, jamais au-delà de ce qui reste payé, une fois par clé (la clé est
+//    gardée sur l'avoir : Stripe oublie la sienne après 24 heures) ; rembourser un achat de crédits retire ces crédits ;
 //  - offrir des crédits : le geste commercial, des crédits qui ne périment pas, une fois par clé ;
 //  - le portail : un lien vers le portail de Stripe du titulaire, que l'équipe lui envoie.
 // Jamais de prix changé, de facture effacée ni de TVA touchée (Q2).
 
+import { ESSAI, OFFRES, PAQUETS, PAYANTES, PRIX, PRIX_CREDIT_MILLIEMES } from "../../commun/offres";
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
 import { console_, fiche, idsDe, RefusPaiement } from "./paiement";
@@ -36,8 +39,6 @@ export type Facture = {
   /** Ce qui a déjà été rendu, en centimes. */
   rembourse: number;
   avoirs: Avoir[];
-  /** La facture sur la page de Stripe. */
-  url: string | null;
 };
 
 type ObjetFacture = {
@@ -52,7 +53,6 @@ type ObjetFacture = {
   attempt_count?: number;
   status_transitions?: { paid_at?: number | null };
   metadata?: Record<string, string>;
-  hosted_invoice_url?: string | null;
   customer?: string | null;
 };
 
@@ -62,7 +62,6 @@ type ObjetAvoir = {
   amount?: number;
   created?: number;
   status?: string;
-  memo?: string | null;
   metadata?: Record<string, string>;
   lines?: { data?: { description?: string | null }[] };
 };
@@ -70,15 +69,17 @@ type ObjetAvoir = {
 const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : 0);
 
 /**
- * Les factures lisibles par l'équipe : payées (un montant), ou refusées par la banque (une tentative au moins). Les brouillons,
- * les factures annulées (un achat de crédits refusé) et celles à zéro (l'essai) ne disent rien d'utile et ne s'affichent pas.
+ * Les factures lisibles par l'équipe : payées (un montant), ou refusées par la banque (une tentative au moins), les 24 plus
+ * récentes. Les brouillons, les factures annulées (un achat de crédits refusé), celles à zéro (l'essai) et les tranches de
+ * l'usage (10 crédits chacune, des dizaines par mois : elles cacheraient l'abonnement) ne s'affichent pas.
  */
 export function lireFactures(factures: ObjetFacture[], avoirs: ObjetAvoir[]): Facture[] {
   const parFacture = new Map<string, Avoir[]>();
   for (const a of avoirs) {
     const f = typeof a.invoice === "string" ? a.invoice : a.invoice?.id;
     if (!f || a.status === "void") continue;
-    const motif = a.metadata?.motif || a.lines?.data?.[0]?.description || a.memo || null;
+    // Le motif de l'équipe, sinon le libellé de la ligne (« Mois non commencés ») ; jamais le mémo, un texte libre du tableau de bord.
+    const motif = a.metadata?.motif || a.lines?.data?.[0]?.description || null;
     parFacture.set(f, [...(parFacture.get(f) ?? []), { id: a.id, montant: a.amount ?? 0, le: ms(a.created), motif }]);
   }
   const l: Facture[] = [];
@@ -88,6 +89,7 @@ export function lireFactures(factures: ObjetFacture[], avoirs: ObjetAvoir[]): Fa
     const payee = f.status === "paid" && (f.amount_paid ?? 0) > 0;
     const refusee = (f.status === "open" || f.status === "uncollectible") && (f.attempt_count ?? 0) > 0 && (f.amount_due ?? 0) > 0;
     if (!payee && !refusee) continue;
+    if (f.metadata?.usage === "clone-credits" && f.metadata.genre === "usage") continue;
     const credits = f.metadata?.usage === "clone-credits" ? Number(f.metadata.credits) : NaN;
     l.push({
       id: f.id,
@@ -99,15 +101,27 @@ export function lireFactures(factures: ObjetFacture[], avoirs: ObjetAvoir[]): Fa
       credits: Number.isInteger(credits) && credits > 0 ? credits : null,
       rembourse: f.post_payment_credit_notes_amount ?? 0,
       avoirs: (parFacture.get(f.id) ?? []).sort((x, y) => x.le - y.le),
-      url: f.hosted_invoice_url ?? null,
     });
   }
-  return l.sort((x, y) => y.le - x.le);
+  return l.sort((x, y) => y.le - x.le).slice(0, 24);
+}
+
+/** Les objets d'un client chez Stripe, les plus récents d'abord : trois pages de cent au plus. */
+async function pages<T extends { id: string }>(env: Env, chemin: string, client: string): Promise<T[]> {
+  const tout: T[] = [];
+  let apres: string | undefined;
+  for (let i = 0; i < 3; i++) {
+    const p = await stripe<{ data: T[]; has_more?: boolean }>(env, "GET", chemin, { customer: client, limit: 100, starting_after: apres });
+    tout.push(...p.data);
+    if (!p.has_more || !p.data.length) break;
+    apres = p.data[p.data.length - 1].id;
+  }
+  return tout;
 }
 
 /**
  * L'argent d'un titulaire : le mode du paiement, l'abonnement et les crédits de l'instance (sa jauge), et ses factures chez
- * Stripe (les 24 dernières, avec leurs avoirs). null : titulaire introuvable. Les factures valent null quand Stripe ne répond
+ * Stripe (les 24 dernières qu'il lit, avec leurs avoirs). null : titulaire introuvable. Les factures valent null quand Stripe ne répond
  * pas (le reste se lit quand même), une liste vide sans client de Stripe dans le mode du titulaire.
  */
 export async function lire(env: Env, titulaire: string) {
@@ -120,11 +134,8 @@ export async function lire(env: Env, titulaire: string) {
   let factures: Facture[] | null = [];
   if (mode !== "coupe" && client) {
     try {
-      const [fs, as] = await Promise.all([
-        stripe<{ data: ObjetFacture[] }>(env, "GET", "/v1/invoices", { customer: client, limit: 24 }),
-        stripe<{ data: ObjetAvoir[] }>(env, "GET", "/v1/credit_notes", { customer: client, limit: 100 }),
-      ]);
-      factures = lireFactures(fs.data, as.data);
+      const [fs, as] = await Promise.all([pages<ObjetFacture>(env, "/v1/invoices", client), pages<ObjetAvoir>(env, "/v1/credit_notes", client)]);
+      factures = lireFactures(fs, as);
     } catch (e) {
       if (!(e instanceof PanneStripe)) throw e;
       console.log(JSON.stringify({ porte: "argent-factures-en-panne", statut: e.statut }));
@@ -160,27 +171,58 @@ export async function rembourser(env: Env, c: Record<string, unknown>) {
   const lue = client ? await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(facture)}`)) : null;
   // Une facture d'un autre client (d'un autre titulaire, ou d'une agence sur le même compte) n'existe pas ici.
   if (!lue || lue.customer !== client) throw new RefusPaiement("facture introuvable", 404);
+  const devise = lue.currency === "chf" ? "chf" : "eur";
+  // La même demande rejouée (une réponse perdue, une demande accordée le lendemain) : l'avoir déjà fait sous cette clé, gardée
+  // sur l'avoir, et non un second (la clé d'idempotence de Stripe ne vit que 24 heures).
+  const notes = await stripe<{ data: ObjetAvoir[] }>(env, "GET", "/v1/credit_notes", { invoice: facture, limit: 100 });
+  const deja = notes.data.find((n) => n.status !== "void" && n.metadata?.cle === c.cle);
+  if (deja) {
+    await retirerCredits(env, f, lue, deja.id, deja.amount ?? montant);
+    return { avoir: deja.id, montant: deja.amount ?? montant, devise, le: ms(deja.created) || Date.now() };
+  }
   if (lue.status !== "paid") throw new RefusPaiement("facture non payée", 409);
   const libre = (lue.amount_paid ?? 0) - (lue.post_payment_credit_notes_amount ?? 0);
   if (montant > libre) throw new RefusPaiement("montant au-delà du payé", 409, { reste: Math.max(0, libre) });
-  const avoir = await stripe<{ id: string; amount?: number; created?: number }>(
-    env,
-    "POST",
-    "/v1/credit_notes",
-    {
-      invoice: facture,
-      "lines[0][type]": "custom_line_item",
-      "lines[0][description]": MOTIFS_LISIBLES.has(motif) ? motif : "Remboursement",
-      "lines[0][quantity]": 1,
-      "lines[0][unit_amount]": montant,
-      refund_amount: montant,
-      ...(motif === "Double prélèvement" ? { reason: "duplicate" } : {}),
-      "metadata[usage]": "clone-remboursement",
-      "metadata[motif]": motif,
-    },
-    `clone-avoir-equipe-${c.cle}`,
-  );
-  return { avoir: avoir.id, montant, devise: lue.currency === "chf" ? "chf" : "eur", le: ms(avoir.created) || Date.now() };
+  let avoir: { id: string; created?: number };
+  try {
+    avoir = await stripe<{ id: string; created?: number }>(
+      env,
+      "POST",
+      "/v1/credit_notes",
+      {
+        invoice: facture,
+        "lines[0][type]": "custom_line_item",
+        "lines[0][description]": MOTIFS_LISIBLES.has(motif) ? motif : "Remboursement",
+        "lines[0][quantity]": 1,
+        "lines[0][unit_amount]": montant,
+        refund_amount: montant,
+        ...(motif === "Double prélèvement" ? { reason: "duplicate" } : {}),
+        "metadata[usage]": "clone-remboursement",
+        "metadata[motif]": motif,
+        "metadata[cle]": c.cle,
+      },
+      `clone-avoir-equipe-${c.cle}`,
+    );
+  } catch (e) {
+    // Stripe refuse l'avoir (un remboursement fait ailleurs, un litige, deux demandes en même temps) : un refus, pas une panne.
+    if (e instanceof PanneStripe && e.statut >= 400 && e.statut < 500 && ![401, 403, 429].includes(e.statut)) throw new RefusPaiement("remboursement refusé par Stripe", 409);
+    throw e;
+  }
+  await retirerCredits(env, f, lue, avoir.id, montant);
+  return { avoir: avoir.id, montant, devise, le: ms(avoir.created) || Date.now() };
+}
+
+/**
+ * Un achat de crédits remboursé : la part remboursée de ces crédits quitte les achetés (au plus ce qu'il en reste), une fois
+ * par avoir. Les crédits de l'abonnement et ceux de l'usage ne se retirent pas.
+ */
+async function retirerCredits(env: Env, f: { id: string; zone: string }, lue: ObjetFacture, avoir: string, montant: number): Promise<void> {
+  if (lue.metadata?.usage !== "clone-credits" || lue.metadata.genre === "usage") return;
+  const credits = Number(lue.metadata.credits);
+  const paye = lue.amount_paid ?? 0;
+  if (!Number.isInteger(credits) || credits <= 0 || paye <= 0) return;
+  const n = Math.min(credits, Math.ceil((credits * montant) / paye));
+  await (await instanceDe(env, f.id, f.zone)).retirerAchetes(avoir, n);
 }
 
 /**
@@ -212,4 +254,15 @@ export async function portail(env: Env, titulaire: string): Promise<{ url: strin
     locale: "fr",
   });
   return { url: s.url };
+}
+
+/** La grille des clones pour la page Argent de la console (Forfaits) : la source unique reste commun/offres.ts. */
+export function grille() {
+  return {
+    prix: PRIX,
+    credits: Object.fromEntries(PAYANTES.map((o) => [o, OFFRES[o].credits])),
+    essai: { jours: ESSAI.jours, credits: ESSAI.credits },
+    prixCredit: PRIX_CREDIT_MILLIEMES,
+    paquets: [...PAQUETS],
+  };
 }

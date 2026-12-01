@@ -152,7 +152,9 @@ export class Magasin {
       // coupé, l'offre comme avant. Ce qui a été pris au-delà des crédits compris et des recharges se retire des offerts, puis
       // des achetés, puis des tranches de l'usage (achetées seulement quand tout le reste était pris) ; le reste payé des
       // tranches rejoint les achetés (lot 3 de l'audit) : rien de payé ne périme.
-      const inclus = abonnement.paiementOuvert(this) ? Number(this.reglage("periode_inclus") ?? 0) : OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
+      // « aucune » (une naissance en paiement ouvert, le paiement recoupé depuis) compte comme « free », comme abonnement.limites.
+      const offre = (this.reglage("offre") ?? "free") as Offre;
+      const inclus = abonnement.paiementOuvert(this) ? Number(this.reglage("periode_inclus") ?? 0) : (OFFRES[offre === "aucune" ? "free" : offre] ?? OFFRES.free).credits;
       let pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0));
       const desOfferts = Math.min(offerts, pris);
       pris -= desOfferts;

@@ -7,8 +7,8 @@
 //  - POST /interne/admin/couper et /interne/admin/relancer { titulaire } : couper un clone (mis en pause, le titulaire ne
 //    peut pas le relancer, il est prévenu) ou le relancer. La console décide qui peut le faire (une personne pour couper,
 //    deux pour relancer) et note le geste à son journal ;
-//  - l'argent d'un titulaire (lot 3 de l'audit, 3.6, src/porte/argent.ts) : GET /interne/admin/argent?id=…, POST
-//    /interne/admin/rembourser, /interne/admin/credits et /interne/admin/portail ;
+//  - l'argent des clones (lot 3 de l'audit, 3.6, src/porte/argent.ts) : GET /interne/admin/grille et
+//    /interne/admin/argent?id=…, POST /interne/admin/rembourser, /interne/admin/credits et /interne/admin/portail ;
 //  - POST /interne/admin/reenvelopper { apres } : pendant une rotation de la clé de zone, réenvelopper la clé de 100
 //    titulaires (coupés compris), à partir d'un identifiant ; rend le suivant, null à la fin.
 

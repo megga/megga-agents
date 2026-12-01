@@ -399,8 +399,8 @@ type Facture = { id: string; amount_paid: number; post_payment_credit_notes_amou
 /**
  * Le remboursement d'un abonnement annuel arrêté (conditions § 10, décision F) : ce qui a été payé pour l'année en cours (la
  * facture de l'année et celles d'une montée au prorata), moins les mois commencés au prix mensuel, compté à la date de l'arrêt
- * de Stripe (jamais à l'heure où l'événement arrive). Un avoir par facture, du plus gros au plus petit ; une seule fois : un
- * avoir du clone déjà fait sur l'une d'elles arrête tout.
+ * de Stripe (jamais à l'heure où l'événement arrive), moins ce qui a déjà été rendu (tout avoir sur ces factures). Un avoir
+ * par facture, du plus gros au plus petit.
  */
 async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement): Promise<number> {
   if (a.rythme !== "an" || !a.debut) return 0;
@@ -409,11 +409,12 @@ async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement):
   const l = await stripe<{ data: Facture[] }>(env, "GET", "/v1/invoices", { subscription: a.id, status: "paid", limit: 100 });
   const factures = l.data.filter((f) => f.amount_paid > 0 && f.created * 1000 >= a.debut - 2 * JOUR).sort((x, y) => y.amount_paid - x.amount_paid);
   if (!factures.length) return 0;
-  // Ce qui a déjà été rendu pour l'année (un avoir passé avant une panne) : seul le reste est encore rendu.
+  // Ce qui a déjà été rendu pour l'année : un avoir de l'annuel passé avant une panne, et tout remboursement de l'équipe
+  // (lot 3 de l'audit, 3.6) ; seul le reste est encore rendu : l'année ne rend jamais plus que les mois non commencés.
   let deja = 0;
   for (const f of factures) {
-    const notes = await stripe<{ data: { amount?: number; metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
-    deja += notes.data.filter((n) => n.metadata?.usage === "clone-annuel").reduce((s, n) => s + (n.amount ?? 0), 0);
+    const notes = await stripe<{ data: { amount?: number; status?: string }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
+    deja += notes.data.filter((n) => n.status !== "void").reduce((s, n) => s + (n.amount ?? 0), 0);
   }
   const libre = (f: Facture) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0);
   let reste = Math.max(0, resteAnnuel(factures.reduce((s, f) => s + f.amount_paid, 0), PRIX[a.offre].mois, a.debut, arret) - deja);
