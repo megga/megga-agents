@@ -238,6 +238,12 @@ export default {
       return json(s);
     }
     if (r.method === "GET" && morceaux[1] === "payment_methods" && morceaux[2]) return etat.moyens[morceaux[2]] ? json(etat.moyens[morceaux[2]]) : erreur(404, "resource_missing");
+    // La recherche des factures, telle que la porte l'écrit : un client et un genre de métadonnée.
+    if (r.method === "GET" && chemin === "/v1/invoices/search") {
+      const client = /customer:"([^"]+)"/.exec(corps.query ?? "")?.[1];
+      const genre = /metadata\["genre"\]:"([^"]+)"/.exec(corps.query ?? "")?.[1];
+      return json({ data: Object.values(etat.factures).filter((f) => f.customer === client && f.metadata?.genre === genre).reverse().slice(0, Number(corps.limit ?? 10)) });
+    }
     if (r.method === "GET" && chemin === "/v1/invoices") {
       const l = Object.values(etat.factures).filter(
         (f) => (!corps.subscription || f.parent?.subscription_details?.subscription === corps.subscription) && (!corps.customer || f.customer === corps.customer) && (!corps.status || f.status === corps.status),

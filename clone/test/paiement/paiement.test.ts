@@ -905,6 +905,49 @@ describe("l'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6)", () =>
     expect((await argent(t.titulaire)).abonnement).toMatchObject({ achetes: 0, credits: { achetes: 0 } });
   });
 
+  it("des remboursements en plusieurs fois retirent la part des crédits arrondie une seule fois, jamais ceux d'un autre paquet", async () => {
+    const { t } = await abonneAvecAchat();
+    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 100, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(200);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(200);
+    const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);
+    for (const montant of [200, 200, 200]) expect((await rembourser({ titulaire: t.titulaire, facture: achat.id, montant, motif: "Rétractation" })).statut).toBe(200);
+    expect((await argent(t.titulaire)).abonnement.achetes).toBe(100);
+  });
+
+  it("Stripe qui répond 409 (la même clé encore en cours) sans avoir fait : une panne à refaire, pas un refus", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    await faux("/__panne", { methode: "POST", fin: "/v1/credit_notes", statut: 409 });
+    expect((await rembourser({ titulaire: t.titulaire, facture: facture.id, montant: 500, motif: "Rétractation" })).statut).toBe(502);
+  });
+
+  it("le libellé d'un avoir fait à la main dans le tableau de bord ne sort pas", async () => {
+    const { t } = await abonneAvecAchat();
+    const facture = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === null);
+    await env.STRIPE_API!.fetch("https://api.stripe.com/v1/credit_notes", {
+      method: "POST",
+      headers: { authorization: "Bearer rk_live_x", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ invoice: facture.id, refund_amount: "100", "lines[0][description]": "Geste pour camille@exemple.ch" }).toString(),
+    });
+    const lue = (await argent(t.titulaire)).factures.find((f: Json) => f.id === facture.id);
+    expect(lue.avoirs).toEqual([expect.objectContaining({ montant: 100, motif: null })]);
+  });
+
+  it("trois cents tranches de l'usage ne cachent ni l'abonnement ni le paquet", async () => {
+    const { t, sub } = await abonneAvecAchat();
+    for (let i = 0; i < 300; i++) {
+      const r = await env.STRIPE_API!.fetch("https://api.stripe.com/v1/invoices", {
+        method: "POST",
+        headers: { authorization: "Bearer rk_live_x", "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ customer: sub.customer, currency: "chf", "metadata[usage]": "clone-credits", "metadata[genre]": "usage", "metadata[credits]": "10" }).toString(),
+      });
+      const f = (await r.json()) as Json;
+      await faux(`/__facture/${f.id}`, { status: "paid", amount_paid: 60, attempt_count: 1 });
+    }
+    const l = (await argent(t.titulaire)).factures;
+    expect(l.map((f: Json) => f.credits).sort()).toEqual([100, null]);
+  });
+
   it("les tranches de l'usage ne chassent pas l'abonnement de la liste", async () => {
     const { t } = await abonneAvecAchat();
     const achat = (await argent(t.titulaire)).factures.find((f: Json) => f.credits === 100);

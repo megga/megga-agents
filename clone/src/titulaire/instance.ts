@@ -359,20 +359,23 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
-   * Un achat de crédits remboursé par l'équipe (lot 3 de l'audit, 3.6) : `credits` quittent les achetés, au plus ce qu'il en
-   * reste, une seule fois par avoir. Rend la jauge relue.
+   * Un achat de crédits remboursé par l'équipe (lot 3 de l'audit, 3.6) : pour cette facture, `total` crédits doivent avoir
+   * quitté les achetés ; seul l'écart avec ce qui a déjà été retiré pour elle part (au plus ce qu'il reste d'achetés). Rejoué,
+   * il ne retire rien de plus. Rend la jauge relue.
    */
-  async retirerAchetes(avoir: string, credits: number) {
+  async retirerAchetes(facture: string, total: number) {
     return this.enSerie(async () => {
       const m = this.m;
       m.titulaire;
-      if (!Number.isInteger(credits) || credits <= 0 || credits > 100_000) throw new Error("crédits invalides");
-      const k = `retrait:${avoir}`;
-      if (!m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", k)) {
-        m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
+      if (!Number.isInteger(total) || total < 0 || total > 100_000) throw new Error("crédits invalides");
+      const cle = `retrait_${facture}`;
+      const deja = Number(m.reglage(cle) ?? 0);
+      if (total > deja) {
         m.periode();
-        m.poser("credits_achetes", Math.max(0, Number(m.reglage("credits_achetes") ?? 0) - credits));
-        m.compter("credits_retires_remboursement", credits);
+        const achetes = Number(m.reglage("credits_achetes") ?? 0);
+        m.poser("credits_achetes", Math.max(0, achetes - (total - deja)));
+        m.poser(cle, total);
+        m.compter("credits_retires_remboursement", Math.min(achetes, total - deja));
       }
       return m.jauge();
     });
