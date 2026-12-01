@@ -71,10 +71,13 @@ export class RefusPorte extends Error {
   readonly statut: number;
   /** Le champ en cause, quand la porte le nomme (un refus 400). */
   readonly champ?: string;
-  constructor(statut: number, message: string, champ?: string) {
+  /** Un achat de crédits en panne, dont la porte sait que rien n'a été prélevé (une autre clé peut repartir). */
+  readonly rienPreleve: boolean;
+  constructor(statut: number, message: string, champ?: string, rienPreleve = false) {
     super(message);
     this.statut = statut;
     this.champ = champ;
+    this.rienPreleve = rienPreleve;
   }
 }
 
@@ -212,8 +215,8 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
  * la garde dans la session qu'elle rend (forte_le), et en exige moins de 10 minutes au plancher : valider un engagement
  * (payer, signer, supprimer...). Sans elle, l'appel part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
  */
-export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
-  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte });
+export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte, methode });
 }
 
 /**
@@ -232,8 +235,8 @@ async function appel<T>(titulaire: string, chemin: string, corps: unknown, o: { 
   const r = await reponseDuClone(titulaire, chemin, corps, o);
   // Le refus garde le texte de la porte (jamais montré tel quel : les routes choisissent le leur), pour en reconnaître le genre.
   if (!r.ok) {
-    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown };
-    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined);
+    const c = (await r.json().catch(() => ({}))) as { erreur?: unknown; champ?: unknown; rien_preleve?: unknown };
+    throw new RefusPorte(r.status, typeof c.erreur === "string" ? c.erreur : `porte ${r.status}`, typeof c.champ === "string" ? c.champ : undefined, c.rien_preleve === true);
   }
   return r.json() as Promise<T>;
 }

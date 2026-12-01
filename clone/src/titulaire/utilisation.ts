@@ -145,9 +145,14 @@ export function partager(total: number, parts: Map<string, number>, graine = "")
 }
 
 export function utilisation(m: Magasin, maintenant = Date.now()): Utilisation {
-  const jauge = m.jauge();
+  const j = m.jauge();
+  // Les crédits en plus (achetés, à l'usage, lot 3 de l'audit) comptent avec les recharges : la page montre une seule jauge.
+  const jauge = { inclus: j.inclus, recharges: j.recharges + j.achetes + j.usage, offerts: j.offerts, utilises: j.utilises, reste: j.reste };
+  // La période d'un abonné (lot 3 de l'audit, clé « p:… ») : son début et sa fin, tels que le magasin les a notés.
+  const debut = Number(m.reglage("periode_debut") ?? 0), fin = Number(m.reglage("periode_fin") ?? 0);
   const p =
-    bornes(m.reglage("periode") ?? "", Number(m.reglage("periode_debut") ?? 0)) ??
+    ((m.reglage("periode") ?? "").startsWith("p:") && debut > 0 && fin > debut ? { debut, fin } : null) ??
+    bornes(m.reglage("periode") ?? "", debut) ??
     (bornes(new Date(maintenant).toISOString().slice(0, 7)) as { debut: number; fin: number });
   const jourDe = lecteurDeJour(m.config().fuseau);
   // Les jours de la période sont ceux de la jauge ; une tâche au bord (un autre jour dans le fuseau) compte au jour le plus

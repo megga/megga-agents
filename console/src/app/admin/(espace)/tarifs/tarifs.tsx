@@ -167,7 +167,7 @@ export function FormTarifs({ tarifs, proposes }: { tarifs: Tarifs; proposes: str
           {TA.tarifsEnregistres}
         </p>
       )}
-      <button type="submit" disabled={envoi} className="self-start rounded-full bg-marque px-5 py-2 text-[14.5px] font-bold text-on-marque disabled:opacity-60">
+      <button type="submit" disabled={envoi} className="self-start rounded-full bg-bleu px-5 py-2 text-[14.5px] font-bold text-on-bleu disabled:opacity-60">
         {TA.enregistrer}
       </button>
     </form>

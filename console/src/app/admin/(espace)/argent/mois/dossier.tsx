@@ -10,6 +10,7 @@ import { agregerReleves } from "@/lib/admin/releves";
 import { TA } from "@/lib/admin/textes";
 import { jourZurich } from "@/lib/admin/usage";
 import { DossierArgent, SansAtelier } from "../cadre";
+import { RemboursementsDuMois } from "../clones";
 import { LienPaiement } from "../paiement";
 import { BoutonRecharge } from "../recharge";
 
@@ -148,6 +149,7 @@ export async function DossierMois({ a, niveau }: { a: Acces; niveau: "h1" | "h2"
           )) : <span className={SOUS}>{TA.aucunEnRetard}</span>}
         </section>
       </div>
+      <RemboursementsDuMois a={a} jour={jourZurich(new Date())} />
       <section aria-label={TA.clientsPayants} className={BLOC}>
         <div className="grid grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] gap-3 text-[12px] text-faint @max-[700px]:grid-cols-[minmax(0,1fr)_auto_auto]">
           <span>{TA.clientsPayants}</span>

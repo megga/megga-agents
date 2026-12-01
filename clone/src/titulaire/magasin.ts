@@ -7,6 +7,7 @@ import { type ConfigClone, configDeDepart, lireConfig } from "../../commun/confi
 import type { Connu } from "../../commun/modele";
 import { type Offre, OFFRES, SEUIL_ALERTE } from "../../commun/offres";
 import type { Env } from "../env";
+import * as abonnement from "./abonnement";
 import { clesDeZone, Coffre, reenvelopper } from "./chiffrement";
 import type { Carte } from "./outils";
 
@@ -136,33 +137,56 @@ export class Magasin {
   }
 
   /**
-   * Un nouveau mois remet les compteurs du mois à zéro. Les crédits offerts (le parrainage) ne périment pas : ils servent
-   * après ceux du mois et les recharges, et seul ce qui en a été pris s'en retire.
+   * Une nouvelle période remet les compteurs de la période à zéro : le mois calendaire, ou, paiement ouvert, la période qui
+   * suit la facture (abonnement.periode). Sans abonnement ni essai, rien ne change. Les crédits offerts (le parrainage) ne
+   * périment pas : ils servent après ceux de la période et les recharges, et seul ce qui en a été pris s'en retire.
    */
   periode(): void {
-    const mois = new Date().toISOString().slice(0, 7);
-    if (this.reglage("periode") !== mois) {
-      const offerts = Number(this.reglage("credits_offerts") ?? 0);
-      if (offerts > 0) {
-        const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
-        const pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0));
-        this.poser("credits_offerts", Math.max(0, offerts - pris));
-      }
-      this.poser("periode", mois);
-      this.poser("credits_utilises", 0);
-      this.poser("recharges", 0);
-      this.poser("mails_tries", 0);
+    const p = abonnement.periode(this);
+    if (!p || this.reglage("periode") === p.cle) return;
+    const offerts = Number(this.reglage("credits_offerts") ?? 0);
+    const achetes = Number(this.reglage("credits_achetes") ?? 0);
+    const usage = Number(this.reglage("usage_credits") ?? 0);
+    if ((offerts > 0 || achetes > 0 || usage > 0) && this.reglage("periode")) {
+      // Les crédits compris de la période qui se ferme : ceux notés à son ouverture (relevés par une montée d'offre) ; paiement
+      // coupé, l'offre comme avant. Ce qui a été pris au-delà des crédits compris et des recharges se retire des offerts, puis
+      // des achetés, puis des tranches de l'usage (achetées seulement quand tout le reste était pris) ; le reste payé des
+      // tranches rejoint les achetés (lot 3 de l'audit) : rien de payé ne périme.
+      // « aucune » (une naissance en paiement ouvert, le paiement recoupé depuis) compte comme « free », comme abonnement.limites.
+      const offre = (this.reglage("offre") ?? "free") as Offre;
+      const inclus = abonnement.paiementOuvert(this) ? Number(this.reglage("periode_inclus") ?? 0) : (OFFRES[offre === "aucune" ? "free" : offre] ?? OFFRES.free).credits;
+      let pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0));
+      const desOfferts = Math.min(offerts, pris);
+      pris -= desOfferts;
+      const desAchetes = Math.min(achetes, pris);
+      pris -= desAchetes;
+      this.poser("credits_offerts", offerts - desOfferts);
+      this.poser("credits_achetes", achetes - desAchetes + Math.max(0, usage - pris));
     }
+    this.poser("periode", p.cle);
+    this.poser("periode_debut", p.debut);
+    this.poser("periode_fin", p.fin);
+    this.poser("periode_inclus", abonnement.inclus(this));
+    this.poser("credits_utilises", 0);
+    this.poser("recharges", 0);
+    this.poser("usage_credits", 0);
+    this.poser("usage_montant", 0);
+    this.poser("mails_tries", 0);
   }
 
-  /** offerts : le stock des crédits offerts au début du mois, qui ne périme pas (periode). */
-  jauge(): { inclus: number; recharges: number; offerts: number; utilises: number; reste: number } {
+  /**
+   * offerts et achetes : les stocks des crédits offerts et achetés au début de la période, qui ne périment pas (periode) ;
+   * usage : les crédits des tranches de l'usage payées pendant la période (lot 3 de l'audit).
+   */
+  jauge(): { inclus: number; recharges: number; offerts: number; achetes: number; usage: number; utilises: number; reste: number } {
     this.periode();
-    const inclus = OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
+    const inclus = abonnement.inclusDeLaPeriode(this);
     const recharges = Number(this.reglage("recharges") ?? 0);
     const offerts = Number(this.reglage("credits_offerts") ?? 0);
+    const achetes = Number(this.reglage("credits_achetes") ?? 0);
+    const usage = Number(this.reglage("usage_credits") ?? 0);
     const utilises = Number(this.reglage("credits_utilises") ?? 0);
-    return { inclus, recharges, offerts, utilises, reste: Math.max(0, inclus + recharges + offerts - utilises) };
+    return { inclus, recharges, offerts, achetes, usage, utilises, reste: Math.max(0, inclus + recharges + usage + offerts + achetes - utilises) };
   }
 
   /**
@@ -172,6 +196,8 @@ export class Magasin {
   async alerteCredits(): Promise<boolean> {
     const j = this.jauge();
     const total = j.inclus + j.recharges + j.offerts;
+    // Paiement ouvert, les alertes de la toile (lot 3 de l'audit) : abonnement.alerter, par e-mail.
+    if (abonnement.paiementOuvert(this)) return false;
     if (!total || j.utilises < total * SEUIL_ALERTE) return false;
     const periode = this.reglage("periode") ?? "";
     if (this.reglage("alerte_credits") === periode) return false;
@@ -213,7 +239,7 @@ export class Magasin {
   depenseDuJour(): { depense: number; plafond: number; atteint: boolean } {
     const jour = new Date().toISOString().slice(0, 10);
     const depense = this.reglage("depense_jour") === jour ? Number(this.reglage("depense_micro") ?? 0) : 0;
-    const plafond = Math.round(OFFRES[(this.reglage("offre") ?? "free") as Offre].plafondJour * 1_000_000);
+    const plafond = Math.round(abonnement.limites(this).plafondJour * 1_000_000);
     return { depense, plafond, atteint: depense >= plafond };
   }
 

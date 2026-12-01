@@ -5,6 +5,7 @@ import { accesBoite, brancheDe, jetonsBoite } from "./comptes";
 import { extraireLot, type MailBrut } from "./extraction";
 import type { Magasin } from "./magasin";
 import { vectoriser } from "./sens";
+import { arrete } from "./abonnement";
 
 const LOT_INGESTION = 20;
 
@@ -94,6 +95,11 @@ export async function lotSource(m: Magasin, genre: GenreSource): Promise<void> {
   if (m.reglage("coupe_megga") === "1") {
     await effacerEnAttente(m);
     return plus_tard(365 * 86_400_000, true);
+  }
+  // Le clone qui attend (lot 3 de l'audit) : rien d'attendu ne garde son corps ; la source reprend avec l'abonnement.
+  if (arrete(m)) {
+    await effacerEnAttente(m);
+    return m.planifier("source", Date.now() + 86_400_000, { genre, attente: 1 });
   }
   // L'extraction des mails coûte (envoyés et reçus) : l'agenda ne passe par aucun modèle.
   const payante = genre !== "agenda";

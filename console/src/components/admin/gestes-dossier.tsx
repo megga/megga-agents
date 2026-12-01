@@ -27,12 +27,12 @@ export function FenetresDossiers({ children }: { children: React.ReactNode }) {
 /** Vrai dans la coquille de l'admin. */
 export const useStyleDossiers = () => useContext(Dossiers);
 
-/** Un bouton plein, au rouge de la mascotte (règle de Julien du 17.11.2026). */
-export const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-marque px-5 text-[14px] font-[500] text-on-marque disabled:bg-champ-5 disabled:text-faint";
+/** Un bouton plein, au bleu de la toile (règle ferme de Julien du 29.11.2026 : plus jamais le rouge d'avant). */
+export const PLEIN = "flex h-11 flex-none items-center justify-center rounded-full bg-bleu px-5 text-[14px] font-[500] text-on-bleu disabled:bg-champ-5 disabled:text-faint";
 /** Un bouton gris d'une fenêtre (.fen .btn2). */
 export const GRIS = "flex h-11 flex-none items-center justify-center rounded-full bg-champ-5 px-5 text-[14px] font-[500] text-ink hover:bg-trait-plein";
 /** Les mêmes, en petit (.kd-petit), sur une ligne ou dans le haut d'un bloc. */
-export const PETIT_PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-marque px-3.5 text-[13px] font-[500] text-on-marque disabled:bg-champ disabled:text-faint";
+export const PETIT_PLEIN = "flex h-9 flex-none items-center justify-center rounded-full bg-bleu px-3.5 text-[13px] font-[500] text-on-bleu disabled:bg-champ disabled:text-faint";
 export const PETIT = "flex h-9 flex-none items-center justify-center rounded-full bg-champ px-3.5 text-[13px] font-[500] text-ink hover:bg-champ-survol disabled:text-faint";
 /** Un champ de fenêtre. */
 export const CHAMP = "h-[46px] w-full min-w-0 rounded-full bg-champ-5 px-[18px] text-[15px] text-ink outline-none placeholder:text-faint";
