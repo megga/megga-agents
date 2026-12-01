@@ -96,8 +96,8 @@ Le 30.11.2026, sur le Mac de Julien (macOS, arm64), Node 26.13.0, sauf mention. 
 | La porte | `cd porte && npm test` | 292 sur 292, ses essais inchangés |
 | L'hébergement | `cd console/hebergement && npm test` | 46 sur 46 |
 | Le paquet du Worker | `npx wrangler deploy --dry-run --containers-rollout=none` | 230,19 Kio, 60,66 Kio compressés (avant : 9,53 Kio, 3,75 Kio) : les modules de la porte et la liste des tables |
-| La console | `npm run typecheck`, `npm run lint`, `npm test` | propres ; 844 essais passent, 3 sautés, 1 en échec hors de ce lot : `tests/admin/couts.test.ts` date ses coûts des 19 et 20 novembre, et Argent montre le mois civil, vide depuis le 1er décembre (sur `main` aussi) |
-| La console sur Postgres | la même suite, `CONSOLE_ESSAI_MOTEUR=postgres` | 870 passent, 3 sautés, le même échec |
+| La console | `npm run typecheck`, `npm run lint`, `npm test` | propres ; 845 essais passent, 3 sautés. `tests/admin/couts.test.ts` échouait depuis le 1er décembre, sur `main` aussi (ses coûts datés des 19 et 20 novembre, Argent au mois civil) : son horloge est figée au 28.11.2026 (`37d1b5ad`), à la demande de la correction automatique de la PR |
+| La console sur Postgres | la même suite, `CONSOLE_ESSAI_MOTEUR=postgres` | 870 passent, 3 sautés, et l'essai daté, avant sa correction ; le flux de la PR rejoue la suite |
 | L'amorce sur ce poste | `node --test "amorce/test/*.test.mjs"` (sans Litestream) | 61 passent, 3 sautés (ceux qui demandent Litestream, et la garde propre au flux) |
 | `pg` empaqueté | l'outil construit avec `pg` dedans, puis lancé | « Class extends value #<Object> is not a constructor or null » (`pg-pool`) ; `pg` laissé dehors : un refus propre, `connexion : ECONNREFUSED` |
 | L'outil construit | `node migration/construire.mjs` | 3 053 218 octets, 182 à 207 ms |
