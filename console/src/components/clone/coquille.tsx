@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
-import { retenirCompteOnglet } from "./compte-onglet";
+import { enteteCompte, retenirCompteOnglet } from "./compte-onglet";
 import { AvisHorsLigne, SessionExpiree } from "./etats";
 import { IconeClone, type NomIconeClone } from "./icones";
 import { FournirProfil, VisageClone } from "./mascotte";
@@ -75,7 +75,7 @@ function useAValider(chemin: string): number | null {
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {
     let vivant = true;
-    void fetch("/api/clone/a-valider", { cache: "no-store" })
+    void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
       .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
       .catch(() => null)
       .then((l) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
 import { oublierSaisie } from "@/components/clone/etats";
 import { ActionsFenetre, BOUTON, BOUTON2_FEN, Fenetre } from "@/components/clone/fenetre";
@@ -55,7 +56,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
     e?.preventDefault();
     setEnvoi(true);
     setErreur(null);
-    const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
+    const r = await fetch("/api/clone/export", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: "{}" }).catch(() => null);
     setEnvoi(false);
     // Sans preuve récente : « Confirmez votre identité », puis le téléchargement repart de lui-même.
     if (!r?.ok) return refuse(r, "telecharger");
@@ -74,7 +75,7 @@ export function FenetresDonnees({ geste, fermer: fermerMenu, facteurs }: { geste
     setEnvoi(true);
     setErreur(null);
     const corps = { raison, precisions };
-    const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+    const r = await fetch("/api/clone/effacer", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
     setEnvoi(false);
     // Le plancher : la clé d'accès ou le code de l'application, puis la suppression reprend d'elle-même.
     if (!r?.ok) return refuse(r, "effacer");

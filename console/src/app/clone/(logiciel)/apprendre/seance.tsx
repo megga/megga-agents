@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { type Dimension, type EtatApprentissage, ecart, fine, fr, type QuestionSeance, questionsPossibles, signe } from "@/lib/clone-apprentissage";
@@ -16,13 +17,13 @@ const A = TC.apprendre;
 
 /** Un appel qui rend aussi le statut : 409, la question n'est plus ouverte (répondue ailleurs). */
 async function envoyer(corps: unknown): Promise<{ statut: number; corps: Record<string, unknown> }> {
-  const r = await fetch("/api/clone/apprentissage/questions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+  const r = await fetch("/api/clone/apprentissage/questions", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
   return { statut: r?.status ?? 0, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
 /** Les cinq prochaines questions (vide sur une panne : la séance montre sa fin). */
 async function lireQuestions(): Promise<QuestionSeance[]> {
-  const r = await fetch("/api/clone/apprentissage/questions", { cache: "no-store" }).catch(() => null);
+  const r = await fetch("/api/clone/apprentissage/questions", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
   return r?.ok ? (((await r.json().catch(() => null)) as { questions?: QuestionSeance[] } | null)?.questions ?? []) : [];
 }
 
