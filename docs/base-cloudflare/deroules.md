@@ -484,10 +484,10 @@ Plan : [phase-6.md](https://github.com/megga/megga-agents/blob/megga/base-phase-
 
 | Qui | Quoi |
 |---|---|
-| Julien seul | l'ordre écrit de lancer ; le créneau ; l'annonce à l'équipe ; `ADMIN_TOKEN` posé ; l'adresse Neon rangée dans l'objet (D9) ; la branche Neon de l'instant ; le droit d'écriture retiré, puis rendu pour un retour (les seules écritures chez Neon) ; tout déploiement (« Fusionne et déploie ») ; le compte d'essai de M3, créé puis supprimé |
+| Julien seul | l'ordre écrit de lancer ; le créneau ; l'annonce à l'équipe ; `ADMIN_TOKEN` posé ; l'adresse Neon rangée dans l'objet (D9) ; la branche Neon de l'instant ; le droit d'écriture retiré, puis rendu pour un retour (avec le retour arrière lui-même, les seules écritures chez Neon) ; tout déploiement (« Fusionne et déploie ») ; le compte d'essai de M3, créé puis supprimé |
 | Claude, sur l'ordre écrit de Julien | les routes d'administration (l'état, le gel, la migration, le dégel ; le retour arrière pendant les 24 heures, couvert par l'accord de bascule), le journal de pilotage, les vérifications, la surveillance, le compte rendu |
 
-Les commandes emploient l'adresse et le jeton **de la console** (`ADMIN_TOKEN` du Worker `megga-console`), jamais ceux de la porte :
+Les commandes emploient l'adresse et le jeton **de la console** (`ADMIN_TOKEN` du Worker `megga-console`), jamais ceux de la porte. Dans chaque terminal neuf, une fois le jeton rangé dans le trousseau (préalable 2) :
 
 ```bash
 CONSOLE=https://console.megga.ai
@@ -501,19 +501,31 @@ ADMINC=$(security find-generic-password -a megga-console -s megga-console-admin 
 console() { curl -s -K <(printf 'header = "authorization: Bearer %s"\n' "$ADMINC") "$@"; }
 ```
 
-À la fin : `unset ADMINC`. Après un déploiement ou une pose de secret, la route peut répondre 409 jusqu'à 5 minutes : un objet actif garde son ancien code jusqu'à 300 s (le défaut de Cloudflare depuis le 30.10.2026 ; [phase-6-lot-8.md](phase-6-lot-8.md), section 5). Réessayer.
+À la fin : `unset ADMINC`. Après un déploiement ou une pose de secret, une action peut répondre 409 (« l'objet n'a pas encore le code de ce déploiement ») jusqu'à 5 minutes : un objet actif garde son ancien code jusqu'à 300 s (le défaut de Cloudflare depuis le 30.10.2026 ; [phase-6-lot-8.md](phase-6-lot-8.md), section 5), et une requête peut aussi être servie un moment par un Worker plus ancien que l'objet. Réessayer. `GET …/base` ne fait pas ce contrôle : il répond toujours, avec la version de l'objet (`versions.porte`).
 
 **Ce que le gel coupe.** `console.megga.ai` et `app.megga.ai` répondent la page d'attente (503, elle se recharge seule), pour tout le monde : l'équipe, les clients dans leur espace, les titulaires de clones. La porte du clone ne peut plus ouvrir de session (un titulaire ne se connecte pas, ne lie pas Gmail) ; un retour de Google ou de Microsoft pendant le gel est perdu, la personne recommence ; une notification d'Apple reçoit 503 (Apple n'est pas branché, R70). L'atelier et les agents des clients ne sont pas touchés. Les sessions ouvertes survivent à la bascule : elles sont copiées.
 
-**Combien de temps.** Au banc (M6, 54 à 68 lignes) : le gel et l'arrêt du conteneur, environ 1 s ; 30 s d'attente ; la migration, 66 à 81 s jusqu'à la bascule ; la console servie 11 à 12 s après le dégel. La base de production : 9 Mo, 44 lignes estimées (D4, 30.11.2026). Compter 5 minutes de coupure, en annoncer 15.
+**Combien de temps.** Au banc (M6, 54 à 68 lignes) : le gel et l'arrêt du conteneur, environ 1 s ; 30 s d'attente ; la migration, 66 à 81 s jusqu'à la bascule ; la console servie 11 à 12 s après le dégel. La base de production : 9,04 Mo, 44 lignes estimées par les statistiques de Postgres (D4, 30.11.2026). Compter 5 minutes de coupure, en annoncer 15.
 
 ### Préalables, une fois (les jours d'avant)
 
-1. **L'image en service, et aucune image qui change les tables jusqu'à la fin du retour possible.** La migration copie les tables de la liste de l'image (`console/migration/liste.ts`) ; le retour arrière refuse un Neon dont le schéma diffère de cette liste (« le schéma de Neon diffère de la liste »). Une image qui ajoute une table après la bascule rendrait donc le retour impossible sans écrire le schéma chez Neon. Le 01.12.2026, la production tourne sur `69f46ce` (27 tables) et `main` en a 28 (`admin_clone_remboursement`, le paiement, PR 319, pas déployé) : soit `main` est déployé d'abord, dans son propre créneau, au moins un jour avant (la console, encore sur Neon, crée la table neuve chez Neon) ; soit la bascule se fait sur `69f46ce` et aucune image de la console qui change les tables ne part pendant les 14 jours (décision de Julien, [phase-6-lot-8.md](phase-6-lot-8.md), section 7). L'image en service :
+1. **L'image en service, et aucune image qui change les tables jusqu'à la fin du retour possible.** La migration copie les tables de la liste de l'image (`console/migration/liste.ts`) ; le retour arrière refuse un Neon dont le schéma diffère de cette liste (« le schéma de Neon diffère de la liste »). Une image qui ajoute une table après la bascule rendrait donc le retour impossible sans écrire le schéma chez Neon. Le 01.12.2026, la production tourne sur `69f46ce` (27 tables) et `main` en a 28 (`admin_clone_remboursement`, le paiement, PR 319, pas déployé) : soit `main` est déployé d'abord, dans son propre créneau, au moins un jour avant (la console, encore sur Neon, crée la table neuve chez Neon) ; soit la bascule se fait sur `69f46ce` et aucune image de la console qui change les tables ne part pendant les 14 jours (décision de Julien, [phase-6-lot-8.md](phase-6-lot-8.md), section 7).
+
+**L'image en service** ne se lit ni dans `/api/sante` ni dans `versions.etiquette` : les deux donnent l'étiquette du Worker au dernier démarrage du conteneur, qu'un « garder » ou une pose de secret changent sans changer l'image. Elle se lit ainsi : le dernier « remplacer » réussi du flux (son commit), puis l'empreinte de l'image de l'application de conteneurs, qui change à chaque « remplacer » :
 
 ```bash
-curl -s "$CONSOLE/api/sante"
+gh run list --workflow deployer-console.yml --limit 5
 ```
+
+```bash
+cd console/hebergement && npx wrangler containers list
+```
+
+```bash
+npx wrangler containers info <identifiant de megga-console-consoleconteneur>
+```
+
+Le champ `configuration.image` et la date `updated_at` doivent être ceux du dernier « remplacer ». Si `main` est déployé d'abord : la table neuve n'est créée chez Neon qu'à la première requête qui touche la base (`pret()`, pas `/api/sante`) ; une connexion à la console la fait (préalables 3 et 6). Sans elle, la copie refuserait (« le schéma de Neon diffère de la liste »), sans dommage.
 
 2. **`ADMIN_TOKEN` posé** (absent du Worker `megga-console` le 01.12.2026, `npx wrangler secret list --name megga-console`). Julien, sur son Mac. Un jeton tiré au hasard, copié sans s'afficher :
 
@@ -521,10 +533,14 @@ curl -s "$CONSOLE/api/sante"
 openssl rand -hex 32 | tr -d '\n' | pbcopy
 ```
 
-Le ranger dans le trousseau (le coller deux fois à la demande, masqué) :
+Le ranger dans le trousseau (le coller deux fois à la demande, masqué ; `-U` remplace une entrée qui existe déjà), puis vider le presse-papiers tout de suite :
 
 ```bash
-security add-generic-password -a megga-console -s megga-console-admin -w
+security add-generic-password -U -a megga-console -s megga-console-admin -w
+```
+
+```bash
+pbcopy </dev/null
 ```
 
 Le poser sur le Worker, depuis `console/hebergement`, repris du trousseau par l'environnement de cette seule commande (répondre « o » pour `ADMIN_TOKEN`, et laisser vides les autres : les secrets déjà posés restent) :
@@ -533,21 +549,15 @@ Le poser sur le Worker, depuis `console/hebergement`, repris du trousseau par l'
 ADMIN_TOKEN=$(security find-generic-password -a megga-console -s megga-console-admin -w) ./secrets.sh
 ```
 
-Puis vider le presse-papiers :
+Puis définir `CONSOLE`, `ADMINC` et `console()` (ci-dessus), et vérifier : `console "$CONSOLE/admin/console/base"` répond 200, avec `gel: null` et `recopie.active: false` (un 401 juste après : la requête est tombée sur la version d'avant le jeton, réessayer). `wrangler secret put` crée une version du Worker **sans étiquette** : `versions.etiquette` devient `null`, et `/api/sante` rendra « inconnue » après le prochain démarrage. C'est attendu ; l'image se lit comme au préalable 1. Le conteneur ne reçoit le jeton interne qu'à son prochain démarrage : celui du préalable 3.
 
-```bash
-pbcopy </dev/null
-```
-
-Vérifier : `console "$CONSOLE/admin/console/base"` répond 200, avec `gel: null` et `recopie.active: false`. Le conteneur ne reçoit le jeton interne qu'à son prochain démarrage : celui du préalable 3.
-
-3. **L'adresse Neon dans l'objet (D9)**, Julien (l'adresse directe, sans « -pooler », tapée en masqué) :
+3. **L'adresse Neon dans l'objet (D9)**, Julien, depuis la racine du dépôt principal (l'adresse directe, sans « -pooler », tapée en masqué). `migrer` la refuse sans elle (« aucune base Neon pour cette cellule »). Un 409 juste après le préalable 2 : attendre quelques minutes et retaper l'adresse.
 
 ```bash
 scripts/secrets_console.sh
 ```
 
-La console redémarre en douceur à la prochaine alarme pour la prendre (au banc, un redémarrage sert en 7 à 15 s) : elle repart avec l'adresse rangée et le jeton interne, dont l'arrêt doux du gel a besoin. Vérifier dans `GET …/base` : au journal (`audit`), « secrets : rangés : DATABASE_URL » ; `conteneur: true` ; aucune alerte ; puis `curl -s "$CONSOLE/api/sante"` à 200.
+La console redémarre en douceur à la prochaine alarme pour la prendre (au banc, un redémarrage sert en 7 à 15 s) : elle repart avec l'adresse rangée et le jeton interne, dont l'arrêt doux du gel a besoin. Vérifier dans `GET …/base` : au journal (`audit`), « secrets : rangés : DATABASE_URL » ; `conteneur: true` ; aucune alerte ; puis `curl -s "$CONSOLE/api/sante"` à 200. **Puis vérifier l'adresse elle-même** : rien de ce qui précède ne lit la base (`/api/sante` ne la touche pas), et une adresse fausse mais bien formée (une autre branche du projet `megga-console`, comme `m6-banc`) passerait. Julien se connecte à `console.megga.ai` et ouvre une page de l'administration qui lit la base (l'équipe, les comptes) : il doit y voir les vraies données. Si le mot de passe de Neon change plus tard, l'adresse se repose de même (après la bascule, `scripts/secrets_console.sh --retour`).
 
 4. **L'outil des droits, en lecture** (Julien, depuis la racine du dépôt principal ; rien ne change) :
 
@@ -577,7 +587,7 @@ Julien : console de Neon, projet `megga-console`, « Branches », « Create bran
 console "$CONSOLE/admin/console/base"
 ```
 
-Attendu : `gel: null`, `recopie.active: false`, `conteneur: true`, `alertes: []`, `versions.etiquette` le commit attendu (préalable 1). Sinon, on s'arrête.
+Attendu : `gel: null`, `recopie.active: false`, `conteneur: true`, `alertes: []`, et `versions.porte` la version du Worker en service (`npx wrangler deployments status --name megga-console`). `versions.etiquette` est `null` depuis le préalable 2 : c'est attendu. L'image : celle du préalable 1. Sinon, on s'arrête.
 
 ### 3. Geler, puis retirer le droit d'écriture
 
@@ -585,10 +595,10 @@ Attendu : `gel: null`, `recopie.active: false`, `conteneur: true`, `alertes: []`
 console -X POST -H "content-type: application/json" -d '{"raison":"migration de la console vers l option B"}' "$CONSOLE/admin/console/base/geler"
 ```
 
-Attendre `conteneur: false` (l'arrêt doux : moins d'une seconde au banc), puis encore 30 secondes : au banc, un service demandé moins d'une seconde après l'arrêt n'a pas trouvé de place (« There is no container instance that can be provided to this Durable Object », lot 7, trouvaille 5).
+La réponse doit porter `"gel":{…}` et `"arret":{…,"doux":true,…}` ; un 409, réessayer (voir plus haut). Attendre ensuite `conteneur: false` (l'arrêt doux : moins d'une seconde au banc), 3 minutes au plus, puis encore 30 secondes : au banc, un service demandé moins d'une seconde après l'arrêt n'a pas trouvé de place (« There is no container instance that can be provided to this Durable Object », lot 7, trouvaille 5).
 
 ```bash
-until console "$CONSOLE/admin/console/base" | grep -q '"conteneur":false'; do sleep 2; done; sleep 30
+for i in $(seq 1 90); do console "$CONSOLE/admin/console/base" | grep -q '"conteneur":false' && break; sleep 2; done; console "$CONSOLE/admin/console/base" | grep -q '"conteneur":false' && sleep 30 && echo "arrêté" || echo "le conteneur tourne encore : appeler Julien"
 ```
 
 Julien, depuis la racine du dépôt principal (l'adresse tapée en masqué) :
@@ -613,7 +623,7 @@ printf '%s' "$ADMINC" | .venv/bin/python -I scripts/suivre_migration.py "$CONSOL
 
 Il sort 0 quand la console est basculée, 1 en échec, 2 au délai.
 
-**En échec** (avant la bascule) : rien n'a changé chez Neon, la console reste gelée sur Neon, avec l'alerte `recopie_migration`. Si la raison est « aucun compte rendu du service de migration » (le service n'a pas démarré : « no container instance » au journal de la plateforme), attendre une minute et relancer `migrer` : la console est toujours gelée et Neon en lecture seule. Sinon, Julien rend le droit d'écriture (`droits_neon_console.py rendre`), puis :
+**En échec** (avant la bascule) : rien n'a changé chez Neon, la console reste gelée sur Neon, avec l'alerte `recopie_migration`. Si la raison est « aucun compte rendu du service de migration » (le service n'a pas démarré : « no container instance » au journal de la plateforme) : lire `alertes`, acquitter (`…/base/acquitter` : l'alerte `recopie_migration` du premier essai ne se lève jamais seule), attendre une minute, puis relancer `migrer`, la console toujours gelée et Neon toujours en lecture seule ; relancer le journal de pilotage avec le nouvel `id`, et une autre sortie (`migration-console-<date>-2.json`). Sinon, Julien rend le droit d'écriture (`droits_neon_console.py rendre`), puis :
 
 ```bash
 console -X POST "$CONSOLE/admin/console/base/acquitter"
@@ -627,7 +637,7 @@ La console repart sur Neon. Une analyse écrite avant de recommencer.
 
 ### 5. Lire le compte rendu, puis dégeler
 
-Le compte rendu : `copie` et `verification` sans écart, des lignes comparées, autant de tables que la liste de l'image (27 sur `69f46ce`), `tronquees` (des microsecondes perdues, comptées, pas un écart). La console est passée à l'option B et reste gelée. Puis :
+Le compte rendu : `copie` et `verification` sans écart, `comparees` non nul, `lignes` de l'ordre de la base de production (44 estimées le 30.11.2026, D4). `tables` vaut toujours la longueur de la liste de l'image (27 sur `69f46ce`) : il ne prouve rien. Les microsecondes perdues (`tronquees`, comptées, pas un écart) ne sont pas dans le compte rendu : elles se lisent au journal du conteneur, sur la ligne `amorce_migration_copie`. La console est passée à l'option B et reste gelée. **Si le compte rendu surprend** (des lignes loin de l'attendu, `comparees` à 0) : ne pas dégeler, appeler Julien. Le retour arrière se fait alors depuis le gel, sur son ordre (étape 8, à partir du point 2). Sinon :
 
 ```bash
 console -X POST "$CONSOLE/admin/console/base/degeler"
@@ -637,13 +647,15 @@ Vérifier dans `GET …/base` : `recopie.active: true`, `conteneur: true`, `amor
 
 ### 6. Les premiers gestes, dans l'ordre
 
-1. **M3, la suppression du compte d'essai** (décision 4 du lot 7) : Julien supprime le compte d'essai du préalable 6 (« Supprimer mon compte », avec sa preuve). Attendu : la page de fin (la route rend 204) ; `effacements` de `GET …/base` passe de 0 à 1 ; aucune alerte `recopie_effacements`. Jusque-là, une suppression peut effacer le clone à la porte et garder le compte (le risque accepté par Julien pour le temps de cet essai). Si elle rend une erreur : lire l'alerte, noter le compte, ne rien supprimer d'autre, et corriger l'interception avant tout.
+1. **M3, la suppression du compte d'essai** (décision 4 du lot 7) : Julien supprime le compte d'essai du préalable 6 (« Supprimer mon compte », avec sa preuve). Lire `effacements` dans `GET …/base` juste avant : la purge des comptes pas finis, à chaque visite de `/connexion` ou de l'inscription d'un clone, inscrit aussi au registre, et le compte peut déjà avoir grandi depuis le dégel. Attendu : la page de fin (la route rend 204) ; `effacements` grandit d'un, avec une ligne `console_effacement` de plus au journal ; aucune alerte `recopie_effacements`. Jusque-là, une suppression peut effacer le clone à la porte et garder le compte (le risque accepté par Julien pour le temps de cet essai). Si elle rend une erreur : lire l'alerte, noter le compte, ne rien supprimer d'autre, et corriger l'interception avant tout.
 2. **Un geste confirmé** : Julien se connecte à `console.megga.ai` avec sa double authentification, ouvre une page de l'administration, puis ferme une de ses autres sessions (« déconnecter cet appareil »). Au journal du conteneur, une ligne `recopie_confirmee` avec `ms`.
-3. **La lecture du journal** : tableau de bord de Cloudflare, Workers, `megga-console`, Observability, la requête `evt = "recopie_confirmee"` (et `console_effacement`). Les lignes du conteneur y sont (l'observabilité de l'application de conteneurs est allumée).
+3. **La lecture du journal** : tableau de bord de Cloudflare, Workers, `megga-console`, Observability, la requête `evt = "recopie_confirmee" OR evt = "recopie_non_confirmee"` (et `console_effacement`). Les lignes du conteneur y sont (l'observabilité de l'application de conteneurs est allumée).
 
 ### 7. Surveiller 24 heures, puis 14 jours
 
-`GET …/base`, champ `surveillance` : elle s'ouvre au dégel, dure 24 heures, avec les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). À chaque heure : `alertes`, `sli` (l'écart de recopie), `exports`, et `/api/sante`. Une alerte `amorce_litestream_mort` dit que Litestream est mort seul : l'amorce a arrêté la console, la veille la relance (4 minutes au plus).
+`GET …/base`, champ `surveillance` : elle s'ouvre au dégel, dure 24 heures, avec les alertes notées depuis la bascule. Un export part juste après le dégel, puis chaque heure (champ `exports`). À chaque heure : `alertes`, `sli` (l'écart de recopie), `exports`, et `/api/sante`. Au journal du conteneur (Observability, ce n'est pas une alerte de `GET …/base`), la requête `evt = "amorce_litestream_mort"` : Litestream mort seul, l'amorce a arrêté la console, la veille la relance (4 minutes au plus).
+
+**Puis 14 jours** : chaque jour, `alertes`, `sli`, l'export de la nuit (`exports`), le journal (`amorce_*`, `recopie_non_confirmee`, les erreurs) ; une connexion de Julien avec sa double authentification et une page de l'administration. Ils se ferment par le compte rendu de la phase 6 (14 jours sans incident ; connexion, double authentification et administration inchangées : plan, section 7) ; le retrait de Neon attend ensuite 30 jours (plan, 6.6).
 
 **Le seuil de la décision 3** (une seconde au 95e centile pour la confirmation seule) : au bout des 24 heures, exporter les lignes `recopie_confirmee` du tableau de bord (en JSON), puis :
 
@@ -651,7 +663,7 @@ Vérifier dans `GET …/base` : `recopie.active: true`, `conteneur: true`, `amor
 .venv/bin/python -I scripts/seuil_confirmations.py <export.json>
 ```
 
-Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Le relevé entre dans `docs/base-cloudflare/mesures/`.
+Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvre (ADR-004). Sortie 2 : pas de conclusion (un export illisible, ou moins de 20 mesures : les gestes de sécurité sont rares, continuer à mesurer pendant les 14 jours). Sortie 3 : sous le seuil, mais des confirmations ratées (`recopie_non_confirmee`, un 503 rendu à la personne) : Julien décide de ce qu'elles valent. Le relevé qui entre dans `docs/base-cloudflare/mesures/` est la sortie de l'outil, jamais l'export brut : le dépôt est public.
 
 **Un incident pendant les 24 heures** (une alerte de la base, une écriture de sécurité perdue, la console qui ne sert plus) : geler tout de suite, alerter Julien, faire le retour arrière (étape 8), puis une analyse écrite avant de reprendre.
 
@@ -660,21 +672,21 @@ Sous le seuil (sortie 0), D3 reste ; au-dessus (sortie 1), le chantier D1 s'ouvr
 Couvert par l'accord de bascule pendant les 24 heures de surveillance ; au-delà, sur l'ordre de Julien. Impossible si une image qui change les tables est partie depuis la bascule (préalable 1).
 
 1. Geler (étape 3), attendre `conteneur: false` puis 30 secondes : l'arrêt doux fait la dernière recopie.
-2. Julien rend le droit d'écriture : `.venv/bin/python -I scripts/droits_neon_console.py rendre` (`"fait": true`, `"lecture_seule": false`). Le retour refuse une autre session du rôle ouverte sur Neon : pour en fermer une sans garder le droit, `retirer` puis `rendre`.
+2. Julien rend le droit d'écriture : `.venv/bin/python -I scripts/droits_neon_console.py rendre` (`"fait": true`, `"lecture_seule": false`, et `"autres_sessions": 0` : `rendre` n'en ferme aucune, et le retour refuse une autre session du rôle ouverte sur Neon ; pour en fermer une, `retirer` puis `rendre`). Si le mot de passe de Neon a changé depuis la bascule : `scripts/secrets_console.sh --retour` d'abord.
 3. Le retour :
 
 ```bash
 console -X POST "$CONSOLE/admin/console/base/revenir"
 ```
 
-Suivi par `suivre_migration.py "$CONSOLE" console <id> …` (l'`id` que la route a rendu). Le service restaure la lignée courante (vérifiée contre le témoin), rejoue le registre d'effacements, compare Neon à ce qu'il était à la copie (refus avant toute écriture, en nommant les tables changées), puis remplit Neon dans une seule transaction (`admin_journal.id` repart au-dessus du maximum), rejoue le registre chez Neon, et compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sous l'option B sont gardées. Au banc : 12,7 s.
+Suivi par `suivre_migration.py "$CONSOLE" console <id> docs/base-cloudflare/mesures/retour-console-<date>.json` (l'`id` que la route a rendu ; une autre sortie que celle de l'aller). Le service restaure la lignée courante (vérifiée contre le témoin), rejoue le registre d'effacements, compare Neon à ce qu'il était à la copie (refus avant toute écriture, en nommant les tables changées), puis remplit Neon dans une seule transaction (`admin_journal.id` repart au-dessus du maximum), rejoue le registre chez Neon, et compare les empreintes et 100 lignes au hasard par table. Les écritures et les suppressions faites sous l'option B sont gardées. Au banc : 12,7 s.
 
-4. Sans écart, la console repart sur Neon (l'adresse rangée remise au service normal). Lire les alertes, puis dégeler. **Un retour en échec** laisse la console gelée sur l'option B, sa lignée entière, avec l'alerte `recopie_migration` ; Neon n'a rien reçu (une seule transaction) : relancer après analyse, ou dégeler pour rester sur l'option B.
+4. Sans écart, la console repart sur Neon (l'adresse rangée remise au service normal). Lire les alertes, puis dégeler. **Un retour en échec** laisse la console gelée sur l'option B, sa lignée entière, avec l'alerte `recopie_migration`. Neon n'a rien reçu si l'échec vient d'avant l'écriture ou si la transaction a été annulée. Mais si l'écart vient de la relecture qui suit l'écriture, ou si le compte rendu s'est perdu après elle, Neon porte déjà la base de l'option B : un nouveau retour le reconnaît (ses empreintes, ou la marque posée sur la table `user`). Dans tous les cas, relancer après analyse, ou dégeler pour rester sur l'option B, est sûr.
 
 ### 9. Après la bascule : restaurer, les gestes de sécurité, les déploiements
 
 - **Un R2 indisponible** fait refuser les gestes de sécurité (503 : la révocation, la double authentification posée ou retirée, une clé posée ou supprimée, le mot de passe, l'adresse e-mail, les rôles, les invitations, la suppression d'un compte) : la personne recommence plus tard. Les connexions, elles, continuent : elles ne sont pas confirmées.
 - **La suppression d'un compte dépend du registre de l'objet** (`effacements.megga.internal`) : sans lui, elle est refusée (503) et l'alerte `recopie_effacements` le dit.
 - **Une restauration** (déroulés 4 et 5, par `…/admin/console/base/restaurer` : `{"quand": …}` ou `{"export": …, "cle_donnees": …}`) ferme toutes les sessions, les jetons en cours de Better Auth et les codes par e-mail : tout le monde se reconnecte, l'équipe comprise. Elle ramène tout le reste à l'instant choisi, sauf les comptes supprimés (le registre les efface de nouveau) : **après une restauration, refaire les gestes de sécurité faits depuis l'instant choisi**. Les facteurs (une clé supprimée, la double authentification retirée ou reposée, des codes de secours renouvelés, un mot de passe changé), les membres, les rôles, les suspensions et les invitations reviennent comme à l'instant. Lire le journal de l'administration de ces jours-là pour les retrouver. L'annonce d'une restauration le dit à l'équipe.
-- **Les déploiements de la console** ([phase-6-lot-8.md](phase-6-lot-8.md), section 5) : « garder » ne touche pas le conteneur ; « remplacer » le remplace, aux heures creuses et annoncé à l'équipe, jamais pendant un service de la base (la migration, une restauration, un retour arrière), ni pendant les 24 heures de surveillance. Le flux passe `--durable-objects-code-update-mode immediate` : au banc, la coupure d'un « remplacer » est tombée d'environ 3 minutes à 11 s au plus. Après, vérifier que `/api/sante` rend l'étiquette du déploiement et que `GET …/base` ne porte aucune alerte.
+- **Les déploiements de la console** ([phase-6-lot-8.md](phase-6-lot-8.md), section 5) : « garder » ne touche pas le conteneur ; « remplacer » le remplace, aux heures creuses et annoncé à l'équipe, jamais pendant un service de la base (la migration, une restauration, un retour arrière), ni pendant les 24 heures de surveillance. Si Julien garde le commit du flux de la PR 334 (décision 2 du lot 8), le flux passe `--durable-objects-code-update-mode immediate` (au banc, la coupure d'un « remplacer » est tombée d'environ 3 minutes à 11 s au plus, sur un seul passage) et vérifie lui-même que la console rend la révision du déploiement. Sinon, attendre que `/api/sante` rende l'étiquette du déploiement (jusqu'à 5 minutes, puis geler et dégeler si elle ne vient pas). Dans les deux cas, `GET …/base` ne doit porter aucune alerte.
 - **« Geler, remplacer, dégeler »**, quand rien ne doit s'écrire pendant le remplacement : geler (étape 3, sans les 30 s), lancer le flux en « remplacer », attendre sa fin, puis dégeler ; le dégel répond 409 tant que l'objet et le Worker n'ont pas le code du déploiement : réessayer. La coupure couvre tout le flux, construction de l'image comprise (de 1 min 49 à 2 min 25 entre le lancement du flux et l'image changée, quatre « remplacer » du 01.12.2026), plus 25 s environ ; au banc, avec une image déjà construite, 40 s.
