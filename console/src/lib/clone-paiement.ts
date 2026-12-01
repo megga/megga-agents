@@ -30,6 +30,16 @@ export type Paiement = {
   arret: number | null;
   impayeLe: number | null;
   attente: Attente | null;
+  /** Continuer à l'usage (Q3) : allumé ou non, le plafond du mois en centimes (null : aucun), ce que l'usage a payé de la période. */
+  usage: { actif: boolean; plafond: number | null; credits: number; montant: number };
+  /** Les crédits achetés qui restent (ils ne périment pas). */
+  achetes: number;
+  /** Le prix d'un crédit au-delà de l'offre, en dixièmes de centime (60 : 6 centimes) ; null sans offre payante. */
+  prixCredit: number | null;
+  /** Les paquets qu'on achète (100, 500, 1 000 crédits). */
+  paquets: number[];
+  /** Les plafonds du mois de l'usage pour l'offre, dans la devise (20 : 20 CHF) ; null : aucun plafond. */
+  plafonds: (number | null)[];
 };
 
 const ETATS: readonly EtatAbonnement[] = ["ancien", "sans", "essai", "actif", "impaye", "pause", "offert"];
@@ -39,6 +49,24 @@ const objet = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ?
 const centimes = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 10_000_000 ? v : null);
 const instant = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 const entier = (v: unknown, repli: number) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1000 ? v : repli);
+/** Un compte (des crédits, des centimes) : un entier de zéro à dix millions, zéro sinon. */
+const compte = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 10_000_000 ? v : 0);
+/** Une liste courte d'entiers positifs sans doublon (les paquets, les plafonds), dans l'ordre rendu ; null admis s'il le faut. */
+function liste<T extends number | null>(v: unknown, avecNull: boolean): T[] {
+  if (!Array.isArray(v)) return [];
+  const vus: T[] = [];
+  for (const x of v.slice(0, 8)) {
+    const ok = (avecNull && x === null) || (typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 100_000);
+    if (ok && !vus.includes(x as T)) vus.push(x as T);
+  }
+  return vus;
+}
+
+/** L'usage tel que la porte le rend (GET /paiement, PUT /paiement/usage), relu champ par champ ; éteint s'il est illisible. */
+export function usageDe(v: unknown): Paiement["usage"] {
+  const u = objet(v);
+  return { actif: u.actif === true, plafond: centimes(u.plafond), credits: compte(u.credits), montant: compte(u.montant) };
+}
 
 /** Ce que la porte rend, relu champ par champ ; null si ce n'est pas lisible (un prix manquant, un état inconnu). */
 export function paiementDe(v: unknown): Paiement | null {
@@ -53,6 +81,8 @@ export function paiementDe(v: unknown): Paiement | null {
     prix[o] = { mois, an };
   }
   const e = objet(x.essai);
+  const u = x.usage;
+  const prixCredit = x.prixCredit;
   return {
     ouvert: x.paiement === "test" || x.paiement === "reel",
     etat,
@@ -68,8 +98,20 @@ export function paiementDe(v: unknown): Paiement | null {
     arret: instant(x.arret),
     impayeLe: instant(x.impayeLe),
     attente: ATTENTES.find((a) => a === x.attente) ?? null,
+    // Les crédits en plus (PR 3.2 de la porte) : une porte qui ne les dit pas encore laisse l'usage éteint et rien à acheter.
+    usage: usageDe(u),
+    achetes: compte(x.achetes),
+    prixCredit: typeof prixCredit === "number" && Number.isInteger(prixCredit) && prixCredit > 0 && prixCredit < 1000 ? prixCredit : null,
+    paquets: liste<number>(x.paquets, false),
+    plafonds: liste<number | null>(x.plafonds, true),
   };
 }
+
+/**
+ * Forfait et crédits n'a rien à montrer paiement coupé (« ancien » : la naissance d'avant, rien à payer) : la section quitte
+ * le menu et son adresse n'existe pas. Sans réponse de la porte (null), elle reste : la section dit la panne.
+ */
+export const sansForfait = (p: Paiement | null) => !!p && (p.etat === "ancien" || !p.ouvert);
 
 /** « Votre essai » se montre : paiement ouvert, et ni essai ni abonnement encore. */
 export const doitChoisir = (p: Paiement | null) => !!p && p.ouvert && p.etat === "sans";
@@ -103,6 +145,15 @@ export function prix(c: number, devise: Devise): string {
 
 /** Le prix par mois d'une offre à l'année : son total divisé par douze, au centime inférieur (16,58 pour 199). */
 export const parMoisDeLAnnee = (c: number) => Math.floor(c / 12);
+
+/** Le prix d'un paquet de crédits en centimes, comme la porte le calcule (au centime supérieur). */
+export const prixDuPaquet = (credits: number, prixCredit: number) => Math.ceil((credits * prixCredit) / 10);
+
+/** Le prix d'un crédit en centimes, à la française : « 6 », « 5,5 ». */
+export const centimesDuCredit = (prixCredit: number) => nombre(prixCredit / 10, prixCredit % 10 ? 1 : 0);
+
+/** Un abonné (Q3 de Thomas) : lui seul a les crédits en plus ; ni l'essai, ni l'accès offert, ni sans abonnement. */
+export const estAbonne = (p: Paiement) => p.etat === "actif" || p.etat === "impaye" || p.etat === "pause";
 
 /**
  * L'offre venue du site (?offre=pro&rythme=an), gardée par l'inscription dans un cookie jusqu'à « Votre essai », qui le lit

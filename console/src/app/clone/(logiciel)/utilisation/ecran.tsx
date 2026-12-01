@@ -1,6 +1,7 @@
 "use client";
 
 import { type PointerEvent, useState } from "react";
+import { type Devise, prix } from "@/lib/clone-paiement";
 import { AUTRES, dateCourte, dateLongue, type Ligne, minutesRendues, nb, type Utilisation, vueDe } from "@/lib/clone-utilisation";
 import { TC } from "@/lib/textes-clone";
 
@@ -56,7 +57,13 @@ function Visuel({ l }: { l: Ligne }) {
   );
 }
 
-export function EcranUtilisation({ u }: { u: Utilisation }) {
+export function EcranUtilisation({ u, essai = false, auDela = null }: {
+  u: Utilisation;
+  /** L'essai en cours : « Crédits de l'essai », sur ses 50 crédits, et sa fin. */
+  essai?: boolean;
+  /** Ce que « Continuer à l'usage » a payé dans la période, au-delà de l'offre (des centimes), sur sa propre ligne. */
+  auDela?: { credits: number; montant: number; devise: Devise } | null;
+}) {
   const plusieurs = u.agents.length > 1;
   const [vue, setVue] = useState<"applications" | "agents">(plusieurs ? "agents" : "applications");
   const [jourSurvol, setJourSurvol] = useState(-1);
@@ -80,7 +87,9 @@ export function EcranUtilisation({ u }: { u: Utilisation }) {
   // jour, centré au milieu du mois, au bord droit le dernier. Jamais hors de la carte, même sur un téléphone.
   const accroche = (i: number) => `translateX(-${(((i + 0.5) / jours.length) * 100).toFixed(2)}%)`;
   const minutes = minutesRendues(u.jauge.utilises);
-  const renouvellement = U.renouvellement(dateCourte(u.periode.renouvellement));
+  // Pendant l'essai (lot 3 de l'audit) : ses crédits, et sa fin à la place du renouvellement (la fin de la période).
+  const titre = essai ? U.creditsEssai : U.creditsDuMois;
+  const renouvellement = (essai ? U.finEssai : U.renouvellement)(dateCourte(u.periode.renouvellement));
   const changer = (v: "applications" | "agents") => {
     if (v === vue) return;
     setVue(v);
@@ -89,10 +98,10 @@ export function EcranUtilisation({ u }: { u: Utilisation }) {
   };
 
   return (
-    <section className="flex flex-col rounded-[18px] bg-c-carte px-[18px] pt-4 pb-3.5 text-c-texte @max-[700px]:px-3 @max-[700px]:pt-3.5 @max-[700px]:pb-3" aria-label={U.creditsDuMois} data-testid="utilisation">
+    <section className="flex flex-col rounded-[18px] bg-c-carte px-[18px] pt-4 pb-3.5 text-c-texte @max-[700px]:px-3 @max-[700px]:pt-3.5 @max-[700px]:pb-3" aria-label={titre} data-testid="utilisation">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h2 className="m-0 text-[14.5px] font-medium leading-[21px]">{U.creditsDuMois}</h2>
+          <h2 className="m-0 text-[14.5px] font-medium leading-[21px]">{titre}</h2>
           <p className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[14px] text-muted-ink">
             <b className="text-[28px] leading-[34px] font-bold tracking-[-0.8px] text-c-texte tabular-nums">{nb(u.jauge.utilises)}</b>
             {total > 0 && U.sur(nb(total))}
@@ -100,6 +109,11 @@ export function EcranUtilisation({ u }: { u: Utilisation }) {
           <p className="m-0 text-[13px] leading-[19px] text-muted-ink">
             {minutes > 0 ? `${U.rendu(minutes)}, ${renouvellement}` : `${renouvellement.charAt(0).toUpperCase()}${renouvellement.slice(1)}`}
           </p>
+          {auDela && (
+            <p className="m-0 text-[13px] leading-[19px] text-muted-ink" data-testid="au-dela">
+              {U.auDela(nb(auDela.credits), prix(auDela.montant, auDela.devise))}
+            </p>
+          )}
         </div>
         {plusieurs && (
           <div role="group" aria-label={U.repartition} className="relative grid flex-none grid-cols-2 rounded-[80px] bg-c-fond p-1 @max-[700px]:w-full">

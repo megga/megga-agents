@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { estAnnulation } from "@/app/connexion/erreurs";
 import { DoubleAuthentification } from "@/components/admin/double-authentification";
 import { Panne } from "@/components/clone/etats";
@@ -14,6 +14,8 @@ import { auClone } from "@/lib/clone";
 import { type EtatAccueil, type Ingestion, type Portrait, SERVICES } from "@/lib/clone-accueil";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { serveur, type ServeurOutils } from "@/lib/clone-outils";
+import { sansForfait } from "@/lib/clone-paiement";
+import { borne, paiementDuClone } from "@/lib/clone-profil";
 import { identifiantSupportDe } from "@/lib/clone-support";
 import { utilisationDe } from "@/lib/clone-utilisation";
 import { contactSecurite } from "@/lib/courriel";
@@ -33,12 +35,13 @@ import { ChangerMotDePasse } from "../securite/mot-de-passe";
 import { Prenom } from "../securite/prenom";
 import { EcranUtilisation } from "../utilisation/ecran";
 import { ReglagesConfidentialite } from "./confidentialite";
+import { EcranForfait } from "./forfait";
 import { ReglagesGeneral } from "./general";
 import { EcranSources } from "./sources";
 
 // Les sections des Réglages, lues côté serveur pour le titulaire (toile, Reglages ; lot 5 de l'audit) : les écrans d'avant y
-// entrent tels quels (le portrait, l'autonomie, les comptes et les outils, la sécurité et l'activité, l'utilisation, l'aide).
-// La porte injoignable : la section le dit, le reste des Réglages reste ouvert.
+// entrent tels quels (le portrait, l'autonomie, les comptes et les outils, la sécurité et l'activité, l'utilisation, l'aide),
+// avec Forfait et crédits (lot 3 de l'audit). La porte injoignable : la section le dit, le reste des Réglages reste ouvert.
 
 type Titulaire = Awaited<ReturnType<typeof gardeClone>>;
 export type Recherche = Record<string, string | string[] | undefined>;
@@ -91,8 +94,11 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         ),
       };
     }
-    case "confidentialite":
-      return { contenu: <ReglagesConfidentialite facteurs={await facteursDe(db, e.utilisateur)} /> };
+    case "confidentialite": {
+      // Ce qui s'arrête avec le compte (la confirmation de la suppression) : l'essai ou l'abonnement.
+      const [facteurs, p] = await Promise.all([facteursDe(db, e.utilisateur), paiementDuClone(e.lien.titulaire)]);
+      return { contenu: <ReglagesConfidentialite facteurs={facteurs} abonnement={p ? { etat: p.etat, offre: p.offre } : null} /> };
+    }
     case "compte":
       if (page === "activite") return { contenu: await sectionActivite(e), sousPage: TC.activiteTitre };
       if (page === "adresse")
@@ -106,10 +112,30 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
         };
       return { contenu: await sectionCompte(e, r) };
     case "utilisation": {
-      const u = await auClone<unknown>(e.lien.titulaire, "/utilisation")
-        .then(utilisationDe)
-        .catch(() => null);
-      return { contenu: u ? <EcranUtilisation u={u} /> : <Panne /> };
+      const [u, p] = await Promise.all([
+        auClone<unknown>(e.lien.titulaire, "/utilisation")
+          .then(utilisationDe)
+          .catch(() => null),
+        paiementDuClone(e.lien.titulaire),
+      ]);
+      // Pendant l'essai, ses crédits et sa fin ; au-delà de l'offre, ce que l'usage a payé (lot 3 de l'audit).
+      const auDela = p && p.usage.credits > 0 ? { credits: p.usage.credits, montant: p.usage.montant, devise: p.devise } : null;
+      return { contenu: u ? <EcranUtilisation u={u} essai={p?.etat === "essai"} auDela={auDela} /> : <Panne /> };
+    }
+    case "forfait": {
+      // Le retour de la page de paiement de Stripe (?session=cs_..., « Choisir » sans abonnement) : l'abonnement relu tout de
+      // suite (une seconde fois si Stripe tarde), puis la page sans le paramètre. Le portail revient sans rien : l'état se relit.
+      const retourDeStripe = un(r.session);
+      if (retourDeStripe && /^cs_\w{1,200}$/.test(retourDeStripe)) {
+        const relire = () => borne(8_000, () => auClone<{ etat?: unknown }>(e.lien.titulaire, "/paiement/retour", { session: retourDeStripe }, process.env, 8_000), null);
+        const lu = await relire();
+        if (!lu || lu.etat === "sans") await relire();
+        redirect("/clone/reglages/forfait");
+      }
+      const [p, facteurs] = await Promise.all([paiementDuClone(e.lien.titulaire), facteursDe(db, e.utilisateur)]);
+      // Paiement coupé : rien à payer, la section n'existe pas (reglages/contenu.tsx la retire du menu).
+      if (sansForfait(p)) notFound();
+      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} /> : <Panne /> };
     }
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };

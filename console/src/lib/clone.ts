@@ -185,8 +185,8 @@ export function auClone<T>(titulaire: string, chemin: string, corps?: unknown, e
  * la garde dans la session qu'elle rend (forte_le), et en exige moins de 10 minutes au plancher : valider un engagement
  * (payer, signer, supprimer...). Sans elle, l'appel part avec la session ordinaire, et la porte refuse ce qui attend une preuve.
  */
-export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000): Promise<T> {
-  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte });
+export function auCloneFort<T>(titulaire: string, forte: number | undefined, chemin: string, corps?: unknown, env: Env = process.env, delaiMs = 20_000, methode?: "PUT" | "DELETE"): Promise<T> {
+  return appel<T>(titulaire, chemin, corps, { env, delaiMs, forte, methode });
 }
 
 /**

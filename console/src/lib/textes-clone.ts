@@ -215,6 +215,7 @@ export const TC = {
     confidentialite: "Confidentialité",
     compte: "Compte et sécurité",
     utilisation: "Utilisation",
+    forfait: "Forfait et crédits",
     aide: "Aide",
   } as Record<string, string>,
   fermerReglages: "Fermer les réglages",
@@ -454,6 +455,9 @@ export const TC = {
   precisions: "Précisions",
   supprimerConfirmer: "Supprimer définitivement votre compte ?",
   supprimerBouton: "Supprimer définitivement",
+  // Ce qui s'arrête avec le compte (la toile, Reglages) : l'abonnement ou l'essai ; rien sans abonnement.
+  abonnementArrete: (offre: string) => `Votre abonnement ${offre} s’arrête aussi.`,
+  essaiArrete: "Votre essai s’arrête aussi.",
   // Les refus
   erreurChamps: "Vérifiez les champs.",
   erreurDejaInscrit: "Cet e-mail a déjà un compte.",
@@ -582,6 +586,11 @@ export const TC = {
       return `Environ ${n}\u00a0${unite} rendue${n > 1 ? "s" : ""}`;
     },
     renouvellement: (d: string) => `renouvellement le ${d}`,
+    /** Pendant l'essai (lot 3 de l'audit) : ses 50 crédits, et sa fin à la place du renouvellement. */
+    creditsEssai: "Crédits de l’essai",
+    finEssai: (d: string) => `fin de l’essai le ${d}`,
+    /** Ce que l'usage a payé au-delà de l'offre dans la période (« Continuer à l'usage »). */
+    auDela: (credits: string, prix: string) => `Au-delà\u00A0: ${credits}\u00A0crédits, ${prix}`,
     agents: "Agents",
     applications: "Applications",
     repartition: "Répartition des crédits",
@@ -699,5 +708,62 @@ export const TC = {
     } as Record<"plus" | "pro" | "ultra", readonly (readonly [string, boolean])[]>,
     /** Pour les lecteurs d'écran, devant une ligne que l'offre n'a pas. */
     sansCela: "Non compris\u00A0: ",
+  },
+  // Réglages, Forfait et crédits (lot 3 de l'audit, 3.4 ; la toile, Reglages) : l'abonnement, les offres, les crédits épuisés.
+  forfait: {
+    abonnement: "Abonnement",
+    /** Le nom de l'abonnement en tête : l'essai, ou l'offre et son rythme. */
+    essaiDe: (offre: string) => `Essai de ${offre}`,
+    auMois: (offre: string) => `${offre}, au mois`,
+    aLAnnee: (offre: string) => `${offre}, à l’année`,
+    jusquAu: (date: string, prix: string, an: boolean) => `Jusqu’au ${date}, puis ${prix} ${an ? "par an" : "par mois"}`,
+    prochainPaiement: (prix: string, date: string) => `Prochain paiement\u00A0: ${prix} le ${date}`,
+    paiementRefuseLe: (prix: string, date: string) => `Paiement de ${prix} refusé le ${date}`,
+    enPause: (prix: string) => `En pause, ${prix} à payer`,
+    resilie: (date: string) => `Résilié, accès jusqu’au ${date}`,
+    annule: (date: string) => `Annulé, accès jusqu’au ${date}`,
+    aucunAbonnement: "Aucun abonnement",
+    reprendre: "Reprendre",
+    payer: "Payer",
+    payerMontant: (prix: string) => `Payer ${prix}`,
+    creditsEssaiEpuises: "Crédits de l’essai épuisés",
+    commencerMaintenant: "Commencer maintenant",
+    commencerConfirmer: (offre: string, prix: string) => `Commencer ${offre} maintenant, ${prix}\u00A0?`,
+    /** Les offres : le rythme, puis chaque offre et son geste. */
+    paiement: "Paiement",
+    mensuel: "Mensuel",
+    annuel: "Annuel",
+    passerA: (offre: string) => `Passer à ${offre}`,
+    passerAnnuel: "Passer à l'annuel",
+    passerMensuel: "Passer au mensuel",
+    votreOffre: "Votre offre",
+    votreClone: "Votre clone",
+    service: "Service",
+    /** Ce que fait le clone de chaque offre (les offres ne promettent que ce qu'il sait faire, Q10 ; décision H). */
+    clone: {
+      plus: ["400 crédits par mois", "Environ 20 h rendues", "1 tâche à la fois"],
+      pro: ["2\u202F000 crédits par mois", "Environ 100 h rendues", "3 tâches à la fois"],
+      ultra: ["4\u202F500 crédits par mois", "Environ 225 h rendues", "10 tâches à la fois"],
+    } as Record<"plus" | "pro" | "ultra", readonly string[]>,
+    reflexion: "Réflexion approfondie",
+    support: { plus: "Support par e-mail", pro: "Support prioritaire", ultra: "Support dédié" } as Record<"plus" | "pro" | "ultra", string>,
+    /** Les crédits épuisés (Q3) : acheter, continuer à l'usage sous un plafond, sinon le clone attend. */
+    creditsEpuises: "Crédits épuisés",
+    acheterDesCredits: "Acheter des crédits",
+    acheter: "Acheter",
+    achetes: (n: string) => `${n} crédits achetés`,
+    continuerUsage: "Continuer à l’usage",
+    usageConfirmer: (centimes: string, plafond: string | null) =>
+      `Continuer à l’usage, ${centimes} centimes le crédit, ${plafond ? `jusqu’à ${plafond} par mois` : "sans plafond"}\u00A0?`,
+    plafondDuMois: "Plafond du mois",
+    aucun: "Aucun",
+    /** La fenêtre d'achat. */
+    credits: "Crédits",
+    paquet: (n: string) => `${n} crédits`,
+    paiementRefuse: "Paiement refusé.",
+    /** Choisir une offre sans abonnement, hors de Suisse : ce qui sera payé, puis la demande de commencer tout de suite. */
+    aujourdhui: "Aujourd’hui",
+    puisChaqueMois: "Puis chaque mois",
+    puisChaqueAnnee: "Puis chaque année",
   },
 } as const;
