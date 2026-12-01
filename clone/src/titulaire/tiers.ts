@@ -1003,12 +1003,12 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
   let garde = false;
   try {
     const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
-    // Le compte doit être à ce titulaire, et le dire : un retour qui ne nomme pas son utilisateur est refusé, jamais accepté
-    // faute de preuve (relecture du plan 26, F5, 01.12.2026).
-    // Compté à part : si le fournisseur cessait de rendre l'utilisateur, toutes les connexions échoueraient, et ce compteur le
-    // dit tout de suite.
+    // Le compte d'un autre est refusé. Un compte qui ne nomme pas son utilisateur ne peut pas être refusé pour cela : la
+    // référence de l'API (v3.1, lue le 01.12.2026) dit ce champ abandonné à cette lecture, et le refuser couperait toute
+    // connexion. Il est compté (composio_sans_utilisateur) ; la preuve du propriétaire viendra d'ailleurs (relecture du plan
+    // 26, F5 : le relais qui vérifie lui-même à qui est le compte).
     if (!v.utilisateur) m.compter("composio_sans_utilisateur");
-    if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || !v.utilisateur || v.utilisateur !== utilisateurComposio(m)) throw new Error("application : connexion refusée");
+    if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) throw new Error("application : connexion refusée");
     const id = `${COMPOSIO}${a.slug}`;
     const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);
     const l = ligne(m, id);
