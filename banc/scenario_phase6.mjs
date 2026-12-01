@@ -345,6 +345,15 @@ const etapes = {
     if (bilan.acquittees_perdues || bilan.illisibles || !servieApres) throw new Error(`M7 : ${JSON.stringify(bilan)}${servieApres ? "" : ", la console neuve n'a pas annoncé l'étiquette"}`);
   },
 
+  /** Après un échec de M6 sur Neon : la branche rendue à l'écriture, puis le dégel (la console de nouveau servie). */
+  async rouvrir() {
+    lectureSeule(neonM6(), false);
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler");
+    noter("rouvrir", "jusqu_a_la_sante", await attendreSante());
+    const base = await admin("/base");
+    noter("rouvrir", "base", { active: base.corps?.recopie?.active ?? null, lignee: base.corps?.recopie?.lignee ?? null, alertes: (base.corps?.alertes ?? []).map((a) => a.quoi) });
+  },
+
   /** M6, d'abord : la console du banc remise sur la branche Neon d'essai (son adresse rangée dans l'objet, D9). */
   async neon() {
     const { url } = neonM6();
@@ -485,7 +494,9 @@ function sql(neon, requete) {
   const { u } = neon;
   const p = spawnSync("psql", ["-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", requete], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: neon.base, PGSSLMODE: "require", PGCHANNELBINDING: "require", PGCONNECT_TIMEOUT: "30" },
+    env: { PATH: process.env.PATH, PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: neon.base, PGSSLMODE: "require", PGCHANNELBINDING: "require", PGCONNECT_TIMEOUT: "30",
+      // La session d'administration écrit même quand la base est en lecture seule par défaut (pour la rendre à l'écriture).
+      PGOPTIONS: "-c default_transaction_read_only=off" },
   });
   if (p.status !== 0) throw new Error(`psql : code ${p.status} (${String(p.stderr).replaceAll(u.password, "***").slice(0, 200)})`);
   return p.stdout.trim();
@@ -506,6 +517,10 @@ async function gelerEtAttendre(raison) {
     if (Date.now() - t0 > 180_000) throw new Error("le conteneur tourne encore 3 minutes après le gel");
     await pause(2000);
   }
+  // Un service lancé moins d'une seconde après l'arrêt : « There is no container instance that can be provided to this
+  // Durable Object, try again later » (journal de la plateforme, M6, premier passage, 01.12.2026) ; la place de l'instance
+  // arrêtée n'était pas encore libérée. Le temps de la rendre.
+  await pause(30_000);
 }
 
 /**
