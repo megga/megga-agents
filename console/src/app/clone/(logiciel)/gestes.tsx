@@ -81,8 +81,8 @@ export function Confirmer({
     <Fenetre ouvert={ouvert} fermer={() => !occupe && clore()} titre={question}>
       {accord && (
         <label className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-c-texte">
-          <input type="checkbox" checked={coche} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
-          <span className="grid size-5 flex-none place-items-center rounded-md bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
+          <input type="checkbox" checked={coche} disabled={occupe} onChange={(e) => setCoche(e.target.checked)} className="peer sr-only" />
+          <span className="grid size-5 flex-none place-items-center rounded-[6px] bg-c-champ peer-checked:bg-c-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-c-texte [&>svg]:hidden peer-checked:[&>svg]:block">
             <CheckIcon className="size-3 text-white" strokeWidth={3} aria-hidden />
           </span>
           <span>{accord}</span>
@@ -138,8 +138,9 @@ export function BrancherCompte({
   const nom = TC.services[service] ?? service;
   const action = libelle ?? TC.brancher(nom);
   // Une boîte mail (Gmail, Outlook) : l'accord exprès pour les données sensibles avant d'aller chez le fournisseur (toile v250,
-  // politique de confidentialité, § 3), gardé par la console (lib/accords.ts). Pas pour l'agenda, ni pour l'autorisation d'agir.
-  const boite = (service === "gmail" || service === "outlook") && !ecriture;
+  // politique de confidentialité, § 3), gardé par la console (lib/accords.ts), aussi quand on autorise le clone à agir (la
+  // boîte est rouverte chez le fournisseur). Pas pour l'agenda.
+  const boite = service === "gmail" || service === "outlook";
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className={PLEIN_BLEU} onClick={() => setOuvert(true)}>{action}</button>

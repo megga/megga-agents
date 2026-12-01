@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import type { Fournisseur } from "@/lib/fournisseurs";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { LONGUEUR_CODE, normaliserCode } from "@/lib/parrainage";
+import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
 // L'inscription d'un clone (lot C1.4b ; toile Connexion du 29.11.2026), en deux temps :
@@ -38,11 +39,11 @@ export type CompteEnAttente = { courriel: string; fournisseur: Fournisseur | nul
  * Une case à cocher de la toile : un carré gris, bleu une fois cochée, avec sa coche, centrée sur sa ligne (toile v252) ; la
  * case et son libellé ensemble. Un lien du libellé s'ouvre sans cocher la case.
  */
-function Case({ id, coche, onChange, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+function Case({ id, coche, onChange, occupe = false, children }: { id: string; coche: boolean; onChange: (v: boolean) => void; occupe?: boolean; children: React.ReactNode }) {
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center gap-2.5 text-[14px] leading-5 text-ink">
-      <input id={id} type="checkbox" checked={coche} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-      <span className="grid size-[18px] flex-none place-items-center rounded-md bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
+      <input id={id} type="checkbox" checked={coche} disabled={occupe} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <span className="grid size-[18px] flex-none place-items-center rounded-[6px] bg-champ peer-checked:bg-bleu peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink [&>svg]:hidden peer-checked:[&>svg]:block">
         <CheckIcon className="size-[11px] text-white" strokeWidth={3} aria-hidden />
       </span>
       <span>{children}</span>
@@ -59,8 +60,10 @@ function LienLegal({ href, children }: { href: string; children: React.ReactNode
   );
 }
 
-export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "" }: {
+export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur: erreurInitiale = null, parrain: depuisLien = "", contact = "" }: {
   pays: Pays[];
+  /** L'adresse du support, pour le lien d'un compte suspendu au retour d'un fournisseur. */
+  contact?: string;
   /** Le code de parrainage venu du lien, déjà normalisé. */
   parrain?: string;
   fournisseurs?: Fournisseur[];
@@ -84,6 +87,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const router = useRouter();
   // Le code MEGGA : toujours par e-mail ; après un fournisseur, seulement si l'adresse n'est pas garantie.
   const avecCode = !compte || !compte.garantie;
+  // « Presque fini » : prêt quand le pays est choisi et les deux cases cochées.
+  const pret = choix !== null && conditions && confidentialite;
 
   // Le code du lien survit au départ chez Google, Microsoft ou Apple : gardé dans l'onglet, repris au retour (« Presque fini »).
   useEffect(() => {
@@ -110,7 +115,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     e.preventDefault();
     setErreur(null);
     if (!choix) return setErreur(TC.erreurChamps);
-    if (!conditions || !confidentialite) return; // le bouton est éteint tant que les deux cases ne sont pas cochées
+    if (!conditions || !confidentialite) return; // le bouton reste éteint tant que les deux cases ne sont pas cochées
     // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
     if (await demanderCode()) setEtape("code");
@@ -229,7 +234,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             <Label htmlFor="mot-de-passe" className={ETIQUETTE}>{TC.motDePasse}</Label>
             <Input id="mot-de-passe" type="password" required minLength={8} autoComplete="new-password" placeholder={TC.huitCaracteres} value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} className={CHAMP} />
           </div>
-          <Erreur texte={erreur} />
+          <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
           <Actions>
             <Button type="submit" className={BOUTON}>{TC.continuer}</Button>
           </Actions>
@@ -289,11 +294,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
           />
         </div>
         <div className="mt-1 flex flex-col gap-3">
-          <Case id="conditions" coche={conditions} onChange={setConditions}>
+          <Case id="conditions" coche={conditions} onChange={setConditions} occupe={envoi}>
             {TC.accordConditions.avant}
             <LienLegal href={LIENS_LEGAUX.conditions}>{TC.accordConditions.lien}</LienLegal>
           </Case>
-          <Case id="confidentialite" coche={confidentialite} onChange={setConfidentialite}>
+          <Case id="confidentialite" coche={confidentialite} onChange={setConfidentialite} occupe={envoi}>
             {TC.accordConfidentialite.avant}
             <LienLegal href={LIENS_LEGAUX.confidentialite}>{TC.accordConfidentialite.lien}</LienLegal>
           </Case>
@@ -306,7 +311,8 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             </button>
           }
         >
-          <Button type="submit" disabled={envoi || !conditions || !confidentialite} className={conditions && confidentialite ? BOUTON : BOUTON_ETEINT}>
+          {/* Éteint, et non désactivé (toile) : le bouton reste atteignable au clavier ; valider() ne fait rien tant qu'il l'est. */}
+          <Button type="submit" disabled={envoi} aria-disabled={!pret} className={pret ? BOUTON : BOUTON_ETEINT}>
             {avecCode ? TC.continuer : TC.creer}
           </Button>
         </Actions>

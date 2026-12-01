@@ -126,6 +126,11 @@ describe("les gestes", () => {
     // Un nom court qui n'en est pas un ne part pas.
     porte.appels.length = 0;
     for (const id of ["c-", "c-Notion", "c-a__b", `c-${"a".repeat(41)}`]) expect((await geste(ecrit({ geste: "brancher", id }))).status).toBe(400);
+    // Une boîte mail ou un agenda : jamais par Composio, toujours par sa connexion directe (et l'accord de la boîte).
+    for (const id of ["c-gmail", "c-outlook", "c-googlecalendar", "c-google_calendar", "c-microsoft_outlook", "c-outlook_calendar"]) {
+      const r = await geste(ecrit({ geste: "brancher", id }));
+      expect([r.status, await r.json()]).toEqual([400, { erreur: TC.erreurChamps }]);
+    }
     expect(porte.appels).toEqual([]);
   });
 

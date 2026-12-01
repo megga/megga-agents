@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, effacerALaPorte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
+import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -83,7 +83,8 @@ export async function POST(requete: Request): Promise<Response> {
       await noterAccords(tx, utilisateur, ["conditions", "confidentialite"]);
     });
   } catch {
-    await supprimerCompte(compte.user.id);
+    // Tout ce que le compte a déjà laissé (lib/clone.ts, effacerCompte) ; la base en panne : au moins Better Auth.
+    await effacerCompte(b, utilisateur).catch(() => supprimerCompte(utilisateur));
     await defaire();
     return refus(500, TC.erreurGenerale);
   }

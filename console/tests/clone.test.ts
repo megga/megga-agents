@@ -186,6 +186,23 @@ describe("l'inscription d'un clone", () => {
     expect(await comptes()).toEqual([]);
   });
 
+  it("le lien et les accords tombent ensemble : une panne après le lien ne laisse ni compte, ni lien, ni accord, ni titulaire", async () => {
+    // La transaction du lien échoue après avoir écrit le lien et les accords : tout est défait, la porte efface le titulaire.
+    const transaction = etat.db.transaction.bind(etat.db);
+    vi.spyOn(etat.db, "transaction").mockImplementationOnce(async (f) =>
+      transaction(async (tx) => {
+        await f(tx);
+        throw new Error("panne après le lien");
+      }),
+    );
+    const r = await envoyer(await avecCode(CORPS));
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([500, TC.erreurGenerale]);
+    expect(await comptes()).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM clone_compte")).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM compte_accord")).toEqual([]);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+  });
+
   it("une naissance retrouvée (déjà faite par une autre inscription) n'est jamais effacée ; un refus 409 de la porte reste 409", async () => {
     porte.deja = true;
     refuserCompte();

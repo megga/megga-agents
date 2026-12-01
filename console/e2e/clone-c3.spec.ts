@@ -79,8 +79,11 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // Gmail, connecté depuis Mes comptes (l'accueil conversationnel n'est plus, lot 6).
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
-  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
+  // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case, et son lien mène à la politique du site.
+  await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeDisabled();
+  await expect(fenetre(page).getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga.ai/confidentialite/");
   await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await expect(fenetre(page).getByRole("button", { name: "Connecter Gmail" })).toBeEnabled();
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
   await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");

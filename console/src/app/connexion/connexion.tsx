@@ -161,7 +161,8 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
         <Erreur texte={erreur} lien={erreur === T.compteSuspendu && contact ? { mot: T.leSupport, href: `mailto:${contact}` } : null} />
         <Actions
           lien={
-            clone && !inscription ? (
+            // Un compte suspendu : pas de mot de passe à retrouver, seulement le support.
+            clone && !inscription && erreur !== T.compteSuspendu ? (
               <a href="/connexion/oublie" className={LIEN}>
                 {TC.oubliLien}
               </a>

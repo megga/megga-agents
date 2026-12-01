@@ -86,6 +86,9 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await capture(page, "c42-1-comptes-lecture");
   await lecture.getByRole("button", { name: "Autoriser les actions" }).click();
   await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
+  // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
+  await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
+  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
   await confirmer(page, "Autoriser les actions");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");

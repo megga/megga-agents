@@ -50,6 +50,10 @@ describe("les textes visibles", () => {
     }
   });
 
+  it("disent « e-mail », jamais « courriel » (vocabulaire de Julien)", () => {
+    for (const t of tousLesTextes()) expect(t, t).not.toMatch(/courriel/i);
+  });
+
   it("sont en français dans tout le code de l'écran (ni point médian ni tiret long nulle part)", () => {
     for (const f of fichiers(join(__dirname, "../src"))) {
       if (f.includes("tete-source")) continue;

@@ -33,7 +33,10 @@ vi.mock("@/lib/accords", () => ({
     if (accords.panne) throw new Error("base en panne");
     accords.notes.push(a);
   },
-  retirerAccord: async (_b: unknown, ...a: unknown[]) => void accords.retraits.push(a),
+  retirerAccord: async (_b: unknown, ...a: unknown[]) => {
+    if (accords.panne) throw new Error("base en panne");
+    accords.retraits.push(a);
+  },
 }));
 
 const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown };
@@ -94,7 +97,7 @@ describe("les routes de l'accueil", () => {
     expect(await (await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", accord: true }))).json()).toEqual({ erreur: TC.erreurBranchement });
   });
 
-  it("une boîte mail (Gmail, Outlook) : l'accord exprès d'abord, gardé par la console ; pas pour l'agenda ni pour agir", async () => {
+  it("une boîte mail (Gmail, Outlook) : l'accord exprès d'abord, gardé par la console, aussi pour agir ; pas pour l'agenda", async () => {
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
     // Sans la case cochée (ou une valeur qui n'est pas vrai) : refusé, rien ne part, rien n'est noté.
     for (const accord of [undefined, false, "oui"]) {
@@ -104,19 +107,32 @@ describe("les routes de l'accueil", () => {
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "outlook" }))).status).toBe(400);
     expect(porte.appels).toEqual([]);
     expect(accords.notes).toEqual([]);
-    // Avec la case : l'accord est noté pour ce compte, avant d'aller chez le fournisseur.
+    // Avec la case : l'accord est noté pour ce compte, une fois l'adresse du fournisseur vérifiée.
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", accord: true }))).status).toBe(200);
     expect(accords.notes).toEqual([["u1", ["boite"]]]);
-    // L'agenda, et l'autorisation d'agir dans une boîte déjà connectée : aucun accord demandé ni noté.
+    // L'autorisation d'agir rouvre la boîte : la case aussi.
+    accords.notes.length = 0;
+    porte.appels.length = 0;
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", ecriture: true }))).status).toBe(400);
+    expect(porte.appels).toEqual([]);
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", ecriture: true, accord: true }))).status).toBe(200);
+    expect(accords.notes).toEqual([["u1", ["boite"]]]);
+    // L'agenda : aucun accord demandé ni noté.
     accords.notes.length = 0;
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "google_agenda" }))).status).toBe(200);
-    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", ecriture: true }))).status).toBe(200);
     expect(accords.notes).toEqual([]);
-    // La base en panne : l'accord n'est pas noté, on ne va pas chez le fournisseur.
-    accords.panne = true;
-    porte.appels.length = 0;
+    // Une adresse refusée (pas celle du fournisseur) ou un refus de la porte : rien n'est noté.
+    porte.reponse = { url: "https://pirate.example/" };
     expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", accord: true }))).status).toBe(503);
-    expect(porte.appels).toEqual([]);
+    porte.statut = 400;
+    expect((await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", accord: true }))).status).toBe(400);
+    expect(accords.notes).toEqual([]);
+    porte.statut = 200;
+    porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=x" };
+    // La base en panne : l'accord n'est pas noté, l'adresse du fournisseur n'est pas rendue.
+    accords.panne = true;
+    const r = await lien(ecrit("/api/clone/comptes/lien", { service: "gmail", accord: true }));
+    expect([r.status, await r.json()]).toEqual([503, { erreur: TC.erreurGenerale }]);
   });
 
   it("le retour de Google : le code et l'état à la porte, puis les Applications des Réglages", async () => {
@@ -161,14 +177,21 @@ describe("les routes de l'accueil", () => {
     porte.reponse = { revoque: false };
     expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: false });
     expect(porte.appels.at(-1)).toEqual({ methode: "DELETE", chemin: "/comptes/google", corps: undefined });
+    // Un retrait mal noté (la base en panne) ne défait pas la déconnexion faite à la porte.
+    accords.panne = true;
+    expect(await (await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).json()).toEqual({ revoque: false });
+    accords.panne = false;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}, "https://pirate.example"))).status).toBe(403);
     porte.statut = 400;
     accords.retraits.length = 0;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(400);
-    // Une déconnexion refusée par la porte ne retire rien.
-    expect(accords.retraits).toEqual([]);
+    // Plus de boîte chez ce fournisseur (refus 400 de la porte) : l'accord est retiré aussi.
+    expect(accords.retraits).toEqual([["u1", "boite"]]);
+    accords.retraits.length = 0;
     porte.statut = 500;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(503);
+    // Une porte en panne : rien n'est sûr, rien n'est retiré.
+    expect(accords.retraits).toEqual([]);
     etat.titulaire = null;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(401);
     // Sans session, le retour de Google mène à la connexion et efface aussi le témoin.

@@ -166,7 +166,8 @@ describe("les mains Google, côté console (C4.2)", () => {
     porte.reponse = { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" };
     const lien = (corps: unknown) =>
       new Request("https://app.megga.ai/api/clone/comptes/lien", { method: "POST", headers: { "content-type": "application/json", origin: "https://app.megga.ai" }, body: JSON.stringify(corps) });
-    await lienCompte(lien({ service: "gmail", ecriture: true }));
+    // L'autorisation d'agir rouvre la boîte : l'accord exprès aussi (lot 1 de l'audit).
+    await lienCompte(lien({ service: "gmail", ecriture: true, accord: true }));
     await lienCompte(lien({ service: "gmail", ecriture: "oui", accord: true }));
     await lienCompte(lien({ service: "gmail", accord: true }));
     expect(porte.appels.map((a) => a.corps)).toEqual([{ service: "gmail", ecriture: true }, { service: "gmail" }, { service: "gmail" }]);
