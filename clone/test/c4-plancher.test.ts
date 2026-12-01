@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin } from "../src/titulaire/magasin";
-import { auPlancher, genreTiers, lectureComposio } from "../src/titulaire/tiers";
+import { auPlancher, genreTiers, lectureComposio, seulementPlusStricte, type OutilGarde } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -97,6 +97,34 @@ describe("le plancher élargi des outils tiers", () => {
     // Hors des applications du fournisseur, rien ne change : le catalogue de MEGGA décide, et la marque n'y fait rien.
     expect(genreTiers({ nom: "GITHUB_LIST_REPOS", description: "", schema: {}, annotations: { readOnlyHint: true } }, { id: "y", nom: "Y", url: "https://y.example/mcp" })).toBe("engager");
     expect(genreTiers({ nom: "lire_paiements", description: "", schema: {} }, { id: "y", nom: "Y", url: "https://y.example/mcp", genres: { lire_paiements: "lire" as const } })).toBe("lire");
+  });
+
+  // Relecture de la PR 331.
+  it("un mot à double sens : un verbe avant la lecture ou après un lien, l'objet lu après elle", () => {
+    const cat = { id: "c-x", nom: "x", url: "composio:x", composio: true };
+    const lu = (nom: string, description = "") => genreTiers({ nom, description, schema: {}, annotations: { readOnlyHint: true } }, cat);
+    for (const nom of ["WORDPRESS_GET_POST", "NOTION_RETRIEVE_BLOCK", "GOOGLECALENDAR_GET_SCHEDULE", "GITHUB_GET_A_WORKFLOW_RUN", "GITLAB_GET_MERGE_REQUEST", "STRIPE_GET_REFUND", "STRIPE_LIST_CHARGES", "GET_EXPORT_STATUS"])
+      expect(lu(nom), nom).toBe("lire");
+    for (const nom of ["RUN_AND_GET_RESULT", "LIST_AND_POST", "GET_THEN_MERGE", "POST_MESSAGE_AND_GET_ID", "SCHEDULE_AND_LIST"]) expect(lu(nom), nom).toBe("engager");
+  });
+
+  it("la description garde ses verbes d'argent ; un moyen de payer reste au plancher, quel que soit le mot qui suit", () => {
+    const cat = { id: "c-x", nom: "x", url: "composio:x", composio: true };
+    const lu = (nom: string, description = "") => genreTiers({ nom, description, schema: {}, annotations: { readOnlyHint: true } }, cat);
+    expect(lu("LIST_INVOICES", "Lists open invoices and refunds the duplicates.")).toBe("engager");
+    expect(lu("LIST_INVOICES", "Lists open invoices, then charges the card on file.")).toBe("engager");
+    expect(lu("LIST_INVOICES", "Lists the invoices and payments of the account.")).toBe("lire");
+    for (const nom of ["GET_PAYMENT_SOURCE", "LIST_PAYMENT_DETAILS", "GET_BILLING_INFO", "GET_PAYMENT_PROFILE"]) expect(lu(nom), nom).toBe("engager");
+  });
+
+  it("une liste qui ne diffère que par des genres plus stricts : les règles de MEGGA ont changé, pas le serveur", () => {
+    const o = (modele: string, genre: OutilGarde["genre"], description = "d"): OutilGarde => ({ modele, nom: modele, description, schema: { type: "object" }, genre });
+    const avant = [o("a", "lire"), o("b", "agir")];
+    expect(seulementPlusStricte(avant, [o("a", "engager"), o("b", "agir")])).toBe(true);
+    expect(seulementPlusStricte(avant, [o("a", "lire"), o("b", "lire")])).toBe(false); // moins strict : l'accord du titulaire
+    expect(seulementPlusStricte(avant, [o("a", "engager"), o("b", "agir", "autre")])).toBe(false); // un texte changé
+    expect(seulementPlusStricte(avant, [o("a", "engager")])).toBe(false); // un outil de moins
+    expect(seulementPlusStricte(avant, [o("a", "engager"), o("c", "agir")])).toBe(false); // un autre outil
   });
 });
 

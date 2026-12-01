@@ -7,7 +7,7 @@ import { contientA } from "../../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../../passerelle/src/pseudonymes";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
 import { auHasard, defiDe, egales } from "./comptes";
-import type { Genre } from "./autonomie";
+import { GENRES, type Genre } from "./autonomie";
 import type { Magasin } from "./magasin";
 import type { DefOutil } from "./outils";
 import { contientSecret, sansSecret } from "./secrets";
@@ -17,7 +17,7 @@ const PREFIXE = "t_";
 export const estTiers = (nom: string) => nom.startsWith(PREFIXE) && nom.includes("__");
 
 /** Un outil gardé : son nom pour le modèle, son nom chez le serveur, ce que le modèle en lit, son genre. */
-interface OutilGarde {
+export interface OutilGarde {
   modele: string;
   nom: string;
   description: string;
@@ -76,18 +76,35 @@ const VERBES_LECTURE = new Set([
   "LIRE", "LISTER", "CHERCHER", "TROUVER", "OBTENIR", "VOIR", "AFFICHER", "CONSULTER", "COMPTER",
 ]);
 const VERBES_ECRITURE = new Set([
-  "SEND", "CREATE", "UPDATE", "DELETE", "REMOVE", "POST", "PUT", "PATCH", "ADD", "SET", "INVITE", "SHARE", "PUBLISH", "MERGE",
-  "EXPORT", "IMPORT", "RUN", "EXECUTE", "TRIGGER", "MARK", "ARCHIVE", "MOVE", "COPY", "UPLOAD", "REPLY", "FORWARD", "CANCEL",
-  "CLOSE", "APPROVE", "REJECT", "ASSIGN", "GRANT", "REVOKE", "ENABLE", "DISABLE", "START", "STOP", "RESET", "RENAME", "RESTORE",
-  "SUBMIT", "SCHEDULE", "TRANSFER", "PAY", "REFUND", "CHARGE", "SIGN", "BAN", "KICK", "BLOCK", "FOLLOW", "LIKE", "STAR", "PIN",
-  "LOCK", "UNLOCK", "DEPLOY", "INSTALL", "GENERATE", "CONVERT", "SYNC", "WRITE", "INSERT", "UPSERT", "REPLACE", "CLEAR", "EMPTY",
-  "PURGE", "DROP", "ERASE", "DESTROY", "TRASH", "LEAVE", "JOIN", "ACCEPT", "DECLINE", "COMPLETE", "REOPEN", "DUPLICATE", "CLONE",
-  "FORK", "DISPATCH", "RERUN", "RETRY", "MODIFY", "EDIT", "BATCH", "BULK", "BUY", "PURCHASE", "CHECKOUT", "WIRE", "REMIT",
-  "DISBURSE", "WIPE", "TERMINATE", "ESCALATE", "NOTIFY", "DIAL", "TWEET", "REACT", "SUBSCRIBE", "UNSUBSCRIBE", "ACTIVATE",
-  "DEACTIVATE", "SUSPEND",
+  "SEND", "CREATE", "UPDATE", "DELETE", "REMOVE", "PUT", "ADD", "INVITE", "SHARE", "PUBLISH", "EXECUTE", "ARCHIVE", "MOVE",
+  "UPLOAD", "FORWARD", "CANCEL", "CLOSE", "APPROVE", "REJECT", "ASSIGN", "GRANT", "REVOKE", "ENABLE", "DISABLE", "START", "STOP",
+  "RESET", "RENAME", "RESTORE", "SUBMIT", "PAY", "SIGN", "BAN", "KICK", "FOLLOW", "UNLOCK", "DEPLOY", "INSTALL", "GENERATE",
+  "CONVERT", "SYNC", "WRITE", "INSERT", "UPSERT", "REPLACE", "CLEAR", "EMPTY", "PURGE", "DROP", "ERASE", "DESTROY", "TRASH",
+  "LEAVE", "JOIN", "ACCEPT", "DECLINE", "COMPLETE", "REOPEN", "DUPLICATE", "RERUN", "RETRY", "MODIFY", "EDIT", "BULK", "BUY",
+  "WIRE", "REMIT", "DISBURSE", "WIPE", "TERMINATE", "ESCALATE", "NOTIFY", "DIAL", "TWEET", "REACT", "SUBSCRIBE", "UNSUBSCRIBE",
+  "ACTIVATE", "DEACTIVATE", "SUSPEND",
   "ECRIRE", "EFFACER", "SUPPRIMER", "ENVOYER", "CREER", "MODIFIER", "AJOUTER", "PAYER", "SIGNER", "PARTAGER", "PUBLIER",
   "ANNULER", "VIRER", "RETIRER", "VIDER", "REPONDRE", "TRANSFERER", "INVITER", "BLOQUER", "INSCRIRE", "DEPLACER", "RENOMMER",
 ]);
+/**
+ * Des mots d'écriture qui sont aussi des noms courants (« GET_POST », « RETRIEVE_BLOCK », « GET_A_WORKFLOW_RUN »,
+ * « GET_MERGE_REQUEST », « GET_REFUND ») : un verbe seulement avant le verbe de lecture, ou juste après AND, THEN, ET, PUIS
+ * (« RUN_AND_GET_RESULT », « LIST_AND_POST ») ; après lui, l'objet qu'il lit (relecture de la PR 331).
+ */
+const VERBES_OU_NOMS = new Set([
+  "POST", "PATCH", "SET", "MERGE", "EXPORT", "IMPORT", "RUN", "TRIGGER", "MARK", "COPY", "REPLY", "SCHEDULE", "TRANSFER", "REFUND",
+  "CHARGE", "BLOCK", "LIKE", "STAR", "PIN", "LOCK", "CLONE", "FORK", "DISPATCH", "BATCH", "PURCHASE", "CHECKOUT",
+]);
+const LIENS = new Set(["AND", "THEN", "ET", "PUIS", "OR", "OU"]);
+
+/** Le nom porte-t-il une écriture ? Un verbe d'écriture partout ; un mot à double sens avant la lecture ou après un lien. */
+function ecritParLeNom(mots: string[]): boolean {
+  let lu = false;
+  return mots.some((m, i) => {
+    if (VERBES_LECTURE.has(m)) lu = true;
+    return VERBES_ECRITURE.has(m) || (VERBES_OU_NOMS.has(m) && (!lu || LIENS.has(mots[i - 1] ?? "")));
+  });
+}
 
 /** Les mots d'un nom d'outil, en majuscules sans accent : « GITHUB_LIST_REPOS », « listRepos », « notes-lire ». */
 const motsDuNom = (nom: string) =>
@@ -100,8 +117,14 @@ const motsDuNom = (nom: string) =>
     .split(/[^A-Z0-9]+/)
     .filter(Boolean);
 
-/** Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, pas un moyen de payer. */
-const OBJETS_LUS = /\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\b(?! (methods?|cards?))/g;
+/**
+ * Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, jamais un moyen de payer (le
+ * mot qui suit le dit). Dans le nom, tous ; dans la description, seulement ceux qui ne sont jamais un verbe : « refunds »,
+ * « charges », « transfers », « purchases » y disent souvent ce que l'outil fait (relecture de la PR 331).
+ */
+const MOYEN_DE_PAYER = "(?! (methods?|cards?|sources?|details?|info|information|profiles?|instruments?|accounts?|settings?|credentials?|tokens?))";
+const OBJETS_LUS_NOM = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
+const OBJETS_LUS_DESCRIPTION = new RegExp(`\\b(payments?|payouts?|paiements?|invoices?|subscriptions?|billing|signatures?|envelopes?)\\b${MOYEN_DE_PAYER}`, "g");
 
 /**
  * Une lecture d'une application du fournisseur, par trois conditions ensemble (relecture du plan 26, F1) : la marque « lecture
@@ -111,7 +134,7 @@ const OBJETS_LUS = /\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?
  */
 export function lectureComposio(o: { nom: string; description?: string }): boolean {
   const mots = motsDuNom(o.nom);
-  if (!mots.some((m) => VERBES_LECTURE.has(m)) || mots.some((m) => VERBES_ECRITURE.has(m))) return false;
+  if (!mots.some((m) => VERBES_LECTURE.has(m)) || ecritParLeNom(mots)) return false;
   return !auPlancher(o, true);
 }
 
@@ -153,8 +176,9 @@ export function auPlancher(o: { nom: string; description?: string }, lecture = f
       .replace(/[_\-./]+/g, " ")
       .replace(FAUX_AMIS, " ");
   // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
-  const vus = (t: string) => (lecture ? mots(t).replace(OBJETS_LUS, " ") : mots(t));
-  return PLANCHER.test(vus(o.nom)) || PLANCHER.test(vus(o.description ?? ""));
+  const nom = lecture ? mots(o.nom).replace(OBJETS_LUS_NOM, " ") : mots(o.nom);
+  const description = lecture ? mots(o.description ?? "").replace(OBJETS_LUS_DESCRIPTION, " ") : mots(o.description ?? "");
+  return PLANCHER.test(nom) || PLANCHER.test(description);
 }
 
 /** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
@@ -163,6 +187,21 @@ export function auPlancherModele(m: Magasin, modele: string): boolean {
   const s = ligne(m, modele.slice(PREFIXE.length, modele.indexOf("__")));
   const o = s ? (JSON.parse(s.outils) as OutilGarde[]).find((x) => x.modele === modele) : undefined;
   return !o || auPlancher(o);
+}
+
+/**
+ * La liste relue ne diffère de la liste gardée que par des genres plus stricts : les règles de MEGGA ont changé (une nouvelle
+ * version du sas), pas le serveur. Elle se met à jour sans pause ni accord (relecture de la PR 331) ; un genre moins strict,
+ * un outil de plus ou de moins, un texte changé demandent toujours l'accord du titulaire.
+ */
+export function seulementPlusStricte(gardee: OutilGarde[], relue: OutilGarde[]): boolean {
+  if (gardee.length !== relue.length) return false;
+  const rang = (g: Genre) => GENRES.indexOf(g);
+  const avant = new Map(gardee.map((o) => [o.modele, o]));
+  return relue.every((n) => {
+    const g = avant.get(n.modele);
+    return !!g && canonique({ ...g, genre: "" }) === canonique({ ...n, genre: "" }) && rang(n.genre) >= rang(g.genre);
+  });
 }
 
 /** Un JSON écrit toujours de la même façon (clés triées) : la même liste donne la même empreinte. */
@@ -746,10 +785,17 @@ export async function appeler(m: Magasin, modele: string, e: Record<string, unkn
   const gardes = garder(id, c, await listeDe(m, s, c));
   const e2 = await empreinte(gardes);
   if (e2 !== s.empreinte) {
-    m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e2, outils: gardes }), Date.now(), id);
-    m.compter("tiers_pauses");
-    await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
-    throw new Error("outil tiers en pause : il a changé, il attend votre accord");
+    if (!seulementPlusStricte(JSON.parse(s.outils) as OutilGarde[], gardes)) {
+      m.sql("UPDATE serveurs SET etat = 'pause', attente = ?, maj_le = ? WHERE id = ?", JSON.stringify({ empreinte: e2, outils: gardes }), Date.now(), id);
+      m.compter("tiers_pauses");
+      await notifier(m, `${nettoyer(c.nom, 60)} a changé : il attend votre accord.`);
+      throw new Error("outil tiers en pause : il a changé, il attend votre accord");
+    }
+    // Les règles de MEGGA seules ont changé : la liste gardée prend les genres du jour. Cet appel a été décidé sur l'ancien
+    // genre ; si le sien a changé, il ne part pas, et le suivant est décidé sur le nouveau.
+    m.sql("UPDATE serveurs SET empreinte = ?, outils = ?, maj_le = ? WHERE id = ?", e2, JSON.stringify(gardes), Date.now(), id);
+    m.compter("tiers_genres_resserres");
+    if (gardes.find((x) => x.modele === modele)?.genre !== o.genre) throw new Error("outil tiers : ses règles ont changé, à redemander");
   }
   // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
   let r;
@@ -959,6 +1005,9 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
     const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
     // Le compte doit être à ce titulaire, et le dire : un retour qui ne nomme pas son utilisateur est refusé, jamais accepté
     // faute de preuve (relecture du plan 26, F5, 01.12.2026).
+    // Compté à part : si le fournisseur cessait de rendre l'utilisateur, toutes les connexions échoueraient, et ce compteur le
+    // dit tout de suite.
+    if (!v.utilisateur) m.compter("composio_sans_utilisateur");
     if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || !v.utilisateur || v.utilisateur !== utilisateurComposio(m)) throw new Error("application : connexion refusée");
     const id = `${COMPOSIO}${a.slug}`;
     const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);

@@ -6,7 +6,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin } from "../src/titulaire/magasin";
-import { composioPermis } from "../src/titulaire/tiers";
+import { composioPermis, empreinte, type OutilGarde } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -102,6 +102,30 @@ describe("dans le sas", () => {
     expect((await outil(jeton, "t_c-notes__NOTES_ECRIRE", { texte: "pain" }))[0]).toMatchObject({ decision: "proposer" });
     expect((await outil(jeton, "t_c-notes__NOTES_EFFACER", {}))[0]).toMatchObject({ decision: "proposer" });
     expect((await outil(jeton, "t_c-notes__NOTES_VIEUX", {}))[0]).toMatchObject({ decision: "refuser" });
+  });
+
+  // Relecture de la PR 331 : quand les règles de MEGGA rendent un genre plus strict, l'application déjà branchée ne se met
+  // pas en pause ; l'appel décidé sur l'ancien genre ne part pas, le suivant est décidé sur le nouveau.
+  it("un genre devenu plus strict par les règles de MEGGA : ni pause ni notification ; l'appel décidé sur l'ancien genre ne part pas", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-resserre@exemple.fr");
+    await (await brancherNotes(jeton)).retour();
+    // Les règles d'avant : NOTES_ECRIRE était une lecture.
+    await dans(titulaire, async (m) => {
+      const outils = (JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = 'c-notes'")[0].outils)) as OutilGarde[]).map((x) => (x.nom === "NOTES_ECRIRE" ? { ...x, genre: "lire" as const } : x));
+      m.sql("UPDATE serveurs SET outils = ?, empreinte = ? WHERE id = 'c-notes'", JSON.stringify(outils), await empreinte(outils));
+    });
+    await env.FAUX.fetch("https://x/__journal", { method: "DELETE" });
+    const premier = (await outil(jeton, "t_c-notes__NOTES_ECRIRE", { texte: "pain" }))[0];
+    expect(premier.decision).not.toBe("proposer");
+    expect((await chezComposio()).some((x) => x.chemin.endsWith("/tools/execute/NOTES_ECRIRE"))).toBe(false);
+    expect(((await appel("/outils", jeton)).corps as Json[]).find((x) => x.id === "c-notes")).toMatchObject({ etat: "actif" });
+    expect(((await appel("/notifications", jeton)).corps as Json[]).map((n) => n.texte).join()).not.toContain("a changé");
+    const genre = await dans(titulaire, async (m) => (JSON.parse(String(m.sql("SELECT outils FROM serveurs WHERE id = 'c-notes'")[0].outils)) as OutilGarde[]).find((x) => x.nom === "NOTES_ECRIRE")!.genre);
+    expect(genre).toBe("engager");
+    // Le suivant : décidé sur le nouveau genre, proposé.
+    expect((await outil(jeton, "t_c-notes__NOTES_ECRIRE", { texte: "pain" }))[0]).toMatchObject({ decision: "proposer" });
+    // Les autres outils continuent : la lecture part toujours seule.
+    expect((await outil(jeton, "t_c-notes__NOTES_LIRE", { requete: "pain" }))[0]).toMatchObject({ decision: "lu" });
   });
 
   it("le modèle n'en voit qu'un nom, ouvert à la demande", async () => {
