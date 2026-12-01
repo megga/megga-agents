@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Bandeau } from "@/components/admin/erreurs";
 import { peut, type Acces } from "@/lib/admin/acces";
-import { grilleClones, nomsDesMembres, remboursementsDepuis } from "@/lib/admin/argent-clones";
-import { date, nombre } from "@/lib/admin/argent-clones-vue";
+import { grilleClones, nomsDesMembres, peutGererArgent, remboursementsDepuis } from "@/lib/admin/argent-clones";
+import { date, ligneDemande, nombre } from "@/lib/admin/argent-clones-vue";
 import { clonesBranches, totauxClones } from "@/lib/admin/clones";
 import { TAC } from "@/lib/admin/textes-argent-clones";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
 import { centimesDuCredit, prix } from "@/lib/clone-paiement";
+import { MenuFacture } from "../clones/gestes-argent";
 
 // L'argent des clones dans la page Argent (lot 3 de l'audit, 3.6 ; toile v282, C-Argent) : dans Forfaits, les offres du clone
 // (Plus, Pro, Ultra, au mois et à l'année, leurs crédits et leurs titulaires), l'essai et les crédits en plus ; dans le mois,
@@ -100,13 +101,28 @@ export async function RemboursementsDuMois({ a, jour }: { a: Acces; jour: string
   const b = await pret();
   const l = await remboursementsDepuis(b, debutDuMois(jour));
   const membres = await nomsDesMembres(b, l.flatMap((x) => [x.par, ...(x.accord ? [x.accord] : [])]));
+  const clore = peutGererArgent(a) && a.superadmin;
   return (
     <section aria-label={TAC.remboursements} className={BLOC + " gap-2.5!"}>
       <span className={ETIQUETTE}>{TAC.remboursements}</span>
       {l.length ? l.map((x) => (
         <div key={x.id} className="grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 text-[14px]">
           <Link href={`/admin/clones?id=${encodeURIComponent(x.titulaire)}&onglet=argent`} className="truncate font-[500] text-ink hover:underline">{x.titulaire}</Link>
-          <span className="text-right tabular-nums">{prix(x.montant, x.devise)}</span>
+          <span className="flex items-center justify-end gap-1 text-right tabular-nums">
+            {prix(x.montant, x.devise)}
+            {/* Une ligne en cours dont la fiche ne s'ouvre plus (le titulaire effacé) : un superadmin la clôt d'ici aussi. */}
+            {x.etat === "en_cours" && clore && (
+              <MenuFacture
+                titulaire={x.titulaire}
+                f={ligneDemande({ id: x.id, facture: x.facture, montant: x.montant, devise: x.devise, motif: x.motif, par: x.par, etat: "en_cours", accord: x.accord, le: Date.parse(x.le) || 0 }, "coupe")}
+                rembourser={false}
+                accorder={false}
+                reprendre={false}
+                refuser={false}
+                clore
+              />
+            )}
+          </span>
           <small className={"col-span-full text-[12.5px] leading-4 " + (x.etat === "fait" ? "text-muted-ink" : "text-bleu-texte")}>
             {x.etat === "attente"
               ? TAC.enAttente(x.motif)

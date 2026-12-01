@@ -155,7 +155,7 @@ export async function demandesOuvertes(b: Base, titulaire: string): Promise<Dema
   return (await b.tous<Ligne>("SELECT * FROM admin_clone_remboursement WHERE titulaire = ? AND etat IN ('attente', 'en_cours') ORDER BY demande_le", titulaire)).map(enDemande);
 }
 
-export type Remboursement = { id: string; titulaire: string; montant: number; devise: Devise; motif: string; etat: "fait" | "attente" | "en_cours"; par: string; accord: string | null; le: string };
+export type Remboursement = { id: string; titulaire: string; facture: string; montant: number; devise: Devise; motif: string; etat: "fait" | "attente" | "en_cours"; par: string; accord: string | null; le: string };
 
 /** Les remboursements faits depuis `depuis` (ISO), et ceux encore ouverts, les plus récents d'abord. */
 export async function remboursementsDepuis(b: Base, depuis: string): Promise<Remboursement[]> {
@@ -166,6 +166,7 @@ export async function remboursementsDepuis(b: Base, depuis: string): Promise<Rem
   return l.map((x) => ({
     id: x.id,
     titulaire: x.titulaire,
+    facture: x.facture,
     montant: Number(x.montant),
     devise: devise(x.devise),
     motif: x.motif,
@@ -197,7 +198,10 @@ async function executer(b: Base, l: Ligne, env: Env, maintenant: Date, annuler: 
     );
     if (!r) throw new Refus(404, TAC.factureIntrouvable);
     const montant = typeof r.montant === "number" ? r.montant : Number(l.montant);
-    await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ? AND etat = 'en_cours'", maintenant.toISOString(), String(r.avoir ?? ""), montant, l.id);
+    const fait = [maintenant.toISOString(), String(r.avoir ?? ""), montant, l.id] as const;
+    const { changements } = await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ? AND etat = 'en_cours'", ...fait);
+    // Close pendant que la porte remboursait : l'argent est parti, la ligne le dit.
+    if (!changements) await b.ecrire("UPDATE admin_clone_remboursement SET etat = 'fait', fait_le = ?, avoir = ?, montant = ? WHERE id = ? AND etat = 'clos'", ...fait);
   } catch (e) {
     if (net(e, reprise)) await annuler();
     // Une reprise refusée avant la recherche par la clé : la ligne reste en cours ; la fenêtre garde sa clé (pas un 4xx).

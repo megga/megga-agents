@@ -42,11 +42,14 @@ const porte = {
   avoirs: {} as Record<string, { avoir: string; montant: number }>,
   perdre: false,
   refusStripe: false,
+  /** Retenir la réponse du remboursement jusqu'à ce que l'essai la lâche. */
+  retenir: null as Promise<void> | null,
   /** Une réponse imposée à une route de la porte. */
   surcharge: null as { chemin: string; reponse: Response } | null,
 };
 
-function rembourserALaPorte(c: Record<string, unknown>): Response {
+async function rembourserALaPorte(c: Record<string, unknown>): Promise<Response> {
+  if (porte.retenir) await porte.retenir;
   if (porte.refusStripe) return Response.json({ erreur: "remboursement refusé par Stripe" }, { status: 409 });
   const k = String(c.cle);
   if (!porte.avoirs[k]) {
@@ -67,6 +70,7 @@ beforeEach(async () => {
   porte.avoirs = {};
   porte.perdre = false;
   porte.refusStripe = false;
+  porte.retenir = null;
   porte.surcharge = null;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_ADMIN_JETON", "cle-admin-essai");
@@ -80,7 +84,7 @@ beforeEach(async () => {
       return u.searchParams.get("id") === ID
         ? Response.json({ titulaire: ID, pays: "CH", paiement: "test", stripe: true, abonnement: { etat: "actif", offre: "plus", rythme: "mois", devise: "chf", fin: NOW + 20 * JOUR, credits: { inclus: 400, utilises: 120 } }, factures: porte.factures })
         : new Response(null, { status: 404 });
-    if (u.pathname === "/interne/admin/rembourser") return rembourserALaPorte(corps ?? {});
+    if (u.pathname === "/interne/admin/rembourser") return await rembourserALaPorte(corps ?? {});
     if (u.pathname === "/interne/admin/credits") return Response.json({ nouveau: true });
     if (u.pathname === "/interne/admin/portail") return Response.json({ url: "https://billing.stripe.com/p/session/test_123" });
     return new Response(null, { status: 404 });
@@ -337,14 +341,35 @@ describe("les gestes de l'argent d'un titulaire", () => {
     expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(409);
   });
 
-  it("la même clé envoyée deux fois au même instant : un remboursement, et le second ne dit pas « fait » à tort", async () => {
+  it("la même clé renvoyée pendant que la porte rembourse : elle attend la même porte, un seul avoir, « fait » après lui seulement", async () => {
     const k = cle();
-    const [x, y] = await Promise.all([remb("admin1", { montant: "20", cle: k }), remb("admin1", { montant: "20", cle: k })]);
-    const statuts = [x.statut, y.statut].sort();
-    expect(statuts[0]).toBe(200);
-    expect([200, 503]).toContain(statuts[1]);
+    let lacher = () => {};
+    porte.retenir = new Promise((f) => (lacher = f));
+    const premier = remb("admin1", { montant: "20", cle: k });
+    while (!(await lignes()).length) await new Promise((f) => setTimeout(f, 5));
+    let second: { statut: number } | null = null;
+    const envoi = remb("admin1", { montant: "20", cle: k }).then((r) => (second = r));
+    await new Promise((f) => setTimeout(f, 20));
+    expect(second).toBeNull(); // rien n'est dit avant la réponse de la porte
+    lacher();
+    expect([(await premier).statut, (await envoi).statut]).toEqual([200, 200]);
     expect(Object.keys(porte.avoirs)).toEqual([k]);
     expect((await lignes())[0]).toMatchObject({ etat: "fait" });
+  });
+
+  it("« Clore » pendant que la porte rembourse : l'avoir fait l'emporte, la ligne dit fait", async () => {
+    const k = cle();
+    porte.perdre = true;
+    await remb("admin1", { montant: "20", cle: k });
+    porte.perdre = false;
+    let lacher = () => {};
+    porte.retenir = new Promise((f) => (lacher = f));
+    const reprise = decide("admin1", "reprendre", k);
+    await new Promise((f) => setTimeout(f, 20));
+    expect((await decide("chef", "clore", k)).statut).toBe(200);
+    lacher();
+    expect((await reprise).statut).toBe(200);
+    expect(await lignes()).toEqual([expect.objectContaining({ id: k, etat: "fait" })]);
   });
 
   it("un motif « Autre » se compte comme la porte le compte ; une grille mal formée ne s'affiche pas", async () => {

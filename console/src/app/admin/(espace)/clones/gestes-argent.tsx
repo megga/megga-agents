@@ -180,8 +180,8 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
       texte: TAC.rembourser,
       faire: () => {
         setErreur(null);
-        // Une saisie figée dont la ligne n'est plus ouverte (reprise ou close depuis le « … ») : sa clé est soldée, on repart.
-        if (!remb || remb.reprise) setRemb({ cle: crypto.randomUUID(), montant: montantTape(f.reste), motif: "", autre: "", reprise: false });
+        // Une saisie figée garde sa clé : après une réponse perdue, la renvoyer rend le remboursement déjà fait, jamais un second.
+        if (!remb) setRemb({ cle: crypto.randomUUID(), montant: montantTape(f.reste), motif: "", autre: "", reprise: false });
         setOuvert(true);
       },
     });
@@ -201,7 +201,8 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
 
   const montant = remb ? lireMontant(remb.montant) : null;
   const motif = remb ? (remb.motif === TAC.autre ? remb.autre.trim() : remb.motif) : "";
-  const pret = !!remb && !!montant && montant <= f.reste && !!motif;
+  // Une saisie figée se renvoie telle quelle, même au-delà du reste relu (elle a peut-être déjà été rendue) : le serveur tranche.
+  const pret = !!remb && !!montant && (remb.reprise || montant <= f.reste) && !!motif;
   async function confirmer(e: React.FormEvent) {
     e.preventDefault();
     if (!remb || !pret || envoi) return;
