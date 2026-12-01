@@ -167,9 +167,14 @@ export function installer({ jeton = process.env.INTERNE_TOKEN, exporter = null, 
 
   // SIGTERM (relayé par Litestream) : Next ferme son port et attend ses requêtes en cours. Les flux longs sont fermés
   // tout de suite ; ce qui reste après attenteMs est coupé, pour que Next sorte à temps.
+  // Avant d'écouter, Next n'a pas encore posé son propre écouteur (start-server.js le pose à « listening ») : cet écouteur-ci
+  // empêche le processus de mourir du signal, et personne d'autre ne le ferait sortir ; la porte ferait destroy() à 60 s,
+  // sans dernière recopie. Alors la sortie tout de suite, en 0 : rien n'est en cours (relecture de la PR 301, point 1).
   const auSigterm = () => {
     const fermes = fermerFlux();
-    console.log(JSON.stringify({ evt: "console_sigterm", en_cours: enCours.size, fermes }));
+    const seul = process.listenerCount("SIGTERM") === 0;
+    console.log(JSON.stringify({ evt: "console_sigterm", en_cours: enCours.size, fermes, ...(seul ? { avant_ecoute: true } : {}) }));
+    if (seul) return void process.exit(0);
     setTimeout(() => {
       const restants = [...enCours.keys()];
       if (restants.length) console.log(JSON.stringify({ evt: "console_sigterm_coupees", n: restants.length }));

@@ -24,12 +24,26 @@ if (enLigne) {
     console.error("CONSOLE_ADMIN_JETON manquant : le jeton d'administration de la console, tapé en masqué.");
     process.exit(1);
   }
-  const r = await fetch(new URL("/admin/console/inviter", enLigne), {
+  // Le jeton ne part qu'en https ; en clair, seulement vers ce poste (127.0.0.1, localhost), sans identifiants dans l'adresse.
+  let cible: URL | null = null;
+  try {
+    cible = new URL("/admin/console/inviter", enLigne);
+  } catch {
+    cible = null;
+  }
+  const local = cible?.protocol === "http:" && ["127.0.0.1", "localhost"].includes(cible.hostname);
+  if (!cible || !(cible.protocol === "https:" || local) || cible.username || cible.password) {
+    console.error("CONSOLE_ADMIN_URL : une adresse https est attendue (en clair, seulement 127.0.0.1 ou localhost).");
+    process.exit(1);
+  }
+  // Plus long que ce que l'objet attend au plus (une minute que la console soit prête, puis 30 s pour l'invitation) :
+  // jamais une invitation créée après une réponse « injoignable » (relecture de la PR 301, point 13).
+  const r = await fetch(cible, {
     method: "POST",
     headers: { authorization: `Bearer ${jeton}`, "content-type": "application/json" },
     body: JSON.stringify({ courriel }),
     redirect: "error",
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(150_000),
   }).catch(() => null);
   const d = ((await r?.json().catch(() => null)) ?? {}) as { lien?: unknown; erreur?: unknown };
   if (r?.ok && typeof d.lien === "string") console.log(d.lien);

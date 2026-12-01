@@ -111,7 +111,9 @@ export function environnementConsole(env, { courriel = false, neon = null, inter
   if (neon) e.CONSOLE_BASE_URL = neon;
   if (interne) e.INTERNE_TOKEN = interne;
   if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
-  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas.
+  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Après « garder »
+  // (deployer-console.yml), c'est celui du Worker ; l'image reste celle du dernier « remplacer » (relecture de la PR 301,
+  // point 10 ; docs/console-en-ligne.md).
   if (env.VERSION_PORTE?.tag) e.CONSOLE_REVISION = env.VERSION_PORTE.tag;
   return e;
 }
@@ -128,7 +130,9 @@ export function adresseNeonDirecte(adresse) {
   } catch {
     return false;
   }
-  return ["postgres:", "postgresql:"].includes(u.protocol) && Boolean(u.hostname) && u.pathname.length > 1 && !u.hostname.split(".")[0].endsWith("-pooler");
+  // L'hôte d'une adresse postgres: garde sa casse (URL ne la ramène en minuscules que pour http, https…) : « EP-X-POOLER »
+  // est aussi le regroupement (relecture de la PR 301, point 6).
+  return ["postgres:", "postgresql:"].includes(u.protocol) && Boolean(u.hostname) && u.pathname.length > 1 && !u.hostname.toLowerCase().split(".")[0].endsWith("-pooler");
 }
 
 /** La requête telle que la console la reçoit : vers le conteneur, x-forwarded-for écrit par Cloudflare seulement. */
@@ -191,21 +195,32 @@ export class ConsoleConteneur extends Conteneur {
    */
   async poserSecrets(secrets) {
     const gardes = {};
-    for (const k of SECRETS_POSES) {
-      const v = secrets?.[k];
-      if (typeof v !== "string" || !v) continue;
-      if (!adresseNeonDirecte(v)) throw new Error(`${k} : une adresse postgres:// directe est attendue (pas « -pooler »)`);
-      gardes[k] = v;
+    try {
+      for (const k of SECRETS_POSES) {
+        const v = secrets?.[k];
+        if (typeof v !== "string" || !v) continue;
+        if (!adresseNeonDirecte(v)) throw new Error(`${k} : une adresse postgres:// directe est attendue (pas « -pooler »)`);
+        gardes[k] = v;
+      }
+      if (!Object.keys(gardes).length) throw new Error("aucun secret reconnu");
+    } catch (e) {
+      // Au journal de la console, comme chaque action d'administration : la raison, jamais une valeur.
+      await this.auditer("secrets", `refusé : ${String(e?.message ?? e)}`).catch(() => {});
+      throw e;
     }
-    if (!Object.keys(gardes).length) throw new Error("aucun secret reconnu");
     const avant = (await this.ctx.storage.get("secrets")) ?? {};
     await this.ctx.storage.put("secrets", { ...avant, ...gardes });
+    await this.auditer("secrets", `rangés : ${Object.keys(gardes).join(", ")}`).catch(() => {});
     if (gardes.DATABASE_URL && !(await this.recopie().active())) await this.redemarrer();
     return Object.keys(gardes);
   }
 
-  /** L'export chiffré (exporterSiDu, emprunté, l'appelle) : celui des cellules, demandé à /interne/exporter. */
-  exporter(genre = "quotidien", maintenant = Date.now()) {
+  /**
+   * L'export chiffré (exporterSiDu, emprunté, l'appelle) : celui des cellules, demandé à /interne/exporter. Jamais sous le
+   * gel : le conteneur allumé peut être celui d'un service, qui ne sert pas cette route (relecture de la PR 301, point 14).
+   */
+  async exporter(genre = "quotidien", maintenant = Date.now()) {
+    if (await this.gel()) throw new Error("console gelée : l'export attend le dégel");
     return exporterDUneCellule.call(this, genre, maintenant);
   }
 
@@ -401,6 +416,10 @@ export class ConsoleConteneur extends Conteneur {
     const r = this.recopie();
     if (await r.active()) {
       await this.releverBase(maintenant).catch(() => null);
+      // Une console qui ne répond plus au relevé (un conteneur relancé par la plateforme avec le même bail refuse faute de
+      // secret) est revérifiée tout de suite : pret() passe par le démarrage, qui voit le refus et relance avec un bail
+      // neuf, au lieu d'attendre une visite (D5 ; relecture de la PR 301, point 3).
+      if (!this.repond) await this.pret();
       await this.exporterSiDu(maintenant).catch(() => null);
       await this.purgerLignees(maintenant).catch(() => null);
       await this.evaluerBase(maintenant).catch(() => null);
@@ -410,7 +429,8 @@ export class ConsoleConteneur extends Conteneur {
   /**
    * L'écart de recopie, lu sur /api/sante (base.ecart_s, console/src/lib/donnees/recopie.ts) : les SLI de la base pour ses
    * alertes (porte/src/alertes.js, alertesDeLaBase), comptés par jour. Une lecture ratée compte comme telle. Avec le jeton
-   * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet).
+   * interne : sans lui, la santé ne rend pas l'état de la recopie (elle est ouverte à Internet). Une console qui ne répond
+   * pas, ou dont l'amorce répond à sa place, n'est plus tenue pour prête : la prochaine demande la revérifie.
    */
   async releverBase(maintenant = Date.now()) {
     const c = this.ctx.container;
@@ -421,11 +441,13 @@ export class ConsoleConteneur extends Conteneur {
         headers: { "x-megga-interne": await this.jeton() },
         signal: AbortSignal.timeout(SANTE_MS),
       });
+      if (!r.ok || deLAmorce(r)) this.repond = false;
       const d = await r.json().catch(() => null);
       const e = d?.base?.ecart_s;
       if (r.ok && typeof e === "number" && Number.isFinite(e) && e >= 0) ecart = e;
     } catch {
-      // une lecture ratée
+      // une lecture ratée : la console ne répond pas
+      this.repond = false;
     }
     const jour = new Date(maintenant).toISOString().slice(0, 10);
     const avant = await this.ctx.storage.get("base_sli");
@@ -452,7 +474,9 @@ export class ConsoleConteneur extends Conteneur {
   async inviter(courriel) {
     if (typeof courriel !== "string" || !courriel || courriel.length > 254) throw new Error("courriel : une adresse est attendue");
     if (await this.gel()) throw new Error("console gelée : l'invitation attend le dégel");
-    await this.pret();
+    // Une minute au plus pour que la console soit prête (attenteMs), puis 30 s pour l'invitation ; la commande attend
+    // 150 s : jamais une invitation créée après qu'elle a renoncé (relecture de la PR 301, point 13).
+    if (!(await this.pretPourUneVisite())) throw new Error("la console démarre : réessayer dans une minute");
     const r = await this.ctx.container.getTcpPort(this.constructor.port).fetch("http://container/interne/inviter", {
       method: "POST",
       headers: { "x-megga-interne": await this.jeton(), "content-type": "application/json" },
@@ -593,11 +617,26 @@ async function administrer(requete, env, url) {
   if (!autorise(requete, env)) return brut("refusé", 401);
   const objet = objetConsole(env);
   const chemin = url.pathname.slice(PREFIXE_ADMIN.length);
-  if (chemin === "/secrets") return requete.method === "PUT" ? poserSecrets(requete, objet) : brut("méthode", 405);
-  if (chemin === "/inviter") return requete.method === "POST" ? inviter(requete, objet) : brut("méthode", 405);
+  if (chemin === "/secrets" || chemin === "/inviter") {
+    if (requete.method !== (chemin === "/secrets" ? "PUT" : "POST")) return brut("méthode", 405);
+    const attendre = await codeDeCeDeploiement(env, objet);
+    if (attendre) return attendre;
+    return chemin === "/secrets" ? poserSecrets(requete, objet) : inviter(requete, objet);
+  }
   const m = chemin.match(/^\/base(?:\/(geler|degeler|acquitter|restaurer|exporter|exports|migrer|revenir)(\/.*)?)?$/);
   if (!m) return brut("introuvable", 404);
   return baseConsole(requete, env, objet, m[1] ?? "", m[2] ?? "");
+}
+
+/**
+ * Après un déploiement, l'objet garde un moment l'ancien code : une action attend qu'il ait celui de ce Worker (409 sinon).
+ * Pour toutes les actions, D9 et l'invitation comprises (relecture de la PR 301, point 7).
+ */
+async function codeDeCeDeploiement(env, objet) {
+  const versions = await objet.versions();
+  const ici = env.VERSION_PORTE?.id ?? null;
+  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  return null;
 }
 
 async function poserSecrets(requete, objet) {
@@ -633,9 +672,8 @@ async function baseConsole(requete, env, objet, action, suite) {
   if (!action) return requete.method === "GET" ? json(await objet.base()) : brut("méthode", 405);
   if (action === "exports") return requete.method === "GET" ? exportsConsole(env, objet, suite) : brut("méthode", 405);
   if (requete.method !== "POST") return brut("méthode", 405);
-  const versions = await objet.versions();
-  const ici = env.VERSION_PORTE?.id ?? null;
-  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  const attendre = await codeDeCeDeploiement(env, objet);
+  if (attendre) return attendre;
   // Chaque action d'administration entre au journal de la console (plan, 5.10) ; le journal ne bloque jamais l'action.
   const auditer = (quoi, resultat) => objet.auditer(quoi, resultat).catch(() => {});
   const essayer = async (quoi, f) => {

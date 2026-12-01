@@ -5,7 +5,8 @@
 // ses essais, tests/test_amorce.py. Le compte rendu : docs/base-cloudflare/phase-6-lot-2.md.
 //
 // Sans MEGGA_RECOPIE=1, que seul l'objet de la porte pose, elle se remplace par la console (process.execve : le même
-// processus, le même environnement) : la console sur Neon d'aujourd'hui, les essais, l'intégration continue.
+// processus, le même environnement), par console.mjs comme sous l'option B : la console sur Neon, les essais,
+// l'intégration continue. Ses routes internes servent ainsi sur Neon aussi : la porte vide la console avant chaque gel.
 //
 // Avec MEGGA_RECOPIE=1 (la console passée à l'option B), dans l'ordre :
 // 1. la santé répond 503 (« restauration ») pendant toute la préparation, à toute adresse du port de la console ;
@@ -773,9 +774,13 @@ export async function servirAPart(service, base, etat, arret, preparation = null
   return code;
 }
 
-/** Hors de l'option B : la console telle qu'avant, dans ce même processus (aucun retour). */
+/**
+ * Hors de l'option B : la console dans ce même processus (aucun retour), par console.mjs comme sous l'option B. Sans lui,
+ * /interne/vider répondait 404 sur Neon : les flux longs restaient ouverts au premier gel, et la porte faisait destroy()
+ * à 60 s (relecture de la PR 301, point 5).
+ */
 export function lancerTelQuel(execve = process.execve) {
-  execve(process.execPath, [process.execPath, reglages.serveur], process.env);
+  execve(process.execPath, [process.execPath, join(ICI, "console.mjs"), reglages.serveur], process.env);
 }
 
 /** L'amorce entière ; rend le code de sortie du conteneur. */

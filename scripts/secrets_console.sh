@@ -19,13 +19,18 @@ case "${1-}" in
   *) echo "usage : scripts/secrets_console.sh [--retour]" >&2; exit 2 ;;
 esac
 console="${CONSOLE_ADMIN_URL:-https://console.megga.ai}"
+# Le jeton et l'adresse ne partent qu'en https ; en clair, seulement vers ce poste (127.0.0.1, localhost), sans identifiants.
+python3 -c 'import sys,urllib.parse as p;u=p.urlsplit(sys.argv[1]);sys.exit(0 if (u.scheme=="https" or (u.scheme=="http" and u.hostname in ("127.0.0.1","localhost"))) and u.hostname and not u.username and not u.password else 1)' "$console" \
+  || { echo "CONSOLE_ADMIN_URL : une adresse https est attendue (en clair, seulement 127.0.0.1 ou localhost)" >&2; exit 2; }
 admin=$(security find-generic-password -a megga-console -s megga-console-admin -w)
 read -r -s -p "Adresse directe de la base Neon de la console (postgresql://…) : " base
 echo >&2
 [ -n "$base" ] || { echo "aucune adresse : rien n'est rangé" >&2; exit 1; }
+shopt -s nocasematch # « -POOLER » aussi
 case "$base" in
   *-pooler.*) echo "adresse du regroupement de Neon (« -pooler ») : donner l'adresse directe" >&2; unset base admin; exit 1 ;;
 esac
+shopt -u nocasematch
 # Le corps JSON se fait par l'entrée standard : l'adresse ne passe jamais en argument d'une commande (lisible dans ps).
 corps=$(python3 -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.stdin.read().strip()}))' "$nom" <<<"$base")
 curl -sS --fail-with-body -X PUT "$console/admin/console/secrets" \

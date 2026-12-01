@@ -19,7 +19,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Refus, effacerLocal, journal, lireEffacements, rejouerEffacements, restaurer, sansRecopie } from "./amorce.mjs";
+import { Arret, Refus, effacerLocal, journal, lireEffacements, rejouerEffacements, restaurer, sansRecopie } from "./amorce.mjs";
 import { arretSurSignal, lanceDirectement, lireEtat, mener, recopierEtFinir, sortir } from "./service.mjs";
 
 const ICI = dirname(fileURLToPath(import.meta.url));
@@ -101,6 +101,11 @@ export async function servirMigration(base, etat, arret) {
   const m = etat.migration;
   const etape = m.etape;
   const debut = performance.now();
+  // Sous SIGTERM, l'outil n'est jamais lancé : surtout pas le retour, qui écrit chez Neon (relecture de la PR 301, point 11).
+  const avantLOutil = () => {
+    if (arret?.pose) throw new Arret();
+  };
+  avantLOutil();
   effacerLocal(base);
   let compteRendu;
   let resume;
@@ -112,6 +117,7 @@ export async function servirMigration(base, etat, arret) {
   } else {
     const restaure = await restaurer(base, etat.lignee, etat.temoin, etat.secret, arret);
     journal("migration_restauration", { txid: restaure.txid, octets: restaure.octets, duree_s: restaure.duree_s });
+    avantLOutil();
     if (etape === "verification") resume = await migrer("verifier", base, { neon: m.neon, attendu: m.attendu, touchees: m.touchees ?? [] });
     else {
       // Le retour : le registre rejoué sur la base restaurée (comme à tout démarrage), puis la base ramenée dans Neon, où
@@ -119,6 +125,7 @@ export async function servirMigration(base, etat, arret) {
       // que l'outil vérifie que Neon n'a pas changé depuis la copie avant de l'écraser (relecture de la phase 6, point 8).
       const registre = await lireEffacements(etat.secret);
       await rejouerEffacements(base, registre);
+      avantLOutil();
       resume = await migrer("revenir", base, { registre, ...(m.neon && typeof m.neon === "object" ? { neon: m.neon } : {}) });
     }
     journal(`migration_${etape}`, choisir(resume));

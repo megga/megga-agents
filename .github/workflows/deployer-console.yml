@@ -5,9 +5,9 @@ name: déployer la console
 # (erreur de segmentation, 20.11.2026). Seulement à la main, depuis la branche de la console, et seulement si
 # l'on écrit « Fusionne et déploie ».
 # Le conteneur, chaque fois (phase 6, lot 3 ; R65, question 20 du plan de la base ; le même choix que le flux « déployer ») :
-# - « garder » déploie le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché. Seulement
-#   si rien de ce que l'image contient (console/, hors de console/hebergement/) ni la configuration de son conteneur
-#   (console/hebergement/wrangler.jsonc, « containers ») n'a changé depuis le dernier déploiement de l'image.
+# - « garder » déploie le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; wrangler
+#   reprend telle quelle la configuration du conteneur en service, sans la comparer à wrangler.jsonc. Un changement de ce
+#   que l'image contient (console/, hors de console/hebergement/) ou de « containers » n'est donc jamais appliqué ainsi.
 # - « remplacer » construit l'image et la déploie tout de suite : la plateforme remplace le conteneur allumé, sans l'arrêt
 #   doux de l'objet (SIGTERM, puis la dernière recopie si elle tient dans le délai) ; la console et app.megga.ai sont
 #   coupées le temps du redémarrage (et, sous l'option B, de la restauration). Aux heures creuses.
@@ -47,7 +47,7 @@ jobs:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
         run: |
           case "$CONTENEUR" in
-            garder) echo "Le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché." ;;
+            garder) echo "Le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; /api/sante rendra l'étiquette de ce Worker, l'image reste celle du dernier « remplacer »." ;;
             remplacer) echo "Une nouvelle image : le conteneur allumé sera remplacé, la console coupée le temps du redémarrage (R65)." ;;
             *) echo "Choisir « garder » (le Worker seul) ou « remplacer » (une nouvelle image) : rien n'est déployé."; exit 1 ;;
           esac
@@ -60,8 +60,9 @@ jobs:
       # Le jeton de Cloudflare seulement à l'étape de wrangler : ni npm ci ni les essais ne le voient.
       # Juste après l'envoi, Cloudflare répond parfois « version du Worker introuvable » (code 100146, deux fois le
       # 20.11.2026) : une relance suffit. Seule cette erreur se relance, trois essais au plus ; toute autre arrête tout.
-      # « garder » : wrangler reprend la configuration du conteneur de la version en service ; il refuse, sans rien envoyer,
-      # si elle a changé.
+      # « garder » (--containers-rollout=none) : wrangler reprend la configuration du conteneur des versions en service, sans
+      # la comparer à wrangler.jsonc (lu dans wrangler 4.162.0, getContainerMetadataForRolloutSkip) ; il ne refuse que si
+      # ces versions n'ont pas toutes la même. Un changement de l'image ou de « containers » demande « remplacer ».
       - name: La console, et son image si on la remplace
         env:
           CONTENEUR: ${{ github.event.inputs.conteneur }}

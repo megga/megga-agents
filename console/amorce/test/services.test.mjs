@@ -13,10 +13,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import { TABLES_DE_GARDE as GARDE_DE_LA_LISTE } from "../../migration/liste.ts";
-import { sauvegarder } from "../../sauvegarde/index.mjs";
-import { ECHEC_SERVICE, Refus, nomErreur } from "../amorce.mjs";
+import { Arret, ECHEC_SERVICE, Evenement, Refus, nomErreur } from "../amorce.mjs";
 import { fluxLong, installer, jetonValide } from "../interne.mjs";
-import { empreintesPourLObjet, migrer } from "../migration.mjs";
+import { exporterLaBase } from "../exporter.mjs";
+import { empreintesPourLObjet, migrer, servirMigration } from "../migration.mjs";
 import { TABLES_DE_GARDE } from "../tables.mjs";
 import { AMORCE, Banc, SECRET, attendreQue, dossierEssai, envDeBase, fausseReserve, litestreamPresent, pause, portLibre, script } from "./outils.mjs";
 
@@ -180,27 +180,46 @@ const s = createServer((req, res) => {
 });
 // Les façons de sortir en 143 : process.exit(143) (Next 16.4.6), le code posé puis process.exit(), une fin naturelle.
 const sortie = process.env.ESSAI_SORTIE ?? "exit";
-process.on("SIGTERM", () => s.close(() => {
-  if (sortie === "exit") process.exit(143);
-  else if (sortie === "code-puis-exit") { process.exitCode = 143; process.exit(); }
-  else if (sortie === "code-naturel") process.exitCode = 143;
-  else process.exit(1);
-}));
-s.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("pret"));
+// Next pose son écouteur de SIGTERM à « listening », pas avant (ESSAI_DEMARRAGE_MS : un démarrage qui prend du temps).
+const ecouter = () => {
+  process.on("SIGTERM", () => s.close(() => {
+    if (sortie === "exit") process.exit(143);
+    else if (sortie === "code-puis-exit") { process.exitCode = 143; process.exit(); }
+    else if (sortie === "code-naturel") process.exitCode = 143;
+    else process.exit(1);
+  }));
+  console.log("pret");
+};
+console.log("demarrage");
+setTimeout(() => s.listen(Number(process.env.PORT), "127.0.0.1", ecouter), Number(process.env.ESSAI_DEMARRAGE_MS ?? 0));
 `;
 
-  async function lancer(t, attenteS, sortie = "exit") {
+  async function lancer(t, attenteS, sortie = "exit", { demarrageMs = 0, attendre = "pret" } = {}) {
     const d = dossierEssai(t);
     const next = script(join(d, "server.js"), NEXT);
     const port = await portLibre();
-    const p = spawn(process.execPath, [CONSOLE_MJS, next], { env: { ...envDeBase(), PORT: String(port), INTERNE_TOKEN: JETON, MEGGA_ATTENTE_REQUETES_S: String(attenteS), ESSAI_SORTIE: sortie }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [CONSOLE_MJS, next], {
+      env: { ...envDeBase(), PORT: String(port), INTERNE_TOKEN: JETON, MEGGA_ATTENTE_REQUETES_S: String(attenteS), ESSAI_SORTIE: sortie, ESSAI_DEMARRAGE_MS: String(demarrageMs) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const journal = [];
     p.stdout.on("data", (m) => journal.push(String(m)));
     p.fini = new Promise((ok) => p.on("exit", (code, signal) => ok({ code, signal })));
     t.after(() => p.exitCode === null && p.kill("SIGKILL"));
-    assert.ok(await attendreQue(() => journal.join("").includes("pret"), 10_000), "la console ne démarre pas");
+    assert.ok(await attendreQue(() => journal.join("").includes(attendre), 10_000), "la console ne démarre pas");
     return { p, port, journal };
   }
+
+  it("un SIGTERM pendant le démarrage, avant que Next écoute : la sortie tout de suite, en 0", async (t) => {
+    const { p, journal } = await lancer(t, 20, "exit", { demarrageMs: 30_000, attendre: "demarrage" });
+    const t0 = Date.now();
+    p.kill("SIGTERM");
+    assert.deepEqual(await p.fini, { code: 0, signal: null });
+    const tSortie = Date.now() - t0;
+    assert.ok(tSortie < 1000, `sortie en ${tSortie} ms, sans attendre l'écoute ni le délai des requêtes`);
+    assert.match(journal.join(""), /"evt":"console_sigterm","en_cours":0,"fermes":0,"avant_ecoute":true/);
+    assert.doesNotMatch(journal.join(""), /pret/);
+  });
 
   it("un flux ouvert est fermé tout de suite, une requête qui ne finit pas est coupée après le délai, et la sortie est 0", async (t) => {
     const { p, port, journal } = await lancer(t, 1);
@@ -286,6 +305,21 @@ else if (mode === "refus") {
     await assert.rejects(migrer("copier", "/data/base.db", {}, { outil: join(d, "absent.mjs") }), /l'outil de la migration manque dans cette image/);
   });
 
+  it("sous SIGTERM, l'outil n'est jamais lancé : ni la copie, ni le retour vers Neon", async (t) => {
+    const d = dossierEssai(t);
+    const vu = join(d, "vu.json");
+    const outil = script(join(d, "outil.mjs"), OUTIL(vu));
+    const avant = process.env.MEGGA_OUTIL_MIGRATION;
+    process.env.MEGGA_OUTIL_MIGRATION = outil;
+    t.after(() => (avant === undefined ? delete process.env.MEGGA_OUTIL_MIGRATION : (process.env.MEGGA_OUTIL_MIGRATION = avant)));
+    const arret = new Evenement();
+    arret.poser();
+    for (const etape of ["copie", "retour"]) {
+      await assert.rejects(servirMigration(join(d, "base.db"), { secret: SECRET, lignee: 2, temoin: 3, migration: { id: "0123456789abcdef", etape } }, arret), Arret, etape);
+    }
+    assert.equal(existsSync(vu), false, "l'outil n'a pas été lancé");
+  });
+
   it("les empreintes rendues à l'objet : à la copie, Neon et l'attendu ; au retour, Neon après l'écriture s'il y en a ; rien à la vérification", () => {
     const neon = { user: { lignes: 4, sha256: "a".repeat(64) } };
     const attendu = { user: { lignes: 4, sha256: "b".repeat(64) } };
@@ -368,8 +402,18 @@ describe("avec Litestream : les services de bout en bout, la vraie réserve de l
     const b = await Banc.ouvrir(t);
     const p = await b.demarrer();
     for (const texte of ["un", "deux"]) await b.ecrire(texte);
-    await pause(1500); // la recopie au fil de l'eau
+    // Tout est recopié avant l'instant : la recopie attendue (sous l'émulation, elle dépasse parfois une seconde).
+    const recopie = await attendreQue(async () => {
+      const e = await (await fetch(`http://127.0.0.1:${b.port}/ecart`)).json();
+      return e.txid >= 1 && e.txid_recopie >= e.txid;
+    }, 30_000, 200);
+    assert.ok(recopie, "la recopie ne rattrape pas l'écriture");
+    await pause(1100);
     const instant = Date.now();
+    await pause(1100);
+    // Une écriture après l'instant, recopiée elle aussi : la restauration à l'instant ne doit pas la rendre.
+    await b.ecrire("trois");
+    await pause(1500);
     assert.equal((await b.harnais("etat", "GET")).temoins[1] > 0, true);
     p.kill("SIGTERM");
     assert.equal((await p.fini).code, 0, p.journal());
@@ -386,7 +430,7 @@ describe("avec Litestream : les services de bout en bout, la vraie réserve de l
     await b.harnais("terminer");
     const etat = await b.harnais("etat", "GET");
     assert.equal(etat.lignee, o.cible, JSON.stringify(etat));
-    // La console repart sur la lignée restaurée : tout ce qui était là avant l'instant.
+    // La console repart sur la lignée restaurée : tout ce qui était là avant l'instant, rien d'après.
     const p2 = await b.demarrer();
     assert.deepEqual(await b.lignes(), ["un", "deux"]);
     p2.kill("SIGTERM");
@@ -401,7 +445,21 @@ describe("avec Litestream : les services de bout en bout, la vraie réserve de l
     const d = await b.harnais("demarrer?service=normal");
     const source = join(b.dossier, "source.db");
     baseConsole(source, 4);
-    const e = await sauvegarder({ base: source, genre: "quotidien", publique: cles.publiqueB64, effacements: {}, tablesExigees: TABLES_DE_GARDE, url: `http://127.0.0.1:${d.port_exports}` });
+    // Par la route interne et le vrai exporteur de la console (exporter.mjs, celui de console.mjs) : la vraie sauvegarde,
+    // la vraie entrée des exports de ce démarrage.
+    const pose = installer({ jeton: JETON, surSigterm: false, exporter: (demande) => exporterLaBase(demande, { base: source, url: `http://127.0.0.1:${d.port_exports}` }) });
+    const s0 = createServer((req, res) => res.end("console"));
+    await new Promise((ok) => s0.listen(0, "127.0.0.1", ok));
+    let e;
+    try {
+      const r = await interne(s0.address().port, "/interne/exporter", { corps: { genre: "quotidien", cle_publique: cles.publiqueB64, effacements: {} } });
+      assert.equal(r.statut, 200, r.corps);
+      e = JSON.parse(r.corps);
+    } finally {
+      pose.retirer();
+      s0.close();
+    }
+    assert.deepEqual(Object.keys(e).sort(), ["cle", "duree_s", "lignes", "octets"]);
     assert.match(e.cle, /^quotidien\/\d{8}T\d{6}Z-[0-9a-f]{16}\.export$/);
     await b.harnais("retirer");
     // La clé de données, ouverte sur le poste de la clé privée (ici, l'essai) ; puis la restauration demandée à l'objet.
@@ -476,12 +534,25 @@ describe("avec Litestream et Postgres : la migration de la console, de bout en b
     assert.match(journaux[1], /"evt":"amorce_migration_verification".*"ecarts":\[\]/);
     const apres = await b.harnais("etat", "GET");
     assert.equal(apres.active, true, "la console est passée à l'option B");
+    // Sous l'option B, entre la bascule et le retour, la console écrit : une ligne au journal, par le vrai code de la base
+    // (src/lib/donnees/sqlite.ts). Le retour doit la ramener chez Neon.
+    const ecrivain = script(join(b.dossier, "ecrivain.mjs"), `
+import { createServer } from "node:http";
+import { baseSqlite } from ${JSON.stringify(join(CONSOLE, "src", "lib", "donnees", "sqlite.ts"))};
+const base = baseSqlite(process.env.CONSOLE_BASE);
+await base.ecrire("INSERT INTO admin_journal (quand, qui, courriel, action, cible, resultat, detail) VALUES (?, NULL, NULL, ?, ?, ?, NULL)", "2026-12-01T00:00:00.000Z", "essai.option-b", "console", "ok");
+createServer((req, res) => res.end(JSON.stringify({ ok: true }))).listen(Number(process.env.PORT), "127.0.0.1");
+`);
+    const sousB = await b.demarrer({ env: { MEGGA_SERVEUR: ecrivain } });
+    sousB.kill("SIGTERM");
+    assert.equal((await sousB.fini).code, 0, sousB.journal());
+    await b.harnais("retirer");
     // Le retour arrière : le droit rendu, la base de l'option B ramenée dans Neon.
     neon("rendre", n);
     await b.harnais("migrer?genre=retour");
     const retour = await etape({ retour: true });
     assert.match(journaux[2], /"evt":"amorce_migration_retour".*"ecarts":\[\]/);
-    assert.deepEqual(neon("compter", n), { agents: 3, journal: 1 });
+    assert.deepEqual(neon("compter", n), { agents: 3, journal: 2 }, "l'écriture faite sous l'option B est revenue chez Neon");
     for (const j of journaux) assert.ok(!j.includes(motDePasse) && !j.includes(n.url), "l'adresse Neon n'est jamais journalisée");
     console.log(JSON.stringify({ mesure: "service migration, vrai Litestream, Postgres local", copie_ms: copie, verification_ms: verification, retour_ms: retour }));
   });

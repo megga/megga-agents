@@ -138,6 +138,18 @@ describe("npm run admin:inviter", () => {
     }
   });
 
+  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", () => {
+    for (const adresse of ["http://console.megga.ai", "http://127.0.0.1:80@exemple.test", "https://u:p@console.megga.ai", "ftp://console.megga.ai", "pas une adresse"]) {
+      const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: adresse, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
+      delete env.CONSOLE_BASE;
+      delete env.CONSOLE_BASE_URL;
+      const r = lancerAvec(env, "chef@megga.test");
+      expect(r.code, adresse).toBe(1);
+      expect(r.erreurs, adresse).toContain("une adresse https est attendue");
+      expect(r.sortie, adresse).toBe("");
+    }
+  });
+
   it("sans courriel, ou avec un courriel refusé : le message sur la sortie d'erreur, code 1", () => {
     const sans = lancer();
     expect(sans.code).toBe(1);

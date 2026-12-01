@@ -49,8 +49,9 @@ COPY --from=construction /console/.next/standalone ./
 COPY --from=construction /console/.next/static ./.next/static
 # L'amorce (amorce/amorce.mjs, sans dépendance, hors de Next) et ses services à part (restauration.mjs, migration.mjs,
 # lot 3) ; ses essais n'entrent pas dans l'image. Les sauvegardes chiffrées (sauvegarde/, lot 5, sans dépendance) : l'export
-# (/interne/exporter) et la restauration depuis un export. L'outil de la migration, construit plus haut ; sa présence, avec
-# migration.mjs, fait annoncer la version 3 de l'échange.
+# (/interne/exporter) et la restauration depuis un export. L'outil de la migration, construit plus haut. La présence de
+# migration.mjs fait annoncer la version 3 de l'échange (amorce.mjs, protocoles) ; sans l'outil, le service « migration »
+# refuse tout de suite, avec la raison (migration.mjs, migrer).
 COPY amorce/*.mjs ./amorce/
 COPY sauvegarde/*.mjs ./sauvegarde/
 COPY --from=construction /console/.outils/migration.mjs ./amorce/outils/migration.mjs
@@ -61,6 +62,6 @@ RUN mkdir .donnees /data && chown node:node .donnees /data
 USER node
 
 EXPOSE 3000
-# L'amorce : sans MEGGA_RECOPIE=1, elle se remplace par « node server.js », comme avant ; avec, elle restaure la base,
-# vérifiée contre le témoin, puis la confie à Litestream, qui lance la console.
+# L'amorce : sans MEGGA_RECOPIE=1, elle se remplace par « node amorce/console.mjs server.js » (ses routes internes, puis
+# la console) ; avec, elle restaure la base, vérifiée contre le témoin, puis la confie à Litestream, qui lance la console.
 CMD ["node", "amorce/amorce.mjs"]

@@ -171,8 +171,9 @@ test("la configuration : deux origines, en UE, un seul conteneur, les seaux de l
   ]);
   assert.equal(config.vars.BETTER_AUTH_URL, "https://console.megga.ai");
   assert.equal(config.vars.APP_URL, "https://app.megga.ai");
+  // Deux places pour un seul objet : la seconde laisse démarrer le conteneur d'une nouvelle image (comme l'atelier).
   assert.deepEqual(config.containers, [{ class_name: "ConsoleConteneur", image: "../Dockerfile", image_build_context: "..",
-    instance_type: "basic", max_instances: 1, constraints: { jurisdiction: "eu" } }]);
+    instance_type: "basic", max_instances: 2, constraints: { jurisdiction: "eu" } }]);
   // Le nom que la réserve et l'entrée des exports attendent (porte/src/reserve.js, objetDe) ; la version que lit
   // Conteneur.versions ; les seaux de la juridiction UE (porte/src/recopie.js, LIAISONS) ; la veille.
   assert.deepEqual(config.durable_objects.bindings, [{ name: "CONSOLE", class_name: "ConsoleConteneur" }]);

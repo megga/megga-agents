@@ -4,7 +4,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer as serveurHttp } from "node:http";
+import { request, createServer as serveurHttp } from "node:http";
 import { createServer as serveurTcp, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -197,9 +197,27 @@ export class Banc {
     return b;
   }
 
-  async harnais(action, methode = "POST") {
-    const r = await fetch(`http://127.0.0.1:${this.portHarnais}/_harnais/${action}`, { method: methode });
-    return r.json();
+  /**
+   * Une action du harnais, sur une connexion neuve à chaque fois (agent: false). Avec fetch, une connexion gardée que le
+   * serveur fermait pendant un spawnSync (neon-essai) était reprise ensuite : « other side closed » sous l'émulation.
+   */
+  harnais(action, methode = "POST") {
+    return new Promise((ok, echec) => {
+      const req = request({ host: "127.0.0.1", port: this.portHarnais, path: `/_harnais/${action}`, method: methode, agent: false }, (res) => {
+        const morceaux = [];
+        res.on("data", (m) => morceaux.push(m));
+        res.on("error", echec);
+        res.on("end", () => {
+          try {
+            ok(JSON.parse(Buffer.concat(morceaux).toString("utf8")));
+          } catch (e) {
+            echec(e);
+          }
+        });
+      });
+      req.on("error", (e) => echec(new Error(`harnais ${action} : ${e.code ?? e.message} ; la réserve : ${this.alertes.join("").slice(-1500)}`)));
+      req.end();
+    });
   }
 
   /** Un conteneur : un bail neuf (son port de réserve), puis l'amorce ; attend la santé à 200 si demandé. */

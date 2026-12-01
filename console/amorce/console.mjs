@@ -16,8 +16,8 @@
 // (/interne/vider, et les flux longs fermés à SIGTERM) et l'export chiffré de la base (/interne/exporter).
 
 import { pathToFileURL } from "node:url";
+import { exporterLaBase } from "./exporter.mjs";
 import { installer } from "./interne.mjs";
-import { TABLES_DE_GARDE } from "./tables.mjs";
 
 const SIGNAUX = new Set([143, 130]);
 const sortir = process.exit.bind(process);
@@ -31,11 +31,5 @@ if (!serveur) {
   sortir(2);
 }
 
-/** L'export chiffré de la base de la console (console/sauvegarde, lot 5), chargé à la première demande. */
-async function exporter({ genre, publique, effacements }) {
-  const { sauvegarder } = await import("../sauvegarde/index.mjs");
-  return sauvegarder({ base: process.env.CONSOLE_BASE, genre, publique, effacements, tablesExigees: TABLES_DE_GARDE });
-}
-
-installer({ jeton: process.env.INTERNE_TOKEN, exporter });
+installer({ jeton: process.env.INTERNE_TOKEN, exporter: (demande) => exporterLaBase(demande) });
 await import(pathToFileURL(serveur).href);

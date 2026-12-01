@@ -21,13 +21,24 @@ test("chaque outil emprunté lit ce qui existe dans ConsoleConteneur ; ses propr
   }
   assert.ok(ConsoleConteneur.prototype instanceof Conteneur);
   // Ce que lisent les outils empruntés, l'export des cellules et chaque méthode de la classe : un membre de la classe, un
-  // champ que Conteneur ou la classe posent, ou ctx, env, constructor. Ni super dans un outil emprunté, ni champ privé.
-  const sources = [readFileSync(new URL("../../../porte/src/agent.js", import.meta.url), "utf8"), readFileSync(new URL("../src/index.js", import.meta.url), "utf8")];
+  // champ que posent Conteneur, la classe ou l'outil lui-même, ou ctx, env, constructor. Les champs des autres classes de
+  // agent.js (AgentClient, Atelier) ne comptent pas : ConsoleConteneur ne les pose jamais (relecture de la PR 301, point 15).
+  // Ni super dans un outil emprunté, ni champ privé.
+  const agent = readFileSync(new URL("../../../porte/src/agent.js", import.meta.url), "utf8");
+  const debut = agent.indexOf("export class Conteneur ");
+  const fin = agent.indexOf("\nclass ", debut);
+  assert.ok(debut >= 0 && fin > debut, "la classe Conteneur dans agent.js");
+  const outils = [...OUTILS_DE_LA_BASE.map((nom) => [nom, String(ConsoleConteneur.prototype[nom])]), ["exporterDUneCellule", String(exporterDUneCellule)]];
+  const sources = [agent.slice(debut, fin), readFileSync(new URL("../src/index.js", import.meta.url), "utf8"), ...outils.map(([, corps]) => corps)];
   const champs = new Set(sources.flatMap((s) => [...s.matchAll(/this\.([A-Za-z_$][\w$]*)\s*(\?\?=|=(?!=)|-=|\+=)/g)].map((x) => x[1])));
   champs.add("attenteMs"); // un champ de classe (attenteMs = …), sans « this. »
+  // Lu seulement par « ?. », donc sans effet ici : le cache du suivi des clients (AgentClient), vidé après une restauration
+  // ou une migration ; la console ne l'a jamais.
+  const sansEffet = new Set(["cacheSuivi"]);
+  for (const [nom, corps] of outils)
+    for (const x of sansEffet) assert.equal(corps.split(`this.${x}`).length, corps.split(`this.${x}?.`).length, `${nom} : this.${x} hors de « ?. »`);
   const lus = (corps) => [...new Set([...corps.matchAll(/this\.([A-Za-z_$][\w$]*)/g)].map((x) => x[1]))];
-  const connu = (x) => x in ConsoleConteneur.prototype || champs.has(x) || ["ctx", "env", "constructor"].includes(x);
-  const outils = [...OUTILS_DE_LA_BASE.map((nom) => [nom, String(ConsoleConteneur.prototype[nom])]), ["exporterDUneCellule", String(exporterDUneCellule)]];
+  const connu = (x) => x in ConsoleConteneur.prototype || champs.has(x) || sansEffet.has(x) || ["ctx", "env", "constructor"].includes(x);
   for (const [nom, corps] of outils) {
     assert.ok(!/\bsuper\b/.test(corps) && !/this\.#/.test(corps), nom);
     assert.deepEqual(lus(corps).filter((x) => !connu(x)), [], nom);
@@ -247,6 +258,33 @@ test("la veille sous l'option B : l'écart de recopie lu sur /api/sante, l'expor
   assert.equal(neon.journal.requetes.filter((r) => r.chemin === "/interne/exporter").length, 0);
 });
 
+test("la veille revérifie une console qui ne répond plus : relancée avec le même bail, son amorce refuse, et elle est arrêtée pour un bail neuf", async () => {
+  const horloge = horlogeEssai();
+  try {
+    let refus = false;
+    const { o, journal } = objet({
+      options: {
+        sante: () =>
+          refus
+            ? new Response(JSON.stringify({ ok: false, etat: "refus", raison: "secret déjà remis" }), { status: 503, headers: { "content-type": "application/json", "x-megga-amorce": "preparation" } })
+            : Response.json({ ok: true, revision: "x", base: { txid: 1, txid_recopie: 1, ecart_txid: 0, ecart_s: 0 } }),
+      },
+    });
+    await o.recopie().activer(true);
+    const deux = Date.UTC(2026, 11, 1, 2);
+    await o.veiller(deux);
+    assert.deepEqual([journal.starts.length, o.repond], [1, true]);
+    // La plateforme relance le conteneur avec le même bail : l'amorce refuse, faute de secret. Sans la revérification, la
+    // veille passait (le relevé raté compté), et la console restait coupée jusqu'à une visite.
+    refus = true;
+    await muet(() => assert.rejects(o.veiller(deux + 240_000), /refus de l'amorce : secret déjà remis/));
+    assert.deepEqual(journal.signaux, [15], "arrêtée en douceur : le prochain démarrage tire un bail neuf");
+    assert.ok((await o.etat()).alertes.some((a) => /refus/.test(a.quoi) && !a.resolue));
+  } finally {
+    horloge.remettre();
+  }
+});
+
 test("un redémarrage demandé (de nouveaux secrets) se fait à l'alarme, en douceur ; jamais sous le gel ni pendant une migration", async () => {
   const { o, journal } = objet();
   await o.fetch(new Request("https://console.megga.ai/"));
@@ -266,7 +304,7 @@ test("un redémarrage demandé (de nouveaux secrets) se fait à l'alarme, en dou
 
 test("D9 : l'adresse Neon rangée dans l'objet, jamais rendue ; directe seulement ; sur Neon, un redémarrage, sous l'option B, aucun", async () => {
   assert.equal(adresseNeonDirecte(NEON), true);
-  for (const mauvaise of ["postgresql://r:x@ep-essai-pooler.eu-central-1.aws.neon.tech/neondb", "postgresql://r:x@ep-essai.neon.tech/", "https://ep-essai.neon.tech/db", "pas une adresse", ""])
+  for (const mauvaise of ["postgresql://r:x@ep-essai-pooler.eu-central-1.aws.neon.tech/neondb", "postgresql://r:x@EP-ESSAI-POOLER.eu-central-1.aws.neon.tech/neondb", "postgresql://r:x@ep-essai.neon.tech/", "https://ep-essai.neon.tech/db", "pas une adresse", ""])
     assert.equal(adresseNeonDirecte(mauvaise), false, mauvaise);
   const { o } = objet();
   await o.fetch(new Request("https://console.megga.ai/"));
@@ -275,7 +313,8 @@ test("D9 : l'adresse Neon rangée dans l'objet, jamais rendue ; directe seulemen
   assert.deepEqual(await o.poserSecrets({ DATABASE_URL: NEON, AUTRE: "x" }), ["DATABASE_URL"]);
   assert.deepEqual(await o.ctx.storage.get("secrets"), { DATABASE_URL: NEON });
   assert.equal(await o.ctx.storage.get("a_redemarrer"), true, "sur Neon, la console relira son adresse");
-  assert.doesNotMatch(JSON.stringify(await o.base()), /neon\.tech|secret/);
+  // Jamais l'adresse (son mot de passe, son hôte) ; le journal de la console dit seulement les noms rangés et les refus.
+  assert.doesNotMatch(JSON.stringify(await o.base()), /neon\.tech|role:secret|:secret@/);
   // Sous l'option B : l'adresse gardée pour le retour arrière se repose sans rien redémarrer.
   const b = objet();
   await b.o.recopie().activer(true);
@@ -424,13 +463,39 @@ test("l'administration : les exports listés et lus par leur en-tête, l'export 
   const entete = await Worker.fetch(admin("/base/exports/quotidien/20261130T020000Z-0123456789abcdef.export"), env);
   assert.equal(await entete.text(), "MEGGA-SAUVEGARDE\n{\"entete\":1}\n");
   assert.equal((await Worker.fetch(admin("/base/exports/quotidien/../../x"), env)).status, 404);
+  // Sous le gel, aucun export : le conteneur allumé peut être celui d'un service.
+  await o.ctx.storage.put("gel", { depuis: Date.now(), raison: "restauration", restauration: true });
+  const avantGel = journal.requetes.filter((x) => x.chemin === "/interne/exporter").length;
+  const sousGel = await muet(() => Worker.fetch(admin("/base/exporter", { methode: "POST", corps: { genre: "quotidien" } }), env));
+  assert.equal(sousGel.r.status, 409);
+  assert.match((await sousGel.r.json()).erreur, /gelée/);
+  assert.equal(journal.requetes.filter((x) => x.chemin === "/interne/exporter").length, avantGel);
+  await o.ctx.storage.delete("gel");
   // D9 : PUT seulement ; une adresse par le regroupement refusée ; rendue par son nom seul.
   assert.equal((await Worker.fetch(admin("/secrets", { methode: "POST", corps: { DATABASE_URL: NEON } }), env)).status, 405);
   const pooler = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: "postgresql://r:x@ep-a-pooler.eu-central-1.aws.neon.tech/neondb" } }), env);
   assert.equal(pooler.status, 400);
+  // L'hôte d'une adresse postgres: garde sa casse : « -POOLER » est aussi le regroupement.
+  const majuscules = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: "postgresql://r:x@EP-A-POOLER.eu-central-1.aws.neon.tech/neondb" } }), env);
+  assert.equal(majuscules.status, 400);
   const pose = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: NEON } }), env);
   assert.equal(await pose.text(), "rangés : DATABASE_URL_NEON");
   assert.equal(pose.headers.get("cache-control"), "no-store");
+  // D9 au journal de la console : les refus et les noms rangés, jamais une adresse.
+  const d9 = (await o.base()).audit.filter((a) => a.action === "secrets");
+  assert.deepEqual(d9.map((a) => a.resultat), [
+    "refusé : DATABASE_URL_NEON : une adresse postgres:// directe est attendue (pas « -pooler »)",
+    "refusé : DATABASE_URL_NEON : une adresse postgres:// directe est attendue (pas « -pooler »)",
+    "rangés : DATABASE_URL_NEON",
+  ]);
+  assert.doesNotMatch(JSON.stringify((await o.base()).audit), /role:secret|ep-essai|ep-a-pooler|neon\.tech/i);
+  // Un objet qui tourne encore l'ancien code : D9 et l'invitation attendent aussi (409), rien n'est rangé ni créé.
+  const ancien = { ...env, VERSION_PORTE: { id: "nouvelle", tag: "n" } };
+  const secretsAncien = await Worker.fetch(admin("/secrets", { methode: "PUT", corps: { DATABASE_URL_NEON: NEON.replace("neondb", "autre") } }), ancien);
+  assert.equal(secretsAncien.status, 409);
+  assert.equal((await o.ctx.storage.get("secrets")).DATABASE_URL_NEON, NEON);
+  assert.equal((await Worker.fetch(admin("/inviter", { methode: "POST", corps: { courriel: "chef@megga.test" } }), ancien)).status, 409);
+  assert.equal(journal.requetes.filter((r) => r.chemin === "/interne/inviter").length, 0);
 });
 
 test("l'invitation d'un superadmin (admin:inviter) : créée par la console à sa route interne, le lien rendu, rien au journal de l'objet", async () => {

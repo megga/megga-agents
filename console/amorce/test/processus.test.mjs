@@ -68,14 +68,15 @@ async function conteneur(t, { etat = BON, env = {}, argv, reponses = {} } = {}) 
 }
 
 // test_sans_recopie_le_noyau_tel_quel
-it("sans MEGGA_RECOPIE, la console telle quelle : le même processus, le même environnement", async (t) => {
+it("sans MEGGA_RECOPIE, la console par console.mjs : le même processus, le même environnement", async (t) => {
   const d = dossierEssai(t);
   const serveur = script(join(d, "server.js"), 'console.log(JSON.stringify({ pid: process.pid, argv: process.argv.slice(1), marque: process.env.ESSAI_MARQUE })); process.exit(7);');
   const p = lancerAmorce(t, envDeBase({ MEGGA_SERVEUR: serveur, ESSAI_MARQUE: "gardée", PORT: String(await portLibre()) }));
   const fin = await p.fini;
   assert.equal(fin.code, 7, p.journal());
   const vu = JSON.parse(p.journal().trim().split("\n").at(-1));
-  assert.deepEqual(vu, { pid: p.pid, argv: [serveur], marque: "gardée" });
+  // console.mjs d'abord (ses routes internes, sur Neon aussi), puis la console, importée dans le même processus.
+  assert.deepEqual(vu, { pid: p.pid, argv: [join(AMORCE, "..", "console.mjs"), serveur], marque: "gardée" });
 });
 
 // test_un_service_inconnu_n_ouvre_rien
