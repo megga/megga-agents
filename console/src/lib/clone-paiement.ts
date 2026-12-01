@@ -6,7 +6,7 @@ export type Offre = "plus" | "pro" | "ultra";
 export type Rythme = "mois" | "an";
 export type Devise = "chf" | "eur";
 export type EtatAbonnement = "ancien" | "sans" | "essai" | "actif" | "impaye" | "pause" | "offert";
-export type Attente = "abonnement" | "pause" | "essai" | "credits";
+export type Attente = "abonnement" | "pause" | "essai" | "credits" | "plafond";
 
 export const OFFRES: readonly Offre[] = ["plus", "pro", "ultra"];
 export const estOffre = (v: unknown): v is Offre => typeof v === "string" && (OFFRES as readonly string[]).includes(v);
@@ -34,7 +34,7 @@ export type Paiement = {
 
 const ETATS: readonly EtatAbonnement[] = ["ancien", "sans", "essai", "actif", "impaye", "pause", "offert"];
 export const estEtat = (v: unknown): v is EtatAbonnement => ETATS.some((e) => e === v);
-const ATTENTES: readonly Attente[] = ["abonnement", "pause", "essai", "credits"];
+const ATTENTES: readonly Attente[] = ["abonnement", "pause", "essai", "credits", "plafond"];
 const objet = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const centimes = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 10_000_000 ? v : null);
 const instant = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
