@@ -44,7 +44,9 @@ export async function facturer(env: Env, f: Facturation): Promise<string> {
     `${f.cle}-facture`,
   );
   await stripe(env, "POST", "/v1/invoiceitems", { customer: f.client, invoice: facture.id, amount: f.montant, currency: f.devise, description, ...meta }, `${f.cle}-ligne`);
-  await stripe(env, "POST", `/v1/invoices/${encodeURIComponent(facture.id)}/finalize`, { auto_advance: false }, `${f.cle}-finale`);
+  const finale = await stripe<{ status?: string }>(env, "POST", `/v1/invoices/${encodeURIComponent(facture.id)}/finalize`, { auto_advance: false }, `${f.cle}-finale`);
+  // Un solde en faveur du client chez Stripe : la facture est déjà payée à la finalisation.
+  if (finale.status === "paid") return facture.id;
   try {
     const p = await stripe<{ status: string }>(env, "POST", `/v1/invoices/${encodeURIComponent(facture.id)}/pay`, f.moyen ? { payment_method: f.moyen } : {}, `${f.cle}-paie`);
     if (p.status !== "paid") throw new PaiementRefuse();

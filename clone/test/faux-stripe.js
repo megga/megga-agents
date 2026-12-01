@@ -15,7 +15,7 @@ let etat;
 /** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
 let enReel = false;
 function remettre() {
-  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [] };
+  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [], rejouables: {} };
   for (const o of Object.keys(PRIX))
     for (const r of ["mois", "an"])
       for (const d of ["chf", "eur"]) {
@@ -81,7 +81,21 @@ async function lireCorps(r) {
 }
 
 export default {
+  /** Comme Stripe : une requête POST de l'API avec une clé d'idempotence déjà vue rend la même réponse, sans rien refaire. */
   async fetch(r) {
+    const cle = r.method === "POST" && new URL(r.url).pathname.startsWith("/v1/") ? r.headers.get("idempotency-key") : null;
+    if (cle && etat.rejouables[cle]) {
+      const c = etat.rejouables[cle];
+      etat.journal.push({ methode: r.method, chemin: new URL(r.url).pathname, corps: await lireCorps(r), idempotence: cle, rejouee: true });
+      return new Response(c.corps, { status: c.statut, headers: { "content-type": "application/json" } });
+    }
+    const reponse = await this.repondre(r);
+    if (!cle) return reponse;
+    const corps = await reponse.text();
+    etat.rejouables[cle] = { statut: reponse.status, corps };
+    return new Response(corps, { status: reponse.status, headers: { "content-type": "application/json" } });
+  },
+  async repondre(r) {
     const url = new URL(r.url);
     const chemin = url.pathname;
     // Les commandes des essais.
@@ -200,7 +214,7 @@ export default {
     }
     if (r.method === "GET" && morceaux[1] === "payment_methods" && morceaux[2]) return etat.moyens[morceaux[2]] ? json(etat.moyens[morceaux[2]]) : erreur(404, "resource_missing");
     if (r.method === "GET" && chemin === "/v1/invoices") {
-      const l = Object.values(etat.factures).filter((f) => f.parent.subscription_details.subscription === corps.subscription && (!corps.status || f.status === corps.status));
+      const l = Object.values(etat.factures).filter((f) => f.parent?.subscription_details?.subscription === corps.subscription && (!corps.status || f.status === corps.status));
       return json({ data: l.reverse().slice(0, Number(corps.limit ?? 10)) });
     }
     if (r.method === "GET" && morceaux[1] === "invoices" && morceaux[2]) return etat.factures[morceaux[2]] ? json(etat.factures[morceaux[2]]) : erreur(404, "resource_missing");

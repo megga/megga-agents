@@ -293,6 +293,8 @@ export class Titulaire extends DurableObject<Env> {
   async crediterFacture(facture: string, credits: number, genre: "achat" | "usage", montant = 0) {
     return this.enSerie(async () => {
       abonnement.crediter(this.m, facture, credits, genre, montant);
+      // Plus d'attente : ce qui a été mis de côté reprend.
+      if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
       return { ...abonnement.lire(this.m), credits: this.m.jauge() };
     });
   }
@@ -301,6 +303,7 @@ export class Titulaire extends DurableObject<Env> {
   async reglerUsage(r: { actif?: boolean; plafond?: number | null }) {
     return this.enSerie(async () => {
       abonnement.reglerUsage(this.m, r);
+      if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
       return { ...abonnement.lire(this.m), credits: this.m.jauge() };
     });
   }
@@ -768,6 +771,8 @@ export class Titulaire extends DurableObject<Env> {
       const attend = abonnement.attenteAvantTache(m, POIDS.tache);
       if (attend) {
         const reponse = abonnement.TEXTES_ATTENTE[attend];
+        // Les crédits épuisés ou le plafond atteint : l'e-mail de la toile, une fois par période.
+        await abonnement.alerter(m, attend === "plafond" ? "plafond" : undefined);
         await garder(reponse, 0);
         return { reponse, actions: [], credits: 0, echec: true, attente: attend };
       }

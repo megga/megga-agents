@@ -111,10 +111,12 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   // Le clone qui attend (lot 3 de l'audit) : sans abonnement, en pause pour un impayé, ou sans assez de crédits ; rien n'est
   // facturé, la demande n'est pas faite.
   let attend = attente(m, t.cout);
-  // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3).
+  // Les crédits épuisés d'un abonné à l'usage : les tranches qu'il faut, payées d'avance (Q3) ; jamais pour une tâche que le
+  // plafond du jour empêcherait.
+  if (attend === "credits" && m.reglage("usage_actif") === "1" && m.depenseDuJour().atteint) return { reponse: "J'ai atteint ma limite du jour.", actions: [], credits: 0, echec: true };
   if (attend === "credits") attend = await payerUsage(m, t.cout);
   if (attend) {
-    await alerter(m);
+    await alerter(m, attend === "plafond" ? "plafond" : undefined);
     return { reponse: TEXTES_ATTENTE[attend], actions: [], credits: 0, echec: true, attente: attend };
   }
   const j = m.jauge();

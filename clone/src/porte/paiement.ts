@@ -2,7 +2,8 @@
 // pour la carte, les factures, le changement d'offre et la résiliation, la facture à payer d'un impayé, et les événements de
 // Stripe, relus puis appliqués à l'instance du titulaire.
 //
-// La porte tient seule la clé de Stripe (décision B) ; la console n'a aucun secret de plus. Payer avec la carte enregistrée
+// La porte tient seule la clé de Stripe (décision B), avec les instances des titulaires, du même Worker (les tranches de
+// l'usage) ; la console n'a aucun secret de plus. Payer avec la carte enregistrée
 // (« Commencer maintenant ») et ouvrir le portail (qui donne la main sur la carte) demandent une preuve d'identité récente,
 // comme au plancher (Q6 de l'audit) ; Checkout et la facture à payer se règlent sur la page de Stripe, carte en main.
 //
@@ -129,6 +130,9 @@ export async function acheter(env: Env, titulaire: string, moi: DurableObjectStu
   ouvert(env, titulaire);
   if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
   if (!estPaquet(c.credits)) throw new RefusPaiement("crédits : 100, 500 ou 1 000");
+  // La clé de cet achat, donnée par la console (une par fenêtre d'achat) : un double clic, ou un nouvel essai après une réponse
+  // perdue, retombe sur la même facture chez Stripe, prélevée et créditée une seule fois.
+  if (typeof c.cle !== "string" || !/^[\w-]{16,80}$/.test(c.cle)) throw new RefusPaiement("cle : la clé de l'achat", 400, { champ: "cle" });
   const credits = c.credits;
   const f = await fiche(env, titulaire);
   const ids = f ? idsDe(env, f) : { client: null, abonnement: null };
@@ -146,7 +150,7 @@ export async function acheter(env: Env, titulaire: string, moi: DurableObjectStu
       credits,
       genre: "achat",
       titulaire,
-      cle: `clone-achat-${titulaire}-${crypto.randomUUID()}`,
+      cle: `clone-achat-${titulaire}-${c.cle}`,
     });
     return moi.crediterFacture(facture, credits, "achat");
   } catch (e) {
@@ -155,13 +159,18 @@ export async function acheter(env: Env, titulaire: string, moi: DurableObjectStu
   }
 }
 
-/** Régler l'usage (Q3) : l'allumer demande une preuve d'identité (des prélèvements suivront) ; l'éteindre, non. */
+/**
+ * Régler l'usage (Q3) : l'allumer, ou relever ou retirer son plafond, demande une preuve d'identité (des prélèvements
+ * suivront) ; l'éteindre ou baisser le plafond, non.
+ */
 export async function usage(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
   ouvert(env, titulaire);
   if (c.actif !== undefined && typeof c.actif !== "boolean") throw new RefusPaiement("actif : vrai ou faux");
   if (c.plafond !== undefined && c.plafond !== null && typeof c.plafond !== "number") throw new RefusPaiement("plafond : un nombre ou null");
-  if (c.actif === true && !preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
   const ab = await moi.abonnement();
+  const avant = ab.usage.plafond;
+  const releve = c.plafond !== undefined && avant !== null && (c.plafond === null || (c.plafond as number) * 100 > avant);
+  if ((c.actif === true || releve) && !preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
   if (!ab.offre || !["actif", "impaye", "pause"].includes(ab.etat)) throw new RefusPaiement("usage : seulement pour un abonné", 409);
   if (c.plafond !== undefined && !PLAFONDS_USAGE[ab.offre].includes(c.plafond as number | null)) throw new RefusPaiement("plafond invalide", 409);
   try {

@@ -80,9 +80,11 @@ describe("les crédits en plus (Q3)", () => {
   it("acheter 500 crédits : la preuve d'identité, une facture à part payée avec la carte, des crédits qui ne périment pas", async () => {
     const { t } = await abonne();
     const s = await appel("/interne/session", { jeton: CONSOLE, corps: { titulaire: t.titulaire } });
-    expect((await appel("/paiement/credits", { jeton: s.corps.jeton, corps: { credits: 500 } })).statut).toBe(403);
-    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 300 } })).statut).toBe(400);
-    const r = await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500 } });
+    const cle = `achat-${crypto.randomUUID()}`;
+    expect((await appel("/paiement/credits", { jeton: s.corps.jeton, corps: { credits: 500, cle } })).statut).toBe(403);
+    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 300, cle } })).statut).toBe(400);
+    expect((await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500 } })).corps).toMatchObject({ champ: "cle" });
+    const r = await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500, cle } });
     expect(r.statut).toBe(200);
     expect(r.corps.achetes).toBe(500);
     expect(r.corps.credits).toMatchObject({ inclus: 400, achetes: 500, reste: 900 });
@@ -93,18 +95,22 @@ describe("les crédits en plus (Q3)", () => {
     const facture = Object.values((await etatStripe()).factures as Record<string, Json>).find((f) => f.metadata?.genre === "achat")!;
     await evenement("invoice.paid", { ...facture, metadata: facture.metadata, object: "invoice" });
     expect((await paiement(t.jeton)).achetes).toBe(500);
+    // Un double clic, ou un nouvel essai après une réponse perdue : la même clé, la même facture, rien de plus.
+    const encore = await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500, cle } });
+    expect(encore.corps.achetes).toBe(500);
+    expect(Object.values((await etatStripe()).factures as Record<string, Json>).filter((f) => f.metadata?.genre === "achat")).toHaveLength(1);
   });
 
   it("ni pendant l'essai, ni sans abonnement ; une carte refusée ne donne rien et annule la facture", async () => {
     const essai = await inscrire();
     const { sub } = await abonner(essai);
     await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: essai.titulaire } });
-    expect((await appel("/paiement/credits", { jeton: essai.jeton, corps: { credits: 100 } })).statut).toBe(409);
+    expect((await appel("/paiement/credits", { jeton: essai.jeton, corps: { credits: 100, cle: `achat-${crypto.randomUUID()}` } })).statut).toBe(409);
     const { t, sub: s2 } = await abonne();
     // La carte refusée désormais.
     const moyen = (await etatStripe()).abonnements[s2.id].default_payment_method;
     await faux(`/__moyen/${moyen}`, { refusee: true });
-    const r = await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 100 } });
+    const r = await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 100, cle: `achat-${crypto.randomUUID()}` } });
     expect(r.statut).toBe(402);
     expect((await paiement(t.jeton)).achetes).toBe(0);
     expect((await journal()).some((j) => j.chemin.endsWith("/void"))).toBe(true);
@@ -137,6 +143,68 @@ describe("les crédits en plus (Q3)", () => {
     const c = (await courriels()).filter((x) => x.sujet === "Plafond du mois atteint");
     expect(c).toHaveLength(1);
     expect(c[0].texte).toContain("Plafond du mois atteint\u00A0: 20\u00A0CHF");
+  });
+
+  it("relever ou retirer le plafond demande la preuve ; le baisser, non", async () => {
+    const { t } = await abonne();
+    await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true, plafond: 50 } });
+    const s = (await appel("/interne/session", { jeton: CONSOLE, corps: { titulaire: t.titulaire } })).corps.jeton;
+    expect((await appel("/paiement/usage", { jeton: s, methode: "PUT", corps: { plafond: null } })).statut).toBe(403);
+    expect((await appel("/paiement/usage", { jeton: s, methode: "PUT", corps: { plafond: 100 } })).statut).toBe(403);
+    expect((await appel("/paiement/usage", { jeton: s, methode: "PUT", corps: { plafond: 20 } })).corps.usage).toMatchObject({ plafond: 2000 });
+    expect((await appel("/paiement/usage", { jeton: s, methode: "PUT", corps: { actif: false } })).corps.usage).toMatchObject({ actif: false });
+  });
+
+  it("la clôture de la période : le reste payé d'une tranche et les achetés passent à la suivante, les offerts pris en sont retirés", async () => {
+    const { t, sub } = await abonne();
+    // 400 compris, 5 offerts et 100 achetés tous pris, puis une tranche de 10 dont 1 seul crédit pris : 9 restent payés.
+    for (const [k, v] of [["credits_offerts", "5"], ["credits_achetes", "100"], ["credits_utilises", "506"], ["usage_credits", "10"], ["usage_montant", "60"]]) await reglage(t.titulaire, k, v);
+    await faux(`/__abonnement/${sub.id}`, { renouveler: true });
+    await evenement("customer.subscription.updated", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    const p = await paiement(t.jeton);
+    expect(p.achetes).toBe(9);
+    expect(p.credits).toMatchObject({ offerts: 0, achetes: 9, usage: 0, utilises: 0 });
+  });
+
+  it("une montée d'offre dans la période garde les crédits achetés", async () => {
+    const { t, sub } = await abonne();
+    await appel("/paiement/credits", { jeton: t.jeton, corps: { credits: 500, cle: `achat-${crypto.randomUUID()}` } });
+    await faux(`/__abonnement/${sub.id}`, { prix: "price_clone_pro_mois_chf" });
+    await evenement("customer.subscription.updated", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    // 1 500 pris : tout dans les 2 000 du Pro.
+    await reglage(t.titulaire, "credits_utilises", "1500");
+    await faux(`/__abonnement/${sub.id}`, { renouveler: true });
+    await evenement("customer.subscription.updated", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    expect((await paiement(t.jeton)).achetes).toBe(500);
+  });
+
+  it("un nouvel abonnement n'hérite pas de l'usage allumé de l'ancien", async () => {
+    const { t, sub } = await abonne();
+    await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true, plafond: null } });
+    await faux(`/__abonnement/${sub.id}`, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+    const { sub: neuf } = await abonner(t, "plus", "mois", { corps: {} });
+    await evenement("customer.subscription.created", { id: neuf.id, object: "subscription", customer: neuf.customer, metadata: { titulaire: t.titulaire } });
+    expect((await paiement(t.jeton)).usage).toMatchObject({ actif: false, plafond: 2000 });
+  });
+
+  it("un paiement de l'usage refusé : le clone attend, un e-mail une fois, une nouvelle clé au prochain essai", async () => {
+    const { t, sub } = await abonne();
+    await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true } });
+    await reglage(t.titulaire, "credits_utilises", "400");
+    const moyen = (await etatStripe()).abonnements[sub.id].default_payment_method;
+    await faux(`/__moyen/${moyen}`, { refusee: true });
+    await appel("/messages", { jeton: t.jeton, corps: { texte: "Bonjour" } });
+    expect((await moi(t.jeton)).attente).toBe("credits");
+    await appel("/messages", { jeton: t.jeton, corps: { texte: "Encore" } });
+    expect((await courriels()).filter((x) => x.sujet === "Paiement de 0,60\u00A0CHF refusé")).toHaveLength(1);
+    // La carte réparée, l'usage rallumé : une clé neuve, la tranche passe.
+    await faux(`/__moyen/${moyen}`, { refusee: false });
+    await appel("/paiement/usage", { jeton: t.jeton, methode: "PUT", corps: { actif: true } });
+    await appel("/messages", { jeton: t.jeton, corps: { texte: "Et maintenant" } });
+    expect((await paiement(t.jeton)).usage).toMatchObject({ credits: 10, montant: 60 });
+    const cles = (await journal()).filter((j) => j.chemin === "/v1/invoices" && j.methode === "POST").map((j) => j.idempotence);
+    expect(new Set(cles).size).toBe(2);
   });
 
   it("les alertes : 20 % restants, puis épuisés (sans l'usage), une fois par période", async () => {

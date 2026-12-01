@@ -39,10 +39,11 @@ Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`,
 - **Les e-mails** (depuis `compte@notifications.megga.ai`, nom « MEGGA », mise en page de la toile) : fin de l'essai 3 jours avant, renouvellement de l'annuel 30 jours avant, paiement refusé, pause. Stripe n'envoie que ses reçus et ses factures.
 - **Le parrainage** est récompensé au premier vrai paiement, jamais pendant l'essai.
 - **Les crédits en plus** (Q3 : attendre, acheter, à l'usage ; PR 3.2) : au prix du crédit au-delà de l'offre (6, 5,5 et 5 centimes en Plus, Pro, Ultra), payés avec la carte de l'abonnement par une facture à part (son reçu, lisible dans le portail), un abonné seulement :
-  - acheter 100, 500 ou 1 000 crédits, qui ne périment pas ; hors de Suisse, la demande de commencer tout de suite d'abord ;
-  - continuer à l'usage : allumé, le clone paie d'avance les tranches de 10 crédits qu'il lui faut quand ses crédits sont épuisés, sous le plafond du mois (Plus 20, 50, 100 ou aucun ; Pro 100, 200, 500 ou aucun ; Ultra 200, 500, 1 000 ou aucun ; par défaut le prix de l'abonnement) ; le plafond atteint, le clone attend ;
-  - les crédits se prennent dans cet ordre : ceux de la période, les tranches de l'usage, les offerts, les achetés ; chaque facture n'est comptée qu'une fois (au paiement ou par son événement).
-- **Les alertes** (e-mails de la toile), une fois par période : 20 % des crédits restants, crédits épuisés (sans l'usage allumé), plafond atteint. Paiement coupé, la notification d'avant (80 % utilisés) reste.
+  - acheter 100, 500 ou 1 000 crédits, qui ne périment pas ; hors de Suisse, la demande de commencer tout de suite d'abord ; la console donne une clé par achat (`cle`) : un double clic ou un nouvel essai retombe sur la même facture ;
+  - continuer à l'usage : allumé, le clone paie d'avance les tranches de 10 crédits qu'il lui faut quand ses crédits sont épuisés, sous le plafond du mois (Plus 20, 50, 100 ou aucun ; Pro 100, 200, 500 ou aucun ; Ultra 200, 500, 1 000 ou aucun ; par défaut le prix de l'abonnement) ; le plafond atteint, le clone attend ; allumer l'usage, relever ou retirer le plafond demandent une preuve d'identité, l'éteindre ou baisser le plafond, non ; un nouvel abonnement repart usage éteint, plafond par défaut, et un changement d'offre ramène le plafond dans la liste de l'offre ;
+  - un paiement de l'usage refusé : le clone attend (« credits »), un e-mail part une fois ; un nouvel essai vient avec une autre carte, l'usage rallumé, ou un jour plus tard, avec une nouvelle clé d'idempotence ; une tranche n'est jamais payée quand le plafond du jour empêche la tâche ;
+  - les crédits se prennent dans cet ordre : ceux de la période et les recharges, les offerts, les achetés, puis les tranches de l'usage ; à la fin de la période, le reste payé des tranches rejoint les achetés (rien de payé ne périme) ; une montée d'offre dans la période relève les crédits compris notés ; chaque facture n'est comptée qu'une fois (au paiement ou par son événement).
+- **Les alertes** (e-mails de la toile), à un abonné, une fois par période : 20 % de tout ce qui reste (achetés et offerts compris ; « Continuer à l'usage » seulement s'il est éteint), crédits épuisés (sans l'usage allumé), plafond atteint, paiement de l'usage refusé. Ni à l'essai ni à l'accès offert, à qui acheter et l'usage sont fermés. Paiement coupé, la notification d'avant (80 % utilisés) reste.
 - **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer), par-dessus l'abonnement de Stripe, qui revaut quand l'accès est retiré ; refusé paiement coupé.
 
 ## Le contrat pour la console
@@ -57,8 +58,8 @@ Avec la session du titulaire :
 | `POST /paiement/maintenant` | | « Commencer maintenant » : l'essai finit, le mois se paie ; 403 `preuve: true` sans preuve récente |
 | `POST /paiement/portail` | `flux` absent, `carte`, `resilier`, ou `changer` avec `offre` et `rythme` | `url` du portail de Stripe ; 403 `preuve: true` sans preuve récente |
 | `POST /paiement/facture` | | `url` de la facture à payer d'un impayé ; 404 sans facture |
-| `POST /paiement/credits` | `credits` (100, 500, 1000), `tout_de_suite` (hors de Suisse) | l'abonnement relu, `achetes` compris ; 402 carte refusée ; 403 `preuve: true` ; 409 sans abonnement payé |
-| `PUT /paiement/usage` | `actif`, `plafond` (un des plafonds de l'offre, dans la devise ; null : aucun) | l'abonnement relu ; l'allumer demande une preuve récente (403 `preuve: true`) ; 409 sans abonnement ou plafond hors de la liste |
+| `POST /paiement/credits` | `credits` (100, 500, 1000), `cle` (une par fenêtre d'achat, 16 à 80 lettres, chiffres, `-` ou `_`), `tout_de_suite` (hors de Suisse) | l'abonnement relu, `achetes` compris ; 402 carte refusée ; 403 `preuve: true` ; 409 sans abonnement payé |
+| `PUT /paiement/usage` | `actif`, `plafond` (un des plafonds de l'offre, dans la devise ; null : aucun) | l'abonnement relu ; l'allumer, relever ou retirer le plafond demandent une preuve récente (403 `preuve: true`) ; 409 sans abonnement ou plafond hors de la liste |
 
 `GET /paiement` dit aussi `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
 

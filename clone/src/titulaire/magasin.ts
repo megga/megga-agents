@@ -146,15 +146,20 @@ export class Magasin {
     if (!p || this.reglage("periode") === p.cle) return;
     const offerts = Number(this.reglage("credits_offerts") ?? 0);
     const achetes = Number(this.reglage("credits_achetes") ?? 0);
-    if ((offerts > 0 || achetes > 0) && this.reglage("periode")) {
-      // Les crédits compris de la période qui se ferme : ceux notés à son ouverture ; paiement coupé, l'offre comme avant. Ce
-      // qui a été pris au-delà (et au-delà des tranches de l'usage, payées pour cette période) se retire des offerts, puis des
-      // achetés (lot 3 de l'audit), qui ne périment pas.
+    const usage = Number(this.reglage("usage_credits") ?? 0);
+    if ((offerts > 0 || achetes > 0 || usage > 0) && this.reglage("periode")) {
+      // Les crédits compris de la période qui se ferme : ceux notés à son ouverture (relevés par une montée d'offre) ; paiement
+      // coupé, l'offre comme avant. Ce qui a été pris au-delà des crédits compris et des recharges se retire des offerts, puis
+      // des achetés, puis des tranches de l'usage (achetées seulement quand tout le reste était pris) ; le reste payé des
+      // tranches rejoint les achetés (lot 3 de l'audit) : rien de payé ne périme.
       const inclus = abonnement.paiementOuvert(this) ? Number(this.reglage("periode_inclus") ?? 0) : OFFRES[(this.reglage("offre") ?? "free") as Offre].credits;
-      const pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0) - Number(this.reglage("usage_credits") ?? 0));
+      let pris = Math.max(0, Number(this.reglage("credits_utilises") ?? 0) - inclus - Number(this.reglage("recharges") ?? 0));
       const desOfferts = Math.min(offerts, pris);
+      pris -= desOfferts;
+      const desAchetes = Math.min(achetes, pris);
+      pris -= desAchetes;
       this.poser("credits_offerts", offerts - desOfferts);
-      if (achetes > 0) this.poser("credits_achetes", Math.max(0, achetes - (pris - desOfferts)));
+      this.poser("credits_achetes", achetes - desAchetes + Math.max(0, usage - pris));
     }
     this.poser("periode", p.cle);
     this.poser("periode_debut", p.debut);

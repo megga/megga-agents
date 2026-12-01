@@ -80,7 +80,8 @@ export async function stripe<T = Record<string, any>>(env: Env, methode: "GET" |
   const appel = env.STRIPE_API ? (u: string, i: RequestInit) => env.STRIPE_API!.fetch(u, i) : fetch;
   let r: Response;
   try {
-    r = await appel(url, { method: methode, headers: entetes, body: methode === "GET" ? undefined : corps });
+    // Dix secondes au plus : l'instance qui paie une tranche de l'usage attend Stripe, et rien d'autre ne passe pendant ce temps.
+    r = await appel(url, { method: methode, headers: entetes, body: methode === "GET" ? undefined : corps, signal: AbortSignal.timeout(10_000) });
   } catch {
     throw new PanneStripe(0);
   }

@@ -23,7 +23,7 @@ import {
   type Rythme,
 } from "../../commun/offres";
 import { facturer, type Genre, PaiementRefuse } from "../porte/achats";
-import { type Abonnement, modePaiement, moisApres } from "../porte/stripe";
+import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
 import { type Courriel, envoyerService } from "./courriels";
 import type { Magasin } from "./magasin";
 
@@ -142,10 +142,24 @@ export function attente(m: Magasin, cout = 0): Attente | null {
   return null;
 }
 
-/** L'attente avant une demande : des crédits épuisés que l'usage d'un abonné paiera ne font pas attendre (le moteur paie). */
+/** Un paiement de l'usage refusé attend un jour, une autre carte ou l'usage rallumé avant un nouvel essai. */
+const REFUS_USAGE_MS = 86_400_000;
+const refusUsage = (m: Magasin, maintenant = Date.now()) => nombre(m, "usage_refuse_le") > maintenant - REFUS_USAGE_MS;
+
+/**
+ * L'attente avant une demande : des crédits épuisés que l'usage d'un abonné paiera ne font pas attendre (le moteur paie), sauf
+ * le plafond du mois que la tranche suivante dépasserait, ou un paiement de l'usage refusé tout juste.
+ */
 export function attenteAvantTache(m: Magasin, cout: number): Attente | null {
   const a = attente(m, cout);
-  return a === "credits" && etat(m) === "actif" && m.reglage("usage_actif") === "1" ? null : a;
+  if (a !== "credits" || etat(m) !== "actif" || m.reglage("usage_actif") !== "1") return a;
+  const o = offreDe(m);
+  if (!estPayante(o)) return a;
+  if (refusUsage(m)) return "credits";
+  const plafond = plafondUsage(m);
+  const manque = Math.max(TRANCHE, cout - m.jauge().reste);
+  if (plafond !== null && nombre(m, "usage_montant") + prixDesCredits(o, Math.ceil(manque / TRANCHE) * TRANCHE) > plafond) return "plafond";
+  return null;
 }
 
 /**
@@ -213,6 +227,16 @@ export function reglerUsage(m: Magasin, r: { actif?: boolean; plafond?: number |
     m.poser("usage_plafond", r.plafond === null ? "aucun" : r.plafond * 100);
   }
   if (r.actif !== undefined) m.poser("usage_actif", r.actif ? 1 : 0);
+  // Rallumé : un refus d'avant n'empêche plus d'essayer.
+  if (r.actif === true) m.poser("usage_refuse_le", 0);
+}
+
+/** Un plafond de l'usage qui n'est pas dans la liste de l'offre (après un changement d'offre) revient à celui par défaut. */
+function ajusterPlafond(m: Magasin): void {
+  const v = m.reglage("usage_plafond");
+  const o = offreDe(m);
+  if (!v || v === "aucun" || !estPayante(o)) return;
+  if (!PLAFONDS_USAGE[o].some((x) => x !== null && x * 100 === Number(v))) m.poser("usage_plafond", "");
 }
 
 /**
@@ -243,9 +267,11 @@ export async function payerUsage(m: Magasin, cout: number): Promise<Attente | nu
   const e = etat(m);
   const o = offreDe(m);
   const client = m.reglage("abo_client");
-  if (e !== "actif" || !estPayante(o) || m.reglage("usage_actif") !== "1" || !client) return "credits";
+  if (e !== "actif" || !estPayante(o) || m.reglage("usage_actif") !== "1" || !client || refusUsage(m)) return "credits";
   const manque = cout - m.jauge().reste;
   if (manque <= 0) return null;
+  // Le plafond du jour atteint : la tâche ne se fera pas, rien n'est payé (le moteur le dit avant d'arriver ici).
+  if (m.depenseDuJour().atteint) return "credits";
   const credits = Math.ceil(manque / TRANCHE) * TRANCHE;
   const montant = prixDesCredits(o, credits);
   const plafond = plafondUsage(m);
@@ -253,17 +279,38 @@ export async function payerUsage(m: Magasin, cout: number): Promise<Attente | nu
     await alerter(m, "plafond");
     return "plafond";
   }
+  // La clé de la tranche : la période, ce qui en est déjà payé, sa taille et le nombre de refus nets. Une panne (réponse perdue,
+  // Stripe en délai) rejoue la même clé, sans payer deux fois ; un refus en prend une neuve (Stripe garde 24 h une réponse).
+  const essai = nombre(m, "usage_essai");
+  const cle = `clone-usage-${m.titulaire}-${m.reglage("periode")}-${nombre(m, "usage_montant")}-${credits}-${essai}`;
   try {
     const devise = ((m.reglage("abo_devise") as Devise | null) ?? "chf") as Devise;
-    const cle = `clone-usage-${m.titulaire}-${m.reglage("periode")}-${nombre(m, "usage_montant")}`;
-    const f = await facturer(m.env, { client, moyen: m.reglage("abo_moyen") || null, montant, devise, credits, genre: "usage", titulaire: m.titulaire, cle });
+    const f = await facturer(m.env, { client, moyen: await moyenDeLAbonnement(m), montant, devise, credits, genre: "usage", titulaire: m.titulaire, cle });
     crediter(m, f, credits, "usage", montant);
+    m.poser("usage_refuse_le", 0);
     m.compter("tranches_usage");
     return null;
   } catch (x) {
-    console.log(JSON.stringify({ instance: "usage-non-paye", genre: x instanceof PaiementRefuse ? "refuse" : "panne" }));
+    const refus = x instanceof PaiementRefuse || (x instanceof PanneStripe && x.statut >= 400 && x.statut < 500 && x.statut !== 409);
+    console.log(JSON.stringify({ instance: "usage-non-paye", genre: refus ? "refuse" : "panne" }));
+    if (refus) {
+      m.poser("usage_essai", essai + 1);
+      m.poser("usage_refuse_le", Date.now());
+      await alerter(m, "refus", montant);
+    }
     return "credits";
   }
+}
+
+/** La carte de l'abonnement : celle notée à la synchronisation, sinon relue chez Stripe (un abonnement noté avant ce suivi). */
+async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
+  const v = m.reglage("abo_moyen");
+  if (v) return v;
+  const id = m.reglage("abo_id");
+  if (!id) return null;
+  const { a } = await relireAbonnement(m.env, id).catch(() => ({ a: null }));
+  if (a?.moyen) m.poser("abo_moyen", a.moyen);
+  return a?.moyen ?? null;
 }
 
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
@@ -302,9 +349,13 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   if (courant === a.id && a.vu < nombre(m, "abo_vu")) return resultat(m, true);
   m.periode();
   if (courant !== a.id) {
-    // Un nouvel abonnement : rien de l'ancien ne le suit (son paiement, son impayé, ses rappels).
-    for (const c of ["abo_paye", "abo_impaye_le", "abo_refus", "abo_arret"]) m.poser(c, 0);
+    // Un nouvel abonnement : rien de l'ancien ne le suit (son paiement, son impayé, ses rappels, ni l'usage et son plafond,
+    // qui se rallument avec une preuve d'identité).
+    for (const c of ["abo_paye", "abo_impaye_le", "abo_refus", "abo_arret", "usage_actif", "usage_refuse_le"]) m.poser(c, 0);
+    m.poser("usage_plafond", "");
   }
+  // Une autre carte : un refus de l'usage n'attend plus.
+  if ((a.moyen ?? "") !== (m.reglage("abo_moyen") ?? "")) m.poser("usage_refuse_le", 0);
   m.poser("abo_mode", md);
   m.poser("abo_vu", a.vu);
   m.poser("abo_id", a.id);
@@ -339,6 +390,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   if (a.etat === "actif" && a.rythme === "an" && !a.arret && a.fin - 30 * JOUR > maintenant) await planifierUneFois(m, a.fin - 30 * JOUR, { quoi: "renouvellement", fin: a.fin });
 
   recalculerOffre(m);
+  ajusterPlafond(m);
   m.periode();
   noterInclus(m);
   // Plus d'attente : les échéances mises de côté (le point du jour, l'ingestion…) reprennent tout de suite.
@@ -355,6 +407,7 @@ export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.periode();
   m.poser("abo_offert", offre ?? "");
   recalculerOffre(m);
+  ajusterPlafond(m);
   m.periode();
   noterInclus(m);
   if (!arrete(m)) await reprendreEcheances(m);
@@ -386,7 +439,7 @@ async function planifierUneFois(m: Magasin, quand: number, donnees: Record<strin
   await m.planifier("abonnement", quand, donnees);
 }
 
-async function reprendreEcheances(m: Magasin): Promise<void> {
+export async function reprendreEcheances(m: Magasin): Promise<void> {
   const maintenant = Date.now();
   m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, '$.attente') WHERE json_extract(donnees, '$.attente') = 1", maintenant);
   const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
@@ -397,13 +450,14 @@ async function reprendreEcheances(m: Magasin): Promise<void> {
 // ---------- Les alertes des crédits (toile, Mail-Credits-20, Mail-Credits-epuises, Mail-Plafond) ----------
 
 /**
- * Prévenir, une fois par période : à 20 % des crédits restants, quand ils sont épuisés (sans l'usage allumé : il continue), et
- * quand le plafond de l'usage est atteint. Par e-mail ; l'avis de la conversation dit le reste. Paiement ouvert seulement.
+ * Prévenir un abonné, une fois par période : à 20 % des crédits restants, quand ils sont épuisés (sans l'usage allumé : il
+ * continue), quand le plafond de l'usage est atteint, et quand un paiement de l'usage est refusé. Par e-mail ; l'avis de la
+ * conversation dit le reste. Paiement ouvert seulement ; ni l'essai ni l'accès offert (acheter et l'usage leur sont fermés).
  */
-export async function alerter(m: Magasin, quoi?: "plafond"): Promise<void> {
+export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 0): Promise<void> {
   if (!paiementOuvert(m)) return;
   const e = etat(m);
-  if (e !== "actif" && e !== "essai" && e !== "offert") return;
+  if (e !== "actif") return;
   const periode = m.reglage("periode") ?? "";
   const fin = nombre(m, "periode_fin");
   const une = (cle: string) => {
@@ -418,15 +472,24 @@ export async function alerter(m: Magasin, quoi?: "plafond"): Promise<void> {
       await envoyerService(m, { sujet: "Plafond du mois atteint", titre: `Plafond du mois atteint : ${somme(p, (m.reglage("abo_devise") as Devise | null) ?? "chf")}`, lien: { texte: "Acheter des crédits", chemin: FORFAIT }, bouton: { texte: "Changer le plafond", chemin: FORFAIT } });
     return;
   }
+  if (quoi === "refus") {
+    // Les textes de l'e-mail du paiement refusé (toile, page « E-mails »), sans la pause, qui ne vient pas d'ici.
+    const s = somme(montant, (m.reglage("abo_devise") as Devise | null) ?? "chf");
+    if (une("alerte_refus_usage")) await envoyerService(m, { sujet: `Paiement de ${s} refusé`, titre: `Le paiement de ${s} du ${quand(m, Date.now())} a été refusé`, bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT } });
+    return;
+  }
   const j = m.jauge();
-  if (!j.inclus) return;
+  const total = j.inclus + j.recharges + j.offerts + j.achetes + j.usage;
+  if (!total) return;
+  const usage = m.reglage("usage_actif") === "1";
   if (j.reste <= 0) {
-    if (m.reglage("usage_actif") !== "1" && e !== "essai" && une("alerte_epuises"))
+    if (!usage && une("alerte_epuises"))
       await envoyerService(m, { sujet: "Vos crédits du mois sont épuisés", titre: `Crédits du mois épuisés jusqu'au ${quand(m, fin)}`, lien: { texte: "Continuer à l'usage", chemin: FORFAIT }, bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
     return;
   }
-  if (j.reste <= j.inclus * SEUIL_RESTE && e !== "essai" && une("alerte_20"))
-    await envoyerService(m, { sujet: "Il vous reste 20\u00A0% de vos crédits", titre: `Il reste ${j.reste} crédits jusqu'au ${quand(m, fin)}`, lien: { texte: "Continuer à l'usage", chemin: FORFAIT }, bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
+  // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
+  if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
+    await envoyerService(m, { sujet: "Il vous reste 20\u00A0% de vos crédits", titre: `Il reste ${j.reste} crédits jusqu'au ${quand(m, fin)}`, ...(usage ? {} : { lien: { texte: "Continuer à l'usage", chemin: FORFAIT } }), bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
 }
 
 // ---------- Les e-mails de l'abonnement (toile, page « E-mails ») ----------
