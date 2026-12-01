@@ -4,7 +4,8 @@ import { auClone } from "@/lib/clone";
 import { borne } from "@/lib/clone-profil";
 import { etapeClone } from "@/lib/clone-garde";
 import { lireConstruction } from "@/lib/clone-premiers-pas";
-import { profilDeLaPorte } from "@/lib/clone-profil";
+import { paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
+import { doitChoisir } from "@/lib/clone-paiement";
 
 // L'onboarding du clone (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding) : après l'inscription et la première
 // protection, avant le logiciel, hors de sa coquille. Les questions se suivent dans cette page (parcours.tsx). La porte dit où
@@ -13,6 +14,8 @@ export default async function PagePremiersPas() {
   const e = await etapeClone();
   if (e.etape === "sans-session") redirect("/connexion");
   if (e.etape === "sans-clone") redirect("/clone/inscription");
+  // « Votre essai » d'abord (lot 3 de l'audit) : paiement ouvert, ni essai ni abonnement. La porte injoignable n'impose rien.
+  if (doitChoisir(await paiementDuClone(e.lien.titulaire))) redirect("/clone/essai");
   // La porte injoignable : les questions restent possibles (elles vivent dans le navigateur) ; l'écran 7 dira l'échec.
   // Bornée dans le temps, session de la porte comprise : l'entrée de tous les nouveaux comptes ne reste jamais blanche.
   const a = await borne(5_000, () => auClone<Record<string, unknown>>(e.lien.titulaire, "/accueil", undefined, process.env, 5_000), null);

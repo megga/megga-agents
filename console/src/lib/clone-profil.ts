@@ -3,6 +3,7 @@ import { cache } from "react";
 import { auClone } from "./clone";
 import type { EtatAccueil } from "./clone-accueil";
 import { lireProfilOuNull, PROFIL_DEFAUT, type Profil } from "./clone-premiers-pas";
+import { type Paiement, paiementDe } from "./clone-paiement";
 
 /**
  * Une lecture de la porte bornée dans le temps, la session de la porte comprise (elle peut attendre plus que l'appel) : passé
@@ -38,6 +39,14 @@ export const profilDuClone = cache(async (titulaire: string): Promise<Profil> =>
  * porte ne répond pas dans les 5 secondes, session comprise (la conversation dit la panne, elle ne mène nulle part). Une
  * seule lecture par requête.
  */
+/**
+ * L'abonnement du titulaire (GET /paiement, lot 3 de l'audit), relu champ par champ ; null quand la porte ne répond pas dans
+ * les 5 secondes ou rend autre chose (rien n'est alors imposé). Une seule lecture par requête.
+ */
+export const paiementDuClone = cache(
+  async (titulaire: string): Promise<Paiement | null> => paiementDe(await borne(5_000, () => auClone<unknown>(titulaire, "/paiement", undefined, process.env, 5_000), null)),
+);
+
 export const etatDuClone = cache(
   (titulaire: string): Promise<EtatAccueil | null> => borne(5_000, () => auClone<EtatAccueil>(titulaire, "/accueil", undefined, process.env, 5_000), null),
 );
