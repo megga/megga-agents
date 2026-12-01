@@ -66,14 +66,15 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
 }
 
 /**
- * La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). parrain : le code de
+ * La naissance d'un titulaire : son clone. Pas de liste d'attente : une zone fermée ou des places gratuites prises sont un
+ * refus de la porte (RefusPorte 403). parrain : le code de
  * parrainage (docs/parrainage.md), déjà bien formé ; la porte dit s'il a été rattaché ou ignoré (parrainage), sans jamais
  * refuser la naissance pour lui.
  */
 export async function naitre(
   d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string },
   env: Env = process.env,
-): Promise<(Lien & { deja: boolean; parrainage: IssueParrainage | null }) | { attente: string }> {
+): Promise<Lien & { deja: boolean; parrainage: IssueParrainage | null }> {
   const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean; parrainage?: unknown }>(
     "/interne/titulaires",
     {
@@ -82,7 +83,7 @@ export async function naitre(
     },
     env,
   );
-  if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
+  if (statut === 202 || !corps.titulaire || !corps.zone) throw new RefusPorte(403, "naissance refusée");
   return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true, parrainage: issueParrainage(corps.parrainage) };
 }
 

@@ -54,10 +54,11 @@ export async function POST(requete: Request): Promise<Response> {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     console.error("naissance du clone :", statut);
     if (statut === 409) return refus(409, TC.erreurDejaInscrit);
+    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026).
+    if (statut === 403) return refus(403, TC.inscriptionFermee);
     await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }
-  if ("attente" in lien) return Response.json({ attente: true, message: TC.listeAttente }, { status: 202, headers: { "cache-control": "no-store" } });
 
   // Défaire ce qui vient d'être créé : jamais un titulaire qui existait déjà (une autre inscription au même courriel l'a eu).
   const defaire = async () => {

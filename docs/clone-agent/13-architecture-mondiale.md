@@ -131,7 +131,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 | États-Unis | aux États-Unis, garanti | juridiction `us`, déjà employée par la porte pour les agents | phase 1 |
 | Royaume-Uni, Canada, Australie, Japon, et les pays suivants | près du titulaire, **sans garantie juridique** de Cloudflare | indication de lieu des Durable Objects (Europe de l'Ouest, Asie-Pacifique, Océanie...) | phase 2, pays par pays, après vérification du droit local (transferts, localisation imposée) |
 | Suisse | en Suisse, garanti | Cloudflare n'a pas de juridiction suisse : une zone à part (workerd, le même code, chez un hébergeur suisse), ou, en attendant, l'UE avec l'accord du titulaire (la Suisse reconnaît la protection de l'UE) | quand les titulaires suisses payants couvrent les frais fixes de la zone |
-| Pays qui imposent la localisation sans offre conforme | | | pas ouverts : liste d'attente |
+| Pays qui imposent la localisation sans offre conforme | | | pas ouverts : non proposés à l'inscription, refusés par la porte (pas de liste d'attente, Julien, 01.12.2026) |
 
 **Les modèles** (tableau plus haut) n'ont pas de garantie de région ([14](14-verifications-c1.md)) ; les données au repos restent dans la juridiction du titulaire.
 
@@ -157,7 +157,7 @@ Le même code partout ; ce qui change d'un pays à l'autre, c'est **où dorment 
 ## La trésorerie : le client paie avant nous
 
 - **Les abonnements se paient d'avance** (Stripe, au début du mois ou de l'année). Cloudflare et les fournisseurs de modèles facturent l'usage après coup, ou sur des crédits que l'on recharge par petites sommes. Chaque client payant finance son propre coût avant que nous ne le payions : **le besoin de trésorerie est négatif**.
-- **Le seul coût sans recette, c'est le gratuit.** Il est tenu par une **valve** : le nombre de places gratuites ouvertes chaque mois est calculé sur la marge du mois précédent (par exemple, 10 % de la marge brute consacrés au gratuit). Au-delà, liste d'attente. La croissance du gratuit suit celle des payants, automatiquement.
+- **Le seul coût sans recette, c'est le gratuit.** Il est tenu par une **valve** : le nombre de places gratuites ouvertes chaque mois est calculé sur la marge du mois précédent (par exemple, 10 % de la marge brute consacrés au gratuit). Au-delà, l'inscription est refusée : pas de liste d'attente (Julien, 01.12.2026). La croissance du gratuit suit celle des payants, automatiquement.
 - **Des plafonds de dépense partout** : par titulaire (son instance coupe à son plafond, 10), par jour et par fournisseur (les plafonds de dépense des comptes de modèles), et une alerte si la dépense du jour dépasse la recette du jour.
 - **Pas d'engagement de volume** auprès d'un fournisseur avant que le volume soit là.
 

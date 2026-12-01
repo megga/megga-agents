@@ -461,7 +461,7 @@ export const TC = {
   erreurCode: "Code incorrect.",
   erreurMotDePasse: "Mot de passe incorrect.",
   erreurIndisponible: "Le clone n'est pas encore ouvert.",
-  listeAttente: "Vous êtes sur la liste d'attente.",
+  inscriptionFermee: "Inscriptions fermées pour le moment.",
   erreurTropDeDemandes: "Trop de demandes.",
   erreurTropVite: "Trop de messages.",
   erreurGenerale: "Un souci est survenu. Réessayez.",

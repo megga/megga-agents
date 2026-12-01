@@ -116,7 +116,8 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
     }
   }
   const choix = zoneDe(pays, env.ZONES_OUVERTES.split(","), c.accord_ue === true);
-  if ("attente" in choix) return reponse({ liste_attente: true, message: choix.attente }, 202);
+  // Pas de liste d'attente (Julien, 01.12.2026) : un pays hors des zones ouvertes est refusé.
+  if ("refus" in choix) throw new Refus(choix.refus, 403);
 
   // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »), dans la
   // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places.
@@ -132,7 +133,7 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
   } catch {
     throw new Refus("Un compte existe déjà pour ce courriel.", 409);
   }
-  if (!ecrit.meta.changes) return reponse({ liste_attente: true, message: "Les places gratuites du mois sont prises. Vous êtes sur la liste d'attente." }, 202);
+  if (!ecrit.meta.changes) throw new Refus("places gratuites prises", 403);
   try {
     const stub = await instance(env, titulaire, choix.zone.nom);
     await stub.initialiser({ titulaire, zone: choix.zone.nom, prenom, courriel, offre: "free", fuseau });

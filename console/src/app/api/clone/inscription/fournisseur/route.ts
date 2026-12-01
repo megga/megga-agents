@@ -56,9 +56,10 @@ export async function POST(requete: Request): Promise<Response> {
     console.error("naissance du clone :", statut);
     if (consomme) await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
     if (statut === 409) return refus(409, TC.erreurDejaInscrit);
+    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026).
+    if (statut === 403) return refus(403, TC.inscriptionFermee);
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }
-  if ("attente" in lien) return repondre(202, { attente: true, message: TC.listeAttente });
   const clone = lien;
   try {
     // Le lien et les accords, ensemble ou pas du tout (lib/accords.ts : le texte, sa version, l'heure).
