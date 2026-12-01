@@ -20,3 +20,6 @@ installation/compose/pilote.env
 installation/compose/.env.nouveau
 installation/compose/.mise-a-jour.verrou/
 noyau/cosign.pub
+
+# La copie de configuration d'un passage du banc (banc/scenario_phase6.mjs, BANC_IMAGE) : elle porte l'identifiant du compte.
+console/hebergement/wrangler.banc.*.jsonc

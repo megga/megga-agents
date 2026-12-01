@@ -20,7 +20,8 @@
    "deploiement": {
     "code": 0,
     "fini_a_ms": 16868,
-    "image": "67a29bf6"
+    "image": "67a29bf6",
+    "application": "modifiée (journal du déploiement : « Modified application »)"
    },
    "objet_neuf": {
     "ms": 312826,
@@ -79,7 +80,8 @@
     "code": 0,
     "fini_a_ms": 16150,
     "image": "cd5bef9e",
-    "objets": "immediate"
+    "objets": "immediate",
+    "application": "modifiée (journal du déploiement : « Modified application »)"
    },
    "objet_pendant_l_attente": [
     {
@@ -146,7 +148,8 @@
     "code": 0,
     "ms": 15557,
     "image": "67a29bf6",
-    "objets": "immediate"
+    "objets": "immediate",
+    "application": "modifiée (journal du déploiement : « Modified application »)"
    },
    "console_neuve": {
     "ms": 61015,
@@ -188,7 +191,8 @@
     "code": 0,
     "ms": 14035,
     "image": "cd5bef9e",
-    "objets": "immediate"
+    "objets": "immediate",
+    "application": "inchangée (journal du déploiement : « No changes to be made »)"
    },
    "console_neuve": {
     "erreur": "la console neuve n'a pas annoncé l'étiquette en 10 minutes"
@@ -629,11 +633,11 @@
     "prevues": 60,
     "tentees": 60,
     "acquittees": 59,
-    "acquittees_avant_la_coupure": 3,
     "acquittees_apres_la_console_neuve": 0,
     "refusees": 1,
     "illisibles": 0,
-    "acquittees_perdues": 0
+    "acquittees_perdues": 0,
+    "acquittees_avant_le_premier_refus": 3
    },
    "echec": "M7 : {\"prevues\":60,\"tentees\":60,\"acquittees\":59,\"acquittees_avant_la_coupure\":3,\"acquittees_apres_la_console_neuve\":0,\"refusees\":1,\"illisibles\":0,\"acquittees_perdues\":0}, la console neuve n'a pas annoncé l'étiquette",
    "etats_de_l_objet": [
@@ -662,5 +666,6 @@
    "conteneur": false,
    "alertes": []
   }
- }
+ },
+ "code_du_scenario": "Les passages ont été joués par le scénario de travail, avant la relecture de la PR 334 : sous_gel_1 et sous_gel_2 avant le réessai du 409 (d'où l'absence de la clé « degel ») ; m7_immediate avant que les révocations soient notées avant le verdict (elles sont perdues) ; m7_immediate_rejoue avec ce relevé. La clé « acquittees_avant_la_coupure » de ce dernier est renommée « acquittees_avant_le_premier_refus » (ce qu'elle compte). Le scénario corrigé (garde de la configuration lue, application de conteneurs exigée, copie effacée à toute sortie) n'a pas été rejoué sur le banc."
 }
