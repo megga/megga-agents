@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { type EtatJeu, nomDe, type TourJeu } from "@/lib/clone-accueil";
@@ -23,7 +24,7 @@ const souciDe = (raison: unknown) =>
   raison === "compte" ? TC.aucuneBoite : raison === "pause" ? TC.enPause : raison === "plafond" ? TC.limiteDuJour : raison === "limite" ? TC.jeuLimite : raison === "aucun" ? TC.jeuAucun : TC.erreurGenerale;
 
 async function geste(corps: unknown): Promise<{ statut: number; corps: Record<string, unknown> }> {
-  const r = await fetch("/api/clone/jeu", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+  const r = await fetch("/api/clone/jeu", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
   return { statut: r?.status ?? 0, corps: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
 }
 
@@ -117,7 +118,7 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
     // Ce passage de l'effet seulement : un second passage (le mode strict de React) ne laisse pas le premier continuer.
     let actif = true;
     void (async () => {
-      const r = await fetch("/api/clone/jeu", { cache: "no-store" }).catch(() => null);
+      const r = await fetch("/api/clone/jeu", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatJeu | null) : null;
       if (!actif || !vivant.current) return;
       if (e?.partie && !e.partie.finie) {

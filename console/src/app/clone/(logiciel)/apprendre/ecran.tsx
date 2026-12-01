@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
 import { courbe, DIMENSIONS, type EtatApprentissage, ecart, fine, fr, questionsPossibles, signe } from "@/lib/clone-apprentissage";
 import { TC } from "@/lib/textes-clone";
@@ -79,7 +80,7 @@ export function EcranApprendre({ initial }: { initial: EtatApprentissage }) {
     setEtat(provisoire);
     setOccupe(true);
     try {
-      const r = await fetch("/api/clone/apprentissage", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) }).catch(() => null);
+      const r = await fetch("/api/clone/apprentissage", { method: "PUT", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
       const e = r?.ok ? ((await r.json().catch(() => null)) as EtatApprentissage | null) : null;
       if (e) setEtat(e);
       else {
