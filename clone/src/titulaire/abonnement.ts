@@ -36,9 +36,14 @@ const nombre = (m: Magasin, cle: string) => {
 };
 
 export function etat(m: Magasin, maintenant = Date.now()): Etat {
-  const md = mode(m);
-  if (md === "coupe") return "ancien";
+  if (mode(m) === "coupe") return "ancien";
   if (estPayante(m.reglage("abo_offert"))) return "offert";
+  return etatStripe(m, maintenant);
+}
+
+/** L'état de l'abonnement de Stripe seul, sans l'accès offert par-dessus (paiement ouvert). */
+function etatStripe(m: Magasin, maintenant = Date.now()): Exclude<Etat, "ancien" | "offert"> {
+  const md = mode(m);
   // Un abonnement d'un autre mode (de test, quand le paiement passe au réel) ne vaut rien.
   if (m.reglage("abo_mode") !== md) return "sans";
   const arret = nombre(m, "abo_arret");
@@ -140,7 +145,10 @@ export function lire(m: Magasin) {
     finEssai: e === "essai" ? num("abo_fin_essai") : null,
     arret: vivant ? num("abo_arret") : null,
     impayeLe: e === "impaye" || e === "pause" ? num("abo_impaye_le") : null,
-    essaiPris: m.reglage("abo_essai_pris") === "1",
+    // L'essai pris dans ce mode : un essai de test n'empêche pas un vrai essai.
+    essaiPris: m.reglage("abo_essai_pris") === mode(m),
+    // Un abonnement noté vivant dont la période est finie sans nouvelles de Stripe : la porte le relit.
+    aRelire: ["essai", "actif", "impaye"].includes(m.reglage("abo_etat") ?? "") && m.reglage("abo_mode") === mode(m) && !!nombre(m, "abo_fin") && Date.now() > nombre(m, "abo_fin") + 10 * 60_000,
     attente: attente(m, 1),
   };
 }
@@ -158,7 +166,7 @@ export async function synchroniserDeja(m: Magasin, a: Abonnement): Promise<Resul
   return resultat(m, m.reglage("abo_mode") === a.mode && m.reglage("abo_id") === a.id);
 }
 
-const resultat = (m: Magasin, accepte: boolean): Resultat => ({ etat: etat(m), offre: offreDe(m), id: m.reglage("abo_mode") === mode(m) ? m.reglage("abo_id") : null, accepte });
+const resultat = (m: Magasin, accepte: boolean): Resultat => ({ etat: etat(m), offre: (m.reglage("offre") ?? "aucune") as Offre, id: m.reglage("abo_mode") === mode(m) ? m.reglage("abo_id") : null, accepte });
 
 /**
  * Appliquer l'abonnement relu chez Stripe. Rejouable : seul ce qui change fait quelque chose. Un abonnement d'un autre mode,
@@ -173,7 +181,8 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   const courant = memeMode ? m.reglage("abo_id") : null;
   const maintenant = Date.now();
   if (courant && courant !== a.id) {
-    const e = etat(m, maintenant);
+    // L'abonnement de Stripe qui vit, accès offert ou non : un autre ne le remplace pas.
+    const e = etatStripe(m, maintenant);
     if (e === "essai" || e === "actif" || e === "impaye" || e === "pause") return resultat(m, false);
   }
   // Deux relectures du même abonnement croisées : la plus ancienne ne revient jamais en arrière.
@@ -195,7 +204,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   m.poser("abo_fin", a.fin);
   m.poser("abo_fin_essai", a.finEssai ?? 0);
   m.poser("abo_arret", a.arret ?? 0);
-  if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", 1);
+  if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", md);
   if (a.etat === "actif") m.poser("abo_paye", 1);
 
   // Un paiement refusé : daté au refus ; 14 jours plus tard, la pause. Jamais payé : la pause tout de suite.
@@ -217,6 +226,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
 
   recalculerOffre(m);
   m.periode();
+  noterInclus(m);
   // Plus d'attente : les échéances mises de côté (le point du jour, l'ingestion…) reprennent tout de suite.
   if (!arrete(m)) await reprendreEcheances(m);
   return resultat(m, true);
@@ -232,14 +242,28 @@ export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.poser("abo_offert", offre ?? "");
   recalculerOffre(m);
   m.periode();
+  noterInclus(m);
   if (!arrete(m)) await reprendreEcheances(m);
   return etat(m);
 }
 
-/** L'offre que lisent le moteur et l'annuaire (la réflexion approfondie, les tâches à la fois) : celle qui vaut. */
+/**
+ * L'offre que lisent le moteur et l'annuaire (la réflexion approfondie, les tâches à la fois) : l'offerte, ou celle d'un
+ * abonnement vivant ; sinon « aucune » (un paiement recoupé ensuite ne rend jamais l'offre d'un essai fini).
+ */
 function recalculerOffre(m: Magasin): void {
   if (!paiementOuvert(m)) return;
-  m.poser("offre", offreDe(m));
+  const e = etat(m);
+  m.poser("offre", e === "offert" || e === "essai" || e === "actif" || e === "impaye" ? offreDe(m) : "aucune");
+}
+
+/**
+ * Les crédits compris de la période, notés pour le report des offerts et des achetés : une montée d'offre dans la même période
+ * les relève ; ils ne baissent jamais pendant la période (un abonnement qui finit ne remet pas le compte à zéro).
+ */
+function noterInclus(m: Magasin): void {
+  const i = inclus(m);
+  if (i > nombre(m, "periode_inclus")) m.poser("periode_inclus", i);
 }
 
 async function planifierUneFois(m: Magasin, quand: number, donnees: Record<string, unknown>): Promise<void> {

@@ -207,7 +207,7 @@ export default {
       etat.avoirs.push({ ...corps, id: note.id });
       return json(note);
     }
-    if (r.method === "GET" && chemin === "/v1/credit_notes") return json({ data: etat.avoirs.filter((a) => a.invoice === corps.invoice).map((a) => ({ id: a.id, metadata: { usage: a["metadata[usage]"] } })) });
+    if (r.method === "GET" && chemin === "/v1/credit_notes") return json({ data: etat.avoirs.filter((a) => a.invoice === corps.invoice).map((a) => ({ id: a.id, amount: Number(a.refund_amount), metadata: { usage: a["metadata[usage]"] } })) });
     return erreur(404, "resource_missing");
   },
 };
