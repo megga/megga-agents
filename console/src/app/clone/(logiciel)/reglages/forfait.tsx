@@ -338,6 +338,11 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
     // En suspens dès le départ : une page quittée ou reprise pendant l'envoi garde la clé.
     enSuspens.current = { credits, cle: a.cle };
     const { statut, c } = await poster("credits", { credits, cle: a.cle, tout_de_suite: a.toutDeSuite });
+    // Une panne sans rien de prélevé (la porte le sait) : une autre clé, comme après un refus de la carte.
+    if (statut === 502 && c.rien_preleve === true) {
+      enSuspens.current = null;
+      return setAchat({ ...a, cle: crypto.randomUUID(), fige: false, envoi: false, erreur: texteDe(c) });
+    }
     if (!ISSUE_CONNUE.has(statut)) {
       setAchat({ ...a, fige: true, envoi: false, erreur: texteDe(c) });
       return relire();

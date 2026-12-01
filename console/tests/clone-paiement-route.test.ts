@@ -84,6 +84,17 @@ describe("les gestes du paiement", () => {
     }
   });
 
+  it("un achat en panne sans rien de prélevé : la route le dit, pour une autre clé ; une panne à l'issue inconnue, non", async () => {
+    porte.statut = 502;
+    porte.reponse = { erreur: "paiement indisponible", rien_preleve: true };
+    let r = await envoyer("credits", { credits: 100, cle: "achat-0123456789abcdef", tout_de_suite: true });
+    expect(r.status).toBe(502);
+    expect(await r.json()).toMatchObject({ rien_preleve: true });
+    porte.reponse = { erreur: "paiement indisponible" };
+    r = await envoyer("credits", { credits: 100, cle: "achat-0123456789abcdef", tout_de_suite: true });
+    expect(await r.json()).not.toHaveProperty("rien_preleve");
+  });
+
   it("le retour de Stripe : l'état relu ; un état inconnu devient « sans »", async () => {
     porte.reponse = { etat: "essai" };
     expect(await (await envoyer("retour", { session: "cs_test_1" })).json()).toEqual({ etat: "essai" });

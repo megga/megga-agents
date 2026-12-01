@@ -92,6 +92,8 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
     // Déjà en cours (un autre onglet a payé), aucune facture à payer, plus d'abonnement, paiement fermé : l'écran se relit.
     if (statut === 409 || statut === 404) return refus(409);
     console.error(`paiement du clone, ${geste} :`, statut);
+    // Un achat de crédits en panne sans rien de prélevé : l'écran peut repartir avec une autre clé.
+    if (statut === 502 && e instanceof RefusPorte && e.rienPreleve) return refus(502, TC.erreurGenerale, { rien_preleve: true });
     return refus(statut === 502 ? 502 : 503);
   }
 }
