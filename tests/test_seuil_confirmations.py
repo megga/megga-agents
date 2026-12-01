@@ -1,5 +1,5 @@
 """Le seuil du recours de l'ADR-004 pour la console (scripts/seuil_confirmations.py) : le 95e centile du champ `ms` des lignes
-`recopie_confirmee`, lu dans les formes d'un export des journaux."""
+`recopie_confirmee`, lu dans les formes d'un export des journaux ; les confirmations ratées comptées à part."""
 
 from __future__ import annotations
 
@@ -17,6 +17,16 @@ def ligne(ms, **plus):
     return {"evt": "recopie_confirmee", "txid": 7, "ms": ms, **plus}
 
 
+def ratee():
+    return {"evt": "recopie_non_confirmee", "raison": "recopie en retard"}
+
+
+def ecrire(tmp_path, evenements):
+    f = tmp_path / "j.jsonl"
+    f.write_text("\n".join(json.dumps(e) for e in evenements), encoding="utf-8")
+    return str(f)
+
+
 def test_une_ligne_par_evenement_et_les_autres_ignorees():
     texte = "\n".join([json.dumps(ligne(30)), json.dumps({"evt": "console_vider", "ms": 9000}), "pas du JSON", json.dumps(ligne(40))])
     assert s.mesures(texte) == [30.0, 40.0]
@@ -27,6 +37,19 @@ def test_dans_un_export_du_tableau_de_bord():
     assert sorted(s.mesures(json.dumps(export))) == [80.0, 95.0, 120.0]
 
 
+def test_un_evenement_repete_dans_un_enregistrement_compte_une_fois():
+    # La relecture du lot 8 : le même événement dans `$metadata.message` et dans `source` comptait deux fois.
+    double = {"$metadata": {"message": json.dumps(ligne(120, txid=9))}, "source": ligne(120, txid=9)}
+    assert s.mesures(json.dumps([double])) == [120.0]
+    # Deux enregistrements différents, deux mesures, même identiques.
+    assert s.mesures(json.dumps([double, double])) == [120.0, 120.0]
+
+
+def test_la_reponse_de_l_api():
+    api = {"success": True, "result": {"events": {"count": 2, "events": [{"source": ligne(10)}, {"source": ligne(20)}]}}}
+    assert sorted(s.mesures(json.dumps(api))) == [10.0, 20.0]
+
+
 def test_le_95e_centile_au_rang_le_plus_proche():
     xs = [float(i) for i in range(1, 21)]
     assert s.centile(xs, 0.95) == 19.0
@@ -35,20 +58,39 @@ def test_le_95e_centile_au_rang_le_plus_proche():
 
 
 def test_le_verdict(tmp_path, capsys):
-    f = tmp_path / "j.jsonl"
-    f.write_text("\n".join(json.dumps(ligne(v)) for v in [300] * 19 + [5000]), encoding="utf-8")
-    assert s.principal(["x", str(f)]) == 0
+    assert s.principal(["x", ecrire(tmp_path, [ligne(300)] * 19 + [ligne(5000)])]) == 0
     assert json.loads(capsys.readouterr().out)["p95"] == 300.0
-    f.write_text("\n".join(json.dumps(ligne(v)) for v in [300] * 18 + [1200, 1300]), encoding="utf-8")
-    assert s.principal(["x", str(f)]) == 1
-    f.write_text("", encoding="utf-8")
+    assert s.principal(["x", ecrire(tmp_path, [ligne(300)] * 18 + [ligne(1200), ligne(1300)])]) == 1
+    capsys.readouterr()
+    # Le seuil lui-même : une seconde pile est sous le seuil.
+    assert s.principal(["x", ecrire(tmp_path, [ligne(1000)] * 20)]) == 0
+    capsys.readouterr()
+
+
+def test_sans_conclusion(tmp_path, capsys):
+    assert s.principal(["x", ecrire(tmp_path, [])]) == 2
+    # Moins de 20 mesures : pas de conclusion, les chiffres quand même.
+    assert s.principal(["x", ecrire(tmp_path, [ligne(300)] * 19)]) == 2
+    sortie = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert sortie["n"] == 19 and sortie["p95"] == 300.0
+    # Un fichier absent ou qui n'est pas en UTF-8 n'est pas « au-dessus du seuil ».
+    assert s.principal(["x", str(tmp_path / "absent.json")]) == 2
+    f = tmp_path / "latin1.json"
+    f.write_bytes("é".encode("latin-1"))
     assert s.principal(["x", str(f)]) == 2
 
 
+def test_les_confirmations_ratees_comptees_a_part(tmp_path, capsys):
+    # Sous le seuil, mais 5 gestes ont reçu 503 : elles ne disparaissent plus (relecture du lot 8).
+    assert s.principal(["x", ecrire(tmp_path, [ligne(300)] * 19 + [ratee()] * 5 + [ligne(300)])]) == 3
+    sortie = json.loads(capsys.readouterr().out)
+    assert sortie["ratees"] == 5 and sortie["n"] == 20 and sortie["p95"] == 300.0
+    # Une ligne sans `ms` lisible se compte, au lieu de disparaître.
+    assert s.releve("\n".join(json.dumps(e) for e in [ligne(10), ligne("12"), ligne(None)]))["illisibles"] == 2
+
+
 def test_rien_d_autre_ne_sort(tmp_path, capsys):
-    f = tmp_path / "j.jsonl"
-    f.write_text(json.dumps(ligne(12, txid=987654321, quand="2026-12-02T03:00:00Z")), encoding="utf-8")
-    s.principal(["x", str(f)])
+    s.principal(["x", ecrire(tmp_path, [ligne(12, txid=987654321, quand="2026-12-02T03:00:00Z")] * 20)])
     sortie = capsys.readouterr().out
     assert "987654321" not in sortie and "2026-12-02" not in sortie
 

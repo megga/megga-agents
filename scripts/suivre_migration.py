@@ -16,8 +16,9 @@ tables, des durées, des raisons ; jamais une empreinte, une adresse ou un conte
 docs/base-cloudflare/mesures/ (migration-<client>-<date>.json).
 
 Sort 0 quand la migration est basculée ou le retour fait, sans écart ; 1 en échec ; 2 au délai (5 heures par défaut :
-une copie puis une vérification de deux heures chacune au plus), ou quand cet identifiant n'apparaît pas dans les 10
-premières minutes (un identifiant mal tapé).
+une copie puis une vérification de deux heures chacune au plus), quand cet identifiant n'apparaît pas dans les 10
+premières minutes (un identifiant mal tapé), ou tout de suite quand la route refuse le jeton ou n'existe pas (401, 403,
+404 : un mauvais jeton, celui de la porte donné pour la console, une mauvaise adresse). Chaque lecture en échec s'affiche.
 """
 
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 
 FINIES = {"basculee", "revenue", "echec"}
@@ -67,8 +69,19 @@ def principal(argv: list[str]) -> int:
     while time.time() - debut < delai:
         try:
             base = lire_base(porte, client, jeton)
-        except OSError as e:
+        except urllib.error.HTTPError as e:
+            journal.append({"quand": time.time(), "lecture": f"en échec (HTTP {e.code})"})
+            print(json.dumps(journal[-1], ensure_ascii=False), flush=True)
+            if e.code in (401, 403, 404):
+                # Rien ne changera en réessayant : le jeton ou l'adresse est faux (relecture du lot 8 : 5 heures muettes).
+                print(json.dumps({"erreur": f"la route répond {e.code} : le jeton (celui de {'la console' if client == 'console' else 'la porte'}) ou l'adresse est faux"}, ensure_ascii=False), file=sys.stderr)
+                break
+            time.sleep(10)
+            continue
+        except (OSError, ValueError) as e:
+            # ValueError : une réponse qui n'est pas du JSON (une page de Cloudflare), une lecture en échec comme une autre.
             journal.append({"quand": time.time(), "lecture": f"en échec ({type(e).__name__})"})
+            print(json.dumps(journal[-1], ensure_ascii=False), flush=True)
             time.sleep(10)
             continue
         m = (base.get("recopie") or {}).get("migration") or {}
