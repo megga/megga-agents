@@ -1,5 +1,6 @@
 import "server-only";
 import { creerTableAccords } from "./accords";
+import { creerTableRemboursements } from "./admin/argent-clones";
 import { creerTableRelances } from "./admin/clones";
 import { creerTablesAdmin } from "./admin/tables";
 import { creerTableClone } from "./clone";
@@ -35,6 +36,7 @@ export async function preparer(b: Base): Promise<void> {
   await creerTablesAdmin(b);
   await creerTableClone(b);
   await creerTableRelances(b);
+  await creerTableRemboursements(b);
   await creerTablesCode(b);
   await creerTableAdresse(b);
   await creerTablesActivite(b);

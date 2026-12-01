@@ -132,7 +132,7 @@ export function FormCatalogue({ catalogue }: { catalogue: CatalogueForfaits }) {
           className="trait rounded-full px-4 py-2 text-[14px] font-semibold text-ink hover:bg-hover disabled:opacity-50">
           {TA.ajouterForfait}
         </button>
-        <button type="submit" disabled={envoi} className="rounded-full bg-marque px-4 py-2 text-[14px] font-bold text-on-marque disabled:opacity-60">
+        <button type="submit" disabled={envoi} className="rounded-full bg-bleu px-4 py-2 text-[14px] font-bold text-on-bleu disabled:opacity-60">
           {TA.enregistrer}
         </button>
       </div>

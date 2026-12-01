@@ -1,6 +1,7 @@
 import { Bandeau } from "@/components/admin/erreurs";
 import { cadre, titreBloc } from "@/components/admin/formulaire";
 import { ChoixPopulation, OngletsClones } from "@/components/admin/population";
+import { Onglets } from "@/components/admin/onglets";
 import { Tableau } from "@/components/admin/tableau";
 import { Tuile } from "@/components/admin/tuile";
 import { peut, type Acces } from "@/lib/admin/acces";
@@ -9,10 +10,12 @@ import { gestesDuClone } from "@/lib/admin/comptes";
 import { gardePage } from "@/lib/admin/garde";
 import { nomPays } from "@/lib/admin/pays";
 import { TA } from "@/lib/admin/textes";
+import { TAC } from "@/lib/admin/textes-argent-clones";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 import { pret } from "@/lib/base";
 import { supportDuTitulaire } from "@/lib/clone-support";
+import { ArgentDuTitulaire } from "./argent";
 import { ChercherTitulaire } from "./chercher";
 import { GestesCompte } from "./compte";
 import { GestesClone } from "./gestes";
@@ -59,17 +62,15 @@ function Repartition({ titre, colonne, valeurs, nom, vide = TCA.vide }: { titre:
   );
 }
 
-async function FicheClone({ f, a }: { f: Fiche; a: Acces }) {
-  const gerer = peut(a, "clones.gerer");
-  const moi = a.utilisateur;
-  const b = await pret();
-  // Le compte du titulaire (suspendre, déconnecter, retirer sa double authentification) : ici depuis que l'écran Comptes est
-  // fondu (lot D5), avec comptes.gerer.
-  const compte = peut(a, "comptes.gerer") ? await gestesDuClone(b, a, f.titulaire) : null;
-  // Une demande ne compte que pour un clone encore coupé (une relance faite mais dont la réponse s'est perdue la laisse).
-  const d = gerer && f.coupe ? await demandeDeRelance(b, f.titulaire) : null;
-  const qui = d && d.par !== moi ? ((await b.un<{ name: string | null; email: string }>('SELECT name, email FROM "user" WHERE id = ?', d.par)) ?? null) : null;
-  const support = await supportDuTitulaire(b, f.titulaire);
+/**
+ * La fiche d'un titulaire : son identifiant et celui du support, puis deux onglets pour qui voit les coûts (lot 3 de l'audit,
+ * 3.6, choix de Julien du 01.12.2026) : Suivi (son état, son relevé, les gestes sur le clone et le compte) et Argent.
+ */
+async function FicheClone({ f, a, onglet }: { f: Fiche; a: Acces; onglet: string | null }) {
+  const argent = peut(a, "couts.voir");
+  const vue = argent && onglet === "argent" ? "argent" : "suivi";
+  const support = await supportDuTitulaire(await pret(), f.titulaire);
+  const ici = `/admin/clones?id=${encodeURIComponent(f.titulaire)}`;
   return (
     <section className={cadre}>
       <h2 className={titreBloc}>{f.titulaire}</h2>
@@ -79,6 +80,31 @@ async function FicheClone({ f, a }: { f: Fiche; a: Acces }) {
           <span className="font-mono font-semibold tracking-wide select-all" data-testid="identifiant-support">{support}</span>
         </p>
       )}
+      {argent && (
+        <Onglets
+          nom={TAC.ongletsFiche}
+          onglets={[{ href: ici, texte: TAC.suivi }, { href: `${ici}&onglet=argent`, texte: TAC.argent }]}
+          actif={vue === "argent" ? `${ici}&onglet=argent` : ici}
+        />
+      )}
+      {vue === "argent" ? <ArgentDuTitulaire titulaire={f.titulaire} a={a} /> : <SuiviClone f={f} a={a} />}
+    </section>
+  );
+}
+
+/** L'onglet Suivi de la fiche : l'état et le relevé du clone, en nombres ; couper ou relancer ; les gestes sur le compte. */
+async function SuiviClone({ f, a }: { f: Fiche; a: Acces }) {
+  const gerer = peut(a, "clones.gerer");
+  const moi = a.utilisateur;
+  const b = await pret();
+  // Le compte du titulaire (suspendre, déconnecter, retirer sa double authentification) : ici depuis que l'écran Comptes est
+  // fondu (lot D5), avec comptes.gerer.
+  const compte = peut(a, "comptes.gerer") ? await gestesDuClone(b, a, f.titulaire) : null;
+  // Une demande ne compte que pour un clone encore coupé (une relance faite mais dont la réponse s'est perdue la laisse).
+  const d = gerer && f.coupe ? await demandeDeRelance(b, f.titulaire) : null;
+  const qui = d && d.par !== moi ? ((await b.un<{ name: string | null; email: string }>('SELECT name, email FROM "user" WHERE id = ?', d.par)) ?? null) : null;
+  return (
+    <>
       <Tableau
         colonnes={[TCA.etat, TCA.zone, TCA.pays, TCA.offre, TCA.inscritLe, TCA.vuLe]}
         vide={TCA.vide}
@@ -102,7 +128,7 @@ async function FicheClone({ f, a }: { f: Fiche; a: Acces }) {
       {d && <p className="m-0 text-[13.5px] font-semibold text-muted-ink">{TCA.demandeePar(d.par === moi ? TCA.vous : qui?.name || qui?.email || d.par)}</p>}
       {gerer && <GestesClone id={f.titulaire} coupe={f.coupe} demandeParAutre={!!d && d.par !== moi} demandeParMoi={!!d && d.par === moi} />}
       {compte && <GestesCompte {...compte} />}
-    </section>
+    </>
   );
 }
 
@@ -111,7 +137,9 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
   const entreprises = peut(a, "clients.voir") || peut(a, "comptes.voir");
   const titre = <h1 className="m-0 text-[26px] font-extrabold tracking-[-0.02em]">{TA.vueEnsemble}</h1>;
   if (!clonesBranches()) return (<>{titre}<ChoixPopulation actif="/admin/clones" entreprises={entreprises} /><OngletsClones actif="/admin/clones" /><Bandeau etat="warn">{TCA.porteAbsente}</Bandeau></>);
-  const brut = (await searchParams).id;
+  const parametres = await searchParams;
+  const brut = parametres.id;
+  const onglet = typeof parametres.onglet === "string" ? parametres.onglet : null;
   const id = typeof brut === "string" && brut ? identifiant(brut) : null;
   let t, f: Fiche | null = null, souci: string | null = null;
   try {
@@ -147,7 +175,7 @@ export default async function PageClones({ searchParams }: PageProps<"/admin/clo
       <ChercherTitulaire initial={id ?? ""} />
       {typeof brut === "string" && brut && !id && <Bandeau etat="warn">{TCA.identifiantInvalide}</Bandeau>}
       {id && !souci && !f && <Bandeau etat="faint">{TCA.introuvable}</Bandeau>}
-      {f && <FicheClone f={f} a={a} />}
+      {f && <FicheClone f={f} a={a} onglet={onglet} />}
       {id && !f && <CompteSansFiche titulaire={id} a={a} />}
     </>
   );

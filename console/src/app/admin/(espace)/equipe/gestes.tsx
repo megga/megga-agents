@@ -92,7 +92,7 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
 
   return (
     <>
-      <button type="button" onClick={ouvrir} className="flex h-9 flex-none items-center rounded-full bg-marque px-3.5 text-[13px] font-[500] text-on-marque">
+      <button type="button" onClick={ouvrir} className="flex h-9 flex-none items-center rounded-full bg-bleu px-3.5 text-[13px] font-[500] text-on-bleu">
         {TA.inviter}
       </button>
       <Dialog open={ouvert} onOpenChange={setOuvert}>

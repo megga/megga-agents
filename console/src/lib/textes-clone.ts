@@ -709,6 +709,20 @@ export const TC = {
     /** Pour les lecteurs d'écran, devant une ligne que l'offre n'a pas. */
     sansCela: "Non compris\u00A0: ",
   },
+  // Le logiciel qui attend (lot 3 de l'audit, 3.5 ; la toile, Main) : l'avis de l'argent en tête de la conversation.
+  attente: {
+    vingt: (reste: number, nombre: string, date: string) => `Il reste ${nombre} crédit${reste > 1 ? "s" : ""} jusqu’au ${date}.`,
+    credits: (date: string | null) => (date ? `Crédits du mois épuisés jusqu’au ${date}.` : "Crédits du mois épuisés."),
+    plafond: (montant: string | null) => (montant ? `Plafond du mois atteint\u00A0: ${montant}.` : "Plafond du mois atteint."),
+    essai: (n: number) => `Les ${n} crédits de l’essai sont épuisés.`,
+    impaye: (montant: string, date: string | null) => (date ? `Le paiement de ${montant} du ${date} a été refusé.` : `Le paiement de ${montant} a été refusé.`),
+    pause: (nom: string, montant: string, date: string | null) =>
+      date ? `${nom} est en pause\u00A0: le paiement de ${montant} du ${date} n’a pas abouti.` : `${nom} est en pause\u00A0: le paiement de ${montant} n’a pas abouti.`,
+    abonnement: "Votre abonnement est terminé.",
+    changerPlafond: "Changer le plafond",
+    choisirOffre: "Choisir une offre",
+    fermer: "Fermer",
+  },
   // Réglages, Forfait et crédits (lot 3 de l'audit, 3.4 ; la toile, Reglages) : l'abonnement, les offres, les crédits épuisés.
   forfait: {
     abonnement: "Abonnement",

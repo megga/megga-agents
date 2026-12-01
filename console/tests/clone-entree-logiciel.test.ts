@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Conversation } from "@/app/clone/(logiciel)/conversation";
 import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
+import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
 import { Panne } from "@/components/clone/etats";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
@@ -25,9 +26,9 @@ vi.mock("@/lib/clone-profil", () => ({
 }));
 
 const ouvrir = (q: Record<string, string> = {}) => EspaceClone({ searchParams: Promise.resolve(q) } as never) as Promise<ReactElement<{ children: unknown[] }>>;
-/** Le second enfant de la page : la conversation, ou la panne. */
+/** Le dernier enfant de la page : la conversation, ou la panne (l'avis de l'argent, s'il y en a un, la précède). */
 const ecran = async (q?: Record<string, string>) => {
-  const e = (await ouvrir(q)).props.children[1];
+  const e = (await ouvrir(q)).props.children.at(-1);
   return isValidElement(e) ? (e as ReactElement<Record<string, unknown>>) : null;
 };
 
@@ -62,6 +63,19 @@ describe("l'entrée du logiciel", () => {
     expect((await ecran())?.type).toBe(Conversation);
     etat.paiement = { ouvert: true, etat: "essai" };
     expect((await ecran())?.type).toBe(Conversation);
+    etat.paiement = null;
+  });
+
+  it("le clone qui attend (lot 3 de l'audit, 3.5) : l'avis de l'argent en tête, la conversation sans saisie", async () => {
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "actif", attente: "credits", periodeFin: Date.UTC(2026, 11, 16), usage: { actif: false, plafond: null } };
+    const enfants = (await ouvrir()).props.children as unknown[];
+    const avis = enfants.find((x) => isValidElement(x) && x.type === AvisArgent) as ReactElement<{ avis: unknown }> | undefined;
+    expect(avis?.props.avis).toMatchObject({ genre: "credits", attend: true });
+    expect((await ecran())?.props).toMatchObject({ cloneAttend: true });
+    // Un paiement refusé : l'avis, et le clone continue.
+    etat.paiement = { ouvert: true, etat: "impaye", attente: null, impayeLe: Date.UTC(2026, 10, 16), usage: { actif: false, plafond: null } };
+    expect((await ecran())?.props).toMatchObject({ cloneAttend: false });
     etat.paiement = null;
   });
 });

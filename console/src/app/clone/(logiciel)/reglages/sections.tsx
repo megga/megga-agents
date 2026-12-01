@@ -135,7 +135,8 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       const [p, facteurs] = await Promise.all([paiementDuClone(e.lien.titulaire), facteursDe(db, e.utilisateur)]);
       // Paiement coupé : rien à payer, la section n'existe pas (reglages/contenu.tsx la retire du menu).
       if (sansForfait(p)) notFound();
-      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} /> : <Panne /> };
+      // ?acheter=1 : la fenêtre d'achat ouverte d'emblée (l'avis de l'argent de la conversation, « Acheter des crédits »).
+      return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} /> : <Panne /> };
     }
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };

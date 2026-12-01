@@ -143,7 +143,7 @@ export function Preparer({ id, externe, gabarits, champsSimples, base }: {
             {TA.valider}
           </button>
         )}
-        <button type="submit" disabled={envoi} className="h-10 rounded-full bg-marque px-5 text-[14.5px] font-bold text-on-marque disabled:opacity-60">
+        <button type="submit" disabled={envoi} className="h-10 rounded-full bg-bleu px-5 text-[14.5px] font-bold text-on-bleu disabled:opacity-60">
           {TA.creerBrouillon}
         </button>
       </div>
