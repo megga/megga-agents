@@ -450,6 +450,12 @@ test("les alertes de la base : les seuils du plan, levées quand la mesure redes
   assert.deepEqual(quoi({ octets: 1.5 * 1024 ** 3, disque_libre_octets: 2 * 1024 ** 3 }), ["base_taille", "base_disque"]);
   assert.deepEqual(quoi({ verrou: { max_ms: 1200 } }), ["base_verrou"]);
   assert.deepEqual(quoi({ boucle: { max_ms: 3700 } }), ["base_verrou"]);
+  // L'heure de la dernière lenteur : récente, l'alerte tient ; vieille de plus d'une heure, elle se lève (01.12.2026).
+  const s = (ms) => (m - ms) / 1000;
+  assert.deepEqual(quoi({ boucle: { max_ms: 1966, derniere_lente: s(10 * 60_000) } }), ["base_verrou"]);
+  assert.deepEqual(quoi({ boucle: { max_ms: 1966, derniere_lente: s(SEUILS_BASE.verrou_fenetre_ms + 1000) } }), []);
+  assert.deepEqual(quoi({ verrou: { max_ms: 1200, derniere_lente: s(2 * 3_600_000) } }), []);
+  assert.deepEqual(quoi({ verrou: { max_ms: 1200, derniere_lente: s(2 * 3_600_000) }, boucle: { max_ms: 1500, derniere_lente: s(60_000) } }), ["base_verrou"]);
   assert.deepEqual(quoi({ restauration_s: 31 }), ["base_restauration"]);
   assert.deepEqual(quoi({}, { dernierExport: { quand: m - SEUILS_BASE.export_age_ms - 1 } }), ["base_export"]);
   assert.deepEqual(alertesDeLaBase({ base: null, dernierExport: null, active_depuis: m - 49 * 3_600_000, maintenant: m }).map((a) => a.quoi), ["base_export"]);
@@ -473,6 +479,9 @@ test("le relevé chiffré garde les SLI de la base : des nombres seulement, rang
   const b = nettoyerBase({ jour: "2026-11-28", octets: 1000, restauration_s: 1.5, ecart_recopie_s: { actuel: 0.2, p95: 1, max: 3, texte: "x" }, verrou: { max_ms: "beaucoup" }, intrus: "+41790000001" });
   assert.equal(b.ecart_recopie_s.p95, 1);
   assert.equal(b.verrou.max_ms, null);
+  const h = nettoyerBase({ jour: "2026-12-01", verrou: { max_ms: 1200, derniere_lente: 1796094533 }, boucle: { max_ms: 1966, derniere_lente: "hier" } });
+  assert.equal(h.verrou.derniere_lente, 1796094533);
+  assert.equal(h.boucle.derniere_lente, null);
   assert.ok(!JSON.stringify(b).includes("+4179") && !JSON.stringify(b).includes("texte"));
   const r = nettoyer({ forme: 1, jours: { "2026-11-28": { tours: 3 } }, base: { jour: "2026-11-28", octets: 2048, restauration_s: 0.9, ecart_recopie_s: { p95: 0.5, max: 1 } } });
   assert.deepEqual(r.jours["2026-11-28"].base, { base_octets: 2048, restauration_s: 0.9, ecart_recopie_s: 0.5, ecart_recopie_max_s: 1, verrou_max_ms: null, boucle_max_ms: null });

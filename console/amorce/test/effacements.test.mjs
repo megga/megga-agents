@@ -26,35 +26,77 @@ function dossier() {
   return d;
 }
 
+/** Les colonnes de plus que les lignes par le compte lisent : l'id d'un agent (usage_agent), le titulaire d'un clone (une relance). */
+const PLUS = { agent: ["id"], clone_compte: ["titulaire"] };
+
 /**
- * Une base aux tables du compte (les colonnes qui le nomment, et une donnée), plus agent, que l'effacement ne touche pas ;
- * deux comptes, chacun une ligne par table ; l'adresse d'Ondine, une marque qu'on cherche ensuite dans le fichier.
+ * Les lignes par le compte (compte.mjs, LIGNES_PAR_LE_COMPTE), une table chacune : ses colonnes, les lignes d'un compte, et
+ * la condition qui les retrouve.
+ */
+const LIEES = [
+  ["usage_agent", ["agent", "jour"], (u) => [[`id-${u}`, "2026-12-01"]], "agent = ?", (u) => `id-${u}`],
+  ["admin_clone_relance", ["titulaire", "demande_par"], (u) => [[`titulaire-${u}`, "membre"]], "titulaire = ?", (u) => `titulaire-${u}`],
+  [
+    "verification",
+    ["id", "identifier", "value"],
+    (u) => [[`v1-${u}`, `trust-device-${u}`, u], [`v2-${u}`, `etat-${u}`, JSON.stringify({ link: { userId: u, email: `${u}-marque-etat@exemple.fr` } })]],
+    "id IN (?, ?)",
+    (u) => [`v1-${u}`, `v2-${u}`],
+  ],
+  ["clone_code", ["courriel", "empreinte"], (u) => [[`preuve:${u}:${u}-marque-code@exemple.fr`, "e"]], "courriel LIKE ?", (u) => `preuve:${u}:%`],
+];
+
+/** Les lignes d'un compte dans la base que base() écrit. */
+const PAR_COMPTE = LIGNES_DU_COMPTE.length + LIEES.reduce((n, [, , lignes]) => n + lignes("x").length, 0);
+
+/**
+ * Une base aux tables du compte : celles qui le nomment (la colonne, une donnée, et l'id d'un agent ou le titulaire d'un
+ * clone), celles qu'il touche par elles ou par une valeur (LIEES), et clone_depart, qui ne nomme personne et que l'effacement
+ * ne touche pas ; deux comptes, chacun ses lignes dans chaque table ; l'adresse d'Ondine, une marque qu'on cherche ensuite
+ * dans le fichier. `sans` : les tables à ne pas écrire (une base d'un export ancien).
  */
 function base(sans = []) {
   const chemin = join(dossier(), "base.db");
   const db = new DatabaseSync(chemin);
   db.exec("PRAGMA journal_mode = WAL");
+  const ecrire = (table, colonnes, lignes) => {
+    db.exec(`CREATE TABLE "${table}" (${colonnes.map((c) => `"${c}" TEXT`).join(", ")})`);
+    for (const l of lignes) db.prepare(`INSERT INTO "${table}" (${colonnes.map((c) => `"${c}"`).join(", ")}) VALUES (${l.map(() => "?").join(", ")})`).run(...l);
+  };
   for (const [table, colonne] of LIGNES_DU_COMPTE) {
     if (sans.includes(table)) continue;
-    db.exec(`CREATE TABLE "${table}" ("${colonne}" TEXT, donnee TEXT)`);
-    for (const u of ["ondine", "paul"]) db.prepare(`INSERT INTO "${table}" ("${colonne}", donnee) VALUES (?, ?)`).run(u, `${u}-marque-${table}@exemple.fr`);
+    const plus = PLUS[table] ?? [];
+    ecrire(table, [colonne, "donnee", ...plus], ["ondine", "paul"].map((u) => [u, `${u}-marque-${table}@exemple.fr`, ...plus.map((c) => `${c}-${u}`)]));
   }
-  db.exec("CREATE TABLE agent (utilisateur TEXT, prenom TEXT)");
-  db.prepare("INSERT INTO agent (utilisateur, prenom) VALUES (?, ?)").run("ondine", "Alix");
+  for (const [table, colonnes, lignes] of LIEES) if (!sans.includes(table)) ecrire(table, colonnes, [...lignes("ondine"), ...lignes("paul")]);
+  ecrire("clone_depart", ["id", "raison"], [["d1", "autre"]]);
   db.close();
   return chemin;
 }
 
 const compter = (chemin, u) => {
   const db = new DatabaseSync(chemin, { readOnly: true });
+  const n = (sql, ...p) => {
+    try {
+      return Number(db.prepare(sql).get(...p).n);
+    } catch {
+      return 0; // une table absente
+    }
+  };
   try {
-    return LIGNES_DU_COMPTE.reduce((n, [t, c]) => {
-      try {
-        return n + Number(db.prepare(`SELECT COUNT(*) AS n FROM "${t}" WHERE "${c}" = ?`).get(u).n);
-      } catch {
-        return n; // une table absente
-      }
-    }, 0);
+    return (
+      LIGNES_DU_COMPTE.reduce((t, [table, c]) => t + n(`SELECT COUNT(*) AS n FROM "${table}" WHERE "${c}" = ?`, u), 0) +
+      LIEES.reduce((t, [table, , , ou, p]) => t + n(`SELECT COUNT(*) AS n FROM "${table}" WHERE ${ou}`, ...[p(u)].flat()), 0)
+    );
+  } finally {
+    db.close();
+  }
+};
+
+const compterTable = (chemin, table) => {
+  const db = new DatabaseSync(chemin, { readOnly: true });
+  try {
+    return Number(db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get().n);
   } finally {
     db.close();
   }
@@ -82,15 +124,13 @@ describe("le cœur partagé (compte.mjs)", () => {
 });
 
 describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
-  it("le compte inscrit perd toutes ses lignes ; l'autre compte et les autres tables restent", async () => {
+  it("le compte inscrit perd toutes ses lignes, celles par ses agents, son clone ou une valeur comprises ; l'autre compte et les autres tables restent", async () => {
     const chemin = base();
     const r = await rejouerSurLaBase(chemin, await registre("ondine"));
-    assert.deepEqual(r, { personnes: 2, effacees: 1, lignes: LIGNES_DU_COMPTE.length });
+    assert.deepEqual(r, { personnes: 2, effacees: 1, lignes: PAR_COMPTE });
     assert.equal(compter(chemin, "ondine"), 0);
-    assert.equal(compter(chemin, "paul"), LIGNES_DU_COMPTE.length);
-    const db = new DatabaseSync(chemin, { readOnly: true });
-    assert.equal(Number(db.prepare("SELECT COUNT(*) AS n FROM agent").get().n), 1); // hors de l'effacement d'un compte, comme en ligne
-    db.close();
+    assert.equal(compter(chemin, "paul"), PAR_COMPTE);
+    assert.equal(compterTable(chemin, "clone_depart"), 1); // ne nomme personne
   });
 
   it("rejoué deux fois, la même base : rien de plus ne part", async () => {
@@ -116,10 +156,14 @@ describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
   });
 
   it("une base d'un export ancien, sans une table : le reste est effacé", async () => {
-    const chemin = base(["compte_fournisseur"]);
-    const r = await rejouerSurLaBase(chemin, await registre("ondine"));
-    assert.equal(r.effacees, 1);
-    assert.equal(compter(chemin, "ondine"), 0);
+    for (const sans of [["compte_fournisseur"], ["usage_agent", "verification"], ["agent"], ["clone_compte"]]) {
+      const chemin = base(sans);
+      const r = await rejouerSurLaBase(chemin, await registre("ondine"));
+      assert.equal(r.effacees, 1, sans.join());
+      // Sans ses agents ou son lien, ce qu'on retrouve par eux reste : rien ne les nomme plus (l'usage, une relance).
+      const restent = sans.includes("agent") || sans.includes("clone_compte") ? 1 : 0;
+      assert.equal(compter(chemin, "ondine"), restent, sans.join());
+    }
   });
 
   it("une lignée jamais écrite, sans base : rien à effacer", async () => {
@@ -131,47 +175,37 @@ describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
     const reg = await registre("ondine");
     reg.entrees.push({ e: "pas-une-empreinte", quand: 1 });
     await assert.rejects(rejouerSurLaBase(chemin, reg), /registre d'effacements illisible : 1 entrée/);
-    assert.equal(compter(chemin, "ondine"), LIGNES_DU_COMPTE.length);
+    assert.equal(compter(chemin, "ondine"), PAR_COMPTE);
   });
 
   it("un registre vide, ou d'empreintes inconnues : rien ne part", async () => {
     const chemin = base();
     assert.deepEqual(await rejouerSurLaBase(chemin, { cle: null, entrees: [] }), { personnes: 0, effacees: 0, lignes: 0 });
     assert.equal((await rejouerSurLaBase(chemin, await registre("personne"))).effacees, 0);
-    assert.equal(compter(chemin, "ondine"), LIGNES_DU_COMPTE.length);
+    assert.equal(compter(chemin, "ondine"), PAR_COMPTE);
   });
 });
 
 describe("après une restauration, les sessions fermées (fermerLesSessionsDeLaBase)", () => {
-  /** Les jetons en cours de Better Auth (un défi de double authentification, l'état d'une connexion par Google) et un code par e-mail. */
+  /** D'autres jetons en cours de Better Auth (un défi de double authentification, l'état d'une connexion par Google) et un code par e-mail. */
   const avecJetons = (chemin) => {
     const db = new DatabaseSync(chemin);
-    db.exec("CREATE TABLE verification (identifier TEXT, value TEXT)");
-    db.prepare("INSERT INTO verification VALUES (?, ?), (?, ?)").run("defi-double", "ondine", "etat-oauth", "{}");
-    db.exec("CREATE TABLE clone_code (courriel TEXT, empreinte TEXT)");
+    db.prepare("INSERT INTO verification (id, identifier, value) VALUES (?, ?, ?), (?, ?, ?)").run("v-defi", "defi-double", "ondine", "v-etat", "etat-oauth", "{}");
     db.prepare("INSERT INTO clone_code VALUES (?, ?)").run("oubli", "x");
     db.close();
-  };
-  const compterTable = (chemin, table) => {
-    const db = new DatabaseSync(chemin, { readOnly: true });
-    try {
-      return Number(db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get().n);
-    } finally {
-      db.close();
-    }
   };
 
   it("toutes les sessions, tous les jetons et tous les codes partent ; les comptes et le reste de leurs lignes restent", async () => {
     const chemin = base();
     avecJetons(chemin);
-    assert.deepEqual(await fermerLesSessionsDeLaBase(chemin), { sessions: 2, jetons: 2, codes: 1 });
+    assert.deepEqual(await fermerLesSessionsDeLaBase(chemin), { sessions: 2, jetons: 6, codes: 3 });
     assert.deepEqual([compterTable(chemin, "session"), compterTable(chemin, "verification"), compterTable(chemin, "clone_code")], [0, 0, 0]);
-    for (const u of ["ondine", "paul"]) assert.equal(compter(chemin, u), LIGNES_DU_COMPTE.length - 1, u); // tout sauf sa session
-    assert.equal(compterTable(chemin, "agent"), 1);
+    for (const u of ["ondine", "paul"]) assert.equal(compter(chemin, u), PAR_COMPTE - 4, u); // tout sauf sa session, ses deux jetons et son code
+    assert.equal(compterTable(chemin, "agent"), 2);
   });
 
   it("un garde-fou : une table absente n'est pas une erreur (le service n'en restaure pas : les tables de garde) ; sans base, rien", async () => {
-    assert.deepEqual(await fermerLesSessionsDeLaBase(base()), { sessions: 2, jetons: 0, codes: 0 });
+    assert.deepEqual(await fermerLesSessionsDeLaBase(base(["verification", "clone_code"])), { sessions: 2, jetons: 0, codes: 0 });
     assert.deepEqual(await fermerLesSessionsDeLaBase(join(dossier(), "absente.db")), { sessions: 0, jetons: 0, codes: 0 });
   });
 
@@ -190,7 +224,7 @@ describe("le point d'accroche, lancé comme l'amorce le lance", () => {
     const p = lancer(["rejouer", chemin], JSON.stringify(await registre("ondine")));
     assert.equal(p.status, 0, p.stderr);
     const fin = JSON.parse(p.stdout.trim().split("\n").at(-1));
-    assert.deepEqual(fin, { evt: "effacements_rejoues", personnes: 2, effacees: 1, lignes: LIGNES_DU_COMPTE.length });
+    assert.deepEqual(fin, { evt: "effacements_rejoues", personnes: 2, effacees: 1, lignes: PAR_COMPTE });
   });
 
   it("un usage faux : 2 ; un registre illisible : 1, la raison seule, jamais une trace", () => {

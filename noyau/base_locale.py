@@ -180,6 +180,12 @@ def confirmer(url: str | None = None, socket_chemin: str | None = None, delai: f
 
 # Les bornes de l'histogramme de l'écart de recopie, en secondes (plan, 2.2 : p95 de 2 s au plus, alerte au-delà de 10 s).
 BORNES_S = (0.0, 0.5, 1, 2, 3, 5, 10, 20, 30, 60, 120, 300, 900)
+# La boucle n'est pas jugée pendant la première minute du conteneur : le démarrage (imports, première lecture de la base)
+# la bloque deux secondes sans qu'aucun tour attende. Le 01.12.2026, l'alerte base_verrou s'est levée ainsi chez deux
+# clients à la fois, Megga Estates sans aucune activité ; et, faite du maximum du jour, elle restait jusqu'à minuit UTC.
+GRACE_DEMARRAGE_S = 60.0
+# Une boucle ou une attente du verrou est lente à partir d'une seconde (R24, comme stockage.ATTENTE_LENTE).
+BOUCLE_LENTE_MS = 1000.0
 
 
 class Releve:
@@ -200,6 +206,7 @@ class Releve:
         self.echantillons_rates = 0
         self.boucle_max_ms = 0.0
         self.boucle_lentes = 0
+        self.boucle_derniere_lente: float | None = None
         self.confirmations = 0
         self.confirmation_max_ms = 0.0
 
@@ -219,12 +226,17 @@ class Releve:
             self.ecart_max = max(self.ecart_max, s)
             self.ecarts[sum(1 for b in BORNES_S if s > b)] += 1
 
-    def noter_boucle(self, ms: float) -> None:
+    def noter_boucle(self, ms: float, depuis_depart_s: float | None = None) -> None:
+        """Un retard de la boucle. `depuis_depart_s` : le temps écoulé depuis le départ du conteneur ; dans la minute du
+        démarrage (GRACE_DEMARRAGE_S), le retard n'est pas compté."""
+        if depuis_depart_s is not None and depuis_depart_s < GRACE_DEMARRAGE_S:
+            return
         with self._v:
             self._jour()
             self.boucle_max_ms = max(self.boucle_max_ms, ms)
-            if ms >= 1000:
+            if ms >= BOUCLE_LENTE_MS:
                 self.boucle_lentes += 1
+                self.boucle_derniere_lente = time.time()
 
     def noter_confirmation(self, ms: float) -> None:
         with self._v:
@@ -249,13 +261,18 @@ class Releve:
 
         with self._v:
             self._jour()
-            v = stockage.VERROU if stockage.VERROU.get("jour") == self.jour else {"n": 0, "max_s": 0.0, "lentes": 0}
+            v = stockage.VERROU if stockage.VERROU.get("jour") == self.jour else {"n": 0, "max_s": 0.0, "lentes": 0, "derniere": None}
+            # L'heure (secondes UTC) de la dernière lenteur : la porte lève l'alerte quand il n'y en a plus eu depuis une
+            # heure, sans attendre la fin du jour (porte/src/alertes.js, alertesDeLaBase).
+            heure = lambda t: round(t) if t is not None else None  # noqa: E731
             return {
                 "jour": self.jour,
                 "ecart_recopie_s": {"actuel": self.ecart_actuel, "p95": self.p95_ecart(), "max": round(self.ecart_max, 1),
                                     "echantillons": sum(self.ecarts), "rates": self.echantillons_rates},
-                "verrou": {"attentes": v["n"], "max_ms": round(v["max_s"] * 1000, 1), "lentes": v["lentes"]},
-                "boucle": {"max_ms": round(self.boucle_max_ms, 1), "lentes": self.boucle_lentes},
+                "verrou": {"attentes": v["n"], "max_ms": round(v["max_s"] * 1000, 1), "lentes": v["lentes"],
+                           "derniere_lente": heure(v.get("derniere"))},
+                "boucle": {"max_ms": round(self.boucle_max_ms, 1), "lentes": self.boucle_lentes,
+                           "derniere_lente": heure(self.boucle_derniere_lente)},
                 "confirmations": {"n": self.confirmations, "max_ms": round(self.confirmation_max_ms, 1)},
                 "restauration_s": self.restauration_s,
             }

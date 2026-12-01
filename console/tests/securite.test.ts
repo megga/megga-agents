@@ -179,6 +179,28 @@ describe("la preuve d'identité d'un clone sans clé ni application : un code re
     expect(genres()).toContain("codes_faux");
   });
 
+  // D3, point 7 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : la session que la console ferme après cinq
+  // mauvais codes est confirmée par la recopie, après la fermeture ; en retard, 503, jamais le 401 « session fermée ».
+  async function cinqMauvaisSousOptionB(recopie: number): Promise<{ statut: number; demandes: number; ouverteALaConfirmation: boolean | undefined; ouverte: boolean }> {
+    const { cookie } = await inscrire();
+    await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "envoyer" });
+    const faux = etat.courriels.at(-1)!.texte.match(/\d{6}/)![0] === "000000" ? "000001" : "000000";
+    let ouverteALaConfirmation: boolean | undefined;
+    const b = await sousOptionB(recopie, async () => void (ouverteALaConfirmation = await vivante(cookie)));
+    for (let i = 0; i < 4; i++) expect((await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux })).status).toBe(400);
+    expect(b.demandes()).toBe(0); // un mauvais code n'est jamais confirmé
+    const statut = (await poster(routePreuve, "/api/clone/preuve", cookie, { geste: "verifier", code: faux })).status;
+    return { statut, demandes: b.demandes(), ouverteALaConfirmation, ouverte: await vivante(cookie) };
+  }
+
+  it("sous l'option B, la session fermée après cinq mauvais codes par e-mail est confirmée, après la fermeture", async () => {
+    expect(await cinqMauvaisSousOptionB(7)).toEqual({ statut: 401, demandes: 1, ouverteALaConfirmation: false, ouverte: false });
+  });
+
+  it("sous l'option B, la recopie en retard : 503, jamais le 401 que la fenêtre lit « session fermée » ; la session fermée quand même", async () => {
+    expect(await cinqMauvaisSousOptionB(6)).toEqual({ statut: 503, demandes: 1, ouverteALaConfirmation: false, ouverte: false });
+  });
+
   it("ce que le compte peut donner comme preuve, lu à l'instant", async () => {
     const lire = (cookie: string) => routePreuveFacteurs(new Request("http://localhost/api/clone/preuve", { headers: { cookie } }));
     const { cookie } = await inscrire();
