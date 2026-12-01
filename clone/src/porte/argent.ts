@@ -248,8 +248,12 @@ export async function rembourser(env: Env, c: Record<string, unknown>) {
  */
 async function renduApres(env: Env, lue: ObjetFacture, montant: number): Promise<number> {
   const avant = (lue.post_payment_credit_notes_amount ?? 0) + montant;
-  if (lue.metadata?.usage !== "clone-credits") return avant;
-  const relue = await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(lue.id)}`)).catch(() => null);
+  if (lue.metadata?.usage !== "clone-credits" || lue.metadata.genre === "usage") return avant;
+  const relue = await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(lue.id)}`)).catch(() => {
+    // Le remboursement est fait : le retrait se fait sur ce qu'on sait ; la même demande rejouée le recompte sur la facture lue.
+    console.log(JSON.stringify({ porte: "argent-relecture-en-panne" }));
+    return null;
+  });
   return Math.max(avant, relue?.post_payment_credit_notes_amount ?? 0);
 }
 
