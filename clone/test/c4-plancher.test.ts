@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin } from "../src/titulaire/magasin";
-import { auPlancher, genreTiers } from "../src/titulaire/tiers";
+import { auPlancher, genreTiers, lectureComposio } from "../src/titulaire/tiers";
 
 type Json = Record<string, any>;
 
@@ -69,6 +69,34 @@ describe("le plancher élargi des outils tiers", () => {
     expect(genreTiers(o("lire_paiements"), cat)).toBe("lire");
     expect(genreTiers(o("LIST_PAYMENTS", { readOnlyHint: true }), { ...cat, composio: true })).toBe("lire");
     expect(genreTiers(o("creer_tache"), { ...cat, genres: { creer_tache: "agir" as const } })).toBe("agir");
+  });
+
+  // Relecture du plan 26, F1 (01.12.2026) : la marque « lecture seule » d'une application du fournisseur ne suffit plus. Le nom
+  // doit dire une lecture, aucune écriture, et le plancher ne la retenir pour rien d'autre que ce qu'elle lit.
+  it("une application du fournisseur : une lecture par trois conditions, jamais par la marque seule", () => {
+    const cat = { id: "c-x", nom: "x", url: "composio:x", composio: true };
+    const lu = (nom: string, description = "") => genreTiers({ nom, description, schema: {}, annotations: { readOnlyHint: true } }, cat);
+    for (const nom of ["LIST_PAYMENTS", "GITHUB_LIST_REPOS", "STRIPE_LIST_INVOICES", "GMAIL_GET_MESSAGE", "NOTION_RETRIEVE_PAGE", "getRepos", "NOTES_LIRE", "HUBSPOT_SEARCH_CONTACTS"])
+      expect(lu(nom), nom).toBe("lire");
+    for (const nom of [
+      // Un verbe d'écriture dans le nom, même avec un verbe de lecture.
+      "GITHUB_DELETE_REPO", "GMAIL_SEND_EMAIL", "GMAIL_LIST_AND_SEND", "STRIPE_REFUND_PAYMENT", "PAYMENTS_REFUND", "SLACK_ARCHIVE_CHANNEL", "createIssue", "NOTES_EFFACER",
+      // Aucun verbe de lecture.
+      "ACCOUNT_SNAPSHOT", "STRIPE_PAYOUTS",
+      // Le plancher, pour autre chose que ce qu'elle lit : un mot de passe, un compte bancaire, un moyen de payer.
+      "GET_PASSWORD", "GET_BANK_ACCOUNT", "LIST_PAYMENT_METHODS", "GET_CREDIT_CARD",
+    ])
+      expect(lu(nom), nom).toBe("engager");
+    // La description compte aussi : une lecture qui dit effacer reste au plancher.
+    expect(lu("GET_THING", "Deletes the thing after reading it.")).toBe("engager");
+    expect(lu("LIST_INVOICES", "Lists the invoices of the account.")).toBe("lire");
+    // Sans la marque, ou avec une marque destructive : jamais une lecture.
+    expect(genreTiers({ nom: "GITHUB_LIST_REPOS", description: "", schema: {}, annotations: {} }, cat)).toBe("engager");
+    expect(genreTiers({ nom: "GITHUB_LIST_REPOS", description: "", schema: {}, annotations: { readOnlyHint: true, destructiveHint: true } }, cat)).toBe("engager");
+    expect([lectureComposio({ nom: "LIST_PAYMENTS" }), lectureComposio({ nom: "PAYMENTS_REFUND" })]).toEqual([true, false]);
+    // Hors des applications du fournisseur, rien ne change : le catalogue de MEGGA décide, et la marque n'y fait rien.
+    expect(genreTiers({ nom: "GITHUB_LIST_REPOS", description: "", schema: {}, annotations: { readOnlyHint: true } }, { id: "y", nom: "Y", url: "https://y.example/mcp" })).toBe("engager");
+    expect(genreTiers({ nom: "lire_paiements", description: "", schema: {} }, { id: "y", nom: "Y", url: "https://y.example/mcp", genres: { lire_paiements: "lire" as const } })).toBe("lire");
   });
 });
 

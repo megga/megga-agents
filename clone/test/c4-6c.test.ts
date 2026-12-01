@@ -157,6 +157,16 @@ describe("aucun accès laissé chez Composio", () => {
     expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
   });
 
+  // Relecture du plan 26, F5 (01.12.2026) : un compte qui ne dit pas à qui il est n'est jamais accepté faute de preuve.
+  it("un retour dont le compte ne nomme pas son utilisateur : refusé, le compte retiré chez Composio", async () => {
+    const { jeton } = await inscrire("c46c-sans-utilisateur@exemple.fr");
+    const b = await brancherNotes(jeton);
+    await regler({ sansUtilisateur: true });
+    expect((await b.retour()).statut).toBe(400);
+    expect(await supprimes()).toContainEqual({ compte: b.compte, revoquer: true });
+    expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
+  });
+
   it("effacer le clone retire chez Composio chaque application branchée et chaque connexion commencée", async () => {
     const { jeton, titulaire } = await inscrire("c46c-effacer@exemple.fr");
     const b = await brancherNotes(jeton);

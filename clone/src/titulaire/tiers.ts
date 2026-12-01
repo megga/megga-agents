@@ -54,13 +54,65 @@ export const nettoyer = (t: string, max: number) =>
 export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
   const connu = c?.genres?.[o.nom];
   if (o.annotations?.destructiveHint === true) return "engager";
-  // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026).
-  if (c?.composio && o.annotations?.readOnlyHint === true) return "lire";
+  // Composio (lot C4.6c) : une lecture quand Composio la dit « lecture seule » (choix de Julien du 25.11.2026), et jamais sur
+  // cette seule marque (relecture du plan 26, F1, 01.12.2026) : son nom doit aussi dire une lecture, et le plancher ne doit
+  // le retenir pour rien d'autre que ce qu'il lit (lectureComposio).
+  if (c?.composio && o.annotations?.readOnlyHint === true && lectureComposio(o)) return "lire";
   if (connu === "lire") return "lire";
   // Le plancher de MEGGA (décision de Thomas du 26.11.2026, question 1 du plan de C4) : payer, signer, supprimer, changer un mot
   // de passe ou un moyen de paiement, partager un document d'identité restent à valider, quoi que dise le catalogue.
   if (auPlancher(o)) return "engager";
   return connu ?? "engager";
+}
+
+/**
+ * Les verbes d'un nom d'outil, en listes fermées de MEGGA (relecture du plan 26, F1) : un nom qui porte un verbe d'écriture
+ * n'est jamais une lecture, quoi que dise la marque du fournisseur ; un nom sans verbe de lecture non plus. En anglais, la
+ * langue des catalogues, et en français. Pas de mot qui est aussi un nom courant (MESSAGE, COMMENT, EMAIL, CALL) : il ferait
+ * d'une vraie lecture (« GET_MESSAGE ») une proposition.
+ */
+const VERBES_LECTURE = new Set([
+  "LIST", "GET", "FETCH", "SEARCH", "FIND", "READ", "RETRIEVE", "COUNT", "CHECK", "VIEW", "SHOW", "DESCRIBE", "LOOKUP", "QUERY",
+  "LIRE", "LISTER", "CHERCHER", "TROUVER", "OBTENIR", "VOIR", "AFFICHER", "CONSULTER", "COMPTER",
+]);
+const VERBES_ECRITURE = new Set([
+  "SEND", "CREATE", "UPDATE", "DELETE", "REMOVE", "POST", "PUT", "PATCH", "ADD", "SET", "INVITE", "SHARE", "PUBLISH", "MERGE",
+  "EXPORT", "IMPORT", "RUN", "EXECUTE", "TRIGGER", "MARK", "ARCHIVE", "MOVE", "COPY", "UPLOAD", "REPLY", "FORWARD", "CANCEL",
+  "CLOSE", "APPROVE", "REJECT", "ASSIGN", "GRANT", "REVOKE", "ENABLE", "DISABLE", "START", "STOP", "RESET", "RENAME", "RESTORE",
+  "SUBMIT", "SCHEDULE", "TRANSFER", "PAY", "REFUND", "CHARGE", "SIGN", "BAN", "KICK", "BLOCK", "FOLLOW", "LIKE", "STAR", "PIN",
+  "LOCK", "UNLOCK", "DEPLOY", "INSTALL", "GENERATE", "CONVERT", "SYNC", "WRITE", "INSERT", "UPSERT", "REPLACE", "CLEAR", "EMPTY",
+  "PURGE", "DROP", "ERASE", "DESTROY", "TRASH", "LEAVE", "JOIN", "ACCEPT", "DECLINE", "COMPLETE", "REOPEN", "DUPLICATE", "CLONE",
+  "FORK", "DISPATCH", "RERUN", "RETRY", "MODIFY", "EDIT", "BATCH", "BULK", "BUY", "PURCHASE", "CHECKOUT", "WIRE", "REMIT",
+  "DISBURSE", "WIPE", "TERMINATE", "ESCALATE", "NOTIFY", "DIAL", "TWEET", "REACT", "SUBSCRIBE", "UNSUBSCRIBE", "ACTIVATE",
+  "DEACTIVATE", "SUSPEND",
+  "ECRIRE", "EFFACER", "SUPPRIMER", "ENVOYER", "CREER", "MODIFIER", "AJOUTER", "PAYER", "SIGNER", "PARTAGER", "PUBLIER",
+  "ANNULER", "VIRER", "RETIRER", "VIDER", "REPONDRE", "TRANSFERER", "INVITER", "BLOQUER", "INSCRIRE", "DEPLACER", "RENOMMER",
+]);
+
+/** Les mots d'un nom d'outil, en majuscules sans accent : « GITHUB_LIST_REPOS », « listRepos », « notes-lire ». */
+const motsDuNom = (nom: string) =>
+  nom
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean);
+
+/** Ce qu'une lecture a le droit de lire sans que le plancher la retienne : les relevés d'argent, pas un moyen de payer. */
+const OBJETS_LUS = /\b(payments?|payouts?|paiements?|invoices?|refunds?|charges?|subscriptions?|billing|transfers?|purchases?|signatures?|envelopes?)\b(?! (methods?|cards?))/g;
+
+/**
+ * Une lecture d'une application du fournisseur, par trois conditions ensemble (relecture du plan 26, F1) : la marque « lecture
+ * seule » (vérifiée par genreTiers, sans marque destructive) ; le nom porte un verbe de lecture et aucun verbe d'écriture ; le
+ * plancher ne la retient pour rien d'autre que ce qu'elle lit (« LIST_PAYMENTS » lit des paiements, « GET_PASSWORD » ou
+ * « GET_BANK_ACCOUNT » restent au plancher).
+ */
+export function lectureComposio(o: { nom: string; description?: string }): boolean {
+  const mots = motsDuNom(o.nom);
+  if (!mots.some((m) => VERBES_LECTURE.has(m)) || mots.some((m) => VERBES_ECRITURE.has(m))) return false;
+  return !auPlancher(o, true);
 }
 
 /**
@@ -89,7 +141,7 @@ const PLANCHER = new RegExp(
 /** Des tournures qui contiennent un de ces mots sans en être : se connecter, s'inscrire, « en charge de ». */
 const FAUX_AMIS = /\b(sign in|sign up|sign out|signin|signup|in charge|charge of)\b/g;
 
-export function auPlancher(o: { nom: string; description?: string }): boolean {
+export function auPlancher(o: { nom: string; description?: string }, lecture = false): boolean {
   const mots = (t: string) =>
     t
       // « payInvoice » : pay invoice ; « HTTPDelete » : http delete ; « IBANUpdate » : iban update.
@@ -100,7 +152,9 @@ export function auPlancher(o: { nom: string; description?: string }): boolean {
       .toLowerCase()
       .replace(/[_\-./]+/g, " ")
       .replace(FAUX_AMIS, " ");
-  return PLANCHER.test(mots(o.nom)) || PLANCHER.test(mots(o.description ?? ""));
+  // Une lecture (lectureComposio) : les relevés qu'elle lit ne la retiennent pas ; un moyen de payer, si.
+  const vus = (t: string) => (lecture ? mots(t).replace(OBJETS_LUS, " ") : mots(t));
+  return PLANCHER.test(vus(o.nom)) || PLANCHER.test(vus(o.description ?? ""));
 }
 
 /** Un outil tiers gardé, par son nom de modèle, est-il au plancher ? Un outil inconnu l'est (dans le doute, le plus sûr). */
@@ -903,7 +957,9 @@ export async function retourApplication(m: Magasin, etat: string, compte: string
   let garde = false;
   try {
     const v = await m.env.RELAIS.compteComposio({ compte: a.compte });
-    if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || (v.utilisateur && v.utilisateur !== utilisateurComposio(m))) throw new Error("application : connexion refusée");
+    // Le compte doit être à ce titulaire, et le dire : un retour qui ne nomme pas son utilisateur est refusé, jamais accepté
+    // faute de preuve (relecture du plan 26, F5, 01.12.2026).
+    if (v.statut !== "ACTIVE" || v.toolkit !== a.slug || !v.utilisateur || v.utilisateur !== utilisateurComposio(m)) throw new Error("application : connexion refusée");
     const id = `${COMPOSIO}${a.slug}`;
     const connexion = await m.c(JSON.stringify({ composio: { compte: a.compte } }), ETIQUETTE);
     const l = ligne(m, id);
