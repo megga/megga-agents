@@ -676,4 +676,28 @@ export const TC = {
     outilsAConnecter: "Ses outils à connecter",
     entrer: "Entrer",
   },
+  // « Votre essai » (lot 3 de l'audit ; toile O7c-Essai-Offres et T-Essai) : les offres, au mois ou à l'année.
+  essai: {
+    titre: "Votre essai",
+    titreSans: "Votre offre",
+    gratuit: (prix: string, jours: number) => `${prix} pendant ${jours} jours`,
+    rythme: "Rythme de paiement",
+    auMois: "Au mois",
+    aLAnnee: "À l'année",
+    deuxMois: "2 mois offerts",
+    parMois: "par mois",
+    parAn: (total: string) => `par mois, ${total} par an`,
+    essayer: (offre: string) => `Essayer ${offre}`,
+    choisir: (offre: string) => `Choisir ${offre}`,
+    toutDeSuite: "Je demande que le service commence tout de suite.",
+    noms: { plus: "Plus", pro: "Pro", ultra: "Ultra" },
+    /** Les lignes de chaque offre (la toile ; décision H : la lecture des mails à l'onboarding n'y est plus). */
+    lignes: {
+      plus: [["400 crédits par mois", true], ["Environ 20 h rendues", true], ["1 tâche à la fois", true], ["Réflexion approfondie", false], ["Support par e-mail", true]],
+      pro: [["2\u202F000 crédits par mois", true], ["Environ 100 h rendues", true], ["3 tâches à la fois", true], ["Réflexion approfondie", true], ["Support prioritaire", true]],
+      ultra: [["4\u202F500 crédits par mois", true], ["Environ 225 h rendues", true], ["10 tâches à la fois", true], ["Réflexion approfondie", true], ["Support dédié", true]],
+    } as Record<"plus" | "pro" | "ultra", readonly (readonly [string, boolean])[]>,
+    /** Pour les lecteurs d'écran, devant une ligne que l'offre n'a pas. */
+    sansCela: "Non compris\u00A0: ",
+  },
 } as const;

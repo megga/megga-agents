@@ -8,7 +8,7 @@ import { Panne } from "@/components/clone/etats";
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
 
-const etat = vi.hoisted(() => ({ accueil: null as unknown, entetes: new Headers(), lectures: 0 }));
+const etat = vi.hoisted(() => ({ accueil: null as unknown, paiement: null as unknown, entetes: new Headers(), lectures: 0 }));
 vi.mock("next/headers", () => ({ headers: async () => etat.entetes }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -20,6 +20,7 @@ vi.mock("@/lib/clone-garde", () => ({
 }));
 vi.mock("@/lib/clone-profil", () => ({
   etatDuClone: async () => (etat.lectures++, etat.accueil),
+  paiementDuClone: async () => (etat.lectures++, etat.paiement),
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
 }));
 
@@ -51,6 +52,18 @@ describe("l'entrée du logiciel", () => {
     etat.accueil = null;
     expect((await ecran())?.type).toBe(Panne);
   });
+
+  it("mène à « Votre essai » avant tout, paiement ouvert, sans essai ni abonnement (lot 3 de l'audit)", async () => {
+    etat.accueil = { termine: true, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(ouvrir()).rejects.toThrow("redirect:/clone/essai");
+    // Paiement coupé, ou déjà en essai : la conversation.
+    etat.paiement = { ouvert: false, etat: "ancien" };
+    expect((await ecran())?.type).toBe(Conversation);
+    etat.paiement = { ouvert: true, etat: "essai" };
+    expect((await ecran())?.type).toBe(Conversation);
+    etat.paiement = null;
+  });
 });
 
 describe("la mise en page du logiciel", () => {
@@ -65,6 +78,11 @@ describe("la mise en page du logiciel", () => {
     // La porte muette : le logiciel s'ouvre, la page dira la panne.
     etat.accueil = null;
     expect(isValidElement(await coquille())).toBe(true);
+    // « Votre essai » passe avant l'onboarding.
+    etat.accueil = { termine: false, comptes: [], autonomie: {} };
+    etat.paiement = { ouvert: true, etat: "sans" };
+    await expect(coquille()).rejects.toThrow("redirect:/clone/essai");
+    etat.paiement = null;
   });
 
   it("ne lit pas l'état de la porte pour les autres écrans du logiciel", async () => {

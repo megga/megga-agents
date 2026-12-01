@@ -7,6 +7,8 @@ import { courrielDe, etapeClone } from "@/lib/clone-garde";
 import { contactSecurite } from "@/lib/courriel";
 import { attenteDe, estFournisseur, purgerAuPassage } from "@/lib/fournisseurs";
 import { normaliserCode } from "@/lib/parrainage";
+import { offreVoulue } from "@/lib/clone-paiement";
+import { GarderOffreVoulue } from "./offre-voulue";
 import { paysTries } from "@/lib/pays-clone";
 import { FormulaireClone } from "./formulaire";
 
@@ -16,12 +18,18 @@ import { FormulaireClone } from "./formulaire";
 // Les comptes pas finis depuis 24 heures partent au passage, ici et à la connexion (lib/fournisseurs.ts). Le lien d'un parrain
 // (?parrain=CODE, docs/parrainage.md) préremplit le code de parrainage de « Presque fini », que le formulaire garde.
 export default async function PageInscriptionClone({ searchParams }: PageProps<"/clone/inscription">) {
-  const { error, parrain: p } = await searchParams;
+  const { error, parrain: p, offre, rythme } = await searchParams;
+  // L'offre venue du site (lot 3 de l'audit), gardée dans le navigateur pour « Votre essai ».
+  const voulue = <GarderOffreVoulue offre={typeof offre === "string" ? offre : undefined} rythme={typeof rythme === "string" ? rythme : undefined} />;
   const parrain = normaliserCode(Array.isArray(p) ? p[0] : p);
   // Au retour d'un fournisseur : une phrase pour le code de l'erreur, jamais le texte reçu ; rien pour une connexion annulée.
   const erreur = typeof error === "string" && error && !estAnnulation(error) ? messageErreur(error) : null;
   const e = await etapeClone();
-  if (e.etape === "pret") redirect("/clone");
+  // Un compte qui a déjà son clone : l'offre venue du site va jusqu'à « Votre essai » (qui mène plus loin s'il n'a rien à choisir).
+  if (e.etape === "pret") {
+    const v = offreVoulue({ offre, rythme });
+    redirect(v ? `/clone/essai?offre=${v.offre}&rythme=${v.rythme}` : "/clone");
+  }
   const b = await pret();
   await connection(); // à la requête seulement : la purge se compare à l'heure du moment
   await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u, { purge: true }));
@@ -31,9 +39,19 @@ export default async function PageInscriptionClone({ searchParams }: PageProps<"
     // Le prénom proposé : le premier mot du nom donné par le fournisseur, s'il est fait de lettres.
     const prenom = /^[\p{L}][\p{L}'-]{0,39}$/u.test(nom.trim().split(/\s+/)[0] ?? "") ? nom.trim().split(/\s+/)[0] : "";
     const compte = { courriel: await courrielDe(b, e.utilisateur), fournisseur: estFournisseur(attente.fournisseur) ? attente.fournisseur : null, prenom, garantie: attente.garantie };
-    return <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />;
+    return (
+      <>
+        {voulue}
+        <FormulaireClone key="attente" pays={paysTries()} compte={compte} parrain={parrain} />
+      </>
+    );
   }
-  return <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} contact={contactSecurite() ?? ""} />;
+  return (
+    <>
+      {voulue}
+      <FormulaireClone key="libre" pays={paysTries()} fournisseurs={e.etape === "sans-session" ? fournisseursActifs() : []} erreur={erreur} parrain={parrain} contact={contactSecurite() ?? ""} />
+    </>
+  );
 }
 
 export const instant = false;

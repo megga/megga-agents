@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { Panne } from "@/components/clone/etats";
 import { EnTeteConversation } from "@/components/clone/fil";
 import { gardeClone } from "@/lib/clone-garde";
-import { etatDuClone, profilDuClone } from "@/lib/clone-profil";
+import { doitChoisir } from "@/lib/clone-paiement";
+import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil";
 import { ID_OUTIL } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
 import { Conversation } from "./conversation";
@@ -17,7 +18,8 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
   const e = await gardeClone();
   const { outils, service } = await searchParams;
   // La porte injoignable : un souci, jamais une conversation qui ne répondrait pas.
-  const etat = await etatDuClone(e.lien.titulaire);
+  const [etat, paiement] = await Promise.all([etatDuClone(e.lien.titulaire), paiementDuClone(e.lien.titulaire)]);
+  if (doitChoisir(paiement)) redirect("/clone/essai");
   if (etat && etat.termine !== true) redirect("/clone/premiers-pas");
   const retourOutils = outils === "branche" || outils === "refuse" || outils === "erreur" ? outils : null;
   const serviceRetour = typeof service === "string" && ID_OUTIL.test(service) ? service : null;
