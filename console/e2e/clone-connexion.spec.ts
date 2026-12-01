@@ -58,12 +58,22 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   // Avant elles, le bouton est éteint (toile, .btn.off) : son clic, comme Entrée dans un champ, ne fait rien et ne dit rien.
   // Le clic est forcé : Playwright attend sinon qu'un bouton aria-disabled s'allume, sans fin ; une personne, elle, clique.
+  // Rien ne part : ni le code, ni l'inscription (compté de ce clic jusqu'aux cases cochées).
+  const parties: string[] = [];
+  const compter = (r: { url(): string }) => {
+    const chemin = new URL(r.url()).pathname;
+    if (chemin === "/api/clone/code" || chemin === "/api/clone/inscription") parties.push(chemin);
+  };
+  page.on("request", compter);
   const suite = page.getByRole("button", { name: "Continuer", exact: true });
   await expect(suite).toHaveAttribute("aria-disabled", "true");
   await suite.click({ force: true });
   await page.getByLabel("Votre prénom").press("Enter");
   await expect(page.getByLabel("J'accepte les conditions d'utilisation")).toBeVisible();
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  page.off("request", compter);
+  expect(parties).toEqual([]);
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
   await expect(suite).not.toHaveAttribute("aria-disabled", "true");

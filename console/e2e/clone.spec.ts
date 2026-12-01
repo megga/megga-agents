@@ -124,7 +124,7 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(avatar).toBeVisible();
   // Chargée, pas seulement posée : l'image arrive de la porte du clone, par la console, un instant après la balise (lue une
   // seule fois, sur une console plus lente, elle était encore en route ; phase 6, lot 7).
-  await expect.poll(() => avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  await expect.poll(() => avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { timeout: 15_000 }).toBe(true);
   await capture(reprise, "2-logiciel");
 
   // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
