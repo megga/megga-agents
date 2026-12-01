@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defautsDe, empreintesDe, FICHIERS } from "../reprendre-maquette.mjs";
-import Worker, { cleVisiteur, lireMessage, Plafond, securityTxt } from "../src/index.js";
+import Worker, { cleVisiteur, entetesSecurite, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const EMPREINTES = JSON.parse(readFileSync(new URL("../empreintes.json", import.meta.url), "utf8"));
@@ -103,6 +103,21 @@ test("les pages légales et Contact sont servies, avec les en-têtes de sécurit
     assert.equal(r.headers.get("x-frame-options"), "DENY");
     assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
     assert.equal(r.headers.get("set-cookie"), null);
+    // Aucune page réécrite par Cloudflare (le masquage des adresses e-mail, un script que la politique refuserait).
+    assert.match(r.headers.get("cache-control") ?? "", /(^|, )no-transform$/, page);
+  }
+});
+
+test("no-transform s'ajoute à ce que la réponse dit de son cache, une seule fois", () => {
+  const cas = [
+    [undefined, "no-transform"],
+    ["no-store", "no-store, no-transform"],
+    ["public, max-age=3600", "public, max-age=3600, no-transform"],
+    ["public, no-transform", "public, no-transform"],
+  ];
+  for (const [avant, apres] of cas) {
+    const h = new Headers(avant ? { "cache-control": avant } : {});
+    assert.equal(entetesSecurite(h).get("cache-control"), apres, String(avant));
   }
 });
 

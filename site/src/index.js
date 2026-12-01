@@ -52,6 +52,11 @@ export function entetesSecurite(entetes) {
   entetes.set("referrer-policy", "strict-origin-when-cross-origin");
   entetes.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
   entetes.set("cross-origin-opener-policy", "same-origin");
+  // Rien n'est réécrit en chemin : sans no-transform, Cloudflare masque les adresses e-mail des pages (actif par défaut sur
+  // une zone) et ajoute un script de décodage que la politique ci-dessus refuserait, et support@megga.ai ne se lirait plus.
+  // Ajouté à ce que la réponse dit déjà de son cache.
+  const cache = entetes.get("cache-control");
+  if (!/(^|,)\s*no-transform\s*(,|$)/i.test(cache ?? "")) entetes.set("cache-control", cache ? `${cache}, no-transform` : "no-transform");
   return entetes;
 }
 
