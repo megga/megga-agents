@@ -33,8 +33,8 @@ permissions:
 
 jobs:
   deployer:
-    # Depuis main seulement (décision D1 du 30.11.2026, docs/base-cloudflare/phase-6.md). megga/console-vitesse n'est plus
-    # acceptée depuis le premier déploiement depuis main (01.12.2026) : la déployer ramènerait la production en arrière.
+    # Depuis main seulement (décision D1 du 30.11.2026, phase 6 de la base). megga/console-vitesse n'est plus acceptée
+    # depuis le premier déploiement depuis main (01.12.2026) : la déployer ramènerait la production en arrière.
     if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     defaults:
