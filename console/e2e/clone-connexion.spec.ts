@@ -56,9 +56,17 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByRole("button", { name: /Pays/ }).click();
   await page.getByRole("menuitem", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
+  // Avant elles, le bouton est éteint (toile, .btn.off) : son clic, comme Entrée dans un champ, ne fait rien et ne dit rien.
+  const suite = page.getByRole("button", { name: "Continuer", exact: true });
+  await expect(suite).toHaveAttribute("aria-disabled", "true");
+  await suite.click();
+  await page.getByLabel("Votre prénom").press("Enter");
+  await expect(page.getByLabel("J'accepte les conditions d'utilisation")).toBeVisible();
+  await expect(page.locator("main").getByRole("alert")).toHaveCount(0);
   await page.getByLabel("J'accepte les conditions d'utilisation").check({ force: true });
   await page.getByLabel("J'ai lu la politique de confidentialité").check({ force: true });
-  await page.getByRole("button", { name: "Continuer", exact: true }).click();
+  await expect(suite).not.toHaveAttribute("aria-disabled", "true");
+  await suite.click();
   await page.getByLabel("Code reçu par e-mail").fill(await codeRecu());
   await page.getByRole("button", { name: "Créer mon compte" }).click();
   await page.getByRole("button", { name: "Passer" }).click();

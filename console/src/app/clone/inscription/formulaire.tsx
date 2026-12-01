@@ -113,9 +113,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
 
   async function valider(e: React.FormEvent) {
     e.preventDefault();
+    // Le bouton éteint ne soumet rien (son clic est annulé, Entrée dans un champ aussi) ; ce garde le double.
+    if (!pret) return;
     setErreur(null);
-    if (!choix) return setErreur(TC.erreurChamps);
-    if (!conditions || !confidentialite) return; // le bouton reste éteint tant que les deux cases ne sont pas cochées
     // Un simple choix ne se confirme pas (règle de Julien) : « Créer mon compte » envoie le code, ou crée le compte.
     if (!avecCode) return creer();
     if (await demanderCode()) setEtape("code");
@@ -311,8 +311,16 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
             </button>
           }
         >
-          {/* Éteint, et non désactivé (toile) : le bouton reste atteignable au clavier ; valider() ne fait rien tant qu'il l'est. */}
-          <Button type="submit" disabled={envoi} aria-disabled={!pret} className={pret ? BOUTON : BOUTON_ETEINT}>
+          {/* Éteint, et non désactivé (toile, .btn.off) : atteignable au clavier, son clic ne fait rien, ni Entrée dans un champ. */}
+          <Button
+            type="submit"
+            disabled={envoi}
+            aria-disabled={!pret}
+            onClick={(e) => {
+              if (!pret) e.preventDefault();
+            }}
+            className={pret ? BOUTON : BOUTON_ETEINT}
+          >
             {avecCode ? TC.continuer : TC.creer}
           </Button>
         </Actions>

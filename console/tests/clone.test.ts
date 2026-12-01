@@ -200,6 +200,28 @@ describe("l'inscription d'un clone", () => {
     expect(await comptes()).toEqual([]);
     expect(await etat.db.tous("SELECT utilisateur FROM clone_compte")).toEqual([]);
     expect(await etat.db.tous("SELECT utilisateur FROM compte_accord")).toEqual([]);
+    // Tout ce que le compte a laissé en naissant : sa connexion notée, sa session, son mot de passe.
+    expect(await etat.db.tous("SELECT utilisateur FROM compte_connexion")).toEqual([]);
+    expect(await etat.db.tous("SELECT id FROM session")).toEqual([]);
+    expect(await etat.db.tous("SELECT id FROM account")).toEqual([]);
+    expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
+  });
+
+  it("la base refuse aussi l'effacement : Better Auth supprime au moins le compte", async () => {
+    const transaction = etat.db.transaction.bind(etat.db);
+    vi.spyOn(etat.db, "transaction")
+      .mockImplementationOnce(async (f) =>
+        transaction(async (tx) => {
+          await f(tx);
+          throw new Error("panne après le lien");
+        }),
+      )
+      .mockImplementationOnce(async () => {
+        throw new Error("base en panne");
+      });
+    expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+    expect(await comptes()).toEqual([]);
+    expect(await etat.db.tous("SELECT utilisateur FROM clone_compte")).toEqual([]);
     expect(porte.appels.map((a) => a.chemin)).toEqual(["/interne/titulaires", "/interne/effacer"]);
   });
 

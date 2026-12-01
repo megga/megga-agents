@@ -185,9 +185,8 @@ describe("les routes de l'accueil", () => {
     porte.statut = 400;
     accords.retraits.length = 0;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(400);
-    // Plus de boîte chez ce fournisseur (refus 400 de la porte) : l'accord est retiré aussi.
-    expect(accords.retraits).toEqual([["u1", "boite"]]);
-    accords.retraits.length = 0;
+    // Un refus de la porte (400 : la boîte est peut-être chez l'autre fournisseur, toujours connectée) ne retire rien.
+    expect(accords.retraits).toEqual([]);
     porte.statut = 500;
     expect((await debrancher(ecrit("/api/clone/comptes/debrancher", {}))).status).toBe(503);
     // Une porte en panne : rien n'est sûr, rien n'est retiré.
