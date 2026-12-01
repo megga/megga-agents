@@ -11,7 +11,7 @@
 // doublon né malgré tout (deux pages payées) est arrêté et remboursé. Chaque identifiant de Stripe est noté avec son mode
 // (test ou réel) : un identifiant de test ne vaut jamais en réel.
 
-import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
+import { cleDePrix, deviseDuPays, ESSAI, estDevise, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
 import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
@@ -294,7 +294,7 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
   if (a.etat === "impaye" && !p.facture) {
     const id = typeof brut.latest_invoice === "string" ? brut.latest_invoice : brut.latest_invoice?.id;
     const x = id ? await ouAbsent(() => stripe<{ amount_due: number; currency: string; created: number }>(env, "GET", `/v1/invoices/${encodeURIComponent(id)}`)) : null;
-    if (x) p.facture = { montant: x.amount_due, devise: x.currency === "chf" ? "chf" : "eur", le: x.created * 1000 };
+    if (x) p.facture = { montant: x.amount_due, devise: estDevise(x.currency) ? x.currency : "eur", le: x.created * 1000 };
   }
   const moi = await instanceDe(env, f.id, f.zone);
   const r = await moi.synchroniserAbonnement(evenement, a, p);
@@ -519,7 +519,7 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
   if (!a) return { ignore: true };
   const facture =
     evt.type === "invoice.payment_failed" && typeof o.amount_due === "number"
-      ? { montant: o.amount_due, devise: (o.currency === "chf" ? "chf" : "eur") as "chf" | "eur", le: (o.created ?? Math.floor(Date.now() / 1000)) * 1000 }
+      ? { montant: o.amount_due, devise: estDevise(o.currency) ? o.currency : "eur", le: (o.created ?? Math.floor(Date.now() / 1000)) * 1000 }
       : undefined;
   const r = await appliquer(env, f, a, relu.brut, evt.id, facture);
   if (a.etat === "sans") await rembourserAnnuel(env, a, relu.brut);

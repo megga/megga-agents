@@ -78,12 +78,24 @@ export const estPayante = (v: unknown): v is Payante => typeof v === "string" &&
 export type Rythme = "mois" | "an";
 export const estRythme = (v: unknown): v is Rythme => v === "mois" || v === "an";
 
-/** Les devises : le franc en Suisse et au Liechtenstein, l'euro ailleurs (site, tarifs.json). */
-export type Devise = "chf" | "eur";
-export const deviseDuPays = (pays: string): Devise => (["CH", "LI"].includes(pays.toUpperCase()) ? "chf" : "eur");
+/**
+ * Les devises (Julien, 01.12.2026) : le franc en Suisse et au Liechtenstein, l'euro dans le reste de l'Europe, le dollar
+ * partout ailleurs.
+ */
+export type Devise = "chf" | "eur" | "usd";
+export const DEVISES: readonly Devise[] = ["chf", "eur", "usd"];
+export const estDevise = (v: unknown): v is Devise => typeof v === "string" && (DEVISES as readonly string[]).includes(v);
+/** L'Europe de l'euro : l'UE et l'EEE, et les autres pays d'Europe (hors Suisse et Liechtenstein, au franc). */
+const EUROPE = new Set(
+  "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS NO GB MC AD SM VA AL BA ME MK RS XK MD UA GI FO GG JE IM AX".split(" "),
+);
+export function deviseDuPays(pays: string): Devise {
+  const p = pays.toUpperCase();
+  return p === "CH" || p === "LI" ? "chf" : EUROPE.has(p) ? "eur" : "usd";
+}
 
 /**
- * Les prix payés, en centimes, les mêmes en francs et en euros (taxes comprises, décision E du lot 3) : 20, 100 et 200 par
+ * Les prix payés, en centimes, les mêmes en francs, en euros et en dollars (taxes comprises, décision E du lot 3) : 20, 100 et 200 par
  * mois ; à l'année, deux mois offerts, 199, 990 et 1 990. Le script du catalogue (outils/catalogue-stripe.mjs) crée chez Stripe
  * les mêmes prix, sous la clé de recherche de cleDePrix : c'est la seule grille.
  */
@@ -98,7 +110,7 @@ export const cleDePrix = (offre: Payante, rythme: Rythme, devise: Devise) => `cl
 
 /** Une clé de prix lue chez Stripe : l'offre, le rythme et la devise, ou null si ce n'est pas un prix du clone. */
 export function lirePrix(cle: unknown): { offre: Payante; rythme: Rythme; devise: Devise } | null {
-  const x = typeof cle === "string" ? /^clone_(plus|pro|ultra)_(mois|an)_(chf|eur)$/.exec(cle) : null;
+  const x = typeof cle === "string" ? /^clone_(plus|pro|ultra)_(mois|an)_(chf|eur|usd)$/.exec(cle) : null;
   return x ? { offre: x[1] as Payante, rythme: x[2] as Rythme, devise: x[3] as Devise } : null;
 }
 

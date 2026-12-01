@@ -542,7 +542,7 @@ function quand(m: Magasin, t: number, annee = false): string {
 
 export function somme(centimes: number, devise: Devise): string {
   const n = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: centimes % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(centimes / 100);
-  return devise === "chf" ? `${n} CHF` : `${n} €`;
+  return devise === "chf" ? `${n} CHF` : devise === "usd" ? `${n} $` : `${n} €`;
 }
 
 const NOM_OFFRE: Record<Payante, string> = { plus: "Plus", pro: "Pro", ultra: "Ultra" };

@@ -4,7 +4,7 @@
 
 export type Offre = "plus" | "pro" | "ultra";
 export type Rythme = "mois" | "an";
-export type Devise = "chf" | "eur";
+export type Devise = "chf" | "eur" | "usd";
 export type EtatAbonnement = "ancien" | "sans" | "essai" | "actif" | "impaye" | "pause" | "offert";
 export type Attente = "abonnement" | "pause" | "essai" | "credits" | "plafond";
 
@@ -107,7 +107,7 @@ export function paiementDe(v: unknown): Paiement | null {
     etat,
     offre: estOffre(x.offre) ? x.offre : null,
     rythme: estRythme(x.rythme) ? x.rythme : null,
-    devise: x.devise === "eur" ? "eur" : "chf",
+    devise: x.devise === "eur" || x.devise === "usd" ? x.devise : "chf",
     essaiPossible: x.essaiPossible === true,
     renonciation: x.renonciation === true,
     prix,
@@ -162,7 +162,12 @@ function nombre(n: number, decimales: number): string {
 /** Un prix en centimes : « 20 CHF », « 16,58 € », « 1 990 CHF ». */
 export function prix(c: number, devise: Devise): string {
   const n = c / 100;
-  return `${nombre(n, Number.isInteger(n) ? 0 : 2)} ${devise === "chf" ? "CHF" : "€"}`;
+  return `${nombre(n, Number.isInteger(n) ? 0 : 2)} ${symbole(devise)}`;
+}
+
+/** Le signe d'une devise : « CHF », « € », « $ ». */
+export function symbole(devise: Devise): string {
+  return devise === "chf" ? "CHF" : devise === "usd" ? "$" : "€";
 }
 
 /** Le prix par mois d'une offre à l'année : son total divisé par douze, au centime inférieur (16,58 pour 199). */

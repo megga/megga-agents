@@ -15,12 +15,12 @@ test("la grille du script est celle de commun/offres.ts", () => {
   }
 });
 
-test("six produits (une offre, une devise), douze prix, aux clés que la porte cherche", () => {
-  assert.equal(plan().length, 6);
+test("neuf produits (une offre, une devise), dix-huit prix, aux clés que la porte cherche", () => {
+  assert.equal(plan().length, 9);
   assert.ok(plan().every((o) => new Set(o.prix.map((x) => x.intervalle)).size === o.prix.length && o.prix.every((x) => x.devise === o.devise)));
   const cles = plan().flatMap((o) => o.prix.map((x) => x.cle));
-  assert.equal(cles.length, 12);
-  assert.ok(cles.every((c) => /^clone_(plus|pro|ultra)_(mois|an)_(chf|eur)$/.test(c)));
+  assert.equal(cles.length, 18);
+  assert.ok(cles.every((c) => /^clone_(plus|pro|ultra)_(mois|an)_(chf|eur|usd)$/.test(c)));
   assert.deepEqual(plan().find((o) => o.cle === "clone_plus_eur").prix.find((x) => x.cle === "clone_plus_an_eur"), { cle: "clone_plus_an_eur", montant: 19900, devise: "eur", intervalle: "year" });
 });
 

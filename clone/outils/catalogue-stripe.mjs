@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Le catalogue du clone chez Stripe (lot 3 de l'audit) : les trois offres, leurs prix au mois et à l'année en francs et en
-// euros (taxes comprises), la configuration du portail du clone et le point d'arrivée des événements. Rejouable : ce qui
+// Le catalogue du clone chez Stripe (lot 3 de l'audit) : les trois offres, leurs prix au mois et à l'année en francs, en
+// euros et en dollars (taxes comprises), la configuration du portail du clone et le point d'arrivée des événements. Rejouable : ce qui
 // existe déjà (même clé de recherche, même métadonnée) est gardé tel quel, rien n'est créé deux fois.
 //
 // À lancer par Julien, avec une clé secrète du mode voulu (test d'abord) dans STRIPE_CLE_CATALOGUE, jamais écrite ailleurs :
@@ -34,7 +34,7 @@ const PORTE = "https://clone.megga.ai/stripe";
  */
 export function plan() {
   return Object.entries(PRIX).flatMap(([offre, p]) =>
-    ["chf", "eur"].map((devise) => ({
+    ["chf", "eur", "usd"].map((devise) => ({
       offre,
       devise,
       cle: `clone_${offre}_${devise}`,

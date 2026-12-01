@@ -10,7 +10,7 @@
 //    ne s'envoie pas).
 // Jamais de prix changé, de facture effacée ni de TVA touchée (Q2).
 
-import { ESSAI, OFFRES, PAQUETS, PAYANTES, PRIX, PRIX_CREDIT_MILLIEMES } from "../../commun/offres";
+import { type Devise, ESSAI, estDevise, OFFRES, PAQUETS, PAYANTES, PRIX, PRIX_CREDIT_MILLIEMES } from "../../commun/offres";
 import type { Env } from "../env";
 import { instanceDe } from "./instances";
 import { console_, fiche, idsDe, RefusPaiement } from "./paiement";
@@ -34,7 +34,7 @@ export type Facture = {
   numero: string | null;
   /** En centimes : ce qui a été payé, ou ce qui était dû pour une facture refusée. */
   montant: number;
-  devise: "chf" | "eur";
+  devise: Devise;
   etat: "payee" | "refusee";
   /** Le paiement, ou la facture refusée, en millisecondes. */
   le: number;
@@ -89,7 +89,7 @@ export function lireFactures(factures: ObjetFacture[], avoirs: ObjetAvoir[]): Fa
   }
   const l: Facture[] = [];
   for (const f of factures) {
-    const devise = f.currency === "chf" ? "chf" : f.currency === "eur" ? "eur" : null;
+    const devise = estDevise(f.currency) ? f.currency : null;
     if (!devise) continue;
     const payee = f.status === "paid" && (f.amount_paid ?? 0) > 0;
     const refusee = (f.status === "open" || f.status === "uncollectible") && (f.attempt_count ?? 0) > 0 && (f.amount_due ?? 0) > 0;
@@ -192,7 +192,7 @@ export async function rembourser(env: Env, c: Record<string, unknown>) {
   const lue = client ? await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(facture)}`)) : null;
   // Une facture d'un autre client (d'un autre titulaire, ou d'une agence sur le même compte) n'existe pas ici.
   if (!lue || lue.customer !== client) throw new RefusPaiement("facture introuvable", 404);
-  const devise = lue.currency === "chf" ? "chf" : "eur";
+  const devise: Devise = estDevise(lue.currency) ? lue.currency : "eur";
   // La même demande rejouée (une réponse perdue, une demande accordée le lendemain) : l'avoir déjà fait sous cette clé, gardée
   // sur l'avoir, et non un second (la clé d'idempotence de Stripe ne vit que 24 heures).
   const parCle = async () => (await stripe<{ data: ObjetAvoir[] }>(env, "GET", "/v1/credit_notes", { invoice: facture, limit: 100 })).data.find((n) => n.status !== "void" && n.metadata?.cle === c.cle);

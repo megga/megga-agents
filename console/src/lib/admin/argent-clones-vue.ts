@@ -54,7 +54,7 @@ const ETATS = new Set(["ancien", "sans", "essai", "actif", "impaye", "pause", "o
 const objet = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const entier = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 const instant = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
-const devise = (v: unknown): Devise | null => (v === "chf" || v === "eur" ? v : null);
+const devise = (v: unknown): Devise | null => (v === "chf" || v === "eur" || v === "usd" ? v : null);
 const texte = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 
 function lireFacture(v: unknown): FactureClone | null {

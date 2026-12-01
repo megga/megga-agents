@@ -137,7 +137,7 @@ export async function creerTableRemboursements(b: Base): Promise<void> {
 
 type Ligne = { id: string; titulaire: string; facture: string; montant: number; devise: string; motif: string; demande_par: string; demande_le: string; etat: string; accord_par: string | null; fait_le: string | null };
 
-const devise = (d: string): Devise => (d === "chf" ? "chf" : "eur");
+const devise = (d: string): Devise => (d === "chf" || d === "usd" ? d : "eur");
 const enDemande = (l: Ligne): Demande => ({
   id: l.id,
   facture: l.facture,

@@ -8,7 +8,7 @@ import { ErreursChamps, Fait } from "@/components/admin/erreurs";
 import { Bas, CHAMP, Fenetre, MenuPlus, PETIT, Pilules, useGeste, type ElementMenu } from "@/components/admin/gestes-dossier";
 import { lireMontant, montantTape, nombre, SEUIL_ACCORD, type LigneFacture } from "@/lib/admin/argent-clones-vue";
 import { TAC } from "@/lib/admin/textes-argent-clones";
-import { prix } from "@/lib/clone-paiement";
+import { prix, symbole } from "@/lib/clone-paiement";
 
 // Les gestes de l'onglet Argent d'un titulaire (lot 3 de l'audit, 3.6 ; toile v282, C-Clients) : offrir des crédits (50, 100
 // ou 500, avec un motif), le portail de Stripe (ouvert tout de suite), et le « … » de chaque facture : la voir dans le tableau
@@ -242,7 +242,7 @@ export function MenuFacture({ titulaire, f, rembourser, accorder, reprendre, ref
                 onChange={(x) => setRemb({ ...remb, montant: x.target.value })}
                 className={CHAMP + " pr-[58px] tabular-nums"}
               />
-              <span aria-hidden className="pointer-events-none absolute top-0 right-[18px] text-[15px] leading-[46px] text-muted-ink">{f.devise === "chf" ? "CHF" : "€"}</span>
+              <span aria-hidden className="pointer-events-none absolute top-0 right-[18px] text-[15px] leading-[46px] text-muted-ink">{symbole(f.devise)}</span>
             </div>
             <Pilules
               nom={TAC.motif}

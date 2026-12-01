@@ -35,6 +35,10 @@ describe("la grille", () => {
     expect(deviseDuPays("ch")).toBe("chf");
     expect(deviseDuPays("LI")).toBe("chf");
     expect(deviseDuPays("FR")).toBe("eur");
+    expect(deviseDuPays("GB")).toBe("eur");
+    expect(deviseDuPays("US")).toBe("usd");
+    expect(deviseDuPays("JP")).toBe("usd");
+    expect(lirePrix(cleDePrix("ultra", "mois", "usd"))).toEqual({ offre: "ultra", rythme: "mois", devise: "usd" });
     expect(lirePrix(cleDePrix("pro", "an", "eur"))).toEqual({ offre: "pro", rythme: "an", devise: "eur" });
     expect(lirePrix("agence_pro")).toBeNull();
   });

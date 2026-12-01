@@ -10,7 +10,7 @@ Lot 3 de l'audit du logiciel (constats B2 et I19). Décisions : Q2 et Q3 (Thomas
 | À l'année (deux mois offerts) | 199 | 990 | 1 990 |
 | Crédits par mois | 400 | 2 000 | 4 500 |
 
-- En francs suisses en Suisse et au Liechtenstein, en euros ailleurs ; les prix affichés sont les prix payés (taxes comprises, sans Stripe Tax en test : décision E).
+- En francs suisses en Suisse et au Liechtenstein, en euros dans le reste de l'Europe, en dollars partout ailleurs (Julien, 01.12.2026), aux mêmes chiffres ; les prix affichés sont les prix payés (taxes comprises, sans Stripe Tax en test : décision E).
 - Plus d'offre gratuite. Un essai de 14 jours à 50 crédits, avec carte (la carte seule à la page de paiement), une fois par personne (l'empreinte de l'adresse et celle de la carte, gardées après un effacement). Les fonctions de l'essai sont celles de l'offre choisie ; sa dépense en modèles est bornée à 1 $ par jour et son tri à 1 000 mails. Une carte qui a déjà servi à l'essai d'un autre titulaire arrête l'essai sans rien prélever : la personne revient sur « Votre offre », sans essai.
 - Une réponse écrite dans le style du titulaire coûte 2 crédits (condition de la grille).
 - À l'année, les crédits se donnent un mois à la fois, à partir du début de l'année.
