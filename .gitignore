@@ -23,3 +23,6 @@ noyau/cosign.pub
 
 # La documentation d'Intercom en local (scripts/intercom_docs.py) : son texte appartient à Intercom.
 .cache/
+
+# La copie de configuration d'un passage du banc (banc/scenario_phase6.mjs, BANC_IMAGE) : elle porte l'identifiant du compte.
+console/hebergement/wrangler.banc.*.jsonc

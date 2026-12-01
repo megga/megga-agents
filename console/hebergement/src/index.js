@@ -120,9 +120,10 @@ export function environnementConsole(env, { courriel = false, neon = null, inter
   if (neon) e.CONSOLE_BASE_URL = neon;
   if (interne) e.INTERNE_TOKEN = interne;
   if (courriel && env.COURRIEL_EXPEDITEUR) e.COURRIEL_URL = `http://${HOTE_COURRIEL}/envoyer`;
-  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Après « garder »
-  // (deployer-console.yml), c'est celui du Worker ; l'image reste celle du dernier « remplacer » (relecture de la PR 301,
-  // point 10 ; docs/console-en-ligne.md).
+  // Le commit déployé (wrangler deploy --tag) : l'image construite par Cloudflare ne le connaît pas. Remis au démarrage du
+  // conteneur seulement : après « garder » (deployer-console.yml), le conteneur en marche garde celui de son démarrage
+  // jusqu'au prochain (un gel puis un dégel, ou un « remplacer » ; vu au banc au lot 8) ; l'image reste celle du dernier
+  // « remplacer » (relecture de la PR 301, point 10 ; docs/console-en-ligne.md).
   if (env.VERSION_PORTE?.tag) e.CONSOLE_REVISION = env.VERSION_PORTE.tag;
   return e;
 }
@@ -706,7 +707,7 @@ async function administrer(requete, env, url) {
 async function codeDeCeDeploiement(env, objet) {
   const versions = await objet.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
-  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer (jusqu'à cinq minutes)", objet: versions.porte, worker: ici }, 409);
   return null;
 }
 
