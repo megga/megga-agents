@@ -47,7 +47,7 @@ jobs:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
         run: |
           case "$CONTENEUR" in
-            garder) echo "Le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; /api/sante rendra l'étiquette de ce Worker, l'image reste celle du dernier « remplacer »." ;;
+            garder) echo "Le Worker seul : l'image n'est pas construite, le conteneur de la console n'est pas touché ; /api/sante garde la révision de son dernier démarrage, l'image reste celle du dernier « remplacer »." ;;
             remplacer) echo "Une nouvelle image : le conteneur allumé sera remplacé, la console coupée le temps du redémarrage (R65)." ;;
             *) echo "Choisir « garder » (le Worker seul) ou « remplacer » (une nouvelle image) : rien n'est déployé."; exit 1 ;;
           esac
@@ -64,15 +64,17 @@ jobs:
       # la comparer à wrangler.jsonc (lu dans wrangler 4.162.0, getContainerMetadataForRolloutSkip) ; il ne refuse que si
       # ces versions n'ont pas toutes la même. Un changement de l'image ou de « containers » demande « remplacer ».
       # « remplacer » passe aussi --durable-objects-code-update-mode immediate (phase 6, lot 8) : sans lui, l'objet de la console,
-      # toujours actif, garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026) ; il
-      # relançait le conteneur remplacé avec l'ancien environnement (l'ancienne révision, les anciens secrets), et la console
-      # est restée coupée environ 3 minutes au banc (lot 7, M7). Avec lui, au banc, l'objet neuf en 10 à 17 s et la coupure du
-      # remplacement 11 s au plus, sur un seul passage (docs/base-cloudflare/phase-6-lot-8.md, section 5). « garder » garde
-      # le report : les requêtes en cours finissent sur l'ancien code.
-      # Après un « remplacer », deux contrôles, sinon le flux échoue au lieu de se dire réussi : wrangler doit avoir écrit
-      # qu'il modifiait (ou créait) l'application de conteneurs ; puis la console doit rendre la révision de ce déploiement
-      # dans les 5 minutes (/api/sante : l'étiquette remise par l'objet au démarrage du conteneur, preuve que le conteneur
-      # neuf sert avec l'environnement neuf). FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
+      # toujours actif, garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026). Au banc
+      # (lot 7, M7), le conteneur remplacé n'est revenu qu'environ 3 minutes plus tard, relancé par l'objet encore ancien,
+      # avec l'ancien environnement (l'ancienne révision). Avec l'option, au banc : l'objet sur le nouveau code en moins de
+      # 20 s, et une coupure d'environ 11 s, déduite de l'état de l'objet sur un seul passage (docs/base-cloudflare/
+      # phase-6-lot-8.md, section 3.1). « garder » garde le report : les requêtes en cours finissent sur l'ancien code.
+      # Après un « remplacer », des contrôles, sinon le flux échoue au lieu de se dire réussi : wrangler doit avoir écrit qu'il
+      # modifiait (ou créait) l'application de conteneurs ; puis, dans les 5 minutes, la console doit rendre la révision de
+      # ce déploiement (/api/sante : l'étiquette remise par l'objet au démarrage du conteneur, donc un conteneur démarré depuis
+      # le déploiement, avec l'environnement neuf) et l'instance en marche doit porter la version de l'application de
+      # conteneurs (wrangler containers instances : la nouvelle image ; au banc, un conteneur démarré trop tôt l'a été sur
+      # l'ancienne, puis remplacé une minute plus tard). FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
       - name: La console, et son image si on la remplace
         env:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
@@ -104,10 +106,18 @@ jobs:
           fi
           attendu="${GITHUB_SHA::7}"
           revision=""
+          instance="pas lue"
           for i in $(seq 1 30); do
             revision=$(curl -s --max-time 10 https://console.megga.ai/api/sante | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).revision??""))}catch{}})' || true)
-            if [ "$revision" = "$attendu" ]; then echo "La console sert la révision $attendu."; exit 0; fi
+            if [ "$revision" = "$attendu" ]; then
+              # L'application de conteneurs (son identifiant, sa version), puis ses instances en marche : toutes à cette version.
+              appli=$(npx wrangler containers list --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const a=JSON.parse(d).find((x)=>x.name==="megga-console-consoleconteneur");if(a)process.stdout.write(`${a.id} ${a.version}`)}catch{}})' || true)
+              if [ -n "$appli" ]; then
+                instance=$(npx wrangler containers instances "${appli%% *}" --json 2>/dev/null | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{const v=Number(process.argv[1]);const r=JSON.parse(d).filter((x)=>x.state==="running");process.stdout.write(r.length&&r.every((x)=>Number(x.version)===v)?"à jour":`${r.map((x)=>x.version).join(",")||"aucune"} pour ${v}`)}catch{process.stdout.write("illisible")}})' "${appli##* }" || true)
+                if [ "$instance" = "à jour" ]; then echo "La console sert la révision $attendu, sur la version ${appli##* } de l'application de conteneurs."; exit 0; fi
+              fi
+            fi
             sleep 10
           done
-          echo "La console ne rend pas la révision $attendu 5 minutes après le déploiement (dernière lue : ${revision:-aucune}). Le conteneur a pu être relancé avec l'ancien environnement : geler puis dégeler la console (docs/console-en-ligne.md), puis relire /api/sante."
+          echo "5 minutes après le déploiement, la console rend la révision ${revision:-aucune} (attendue : $attendu) ; l'instance : $instance. Le conteneur a pu être relancé avec l'ancien environnement, ou sur l'ancienne image : geler puis dégeler la console (docs/console-en-ligne.md), puis relire /api/sante et wrangler containers instances."
           exit 1

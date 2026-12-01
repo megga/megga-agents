@@ -707,7 +707,7 @@ async function administrer(requete, env, url) {
 async function codeDeCeDeploiement(env, objet) {
   const versions = await objet.versions();
   const ici = env.VERSION_PORTE?.id ?? null;
-  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes", objet: versions.porte, worker: ici }, 409);
+  if (ici && versions.porte !== ici) return json({ erreur: "l'objet n'a pas encore le code de ce déploiement : réessayer (jusqu'à cinq minutes)", objet: versions.porte, worker: ici }, 409);
   return null;
 }
 
