@@ -17,3 +17,11 @@ export function GarderOffreVoulue({ offre, rythme }: { offre?: string; rythme?: 
   }, [offre, rythme]);
   return null;
 }
+
+/** « Votre essai » passé (l'onboarding, puis le logiciel) : l'offre gardée part, un autre compte de ce navigateur n'en hérite pas. */
+export function OublierOffreVoulue() {
+  useEffect(() => {
+    document.cookie = `${COOKIE_OFFRE}=; path=/; max-age=0; samesite=lax`;
+  }, []);
+  return null;
+}
