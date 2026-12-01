@@ -40,8 +40,11 @@ export type ArgentClone = {
   factures: FactureClone[] | null;
 };
 
-/** Une demande de remboursement au-delà de 50, en attente de l'accord (table admin_clone_remboursement). */
-export type Demande = { id: string; facture: string; montant: number; devise: Devise; motif: string; par: string };
+/**
+ * Un remboursement ouvert (table admin_clone_remboursement) : au-delà de 50, en attente de l'accord ; ou en cours, dont la
+ * réponse de la porte s'est perdue (à reprendre avec la même clé). accord : qui l'a accordé, s'il en a eu besoin.
+ */
+export type Demande = { id: string; facture: string; montant: number; devise: Devise; motif: string; par: string; etat: "attente" | "en_cours"; accord: string | null; le: number };
 
 /** Le seuil de l'accord de Thomas (Q2) : au-delà de 50, dans la devise de la facture, en centimes. */
 export const SEUIL_ACCORD = 5_000;
@@ -104,7 +107,8 @@ export function date(t: number, maintenant = Date.now()): string {
   return x.slice(-4) === y.slice(-4) ? x.slice(0, 5) : x;
 }
 
-const NOMBRE = new Intl.NumberFormat("fr-CH");
+/** Un nombre à la française, l'espace fine insécable pour les milliers, comme les prix (« 2 000 », « 1 990 CHF »). */
+export const nombre = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F");
 const minuscule = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Les crédits du mois (ceux de l'offre et les recharges) et ce qui reste des crédits en plus (offerts, achetés, usage). */
@@ -124,8 +128,10 @@ export function abonnement(ab: AbonnementClone, maintenant = Date.now()): { nom:
   if (ab.etat === "essai") return { nom: TAC.essaiDe(offre), sous: ab.finEssai ? TAC.finEssaiLe(d(ab.finEssai)) : null, souci: false };
   const nom = ab.rythme === "an" ? TAC.aLAnnee(offre) : TAC.auMois(offre);
   if (ab.etat === "impaye" || ab.etat === "pause") {
-    // Le clone continue 14 jours après le refus, puis se met en pause (docs/clone-agent/26).
-    return { nom, sous: ab.impayeLe ? TAC.paiementRefuseLe(d(ab.impayeLe), d(ab.impayeLe + 14 * 86_400_000)) : null, souci: true };
+    // Le clone continue 14 jours après le refus, puis se met en pause (docs/clone-agent/26) ; déjà en pause avant ces 14 jours
+    // (un abonnement jamais payé, la fin d'un essai refusée), la pause date du refus.
+    const pause = ab.impayeLe ? (ab.etat === "pause" && ab.impayeLe + 14 * 86_400_000 > maintenant ? ab.impayeLe : ab.impayeLe + 14 * 86_400_000) : 0;
+    return { nom, sous: ab.impayeLe ? TAC.paiementRefuseLe(d(ab.impayeLe), d(pause)) : null, souci: true };
   }
   if (ab.arret) return { nom, sous: TAC.resilie(d(ab.arret)), souci: false };
   return { nom, sous: ab.fin ? TAC.renouvellementLe(d(ab.fin)) : null, souci: false };
@@ -133,6 +139,8 @@ export function abonnement(ab: AbonnementClone, maintenant = Date.now()): { nom:
 
 export type LigneFacture = {
   id: string;
+  /** Ce qui a déjà été rendu, en centimes : le seuil de l'accord vaut pour la facture. */
+  rembourse: number;
   date: string;
   montant: string;
   sous: string;
@@ -161,13 +169,14 @@ export function ligneFacture(f: FactureClone, demande: Demande | null, paiement:
   const dernier = f.avoirs.at(-1);
   const motif = dernier?.motif ? minuscule(dernier.motif) : null;
   let sous: string;
-  if (demande) sous = TAC.enAttenteDeThomas(prix(demande.montant, demande.devise));
+  if (demande) sous = demande.etat === "en_cours" ? TAC.enCours(prix(demande.montant, demande.devise)) : TAC.enAttenteDeThomas(prix(demande.montant, demande.devise));
   else if (f.etat === "refusee") sous = TAC.refuseeLe(date(f.le, maintenant));
   else if (f.rembourse >= f.montant && dernier) sous = motif ? TAC.avec(TAC.rembourseeLe(date(dernier.le, maintenant)), motif) : TAC.rembourseeLe(date(dernier.le, maintenant));
   else if (f.rembourse > 0) sous = motif ? TAC.avec(TAC.rembourse(somme(f.rembourse)), motif) : TAC.rembourse(somme(f.rembourse));
-  else sous = f.credits ? TAC.avec(TAC.payeeLe(date(f.le, maintenant)), TAC.nCredits(NOMBRE.format(f.credits))) : TAC.payeeLe(date(f.le, maintenant));
+  else sous = f.credits ? TAC.avec(TAC.payeeLe(date(f.le, maintenant)), TAC.nCredits(nombre(f.credits))) : TAC.payeeLe(date(f.le, maintenant));
   return {
     id: f.id,
+    rembourse: f.rembourse,
     date: date(f.le, maintenant),
     montant: somme(f.montant),
     sous,
@@ -176,6 +185,25 @@ export function ligneFacture(f: FactureClone, demande: Demande | null, paiement:
     reste,
     devise: f.devise,
     demande,
+  };
+}
+
+/**
+ * Un remboursement ouvert dont la facture n'est pas dans la liste lue (sortie des dernières, Stripe muet) : sa ligne à lui, pour
+ * l'accorder, le reprendre ou le refuser quand même.
+ */
+export function ligneDemande(d: Demande, paiement: ArgentClone["paiement"], maintenant = Date.now()): LigneFacture {
+  return {
+    id: d.facture,
+    rembourse: 0,
+    date: date(d.le, maintenant),
+    montant: prix(d.montant, d.devise),
+    sous: d.etat === "en_cours" ? TAC.enCours(prix(d.montant, d.devise)) : TAC.enAttente(d.motif),
+    classe: "ecart",
+    url: factureStripe(d.facture, paiement),
+    reste: 0,
+    devise: d.devise,
+    demande: d,
   };
 }
 

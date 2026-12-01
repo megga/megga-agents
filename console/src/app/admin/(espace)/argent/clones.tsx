@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { Bandeau } from "@/components/admin/erreurs";
 import { peut, type Acces } from "@/lib/admin/acces";
-import { grilleClones, noms, remboursementsDepuis } from "@/lib/admin/argent-clones";
-import { date } from "@/lib/admin/argent-clones-vue";
+import { grilleClones, nomsDesMembres, remboursementsDepuis } from "@/lib/admin/argent-clones";
+import { date, nombre } from "@/lib/admin/argent-clones-vue";
 import { clonesBranches, totauxClones } from "@/lib/admin/clones";
 import { TAC } from "@/lib/admin/textes-argent-clones";
 import { Refus } from "@/lib/agents";
@@ -17,12 +17,11 @@ import { centimesDuCredit, prix } from "@/lib/clone-paiement";
 const BLOC = "flex min-w-0 flex-col gap-1 rounded-[18px] bg-bg px-5 py-[18px] @max-[700px]:p-4";
 const ETIQUETTE = "text-[13px] leading-[18px] font-[500] text-muted-ink";
 const OFFRE = "grid min-h-11 grid-cols-[minmax(0,1fr)_110px_110px_100px_90px] items-center gap-3 text-[14px] @max-[700px]:grid-cols-[minmax(0,1fr)_62px_70px_56px_44px] @max-[700px]:gap-2 @max-[700px]:text-[13px]";
-const NOMBRE = new Intl.NumberFormat("fr-CH");
 const OFFRES = ["plus", "pro", "ultra"] as const;
 
 /** « 100, 500 ou 1 000 ». */
 function liste(n: number[]): string {
-  const t = n.map((x) => NOMBRE.format(x));
+  const t = n.map(nombre);
   return t.length > 1 ? `${t.slice(0, -1).join(", ")} ou ${t.at(-1)}` : (t[0] ?? "");
 }
 
@@ -33,7 +32,8 @@ export async function ForfaitsClones({ a }: { a: Acces }) {
   try {
     [grille, totaux] = await Promise.all([grilleClones(), peut(a, "clones.voir") ? totauxClones() : Promise.resolve(null)]);
   } catch (e) {
-    return <Bandeau etat="warn">{e instanceof Refus ? TAC.grilleIllisible : TAC.grilleIllisible}</Bandeau>;
+    if (!(e instanceof Refus)) throw e;
+    return <Bandeau etat="warn">{TAC.grilleIllisible}</Bandeau>;
   }
   return (
     <>
@@ -50,8 +50,8 @@ export async function ForfaitsClones({ a }: { a: Acces }) {
             <b className="truncate font-[500]">{TAC.offres[o]}</b>
             <span className="text-right text-muted-ink tabular-nums">{prix(grille.prix[o].mois, "chf")}</span>
             <span className="text-right text-muted-ink tabular-nums">{prix(grille.prix[o].an, "chf")}</span>
-            <span className="text-right text-muted-ink tabular-nums">{NOMBRE.format(grille.credits[o])}</span>
-            <span className="text-right text-muted-ink tabular-nums">{totaux ? NOMBRE.format(totaux.par_offre[o] ?? 0) : ""}</span>
+            <span className="text-right text-muted-ink tabular-nums">{nombre(grille.credits[o])}</span>
+            <span className="text-right text-muted-ink tabular-nums">{totaux ? nombre(totaux.par_offre[o] ?? 0) : ""}</span>
           </div>
         ))}
       </section>
@@ -90,28 +90,33 @@ export function debutDuMois(jour: string): string {
   return new Date(Date.UTC(an, mois - 1, 1) - (heure - 12) * 3600_000).toISOString();
 }
 
-/** Les remboursements des clones du mois (toile : le nom, le montant, « Motif, par Julien le 24.11 »), avec clones.voir. */
+/**
+ * Les remboursements des clones du mois (toile : le titulaire, le montant, « Motif, par Julien le 24.11 ») et ceux encore
+ * ouverts, avec clones.voir. Le titulaire garde son identifiant opaque (règle C1.6).
+ */
 export async function RemboursementsDuMois({ a, jour }: { a: Acces; jour: string }) {
   if (!peut(a, "clones.voir")) return null;
   const b = await pret();
   const l = await remboursementsDepuis(b, debutDuMois(jour));
-  const n = await noms(b, l.map((x) => x.titulaire), l.flatMap((x) => [x.par, ...(x.accord ? [x.accord] : [])]));
+  const membres = await nomsDesMembres(b, l.flatMap((x) => [x.par, ...(x.accord ? [x.accord] : [])]));
   return (
     <section aria-label={TAC.remboursements} className={BLOC + " gap-2.5!"}>
       <span className={ETIQUETTE}>{TAC.remboursements}</span>
       {l.length ? l.map((x) => (
         <div key={x.id} className="grid min-h-[52px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 text-[14px]">
-          <Link href={`/admin/clones?id=${encodeURIComponent(x.titulaire)}&onglet=argent`} className="truncate font-[500] text-ink hover:underline">{n.titulaires.get(x.titulaire)}</Link>
+          <Link href={`/admin/clones?id=${encodeURIComponent(x.titulaire)}&onglet=argent`} className="truncate font-[500] text-ink hover:underline">{x.titulaire}</Link>
           <span className="text-right tabular-nums">{prix(x.montant, x.devise)}</span>
-          <small className={"col-span-full text-[12.5px] leading-4 " + (x.etat === "attente" ? "text-bleu-texte" : "text-muted-ink")}>
+          <small className={"col-span-full text-[12.5px] leading-4 " + (x.etat === "fait" ? "text-muted-ink" : "text-bleu-texte")}>
             {x.etat === "attente"
               ? TAC.enAttente(x.motif)
-              : x.accord
-                ? TAC.accordDe(x.motif, n.membres.get(x.accord) ?? x.accord, date(Date.parse(x.le)))
-                : TAC.parLe(x.motif, n.membres.get(x.par) ?? x.par, date(Date.parse(x.le)))}
+              : x.etat === "en_cours"
+                ? TAC.enCoursMotif(x.motif)
+                : x.accord
+                  ? TAC.accordDe(x.motif, membres.get(x.accord) ?? x.accord, date(Date.parse(x.le)))
+                  : TAC.parLe(x.motif, membres.get(x.par) ?? x.par, date(Date.parse(x.le)))}
           </small>
         </div>
-      )) : <p className="m-0 text-[14px] text-muted-ink">{TAC.aucunRemboursement}</p>}
+      )) : <span className="text-[12.5px] leading-4 text-muted-ink">{TAC.aucunRemboursement}</span>}
     </section>
   );
 }

@@ -49,6 +49,8 @@ export const TAC = {
   refuseeLe: (date: string) => `Refusée le ${date}`,
   rembourse: (montant: string) => `Remboursé ${montant}`,
   enAttenteDeThomas: (montant: string) => `Remboursement de ${montant} en attente de Thomas`,
+  /** hors toile : un remboursement dont la réponse s'est perdue, à reprendre */
+  enCours: (montant: string) => `Remboursement de ${montant} en cours`,
   /** Une précision ajoutée à l'état d'une facture : « Payée le 26.11, 500 crédits ». */
   avec: (etat: string, precision: string) => `${etat}, ${precision}`,
   facturesIllisibles: "Les factures ne se lisent pas.",
@@ -69,6 +71,9 @@ export const TAC = {
   demandeRefusee: "Demande refusée",
 
   // Les refus (hors toile)
+  sansDroit: "Ce geste vous est fermé.",
+  montantChange: "Ce remboursement est déjà demandé avec un autre montant.",
+  refuseParStripe: "Stripe refuse ce remboursement.",
   montantInvalide: "Ce montant n'est pas valable.",
   auDelaDuPaye: (reste: string) => `Au plus ${reste}.`,
   factureIntrouvable: "Cette facture est introuvable.",
@@ -104,4 +109,6 @@ export const TAC = {
   accordDe: (motif: string, qui: string, date: string) => `${motif}, accord de ${qui} le ${date}`,
   /** hors toile */
   enAttente: (motif: string) => `${motif}, en attente de Thomas`,
+  /** hors toile */
+  enCoursMotif: (motif: string) => `${motif}, en cours`,
 } as const;

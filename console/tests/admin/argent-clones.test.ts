@@ -5,7 +5,7 @@ import { POST as decider } from "@/app/api/admin/clones/[id]/remboursements/[dem
 import { POST as rembourser } from "@/app/api/admin/clones/[id]/rembourser/route";
 import { debutDuMois } from "@/app/admin/(espace)/argent/clones";
 import { remboursementsDepuis } from "@/lib/admin/argent-clones";
-import { abonnement, credits as lesCredits, date, factureStripe, ligneFacture, lireArgent, lireMontant, lireMotif, type AbonnementClone } from "@/lib/admin/argent-clones-vue";
+import { abonnement, credits as lesCredits, date, factureStripe, ligneDemande, ligneFacture, lireArgent, lireMontant, lireMotif, nombre, type AbonnementClone } from "@/lib/admin/argent-clones-vue";
 import { lireJournal } from "@/lib/admin/journal";
 import { TAC } from "@/lib/admin/textes-argent-clones";
 import type { Base } from "@/lib/donnees/base";
@@ -32,16 +32,41 @@ const NOW = Date.parse("2026-12-01T10:00:00Z");
 /** Une facture de la porte. */
 const facture = (o: Record<string, unknown> = {}) => ({ id: "in_abonnement", montant: 2000, devise: "chf", etat: "payee", le: NOW - JOUR, credits: null, rembourse: 0, avoirs: [], ...o });
 
+/**
+ * La porte simulée : elle garde les avoirs par clé (une clé rejouée rend le même avoir, comme la #327), tient ce qui reste
+ * payé, et sait perdre sa réponse après avoir remboursé (perdre) ou refuser comme Stripe (refusStripe).
+ */
 const porte = {
   appels: [] as { chemin: string; corps: Record<string, unknown> | null }[],
-  factures: [facture(), facture({ id: "in_grosse", montant: 19900 })] as Record<string, unknown>[],
+  factures: [] as Record<string, unknown>[],
+  avoirs: {} as Record<string, { avoir: string; montant: number }>,
+  perdre: false,
+  refusStripe: false,
   /** Une réponse imposée à une route de la porte. */
   surcharge: null as { chemin: string; reponse: Response } | null,
 };
 
+function rembourserALaPorte(c: Record<string, unknown>): Response {
+  if (porte.refusStripe) return Response.json({ erreur: "remboursement refusé par Stripe" }, { status: 409 });
+  const k = String(c.cle);
+  if (!porte.avoirs[k]) {
+    const f = porte.factures.find((x) => x.id === c.facture);
+    if (!f) return Response.json({ erreur: "facture introuvable" }, { status: 404 });
+    const reste = Number(f.montant) - Number(f.rembourse);
+    if (Number(c.montant) > reste) return Response.json({ erreur: "montant au-delà du payé", reste }, { status: 409 });
+    f.rembourse = Number(f.rembourse) + Number(c.montant);
+    porte.avoirs[k] = { avoir: `cn_${Object.keys(porte.avoirs).length + 1}`, montant: Number(c.montant) };
+  }
+  if (porte.perdre) return new Response(null, { status: 502 });
+  return Response.json({ ...porte.avoirs[k], devise: "chf", le: NOW });
+}
+
 beforeEach(async () => {
   porte.appels.length = 0;
   porte.factures = [facture(), facture({ id: "in_grosse", montant: 19900 })];
+  porte.avoirs = {};
+  porte.perdre = false;
+  porte.refusStripe = false;
   porte.surcharge = null;
   vi.stubEnv("CLONE_URL", "http://porte.test");
   vi.stubEnv("CLONE_ADMIN_JETON", "cle-admin-essai");
@@ -55,13 +80,14 @@ beforeEach(async () => {
       return u.searchParams.get("id") === ID
         ? Response.json({ titulaire: ID, pays: "CH", paiement: "test", stripe: true, abonnement: { etat: "actif", offre: "plus", rythme: "mois", devise: "chf", fin: NOW + 20 * JOUR, credits: { inclus: 400, utilises: 120 } }, factures: porte.factures })
         : new Response(null, { status: 404 });
-    if (u.pathname === "/interne/admin/rembourser") return Response.json({ avoir: `cn_${porte.appels.length}`, montant: corps?.montant, devise: "chf", le: NOW });
+    if (u.pathname === "/interne/admin/rembourser") return rembourserALaPorte(corps ?? {});
     if (u.pathname === "/interne/admin/credits") return Response.json({ nouveau: true });
     if (u.pathname === "/interne/admin/portail") return Response.json({ url: "https://billing.stripe.com/p/session/test_123" });
     return new Response(null, { status: 404 });
   }));
   etat.db = await baseEssai();
   await membre(etat.db, { utilisateur: "admin1", role: "administration" });
+  await membre(etat.db, { utilisateur: "limite", role: "administration", perimetre: ["garage"] });
   await membre(etat.db, { utilisateur: "finance", role: "finance" });
   await membre(etat.db, { utilisateur: "exploitant", role: "exploitation" });
   await membre(etat.db, { utilisateur: "chef", role: "superadmin" });
@@ -80,6 +106,8 @@ async function appeler<P>(route: Route<P>, qui: string, corps: unknown, params: 
 const cle = () => `cle-${crypto.randomUUID()}`;
 const offrir = (qui: string, corps: Record<string, unknown>) => appeler(credits, qui, corps, { id: ID });
 const remb = (qui: string, corps: Record<string, unknown>) => appeler(rembourser, qui, { facture: "in_abonnement", motif: "Double prélèvement", cle: cle(), ...corps }, { id: ID });
+const decide = (qui: string, geste: string, demande: string) => appeler(decider, qui, { geste }, { id: ID, demande });
+const lignes = () => remboursementsDepuis(etat.db, "2000-01-01T00:00:00.000Z");
 const journal = async () => (await lireJournal(etat.db, acces({ superadmin: true }), { page: 1 })).lignes.map((l) => [l.qui, l.action, l.resultat, l.detail]).reverse();
 const vers = (chemin: string) => porte.appels.filter((a) => a.chemin === chemin);
 /** Les espaces insécables des prix (« 20 CHF ») lus comme des espaces. */
@@ -100,6 +128,9 @@ describe("la vue de l'argent d'un titulaire (toile v282)", () => {
     expect(abonnement(ab({ etat: "essai", finEssai: le }), NOW)).toEqual({ nom: "Essai de Plus", sous: "Fin de l'essai le 24.12", souci: false });
     expect(abonnement(ab({ offre: "ultra", rythme: "an", fin: Date.parse("2027-11-24T12:00:00Z") }), NOW).sous).toBe("Renouvellement le 24.11.2027");
     expect(abonnement(ab({ etat: "impaye", impayeLe: Date.parse("2026-11-25T12:00:00Z") }), NOW)).toEqual({ nom: "Plus, au mois", sous: "Paiement refusé le 25.11, pause le 09.12", souci: true });
+    // Déjà en pause avant les 14 jours (un abonnement jamais payé) : la pause date du refus.
+    expect(abonnement(ab({ etat: "pause", impayeLe: Date.parse("2026-11-25T12:00:00Z") }), NOW).sous).toBe("Paiement refusé le 25.11, pause le 25.11");
+    expect(abonnement(ab({ etat: "pause", impayeLe: Date.parse("2026-11-01T12:00:00Z") }), NOW).sous).toBe("Paiement refusé le 01.11, pause le 15.11");
     expect(abonnement(ab({ arret: le }), NOW).sous).toBe("Résilié, accès jusqu'au 24.12");
     expect(abonnement(ab({ etat: "offert", offre: "pro" }), NOW)).toEqual({ nom: "Pro", sous: TAC.accesOffert, souci: false });
     expect(abonnement(ab({ etat: "sans", offre: null }), NOW)).toEqual({ nom: TAC.aucunAbonnement, sous: null, souci: false });
@@ -120,8 +151,11 @@ describe("la vue de l'argent d'un titulaire (toile v282)", () => {
     expect(ligneFacture({ ...f, rembourse: 2000, avoirs: [avoir] }, null, "test", NOW)).toMatchObject({ sous: "Remboursée le 24.11, double prélèvement", reste: 0 });
     expect(blanc(ligneFacture({ ...f, rembourse: 500, avoirs: [{ ...avoir, montant: 500, motif: "Erreur de notre part" }] }, null, "test", NOW))).toMatchObject({ sous: "Remboursé 5 CHF, erreur de notre part", reste: 1500 });
     expect(ligneFacture({ ...f, etat: "refusee" }, null, "test", NOW)).toMatchObject({ sous: "Refusée le 24.11", classe: "souci", reste: 0 });
-    const d = { id: "d", facture: f.id, montant: 6000, devise: "eur" as const, motif: "Rétractation", par: "admin1" };
+    const d = { id: "d", facture: f.id, montant: 6000, devise: "eur" as const, motif: "Rétractation", par: "admin1", etat: "attente" as const, accord: null, le: NOW };
     expect(blanc(ligneFacture(f, d, "test", NOW))).toMatchObject({ sous: "Remboursement de 60 € en attente de Thomas", classe: "ecart" });
+    expect(blanc(ligneFacture(f, { ...d, etat: "en_cours" }, "test", NOW))).toMatchObject({ sous: "Remboursement de 60 € en cours", classe: "ecart" });
+    // Une demande dont la facture n'est plus dans la liste lue : sa ligne à elle.
+    expect(blanc(ligneDemande({ ...d, facture: "in_ancienne" }, "test", NOW))).toMatchObject({ id: "in_ancienne", montant: "60 €", sous: "Rétractation, en attente de Thomas", reste: 0 });
     expect(factureStripe("in_x", "coupe")).toBeNull();
   });
 
@@ -131,6 +165,10 @@ describe("la vue de l'argent d'un titulaire (toile v282)", () => {
     expect(a.factures).toHaveLength(1);
     expect(JSON.stringify(a)).not.toContain("invoice.stripe.com");
     expect(lireArgent({ factures: null }).factures).toBeNull();
+  });
+
+  it("les nombres comme les prix : l'espace fine pour les milliers", () => {
+    expect(blanc([nombre(2000), nombre(4500), nombre(400), nombre(1000000)])).toEqual(["2 000", "4 500", "400", "1 000 000"]);
   });
 
   it("le montant tapé et le motif", () => {
@@ -152,6 +190,7 @@ describe("les gestes de l'argent d'un titulaire", () => {
   it("offrir des crédits : à tarifs.regler pour qui voit les clones ; 50, 100 ou 500, un motif, une clé ; au journal", async () => {
     expect((await offrir("finance", { credits: 100, motif: "Panne du 30.11", cle: cle() })).statut).toBe(403); // ne voit pas les clones
     expect((await offrir("exploitant", { credits: 100, motif: "Panne du 30.11", cle: cle() })).statut).toBe(403); // pas tarifs.regler
+    expect((await offrir("limite", { credits: 100, motif: "Panne du 30.11", cle: cle() })).statut).toBe(403); // un périmètre limité
     expect((await offrir("admin1", { credits: 100, motif: " ", cle: cle() })).statut).toBe(400);
     expect((await offrir("admin1", { credits: 70, motif: "Panne", cle: cle() })).statut).toBe(400);
     expect((await offrir("admin1", { credits: 100, motif: "Panne" })).statut).toBe(400);
@@ -184,6 +223,7 @@ describe("les gestes de l'argent d'un titulaire", () => {
     expect((await remb("admin1", { montant: "5", facture: "in_inconnue" })).statut).toBe(404);
     expect((await remb("admin1", { montant: "5", facture: "in_refusee" })).statut).toBe(409);
     expect((await remb("exploitant", { montant: "5" })).statut).toBe(403);
+    expect((await remb("limite", { montant: "5" })).statut).toBe(403);
     expect(vers("/interne/admin/rembourser")).toEqual([]);
     // La porte qui refuse au dernier moment (un autre remboursement entre-temps) : sa raison, dite dans les mots de la console.
     porte.surcharge = { chemin: "/interne/admin/rembourser", reponse: Response.json({ erreur: "montant au-delà du payé", reste: 300 }, { status: 409 }) };
@@ -221,14 +261,75 @@ describe("les gestes de l'argent d'un titulaire", () => {
     expect(vers("/interne/admin/rembourser")).toEqual([]);
   });
 
-  it("l'accord qui échoue à la porte rend la demande, qui attend encore", async () => {
+  it("l'accord dont la réponse se perd reste en cours, et se reprend avec la même clé ; un refus net de Stripe rend l'attente", async () => {
     await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "60", motif: "Rétractation", cle: cle() }, { id: ID });
-    const [d] = await remboursementsDepuis(etat.db, "2000-01-01T00:00:00.000Z");
-    porte.surcharge = { chemin: "/interne/admin/rembourser", reponse: new Response(null, { status: 502 }) };
-    expect((await appeler(decider, "thomas", { geste: "accorder" }, { id: ID, demande: d.id })).statut).toBe(502);
-    expect((await remboursementsDepuis(etat.db, "2000-01-01T00:00:00.000Z"))[0]).toMatchObject({ etat: "attente" });
-    porte.surcharge = null;
-    expect((await appeler(decider, "thomas", { geste: "accorder" }, { id: ID, demande: d.id })).statut).toBe(200);
+    const [d] = await lignes();
+    porte.perdre = true;
+    expect((await decide("thomas", "accorder", d.id)).statut).toBe(502);
+    expect((await lignes())[0]).toMatchObject({ etat: "en_cours", accord: "thomas" });
+    // En cours, plus de refus possible (l'argent a peut-être déjà été rendu) ; seul un autre superadmin la reprend.
+    expect((await decide("admin1", "refuser", d.id)).statut).toBe(409);
+    expect((await decide("admin1", "reprendre", d.id)).statut).toBe(403);
+    porte.perdre = false;
+    expect((await decide("chef", "reprendre", d.id)).statut).toBe(200);
+    expect((await lignes())[0]).toMatchObject({ etat: "fait" });
+    expect(Object.keys(porte.avoirs)).toEqual([d.id]); // un seul avoir
+    // Une autre demande que Stripe refuse : elle revient en attente, à refuser ensuite.
+    await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "60", motif: "Rétractation", cle: cle() }, { id: ID });
+    const autre = (await lignes()).find((x) => x.etat === "attente")!;
+    porte.refusStripe = true;
+    const r = await decide("thomas", "accorder", autre.id);
+    expect([r.statut, r.corps?.erreur]).toEqual([409, TAC.refuseParStripe]);
+    expect((await lignes()).find((x) => x.id === autre.id)).toMatchObject({ etat: "attente", accord: null });
+  });
+
+  it("jusqu'à 50 : une réponse perdue laisse la ligne en cours ; la même clé rejouée rend le même avoir et la note faite", async () => {
+    const k = cle();
+    porte.perdre = true;
+    expect((await remb("admin1", { montant: "20", cle: k })).statut).toBe(502);
+    expect(await lignes()).toEqual([expect.objectContaining({ id: k, etat: "en_cours" })]);
+    porte.perdre = false;
+    // Toute la facture est déjà rendue : la console ne refuse pas, la porte rend l'avoir fait sous cette clé.
+    expect((await remb("admin1", { montant: "20", cle: k })).corps).toEqual({ fait: true, montant: 2000, devise: "chf" });
+    expect(await lignes()).toEqual([expect.objectContaining({ id: k, etat: "fait", montant: 2000 })]);
+    expect(Object.keys(porte.avoirs)).toEqual([k]);
+    // La même clé avec un autre montant : refusée, rien ne change.
+    const autre = await remb("admin1", { montant: "15", cle: k });
+    expect([autre.statut, autre.corps?.erreur]).toEqual([409, TAC.montantChange]);
+  });
+
+  it("jusqu'à 50 : une ligne en cours dont la fenêtre est fermée se reprend du « … » ; une autre ne s'ouvre pas sur la même facture", async () => {
+    porte.perdre = true;
+    await remb("admin1", { montant: "10" });
+    porte.perdre = false;
+    const [l] = await lignes();
+    expect((await remb("chef", { montant: "5" })).statut).toBe(409);
+    expect((await decide("admin1", "reprendre", l.id)).statut).toBe(200);
+    expect((await lignes())[0]).toMatchObject({ etat: "fait", accord: null });
+  });
+
+  it("le seuil de 50 vaut pour la facture : 50 tout de suite, puis tout le reste attend Thomas ; 50,01 d'un coup aussi", async () => {
+    expect((await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "50", motif: "Rétractation", cle: cle() }, { id: ID })).corps).toMatchObject({ fait: true });
+    expect((await appeler(rembourser, "admin1", { facture: "in_grosse", montant: "1", motif: "Rétractation", cle: cle() }, { id: ID })).corps).toMatchObject({ fait: false });
+    porte.factures.push(facture({ id: "in_autre", montant: 19900 }));
+    expect((await appeler(rembourser, "admin1", { facture: "in_autre", montant: "50,01", motif: "Rétractation", cle: cle() }, { id: ID })).corps).toMatchObject({ fait: false });
+    expect((await lignes()).filter((x) => x.etat === "attente")).toHaveLength(2);
+  });
+
+  it("deux demandes au même instant sur la même facture : une seule passe", async () => {
+    const [x, y] = await Promise.all([
+      appeler(rembourser, "admin1", { facture: "in_grosse", montant: "60", motif: "Rétractation", cle: cle() }, { id: ID }),
+      appeler(rembourser, "chef", { facture: "in_grosse", montant: "70", motif: "Rétractation", cle: cle() }, { id: ID }),
+    ]);
+    expect([x.statut, y.statut].sort()).toEqual([200, 409]);
+    expect(await lignes()).toHaveLength(1);
+  });
+
+  it("un refus net de Stripe jusqu'à 50 : dit dans les mots de la console, la ligne retirée", async () => {
+    porte.refusStripe = true;
+    const r = await remb("admin1", { montant: "5" });
+    expect([r.statut, r.corps?.erreur]).toEqual([409, TAC.refuseParStripe]);
+    expect(await lignes()).toEqual([]);
   });
 
   it("le portail : une session de Stripe seulement, à tarifs.regler ; noté sans l'adresse", async () => {

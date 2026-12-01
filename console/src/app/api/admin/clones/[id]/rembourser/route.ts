@@ -1,5 +1,4 @@
-import { exiger } from "@/lib/admin/acces";
-import { lireCle, rembourserClone } from "@/lib/admin/argent-clones";
+import { exigerArgent, lireCle, rembourserClone } from "@/lib/admin/argent-clones";
 import { lireMotif } from "@/lib/admin/argent-clones-vue";
 import { estObjet } from "@/lib/admin/champs";
 import { identifiant } from "@/lib/admin/clones";
@@ -8,9 +7,9 @@ import { TAC } from "@/lib/admin/textes-argent-clones";
 import { TCA } from "@/lib/admin/textes-clones";
 import { Refus } from "@/lib/agents";
 
-// Rembourser une facture d'un titulaire (lot 3 de l'audit, 3.6 ; Q2 : toujours un avoir de Stripe, motif obligatoire) :
-// jusqu'à 50, tout de suite ; au-delà, une demande qui attend l'accord de Thomas. À tarifs.regler, pour qui voit les clones.
-// Le montant, la facture et le motif au journal.
+// Rembourser une facture d'un titulaire (lot 3 de l'audit, 3.6 ; Q2 : toujours un avoir de Stripe, motif obligatoire) : jusqu'à
+// 50 rendus sur la facture, tout de suite ; au-delà, une demande qui attend l'accord de Thomas. Les gestes de l'argent :
+// tarifs.regler sur un périmètre complet, pour qui voit les clones. Le montant, la facture et le motif au journal.
 export const POST = garde(
   {
     droit: "tarifs.regler",
@@ -19,7 +18,7 @@ export const POST = garde(
     detail: (c) => (estObjet(c) ? { facture: c.facture, montant: c.montant, motif: c.motif, autre: c.autre } : null),
   },
   async ({ acces, params, corps, db, preciser }) => {
-    exiger(acces, "clones.voir");
+    exigerArgent(acces);
     const id = identifiant(params.id);
     if (!id) throw new Refus(400, TCA.identifiantInvalide);
     const c = estObjet(corps) ? corps : {};

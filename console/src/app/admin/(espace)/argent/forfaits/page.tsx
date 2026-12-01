@@ -6,7 +6,7 @@ import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { FormAbonnement, FormRecharge } from "../../payants/forfaits/abonnement";
 import { FormCatalogue } from "../../payants/forfaits/catalogue";
-import { DossierArgent, SansAtelier } from "../cadre";
+import { DossierArgent } from "../cadre";
 import { ForfaitsClones } from "../clones";
 
 // Le dossier des forfaits (couts.voir pour le lire, toile Console MEGGA, C-Argent) : chaque forfait, son prix, ses
@@ -19,7 +19,16 @@ const LIGNE = "grid min-h-11 grid-cols-[minmax(0,1fr)_120px_130px_80px] items-ce
 export default async function PageForfaits() {
   const a = await gardePage("couts.voir");
   const [lu, liste] = await Promise.all([ouRefus(atelier.payants()), ouRefus(atelier.clients())]);
-  if (lu instanceof RefusChamps) return <SansAtelier message={lu.message} />;
+  // L'atelier muet : la liste le dit (et ce dossier, sur un cadre étroit) ; les offres des clones, qui n'en dépendent pas, restent.
+  if (lu instanceof RefusChamps)
+    return (
+      <DossierArgent icone="forfait" nom={TA.forfaits} sous="" niveau="h1">
+        <div className="hidden @max-[1000px]:block">
+          <Bandeau>{lu.message}</Bandeau>
+        </div>
+        <ForfaitsClones a={a} />
+      </DossierArgent>
+    );
   const v = bornerPayants(a, lu);
   const c = v.catalogue;
   const regle = peut(a, "tarifs.regler");

@@ -91,6 +91,11 @@ export const TABLES: readonly Table[] = [
   t("admin_semis", ["nom"], textes("nom")),
   t("clone_compte", ["utilisateur"], textes("utilisateur", "titulaire", "zone", "cree_le")),
   t("admin_clone_relance", ["titulaire"], textes("titulaire", "demande_par", "demande_le")),
+  // Les remboursements des clones par l'équipe (lot 3 de l'audit, 3.6, lib/admin/argent-clones.ts).
+  t("admin_clone_remboursement", ["id"], [
+    ...textes("id", "titulaire", "facture"), ["montant", "entier"],
+    ...textes("devise", "motif", "demande_par", "demande_le", "etat", "accord_par", "fait_le", "avoir"),
+  ]),
   t("clone_code", ["courriel"], [...textes("courriel", "empreinte", "expire_le"), ["essais", "entier"]]),
   // Sans clé primaire dans le code de la console (clone-code.ts) : deux demandes identiques au même instant sont deux lignes.
   t("clone_demande", [], textes("adresse", "le")),
