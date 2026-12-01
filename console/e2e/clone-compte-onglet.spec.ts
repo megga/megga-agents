@@ -113,7 +113,7 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   await expect(champ).toBeVisible();
   await conversation.waitForLoadState("networkidle");
 
-  // Camille se connecte dans un troisième onglet : le cookie devient le sien, pour tous les onglets. Puis elle prouve son
+  // Camille se connecte dans un cinquième onglet : le cookie devient le sien, pour tous les onglets. Puis elle prouve son
   // identité par un code reçu par e-mail : sans la garde, rien ne retiendrait plus un geste sur son compte.
   await page.context().clearCookies({ name: /session/ });
   const autre = await page.context().newPage();
@@ -168,6 +168,8 @@ test("les onglets restés sur Ondine, Camille connectée et prouvée ailleurs : 
   ]);
   expect(message.status()).toBe(401);
   await refuse(conversation);
+  // Rien n'est parti : le message est revenu au champ d'Ondine (sous la fenêtre, d'où la balise plutôt que son rôle).
+  await expect(conversation.locator('textarea[aria-label="Écrire à votre clone"]')).toHaveValue("Un message d'Ondine");
   const [relue] = await Promise.all([
     conversation.waitForResponse((x) => new URL(x.url()).pathname === "/api/clone/conversation"),
     conversation.getByRole("link", { name: "Se reconnecter" }).click(),

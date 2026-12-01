@@ -322,6 +322,7 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
 
   it("la preuve par clé : refusée pour un autre compte sous la session ; sans session, la clé connecte, rien d'autre ne passe", async () => {
     await expect(api().generatePasskeyAuthenticationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
     expect(await api().generatePasskeyAuthenticationOptions({ headers: entetes(camille.id) })).toMatchObject({ challenge: expect.any(String) });
     // Sans session (fermée, ou illisible), l'en-tête suffit à refuser : jamais une session relue plus loin, ni le témoin d'une
     // connexion en cours d'un autre compte (un code de la double authentification). La clé d'accès, elle, connecte.
@@ -329,6 +330,9 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
     await expect(api().verifyTOTP({ body: { code: "000000" }, headers: sansSession })).rejects.toMatchObject(refus);
     await expect(api().listSessions({ headers: sansSession })).rejects.toMatchObject(refus);
     expect(await api().generatePasskeyAuthenticationOptions({ headers: sansSession })).toMatchObject({ challenge: expect.any(String) });
+    // La vérification de la clé aussi : elle échoue ici pour d'autres raisons (pas de défi), jamais par la garde.
+    const verification = (await api().verifyPasskeyAuthentication({ body: { response: {} }, headers: sansSession }).catch((e: unknown) => e)) as { body?: { code?: string } };
+    expect(verification?.body?.code).not.toBe(AUTRE_COMPTE);
   });
 
   it("la vérification du mot de passe n'est jamais servie : elle contournerait les 5 essais par heure", async () => {

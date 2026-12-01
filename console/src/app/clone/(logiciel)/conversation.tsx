@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
-import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
+import { garderSaisie, Panne, SAISIE_GARDEE, saisieDe } from "@/components/clone/etats";
 import { COLONNE, CloneEcrit, FIL, MessageClone, MessageMoi, Saisie } from "@/components/clone/fil";
 import { VisageClone } from "@/components/clone/mascotte";
 import { type CarteConnexion, cartesConnexion, type ServeurOutils } from "@/lib/clone-outils";
@@ -17,20 +17,6 @@ import { lireJson } from "./gestes";
 
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
-
-/**
- * Le message gardé dans l'onglet (SAISIE_GARDEE), seulement s'il est de ce compte : resté sur A quand B s'est connecté, puis
- * « Se reconnecter », l'onglet ouvre la conversation de B, qui ne reprend jamais le texte de A. Illisible, rien.
- */
-function saisieDe(utilisateur: string): string | null {
-  try {
-    const g = JSON.parse(sessionStorage.getItem(SAISIE_GARDEE) ?? "null") as { utilisateur?: unknown; texte?: unknown } | null;
-    return g?.utilisateur === utilisateur && typeof g.texte === "string" ? g.texte : null;
-  } catch {
-    return null;
-  }
-}
-const garderSaisie = (utilisateur: string, texte: string) => sessionStorage.setItem(SAISIE_GARDEE, JSON.stringify({ utilisateur, texte }));
 
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[] };
 

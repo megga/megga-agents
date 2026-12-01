@@ -24,7 +24,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
   return (
     <>
       <EnTeteConversation />
-      {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation retour={retourOutils} service={serviceRetour} utilisateur={e.utilisateur} />}
+      {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation key={e.utilisateur} retour={retourOutils} service={serviceRetour} utilisateur={e.utilisateur} />}
     </>
   );
 }
