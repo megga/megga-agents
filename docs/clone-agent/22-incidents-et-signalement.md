@@ -42,12 +42,13 @@ Ne jamais effacer de journaux ni de données pendant un incident : ce sont les p
 
 1. **Le périmètre** : quels titulaires, quelles données (classe A, B, C de 12), quelle période, quel chemin. Les instances sont isolées : un incident est d'abord celui d'un titulaire, sauf faille de la porte, de la passerelle, du relais ou d'une clé commune.
 2. **Le risque pour les personnes** (les titulaires, et les tiers dont les mails sont lus) : faible, ou élevé (données de classe A, envoi au nom du titulaire, identifiants).
-3. **La notification à l'autorité**, dans les 72 heures après en avoir eu connaissance, sauf si le risque est improbable :
-   - **en Suisse** (nLPD, article 24, « dans les meilleurs délais », dès qu'un risque élevé est probable) : le Préposé fédéral à la protection des données et à la transparence (PFPDT), par son portail de notification en ligne (databreach.edoeb.admin.ch) ;
-   - **dans l'Espace économique européen** (RGPD, article 33 : l'Union, l'Islande, le Liechtenstein, la Norvège) : MEGGA n'y est pas établie, donc pas de guichet unique, et le représentant (article 27) n'en ouvre pas. La violation se notifie à l'autorité de chaque État où résident des personnes concernées, chacune par son propre formulaire (lignes directrices 9/2022 du CEPD, version 2.0 du 28.03.2023), le représentant en copie une fois désigné. En Allemagne, l'autorité est celle du Land ;
-   - les pays touchés se lisent dans l'annuaire (le pays de chaque titulaire) ; la liste des autorités et de leurs formulaires est celle du site du CEPD (edpb.europa.eu, « Members »).
+3. **La notification à l'autorité** :
+   - **en Suisse** (nLPD, article 24, alinéa 1) : dans les meilleurs délais, quand la violation entraîne vraisemblablement un risque élevé ; au Préposé fédéral à la protection des données et à la transparence (PFPDT), par son portail de notification en ligne (databreach.edoeb.admin.ch) ;
+   - **dans l'Espace économique européen** (RGPD, article 33 : l'Union, l'Islande, le Liechtenstein, la Norvège) : dans les 72 heures après en avoir eu connaissance, sauf si un risque pour les personnes est improbable. MEGGA n'y est pas établie, donc pas de guichet unique, et le représentant (article 27) n'en ouvre pas. La violation se notifie à l'autorité de chaque État où résident des personnes concernées, chacune par son propre formulaire (lignes directrices 9/2022 du CEPD, version 2.0 du 28.03.2023), le représentant en copie une fois désigné. En Allemagne, l'autorité est celle du Land ;
+   - les pays touchés : ceux des titulaires, lus dans l'annuaire, et ceux des tiers touchés (leurs correspondants), que l'annuaire ne connaît pas, estimés d'après les données touchées ; dans le doute, ces autorités aussi ;
+   - les autorités : leurs coordonnées sur le site du CEPD (edpb.europa.eu, « Members ») ; chaque formulaire est sur le site de son autorité ; pour l'Allemagne, la liste des autorités des Länder donnée par le BfDI (bfdi.bund.de). Les formulaires des pays ouverts sont relevés avant l'ouverture (§ 8), pas pendant les 72 heures.
    - Une notification incomplète vaut mieux qu'une notification tardive : elle se complète ensuite.
-4. **L'information des personnes** concernées, si le risque est élevé (RGPD, article 34 ; nLPD, article 24.4) : les titulaires, et les tiers dont les mails sont touchés quand on peut les joindre, sinon par une information publique :
+4. **L'information des personnes** concernées, selon le RGPD (article 34) si le risque est élevé, selon la nLPD (article 24, alinéa 4) quand c'est nécessaire à leur protection ou que le PFPDT l'exige : les titulaires, et les tiers dont les mails sont touchés quand on peut les joindre, sinon par une information publique :
    - une notification dans l'app, et un e-mail par la console ;
    - ce qui s'est passé, ce qui est touché, ce que MEGGA a fait, ce qu'il peut faire (changer un mot de passe, retirer un accès chez Google), à qui écrire ;
    - en mots simples, sans jargon et sans nom de modèle.
@@ -60,7 +61,9 @@ Ne jamais effacer de journaux ni de données pendant un incident : ce sont les p
 
 **À l'autorité** (RGPD, article 33.3 ; nLPD, article 24) : qui est MEGGA (MEGGA Inc., 584 Castro St, Ste 4108, San Francisco, CA 94114, États-Unis ; support@megga.ai ; le représentant en Suisse, et dans l'Union une fois désigné) ; ce qui s'est passé, quand, et quand MEGGA l'a appris ; les catégories et le nombre approximatif des personnes et des données touchées ; les conséquences probables ; les mesures prises ou prévues, pour arrêter et pour réparer ; ce qui manque encore, et quand il viendra.
 
-**Aux titulaires touchés** (RGPD, article 34 ; dans l'app et par e-mail) : ce qui s'est passé, en deux phrases ; ce qui est touché chez eux ; ce que MEGGA a fait ; ce qu'ils peuvent faire (changer leur mot de passe, retirer l'accès chez Google ou Microsoft, vérifier leur Journal) ; à qui écrire : support@megga.ai.
+**Aux titulaires touchés** (RGPD, article 34 ; nLPD, article 24, alinéa 4 ; dans l'app et par e-mail) : ce qui s'est passé, en deux phrases ; ce qui est touché chez eux ; ce que MEGGA a fait ; ce qu'ils peuvent faire (changer leur mot de passe, retirer l'accès chez Google ou Microsoft, vérifier leur Journal) ; à qui écrire : support@megga.ai.
+
+**Aux tiers touchés, ou au public** quand on ne peut pas les joindre un à un (RGPD, article 34.3.c) : la même chose, en termes généraux ; ce qu'ils peuvent faire de leur côté ; à qui écrire : support@megga.ai.
 
 ## 5. Après : réparer, apprendre
 
@@ -103,6 +106,7 @@ Une page publique, les mentions légales du site (megga.ai/mentions-legales/, §
 | La page publique de la politique (§ 7), puis `SECURITE_POLITIQUE` | lot 1 de l'audit | la page : megga.ai/mentions-legales/#4-signaler-une-faille (mentions légales, § 4, PR 312) ; `SECURITE_POLITIQUE` posée dans `clone/wrangler.jsonc` (PR 314), à fusionner après le déploiement du site et le retrait de la redirection de megga.ai, pour ne jamais pointer vers une page absente |
 | L'autorité, le formulaire, les textes types (§ 4 et § 4 bis) | MEGGA, sans juriste (Q4) | fait (01.12.2026) |
 | Le représentant dans l'Union (RGPD, article 27) | Julien | à désigner, par un service de représentation |
+| Les formulaires de notification des autorités des pays ouverts (EEE, Suisse ; les Länder pour l'Allemagne), relevés hors de l'urgence (§ 4) | Thomas, Julien | à faire |
 | Les numéros d'astreinte des deux associés, hors du dépôt | Thomas, Julien | à faire |
 | Le registre des violations, hors du dépôt | Thomas | à faire |
 | L'exercice sur table (§ 6) | Thomas, Julien | à faire |
