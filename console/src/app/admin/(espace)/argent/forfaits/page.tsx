@@ -7,6 +7,7 @@ import { TA } from "@/lib/admin/textes";
 import { FormAbonnement, FormRecharge } from "../../payants/forfaits/abonnement";
 import { FormCatalogue } from "../../payants/forfaits/catalogue";
 import { DossierArgent, SansAtelier } from "../cadre";
+import { ForfaitsClones } from "../clones";
 
 // Le dossier des forfaits (couts.voir pour le lire, toile Console MEGGA, C-Argent) : chaque forfait, son prix, ses
 // conversations, ses abonnés, sa recharge. Le catalogue se règle avec tarifs.regler sur un périmètre complet ; l'abonnement
@@ -59,6 +60,7 @@ export default async function PageForfaits() {
           <FormRecharge clients={clients} />
         </>
       )}
+      <ForfaitsClones a={a} />
     </DossierArgent>
   );
 }
