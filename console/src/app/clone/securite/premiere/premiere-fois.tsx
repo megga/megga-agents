@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useAvecPreuve } from "@/components/clone/avec-preuve";
 import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { Actions, BOUTON2, Erreur } from "@/components/clone/entree-styles";
@@ -28,7 +28,7 @@ export function PremiereFois({ motDePasse = true, utilisateur }: { motDePasse?: 
   const router = useRouter();
   // Hors du logiciel, l'écran dit lui-même le compte de l'onglet : la clé, l'application et la preuve n'agissent que sur lui
   // (components/clone/compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // L'onboarding d'abord (lot 6) : il mène lui-même au logiciel quand il est déjà fini.
   const allerAuClone = () => {
     router.replace("/clone/premiers-pas");

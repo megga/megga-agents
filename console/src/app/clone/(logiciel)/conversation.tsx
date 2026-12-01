@@ -18,6 +18,20 @@ import { lireJson } from "./gestes";
 /** Le message refusé revient au champ, avant ce qui a été tapé depuis : rien ne se perd, rien ne s'écrase. */
 const rendu = (avant: string, t: string) => (avant.trim() && avant.trim() !== t ? `${t}\n\n${avant}` : t);
 
+/**
+ * Le message gardé dans l'onglet (SAISIE_GARDEE), seulement s'il est de ce compte : resté sur A quand B s'est connecté, puis
+ * « Se reconnecter », l'onglet ouvre la conversation de B, qui ne reprend jamais le texte de A. Illisible, rien.
+ */
+function saisieDe(utilisateur: string): string | null {
+  try {
+    const g = JSON.parse(sessionStorage.getItem(SAISIE_GARDEE) ?? "null") as { utilisateur?: unknown; texte?: unknown } | null;
+    return g?.utilisateur === utilisateur && typeof g.texte === "string" ? g.texte : null;
+  } catch {
+    return null;
+  }
+}
+const garderSaisie = (utilisateur: string, texte: string) => sessionStorage.setItem(SAISIE_GARDEE, JSON.stringify({ utilisateur, texte }));
+
 type Echange = { id: number | string; auteur: "titulaire" | "clone"; texte: string; cartes?: CarteConnexion[] };
 
 /**
@@ -43,9 +57,10 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 
 /**
  * retour : le retour de l'écran de connexion d'une application, partie de sa carte dans la conversation ; service : cette
- * carte, où le retour s'affiche (sinon, sous la conversation).
+ * carte, où le retour s'affiche (sinon, sous la conversation) ; utilisateur : le compte de la page, à qui le message gardé
+ * appartient.
  */
-export function Conversation({ retour = null, service = null }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null }) {
+export function Conversation({ retour = null, service = null, utilisateur }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; utilisateur: string }) {
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
@@ -96,14 +111,10 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
       setCharge(true);
       // Le message en cours avant une session expirée ou un rechargement revient au champ. La clé reste : l'effet qui suit la
       // réécrit dès que la conversation est chargée (un retour sur la conversation la relit sans la perdre).
-      try {
-        const garde = sessionStorage.getItem(SAISIE_GARDEE);
-        if (garde) setTexte((t) => t || garde);
-      } catch {
-        // le stockage refusé : rien à reprendre
-      }
+      const garde = saisieDe(utilisateur);
+      if (garde) setTexte((t) => t || garde);
     });
-  }, []);
+  }, [utilisateur]);
 
   useEffect(() => {
     charger();
@@ -115,12 +126,12 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
   useEffect(() => {
     if (!charge) return;
     try {
-      if (texte) sessionStorage.setItem(SAISIE_GARDEE, texte);
+      if (texte) garderSaisie(utilisateur, texte);
       else sessionStorage.removeItem(SAISIE_GARDEE);
     } catch {
       // le stockage refusé : le texte reste au moins dans le champ
     }
-  }, [texte, charge]);
+  }, [texte, charge, utilisateur]);
 
   useLayoutEffect(() => {
     const d = defile.current;
@@ -228,7 +239,7 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
       setTexte((avant) => rendu(avant, t));
       // Gardé tout de suite : la conversation peut être cachée (un autre écran ouvert), et son effet ne tourne plus.
       try {
-        if (!sessionStorage.getItem(SAISIE_GARDEE)) sessionStorage.setItem(SAISIE_GARDEE, t);
+        if (saisieDe(utilisateur) === null) garderSaisie(utilisateur, t);
       } catch {
         // le texte reste au moins dans le champ
       }

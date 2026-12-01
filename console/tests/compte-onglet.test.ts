@@ -320,6 +320,28 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
     expect(await vivante(camille.cookie)).toBe(true);
   });
 
+  it("la preuve par clé : refusée pour un autre compte sous la session ; sans session, la clé connecte, rien d'autre ne passe", async () => {
+    await expect(api().generatePasskeyAuthenticationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: entetes(camille.id) })).toMatchObject({ challenge: expect.any(String) });
+    // Sans session (fermée, ou illisible), l'en-tête suffit à refuser : jamais une session relue plus loin, ni le témoin d'une
+    // connexion en cours d'un autre compte (un code de la double authentification). La clé d'accès, elle, connecte.
+    const sansSession = new Headers({ [ENTETE_COMPTE]: ondine.id });
+    await expect(api().verifyTOTP({ body: { code: "000000" }, headers: sansSession })).rejects.toMatchObject(refus);
+    await expect(api().listSessions({ headers: sansSession })).rejects.toMatchObject(refus);
+    expect(await api().generatePasskeyAuthenticationOptions({ headers: sansSession })).toMatchObject({ challenge: expect.any(String) });
+  });
+
+  it("la vérification du mot de passe n'est jamais servie : elle contournerait les 5 essais par heure", async () => {
+    const r = await (etat.auth as A).handler(
+      new Request("http://localhost/api/auth/verify-password", {
+        method: "POST",
+        headers: { origin: "http://localhost", cookie: camille.cookie, "content-type": "application/json" },
+        body: JSON.stringify({ password: MOT_DE_PASSE }),
+      }),
+    );
+    expect(r.status).toBe(404);
+  });
+
   it("la lecture de la session reste ouverte, et sans en-tête, tout se passe comme avant", async () => {
     expect((await api().getSession({ headers: entetes(ondine.id) }))?.user.id).toBe(camille.id);
     expect(await api().listSessions({ headers: entetes(null) })).toHaveLength(1);

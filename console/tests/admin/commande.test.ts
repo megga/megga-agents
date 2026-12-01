@@ -71,7 +71,9 @@ function lancer(...args: string[]): { code: number; sortie: string; erreurs: str
   }
 }
 
-describe("npm run admin:inviter", () => {
+// Chaque essai lance la commande (un processus Node) une à cinq fois : jusqu'à 5,3 s sur la machine de la CI le 01.12.2026,
+// au-delà des 5 s par défaut de Vitest, d'où la limite du groupe.
+describe("npm run admin:inviter", { timeout: 30_000 }, () => {
   it("imprime le lien d'une invitation superadmin, et elle est en base", async () => {
     const r = lancer("Chef@Megga.test");
     expect(r.code).toBe(0);
@@ -138,8 +140,6 @@ describe("npm run admin:inviter", () => {
     }
   });
 
-  // Cinq lancements de la commande à la suite : plus de 5 s sur la machine de la CI (5,0 à 5,3 s le 01.12.2026, la limite par
-  // défaut de Vitest), d'où la sienne.
   it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", () => {
     for (const adresse of ["http://console.megga.ai", "http://127.0.0.1:80@exemple.test", "https://u:p@console.megga.ai", "ftp://console.megga.ai", "pas une adresse"]) {
       const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: adresse, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
@@ -150,7 +150,7 @@ describe("npm run admin:inviter", () => {
       expect(r.erreurs, adresse).toContain("une adresse https est attendue");
       expect(r.sortie, adresse).toBe("");
     }
-  }, 30_000);
+  });
 
   it("sans courriel, ou avec un courriel refusé : le message sur la sortie d'erreur, code 1", () => {
     const sans = lancer();

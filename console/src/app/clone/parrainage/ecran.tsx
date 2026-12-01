@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { lienParrainage, vueClone, type VueParrainageClone } from "@/lib/parrainage";
 import { TC } from "@/lib/textes-clone";
@@ -25,7 +25,7 @@ function Chiffre({ titre, valeur }: { titre: string; valeur: number | null }) {
 
 export function EcranParrainage({ initial, origine, utilisateur }: { initial: VueParrainageClone; origine: string | null; utilisateur: string }) {
   // Hors du logiciel, l'écran dit lui-même le compte de l'onglet : changer de code n'agit que sur lui (compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   const [vue, setVue] = useState(initial);
   const [geste, setGeste] = useState(false);
   const [note, setNote] = useState<string | null>(null);
