@@ -8,6 +8,7 @@ import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
 import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
+import * as argent from "./porte/argent";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
@@ -390,6 +391,15 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
     return reponse({ etat });
   }
+  // L'argent d'un titulaire pour l'équipe (lot 3 de l'audit, 3.6, src/porte/argent.ts) : le lire (abonnement, crédits,
+  // factures), rembourser une facture par un avoir, offrir des crédits, le lien de son portail de Stripe.
+  if (r.method === "GET" && chemin === "/interne/admin/argent") {
+    const a = await argent.lire(env, (new URL(r.url).searchParams.get("id") ?? "").slice(0, 64));
+    return a ? reponse(a) : erreur("titulaire introuvable", 404);
+  }
+  if (r.method === "POST" && chemin === "/interne/admin/rembourser") return reponse(await argent.rembourser(env, await lireCorps(r)));
+  if (r.method === "POST" && chemin === "/interne/admin/credits") return reponse(await argent.offrir(env, await lireCorps(r)));
+  if (r.method === "POST" && chemin === "/interne/admin/portail") return reponse(await argent.portail(env, texte((await lireCorps(r)).titulaire, "titulaire", 64)));
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
     const apres = (await lireCorps(r)).apres;
     return reponse(await admin.reenvelopper(env, typeof apres === "string" ? apres.slice(0, 64) : ""));

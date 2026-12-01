@@ -55,12 +55,12 @@ export class RefusPaiement extends Error {
 type Fiche = { id: string; zone: string; pays: string; empreinte_courriel: string; stripe_client: string | null; stripe_mode: string | null; abonnement: string | null };
 const COLONNES = "id, zone, pays, empreinte_courriel, stripe_client, stripe_mode, abonnement";
 
-const fiche = (env: Env, titulaire: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'actif'`).bind(titulaire).first<Fiche>();
+export const fiche = (env: Env, titulaire: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'actif'`).bind(titulaire).first<Fiche>();
 
 const ficheDuClient = (env: Env, client: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE stripe_client = ? AND etat = 'actif'`).bind(client).first<Fiche>();
 
 /** Le client et l'abonnement de Stripe du titulaire, seulement s'ils sont du mode de paiement qui vaut pour lui. */
-function idsDe(env: Env, f: Fiche): { client: string | null; abonnement: string | null } {
+export function idsDe(env: Env, f: Fiche): { client: string | null; abonnement: string | null } {
   const mode = modePaiement(env, f.id);
   return mode !== "coupe" && f.stripe_mode === mode ? { client: f.stripe_client, abonnement: f.abonnement } : { client: null, abonnement: null };
 }
@@ -71,7 +71,7 @@ function ouvert(env: Env, titulaire: string): "test" | "reel" {
   return m;
 }
 
-const console_ = (env: Env) => (env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
+export const console_ = (env: Env) => (env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
 const debutDuMois = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
 const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : null);
 

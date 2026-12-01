@@ -65,6 +65,17 @@ Avec la session du titulaire :
 
 `GET /paiement` dit aussi `periodeFin` (la fin de la période des crédits, le mois en cours d'un annuel), `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
 
+Avec la clé d'administration (la console de l'équipe, 3.6 ; `src/porte/argent.ts`), qui décide qui peut faire chaque geste, garde le motif et l'accord de Thomas au-delà de 50, et note chaque geste à son journal :
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /interne/admin/argent?id=…` | | `paiement`, `pays`, `stripe` (un client de Stripe dans le mode du titulaire), `abonnement` (comme `GET /paiement`, la jauge `credits` comprise), `factures` : les 24 dernières, payées ou refusées par la banque (`id`, `numero`, `montant` en centimes, `devise`, `etat` payee ou refusee, `le`, `credits` pour un achat, `rembourse`, `avoirs` avec leur `motif`, `url`), null si Stripe ne répond pas ; 404 titulaire introuvable |
+| `POST /interne/admin/rembourser` | `titulaire`, `facture` (`in_…`), `montant` (centimes), `motif`, `cle` (une par demande) | `avoir`, `montant`, `devise`, `le` : un avoir de Stripe remboursé, une fois par clé ; 404 facture d'un autre client ; 409 paiement fermé, facture non payée, ou montant au-delà de ce qui reste payé (`reste`) |
+| `POST /interne/admin/credits` | `titulaire`, `credits` (50, 100, 500), `cle` (une par fenêtre) | l'abonnement relu, `nouveau` : des crédits offerts qui ne périment pas, une fois par clé ; ni notification ni e-mail au titulaire (texte à écrire) |
+| `POST /interne/admin/portail` | `titulaire` | `url` du portail de Stripe du titulaire, à lui envoyer ; 409 paiement fermé ou sans client |
+
+L'avoir du titulaire porte le motif de l'équipe s'il est l'un de la toile (Double prélèvement, Erreur de notre part, Rétractation), sinon « Remboursement » ; le motif entier reste dans ses métadonnées (`usage` clone-remboursement).
+
 Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (ou `/clone/reglages/forfait` avec `depuis: "forfait"`). Les pannes de Stripe rendent 502 « paiement indisponible ».
 
 ## La mise en route (Julien)
@@ -79,5 +90,5 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 ## Ce qui reste
 
 - 3.3 à 3.5 : « Votre essai », Forfait et crédits (la ligne « Tout l'historique lu » quitte les offres, décision H), le logiciel qui attend.
-- 3.6 : l'argent des clones dans la console de l'équipe (toile v282).
+- 3.6 : l'argent des clones dans la console de l'équipe (toile v282) : la porte rend l'argent d'un titulaire, rembourse, offre des crédits et donne le lien du portail ; la console suit.
 - Un logo de MEGGA hébergé pour les e-mails (les images de `megga.ch/images/email/` ne répondent plus) : le nom s'écrit en lettres en attendant.

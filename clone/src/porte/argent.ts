@@ -1,0 +1,215 @@
+// L'argent d'un titulaire vu de l'équipe de MEGGA (lot 3 de l'audit, 3.6 ; toile v282, C-Clients, onglet Argent). La console
+// de l'équipe appelle ces gestes avec la clé d'administration (routes /interne/admin/…, index.ts) ; elle décide qui peut les
+// faire, garde le motif et l'accord de Thomas au-delà de 50, et note chaque geste à son journal. Ici :
+//  - lire : l'abonnement et les crédits de l'instance, les factures de Stripe et leurs avoirs (en lecture) ;
+//  - rembourser : un avoir de Stripe sur une facture payée, jamais au-delà de ce qui reste payé, une fois par clé ;
+//  - offrir des crédits : le geste commercial, des crédits qui ne périment pas, une fois par clé ;
+//  - le portail : un lien vers le portail de Stripe du titulaire, que l'équipe lui envoie.
+// Jamais de prix changé, de facture effacée ni de TVA touchée (Q2).
+
+import type { Env } from "../env";
+import { instanceDe } from "./instances";
+import { console_, fiche, idsDe, RefusPaiement } from "./paiement";
+import { configurationPortail, modePaiement, ouAbsent, PanneStripe, stripe } from "./stripe";
+
+/** Les crédits que l'équipe peut offrir d'un geste (toile : 50, 100 ou 500). */
+export const CREDITS_OFFERTS = [50, 100, 500] as const;
+
+/** Les motifs de la toile qui peuvent se lire sur l'avoir du titulaire ; un autre motif reste à MEGGA. */
+const MOTIFS_LISIBLES = new Set(["Double prélèvement", "Erreur de notre part", "Rétractation"]);
+
+/** Un avoir de Stripe sur une facture : son montant, sa date, son motif (celui de l'équipe, ou celui du remboursement automatique). */
+export type Avoir = { id: string; montant: number; le: number; motif: string | null };
+
+/** Une facture du titulaire, telle que l'équipe la lit : payée, ou refusée par la banque. */
+export type Facture = {
+  id: string;
+  numero: string | null;
+  /** En centimes : ce qui a été payé, ou ce qui était dû pour une facture refusée. */
+  montant: number;
+  devise: "chf" | "eur";
+  etat: "payee" | "refusee";
+  /** Le paiement, ou la facture refusée, en millisecondes. */
+  le: number;
+  /** Des crédits achetés (un paquet ou une tranche de l'usage), sinon null (l'abonnement). */
+  credits: number | null;
+  /** Ce qui a déjà été rendu, en centimes. */
+  rembourse: number;
+  avoirs: Avoir[];
+  /** La facture sur la page de Stripe. */
+  url: string | null;
+};
+
+type ObjetFacture = {
+  id: string;
+  number?: string | null;
+  status?: string;
+  amount_paid?: number;
+  amount_due?: number;
+  post_payment_credit_notes_amount?: number;
+  currency?: string;
+  created?: number;
+  attempt_count?: number;
+  status_transitions?: { paid_at?: number | null };
+  metadata?: Record<string, string>;
+  hosted_invoice_url?: string | null;
+  customer?: string | null;
+};
+
+type ObjetAvoir = {
+  id: string;
+  invoice?: string | { id: string } | null;
+  amount?: number;
+  created?: number;
+  status?: string;
+  memo?: string | null;
+  metadata?: Record<string, string>;
+  lines?: { data?: { description?: string | null }[] };
+};
+
+const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : 0);
+
+/**
+ * Les factures lisibles par l'équipe : payées (un montant), ou refusées par la banque (une tentative au moins). Les brouillons,
+ * les factures annulées (un achat de crédits refusé) et celles à zéro (l'essai) ne disent rien d'utile et ne s'affichent pas.
+ */
+export function lireFactures(factures: ObjetFacture[], avoirs: ObjetAvoir[]): Facture[] {
+  const parFacture = new Map<string, Avoir[]>();
+  for (const a of avoirs) {
+    const f = typeof a.invoice === "string" ? a.invoice : a.invoice?.id;
+    if (!f || a.status === "void") continue;
+    const motif = a.metadata?.motif || a.lines?.data?.[0]?.description || a.memo || null;
+    parFacture.set(f, [...(parFacture.get(f) ?? []), { id: a.id, montant: a.amount ?? 0, le: ms(a.created), motif }]);
+  }
+  const l: Facture[] = [];
+  for (const f of factures) {
+    const devise = f.currency === "chf" ? "chf" : f.currency === "eur" ? "eur" : null;
+    if (!devise) continue;
+    const payee = f.status === "paid" && (f.amount_paid ?? 0) > 0;
+    const refusee = (f.status === "open" || f.status === "uncollectible") && (f.attempt_count ?? 0) > 0 && (f.amount_due ?? 0) > 0;
+    if (!payee && !refusee) continue;
+    const credits = f.metadata?.usage === "clone-credits" ? Number(f.metadata.credits) : NaN;
+    l.push({
+      id: f.id,
+      numero: f.number ?? null,
+      montant: payee ? f.amount_paid! : f.amount_due!,
+      devise,
+      etat: payee ? "payee" : "refusee",
+      le: (payee ? ms(f.status_transitions?.paid_at) : 0) || ms(f.created),
+      credits: Number.isInteger(credits) && credits > 0 ? credits : null,
+      rembourse: f.post_payment_credit_notes_amount ?? 0,
+      avoirs: (parFacture.get(f.id) ?? []).sort((x, y) => x.le - y.le),
+      url: f.hosted_invoice_url ?? null,
+    });
+  }
+  return l.sort((x, y) => y.le - x.le);
+}
+
+/**
+ * L'argent d'un titulaire : le mode du paiement, l'abonnement et les crédits de l'instance (sa jauge), et ses factures chez
+ * Stripe (les 24 dernières, avec leurs avoirs). null : titulaire introuvable. Les factures valent null quand Stripe ne répond
+ * pas (le reste se lit quand même), une liste vide sans client de Stripe dans le mode du titulaire.
+ */
+export async function lire(env: Env, titulaire: string) {
+  const f = await fiche(env, titulaire);
+  if (!f) return null;
+  const mode = modePaiement(env, f.id);
+  const moi = await instanceDe(env, f.id, f.zone);
+  const abonnement = await moi.abonnement();
+  const { client } = idsDe(env, f);
+  let factures: Facture[] | null = [];
+  if (mode !== "coupe" && client) {
+    try {
+      const [fs, as] = await Promise.all([
+        stripe<{ data: ObjetFacture[] }>(env, "GET", "/v1/invoices", { customer: client, limit: 24 }),
+        stripe<{ data: ObjetAvoir[] }>(env, "GET", "/v1/credit_notes", { customer: client, limit: 100 }),
+      ]);
+      factures = lireFactures(fs.data, as.data);
+    } catch (e) {
+      if (!(e instanceof PanneStripe)) throw e;
+      console.log(JSON.stringify({ porte: "argent-factures-en-panne", statut: e.statut }));
+      factures = null;
+    }
+  }
+  return { titulaire: f.id, pays: f.pays, paiement: mode, stripe: mode !== "coupe" && !!client, abonnement, factures };
+}
+
+const FACTURE = /^in_\w{1,200}$/;
+const CLE = /^[\w-]{16,80}$/;
+
+/**
+ * Rembourser une facture payée (Q2 : toujours par un avoir de Stripe, motif obligatoire). Le montant en centimes, jamais
+ * au-delà de ce qui reste payé ; la clé du geste (une par demande de la console) fait d'un geste rejoué le même avoir. Le motif
+ * de l'équipe est gardé dans les métadonnées ; l'avoir du titulaire ne lit qu'un des motifs de la toile, sinon
+ * « Remboursement ». L'accord de Thomas au-delà de 50 est vérifié par la console, avant.
+ */
+export async function rembourser(env: Env, c: Record<string, unknown>) {
+  const titulaire = typeof c.titulaire === "string" ? c.titulaire.trim().slice(0, 64) : "";
+  const facture = typeof c.facture === "string" && FACTURE.test(c.facture) ? c.facture : null;
+  const montant = c.montant;
+  const motif = typeof c.motif === "string" ? c.motif.trim() : "";
+  if (!titulaire) throw new RefusPaiement("titulaire attendu");
+  if (!facture) throw new RefusPaiement("facture attendue");
+  if (typeof montant !== "number" || !Number.isInteger(montant) || montant <= 0 || montant > 100_000_000) throw new RefusPaiement("montant : des centimes");
+  if (!motif || motif.length > 200) throw new RefusPaiement("motif attendu");
+  if (typeof c.cle !== "string" || !CLE.test(c.cle)) throw new RefusPaiement("cle : la clé du remboursement", 400, { champ: "cle" });
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  if (modePaiement(env, f.id) === "coupe") throw new RefusPaiement("paiement fermé", 409);
+  const { client } = idsDe(env, f);
+  const lue = client ? await ouAbsent(() => stripe<ObjetFacture>(env, "GET", `/v1/invoices/${encodeURIComponent(facture)}`)) : null;
+  // Une facture d'un autre client (d'un autre titulaire, ou d'une agence sur le même compte) n'existe pas ici.
+  if (!lue || lue.customer !== client) throw new RefusPaiement("facture introuvable", 404);
+  if (lue.status !== "paid") throw new RefusPaiement("facture non payée", 409);
+  const libre = (lue.amount_paid ?? 0) - (lue.post_payment_credit_notes_amount ?? 0);
+  if (montant > libre) throw new RefusPaiement("montant au-delà du payé", 409, { reste: Math.max(0, libre) });
+  const avoir = await stripe<{ id: string; amount?: number; created?: number }>(
+    env,
+    "POST",
+    "/v1/credit_notes",
+    {
+      invoice: facture,
+      "lines[0][type]": "custom_line_item",
+      "lines[0][description]": MOTIFS_LISIBLES.has(motif) ? motif : "Remboursement",
+      "lines[0][quantity]": 1,
+      "lines[0][unit_amount]": montant,
+      refund_amount: montant,
+      ...(motif === "Double prélèvement" ? { reason: "duplicate" } : {}),
+      "metadata[usage]": "clone-remboursement",
+      "metadata[motif]": motif,
+    },
+    `clone-avoir-equipe-${c.cle}`,
+  );
+  return { avoir: avoir.id, montant, devise: lue.currency === "chf" ? "chf" : "eur", le: ms(avoir.created) || Date.now() };
+}
+
+/**
+ * Offrir des crédits (le geste commercial de la toile) : 50, 100 ou 500, qui ne périment pas et servent après ceux du mois ;
+ * une fois par clé (une par fenêtre de la console). Rend la jauge relue et si le don est nouveau.
+ */
+export async function offrir(env: Env, c: Record<string, unknown>) {
+  const titulaire = typeof c.titulaire === "string" ? c.titulaire.trim().slice(0, 64) : "";
+  if (!titulaire) throw new RefusPaiement("titulaire attendu");
+  const credits = c.credits;
+  if (!CREDITS_OFFERTS.includes(credits as (typeof CREDITS_OFFERTS)[number])) throw new RefusPaiement("crédits : 50, 100 ou 500");
+  if (typeof c.cle !== "string" || !CLE.test(c.cle)) throw new RefusPaiement("cle : la clé du don", 400, { champ: "cle" });
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  return (await instanceDe(env, f.id, f.zone)).offrirCreditsEquipe(c.cle, credits as number);
+}
+
+/** Le lien du portail de Stripe du titulaire, que l'équipe lui envoie (sa carte, ses factures, son offre). */
+export async function portail(env: Env, titulaire: string): Promise<{ url: string }> {
+  const f = await fiche(env, titulaire);
+  if (!f) throw new RefusPaiement("titulaire introuvable", 404);
+  if (modePaiement(env, f.id) === "coupe") throw new RefusPaiement("paiement fermé", 409);
+  const { client } = idsDe(env, f);
+  if (!client) throw new RefusPaiement("aucun abonnement", 409);
+  const s = await stripe<{ url: string }>(env, "POST", "/v1/billing_portal/sessions", {
+    customer: client,
+    configuration: await configurationPortail(env),
+    return_url: `${console_(env)}/clone/reglages/forfait`,
+    locale: "fr",
+  });
+  return { url: s.url };
+}

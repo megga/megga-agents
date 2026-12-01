@@ -35,7 +35,7 @@ function apres(t, intervalle) {
 }
 
 function facturer(s, montant, statut = "paid", raison = "subscription_cycle") {
-  const f = { id: id("in"), object: "invoice", livemode: s.livemode, customer: s.customer, status: statut, post_payment_credit_notes_amount: 0, amount_due: montant, amount_paid: statut === "paid" ? montant : 0, currency: s.items.data[0].price.currency, created: maintenant(), billing_reason: raison, hosted_invoice_url: `https://facture.stripe.example/${n}`, parent: { subscription_details: { subscription: s.id, metadata: s.metadata } } };
+  const f = { id: id("in"), object: "invoice", livemode: s.livemode, customer: s.customer, status: statut, post_payment_credit_notes_amount: 0, amount_due: montant, amount_paid: statut === "paid" ? montant : 0, currency: s.items.data[0].price.currency, created: maintenant(), billing_reason: raison, hosted_invoice_url: `https://facture.stripe.example/${n}`, parent: { subscription_details: { subscription: s.id, metadata: s.metadata } }, number: `MG-${n}`, attempt_count: 1, status_transitions: { paid_at: statut === "paid" ? maintenant() : null } };
   etat.factures[f.id] = f;
   s.latest_invoice = f.id;
   return f;
@@ -227,7 +227,9 @@ export default {
     }
     if (r.method === "GET" && morceaux[1] === "payment_methods" && morceaux[2]) return etat.moyens[morceaux[2]] ? json(etat.moyens[morceaux[2]]) : erreur(404, "resource_missing");
     if (r.method === "GET" && chemin === "/v1/invoices") {
-      const l = Object.values(etat.factures).filter((f) => f.parent?.subscription_details?.subscription === corps.subscription && (!corps.status || f.status === corps.status));
+      const l = Object.values(etat.factures).filter(
+        (f) => (!corps.subscription || f.parent?.subscription_details?.subscription === corps.subscription) && (!corps.customer || f.customer === corps.customer) && (!corps.status || f.status === corps.status),
+      );
       return json({ data: l.reverse().slice(0, Number(corps.limit ?? 10)) });
     }
     if (r.method === "GET" && morceaux[1] === "invoices" && morceaux[2]) return etat.factures[morceaux[2]] ? json(etat.factures[morceaux[2]]) : erreur(404, "resource_missing");
@@ -238,7 +240,7 @@ export default {
         const x = /^metadata\[(\w+)\]$/.exec(k);
         if (x) metadata[x[1]] = v;
       }
-      const f = { id: id("in"), object: "invoice", livemode: enReel, customer: corps.customer, status: "draft", amount_due: 0, amount_paid: 0, currency: corps.currency, created: maintenant(), metadata, parent: null, post_payment_credit_notes_amount: 0 };
+      const f = { id: id("in"), object: "invoice", livemode: enReel, customer: corps.customer, status: "draft", amount_due: 0, amount_paid: 0, currency: corps.currency, created: maintenant(), metadata, parent: null, post_payment_credit_notes_amount: 0, number: `MG-${n}`, attempt_count: 0, status_transitions: { paid_at: null } };
       etat.factures[f.id] = f;
       return json(f);
     }
@@ -251,13 +253,18 @@ export default {
     if (r.method === "POST" && morceaux[1] === "invoices" && morceaux[2] && morceaux[3]) {
       const f = etat.factures[morceaux[2]];
       if (!f) return erreur(404, "resource_missing");
-      if (morceaux[3] === "finalize") f.status = "open";
+      if (morceaux[3] === "finalize") {
+        f.status = "open";
+        f.hosted_invoice_url = `https://facture.stripe.example/${f.id}`;
+      }
       if (morceaux[3] === "void") f.status = "void";
       if (morceaux[3] === "pay") {
         const pm = etat.moyens[corps.payment_method];
         if (!pm || pm.refusee) return erreur(402, "card_declined");
         f.status = "paid";
         f.amount_paid = f.amount_due;
+        f.attempt_count += 1;
+        f.status_transitions = { paid_at: maintenant() };
       }
       return json(f);
     }
@@ -266,11 +273,24 @@ export default {
       const montant = Number(corps.refund_amount);
       if (!f || montant > f.amount_paid - f.post_payment_credit_notes_amount) return erreur(400, "credit_note_too_large");
       f.post_payment_credit_notes_amount += montant;
-      const note = { id: id("cn"), invoice: f.id, amount: montant, metadata: { usage: corps["metadata[usage]"] } };
-      etat.avoirs.push({ ...corps, id: note.id });
+      const note = { id: id("cn"), invoice: f.id, amount: montant, created: maintenant(), metadata: { usage: corps["metadata[usage]"] } };
+      etat.avoirs.push({ ...corps, id: note.id, customer: f.customer, created: note.created });
       return json(note);
     }
-    if (r.method === "GET" && chemin === "/v1/credit_notes") return json({ data: etat.avoirs.filter((a) => a.invoice === corps.invoice).map((a) => ({ id: a.id, amount: Number(a.refund_amount), metadata: { usage: a["metadata[usage]"] } })) });
+    if (r.method === "GET" && chemin === "/v1/credit_notes")
+      return json({
+        data: etat.avoirs
+          .filter((a) => (!corps.invoice || a.invoice === corps.invoice) && (!corps.customer || a.customer === corps.customer))
+          .map((a) => ({
+            id: a.id,
+            invoice: a.invoice,
+            amount: Number(a.refund_amount),
+            created: a.created,
+            status: "issued",
+            metadata: { usage: a["metadata[usage]"], ...(a["metadata[motif]"] ? { motif: a["metadata[motif]"] } : {}) },
+            lines: { data: [{ description: a["lines[0][description]"] ?? null }] },
+          })),
+      });
     return erreur(404, "resource_missing");
   },
 };
