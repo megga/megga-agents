@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { fenetre } from "./fenetre";
+import { cocherAccord, fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Apprendre (docs/clone-agent/20-learning.md) : l'écran du mode Learning, d'après la toile du logiciel. Un titulaire branche
@@ -71,7 +71,7 @@ test("Apprendre : une séance de questions, puis une partie de « Qui a écrit �
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await cocherAccord(page, /J'accepte que mon clone lise mes e-mails/);
   await confirmer(page, "Connecter Gmail");
   await expect(page.getByTestId("compte-google")).toContainText("camille@boite.example");
 

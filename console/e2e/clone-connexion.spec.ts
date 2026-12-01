@@ -57,9 +57,10 @@ test("une application proposée dans la conversation, connectée depuis sa carte
   await page.getByRole("menuitem", { name: "France" }).click();
   // Les deux cases de « Presque fini » (lot 1 de l'audit) ; leur libellé porte un lien vers megga.ai, on coche la case seule.
   // Avant elles, le bouton est éteint (toile, .btn.off) : son clic, comme Entrée dans un champ, ne fait rien et ne dit rien.
+  // Le clic est forcé : Playwright attend sinon qu'un bouton aria-disabled s'allume, sans fin ; une personne, elle, clique.
   const suite = page.getByRole("button", { name: "Continuer", exact: true });
   await expect(suite).toHaveAttribute("aria-disabled", "true");
-  await suite.click();
+  await suite.click({ force: true });
   await page.getByLabel("Votre prénom").press("Enter");
   await expect(page.getByLabel("J'accepte les conditions d'utilisation")).toBeVisible();
   await expect(page.locator("main").getByRole("alert")).toHaveCount(0);

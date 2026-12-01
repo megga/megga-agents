@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { fenetre } from "./fenetre";
+import { cocherAccord, fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours des mains Google (lot C4.2) : le titulaire branche Gmail, autorise les actions dans Mes comptes, valide un
@@ -78,7 +78,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await page.goto(`${APP}/clone/comptes`);
   await page.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await cocherAccord(page, /J'accepte que mon clone lise mes e-mails/);
   await confirmer(page, "Connecter Gmail");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   const lecture = page.getByTestId("lecture-gmail");
@@ -88,7 +88,7 @@ test("Mes comptes, l'autorisation d'agir, un envoi annulé, un envoi parti", asy
   await expect(fenetre(page)).toContainText("Autoriser votre clone à agir dans Gmail ?");
   // La boîte est rouverte chez Google : la case de l'accord exprès aussi, le geste l'attend.
   await expect(fenetre(page).getByRole("button", { name: "Autoriser les actions" })).toBeDisabled();
-  await fenetre(page).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await cocherAccord(page, /J'accepte que mon clone lise mes e-mails/);
   await confirmer(page, "Autoriser les actions");
   await expect(page).toHaveURL(new RegExp(`^${APP}/clone/reglages/applications(\\?|$)`));
   await expect(page.getByTestId("agir-gmail")).toHaveText("Gmail connecté, actions autorisées");

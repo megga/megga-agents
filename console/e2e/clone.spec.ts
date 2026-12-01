@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { reglerJauge } from "./autonomie";
-import { fenetre } from "./fenetre";
+import { cocherAccord, fenetre } from "./fenetre";
 
 // Le parcours de bout en bout du clone (lot C2.5, docs/clone-agent/08 ; l'onboarding du lot 6 de l'audit à la place de
 // l'accueil conversationnel) : une personne qui n'a jamais vu le produit s'inscrit, répond à l'onboarding (son avatar et son
@@ -122,14 +122,16 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await expect(reprise.getByRole("heading", { name: "Lou" })).toBeVisible();
   const avatar = reprise.locator('img[src="/api/clone/avatar"]').first();
   await expect(avatar).toBeVisible();
-  expect(await avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  // Chargée, pas seulement posée : l'image arrive de la porte du clone, par la console, un instant après la balise (lue une
+  // seule fois, sur une console plus lente, elle était encore en route ; phase 6, lot 7).
+  await expect.poll(() => avatar.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
   await capture(reprise, "2-logiciel");
 
   // Le premier compte : branché par la personne elle-même, depuis Mes comptes, par l'écran de Google (ici, le faux).
   await reprise.goto(`${APP}/clone/comptes`);
   await reprise.getByTestId("brancher-gmail").getByRole("button", { name: "Connecter Gmail" }).click();
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : le geste attend la case.
-  await fenetre(reprise).getByLabel(/J'accepte que mon clone lise mes e-mails/).check({ force: true });
+  await cocherAccord(reprise, /J'accepte que mon clone lise mes e-mails/);
   await confirmer(reprise, "Connecter Gmail");
   await expect(reprise.getByTestId("lecture-gmail")).toContainText("Gmail connecté");
   await expect(reprise.getByTestId("compte-google")).toContainText("camille@gmail.example");
