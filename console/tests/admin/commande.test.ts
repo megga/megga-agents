@@ -138,7 +138,9 @@ describe("npm run admin:inviter", () => {
     }
   });
 
-  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", () => {
+  // Cinq lancements de la commande, l'un après l'autre : sur l'intégration continue, plus que les 5 s par défaut (le fichier
+  // entier y prend 10 à 14 s ; l'essai a dépassé une fois sur main, au commit de la PR 301).
+  it("en ligne : le jeton ne part qu'en https, en clair seulement vers ce poste, jamais avec des identifiants dans l'adresse", { timeout: 30_000 }, () => {
     for (const adresse of ["http://console.megga.ai", "http://127.0.0.1:80@exemple.test", "https://u:p@console.megga.ai", "ftp://console.megga.ai", "pas une adresse"]) {
       const env: NodeJS.ProcessEnv = { ...process.env, CONSOLE_ADMIN_URL: adresse, CONSOLE_ADMIN_JETON: "jeton-admin-console" };
       delete env.CONSOLE_BASE;
