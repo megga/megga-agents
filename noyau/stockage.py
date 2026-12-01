@@ -163,18 +163,19 @@ def message(e: BaseException, longueur: int = 200) -> str:
 ATTENTES: list[float] | None = None
 # Le relevé du jour des attentes du verrou (phase 3, R24) : leur nombre, la plus longue et celles au-delà d'ATTENTE_LENTE,
 # par jour UTC. Lu par le relevé chiffré (noyau/base_locale.py) ; des nombres seulement.
-VERROU: dict = {"jour": "", "n": 0, "max_s": 0.0, "lentes": 0}
+VERROU: dict = {"jour": "", "n": 0, "max_s": 0.0, "lentes": 0, "derniere": None}
 
 
 def _noter_attente(attente: float) -> None:
     jour = time.strftime("%Y-%m-%d", time.gmtime())
     v = VERROU
     if v["jour"] != jour:
-        v.update(jour=jour, n=0, max_s=0.0, lentes=0)
+        v.update(jour=jour, n=0, max_s=0.0, lentes=0, derniere=None)
     v["n"] += 1
     v["max_s"] = max(v["max_s"], attente)
     if attente >= ATTENTE_LENTE:
         v["lentes"] += 1
+        v["derniere"] = time.time()  # l'heure de la dernière attente lente (secondes UTC), pour lever l'alerte ensuite
 # Au-delà, une attente du verrou se dit dans le journal (sans contenu) : un tour attend, et la boucle avec lui si
 # l'appel est synchrone (ADR-009).
 ATTENTE_LENTE = 1.0

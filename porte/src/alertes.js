@@ -201,6 +201,9 @@ export const SEUILS_BASE = {
   taille_action_octets: 2 * 1024 ** 3, // 2 Go : plan d'action (rétention plus courte, ou « standard-1 »)
   disque_marge_octets: 256 * 1024 ** 2, // l'export copie la base (VACUUM INTO) : deux fois sa taille, plus une marge
   verrou_ms: 1000, // une attente du verrou d'écriture, ou la boucle asyncio bloquée, de plus d'une seconde (R24)
+  // ... dans la dernière heure : sans nouvelle lenteur depuis, l'alerte se lève sans attendre la fin du jour UTC (le
+  // maximum du jour la gardait jusqu'à minuit pour un seul blocage de deux secondes, 01.12.2026)
+  verrou_fenetre_ms: 3_600_000,
   restauration_s_par_go: 30, // la restauration au démarrage : 30 s pour 1 Go (au moins 30 s)
   export_age_ms: 48 * 3_600_000, // un export manqué deux nuits de suite
   echantillons_rates: 0.2, // plus d'un échantillon sur cinq de l'écart illisible : Litestream ne répond plus
@@ -236,7 +239,14 @@ export function alertesDeLaBase({ base, dernierExport = null, active_depuis = nu
       sortie.push({ quoi: "base_disque", message: `disque : ${mo(libre)} libres pour une base de ${mo(octets)} (l'export en demande deux fois la taille)` });
     const verrou = nombre(b.verrou?.max_ms);
     const boucle = nombre(b.boucle?.max_ms);
-    if ((verrou ?? 0) >= s.verrou_ms || (boucle ?? 0) >= s.verrou_ms)
+    // L'heure de la dernière lenteur (secondes UTC) ; absente d'une image plus ancienne, le maximum du jour suffit.
+    const recente = (o) => {
+      const t = nombre(o?.derniere_lente);
+      return t === null || maintenant - t * 1000 < s.verrou_fenetre_ms;
+    };
+    const verrouLent = (verrou ?? 0) >= s.verrou_ms && recente(b.verrou);
+    const boucleLente = (boucle ?? 0) >= s.verrou_ms && recente(b.boucle);
+    if (verrouLent || boucleLente)
       sortie.push({ quoi: "base_verrou", message: `verrou d'écriture attendu ${verrou ?? 0} ms, boucle bloquée ${boucle ?? 0} ms au plus aujourd'hui (R24)` });
     const restauration = nombre(b.restauration_s);
     const limite = Math.max(1, (octets ?? 0) / 1024 ** 3) * s.restauration_s_par_go;
