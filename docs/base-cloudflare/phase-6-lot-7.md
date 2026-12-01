@@ -159,7 +159,7 @@ Cherché en attaquant le lot avant ce compte rendu, puis complété par la relec
 1. **M6 sur le banc** : sur une branche du projet Neon de la console (`megga-console`), avec des comptes fabriqués, l'adresse tapée en masqué ; plutôt que la branche des phases 4 et 5, qui porte des copies de vraies données (Four Seasons comprise). Ou s'en tenir à l'essai 5 local et à la phase 5.
 2. **La console du banc** (gelée, sans conteneur) : la garder pour rejouer M7 (section 5, trouvaille 1) et pour le lot 8, ou la supprimer avec ses objets du seau du banc (un accord écrit à part).
 3. **Le seuil du recours de l'ADR-004** : une seconde au 95e centile pour une confirmation (proposé). Au banc, la révocation entière (depuis le Mac) : 854 ms au 95e centile, 945 ms au plus ; la confirmation seule, estimée à 300 à 350 ms. Le plan comptait quelques dizaines de millisecondes.
-4. **Les suppressions de compte tant que M3 n'est pas vu sur la plateforme** : les fermer jusqu'au premier essai réussi après la bascule ; ou inscrire au registre avant d'effacer le clone à la porte (un changement de la route, avec Thomas) ; ou accepter le risque d'un demi-effacement le temps de l'essai.
+4. **Les suppressions de compte tant que M3 n'est pas vu sur la plateforme** : les fermer jusqu'au premier essai réussi après la bascule ; ou inscrire au registre avant d'effacer le clone à la porte (un changement de la route, avec Thomas) ; ou accepter le risque d'un demi-effacement le temps de l'essai. **Décidé par Julien le 01.12.2026 : accepter le risque le temps de l'essai.** Aucun code à changer ; M3 est le premier geste du lot 8 après le dégel, puis l'alerte `recopie_effacements` est lue (section 6).
 5. **Les « remplacer » en production** : chacun coupe la console et `app.megga.ai` environ 3 minutes (un passage au banc) ; les accepter aux heures creuses et les annoncer, ou essayer d'abord sur le banc « geler, remplacer, dégeler ».
 6. **Les deux parcours du clone en échec sur `main`** : réparés dans la PR 321, à fusionner sur le « Fusionne et déploie » de Julien. Plus tard : les parcours du clone joués dans le flux (il lui faudrait la porte du clone en local).
 7. Les décisions du lot 4 restent ouvertes (son rapport, section 7, points 1, 2, 3, 6 et 7) ; ce lot n'en change aucune.
@@ -194,7 +194,7 @@ Quatre relectures indépendantes, chacune sur un angle, sans mes conclusions : l
 |---|---|---|
 | R63 | Le réveil se voit sur `app.megga.ai` | **plus fort** : un « remplacer » a coupé environ 3 minutes au banc ; à chaque mise en production qui change l'image (décision 5) |
 | R65 | Un « remplacer » pendant une écriture | **réduit et mesuré** : 55 révocations acquittées, aucune perdue, sur un passage |
-| neuf | La suppression d'un compte efface le clone puis refuse au registre si l'interception manque sur la plateforme | décision 4 ; M3 en premier geste du lot 8 |
+| neuf | La suppression d'un compte efface le clone puis refuse au registre si l'interception manque sur la plateforme | décision 4 (risque accepté par Julien le 01.12.2026) ; M3 en premier geste du lot 8 |
 | neuf | Un secret ou une variable livré par un « remplacer » n'atteint pas le conteneur | estimé ; à vérifier sur le banc |
 | neuf | Le banc déployé avec la configuration de production | réduit : le scénario compose et vérifie le déploiement ; toujours `-c` à la main |
 
