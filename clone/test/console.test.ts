@@ -83,12 +83,12 @@ describe("les gestes de la console sur un titulaire", () => {
     expect((await (await instanceDe(env, titulaire, "europe")).effacer()).efface).toBe(true);
   });
 
-  it("le secret seul, sans « Bearer », ne passe pas ; un pays fermé met en liste d'attente", async () => {
+  it("le secret seul, sans « Bearer », ne passe pas ; un pays fermé est refusé, sans liste d'attente", async () => {
     const r = await SELF.fetch("https://clone.megga.ai/interne/titulaires", { method: "POST", headers: { authorization: JETON }, body: JSON.stringify(corps("x@exemple.fr")) });
     expect(r.status).toBe(401);
-    const attente = await interne("/interne/titulaires", { ...corps("japon@exemple.jp"), pays: "JP" });
-    expect(attente.status).toBe(202);
-    expect(((await attente.json()) as { liste_attente: boolean }).liste_attente).toBe(true);
+    const ferme = await interne("/interne/titulaires", { ...corps("japon@exemple.jp"), pays: "JP" });
+    expect(ferme.status).toBe(403);
+    expect(((await ferme.json()) as { liste_attente?: boolean }).liste_attente).toBeUndefined();
   });
 });
 

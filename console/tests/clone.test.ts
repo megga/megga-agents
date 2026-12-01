@@ -48,6 +48,8 @@ beforeEach(async () => {
     porte.appels.push({ chemin, corps: JSON.parse(String(init.body)) });
     if (chemin === "/interne/titulaires") {
       if (porte.statut === 202) return Response.json({ liste_attente: true, message: "attente" }, { status: 202 });
+      if (porte.statut === 403) return Response.json({ erreur: "pays non ouvert" }, { status: 403 });
+      if (porte.statut === 418) return Response.json({ erreur: "bloqué par le pare-feu" }, { status: 403 });
       if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
       const courriel = String(JSON.parse(String(init.body)).courriel);
@@ -113,6 +115,9 @@ describe("l'inscription d'un clone", () => {
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
     const cas: [Record<string, unknown>, number, string][] = [
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
+      // Les pays non ouverts ne sont plus proposés (pas de liste d'attente) : refusés avant la porte.
+      [{ ...CORPS, pays: "US" }, 400, TC.erreurChamps],
+      [{ ...CORPS, pays: "JP" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
@@ -160,11 +165,22 @@ describe("l'inscription d'un clone", () => {
     expect(await comptes()).toHaveLength(4);
   });
 
-  it("la liste d'attente de la porte ne crée aucun compte", async () => {
+  it("pas de liste d'attente : un refus de la porte (pays fermé, places prises) ne crée aucun compte et le dit", async () => {
+    porte.statut = 403;
+    const c = await avecCode(CORPS);
+    const r = await envoyer(c);
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([403, TC.inscriptionFermee]);
+    expect(await comptes()).toEqual([]);
+    // Le code n'est pas rendu : il ne vaut plus.
+    expect((await envoyer(c)).status).toBe(400);
+    // Un autre 403 (un pare-feu devant la porte) reste une panne, jamais « fermé ».
+    porte.statut = 418;
+    const panne = await envoyer(await avecCode({ ...CORPS, courriel: "pare-feu@exemple.fr" }));
+    expect([panne.status, ((await panne.json()) as { erreur: string }).erreur]).toEqual([503, TC.erreurGenerale]);
+    // Une ancienne porte qui répondrait encore 202 (liste d'attente) : refusé de même, sans compte.
     porte.statut = 202;
-    const r = await envoyer(await avecCode(CORPS));
-    expect(r.status).toBe(202);
-    expect(((await r.json()) as { message: string }).message).toBe(TC.listeAttente);
+    const ancien = await envoyer(await avecCode({ ...CORPS, courriel: "ancien@exemple.fr" }));
+    expect(ancien.status).toBe(403);
     expect(await comptes()).toEqual([]);
   });
 

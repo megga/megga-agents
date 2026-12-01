@@ -109,11 +109,11 @@ describe("le chiffrement par titulaire", () => {
 });
 
 describe("les zones et les horaires", () => {
-  it("ouvre l'Europe, met le reste en attente, et accepte la Suisse en Europe avec son accord", () => {
+  it("ouvre l'Europe, refuse le reste (pas de liste d'attente), et accepte la Suisse en Europe avec son accord", () => {
     expect(zoneDe("FR", ["europe"])).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
-    expect("attente" in zoneDe("US", ["europe"])).toBe(true);
-    expect("attente" in zoneDe("JP", ["europe", "etats-unis"])).toBe(true);
-    expect("attente" in zoneDe("CH", ["europe"])).toBe(true);
+    expect("refus" in zoneDe("US", ["europe"])).toBe(true);
+    expect("refus" in zoneDe("JP", ["europe", "etats-unis"])).toBe(true);
+    expect("refus" in zoneDe("CH", ["europe"])).toBe(true);
     expect(zoneDe("CH", ["europe"], true)).toEqual({ zone: { nom: "europe", juridiction: "eu" } });
   });
   it("calcule le prochain point du jour à l'heure locale, changement d'heure compris", () => {

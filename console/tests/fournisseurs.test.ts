@@ -55,7 +55,7 @@ vi.mock("@/lib/auth", async (original) => ({
 }));
 
 /** Ce que les fournisseurs, la porte et Apple répondent ; ce que la console leur a envoyé. */
-const reseau = { profil: {} as Record<string, unknown>, porte: [] as string[], revoques: [] as string[], cles: [] as object[] };
+const reseau = { profil: {} as Record<string, unknown>, porte: [] as string[], revoques: [] as string[], cles: [] as object[], fermee: false };
 const morceau = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 /** Le jeton d'identité que le fournisseur rend à l'échange du code (Better Auth le lit sans le vérifier : il vient du fournisseur). */
 const jetonIdentite = (c: Record<string, unknown>) => `${morceau({ alg: "RS256", kid: "k" })}.${morceau({ iat: Math.floor(Date.now() / 1000), ...c })}.signature`;
@@ -64,6 +64,7 @@ beforeEach(async () => {
   reseau.profil = {};
   reseau.porte.length = 0;
   reseau.revoques.length = 0;
+  reseau.fermee = false;
   for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
   vi.stubGlobal(
     "fetch",
@@ -74,6 +75,7 @@ beforeEach(async () => {
       if (url.startsWith("http://porte.test")) {
         const chemin = new URL(url).pathname;
         reseau.porte.push(chemin);
+        if (chemin === "/interne/titulaires" && reseau.fermee) return Response.json({ erreur: "places gratuites prises" }, { status: 403 });
         return chemin === "/interne/titulaires" ? Response.json({ titulaire: "t_fournisseur", zone: "europe" }, { status: 201 }) : Response.json({ note: true });
       }
       if (url === "https://appleid.apple.com/auth/keys") return Response.json({ keys: reseau.cles });
@@ -205,6 +207,22 @@ describe("un compte neuf par un fournisseur", () => {
     // La session naît prouvée, comme après le code de l'inscription par e-mail ; l'adresse est prouvée.
     expect((await etat.db.un<{ v: unknown }>('SELECT "preuveLe" AS v FROM session WHERE "userId" = ?', u.id))?.v).toBeTruthy();
     expect((await etat.db.un<{ v: unknown }>('SELECT "emailVerified" AS v FROM "user" WHERE id = ?', u.id))?.v).toBeTruthy();
+  });
+
+  it("pas de liste d'attente : un refus de la porte ne fait rien naître, le dit, et ne rend pas le code", async () => {
+    const { cookie } = await allerRetour("microsoft", { ...MICROSOFT, email: "ondine@outlook.com" });
+    const u = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!;
+    const corps = { prenom: "Ondine", pays: "FR", accordConditions: true, accordConfidentialite: true };
+    reseau.fermee = true;
+    const code = await nouveauCode(etat.db, "ondine@outlook.com");
+    const r = await finir(requete("/api/clone/inscription/fournisseur", { ...corps, code }, cookie));
+    expect([r.status, ((await r.json()) as { erreur: string }).erreur]).toEqual([403, TC.inscriptionFermee]);
+    expect(await etat.db.un("SELECT titulaire FROM clone_compte WHERE utilisateur = ?", u.id)).toBeUndefined();
+    expect(await attenteDe(etat.db, u.id)).not.toBeNull();
+    // Le même code ne vaut plus.
+    reseau.fermee = false;
+    const encore = await finir(requete("/api/clone/inscription/fournisseur", { ...corps, code }, cookie));
+    expect([encore.status, ((await encore.json()) as { erreur: string }).erreur]).toEqual([400, TC.erreurCode]);
   });
 
   it("garantie (Gmail) : sans code ; « Changer de compte » efface tout, sans rien à la porte", async () => {

@@ -80,7 +80,6 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
   const [confidentialite, setConfidentialite] = useState(false);
   const [erreur, setErreur] = useState<string | null>(erreurInitiale);
   const [envoi, setEnvoi] = useState(false);
-  const [attente, setAttente] = useState(false);
   // identifiants, puis presque (« Presque fini »), puis le code reçu par e-mail.
   const [etape, setEtape] = useState<"identifiants" | "presque" | "code">(compte ? "presque" : "identifiants");
   const [code, setCode] = useState("");
@@ -144,12 +143,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
       headers: { "content-type": "application/json" },
       body: JSON.stringify(compte ? { prenom, code, ...accords } : { prenom, courriel, motDePasse, code, ...accords }),
     }).catch(() => null);
-    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string; attente?: boolean };
-    if (r?.status === 202 && corps.attente) {
-      setAttente(true);
-      setEnvoi(false);
-      return;
-    }
+    const corps = (await r?.json().catch(() => ({}))) as { suite?: string; erreur?: string };
     if (!r?.ok || !corps.suite) {
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
@@ -173,13 +167,6 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, erreur
     router.replace("/clone/inscription");
     router.refresh();
   }
-
-  if (attente)
-    return (
-      <EntreeClone scene="presque">
-        <p className="m-0 text-center text-[15px] font-medium text-ink">{TC.listeAttente}</p>
-      </EntreeClone>
-    );
 
   if (etape === "code")
     return (

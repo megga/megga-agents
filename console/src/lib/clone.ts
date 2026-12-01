@@ -66,14 +66,15 @@ export async function porte<T>(chemin: string, corps: unknown, env: Env = proces
 }
 
 /**
- * La naissance d'un titulaire : son clone, ou la liste d'attente (zone fermée, places gratuites prises). parrain : le code de
+ * La naissance d'un titulaire : son clone. Pas de liste d'attente : une zone fermée ou des places gratuites prises sont un
+ * refus de la porte (RefusPorte 403). parrain : le code de
  * parrainage (docs/parrainage.md), déjà bien formé ; la porte dit s'il a été rattaché ou ignoré (parrainage), sans jamais
  * refuser la naissance pour lui.
  */
 export async function naitre(
   d: { courriel: string; prenom: string; pays: string; accordUe: boolean; parrain?: string },
   env: Env = process.env,
-): Promise<(Lien & { deja: boolean; parrainage: IssueParrainage | null }) | { attente: string }> {
+): Promise<Lien & { deja: boolean; parrainage: IssueParrainage | null }> {
   const { statut, corps } = await porte<{ titulaire?: string; zone?: string; message?: string; deja?: boolean; parrainage?: unknown }>(
     "/interne/titulaires",
     {
@@ -82,9 +83,17 @@ export async function naitre(
     },
     env,
   );
-  if (statut === 202 || !corps.titulaire || !corps.zone) return { attente: corps.message ?? "" };
+  if (statut === 202) throw new RefusPorte(403, "places gratuites prises");
+  if (!corps.titulaire || !corps.zone) throw new RefusPorte(502, "naissance sans titulaire");
   return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true, parrainage: issueParrainage(corps.parrainage) };
 }
+
+/**
+ * Un refus de la porte qui ferme l'inscription (pays non ouvert, places gratuites du mois prises), reconnu à son message :
+ * un autre 403 (un pare-feu devant la porte, par exemple) reste une panne.
+ */
+export const inscriptionFermee = (e: unknown): boolean =>
+  e instanceof RefusPorte && e.statut === 403 && /^(pays non ouvert|places gratuites prises)/.test(e.message);
 
 /** Révoquer toutes les sessions de la porte d'un compte lié à un clone ; sans lien, rien. Une panne est consignée, jamais levée. */
 export async function revoquerClone(b: Base, utilisateur: string, env: Env = process.env): Promise<void> {

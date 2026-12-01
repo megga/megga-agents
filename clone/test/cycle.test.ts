@@ -49,26 +49,29 @@ beforeEach(async () => {
 });
 
 describe("l'inscription", () => {
-  it("demande les deux accords, ouvre l'Europe, met en attente ailleurs, et refuse un second compte", async () => {
+  it("demande les deux accords, ouvre l'Europe, refuse ailleurs (pas de liste d'attente), et refuse un second compte", async () => {
     expect((await appel("/inscription", { corps: { courriel: "a@exemple.fr", prenom: "Ana", pays: "FR" } })).statut).toBe(400);
     const japon = await inscrire("b@exemple.jp", "Aiko", "JP");
-    expect(japon.statut).toBe(202);
-    expect(japon.corps.liste_attente).toBe(true);
-    expect((await inscrire("c@exemple.ch", "Léa", "CH")).statut).toBe(202);
+    expect(japon.statut).toBe(403);
+    expect(japon.corps.liste_attente).toBeUndefined();
+    // Le message que la console reconnaît (lib/clone.ts, inscriptionFermee).
+    expect(japon.corps.erreur).toBe("pays non ouvert");
+    expect((await inscrire("c@exemple.ch", "Léa", "CH")).statut).toBe(403);
     expect((await inscrire("c@exemple.ch", "Léa", "CH", { accord_ue: true })).corps.zone).toBe("europe");
     expect((await inscrire("f@exemple.fr", "Ana", "FR", { fuseau: "Mars/Olympus" })).statut).toBe(400);
     expect((await inscrire("d@exemple.fr")).statut).toBe(201);
     expect((await inscrire("D@exemple.fr")).statut).toBe(409);
   });
 
-  it("ferme le gratuit quand les places du mois sont prises (la valve)", async () => {
+  it("refuse le gratuit quand les places du mois sont prises (la valve), sans liste d'attente", async () => {
     const pris = Number(await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM titulaires WHERE offre = 'free'").first("n"));
     const places = Number(env.PLACES_GRATUITES);
     for (let i = pris; i < places; i++)
       await env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, cree_le) VALUES (?, ?, 'FR', 'europe', ?)").bind(`t_valve${i}`, `valve${i}`, Date.now()).run();
     const r = await inscrire("valve@exemple.fr");
-    expect(r.statut).toBe(202);
-    expect(r.corps.message).toMatch(/liste d'attente/);
+    expect(r.statut).toBe(403);
+    expect(r.corps.liste_attente).toBeUndefined();
+    expect(r.corps.erreur).toBe("places gratuites prises");
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id LIKE 't_valve%'").run();
     expect((await inscrire("valve@exemple.fr")).statut).toBe(201);
   });

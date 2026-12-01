@@ -1,10 +1,11 @@
-// Les pays proposés à l'inscription d'un clone : ceux de l'Union européenne et de l'EEE, la Suisse, et les premiers pays de
-// la feuille de route (docs/clone-agent/13, « Le monde »). La porte décide : une zone ouverte, sinon la liste d'attente.
+// Les pays proposés à l'inscription d'un clone : ceux de l'Union européenne et de l'EEE, et la Suisse, les seuls ouverts
+// (conditions, § 2 ; toile O4b). Pas de liste d'attente (Julien, 01.12.2026) : un autre pays n'est pas proposé, et la porte
+// le refuse.
 // Les noms viennent du navigateur ou du serveur (Intl.DisplayNames), en français.
 
 export const PAYS_CLONE = [
   "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL",
-  "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB", "US", "CA", "AU", "JP",
+  "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH",
 ] as const;
 
 export type Pays = (typeof PAYS_CLONE)[number];
