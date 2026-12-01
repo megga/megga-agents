@@ -3,8 +3,8 @@ import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
 // Le parcours de C4.2c : le titulaire branche l'agenda, autorise les actions, puis valide une modification d'événement (avant
-// et après à l'aperçu) et une réponse à une invitation ; le journal dit les deux, avec le lien vers l'événement. Chaque geste
-// passe par sa confirmation. Le clone tourne en local avec un faux modèle et un faux Google (CLONE_DIR).
+// et après à l'aperçu) et une réponse à une invitation ; le journal dit les deux, avec le lien vers l'événement. Connecter et
+// autoriser se confirment ; valider part au clic. Le clone tourne en local avec un faux modèle et un faux Google (CLONE_DIR).
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 
@@ -101,13 +101,11 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
   await capture(page, "c42c-1-a-valider");
 
+  // Valider s'applique au clic : le bouton poussé est la réponse, aucune fenêtre.
   await modif.getByRole("button", { name: "Modifier" }).click();
-  await expect(fenetre(page)).toContainText("Modifier cet événement ?");
-  await confirmer(page, "Modifier");
   await expect(cartes).toHaveCount(1);
+  await expect(fenetre(page)).toHaveCount(0);
   await cartes.nth(0).getByRole("button", { name: "Envoyer la réponse" }).click();
-  await expect(fenetre(page)).toContainText("Envoyer cette réponse ?");
-  await confirmer(page, "Envoyer la réponse");
   await expect(page.getByText("Rien à valider.")).toBeVisible();
 
   // Le journal : les deux, validés, avec le lien vers l'événement.

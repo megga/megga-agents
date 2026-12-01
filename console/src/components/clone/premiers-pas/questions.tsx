@@ -275,7 +275,7 @@ export function Travail({ scene, texte, ecrire, retour, passer, continuer }: {
         maxLength={LIMITES.travail}
         value={texte}
         onChange={(e) => ecrire(e.target.value)}
-        className={`block h-[132px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)] max-[700px]:h-[120px] ${DEFILE}`}
+        className={`block h-[132px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[120px] ${DEFILE}`}
       />
       <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>
         <button type="button" className={BOUTON} onClick={continuer}>{TC.continuer}</button>
@@ -386,7 +386,7 @@ export function Ecriture({ scene, longueur, adresse, exemple, changer, retour, p
           maxLength={LIMITES.exemple}
           value={exemple}
           onChange={(e) => changer({ exemple: e.target.value })}
-          className={`block h-[104px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
+          className={`block h-[104px] w-full resize-none rounded-2xl border-0 bg-champ px-4 py-3.5 text-[15px] leading-6 text-ink outline-none focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--muted)] max-[700px]:h-[96px] ${DEFILE}`}
         />
       </div>
       <Boutons avant={<button type="button" className={BOUTON2} onClick={passer}>{TC.passer}</button>}>

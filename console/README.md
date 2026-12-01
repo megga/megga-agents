@@ -13,13 +13,14 @@ Tous les textes visibles sont dans `src/lib/textes.ts`.
 
 ## La preuve d'identité (le plancher du clone)
 
-La session garde deux heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot de passe seul ne pose ni l'une ni l'autre.
+La session garde trois heures (`src/lib/preuve.ts`, `src/lib/auth.ts`) ; le mot de passe seul n'en pose aucune.
 
-- **`forteLe`, l'authentification forte** : une clé d'accès, ou le code de l'application. Seule elle part à la porte et ouvre le plancher.
-- **`preuveLe`, la preuve d'identité** : la clé, le code de l'application, ou un code de secours. Elle ouvre les gestes sur les facteurs. Un code de secours ne vaut donc jamais au plancher : il sert à qui a perdu son téléphone, pour poser une nouvelle clé ou application.
+- **`forteLe`, l'authentification forte** : une clé d'accès, ou le code de l'application. Pour un compte qui a l'une ou l'autre, seule elle part à la porte et ouvre le plancher.
+- **`courrielLe`, le code reçu par e-mail** : la preuve d'un compte de clone qui n'a ni clé ni application (`api/clone/preuve`). Pour un tel compte, seule elle part à la porte et ouvre le plancher (décision de Julien du 29.11.2026, Q6 de l'audit).
+- **`preuveLe`, la preuve d'identité** : la clé, le code de l'application, un code de secours, le code par e-mail ou l'inscription. Elle ouvre les gestes sur les facteurs. Elle ne vaut jamais au plancher : un code de secours sert à qui a perdu son téléphone, pour poser une nouvelle clé ou application.
 
 
-- **Le clone.** Quand le titulaire valide une proposition, la console demande à la porte une session qui porte `forte_le` (l'heure de `forteLe` en millisecondes, si elle a moins de 12 heures). La porte exige une preuve forte de moins de 10 minutes pour valider un engagement au plancher (payer, signer, supprimer...), quand `PLANCHER_PREUVE` vaut `1`. Sinon, l'écran demande la clé ou le code de l'application (pas de code de secours), puis le titulaire valide de nouveau.
+- **Le clone.** Quand le titulaire valide une proposition, la console demande à la porte une session qui porte `forte_le` (l'heure de `forteLe`, ou de `courrielLe` pour un compte sans clé ni application, en millisecondes, si elle a moins de 12 heures : `preuvePlancher`, `src/lib/clone-session.ts`). La porte exige une preuve de moins de 10 minutes pour valider un engagement au plancher (payer, signer, supprimer... ; la carte le dit, `plancher`), quand `PLANCHER_PREUVE` vaut `1`. Sinon, l'écran demande la clé, le code de l'application ou, sans l'une ni l'autre, le code reçu par e-mail (jamais un code de secours), puis le geste repart seul.
 - **Les facteurs.** Ajouter, montrer ou retirer une clé d'accès ou la double authentification demande une preuve d'identité de moins de 10 minutes (`preuveLe`) à un compte qui a déjà l'une ou l'autre. Sans elles, la première clé se pose dans les 10 minutes qui suivent la connexion.
 - **Les mauvais codes.** Cinq mauvais codes d'affilée dans une session ouverte la ferment.
 - **Le domaine des clés.** Une clé posée sur `app.megga.ai` sert sur `console.megga.ai` : elles sont liées au domaine commun des deux adresses (`megga.ai`), ou à `PASSKEY_RP_ID`. En local, sans domaine commun, à l'adresse de l'espace client (`app.localhost`).

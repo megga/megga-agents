@@ -12,7 +12,7 @@ import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import PageSources from "@/app/clone/(logiciel)/sources/page";
 import { gardeClone } from "@/lib/clone-garde";
 import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
-import { nouveauCode, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, codeVivant, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -264,6 +264,20 @@ describe("l'inscription d'un clone", () => {
 describe("le code envoyé au courriel", () => {
   const demander = (ip: string, courriel = "x@exemple.fr", origine = "http://localhost") =>
     demanderCode(new Request("http://localhost/api/clone/code", { method: "POST", headers: { "x-forwarded-for": ip, origin: origine }, body: JSON.stringify({ courriel }) }));
+
+  it("deux envois en même temps ne se heurtent pas ; oublier un code n'efface jamais un plus récent", async () => {
+    const k = cleDeCode("preuve", "u1", "camille@exemple.fr");
+    await Promise.all([nouveauCode(etat.db, k), nouveauCode(etat.db, k)]);
+    expect(Number((await etat.db.un<{ n: unknown }>("SELECT COUNT(*) AS n FROM clone_code WHERE courriel = ?", k))?.n)).toBe(1);
+    const ancien = await nouveauCode(etat.db, k);
+    const recent = await nouveauCode(etat.db, k);
+    if (ancien !== recent) {
+      await oublierCode(etat.db, k, ancien);
+      expect(await codeVivant(etat.db, k)).toBe(true);
+    }
+    await oublierCode(etat.db, k, recent);
+    expect(await codeVivant(etat.db, k)).toBe(false);
+  });
 
   it("refuse une demande venue d'un autre site, ou sans origine, et n'envoie rien", async () => {
     expect((await demander("203.0.113.20", "a@exemple.fr", "https://ailleurs.example")).status).toBe(403);

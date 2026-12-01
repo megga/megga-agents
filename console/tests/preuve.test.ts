@@ -277,6 +277,35 @@ describe("forte_le, dit à la porte du clone", () => {
     expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
   });
 
+  it("un onglet resté sur un autre compte n'agit jamais sur les cartes de la session (l'en-tête du compte)", async () => {
+    const { cookie, id } = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+    const avec = (compte: string) =>
+      valider(new Request("http://localhost/api/clone/a-valider", { method: "POST", headers: { origin: "http://localhost", cookie, "content-type": "application/json", "x-megga-compte": compte }, body: JSON.stringify({ geste: "oui", id: 7 }) }));
+    porte.appels.length = 0;
+    expect((await avec("un-autre-compte")).status).toBe(401);
+    expect(porte.appels).toEqual([]);
+    expect((await avec(id)).status).toBe(200);
+  });
+
+  it("un compte sans clé ni application : la porte reçoit l'heure du code par e-mail, jamais une ancienne forte", async () => {
+    const { cookie, id } = await inscrire();
+    await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+    // Une forte récente, d'une clé retirée depuis, et pas de code par e-mail : rien n'est dit.
+    await etat.db.ecrire('UPDATE session SET "forteLe" = ?, "courrielLe" = NULL WHERE "userId" = ?', new Date().toISOString(), id);
+    oublierSessions();
+    porte.sessions.length = 0;
+    expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
+    expect(porte.sessions.some((s) => "forte_le" in s)).toBe(false);
+    // Le code donné : son heure.
+    const le = new Date(Date.now() - 60_000);
+    await etat.db.ecrire('UPDATE session SET "courrielLe" = ? WHERE "userId" = ?', le.toISOString(), id);
+    oublierSessions();
+    porte.sessions.length = 0;
+    expect((await ecrit(cookie, { geste: "oui", id: 7 })).status).toBe(200);
+    expect(porte.sessions.at(-1)).toMatchObject({ titulaire: "t1", forte_le: le.getTime() });
+  });
+
   it("une session prouvée par un code de secours ne dit jamais forte_le à la porte", async () => {
     const inscrit = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", inscrit.id);
@@ -294,10 +323,11 @@ describe("forte_le, dit à la porte du clone", () => {
     const { cookie, id } = await inscrire();
     await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
     await etat.db.ecrire('UPDATE session SET "preuveLe" = ? WHERE "userId" = ?', new Date().toISOString(), id);
-    porte.refus = "preuve d'identité attendue : confirmez avec votre clé d'accès, puis validez de nouveau";
+    porte.refus = "preuve d'identité attendue : confirmez votre identité";
     const r = await ecrit(cookie, { geste: "oui", id: 7 });
     expect(r.status).toBe(403);
-    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true });
+    // Avec les facteurs lus à l'instant : la fenêtre propose ce que le compte a vraiment (ici, ni clé ni application).
+    expect(await r.json()).toEqual({ erreur: TC.preuvePlancher, preuve: true, facteurs: { cle: false, code: false } });
     // Un autre refus garde son sens.
     porte.refus = "proposition déjà expirée";
     expect(await (await ecrit(cookie, { geste: "oui", id: 7 })).json()).toEqual({ erreur: TC.expiree });

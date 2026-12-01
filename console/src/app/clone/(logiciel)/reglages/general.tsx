@@ -83,7 +83,7 @@ export function ReglagesGeneral({ prenom, courriel }: { prenom: string; courriel
                   title={TC.couleursBulles[nom]}
                   onClick={() => changerBulles(nom)}
                   style={couleur ? { background: couleur } : undefined}
-                  className={`grid size-7 place-items-center rounded-full text-white transition-transform hover:scale-110 motion-reduce:transition-none ${couleur ? "" : "bg-c-champ text-c-texte shadow-[inset_0_0_0_1px_var(--c-trait)]"}`}
+                  className={`grid size-7 place-items-center rounded-full text-white transition-transform hover:scale-110 motion-reduce:transition-none ${couleur ? "" : "bg-c-champ text-c-texte shadow-[inset_0_0_0_var(--fin)_var(--c-trait)]"}`}
                 >
                   <IconeClone nom="coche" className={`size-4 transition-opacity ${nom === bulle ? "opacity-100" : "opacity-0"}`} />
                 </button>

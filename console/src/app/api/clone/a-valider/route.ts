@@ -1,14 +1,16 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
 import { type Carte, carte } from "@/lib/clone-validation";
-import { titulaireDe } from "@/lib/clone-session";
+import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
-// d'action déjà sûr, pour les cartes que le titulaire a vues. Il confirme chaque geste à l'écran avant cet appel.
-// Au plancher (un engagement : payer, signer, supprimer...), la porte exige une authentification forte de moins de 10 minutes :
-// la réponse le dit (preuve: true), l'écran demande la clé d'accès ou le code, puis le titulaire valide de nouveau.
+// d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; un engagement hors du
+// plancher s'y confirme d'abord. Au plancher (payer, signer, supprimer... : auPlancherModele de la porte, que la carte dit),
+// la porte exige une preuve de moins de 10 minutes (preuvePlancher : la clé d'accès ou le code de l'application ; pour un
+// compte qui n'a ni l'une ni l'autre, le code reçu à son courriel) : la réponse le dit (preuve: true) avec les facteurs lus
+// à l'instant, l'écran la demande, puis le geste repart.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 const entier = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
@@ -43,7 +45,7 @@ export async function POST(requete: Request): Promise<Response> {
     if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
     if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
     const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
-    const r = await auCloneFort<{ etat?: unknown; envoi?: unknown; part?: unknown }>(t.lien.titulaire, t.forte, `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
+    const r = await auCloneFort<{ etat?: unknown; envoi?: unknown; part?: unknown }>(t.lien.titulaire, await preuvePlancher(t), `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
     // envoi (lot C4.2) : la ligne du journal d'un mail dans sa fenêtre d'annulation, pour l'annuler d'ici.
     const part = typeof r.part === "string" && !Number.isNaN(Date.parse(r.part)) ? { part: new Date(r.part).toISOString() } : {};
     const envoi = Number.isInteger(r.envoi) && (r.envoi as number) > 0 ? { envoi: r.envoi as number, ...part } : {};
@@ -51,8 +53,10 @@ export async function POST(requete: Request): Promise<Response> {
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
     // Le plancher : une preuve d'identité récente attendue (avant les autres refus).
-    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && estRefusSansPreuve(e.message))
-      return Response.json({ erreur: TC.preuvePlancher, preuve: true }, { status: 403, headers: { "cache-control": "no-store" } });
+    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && estRefusSansPreuve(e.message)) {
+      const facteurs = await facteursDuTitulaire(t).catch(() => null);
+      return Response.json({ erreur: TC.preuvePlancher, preuve: true, ...(facteurs ? { facteurs } : {}) }, { status: 403, headers: { "cache-control": "no-store" } });
+    }
     // Un outil tiers (lots C4.6a et C4.6b du clone) : avant les refus des comptes, dont les mots se ressemblent.
     if (statut === 429 && e instanceof RefusPorte && /plafond d'outils/.test(e.message)) return refus(409, TC.plafondOutils);
     if (statut === 400 && e instanceof RefusPorte && /serveur d'outils : à rebrancher/.test(e.message)) return refus(409, TC.outilARebrancher);

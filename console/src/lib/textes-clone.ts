@@ -30,6 +30,7 @@ export const TC = {
   changerDeCompte: "Changer de compte",
   verificationTitre: "Vérification",
   codeEnvoyeA: "Code envoyé à",
+  nouveauCodeEnvoyeA: "Nouveau code envoyé à",
   huitCaracteres: "8 caractères au moins",
   pasDeCompte: "Pas encore de compte ?",
   seConnecter: "Se connecter",
@@ -146,8 +147,6 @@ export const TC = {
   deconnecterAutresEffet: "Ils devront se reconnecter. Celui-ci reste connecté.",
   appareilDeconnecte: "Appareil déconnecté.",
   autresDeconnectes: "Autres appareils déconnectés.",
-  preuveParCourriel: "Recevoir un code par e-mail",
-  preuveCodeParti: (courriel: string) => `Un code vient de partir à ${courriel}.`,
   preuveCourrielTexte: (code: string) => `Votre code pour confirmer votre identité sur MEGGA : ${code}. Si ce n'est pas vous, ne le donnez à personne.`,
   // Le mot de passe oublié (docs/clone-agent/24, étape 4) : un code par courriel, puis le nouveau mot de passe.
   oubliLien: "Mot de passe oublié", // comme la toile (A. Connexion)
@@ -253,15 +252,12 @@ export const TC = {
   erreurSecret: "Jamais de mot de passe ni de code.",
   accepter: "Accepter",
   refuser: "Refuser",
-  accepterConfirmer: "Accepter cette mission ?",
-  refuserConfirmer: "Refuser cette mission ?",
   acceptee: "Acceptée",
   sections: { faits: "Vous", personnes: "Vos proches", regles: "Vos règles", missions: "Vos missions" } as const,
   aConfirmer: "À confirmer",
   retirer: "Retirer",
   retirerConfirmer: "Retirer cette ligne ?",
   corriger: "Corriger",
-  corrigerConfirmer: "Enregistrer la correction ?",
   portraitVide: "Rien pour l'instant.",
   sources: {
     dit: "Dit par vous",
@@ -285,7 +281,6 @@ export const TC = {
   domaines: { mails: "Mails", agenda: "Agenda", administratif: "Administratif" } as Record<string, string>,
   niveaux: { observer: "Observer", proposer: "Proposer", agir: "Agir et rendre compte" } as Record<string, string>,
   enregistrer: "Enregistrer",
-  autonomieConfirmer: (d: string, n: string) => `${d} : ${n} ?`,
   // Mes sources, les brouillons, les questions (lot C3.4)
   mesSources: "Mes sources",
   genresSource: { gmail_envoyes: "Mails envoyés", gmail_recus: "Mails reçus", agenda: "Agenda" } as Record<string, string>,
@@ -295,9 +290,7 @@ export const TC = {
   lire: "Lire",
   // Le nom d'une source dans une phrase, avec son article.
   sourceDans: { gmail_envoyes: "vos mails envoyés", gmail_recus: "vos mails reçus", agenda: "votre agenda" } as Record<string, string>,
-  lireConfirmer: (s: string, n: number) => `Lire ${s} ${n === 1 ? "du dernier mois" : `des ${n} derniers mois`} ?`,
   arreter: "Arrêter",
-  arreterConfirmer: (s: string) => `Arrêter la lecture de ${s} ?`,
   effacerSource: "Effacer",
   effacerSourceConfirmer: (s: string) => `Arrêter et effacer tout ce qui vient de ${s} ?`,
   lus: (lus: number, sur: number) => (sur > lus ? `${lus} sur ${sur}` : `${lus}`),
@@ -312,13 +305,10 @@ export const TC = {
   brouillons: "Brouillons",
   premierService: "Des réponses à vos mails",
   preparer: "Préparer",
-  preparerConfirmer: "Préparer des réponses à vos mails qui attendent ?",
   preparation: "Préparation en cours",
   aucunBrouillon: "Aucun mail n'attend de réponse.",
   garder: "Garder",
-  garderConfirmer: "Garder ce brouillon ?",
   ecarter: "Écarter",
-  ecarterConfirmer: "Écarter ce brouillon ?",
   garde: "Gardé",
   copier: "Copier",
   copie: "Copié",
@@ -327,8 +317,6 @@ export const TC = {
   aucuneQuestion: "Aucune question.",
   oui: "Oui",
   non: "Non",
-  ouiConfirmer: "Répondre oui ?",
-  nonConfirmer: "Répondre non ?",
   rebrancher: (s: string) => `Reconnecter ${s}`,
   rebrancherConfirmer: (s: string) => `Reconnecter ${s} ?`,
   // Le jeu « Qui a écrit ça ? » (lot C3.5)
@@ -396,13 +384,12 @@ export const TC = {
   avant: "Avant",
   apres: "Après",
   nouveauTitre: "Nouveau titre",
-  ecarterActionConfirmer: "Écarter cette action ?",
   creerEvenement: "Créer",
   expiree: "Expirée",
   dejaTraitee: "Déjà traitée.",
-  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente.
+  // Le plancher (décision de Thomas du 26.11.2026) : un engagement se valide après une authentification forte récente ; sans
+  // clé ni application, après le code reçu par e-mail (décision de Julien du 29.11.2026, Q6 de l'audit).
   preuvePlancher: "Confirmez votre identité pour valider cet engagement.",
-  identiteConfirmee: "Identité confirmée. Validez de nouveau.",
   cloneCoupe: "Votre clone est arrêté par MEGGA.",
   actionsNonAutorisees: "Actions non autorisées dans Mes comptes.",
   aRebrancher: "Compte à reconnecter.",
@@ -421,17 +408,8 @@ export const TC = {
   signature: "Signature",
   regleInterdit: "Une de vos règles l'interdit.",
   valider: "Valider",
-  confirmer: {
-    envoyer_mail: "Envoyer ce mail ?",
-    archiver_mail: "Archiver ce mail ?",
-    creer_evenement: "Créer cet événement ?",
-    etiqueter_mail: "Étiqueter ce mail ?",
-    modifier_evenement: "Modifier cet événement ?",
-    repondre_invitation: "Envoyer cette réponse ?",
-    invitation: "Envoyer cette invitation ?",
-    autre: "Valider cette action ?",
-  } as Record<string, string>,
-  modifieConfirmer: "Envoyer votre version ?",
+  // Un engagement hors du plancher : il se confirme ; au plancher, la preuve d'identité en tient lieu.
+  engagerConfirmer: "Valider cette action ?",
   genresAction: {
     "mails:envoyer": "Mails à envoyer",
     "mails:agir": "Mails à ranger",
@@ -439,7 +417,6 @@ export const TC = {
     "agenda:envoyer": "Envois de l'agenda",
   } as Record<string, string>,
   toutValider: (n: number) => `Tout valider (${n})`,
-  toutValiderConfirmer: (n: number, g: string) => `Valider ${n} ${g.toLowerCase()} ?`,
   lotPartiel: (faits: number, n: number) => `${faits} sur ${n} validés.`,
   resultats: {
     fait: "Fait",

@@ -1,22 +1,23 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { DOMAINES, type EtatAccueil } from "@/lib/clone-accueil";
+import { DOMAINES, type EtatAccueil, type Niveau } from "@/lib/clone-accueil";
 import { Jauge, lireJson } from "../gestes";
 
 export function EcranAutonomie({ initial }: { initial: EtatAccueil }) {
   const [etat, setEtat] = useState<EtatAccueil>(initial);
-  const relire = useCallback(async () => {
+  // Chaque jauge garde son domaine, et lui seul : deux jauges réglées en même temps ne s'écrasent jamais.
+  const garder = useCallback((domaine: string, niveau: Niveau | null) => setEtat((e) => ({ ...e, autonomie: { ...e.autonomie, [domaine]: niveau } })), []);
+  const lire = useCallback(async (domaine: string) => {
     const e = await lireJson<EtatAccueil>("/api/clone/accueil");
-    if (e) setEtat(e);
+    return e ? (e.autonomie[domaine] ?? null) : undefined;
   }, []);
   return (
     <>
-      {DOMAINES.map((d) => {
-        // La jauge part du réglage enregistré ; la clé la fait repartir de lui une fois enregistré.
-        const enregistre = etat.autonomie[d] ?? null;
-        return <Jauge key={`${d}-${enregistre}`} domaine={d} etat={etat} relire={relire} />;
-      })}
+      {DOMAINES.map((d) => (
+        // Une jauge par domaine, jamais remontée par un réglage : le focus et l'envoi en route restent à elle.
+        <Jauge key={d} domaine={d} enregistre={etat.autonomie[d] ?? null} garder={garder} lire={lire} />
+      ))}
     </>
   );
 }

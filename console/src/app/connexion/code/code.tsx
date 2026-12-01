@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { codeSecours } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
 export function Code() {
@@ -21,7 +22,7 @@ export function Code() {
     setErreur(null);
     setEnvoi(true);
     const { error } = secours
-      ? await authClient.twoFactor.verifyBackupCode({ code: code.trim() })
+      ? await authClient.twoFactor.verifyBackupCode({ code: codeSecours(code) })
       : await authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
     if (error) {
       setEnvoi(false);
@@ -41,7 +42,11 @@ export function Code() {
           required
           autoFocus
           inputMode={secours ? "text" : "numeric"}
-          autoComplete="one-time-code"
+          autoComplete={secours ? "off" : "one-time-code"}
+          // Un code de secours distingue majuscules et minuscules : ni majuscule ni correction du téléphone.
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           className={CODE}

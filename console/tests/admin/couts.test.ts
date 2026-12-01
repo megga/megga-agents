@@ -127,11 +127,6 @@ const vue = () => VueEnsemble({ searchParams: Promise.resolve({}) } as never);
 const mois = () => PageMois();
 
 beforeEach(async () => {
-  // Les données d'essai datent de novembre 2026 (les coûts des 19 et 20, le mois des abonnés) : l'horloge figée au 28.11.2026,
-  // le jour où ces essais ont été écrits. Sans elle, Argent (le mois civil en cours) se vidait le 1er décembre, et la vue
-  // d'ensemble (30 jours) se serait vidée à son tour.
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
   etat.db = await baseEssai();
   simule.appels = [];
   simule.tarifs = TARIFS;
@@ -142,10 +137,6 @@ beforeEach(async () => {
   await membre(etat.db, { utilisateur: "lecteur", role: "lecture" });
   await membre(etat.db, { utilisateur: "comptable", role: lectureCouts.id });
   await membre(etat.db, { utilisateur: "invite", role: "administration", externe: true, perimetre: ["boulangerie-essai"] });
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 describe("l'écran Tarifs", () => {
@@ -224,6 +215,16 @@ describe("la vue d'ensemble", () => {
 });
 
 describe("le dossier du mois (Argent)", () => {
+  // Les abonnés et le relevé simulés sont ceux de novembre 2026 : le mois en cours y est figé, à son dernier jour (la page
+  // lit le jour de Zurich, jourZurich(new Date())). Sans cela, l'essai tombait le 1er décembre.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00+01:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
     for (const qui of ["lecteur", "invite"]) {
       etat.qui = qui;
