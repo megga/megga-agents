@@ -9,7 +9,6 @@ import * as boite from "./boite";
 import { accesBoite, compteBoite, type Domaine, ecritureBoite, estBranche, NOMS, serviceDe, servicesDe } from "./comptes";
 import type { Magasin } from "./magasin";
 import { estTiers } from "./tiers";
-import { arrete } from "./abonnement";
 
 /** Le nom de la boîte et de son fournisseur, dans ce que le clone lit (jamais le nom d'un modèle). */
 const BOITE: Record<Fournisseur, string> = { google: "Gmail", microsoft: "Outlook" };
@@ -261,7 +260,7 @@ export async function partir(m: Magasin, id: number): Promise<void> {
     await echouer("");
     return;
   }
-  if (m.reglage("coupe_megga") === "1" || m.reglage("pause") === "1" || arrete(m)) {
+  if (m.reglage("coupe_megga") === "1" || m.reglage("pause") === "1") {
     m.sql("UPDATE sorties SET etat = 'annule', entree_c = NULL WHERE id = ?", id);
     await effacerTexte(m, id);
     await notifier(m, m.reglage("coupe_megga") === "1" ? "Un mail n'est pas parti : votre clone est arrêté par MEGGA." : "Un mail n'est pas parti : votre clone est en pause.");

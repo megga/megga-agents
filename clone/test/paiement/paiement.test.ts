@@ -73,12 +73,12 @@ describe("la naissance, sans abonnement", () => {
     const r = await appel("/messages", { jeton: t.jeton, corps: { texte: "Trie mes mails" } });
     expect(r.statut).toBe(200);
     expect(JSON.stringify(r.corps)).toContain("Votre clone attend un abonnement.");
-    expect(((await (await env.FAUX.fetch("https://x/__journal")).json()) as Json[]).filter((x) => x.chemin === "/v1/messages")).toHaveLength(0);
+    expect(((await (await env.FAUX.fetch("https://x/__journal")).json()) as Json[]).filter((x) => x.chemin === "/v1/messages" || x.chemin.endsWith("/embeddings"))).toHaveLength(0);
   });
 
   it("dit l'essai possible, la grille et la devise du pays", async () => {
     const ch = await paiement((await inscrire("CH")).jeton);
-    expect(ch).toMatchObject({ paiement: "test", etat: "sans", essaiPossible: true, devise: "chf", renonciation: false, essai: { jours: 14, credits: 50 } });
+    expect(ch).toMatchObject({ paiement: "reel", etat: "sans", essaiPossible: true, devise: "chf", renonciation: false, essai: { jours: 14, credits: 50 } });
     expect(ch.prix).toEqual({ plus: { mois: 2000, an: 19900 }, pro: { mois: 10000, an: 99000 }, ultra: { mois: 20000, an: 199000 } });
     const fr = await paiement((await inscrire("FR", `lea${++numero}@exemple.fr`)).jeton);
     expect(fr).toMatchObject({ devise: "eur", renonciation: true });
@@ -95,8 +95,8 @@ describe("Votre essai", () => {
     const j = await journal();
     const client = j.find((x) => x.chemin === "/v1/customers")!;
     expect(client.corps).toMatchObject({ email: t.courriel, "metadata[titulaire]": t.titulaire });
-    expect(client.idempotence).toBe(`clone-client-${t.titulaire}`);
-    const s = j.find((x) => x.chemin === "/v1/checkout/sessions")!.corps;
+    expect(client.idempotence).toBe(`clone-client-reel-${t.titulaire}`);
+    const s = j.find((x) => x.chemin === "/v1/checkout/sessions" && x.methode === "POST")!.corps;
     expect(s).toMatchObject({
       mode: "subscription",
       client_reference_id: t.titulaire,
@@ -135,10 +135,11 @@ describe("Votre essai", () => {
     const p = await paiement(t.jeton);
     expect(p).toMatchObject({ etat: "essai", offre: "pro", rythme: "mois", devise: "chf", essaiPris: true, essaiPossible: false });
     expect(p.finEssai - Date.now()).toBeGreaterThan(13 * JOUR);
-    // La période des crédits suit l'essai : « AAAA-MM-JJ » du début.
+    // La période des crédits est l'essai lui-même.
     await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
       const v = (c: string) => etat.storage.sql.exec<{ valeur: string }>("SELECT valeur FROM reglages WHERE cle = ?", c).toArray()[0]?.valeur;
-      expect(v("periode")).toBe(new Date(Number(v("periode_ancre"))).toISOString().slice(0, 10));
+      expect(v("periode")).toBe(`p:essai:${v("abo_debut")}`);
+      expect(Number(v("periode_fin")) - Number(v("periode_debut"))).toBe(14 * JOUR);
     });
   });
 
@@ -166,12 +167,12 @@ describe("Votre essai", () => {
     const avec = await appel("/paiement/commencer", { jeton: encore.jeton, corps: { offre: "plus", rythme: "mois", tout_de_suite: true } });
     expect(avec.statut).toBe(200);
     expect(avec.corps.essai).toBe(false);
-    const s = (await journal()).filter((x) => x.chemin === "/v1/checkout/sessions").at(-1)!.corps;
+    const s = (await journal()).filter((x) => x.chemin === "/v1/checkout/sessions" && x.methode === "POST").at(-1)!.corps;
     expect(s["subscription_data[trial_period_days]"]).toBeUndefined();
     expect(s["metadata[renonciation]"]).toBe("1");
   });
 
-  it("une carte qui a déjà servi à l'essai d'un autre titulaire : l'essai finit tout de suite, le premier mois se paie", async () => {
+  it("une carte qui a déjà servi à l'essai d'un autre titulaire : cet essai est arrêté sans rien prélever, et « Votre offre » revient sans essai", async () => {
     const a = await inscrire();
     const x = await abonner(a, "plus", "mois", { carte: "carte-partagee" });
     await evenement("customer.subscription.created", { id: x.sub.id, object: "subscription", customer: x.sub.customer, metadata: { titulaire: a.titulaire } });
@@ -181,11 +182,12 @@ describe("Votre essai", () => {
     const b = await inscrire();
     const y = await abonner(b, "plus", "mois", { carte: "carte-partagee" });
     await evenement("customer.subscription.created", { id: y.sub.id, object: "subscription", customer: y.sub.customer, metadata: { titulaire: b.titulaire } });
-    const fin = (await journal()).find((j) => j.chemin === `/v1/subscriptions/${y.sub.id}` && j.methode === "POST");
-    expect(fin?.corps).toMatchObject({ trial_end: "now" });
-    const m = await moi(b.jeton);
-    expect(m.abonnement).toBe("actif");
-    expect(m.credits.inclus).toBe(400);
+    expect((await journal()).some((j) => j.chemin === `/v1/subscriptions/${y.sub.id}` && j.methode === "DELETE")).toBe(true);
+    expect((await journal()).some((j) => j.chemin === `/v1/subscriptions/${y.sub.id}` && j.methode === "POST")).toBe(false);
+    expect(await moi(b.jeton)).toMatchObject({ abonnement: "sans", attente: "abonnement" });
+    expect(await paiement(b.jeton)).toMatchObject({ essaiPris: true, essaiPossible: false });
+    // La page de paiement, sans essai, est aussi limitée à la carte (son empreinte borne l'essai).
+    expect((await journal()).filter((j) => j.chemin === "/v1/checkout/sessions" && j.methode === "POST").at(-1)?.corps["payment_method_types[0]"]).toBe("card");
   });
 });
 
@@ -296,21 +298,100 @@ describe("l'abonnement", () => {
     expect(fin).toBeGreaterThan(Date.now());
     expect(fin - Date.now()).toBeLessThan(32 * JOUR);
     expect((await paiement(t.jeton)).arret).toBe(fin);
-    // L'arrêt : 4 mois commencés à 20, 199 - 80 = 119 rendus.
-    await changer(sub.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    // L'arrêt, à la date de Stripe (l'événement arrive après) : 4 mois commencés à 20, 199 - 80 = 119 rendus.
+    await changer(sub.id, { status: "canceled", ended_at: fin / 1000 });
     await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
-    const avoir = (await etatStripe()).avoirs.at(-1);
-    expect(avoir).toMatchObject({ refund_amount: "11900", "lines[0][unit_amount]": "11900" });
+    const avoirs = (await etatStripe()).avoirs;
+    expect(avoirs).toHaveLength(1);
+    expect(avoirs[0]).toMatchObject({ refund_amount: "11900", "lines[0][unit_amount]": "11900", "metadata[usage]": "clone-annuel" });
+    // Relivré plus tard (une autre clé d'idempotence n'y change rien) : aucun second avoir.
+    await evenement("customer.subscription.deleted", { id: sub.id, object: "subscription", customer: sub.customer });
+    expect((await etatStripe()).avoirs).toHaveLength(1);
     expect(await moi(t.jeton)).toMatchObject({ abonnement: "sans", attente: "abonnement" });
     expect(await ligne(t.titulaire)).toMatchObject({ statut: "sans" });
   });
 
-  it("l'effacement du compte arrête l'abonnement chez Stripe d'abord", async () => {
+  it("l'effacement du compte arrête chaque abonnement vivant, rembourse l'annuel, ferme les pages ouvertes et efface le client chez Stripe", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t, "pro", "an", { corps: {} });
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    // L'année commencée il y a dix jours.
+    await changer(sub.id, { debut: Math.floor((Date.now() - 10 * JOUR) / 1000) });
+    expect((await appel("/compte", { jeton: t.jeton, methode: "DELETE" })).statut).toBe(200);
+    const j = await journal();
+    expect(j.some((x) => x.methode === "DELETE" && x.chemin === `/v1/subscriptions/${sub.id}`)).toBe(true);
+    expect(j.some((x) => x.methode === "DELETE" && x.chemin === `/v1/customers/${sub.customer}`)).toBe(true);
+    // Le premier mois commencé à 100, le reste des 990 rendu.
+    expect((await etatStripe()).avoirs).toMatchObject([{ refund_amount: "89000", "metadata[usage]": "clone-annuel" }]);
+  });
+
+  it("un abonnement en double (deux pages payées) : l'instance garde le premier, le second est arrêté et remboursé", async () => {
+    const t = await inscrire();
+    const a = await abonner(t, "plus", "mois", { corps: {} });
+    await evenement("customer.subscription.created", { id: a.sub.id, object: "subscription", customer: a.sub.customer, metadata: { titulaire: t.titulaire } });
+    // La même page payée une seconde fois (deux onglets, avant que la première ne revienne).
+    const autre = await payer(a.session.id);
+    await evenement("customer.subscription.created", { id: autre.id, object: "subscription", customer: autre.customer, metadata: { titulaire: t.titulaire } });
+    expect((await journal()).some((x) => x.methode === "DELETE" && x.chemin === `/v1/subscriptions/${autre.id}`)).toBe(true);
+    expect(await ligne(t.titulaire)).toMatchObject({ abonnement: a.sub.id, statut: "essai" });
+    expect((await paiement(t.jeton)).etat).toBe("essai");
+    // L'ancien qui finit plus tard (un événement relivré) n'efface pas l'abonnement vivant.
+    await changer(autre.id, { status: "canceled", ended_at: Math.floor(Date.now() / 1000) });
+    await evenement("customer.subscription.deleted", { id: autre.id, object: "subscription", customer: autre.customer });
+    expect((await paiement(t.jeton)).etat).toBe("essai");
+  });
+
+  it("une seconde page de paiement ferme la première ; un abonnement déjà vivant chez Stripe est repris au lieu d'en ouvrir un autre", async () => {
+    const t = await inscrire();
+    const c1 = await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "plus", rythme: "mois" } });
+    await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "pro", rythme: "mois" } });
+    const premiere = Object.values((await etatStripe()).sessions as Record<string, Json>).find((x) => x.url === c1.corps.url)!;
+    expect(premiere.status).toBe("expired");
+    // Payée quand même (le retour perdu, l'événement en retard) : « commencer » reprend l'abonnement au lieu d'en ouvrir un.
+    await payer(premiere.id);
+    const r = await appel("/paiement/commencer", { jeton: t.jeton, corps: { offre: "ultra", rythme: "mois" } });
+    expect(r.statut).toBe(409);
+    expect((await paiement(t.jeton)).etat).toBe("essai");
+  });
+
+  it("jamais payé (la fin de l'essai refusée) : la pause tout de suite, sans les crédits de l'offre, et l'e-mail de la pause", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t, "ultra", "mois", { refusee: true });
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    const m = await moi(t.jeton);
+    expect(m).toMatchObject({ abonnement: "pause", attente: "pause" });
+    expect(m.credits.inclus).toBe(0);
+    const c = (await courriels()).filter((x) => x.de === "compte@notifications.megga.ai");
+    expect(c.map((x) => x.sujet)).toEqual([expect.stringMatching(/est en pause$/)]);
+    expect(c[0].texte).toContain("200\u00A0CHF");
+  });
+
+  it("la période des crédits suit la facture : « Commencer maintenant » le jour même de l'essai ouvre un mois neuf", async () => {
     const t = await inscrire();
     const { sub } = await abonner(t);
     await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } });
-    expect((await appel("/compte", { jeton: t.jeton, methode: "DELETE" })).statut).toBe(200);
-    expect((await journal()).some((j) => j.methode === "DELETE" && j.chemin === `/v1/subscriptions/${sub.id}`)).toBe(true);
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec("UPDATE reglages SET valeur = '30' WHERE cle = 'credits_utilises'");
+    });
+    await appel("/paiement/maintenant", { jeton: t.jeton, corps: {} });
+    expect((await moi(t.jeton)).credits).toMatchObject({ inclus: 400, utilises: 0, reste: 400 });
+    // Sans renouvellement reçu, le mois ne se rouvre pas tout seul ; trois jours après sa fin, l'abonnement ne vaut plus.
+    await runInDurableObject(await instanceDe(env, t.titulaire, "europe"), async (_i, etat) => {
+      etat.storage.sql.exec("UPDATE reglages SET valeur = ? WHERE cle = 'abo_fin'", String(Date.now() - 4 * JOUR));
+    });
+    expect((await moi(t.jeton)).abonnement).toBe("sans");
+  });
+
+  it("un événement d'un autre mode (de test, en réel) est ignoré ; un abonnement d'un autre mode ne vaut rien", async () => {
+    const t = await inscrire();
+    const { sub } = await abonner(t);
+    const corps = JSON.stringify({ id: "evt_test", type: "customer.subscription.created", livemode: false, data: { object: { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: t.titulaire } } } });
+    const ts = Math.floor(Date.now() / 1000);
+    const r = await appel("/stripe", { corps, entetes: { "stripe-signature": `t=${ts},v1=${await hmac("whsec_essai", `${ts}.${corps}`)}` } });
+    expect(r.corps).toEqual({ ignore: true });
+    expect((await moi(t.jeton)).abonnement).toBe("sans");
   });
 
   it("un événement d'un client inconnu (les agences, sur le même compte) est ignoré ; une signature fausse est refusée", async () => {
@@ -335,7 +416,16 @@ describe("l'abonnement", () => {
     expect((await env.ANNUAIRE.prepare("SELECT etat FROM parrainages WHERE filleul = ?").bind(filleul.titulaire).first<Json>())?.etat).toBe("recompense");
   });
 
-  it("l'accès offert par MEGGA (l'équipe) : une offre sans paiement, puis retirée", async () => {
+  it("l'accès offert par MEGGA (l'équipe) : par-dessus l'abonnement, qui revaut quand l'accès est retiré", async () => {
+    const abonne = await inscrire();
+    const { sub } = await abonner(abonne);
+    await evenement("customer.subscription.created", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: abonne.titulaire } });
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: abonne.titulaire, offre: "ultra" } });
+    expect((await moi(abonne.jeton)).abonnement).toBe("offert");
+    await evenement("customer.subscription.updated", { id: sub.id, object: "subscription", customer: sub.customer, metadata: { titulaire: abonne.titulaire } });
+    expect((await moi(abonne.jeton)).abonnement).toBe("offert");
+    await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: abonne.titulaire, offre: null } });
+    expect(await moi(abonne.jeton)).toMatchObject({ abonnement: "essai", offre: "plus" });
     const t = await inscrire();
     const r = await appel("/interne/admin/offert", { jeton: ADMIN, corps: { titulaire: t.titulaire, offre: "ultra" } });
     expect(r.corps).toEqual({ etat: "offert" });

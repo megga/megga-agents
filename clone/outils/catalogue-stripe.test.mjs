@@ -15,11 +15,13 @@ test("la grille du script est celle de commun/offres.ts", () => {
   }
 });
 
-test("douze prix, aux clés que la porte cherche", () => {
+test("six produits (une offre, une devise), douze prix, aux clés que la porte cherche", () => {
+  assert.equal(plan().length, 6);
+  assert.ok(plan().every((o) => new Set(o.prix.map((x) => x.intervalle)).size === o.prix.length && o.prix.every((x) => x.devise === o.devise)));
   const cles = plan().flatMap((o) => o.prix.map((x) => x.cle));
   assert.equal(cles.length, 12);
   assert.ok(cles.every((c) => /^clone_(plus|pro|ultra)_(mois|an)_(chf|eur)$/.test(c)));
-  assert.deepEqual(plan().find((o) => o.offre === "plus").prix.find((x) => x.cle === "clone_plus_an_eur"), { cle: "clone_plus_an_eur", montant: 19900, devise: "eur", intervalle: "year" });
+  assert.deepEqual(plan().find((o) => o.cle === "clone_plus_eur").prix.find((x) => x.cle === "clone_plus_an_eur"), { cle: "clone_plus_an_eur", montant: 19900, devise: "eur", intervalle: "year" });
 });
 
 test("le portail du clone : la métadonnée lue par la porte, la baisse au renouvellement, la résiliation à la fin de la période", () => {
@@ -28,6 +30,7 @@ test("le portail du clone : la métadonnée lue par la porte, la baisse au renou
   assert.equal(c["features[subscription_cancel][mode]"], "at_period_end");
   assert.equal(c["features[subscription_update][schedule_at_period_end][conditions][0][type]"], "decreasing_item_amount");
   assert.equal(c["features[subscription_update][products][0][prices][1]"], "p2");
+  assert.equal(c["features[subscription_update][trial_update_behavior]"], "continue_trial");
 });
 
 test("les événements suivis sont ceux que la porte applique", () => {

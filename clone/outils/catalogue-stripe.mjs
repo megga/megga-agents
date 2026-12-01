@@ -28,15 +28,20 @@ export const EVENEMENTS = [
 const CONSOLE = "https://app.megga.ai";
 const PORTE = "https://clone.megga.ai/stripe";
 
-/** Ce qui doit exister : un produit par offre, et ses quatre prix. */
+/**
+ * Ce qui doit exister : un produit par offre et par devise (le portail n'admet qu'un prix par produit et par intervalle), et
+ * ses deux prix, au mois et à l'année.
+ */
 export function plan() {
-  return Object.entries(PRIX).map(([offre, p]) => ({
-    offre,
-    nom: NOMS[offre],
-    prix: ["mois", "an"].flatMap((rythme) =>
-      ["chf", "eur"].map((devise) => ({ cle: `clone_${offre}_${rythme}_${devise}`, montant: p[rythme], devise, intervalle: rythme === "an" ? "year" : "month" })),
-    ),
-  }));
+  return Object.entries(PRIX).flatMap(([offre, p]) =>
+    ["chf", "eur"].map((devise) => ({
+      offre,
+      devise,
+      cle: `clone_${offre}_${devise}`,
+      nom: NOMS[offre],
+      prix: ["mois", "an"].map((rythme) => ({ cle: `clone_${offre}_${rythme}_${devise}`, montant: p[rythme], devise, intervalle: rythme === "an" ? "year" : "month" })),
+    })),
+  );
 }
 
 /** La configuration du portail : la carte, les factures, le changement d'offre (une baisse au renouvellement), la résiliation. */
@@ -58,6 +63,8 @@ export function configurationPortail(produits) {
     "features[subscription_update][proration_behavior]": "always_invoice",
     "features[subscription_update][schedule_at_period_end][conditions][0][type]": "decreasing_item_amount",
     "features[subscription_update][schedule_at_period_end][conditions][1][type]": "shortening_interval",
+    // Changer d'offre pendant l'essai garde l'essai : rien n'est prélevé avant sa fin (et rien ne commence sans accord, dans l'UE).
+    "features[subscription_update][trial_update_behavior]": "continue_trial",
   };
   produits.forEach((p, i) => {
     c[`features[subscription_update][products][${i}][product]`] = p.id;
@@ -78,18 +85,30 @@ async function stripe(cle, methode, chemin, p = {}) {
   return j;
 }
 
+/** Une liste entière de Stripe, page après page. */
+async function tous(cle, chemin, p = {}) {
+  const l = [];
+  let apres;
+  for (;;) {
+    const page = await stripe(cle, "GET", chemin, { ...p, limit: 100, ...(apres ? { starting_after: apres } : {}) });
+    l.push(...page.data);
+    if (!page.has_more || !page.data.length) return l;
+    apres = page.data.at(-1).id;
+  }
+}
+
 async function principal() {
   const cle = process.env.STRIPE_CLE_CATALOGUE ?? "";
   if (!/^sk_(test|live)_/.test(cle)) throw new Error("STRIPE_CLE_CATALOGUE : une clé secrète de Stripe (sk_test_… d'abord)");
   const mode = cle.startsWith("sk_live_") ? "réel" : "test";
   console.log(`Catalogue du clone, mode ${mode}.`);
-  const existants = (await stripe(cle, "GET", "/v1/products", { limit: 100, active: true })).data;
+  const existants = await tous(cle, "/v1/products", { active: true });
   const produits = [];
   for (const o of plan()) {
-    let produit = existants.find((p) => p.metadata?.cle === `clone_${o.offre}`);
+    let produit = existants.find((p) => p.metadata?.cle === o.cle);
     if (!produit) {
-      produit = await stripe(cle, "POST", "/v1/products", { name: o.nom, "metadata[cle]": `clone_${o.offre}`, "metadata[usage]": "clone" });
-      console.log(`Produit créé : ${o.nom}`);
+      produit = await stripe(cle, "POST", "/v1/products", { name: o.nom, "metadata[cle]": o.cle, "metadata[usage]": "clone" });
+      console.log(`Produit créé : ${o.nom} (${o.devise.toUpperCase()})`);
     }
     const ids = [];
     for (const x of o.prix) {
@@ -111,16 +130,21 @@ async function principal() {
     }
     produits.push({ id: produit.id, prix: ids });
   }
-  const configurations = (await stripe(cle, "GET", "/v1/billing_portal/configurations", { limit: 100, active: true })).data;
+  const configurations = await tous(cle, "/v1/billing_portal/configurations", { active: true });
   const portail = configurations.find((c) => c.metadata?.usage === "clone");
   if (portail) await stripe(cle, "POST", `/v1/billing_portal/configurations/${portail.id}`, configurationPortail(produits));
   else await stripe(cle, "POST", "/v1/billing_portal/configurations", configurationPortail(produits));
   console.log(portail ? "Portail du clone mis à jour." : "Portail du clone créé.");
-  const points = (await stripe(cle, "GET", "/v1/webhook_endpoints", { limit: 100 })).data;
-  if (points.some((p) => p.url === PORTE)) console.log("Point d'arrivée déjà là : son secret ne se relit pas (le changer dans le tableau de bord s'il faut le reposer).");
-  else {
-    const p = { url: PORTE, "metadata[usage]": "clone" };
-    EVENEMENTS.forEach((e, i) => (p[`enabled_events[${i}]`] = e));
+  const points = await tous(cle, "/v1/webhook_endpoints");
+  const deja = points.find((p) => p.url === PORTE);
+  const evenements = Object.fromEntries(EVENEMENTS.map((e, i) => [`enabled_events[${i}]`, e]));
+  if (deja) {
+    // Ses événements remis à la liste que la porte applique ; son secret ne se relit pas (le changer dans le tableau de bord).
+    await stripe(cle, "POST", `/v1/webhook_endpoints/${deja.id}`, evenements);
+    console.log("Point d'arrivée déjà là : ses événements sont à jour.");
+  } else {
+    // La version de l'API des objets envoyés : celle que la porte lit, jamais celle du compte (partagé avec l'atelier).
+    const p = { url: PORTE, api_version: "2025-03-31.basil", "metadata[usage]": "clone", ...evenements };
     const point = await stripe(cle, "POST", "/v1/webhook_endpoints", p);
     console.log("Point d'arrivée créé.");
     if (process.argv.includes("--poser-secret")) {

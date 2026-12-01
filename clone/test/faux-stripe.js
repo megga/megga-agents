@@ -12,8 +12,10 @@ const erreur = (statut, code) => json({ error: { code, message: "faux" } }, stat
 const maintenant = () => Math.floor(Date.now() / 1000);
 
 let etat;
+/** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
+let enReel = false;
 function remettre() {
-  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {} };
+  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [] };
   for (const o of Object.keys(PRIX))
     for (const r of ["mois", "an"])
       for (const d of ["chf", "eur"]) {
@@ -33,7 +35,7 @@ function apres(t, intervalle) {
 }
 
 function facturer(s, montant, statut = "paid", raison = "subscription_cycle") {
-  const f = { id: id("in"), object: "invoice", customer: s.customer, status: statut, amount_due: montant, amount_paid: statut === "paid" ? montant : 0, currency: s.items.data[0].price.currency, created: maintenant(), billing_reason: raison, hosted_invoice_url: `https://facture.stripe.example/${n}`, parent: { subscription_details: { subscription: s.id, metadata: s.metadata } } };
+  const f = { id: id("in"), object: "invoice", livemode: s.livemode, customer: s.customer, status: statut, post_payment_credit_notes_amount: 0, amount_due: montant, amount_paid: statut === "paid" ? montant : 0, currency: s.items.data[0].price.currency, created: maintenant(), billing_reason: raison, hosted_invoice_url: `https://facture.stripe.example/${n}`, parent: { subscription_details: { subscription: s.id, metadata: s.metadata } } };
   etat.factures[f.id] = f;
   s.latest_invoice = f.id;
   return f;
@@ -60,7 +62,7 @@ function payer(sessionId, { carte = `carte-${crypto.randomUUID()}`, refusee = fa
     if (x) metadata[x[1]] = v;
   }
   const s = {
-    id: id("sub"), object: "subscription", customer: c.customer, status: essai ? "trialing" : refusee ? "incomplete" : "active", metadata,
+    id: id("sub"), object: "subscription", livemode: !!c.livemode, customer: c.customer, status: essai ? "trialing" : refusee ? "incomplete" : "active", metadata,
     trial_end: essai ? t + essai * JOUR : null, cancel_at: null, cancel_at_period_end: false, ended_at: null, default_payment_method: pm.id, refusee,
     items: { data: [{ id: id("si"), price: prix }] },
   };
@@ -121,7 +123,9 @@ export default {
     // L'API.
     const corps = r.method === "GET" ? Object.fromEntries(url.searchParams) : await lireCorps(r);
     etat.journal.push({ methode: r.method, chemin, corps, idempotence: r.headers.get("idempotency-key"), version: r.headers.get("stripe-version") });
-    if (!/^Bearer (rk|sk)_test_/.test(r.headers.get("authorization") ?? "")) return erreur(401, "api_key_invalid");
+    const cle = /^Bearer (rk|sk)_(test|live)_/.exec(r.headers.get("authorization") ?? "");
+    if (!cle) return erreur(401, "api_key_invalid");
+    enReel = cle[2] === "live";
     const morceaux = chemin.split("/").filter(Boolean);
 
     if (r.method === "GET" && chemin === "/v1/prices") {
@@ -134,15 +138,34 @@ export default {
       return json({ id: id("bps"), url: `https://portail.stripe.example/${n}` });
     }
     if (r.method === "POST" && chemin === "/v1/customers") {
-      const c = { id: id("cus"), email: corps.email, metadata: { titulaire: corps["metadata[titulaire]"] } };
+      const c = { id: id("cus"), livemode: enReel, email: corps.email, metadata: { titulaire: corps["metadata[titulaire]"] } };
       etat.clients[c.id] = c;
       return json(c);
     }
+    if (morceaux[1] === "customers" && morceaux[2]) {
+      const c = etat.clients[morceaux[2]];
+      if (!c) return erreur(404, "resource_missing");
+      if (r.method === "DELETE") {
+        delete etat.clients[morceaux[2]];
+        etat.effaces.push(morceaux[2]);
+        return json({ id: morceaux[2], deleted: true });
+      }
+      if (corps.email) c.email = corps.email;
+      return json(c);
+    }
     if (r.method === "POST" && chemin === "/v1/checkout/sessions") {
-      const s = { ...corps, id: id("cs"), url: `https://checkout.stripe.example/${n}` };
+      const s = { ...corps, id: id("cs"), livemode: enReel, status: "open", url: `https://checkout.stripe.example/${n}` };
       etat.sessions[s.id] = s;
       return json({ id: s.id, url: s.url });
     }
+    if (r.method === "GET" && chemin === "/v1/checkout/sessions") return json({ data: Object.values(etat.sessions).filter((s) => s.customer === corps.customer && (!corps.status || s.status === corps.status)) });
+    if (r.method === "POST" && morceaux[1] === "checkout" && morceaux[3] && morceaux[4] === "expire") {
+      const s = etat.sessions[morceaux[3]];
+      if (!s) return erreur(404, "resource_missing");
+      s.status = "expired";
+      return json({ id: s.id, status: s.status });
+    }
+    if (r.method === "GET" && chemin === "/v1/subscriptions") return json({ data: Object.values(etat.abonnements).filter((s) => s.customer === corps.customer && (corps.status === "all" || s.status === (corps.status ?? "active"))) });
     if (r.method === "GET" && morceaux[1] === "checkout" && morceaux[3]) {
       const s = etat.sessions[morceaux[3]];
       return s ? json({ id: s.id, client_reference_id: s.client_reference_id, subscription: s.subscription ?? null, status: s.status ?? "open" }) : erreur(404, "resource_missing");
@@ -176,9 +199,15 @@ export default {
     }
     if (r.method === "GET" && morceaux[1] === "invoices" && morceaux[2]) return etat.factures[morceaux[2]] ? json(etat.factures[morceaux[2]]) : erreur(404, "resource_missing");
     if (r.method === "POST" && chemin === "/v1/credit_notes") {
-      etat.avoirs.push(corps);
-      return json({ id: id("cn"), ...corps });
+      const f = etat.factures[corps.invoice];
+      const montant = Number(corps.refund_amount);
+      if (!f || montant > f.amount_paid - f.post_payment_credit_notes_amount) return erreur(400, "credit_note_too_large");
+      f.post_payment_credit_notes_amount += montant;
+      const note = { id: id("cn"), invoice: f.id, amount: montant, metadata: { usage: corps["metadata[usage]"] } };
+      etat.avoirs.push({ ...corps, id: note.id });
+      return json(note);
     }
+    if (r.method === "GET" && chemin === "/v1/credit_notes") return json({ data: etat.avoirs.filter((a) => a.invoice === corps.invoice).map((a) => ({ id: a.id, metadata: { usage: a["metadata[usage]"] } })) });
     return erreur(404, "resource_missing");
   },
 };

@@ -47,6 +47,9 @@
     // rk_test_…) ; « test » ensuite ; « reel » seulement avec son accord exprès et la clé réelle. Une clé d'un autre mode coupe
     // tout (src/porte/stripe.ts, modePaiement).
     "PAIEMENT": "coupe",
+    // En « test », les seuls titulaires qui passent par le paiement de test (leurs identifiants opaques, séparés par des
+    // virgules) ; les autres gardent la naissance gratuite d'avant. Une carte de test ne donne ainsi une offre à personne d'autre.
+    "PAIEMENT_TEST_TITULAIRES": "",
     // Où Stripe ramène le titulaire après la page de paiement ou le portail.
     "ADRESSE_CONSOLE": "https://app.megga.ai",
     // Les zones ouvertes (feuille de route organique : l'Europe d'abord).

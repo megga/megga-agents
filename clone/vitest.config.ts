@@ -40,7 +40,8 @@ export default defineConfig(async () => ({
           COURRIEL_DE: "parrainage@notifications.megga.ai",
           COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
           ADRESSE_CONSOLE: "https://app.megga.ai",
-          ...(PAIEMENT ? { PAIEMENT: "test", STRIPE_CLE: "rk_test_cle-des-essais" } : {}),
+          // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
+          ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
         },
         serviceBindings: {
           FAUX: "faux-modeles",

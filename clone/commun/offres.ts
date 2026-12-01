@@ -104,9 +104,10 @@ export function lirePrix(cle: unknown): { offre: Payante; rythme: Rythme; devise
 
 /**
  * L'essai : 14 jours, 50 crédits, une fois par personne (l'empreinte de l'adresse et celle de la carte). Ses fonctions sont
- * celles de l'offre choisie (« Essayer Pro » donne la réflexion approfondie) ; les 50 crédits en bornent le coût.
+ * celles de l'offre choisie (« Essayer Pro » donne la réflexion approfondie) ; les 50 crédits, une dépense en modèles de 1 $
+ * par jour au plus et 1 000 mails triés en bornent le coût.
  */
-export const ESSAI = { jours: 14, credits: 50 } as const;
+export const ESSAI = { jours: 14, credits: 50, plafondJour: 1, mailsTries: 1000 } as const;
 
 /** Un paiement refusé : le clone continue 14 jours, puis se met en pause jusqu'au paiement. */
 export const IMPAYE_JOURS = 14;

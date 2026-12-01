@@ -4,18 +4,28 @@
 import { describe, expect, it } from "vitest";
 import { cleDePrix, deviseDuPays, lirePrix, PRIX } from "../../commun/offres";
 import type { Env } from "../../src/env";
-import { lireAbonnement, modePaiement, moisApres, resteAnnuel } from "../../src/porte/stripe";
+import { cleEnOrdre, lireAbonnement, modePaiement, moisApres, resteAnnuel } from "../../src/porte/stripe";
 
 const env = (x: Partial<Env>) => ({ STRIPE_SIGNATURE: "whsec_x", ...x }) as Env;
 
 describe("le mode du paiement", () => {
-  it("coupé par défaut ; « test » seulement avec une clé de test, « reel » seulement avec une clé réelle", () => {
+  it("coupé par défaut ; « test » seulement pour les titulaires désignés ; « reel » pour tous", () => {
     expect(modePaiement(env({}))).toBe("coupe");
-    expect(modePaiement(env({ PAIEMENT: "test", STRIPE_CLE: "rk_test_a" }))).toBe("test");
-    expect(modePaiement(env({ PAIEMENT: "test", STRIPE_CLE: "rk_live_a" }))).toBe("coupe");
-    expect(modePaiement(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_test_a" }))).toBe("coupe");
-    expect(modePaiement(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_live_a" }))).toBe("reel");
-    expect(modePaiement(env({ PAIEMENT: "test", STRIPE_CLE: "rk_test_a", STRIPE_SIGNATURE: "" }))).toBe("coupe");
+    expect(modePaiement(env({}), "t_1")).toBe("coupe");
+    const test = env({ PAIEMENT: "test", STRIPE_CLE: "rk_test_a", PAIEMENT_TEST_TITULAIRES: " t_1, t_2 " });
+    expect(modePaiement(test, "t_1")).toBe("test");
+    expect(modePaiement(test, "t_3")).toBe("coupe");
+    expect(modePaiement(test)).toBe("test");
+    expect(modePaiement(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_live_a" }), "t_3")).toBe("reel");
+  });
+
+  it("une clé d'un autre mode, ou sans secret : chaque appel échoue, jamais un repli sur le gratuit", () => {
+    expect(cleEnOrdre(env({ PAIEMENT: "test", STRIPE_CLE: "rk_test_a" }))).toBe(true);
+    expect(cleEnOrdre(env({ PAIEMENT: "test", STRIPE_CLE: "rk_live_a" }))).toBe(false);
+    expect(cleEnOrdre(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_test_a" }))).toBe(false);
+    expect(cleEnOrdre(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_live_a" }))).toBe(true);
+    expect(cleEnOrdre(env({ PAIEMENT: "reel", STRIPE_CLE: "rk_live_a", STRIPE_SIGNATURE: "" }))).toBe(false);
+    expect(modePaiement(env({ PAIEMENT: "reel", STRIPE_CLE: "" }), "t_1")).toBe("reel");
   });
 });
 
@@ -51,6 +61,10 @@ describe("un abonnement de Stripe lu par le clone", () => {
     expect(lireAbonnement({ ...base, status: "trialing", trial_end: 200 })).toMatchObject({ etat: "essai", offre: "plus", rythme: "mois", devise: "chf", debut: 100_000, fin: 200_000, finEssai: 200_000, arret: null });
     expect(lireAbonnement({ ...base, status: "active", cancel_at_period_end: true })).toMatchObject({ etat: "actif", arret: 200_000 });
     expect(lireAbonnement({ ...base, status: "past_due" })?.etat).toBe("impaye");
+    // Un premier paiement jamais passé n'ouvre pas un impayé (ni ses 14 jours) : sans abonnement.
+    expect(lireAbonnement({ ...base, status: "incomplete" })?.etat).toBe("sans");
+    expect(lireAbonnement({ ...base, status: "active", livemode: true })?.mode).toBe("reel");
+    expect(lireAbonnement({ ...base, status: "active" })?.mode).toBe("test");
     expect(lireAbonnement({ ...base, status: "canceled" })).toMatchObject({ etat: "sans", arret: null });
     expect(lireAbonnement({ ...base, status: "active", items: { data: [{ id: "si", price: { id: "p", lookup_key: "agence_pro" } }] } })).toBeNull();
   });

@@ -10,19 +10,34 @@ import type { Env } from "../env";
 
 export type ModePaiement = "coupe" | "test" | "reel";
 
+/** Le mode demandé par la configuration (PAIEMENT) : « coupe » sauf « test » ou « reel » écrits tels quels. */
+export function modeVoulu(env: Env): ModePaiement {
+  return env.PAIEMENT === "test" || env.PAIEMENT === "reel" ? env.PAIEMENT : "coupe";
+}
+
 /**
- * Le mode du paiement : « test » avec une clé de test, « reel » avec une clé réelle, sinon « coupe ». Une clé d'un autre mode
- * que celui demandé (une clé réelle en « test ») coupe tout : aucun prélèvement réel ne part sans l'accord de Julien.
+ * La clé et le secret du point d'arrivée sont là, et la clé est du mode demandé. Sinon, chaque appel à Stripe échoue (502) :
+ * jamais un repli silencieux sur le paiement coupé, qui rendrait le gratuit et laisserait vivre un abonnement à l'effacement ;
+ * et jamais un prélèvement réel avec une clé réelle posée en « test ».
  */
-export function modePaiement(env: Env): ModePaiement {
-  const voulu = env.PAIEMENT;
-  if (voulu !== "test" && voulu !== "reel") return "coupe";
+export function cleEnOrdre(env: Env): boolean {
+  const voulu = modeVoulu(env);
+  if (voulu === "coupe") return false;
   const cle = env.STRIPE_CLE ?? "";
-  const bon = voulu === "test" ? /^(rk|sk)_test_/.test(cle) : /^(rk|sk)_live_/.test(cle);
-  if (!bon || !env.STRIPE_SIGNATURE) {
-    console.log(JSON.stringify({ porte: "paiement-cle-absente-ou-d-un-autre-mode" }));
-    return "coupe";
-  }
+  return !!env.STRIPE_SIGNATURE && (voulu === "test" ? /^(rk|sk)_test_/.test(cle) : /^(rk|sk)_live_/.test(cle));
+}
+
+/** Les titulaires du mode test (PAIEMENT_TEST_TITULAIRES, des identifiants opaques séparés par des virgules). */
+const testeurs = (env: Env) => new Set((env.PAIEMENT_TEST_TITULAIRES ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+
+/**
+ * Le mode du paiement pour un titulaire. En « test », seuls les titulaires désignés passent par le paiement de test (une carte
+ * de test donnerait sinon une offre à n'importe qui) ; les autres gardent le paiement coupé, la naissance gratuite d'avant. Sans
+ * titulaire : le mode demandé.
+ */
+export function modePaiement(env: Env, titulaire?: string): ModePaiement {
+  const voulu = modeVoulu(env);
+  if (voulu === "test" && titulaire !== undefined) return testeurs(env).has(titulaire) ? "test" : "coupe";
   return voulu;
 }
 
@@ -53,6 +68,10 @@ export class PanneStripe extends Error {
  * ne crée rien deux fois. Les erreurs ne gardent que le statut et le code de Stripe, jamais le corps (il peut nommer une carte).
  */
 export async function stripe<T = Record<string, any>>(env: Env, methode: "GET" | "POST" | "DELETE", chemin: string, p: Record<string, Valeur> = {}, idempotence?: string): Promise<T> {
+  if (!cleEnOrdre(env)) {
+    console.log(JSON.stringify({ porte: "paiement-cle-absente-ou-d-un-autre-mode" }));
+    throw new PanneStripe(503, "configuration");
+  }
   const corps = formulaire(p);
   const url = `https://api.stripe.com${chemin}${methode === "GET" && corps ? `?${corps}` : ""}`;
   const entetes: Record<string, string> = { authorization: `Bearer ${env.STRIPE_CLE}`, "stripe-version": VERSION };
@@ -131,6 +150,8 @@ export interface Abonnement {
   vu: number;
   /** Le moyen de paiement par défaut (pm_…), pour l'empreinte de la carte d'un essai. */
   moyen: string | null;
+  /** Le mode de Stripe de cet abonnement : un abonnement de test ne vaut jamais en réel. */
+  mode: "test" | "reel";
 }
 
 export type ObjetAbonnement = {
@@ -146,13 +167,14 @@ export type ObjetAbonnement = {
   metadata?: Record<string, string>;
   default_payment_method?: string | { id: string } | null;
   latest_invoice?: string | { id: string } | null;
+  livemode?: boolean;
   items?: { data?: { id: string; current_period_start?: number; current_period_end?: number; price?: { id: string; lookup_key?: string | null; unit_amount?: number } }[] };
 };
 
 /**
  * L'abonnement de Stripe lu en état du clone. null si ce n'est pas un abonnement du clone (un prix sans clé du clone) : il
- * est ignoré. trialing : essai ; active : actif ; past_due, unpaid, incomplete : impayé ; le reste (annulé, expiré, en
- * pause) : sans abonnement.
+ * est ignoré. trialing : essai ; active : actif ; past_due, unpaid : impayé ; le reste (incomplete : un premier paiement
+ * jamais passé ; annulé, expiré, en pause) : sans abonnement.
  */
 export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement | null {
   const ligne = s.items?.data?.[0];
@@ -162,7 +184,7 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
   const debut = ms(ligne?.current_period_start ?? s.current_period_start) ?? 0;
   const fin = ms(ligne?.current_period_end ?? s.current_period_end) ?? 0;
   const etat: EtatAbonnement =
-    s.status === "trialing" ? "essai" : s.status === "active" ? "actif" : ["past_due", "unpaid", "incomplete"].includes(s.status) ? "impaye" : "sans";
+    s.status === "trialing" ? "essai" : s.status === "active" ? "actif" : ["past_due", "unpaid"].includes(s.status) ? "impaye" : "sans";
   return {
     id: s.id,
     client: s.customer,
@@ -174,6 +196,7 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
     arret: etat === "sans" ? null : (ms(s.cancel_at) ?? (s.cancel_at_period_end ? fin : null)),
     vu,
     moyen: typeof s.default_payment_method === "string" ? s.default_payment_method : (s.default_payment_method?.id ?? null),
+    mode: s.livemode === true ? "reel" : "test",
   };
 }
 
@@ -181,6 +204,24 @@ export function lireAbonnement(s: ObjetAbonnement, vu = Date.now()): Abonnement 
 export async function relireAbonnement(env: Env, id: string): Promise<{ a: Abonnement | null; brut: ObjetAbonnement }> {
   const brut = await stripe<ObjetAbonnement>(env, "GET", `/v1/subscriptions/${encodeURIComponent(id)}`);
   return { a: lireAbonnement(brut, Date.now()), brut };
+}
+
+/** Un abonnement vivant chez Stripe : en essai, payé, ou en retard de paiement. */
+export const VIVANTS = new Set(["trialing", "active", "past_due", "unpaid"]);
+
+/** Les abonnements d'un client chez Stripe, tous états compris (les cent derniers). */
+export async function abonnementsDu(env: Env, client: string): Promise<ObjetAbonnement[]> {
+  return (await stripe<{ data: ObjetAbonnement[] }>(env, "GET", "/v1/subscriptions", { customer: client, status: "all", limit: 100 })).data;
+}
+
+/** Un objet que Stripe ne connaît pas (un identifiant d'un autre mode, un objet effacé) : null plutôt qu'une panne. */
+export async function ouAbsent<T>(f: () => Promise<T>): Promise<T | null> {
+  try {
+    return await f();
+  } catch (e) {
+    if (e instanceof PanneStripe && e.statut === 404) return null;
+    throw e;
+  }
 }
 
 /** Un mois après `t`, à la même heure, le jour ramené à la fin d'un mois plus court (la règle de Stripe). */

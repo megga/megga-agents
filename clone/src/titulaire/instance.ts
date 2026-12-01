@@ -277,16 +277,15 @@ export class Titulaire extends DurableObject<Env> {
    * L'abonnement relu chez Stripe par la porte, appliqué. Un même événement n'est appliqué qu'une fois ; l'objet relu étant
    * toujours le plus récent, l'ordre d'arrivée des événements ne compte pas.
    */
-  async synchroniserAbonnement(evenement: string, a: Abonnement, facture?: abonnement.FactureRefusee): Promise<{ etat: abonnement.Etat; offre: string | null }> {
+  async synchroniserAbonnement(evenement: string, a: Abonnement, p: abonnement.Precisions = {}): Promise<abonnement.Resultat> {
     const m = this.m;
     m.titulaire;
     return this.enSerie(async () => {
-      if (!m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) {
-        m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
-        m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
-        await abonnement.synchroniser(m, a, facture);
-      }
-      return { etat: abonnement.etat(m), offre: m.reglage("offre") };
+      if (m.compte("SELECT COUNT(*) AS n FROM stripe_vus WHERE id = ?", evenement)) return { ...(await abonnement.synchroniserDeja(m, a)) };
+      const r = await abonnement.synchroniser(m, a, p);
+      m.sql("INSERT INTO stripe_vus (id, le) VALUES (?, ?)", evenement, Date.now());
+      m.sql("DELETE FROM stripe_vus WHERE le < ?", Date.now() - 90 * 86_400_000);
+      return r;
     });
   }
 
@@ -747,6 +746,14 @@ export class Titulaire extends DurableObject<Env> {
         const reponse = REPONSE_RETIRE[langue] ?? REPONSE_RETIRE.fr;
         await garder(reponse, 0);
         return { reponse, actions: [], credits: 0 };
+      }
+      // Le clone qui attend (lot 3 de l'audit) : la demande est gardée, sa réponse le dit, et rien n'est cherché (le dossier
+      // calcule des vecteurs) ni facturé.
+      const attend = abonnement.attente(m, POIDS.tache);
+      if (attend) {
+        const reponse = abonnement.TEXTES_ATTENTE[attend];
+        await garder(reponse, 0);
+        return { reponse, actions: [], credits: 0, echec: true, attente: attend };
       }
       let r: ResultatTache;
       m.cartes = [];
@@ -1309,7 +1316,7 @@ export class Titulaire extends DurableObject<Env> {
     const id = m.dernier();
     // Coupé par MEGGA, ou le clone qui attend (lot 3 de l'audit) : le mail est gardé, ni trié ni compté dans le quota de l'offre.
     if (abonnement.arrete(m)) return { reponse: "", actions: [], credits: 0 };
-    if (tries >= OFFRES[(m.reglage("offre") ?? "free") as Offre].mailsTries) return { reponse: "", actions: [], credits: 0 };
+    if (tries >= abonnement.limites(m).mailsTries) return { reponse: "", actions: [], credits: 0 };
     m.poser("mails_tries", tries + 1);
     return this.enSerie(async () => {
       // Le tri reste sur les modèles maison : les personnes concernées, sans recherche par le sens.
@@ -1618,7 +1625,7 @@ export class Titulaire extends DurableObject<Env> {
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus).
     else if (abonnement.arrete(m))
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'revocations')",
         Date.now() + 86_400_000,
         Date.now(),
       );

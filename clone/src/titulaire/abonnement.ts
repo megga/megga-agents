@@ -1,18 +1,20 @@
 // L'abonnement du titulaire, côté instance (lot 3 de l'audit) : ce que Stripe en dit (relu par la porte à chaque événement),
-// la période des crédits qui suit la facture, l'attente du clone et les e-mails de l'abonnement.
+// la période des crédits qui suit la facture, l'attente du clone, l'accès offert et les e-mails de l'abonnement.
 //
-// Paiement coupé (PAIEMENT absent ou « coupe ») : rien ne change par rapport à avant le lot 3 (« ancien ») : l'offre de
-// l'annuaire, le mois calendaire, la seule jauge des crédits. Paiement ouvert : un titulaire sans essai ni abonnement attend,
-// comme une instance née avant (en « free »), jusqu'à « Votre essai ».
+// Paiement coupé pour ce titulaire (PAIEMENT absent ou « coupe », ou « test » sans lui) : rien ne change par rapport à avant le
+// lot 3 (« ancien ») : l'offre de l'annuaire, le mois calendaire, la seule jauge des crédits. Paiement ouvert : sans essai ni
+// abonnement de ce mode-là, le clone attend, comme une instance née avant (en « free »), jusqu'à « Votre essai ».
 
-import { ESSAI, IMPAYE_JOURS, type Offre, OFFRES, PRIX, estPayante, type Devise, type Payante, type Rythme } from "../../commun/offres";
+import { type DefOffre, ESSAI, IMPAYE_JOURS, type Offre, OFFRES, PRIX, estPayante, type Devise, type Payante, type Rythme } from "../../commun/offres";
 import { type Abonnement, modePaiement, moisApres } from "../porte/stripe";
 import { type Courriel, envoyerService } from "./courriels";
 import type { Magasin } from "./magasin";
 
 const JOUR = 86_400_000;
+/** Sans nouvelles de Stripe trois jours après la fin d'une période (un renouvellement jamais reçu), l'abonnement ne vaut plus. */
+const MARGE_FIN = 3 * JOUR;
 
-/** L'état vu par le titulaire et par la console : « pause » est un impayé de plus de 14 jours. */
+/** L'état vu par le titulaire et par la console : « pause » est un impayé de plus de 14 jours, ou d'un abonnement jamais payé. */
 export type Etat = "ancien" | "sans" | "essai" | "actif" | "impaye" | "pause" | "offert";
 
 /** Ce qui fait attendre le clone : pas d'abonnement, la pause d'un impayé, les crédits de l'essai ou ceux du mois épuisés. */
@@ -26,43 +28,82 @@ export const TEXTES_ATTENTE: Record<Attente, string> = {
   credits: "Crédits du mois épuisés.",
 };
 
-export const paiementOuvert = (m: Magasin) => modePaiement(m.env) !== "coupe";
+const mode = (m: Magasin) => modePaiement(m.env, m.titulaire);
+export const paiementOuvert = (m: Magasin) => mode(m) !== "coupe";
+const nombre = (m: Magasin, cle: string) => {
+  const v = Number(m.reglage(cle) ?? 0);
+  return Number.isFinite(v) && v > 0 ? v : 0;
+};
 
 export function etat(m: Magasin, maintenant = Date.now()): Etat {
-  if (!paiementOuvert(m)) return "ancien";
+  const md = mode(m);
+  if (md === "coupe") return "ancien";
+  if (estPayante(m.reglage("abo_offert"))) return "offert";
+  // Un abonnement d'un autre mode (de test, quand le paiement passe au réel) ne vaut rien.
+  if (m.reglage("abo_mode") !== md) return "sans";
+  const arret = nombre(m, "abo_arret");
+  if (arret && maintenant >= arret) return "sans";
   const e = m.reglage("abo_etat");
-  if (e === "essai" || e === "actif" || e === "offert") return e;
+  if (e === "essai" || e === "actif") return nombre(m, "abo_fin") && maintenant > nombre(m, "abo_fin") + MARGE_FIN ? "sans" : e;
   if (e === "impaye") {
-    const le = Number(m.reglage("abo_impaye_le") ?? 0);
+    // Jamais payé (la fin d'un essai refusée, un premier paiement refusé) : la pause tout de suite, pas 14 jours d'offre.
+    if (m.reglage("abo_paye") !== "1") return "pause";
+    const le = nombre(m, "abo_impaye_le");
     return le && maintenant - le >= IMPAYE_JOURS * JOUR ? "pause" : "impaye";
   }
   return "sans";
 }
 
-/** Les crédits compris de la période : ceux de l'essai, ceux de l'offre, ou aucun sans abonnement. */
-export function inclus(m: Magasin): number {
-  const e = etat(m);
-  const offre = (m.reglage("offre") ?? "free") as Offre;
-  if (e === "ancien") return OFFRES[offre]?.credits ?? 0;
-  if (e === "essai") return ESSAI.credits;
-  if (e === "sans" || e === "pause") return 0;
-  return OFFRES[offre]?.credits ?? 0;
+/** L'offre qui vaut : l'offre offerte par MEGGA, sinon celle de l'abonnement ; « aucune » sans rien. */
+function offreDe(m: Magasin): Offre {
+  const offert = m.reglage("abo_offert");
+  if (estPayante(offert)) return offert;
+  const o = m.reglage("abo_offre");
+  return estPayante(o) ? o : "aucune";
 }
 
 /**
- * La clé de la période des crédits et son ancre (magasin.periode, utilisation.bornes). Ancien : le mois calendaire. Essai et
- * abonné : le mois qui court depuis l'ancre (le début de l'essai, ou celui de la facture), « AAAA-MM-JJ » de son début. Sans
- * abonnement ou en pause : la période ne change pas (rien ne se remet à zéro).
+ * Les limites qui valent maintenant : crédits, dépense du jour, mails triés. Ancien : l'offre de l'annuaire (« aucune » d'une
+ * naissance en paiement ouvert compte comme « free » si le paiement est coupé depuis). L'essai garde les fonctions de l'offre
+ * choisie mais ses 50 crédits, et une dépense et un tri bornés. Sans abonnement ou en pause : rien.
  */
-export function periode(m: Magasin, maintenant = Date.now()): { cle: string; ancre: number } | null {
+export function limites(m: Magasin): DefOffre {
+  const e = etat(m);
+  if (e === "ancien") {
+    const o = (m.reglage("offre") ?? "free") as Offre;
+    return OFFRES[o === "aucune" ? "free" : o] ?? OFFRES.free;
+  }
+  if (e === "sans" || e === "pause") return OFFRES.aucune;
+  const d = OFFRES[offreDe(m)];
+  if (e === "essai") return { ...d, credits: ESSAI.credits, plafondJour: Math.min(d.plafondJour, ESSAI.plafondJour), mailsTries: Math.min(d.mailsTries, ESSAI.mailsTries) };
+  return d;
+}
+
+/** Les crédits compris de la période. */
+export const inclus = (m: Magasin) => limites(m).credits;
+
+/**
+ * La période des crédits : sa clé, son début et sa fin (magasin.periode, utilisation). Ancien et accès offert : le mois
+ * calendaire. Essai : l'essai. Abonné au mois : la période payée de Stripe, telle quelle, jamais roulée ici (un renouvellement
+ * se lit dans l'événement). À l'année : un mois à la fois depuis le début de l'année payée, jamais au-delà. Sans abonnement ou
+ * en pause : la période ne change pas (rien ne se remet à zéro).
+ */
+export function periode(m: Magasin, maintenant = Date.now()): { cle: string; debut: number; fin: number } | null {
   const e = etat(m, maintenant);
-  if (e === "ancien") return { cle: new Date(maintenant).toISOString().slice(0, 7), ancre: 0 };
   if (e === "sans" || e === "pause") return null;
-  const ancre = Number(m.reglage("periode_ancre") ?? 0);
-  if (!ancre || ancre > maintenant) return { cle: new Date(maintenant).toISOString().slice(0, 7), ancre: 0 };
+  if (e === "ancien" || e === "offert") {
+    const d = new Date(maintenant);
+    return { cle: d.toISOString().slice(0, 7), debut: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), fin: Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) };
+  }
+  const debut = nombre(m, "abo_debut"), fin = nombre(m, "abo_fin");
+  if (!debut || fin <= debut) return null;
+  // L'essai a sa clé à lui : « Commencer maintenant » dans la même seconde que l'essai ouvre quand même un mois neuf.
+  if (e === "essai") return { cle: `p:essai:${debut}`, debut, fin };
+  if (m.reglage("abo_rythme") !== "an") return { cle: `p:${debut}`, debut, fin };
   let n = 0;
-  while (moisApres(ancre, n + 1) <= maintenant && n < 1200) n++;
-  return { cle: new Date(moisApres(ancre, n)).toISOString().slice(0, 10), ancre };
+  while (n < 11 && moisApres(debut, n + 1) <= maintenant) n++;
+  const d = moisApres(debut, n);
+  return { cle: `p:${d}`, debut: d, fin: Math.min(moisApres(debut, n + 1), fin) };
 }
 
 /** Ce qui fait attendre le clone pour une tâche de `cout` crédits, ou null s'il peut la faire. */
@@ -77,7 +118,7 @@ export function attente(m: Magasin, cout = 0): Attente | null {
 
 /**
  * Le clone ne lit plus et n'agit plus (toile, Main : « le clone qui attend ») : coupé par MEGGA, ou, paiement ouvert, incapable
- * de faire une tâche d'un crédit. Le tri, les échéances et les envois attendent ; rien n'est perdu.
+ * de faire une tâche d'un crédit. Le tri, les tâches et les échéances attendent ; rien n'est perdu.
  */
 export function arrete(m: Magasin): boolean {
   return m.reglage("coupe_megga") === "1" || attente(m, 1) !== null;
@@ -86,96 +127,119 @@ export function arrete(m: Magasin): boolean {
 /** L'abonnement tel que la porte le rend (GET /paiement), sans rien de Stripe que le titulaire n'ait à voir. */
 export function lire(m: Magasin) {
   const e = etat(m);
-  const num = (k: string) => {
-    const v = Number(m.reglage(k) ?? 0);
-    return v > 0 ? v : null;
-  };
-  const offre = m.reglage("offre");
+  const num = (k: string) => nombre(m, k) || null;
+  const vivant = e === "essai" || e === "actif" || e === "impaye" || e === "pause";
+  const offre = offreDe(m);
   return {
     etat: e,
-    offre: estPayante(offre) ? offre : null,
-    rythme: (m.reglage("abo_rythme") as Rythme | null) ?? null,
+    offre: e === "ancien" ? null : estPayante(offre) ? offre : null,
+    rythme: vivant ? ((m.reglage("abo_rythme") as Rythme | null) ?? null) : null,
     devise: (m.reglage("abo_devise") as Devise | null) ?? null,
-    debut: num("abo_debut"),
-    fin: num("abo_fin"),
+    debut: vivant ? num("abo_debut") : null,
+    fin: vivant ? num("abo_fin") : null,
     finEssai: e === "essai" ? num("abo_fin_essai") : null,
-    arret: num("abo_arret"),
+    arret: vivant ? num("abo_arret") : null,
     impayeLe: e === "impaye" || e === "pause" ? num("abo_impaye_le") : null,
     essaiPris: m.reglage("abo_essai_pris") === "1",
     attente: attente(m, 1),
   };
 }
 
-/** Une facture refusée, dite par la porte (invoice.payment_failed) : son montant et sa date, pour les e-mails. */
-export interface FactureRefusee {
-  montant: number;
-  devise: Devise;
-  le: number;
+/** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
+export interface Precisions {
+  facture?: { montant: number; devise: Devise; le: number };
+  essaiPris?: boolean;
 }
 
+export type Resultat = { etat: Etat; offre: Offre; id: string | null; accepte: boolean };
+
+/** Un événement déjà appliqué : l'état tel qu'il est, et si cet abonnement est celui que l'instance tient. */
+export async function synchroniserDeja(m: Magasin, a: Abonnement): Promise<Resultat> {
+  return resultat(m, m.reglage("abo_mode") === a.mode && m.reglage("abo_id") === a.id);
+}
+
+const resultat = (m: Magasin, accepte: boolean): Resultat => ({ etat: etat(m), offre: offreDe(m), id: m.reglage("abo_mode") === mode(m) ? m.reglage("abo_id") : null, accepte });
+
 /**
- * Appliquer l'abonnement relu chez Stripe. Rejouable : seul ce qui change fait quelque chose. L'ancienne période est d'abord
- * close (offerts reportés), puis l'état est écrit, puis la nouvelle période s'ouvre. Rend l'état vu par le titulaire.
+ * Appliquer l'abonnement relu chez Stripe. Rejouable : seul ce qui change fait quelque chose. Un abonnement d'un autre mode,
+ * ou un autre que celui qui vit déjà (un ancien qui finit, un doublon), n'est pas pris (accepte faux : la porte arrête le
+ * doublon). L'ancienne période est d'abord close (offerts reportés), puis l'état est écrit, puis la nouvelle période s'ouvre.
  */
-export async function synchroniser(m: Magasin, a: Abonnement, facture?: FactureRefusee): Promise<Etat> {
+export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}): Promise<Resultat> {
   m.titulaire;
-  // Un objet plus ancien que celui déjà appliqué (deux relectures croisées) ne revient jamais en arrière.
-  if (a.vu < Number(m.reglage("abo_vu") ?? 0)) return etat(m);
-  m.periode();
+  const md = mode(m);
+  if (md === "coupe" || a.mode !== md) return resultat(m, false);
+  const memeMode = m.reglage("abo_mode") === md;
+  const courant = memeMode ? m.reglage("abo_id") : null;
   const maintenant = Date.now();
+  if (courant && courant !== a.id) {
+    const e = etat(m, maintenant);
+    if (e === "essai" || e === "actif" || e === "impaye" || e === "pause") return resultat(m, false);
+  }
+  // Deux relectures du même abonnement croisées : la plus ancienne ne revient jamais en arrière.
+  if (courant === a.id && a.vu < nombre(m, "abo_vu")) return resultat(m, true);
+  m.periode();
+  if (courant !== a.id) {
+    // Un nouvel abonnement : rien de l'ancien ne le suit (son paiement, son impayé, ses rappels).
+    for (const c of ["abo_paye", "abo_impaye_le", "abo_refus", "abo_arret"]) m.poser(c, 0);
+  }
+  m.poser("abo_mode", md);
   m.poser("abo_vu", a.vu);
   m.poser("abo_id", a.id);
   m.poser("abo_client", a.client);
   m.poser("abo_etat", a.etat);
-  if (a.etat !== "sans") {
-    m.poser("offre", a.offre);
-    m.poser("abo_rythme", a.rythme);
-    m.poser("abo_devise", a.devise);
-    m.poser("abo_debut", a.debut);
-    m.poser("abo_fin", a.fin);
-    m.poser("abo_fin_essai", a.finEssai ?? 0);
-    m.poser("abo_arret", a.arret ?? 0);
-    // La période des crédits suit la facture : le début de l'essai, puis celui de chaque période payée (l'annuel garde un mois
-    // de crédits à la fois, à partir du début de son année).
-    if (a.debut && Number(m.reglage("periode_ancre") ?? 0) !== a.debut) m.poser("periode_ancre", a.debut);
-  } else m.poser("abo_arret", 0);
-  if (a.etat === "essai") m.poser("abo_essai_pris", 1);
+  m.poser("abo_offre", a.offre);
+  m.poser("abo_rythme", a.rythme);
+  m.poser("abo_devise", a.devise);
+  m.poser("abo_debut", a.debut);
+  m.poser("abo_fin", a.fin);
+  m.poser("abo_fin_essai", a.finEssai ?? 0);
+  m.poser("abo_arret", a.arret ?? 0);
+  if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", 1);
+  if (a.etat === "actif") m.poser("abo_paye", 1);
 
-  // Un paiement refusé : le premier refus date l'impayé ; 14 jours plus tard, la pause. Un paiement passé efface tout.
+  // Un paiement refusé : daté au refus ; 14 jours plus tard, la pause. Jamais payé : la pause tout de suite.
   if (a.etat === "impaye") {
-    if (!Number(m.reglage("abo_impaye_le") ?? 0)) {
-      m.poser("abo_impaye_le", maintenant);
-      // Le montant refusé, que l'e-mail de la pause redira.
-      const o = offreEtPrix(m);
-      if (facture) m.poser("abo_refus", somme(facture.montant, facture.devise));
-      else m.poser("abo_refus", o.prix);
-      await planifierUneFois(m, maintenant + IMPAYE_JOURS * JOUR, { quoi: "pause", le: maintenant });
-      await envoyerService(m, await courrielRefus(m, facture, maintenant));
+    if (!nombre(m, "abo_impaye_le")) {
+      const le = p.facture?.le ?? maintenant;
+      m.poser("abo_impaye_le", le);
+      m.poser("abo_refus", p.facture ? somme(p.facture.montant, p.facture.devise) : offreEtPrix(m).prix);
+      if (m.reglage("abo_paye") === "1") {
+        await planifierUneFois(m, le + IMPAYE_JOURS * JOUR, { quoi: "pause", le });
+        await envoyerService(m, courrielRefus(m, le));
+      } else await envoyerService(m, courrielPause(m, le));
     }
   } else m.poser("abo_impaye_le", 0);
 
   // Les rappels : la fin de l'essai, 3 jours avant ; le renouvellement de l'annuel, 30 jours avant.
-  if (a.etat === "essai" && a.finEssai && a.finEssai - 3 * JOUR > maintenant) await planifierUneFois(m, a.finEssai - 3 * JOUR, { quoi: "essai", fin: a.finEssai });
+  if (a.etat === "essai" && !a.arret && a.finEssai && a.finEssai - 3 * JOUR > maintenant) await planifierUneFois(m, a.finEssai - 3 * JOUR, { quoi: "essai", fin: a.finEssai });
   if (a.etat === "actif" && a.rythme === "an" && !a.arret && a.fin - 30 * JOUR > maintenant) await planifierUneFois(m, a.fin - 30 * JOUR, { quoi: "renouvellement", fin: a.fin });
 
+  recalculerOffre(m);
   m.periode();
   // Plus d'attente : les échéances mises de côté (le point du jour, l'ingestion…) reprennent tout de suite.
+  if (!arrete(m)) await reprendreEcheances(m);
+  return resultat(m, true);
+}
+
+/**
+ * L'accès offert par MEGGA (l'équipe, décision D du lot 3) : une offre sans paiement, posée par-dessus l'abonnement de Stripe
+ * (qui reste tel quel), ou null pour la retirer ; l'abonnement, s'il y en a un, revaut alors.
+ */
+export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
+  m.titulaire;
+  m.periode();
+  m.poser("abo_offert", offre ?? "");
+  recalculerOffre(m);
+  m.periode();
   if (!arrete(m)) await reprendreEcheances(m);
   return etat(m);
 }
 
-/** L'accès offert par MEGGA (l'équipe, décision D du lot 3) : une offre sans paiement, ou null pour le retirer. */
-export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
-  m.titulaire;
-  m.periode();
-  if (offre) {
-    m.poser("offre", offre);
-    m.poser("abo_etat", "offert");
-    if (!Number(m.reglage("periode_ancre") ?? 0)) m.poser("periode_ancre", Date.now());
-  } else if (m.reglage("abo_etat") === "offert") m.poser("abo_etat", "sans");
-  m.periode();
-  if (!arrete(m)) await reprendreEcheances(m);
-  return etat(m);
+/** L'offre que lisent le moteur et l'annuaire (la réflexion approfondie, les tâches à la fois) : celle qui vaut. */
+function recalculerOffre(m: Magasin): void {
+  if (!paiementOuvert(m)) return;
+  m.poser("offre", offreDe(m));
 }
 
 async function planifierUneFois(m: Magasin, quand: number, donnees: Record<string, unknown>): Promise<void> {
@@ -209,41 +273,46 @@ export function somme(centimes: number, devise: Devise): string {
 const NOM_OFFRE: Record<Payante, string> = { plus: "Plus", pro: "Pro", ultra: "Ultra" };
 
 function offreEtPrix(m: Magasin): { libelle: string; prix: string } {
-  const offre = m.reglage("offre");
+  const offre = m.reglage("abo_offre");
   const rythme = (m.reglage("abo_rythme") as Rythme | null) ?? "mois";
   const devise = (m.reglage("abo_devise") as Devise | null) ?? "chf";
   if (!estPayante(offre)) return { libelle: "", prix: "" };
   return { libelle: `${NOM_OFFRE[offre]}, ${rythme === "an" ? "à l'année" : "au mois"}`, prix: somme(PRIX[offre][rythme], devise) };
 }
 
-async function courrielRefus(m: Magasin, f: FactureRefusee | undefined, maintenant: number): Promise<Courriel> {
-  const o = offreEtPrix(m);
-  const montant = f ? somme(f.montant, f.devise) : o.prix;
+function courrielRefus(m: Magasin, le: number): Courriel {
+  const montant = m.reglage("abo_refus") || offreEtPrix(m).prix;
   const nom = m.config().nom_agent;
   return {
     sujet: `Paiement de ${montant} refusé`,
-    titre: `Le paiement de ${montant} du ${quand(m, f?.le ?? maintenant)} a été refusé`,
-    phrase: `Sans paiement, ${nom} se met en pause le ${quand(m, maintenant + IMPAYE_JOURS * JOUR)}.`,
+    titre: `Le paiement de ${montant} du ${quand(m, le)} a été refusé`,
+    phrase: `Sans paiement, ${nom} se met en pause le ${quand(m, le + IMPAYE_JOURS * JOUR)}.`,
     bouton: { texte: "Payer", chemin: FORFAIT },
   };
+}
+
+function courrielPause(m: Magasin, le: number): Courriel {
+  const montant = m.reglage("abo_refus") || offreEtPrix(m).prix;
+  const nom = m.config().nom_agent;
+  return { sujet: `${nom} est en pause`, titre: `${nom} est en pause`, phrase: `Le paiement de ${montant} du ${quand(m, le)} n'a pas abouti.`, bouton: { texte: "Payer", chemin: FORFAIT } };
 }
 
 /** Une échéance « abonnement » : chaque rappel vérifie qu'il vaut encore (un paiement, une résiliation, une autre date). */
 export async function echeance(m: Magasin, d: Record<string, unknown>): Promise<void> {
   const e = etat(m);
-  const nom = m.config().nom_agent;
   if (d.quoi === "pause") {
-    if (e !== "pause" || Number(m.reglage("abo_impaye_le") ?? 0) !== Number(d.le)) return;
-    const montant = m.reglage("abo_refus") || offreEtPrix(m).prix;
-    await envoyerService(m, { sujet: `${nom} est en pause`, titre: `${nom} est en pause`, phrase: `Le paiement de ${montant} du ${quand(m, Number(d.le))} n'a pas abouti.`, bouton: { texte: "Payer", chemin: FORFAIT } });
+    if (e !== "pause" || nombre(m, "abo_impaye_le") !== Number(d.le)) return;
+    // L'annuaire de MEGGA voit la pause (la console de l'équipe) ; une panne n'empêche pas l'e-mail.
+    await m.env.ANNUAIRE.prepare("UPDATE titulaires SET statut = 'pause' WHERE id = ?").bind(m.titulaire).run().catch(() => undefined);
+    await envoyerService(m, courrielPause(m, Number(d.le)));
   } else if (d.quoi === "essai") {
     const fin = Number(d.fin);
-    if (e !== "essai" || Number(m.reglage("abo_fin_essai") ?? 0) !== fin) return;
+    if (e !== "essai" || nombre(m, "abo_fin_essai") !== fin || nombre(m, "abo_arret")) return;
     const o = offreEtPrix(m);
     await envoyerService(m, { sujet: `Votre essai se termine le ${quand(m, fin)}`, titre: "Votre essai se termine dans 3 jours", recap: [["Offre", o.libelle], [`Le ${quand(m, fin)}`, o.prix]], bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT } });
   } else if (d.quoi === "renouvellement") {
     const fin = Number(d.fin);
-    if (e !== "actif" || m.reglage("abo_rythme") !== "an" || Number(m.reglage("abo_fin") ?? 0) !== fin || Number(m.reglage("abo_arret") ?? 0)) return;
+    if (e !== "actif" || m.reglage("abo_rythme") !== "an" || nombre(m, "abo_fin") !== fin || nombre(m, "abo_arret")) return;
     const o = offreEtPrix(m);
     await envoyerService(m, {
       sujet: `Votre abonnement se renouvelle le ${quand(m, fin, true)}`,

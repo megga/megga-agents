@@ -11,7 +11,7 @@ Lot 3 de l'audit du logiciel (constats B2 et I19). Décisions : Q2 et Q3 (Thomas
 | Crédits par mois | 400 | 2 000 | 4 500 |
 
 - En francs suisses en Suisse et au Liechtenstein, en euros ailleurs ; les prix affichés sont les prix payés (taxes comprises, sans Stripe Tax en test : décision E).
-- Plus d'offre gratuite. Un essai de 14 jours à 50 crédits, avec carte, une fois par personne (l'empreinte de l'adresse et celle de la carte, gardées après un effacement). Les fonctions de l'essai sont celles de l'offre choisie.
+- Plus d'offre gratuite. Un essai de 14 jours à 50 crédits, avec carte (la carte seule à la page de paiement), une fois par personne (l'empreinte de l'adresse et celle de la carte, gardées après un effacement). Les fonctions de l'essai sont celles de l'offre choisie ; sa dépense en modèles est bornée à 1 $ par jour et son tri à 1 000 mails. Une carte qui a déjà servi à l'essai d'un autre titulaire arrête l'essai sans rien prélever : la personne revient sur « Votre offre », sans essai.
 - Une réponse écrite dans le style du titulaire coûte 2 crédits (condition de la grille).
 - À l'année, les crédits se donnent un mois à la fois, à partir du début de l'année.
 - La source unique est `clone/commun/offres.ts` (`PRIX`, `ESSAI`) ; le catalogue de Stripe en est la copie (`outils/catalogue-stripe.mjs`).
@@ -21,23 +21,24 @@ Lot 3 de l'audit du logiciel (constats B2 et I19). Décisions : Q2 et Q3 (Thomas
 `PAIEMENT` dans `wrangler.jsonc` :
 
 - `coupe` (aujourd'hui) : rien ne change par rapport à avant le lot 3 : naissance en gratuit sous `PLACES_GRATUITES`, mois calendaire, aucun appel à Stripe ;
-- `test` : la clé de test de Stripe (`STRIPE_CLE`, `rk_test_…`) ; rien n'est prélevé ;
-- `reel` : la clé réelle, seulement avec l'accord exprès de Julien.
+- `test` : la clé de test de Stripe (`STRIPE_CLE`, `rk_test_…`), rien n'est prélevé ; seuls les titulaires de `PAIEMENT_TEST_TITULAIRES` passent par le paiement (une carte de test ne donne d'offre à personne d'autre), les autres gardent la naissance gratuite ;
+- `reel` : la clé réelle, seulement avec l'accord exprès de Julien ; pour tous.
 
-Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`, coupe tout.
+Une clé d'un autre mode que celui demandé, ou l'absence de `STRIPE_SIGNATURE`, fait échouer chaque appel à Stripe (502) : jamais un repli silencieux sur le gratuit. Chaque identifiant de Stripe (client, abonnement, essai) est noté avec son mode : ceux de test ne valent rien en réel, et un événement d'un autre mode est ignoré.
 
 ## Ce que fait la porte (paiement ouvert)
 
-- **La naissance** : sans abonnement (`offre` « aucune », `statut` « sans ») ; `PLACES_GRATUITES` borne les naissances du mois, donc les essais (décision D). Les comptes nés en gratuit avant l'ouverture sont « sans » : ils passent par « Votre essai ».
+- **La naissance** (paiement réel) : sans abonnement (`offre` « aucune », `statut` « sans ») ; `PLACES_GRATUITES` borne les essais commencés du mois (décision D) : au-delà, l'offre reste possible, sans essai ; à 0, les inscriptions ferment. Les comptes nés en gratuit avant l'ouverture sont « sans » : ils passent par « Votre essai ».
+- **Un seul abonnement** : la page de paiement n'en ouvre pas un second (un abonnement déjà vivant chez Stripe est repris, les pages encore ouvertes sont fermées) ; si deux naissent malgré tout, l'instance garde le premier et la porte arrête et rembourse le second ; un ancien qui finit n'efface pas celui qui vit.
 - **Le clone qui attend** : sans abonnement, en pause pour un impayé de plus de 14 jours, ou sans crédits (de l'essai ou du mois), il ne fait ni tâche, ni tri, ni point du jour, ni envoi ; rien n'est perdu, les échéances reprennent au paiement. `GET /moi` dit `abonnement` et `attente` (`abonnement`, `pause`, `essai`, `credits` ou null).
 - **La période des crédits** suit la facture : le début de l'essai, puis celui de chaque période payée.
 - **Les événements de Stripe** (`POST /stripe`) : l'abonnement est relu chez Stripe à chaque événement (l'ordre d'arrivée ne compte pas) puis appliqué à l'instance et recopié dans l'annuaire. Un client inconnu (les agences de l'atelier, sur le même compte) est ignoré ; le clone n'emploie jamais les métadonnées de l'atelier (`client`, `forfait`, `type`).
-- **Paiement refusé** : un e-mail ; le clone continue 14 jours, puis se met en pause (et un e-mail) jusqu'au paiement.
-- **Résiliation** : à la fin de la période ; un annuel s'arrête à la fin du mois commencé et le reste est rendu par un avoir de Stripe (mois commencés au prix mensuel, conditions § 10, décision F).
-- **Effacement du compte** : l'abonnement est arrêté chez Stripe d'abord (un annuel remboursé de même) ; une panne de Stripe empêche l'effacement plutôt que de laisser un abonnement sans titulaire.
+- **Paiement refusé** : un e-mail ; le clone continue 14 jours, puis se met en pause (et un e-mail) jusqu'au paiement. Un abonnement jamais payé (la fin d'un essai refusée) se met en pause tout de suite, sans les crédits de l'offre. Sans nouvelles de Stripe trois jours après la fin d'une période, l'abonnement ne vaut plus, et `GET /paiement` le relit.
+- **Résiliation** : à la fin de la période ; un annuel s'arrête à la fin du mois commencé et le reste est rendu par un avoir de Stripe (ce qui a été payé pour l'année, moins les mois commencés au prix mensuel, comptés à la date d'arrêt de Stripe ; conditions § 10, décision F). Un seul avoir par abonnement, même si l'événement est relivré.
+- **Effacement du compte** : chaque abonnement vivant est arrêté chez Stripe d'abord (un annuel remboursé de même), les pages ouvertes sont fermées, puis le client est effacé chez Stripe ; une panne de Stripe empêche l'effacement plutôt que de laisser un abonnement sans titulaire. Le changement d'adresse suit chez Stripe (reçus et factures).
 - **Les e-mails** (depuis `compte@notifications.megga.ai`, nom « MEGGA », mise en page de la toile) : fin de l'essai 3 jours avant, renouvellement de l'annuel 30 jours avant, paiement refusé, pause. Stripe n'envoie que ses reçus et ses factures.
 - **Le parrainage** est récompensé au premier vrai paiement, jamais pendant l'essai.
-- **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer).
+- **L'accès offert** à l'équipe : `POST /interne/admin/offert` `{ titulaire, offre }` (offre null pour le retirer), par-dessus l'abonnement de Stripe, qui revaut quand l'accès est retiré ; refusé paiement coupé.
 
 ## Le contrat pour la console
 
@@ -56,10 +57,12 @@ Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (
 
 ## La mise en route (Julien)
 
-1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Credit notes, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
+1. Dans le tableau de bord de Stripe, en mode test : une clé restreinte « Clone MEGGA » avec, en écriture, Customers, Checkout Sessions, Subscriptions, Credit notes, Refunds, Customer portal ; en lecture, Prices, Invoices, Payment methods. La poser : `npx wrangler secret put STRIPE_CLE` (dans `clone/`).
 2. Le catalogue, avec une clé secrète de test : `STRIPE_CLE_CATALOGUE=sk_test_… node outils/catalogue-stripe.mjs --poser-secret` (produits, prix, portail, point d'arrivée, et `STRIPE_SIGNATURE` posé sans s'afficher).
 3. Réglages communs aux agences, à vérifier : après les nouvelles tentatives d'un paiement refusé, l'abonnement passe en « impayé » (pas résilié) ; les rappels de Stripe aux clients coupés (les nôtres partent) ; reçus et factures gardés.
-4. `PAIEMENT` à `test` dans `wrangler.jsonc`, puis le déploiement du clone, avec l'accord de Julien.
+4. `PAIEMENT` à `test` et les identifiants des comptes d'essai dans `PAIEMENT_TEST_TITULAIRES` (`wrangler.jsonc`), puis le déploiement du clone, avec l'accord de Julien.
+
+À vérifier en mode test, contre le vrai Stripe : la configuration du portail (un produit par offre et par devise, l'essai gardé au changement d'offre) ; qu'une montée d'offre refusée au paiement ne s'applique pas ; qu'un `cancel_at` se pose sur un annuel résilié à la fin de sa période ; qu'un avoir rembourse avec la clé restreinte.
 
 ## Ce qui reste
 

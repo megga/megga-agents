@@ -29,6 +29,8 @@ export interface Env {
    * mode, sinon le paiement reste coupé.
    */
   PAIEMENT?: string;
+  /** En « test » : les seuls titulaires qui passent par le paiement de test (identifiants opaques, séparés par des virgules). */
+  PAIEMENT_TEST_TITULAIRES?: string;
   /** L'adresse de l'espace client, où Stripe ramène le titulaire (https://app.megga.ai). */
   ADRESSE_CONSOLE?: string;
   /** Composio (lot C4.6c) : « ferme » (par défaut), « essai » (les seuls titulaires de COMPOSIO_TITULAIRES) ou « ouvert ». */

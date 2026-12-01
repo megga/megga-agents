@@ -10,7 +10,7 @@ import { parAdresse, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as parrainage from "./porte/parrainage";
 import * as paiement from "./porte/paiement";
-import { modePaiement, PanneStripe } from "./porte/stripe";
+import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
@@ -123,21 +123,25 @@ async function naissance(env: Env, c: Record<string, unknown>, avecSession: bool
 
   // La valve du gratuit : les places gratuites du mois sont comptées (docs/clone-agent/13, « La trésorerie »), dans la
   // même requête que l'écriture, pour que des naissances simultanées ne dépassent jamais le nombre de places. Paiement ouvert
-  // (lot 3 de l'audit, décision D) : plus d'offre gratuite ; chacun naît sans abonnement et passe par « Votre essai », et la
-  // même limite compte les naissances du mois, donc les essais.
+  // (lot 3 de l'audit, décision D) : plus d'offre gratuite ; chacun naît sans abonnement et passe par « Votre essai » (les
+  // places bornent alors les essais du mois, src/porte/paiement.ts). En « test », seuls les titulaires désignés paient : la
+  // naissance reste celle d'avant.
   const debutMois = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
   const titulaire = `t_${[...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
-  const payant = modePaiement(env) !== "coupe";
+  const payant = modeVoulu(env) === "reel";
   const offreDeNaissance: Offre = payant ? "aucune" : "free";
   let ecrit: D1Result;
   try {
-    ecrit = await env.ANNUAIRE.prepare(
-      payant
-        ? "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le) SELECT ?, ?, ?, ?, 'aucune', 'sans', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE statut IS NOT NULL AND cree_le >= ?) < ?"
-        : "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
-    )
-      .bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), debutMois, Number(env.PLACES_GRATUITES))
-      .run();
+    // Paiement réel : la naissance n'est bornée que par le débit (les places bornent les essais) ; PLACES_GRATUITES à 0 ferme
+    // les inscriptions.
+    ecrit = await (payant
+      ? env.ANNUAIRE.prepare("INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, statut, cree_le) SELECT ?, ?, ?, ?, 'aucune', 'sans', ? WHERE ? > 0").bind(
+          titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), Number(env.PLACES_GRATUITES),
+        )
+      : env.ANNUAIRE.prepare(
+          "INSERT INTO titulaires (id, empreinte_courriel, pays, zone, offre, cree_le) SELECT ?, ?, ?, ?, 'free', ? WHERE (SELECT COUNT(*) FROM titulaires WHERE offre = 'free' AND cree_le >= ?) < ?",
+        ).bind(titulaire, empreinte, pays.toUpperCase(), choix.zone.nom, Date.now(), debutMois, Number(env.PLACES_GRATUITES))
+    ).run();
   } catch {
     throw new Refus("Un compte existe déjà pour ce courriel.", 409);
   }
@@ -205,6 +209,8 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
     await env.ANNUAIRE.prepare("UPDATE titulaires SET empreinte_courriel = ? WHERE id = ?").bind(ligne.empreinte_courriel, ligne.id).run();
     throw e;
   }
+  // Les reçus et les factures de Stripe suivent la nouvelle adresse (lot 3 de l'audit) ; une panne ne défait rien.
+  await paiement.changerAdresse(env, ligne.id, courriel);
   return reponse({ change: true });
 }
 
@@ -312,7 +318,7 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
   // Paiement ouvert (lot 3 de l'audit) : l'abonnement est relu chez Stripe et appliqué (src/porte/paiement.ts). Paiement coupé :
   // la lecture d'avant, par les seules métadonnées de l'événement.
-  if (modePaiement(env) !== "coupe") {
+  if (modeVoulu(env) !== "coupe") {
     try {
       return reponse(await paiement.evenement(env, evt as Parameters<typeof paiement.evenement>[1]));
     } catch (e) {
@@ -378,8 +384,10 @@ async function routeAdmin(env: Env, r: Request, chemin: string): Promise<Respons
     if (c.offre !== null && !estPayante(c.offre)) throw new Refus("offre : plus, pro, ultra ou null");
     const ligne = await ligneActive(env, titulaire);
     if (!ligne) return erreur("titulaire introuvable", 404);
+    if (modePaiement(env, ligne.id) === "coupe") return erreur("paiement fermé", 409);
     const etat = await (await instance(env, ligne.id, ligne.zone)).offrirAcces(c.offre);
-    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = COALESCE(?, offre) WHERE id = ?").bind(etat, c.offre, ligne.id).run();
+    const offre = (await (await instance(env, ligne.id, ligne.zone)).abonnement()).offre;
+    await env.ANNUAIRE.prepare("UPDATE titulaires SET statut = ?, offre = ? WHERE id = ?").bind(etat, offre ?? "aucune", ligne.id).run();
     return reponse({ etat });
   }
   if (r.method === "POST" && chemin === "/interne/admin/reenvelopper") {
