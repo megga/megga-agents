@@ -2,6 +2,7 @@ import { origineAdmise } from "@/lib/admin/garde";
 import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
+import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { forteLe, recente } from "@/lib/preuve";
@@ -53,6 +54,7 @@ export async function POST(requete: Request): Promise<Response> {
   try {
     await effacerCompte(b, s.user.id);
   } catch (e) {
+    if (!refusDeLOptionB(e)) throw e;
     console.error("suppression du compte :", e instanceof Error ? e.name : "panne");
     return refus(503, TC.erreurGenerale);
   }

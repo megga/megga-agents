@@ -115,6 +115,16 @@ describe("effacerCompte", () => {
     expect(s.vus).toEqual([]);
   });
 
+  it("la purge des comptes pas finis : le registre seul, jamais la recopie (une page d'entrée n'attend pas R2)", async () => {
+    const r = await registre(200);
+    const s = await socket(6);
+    optionB(r.url, s.chemin);
+    await effacerCompte(db, "ondine", { purge: true });
+    expect(r.vus).toEqual([{ personne: "compte:ondine", compteEncore: true }]);
+    expect(s.vus).toEqual([]);
+    expect(await existe("ondine")).toBe(false);
+  });
+
   it("la recopie ne confirme pas : l'effacement est fait ici, mais pas acquitté (le registre le rejouera)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const r = await registre(200);

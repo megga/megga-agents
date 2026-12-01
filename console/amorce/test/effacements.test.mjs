@@ -126,6 +126,14 @@ describe("le rejeu sur une base SQLite (effacements.mjs)", () => {
     assert.deepEqual(await rejouerSurLaBase(join(dossier(), "absente.db"), await registre("ondine")), { personnes: 0, effacees: 0, lignes: 0, base: "absente" });
   });
 
+  it("une entrée illisible : refus, rien n'est effacé (jamais un effacement oublié sans bruit)", async () => {
+    const chemin = base();
+    const reg = await registre("ondine");
+    reg.entrees.push({ e: "pas-une-empreinte", quand: 1 });
+    await assert.rejects(rejouerSurLaBase(chemin, reg), /registre d'effacements illisible : 1 entrée/);
+    assert.equal(compter(chemin, "ondine"), LIGNES_DU_COMPTE.length);
+  });
+
   it("un registre vide, ou d'empreintes inconnues : rien ne part", async () => {
     const chemin = base();
     assert.deepEqual(await rejouerSurLaBase(chemin, { cle: null, entrees: [] }), { personnes: 0, effacees: 0, lignes: 0 });

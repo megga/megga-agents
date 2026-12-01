@@ -257,12 +257,18 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
  * Sous l'option B (phase 6 de la base, lot 4) : la demande entre d'abord au registre d'effacements de l'objet (D6), sans quoi
  * rien n'est effacé, et une restauration ne fait jamais revenir le compte ; puis l'effacement est confirmé par la recopie
  * (D3). Lève RegistreInjoignable ou RecopieNonConfirmee (donnees/recopie.ts) : la route répond 503.
+ *
+ * `purge` : la purge des comptes pas finis, au passage d'une page d'entrée (lib/fournisseurs.ts). Le registre seul, avec un
+ * délai court ; pas de confirmation : le registre suffit à rendre l'effacement durable, et une page n'attend jamais R2.
  */
-export async function effacerCompte(b: Base, utilisateur: string): Promise<void> {
-  await inscrireEffacement(utilisateur);
+export async function effacerCompte(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
+  await inscrireEffacement(utilisateur, process.env, o.purge ? PURGE_REGISTRE_MS : undefined);
   await b.transaction((tx) => effacerUnCompte(tx, utilisateur));
-  await confirmer();
+  if (!o.purge) await confirmer();
 }
+
+/** Le délai du registre pour la purge : une page d'entrée ne l'attend pas plus. */
+const PURGE_REGISTRE_MS = 2_000;
 
 /** Effacer un titulaire à la porte (un compte qui n'a pas pu naître, ou l'effacement de Mes données). */
 /**

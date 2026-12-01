@@ -9,7 +9,8 @@ import { test } from "node:test";
 import { basePostgres } from "@/lib/donnees/postgres";
 import { empreinte, personneDuCompte, rejouerRegistre } from "../../amorce/compte.mjs";
 import { type BaseDeRejeu, copier, revenir, verifier } from "../migration";
-import { type BaseNeon, SANS_POSTGRES, creerParLeCodeSur, dossierTemporaire, nouvelleBaseNeon } from "./aides";
+import pg from "pg";
+import { type BaseNeon, SANS_POSTGRES, SERVEUR, creerParLeCodeSur, dossierTemporaire, nouvelleBaseNeon } from "./aides";
 
 async function neonAvecDeuxComptes(): Promise<BaseNeon> {
   const neon = await nouvelleBaseNeon();
@@ -150,12 +151,14 @@ test("un écart avant la validation annule tout : rien n'est écrit chez Neon, a
     const copie = await copier({ neon: neon.url, chemin });
     ecrireSousOptionB(chemin);
     await neon.rendre();
-    // Un rejeu qui retire chez Neon, dans la transaction, une ligne que la base locale garde : un écart avant la validation.
-    const fautif = async (b: BaseDeRejeu) => ({ effacees: 0, lignes: (await b.ecrire("DELETE FROM agent WHERE id = ?", "a-local")).changements });
+    // Un rejeu qui retire chez Neon, dans la transaction, une ligne que la base locale garde aussi (la session de u2, des
+    // deux côtés) : un écart avant la validation. Validée, l'écriture aurait ajouté a-local et retiré s-u2.
+    const fautif = async (b: BaseDeRejeu) => ({ effacees: 1, lignes: (await b.ecrire("DELETE FROM session WHERE id = ?", "s-u2")).changements });
     const r = await revenir({ neon: neon.url, chemin, registre: { cle: "c".repeat(64), entrees: [{ e: "e".repeat(64), quand: 1 }] }, rejouer: fautif, neonAttendu: copie.neon });
-    assert.deepEqual([r.ecarts, r.ecrit, r.neon], [["agent"], false, undefined]);
-    // Neon est resté celui de la copie : le retour suivant n'est pas bloqué.
+    assert.deepEqual([r.ecarts, r.ecrit, r.neon, r.effacees, r.lignes], [["session"], false, undefined, 0, 0]);
+    // Rien n'est écrit : ni la ligne ajoutée, ni la ligne retirée ; le retour suivant n'est pas bloqué.
     assert.equal(await compter(neon, "SELECT COUNT(*) AS n FROM agent WHERE id = $1", "a-local"), 0);
+    assert.equal(await compter(neon, "SELECT COUNT(*) AS n FROM session WHERE id = $1", "s-u2"), 1);
     assert.deepEqual((await revenir({ neon: neon.url, chemin, neonAttendu: copie.neon })).ecarts, []);
   } finally {
     d.effacer();
@@ -177,6 +180,79 @@ test("un compte effacé encore dans la base locale n'est jamais ramené chez Neo
     assert.ok(r.ecarts.includes("user"));
     assert.equal(await compter(neon, 'SELECT COUNT(*) AS n FROM "user"'), 2); // Neon tel qu'avant le retour
   } finally {
+    d.effacer();
+    await neon.fermer();
+  }
+});
+
+test("un retour écrit dont l'objet n'a pas reçu les empreintes, puis la console qui écrit : la marque laisse passer le suivant", { skip: SANS_POSTGRES }, async () => {
+  const neon = await neonAvecDeuxComptes();
+  const d = dossierTemporaire();
+  try {
+    await neon.retirer();
+    const chemin = d.chemin("base.db");
+    const copie = await copier({ neon: neon.url, chemin });
+    ecrireSousOptionB(chemin);
+    await neon.rendre();
+    const premier = await revenir({ neon: neon.url, chemin, neonAttendu: copie.neon });
+    assert.deepEqual([premier.ecrit, premier.marque], [true, true]);
+    // Son compte rendu perdu, le gel levé : la console repart sur l'option B et écrit encore.
+    local(chemin, "INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES (?, ?, ?, ?, ?)", "a-apres", "u2", "Alix", "assistant", "2026-12-01T11:00:00.000Z");
+    // L'objet n'a que les empreintes de la copie : Neon en diffère, et de la base locale aussi ; il porte la marque de
+    // ce qu'il a reçu du premier retour.
+    const second = await revenir({ neon: neon.url, chemin, neonAttendu: copie.neon });
+    assert.deepEqual([second.ecarts, second.ecrit], [[], true]);
+    assert.equal(await compter(neon, "SELECT COUNT(*) AS n FROM agent WHERE id IN ($1, $2)", "a-local", "a-apres"), 2);
+  } finally {
+    d.effacer();
+    await neon.fermer();
+  }
+});
+
+test("après un retour écrit, quelqu'un écrit chez Neon : la marque ne couvre plus, refusé avant d'écrire", { skip: SANS_POSTGRES }, async () => {
+  const neon = await neonAvecDeuxComptes();
+  const d = dossierTemporaire();
+  try {
+    await neon.retirer();
+    const chemin = d.chemin("base.db");
+    const copie = await copier({ neon: neon.url, chemin });
+    ecrireSousOptionB(chemin);
+    await neon.rendre();
+    assert.equal((await revenir({ neon: neon.url, chemin, neonAttendu: copie.neon })).ecrit, true);
+    local(chemin, "INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES (?, ?, ?, ?, ?)", "a-apres", "u2", "Alix", "assistant", "2026-12-01T11:00:00.000Z");
+    await neon.executer("INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES ('a-neon', 'u1', 'Zephi', 'assistant', '2026-12-01T10:00:00.000Z')");
+    await assert.rejects(revenir({ neon: neon.url, chemin, neonAttendu: copie.neon }), /Neon a changé depuis la copie \(1 table\(s\) : agent\)/);
+    assert.equal(await compter(neon, "SELECT COUNT(*) AS n FROM agent WHERE id = $1", "a-neon"), 1);
+  } finally {
+    d.effacer();
+    await neon.fermer();
+  }
+});
+
+test("une écriture chez Neon qui attend le verrou du retour : la comparaison la voit, refusé, elle reste", { skip: SANS_POSTGRES }, async () => {
+  const neon = await neonAvecDeuxComptes();
+  const d = dossierTemporaire();
+  // Une session d'un autre rôle (celui du serveur d'essai) : le retour ne la compte pas parmi celles de la console.
+  const u = new URL(SERVEUR!);
+  u.pathname = `/${neon.base}`;
+  const autre = new pg.Client({ connectionString: u.toString() });
+  try {
+    await neon.retirer();
+    const chemin = d.chemin("base.db");
+    const copie = await copier({ neon: neon.url, chemin });
+    ecrireSousOptionB(chemin);
+    await neon.rendre();
+    await autre.connect();
+    await autre.query("BEGIN READ WRITE");
+    await autre.query("INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES ('a-neon', 'u1', 'Zephi', 'assistant', '2026-12-01T10:00:00.000Z')");
+    // Le retour attend le verrou que l'écriture tient ; elle est validée pendant qu'il attend.
+    const retour = revenir({ neon: neon.url, chemin, neonAttendu: copie.neon });
+    await new Promise((ok) => setTimeout(ok, 1_000));
+    await autre.query("COMMIT");
+    await assert.rejects(retour, /Neon a changé depuis la copie \(1 table\(s\) : agent\)/);
+    assert.equal(await compter(neon, "SELECT COUNT(*) AS n FROM agent WHERE id = $1", "a-neon"), 1);
+  } finally {
+    await autre.end().catch(() => undefined);
     d.effacer();
     await neon.fermer();
   }

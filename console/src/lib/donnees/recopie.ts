@@ -193,6 +193,12 @@ export async function confirme(env: Env = process.env): Promise<boolean> {
 /** Le registre d'effacements n'a pas inscrit la personne : rien n'est effacé. */
 export class RegistreInjoignable extends Error {}
 
+/**
+ * Un refus de l'option B (le registre ou la recopie) : la route répond 503, la personne recommence. Toute autre erreur
+ * reste une panne (500), avec sa trace.
+ */
+export const refusDeLOptionB = (e: unknown): boolean => e instanceof RegistreInjoignable || e instanceof RecopieNonConfirmee;
+
 /** L'adresse que le conteneur appelle pour inscrire un effacement : elle n'existe que pour lui (l'objet l'intercepte). */
 const EFFACEMENTS_URL = "http://effacements.megga.internal";
 
@@ -203,7 +209,7 @@ const EFFACEMENTS_URL = "http://effacements.megga.internal";
  * le compte ne revient jamais. L'objet n'inscrit que pour le bail en service. Hors de l'option B, rien : la base Neon fait
  * foi. Lève RegistreInjoignable si l'objet n'a pas inscrit.
  */
-export async function inscrireEffacement(utilisateur: string, env: Env = process.env): Promise<void> {
+export async function inscrireEffacement(utilisateur: string, env: Env = process.env, delaiMs = CONFIRMATION_MS): Promise<void> {
   if (!sousRecopie(env)) return;
   let r: Response;
   try {
@@ -211,7 +217,7 @@ export async function inscrireEffacement(utilisateur: string, env: Env = process
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ personne: `compte:${utilisateur}` }),
-      signal: AbortSignal.timeout(CONFIRMATION_MS),
+      signal: AbortSignal.timeout(delaiMs),
       cache: "no-store",
     });
   } catch (e) {

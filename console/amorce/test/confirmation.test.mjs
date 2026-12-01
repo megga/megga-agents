@@ -40,12 +40,12 @@ async function registreVers(banc, t) {
   return { url: `http://127.0.0.1:${s.address().port}`, vus };
 }
 
-/** Le dernier compte rendu d'un service à part, dans le journal de son amorce. */
-const finDuService = (p, service) =>
+/** Le dernier événement amorce_<quoi><fin> du journal d'une amorce : le compte rendu d'un service (« _finie »), ou la restauration d'un démarrage. */
+const finDuService = (p, quoi, fin = "_finie") =>
   p
     .journal()
     .split("\n")
-    .filter((l) => l.includes(`"evt":"amorce_${service}_finie"`))
+    .filter((l) => l.includes(`"evt":"amorce_${quoi}${fin}"`))
     .map((l) => JSON.parse(l))
     .at(-1);
 
@@ -74,7 +74,8 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     const duree = Date.now() - t0;
     assert.equal(r.statut, 503, JSON.stringify(r.corps));
     assert.match(r.corps.raison, /recopie/);
-    assert.ok(duree <= 11_000, `la confirmation attend ${duree} ms`);
+    // Le délai entier attendu (10 s, dont 9 s donnés à Litestream), jamais plus : ni un refus pris trop tôt, ni une attente sans fin.
+    assert.ok(duree >= 8_000 && duree <= 11_000, `la confirmation attend ${duree} ms`);
     await b.harnais("retenir?ms=0");
     // La console tourne toujours ; l'écriture refusée reste dans la base locale, et part avec la suivante.
     const ok = await attendreQue(async () => (await poster(b.port, "/ecrire-confirme?texte=apres")).statut === 200, 30_000, 500);
@@ -108,7 +109,9 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     assert.equal((await s.fini).code, 0, s.journal());
     assert.equal(finDuService(s, "restauration")?.effacees, 1, s.journal());
     await b.harnais("terminer");
-    await b.demarrer({ env });
+    const p2 = await b.demarrer({ env });
+    // La lignée neuve est écrite sans Ondine : au démarrage qui suit, le rejeu ne trouve plus rien à effacer.
+    assert.equal(finDuService(p2, "restauration", "")?.effacees, 0, p2.journal());
     assert.deepEqual((await lire(b.port, "/comptes")).comptes, ["paul"]);
     assert.deepEqual([(await lire(b.port, "/compte?id=ondine")).lignes, (await lire(b.port, "/compte?id=paul")).lignes], [0, 10]);
     assert.deepEqual(await b.lignes(), ["avant"]);

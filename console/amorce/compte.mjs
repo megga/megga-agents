@@ -85,7 +85,11 @@ export async function effacerUnCompte(tx, utilisateur, tables = null) {
 export async function rejouerRegistre(tx, registre, tables = null) {
   const r = /** @type {{ cle?: unknown; entrees?: unknown } | null} */ (registre);
   const entrees = Array.isArray(r?.entrees) ? r.entrees : [];
-  const voulues = new Set(entrees.map((x) => (typeof x === "string" ? x : x?.e)).filter((e) => typeof e === "string" && EMPREINTE.test(e)));
+  const lues = entrees.map((x) => (typeof x === "string" ? x : x?.e));
+  // Une entrée illisible (le registre abîmé) : refus, jamais un effacement oublié sans bruit (relecture de la PR 315).
+  const illisibles = lues.filter((e) => typeof e !== "string" || !EMPREINTE.test(e)).length;
+  if (illisibles) throw new Error(`registre d'effacements illisible : ${illisibles} entrée(s) mal formée(s), rien n'est rejoué`);
+  const voulues = new Set(lues);
   if (!voulues.size) return { personnes: 0, effacees: 0, lignes: 0 };
   const cle = String(r?.cle ?? "");
   const vus = new Set();

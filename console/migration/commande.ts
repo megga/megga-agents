@@ -56,13 +56,18 @@ if (!["copier", "verifier", "revenir"].includes(action ?? "") || !chemin || proc
 }
 
 try {
-  const { copier, raison, revenir, verifier } = await import("./migration");
+  const { Refus, copier, raison, revenir, verifier } = await import("./migration");
   // Le rejeu du registre : la fonction même de la suppression en ligne et de l'amorce (relecture de la phase 6, point 5).
   const { rejouerRegistre: rejouer } = await import("../amorce/compte.mjs");
   raisonDe = raison;
   const entree = await lireEntree();
   const neon = process.env.DATABASE_URL_NEON;
   const registre = entree.registre as Parameters<typeof copier>[0]["registre"];
+  // Le retour exige les empreintes de Neon que l'objet garde (relecture de la phase 6, point 8 ; de la PR 315) : sans elles,
+  // rien ne dit que Neon n'a pas changé depuis la copie.
+  if (action === "revenir" && (entree.neon === undefined || entree.neon === null)) {
+    throw new Refus("empreintes de Neon absentes : rien ne dit que Neon n'a pas changé depuis la copie ; rien n'est ramené");
+  }
   const resume =
     action === "copier"
       ? await copier({ neon, chemin, registre, rejouer })

@@ -294,13 +294,17 @@ test("la commande : copier, verifier et revenir, chacune une ligne JSON", { skip
     assert.equal(v.code, 0, v.erreur);
     assert.deepEqual((JSON.parse(v.sortie.trim()) as { ecarts: string[] }).ecarts, []);
     await neon.rendre();
-    const rr = commande(["revenir", chemin], env, JSON.stringify({ registre: { entrees: [] } }));
+    // Sans les empreintes de Neon que l'objet garde : refusé, avant toute connexion (relecture de la PR 315).
+    const sans = commande(["revenir", chemin], env, JSON.stringify({ registre: { entrees: [] } }));
+    assert.equal(sans.code, 1);
+    assert.match(sans.erreur, /empreintes de Neon absentes/);
+    const rr = commande(["revenir", chemin], env, JSON.stringify({ registre: { entrees: [] }, neon: copie.neon }));
     assert.equal(rr.code, 0, rr.erreur);
     assert.deepEqual((JSON.parse(rr.sortie.trim()) as { evt: string; ecarts: string[] }).ecarts, []);
     // Un mauvais mot de passe : le code de Postgres, jamais le mot de passe.
     const faux = new URL(neon.url);
     faux.password = "mauvais-mot-de-passe-secret";
-    const p = commande(["revenir", chemin], { DATABASE_URL_NEON: faux.toString() });
+    const p = commande(["revenir", chemin], { DATABASE_URL_NEON: faux.toString() }, JSON.stringify({ neon: copie.neon }));
     assert.equal(p.code, 1);
     assert.ok(!(p.sortie + p.erreur).includes("mauvais-mot-de-passe-secret"));
     assert.match(p.erreur, /Postgres 28P01/);

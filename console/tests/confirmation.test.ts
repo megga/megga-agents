@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirme, confirmer, inscrireEffacement, RecopieNonConfirmee, RegistreInjoignable } from "@/lib/donnees/recopie";
 import { aConfirmer, CHEMINS_CONFIRMES_EN_PLUS } from "@/lib/recopie-confirmee";
+import { optionsAuth } from "@/lib/auth";
+import { baseEssai } from "./admin/aides";
 
 // D3 et D6 dans la console (phase 6 de la base, lot 4) : la confirmation par la recopie (POST /sync avec wait sur la socket
 // de contrôle de Litestream, ici une fausse socket aux réponses de Litestream 0.5.18), le chemin du registre d'effacements,
@@ -140,10 +142,10 @@ describe("inscrireEffacement : le registre d'effacements avant l'effacement", ()
 describe("l'extension de Better Auth : quels gestes sont confirmés", () => {
   const REVOCATION = ["/change-password", "/two-factor/disable", "/passkey/delete-passkey", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions"];
   const chemins = new Set([...REVOCATION, ...CHEMINS_CONFIRMES_EN_PLUS]);
-  const ctx = (path: string, o: { erreur?: boolean; session?: boolean; cookie?: string } = {}) => ({
+  // Ce que Better Auth 1.7.25 laisse au crochet after : la réponse (le jeton rendu, le compte) et la session neuve.
+  const ctx = (path: string, o: { erreur?: boolean; neuve?: string; rendu?: string } = {}) => ({
     path,
-    headers: new Headers(o.cookie ? { cookie: o.cookie } : {}),
-    context: { returned: o.erreur ? new Error("refusé") : { ok: true }, newSession: o.session ? { session: {} } : null },
+    context: { returned: o.erreur ? new Error("refusé") : { token: o.rendu, user: { id: "u1" } }, newSession: o.neuve ? { session: { token: o.neuve } } : null },
   });
 
   it("les révocations, la double authentification posée, une clé posée, l'adresse, le mot de passe remis, les codes renouvelés", () => {
@@ -151,17 +153,25 @@ describe("l'extension de Better Auth : quels gestes sont confirmés", () => {
       expect(aConfirmer(ctx(c), chemins), c).toBe(true);
   });
 
-  it("le premier code juste qui allume la double authentification (une session neuve, sans témoin de connexion)", () => {
-    expect(aConfirmer(ctx("/two-factor/verify-totp", { session: true, cookie: "megga.session_token=x" }), chemins)).toBe(true);
+  it("le premier code juste qui allume la double authentification : une session neuve, le jeton de l'ancienne rendu", () => {
+    expect(aConfirmer(ctx("/two-factor/verify-totp", { neuve: "s2", rendu: "s1" }), chemins)).toBe(true);
   });
 
   it("jamais une connexion, une preuve, un code, ni un geste refusé", () => {
-    // La fin d'une connexion par le code : le témoin two_factor est là.
-    expect(aConfirmer(ctx("/two-factor/verify-totp", { session: true, cookie: "__Secure-megga.two_factor=abc" }), chemins)).toBe(false);
+    // La fin d'une connexion par le code : le jeton rendu est celui de la session neuve.
+    expect(aConfirmer(ctx("/two-factor/verify-totp", { neuve: "s2", rendu: "s2" }), chemins)).toBe(false);
     // Une preuve dans une session ouverte : aucune session neuve.
-    expect(aConfirmer(ctx("/two-factor/verify-totp", { cookie: "megga.session_token=x" }), chemins)).toBe(false);
+    expect(aConfirmer(ctx("/two-factor/verify-totp", { rendu: "s1" }), chemins)).toBe(false);
     for (const c of ["/sign-in/email", "/sign-up/email", "/two-factor/verify-backup-code", "/passkey/verify-authentication", "/sign-out", "/get-session", "/update-user"])
-      expect(aConfirmer(ctx(c, { session: true }), chemins), c).toBe(false);
+      expect(aConfirmer(ctx(c, { neuve: "s2", rendu: "s2" }), chemins), c).toBe(false);
     expect(aConfirmer(ctx("/change-password", { erreur: true }), chemins)).toBe(false);
+  });
+
+  it("l'extension de la console, telle qu'optionsAuth la pose : les chemins de lib/auth.ts, jamais une connexion", async () => {
+    const db = await baseEssai();
+    const p = optionsAuth(db, { BETTER_AUTH_SECRET: "secret-des-essais-de-la-console-assez-long" }).plugins?.find((x) => x.id === "recopie-confirmee");
+    const prend = (path: string) => p!.hooks!.after!.some((h) => h.matcher({ path } as never));
+    for (const c of [...REVOCATION, ...CHEMINS_CONFIRMES_EN_PLUS, "/two-factor/verify-totp"]) expect(prend(c), c).toBe(true);
+    for (const c of ["/sign-in/email", "/sign-up/email", "/get-session", "/two-factor/verify-backup-code"]) expect(prend(c), c).toBe(false);
   });
 });

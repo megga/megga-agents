@@ -174,8 +174,12 @@ export function envDeBase(extra = {}) {
 
 /** Le banc : la vraie réserve de la porte, un démarrage d'amorce par conteneur. */
 export class Banc {
+  processus = [];
+
   static async ouvrir(t) {
     const b = new Banc();
+    // Avant le dossier : les crochets after passent dans l'ordre où ils sont posés, les processus d'abord, puis leur dossier.
+    t.after(() => b.fermer());
     b.dossier = dossierEssai(t);
     b.donnees = join(b.dossier, "data");
     mkdirSync(b.donnees);
@@ -192,8 +196,6 @@ export class Banc {
       b.reserve.stdout.once("data", (m) => (String(m).includes("harnais") ? ok() : echec(new Error(String(m)))));
       b.reserve.once("exit", (code) => echec(new Error(`réserve sortie (${code}) : ${b.alertes.join("")}`)));
     });
-    b.processus = [];
-    t.after(() => b.fermer());
     return b;
   }
 
@@ -263,7 +265,7 @@ export class Banc {
 
   fermer() {
     for (const p of this.processus) if (p.exitCode === null && p.signalCode === null) tuer(p);
-    this.reserve.kill();
+    this.reserve?.kill();
   }
 }
 

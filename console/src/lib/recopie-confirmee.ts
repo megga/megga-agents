@@ -23,23 +23,48 @@ import { T } from "./textes";
 export const CHEMINS_CONFIRMES_EN_PLUS = ["/two-factor/enable", "/passkey/verify-registration", "/change-email", "/reset-password", "/two-factor/generate-backup-codes"];
 
 /**
- * Le premier code juste après /two-factor/enable est ce qui allume la double authentification (lu dans Better Auth 1.7.25,
- * two-factor/totp : twoFactorEnabled posé, une session neuve). Ce même chemin finit aussi une connexion (le témoin
- * two_factor est là) et sert de preuve dans une session ouverte (aucune session neuve) : ni l'un ni l'autre n'est confirmé.
+ * Le premier code juste après /two-factor/enable est ce qui allume la double authentification. Lu dans Better Auth 1.7.25
+ * (two-factor/totp et verify-two-factor) : dans une session ouverte, il pose twoFactorEnabled, crée une session neuve, efface
+ * l'ancienne, et rend le jeton de l'ancienne ; une connexion rend le jeton de sa session neuve ; une preuve dans une session
+ * ouverte ne crée aucune session. Seule l'activation est confirmée : ni une connexion, ni une preuve.
  */
 const ACTIVATION = "/two-factor/verify-totp";
-const TEMOIN_CODE = /(^|;\s*)(__Secure-)?[\w.-]*two_factor=/;
 
-type Ctx = { path?: string; headers?: Headers; request?: Request; context: { returned?: unknown; newSession?: unknown } };
+/** Le code de la réponse 503 d'un geste que la recopie n'a pas confirmé. */
+export const CODE_RECOPIE = "RECOPIE_NON_CONFIRMEE";
+
+/**
+ * Les comptes dont l'activation a reçu un 503 (relecture de la PR 315) : ce qu'elle a écrit est là, mais pas acquitté. Le
+ * code suivant passe alors pour une preuve (rien n'est plus à écrire) : il est confirmé quand même, sinon la personne verrait
+ * « vérifié » pour une activation qu'une panne pourrait encore perdre. En mémoire : un arrêt doux recopie tout, et une
+ * panne perd l'activation avec lui, que le code suivant refait (une session neuve, confirmée).
+ */
+const activationsEnAttente = new Set<string>();
+
+type Retour = { token?: unknown; user?: { id?: unknown } } | null | undefined;
+type Ctx = { path?: string; context: { returned?: unknown; newSession?: { session?: { token?: unknown } } | null } };
+
+const compteDe = (ctx: Ctx): string | null => {
+  const id = (ctx.context.returned as Retour)?.user?.id;
+  return typeof id === "string" && id ? id : null;
+};
+
+/** L'activation : une session neuve, mais le jeton rendu est celui de la session d'avant (une connexion rend le sien). */
+function activation(ctx: Ctx): boolean {
+  const neuve = ctx.context.newSession?.session?.token;
+  const rendu = (ctx.context.returned as Retour)?.token;
+  return typeof neuve === "string" && typeof rendu === "string" && rendu !== neuve;
+}
 
 /** Ce geste, réussi, est-il une écriture de sécurité à confirmer ? */
 export function aConfirmer(ctx: Ctx, chemins: ReadonlySet<string>): boolean {
   if (ctx.context.returned instanceof Error) return false; // le geste a échoué : rien n'est écrit
   const chemin = ctx.path ?? "";
   if (chemins.has(chemin)) return true;
-  if (chemin !== ACTIVATION || !ctx.context.newSession) return false;
-  const cookie = (ctx.headers ?? ctx.request?.headers)?.get("cookie") ?? "";
-  return !TEMOIN_CODE.test(cookie);
+  if (chemin !== ACTIVATION) return false;
+  if (activation(ctx)) return true;
+  const compte = compteDe(ctx);
+  return !ctx.context.newSession && compte !== null && activationsEnAttente.has(compte);
 }
 
 /** L'extension : `revocation`, les chemins qui révoquent (lib/auth.ts, CHEMINS_REVOCATION). */
@@ -52,13 +77,17 @@ export function recopieConfirmee(revocation: readonly string[]): BetterAuthPlugi
         {
           matcher: (ctx) => chemins.has(ctx.path ?? "") || ctx.path === ACTIVATION,
           handler: createAuthMiddleware(async (ctx) => {
-            if (!aConfirmer(ctx as unknown as Ctx, chemins)) return;
+            const c = ctx as unknown as Ctx;
+            if (!aConfirmer(c, chemins)) return;
+            const compte = ctx.path === ACTIVATION ? compteDe(c) : null;
             try {
               await confirmer();
+              if (compte) activationsEnAttente.delete(compte);
             } catch (e) {
               if (!(e instanceof RecopieNonConfirmee)) throw e;
+              if (compte) activationsEnAttente.add(compte);
               console.error(JSON.stringify({ evt: "recopie_non_confirmee", chemin: ctx.path, raison: e.message }));
-              throw new APIError("SERVICE_UNAVAILABLE", { code: "RECOPIE_NON_CONFIRMEE", message: T.erreurGenerale });
+              throw new APIError("SERVICE_UNAVAILABLE", { code: CODE_RECOPIE, message: T.erreurGenerale });
             }
           }),
         },

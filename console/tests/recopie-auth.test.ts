@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { base32 } from "@better-auth/utils/base32";
+import { createOTP } from "@better-auth/utils/otp";
 import { betterAuth } from "better-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { optionsAuth } from "@/lib/auth";
@@ -10,13 +12,15 @@ import { baseEssai } from "./admin/aides";
 
 // D3 par le vrai Better Auth de la console (optionsAuth, l'extension recopie-confirmee comprise), sous l'option B : une
 // inscription et une connexion ne demandent rien à Litestream ; déconnecter les autres appareils est confirmé par la
-// recopie après l'écriture, avant la réponse ; une recopie en retard fait répondre 503 (RECOPIE_NON_CONFIRMEE), le geste
-// écrit mais pas acquitté. Une fausse socket de contrôle de Litestream ; la vraie est essayée par amorce/test/confirmation.test.mjs.
+// recopie après l'écriture et après le crochet de la console (la porte du clone), avant la réponse ; une recopie en retard
+// fait répondre 503 (RECOPIE_NON_CONFIRMEE), le geste écrit mais pas acquitté. La double authentification : son activation
+// confirmée, et le code suivant aussi après un 503 ; jamais une connexion ni une preuve par le code. Une fausse socket de
+// contrôle de Litestream ; la vraie est essayée par amorce/test/confirmation.test.mjs.
 
 const SECRET = "secret-des-essais-de-la-console-assez-long";
 const COURRIEL = "ondine@exemple.fr";
 const MOT_DE_PASSE = "un-bon-mot-de-passe";
-const etat = vi.hoisted(() => ({ db: undefined as unknown as Base }));
+const etat = vi.hoisted(() => ({ db: undefined as unknown as Base, ordre: [] as string[] }));
 vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@/lib/base")>()), pret: async () => etat.db, donnees: () => etat.db }));
 
 type A = ReturnType<typeof betterAuth>;
@@ -29,6 +33,7 @@ const serveurs: Server[] = [];
 beforeEach(async () => {
   vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
   vi.stubEnv("CLONE_URL", "");
+  etat.ordre.length = 0;
   etat.db = await baseEssai();
   auth = betterAuth({ ...optionsAuth(etat.db, { CONSOLE_INSCRIPTION: "ouverte", BETTER_AUTH_SECRET: SECRET }), secret: SECRET });
 });
@@ -44,7 +49,7 @@ afterEach(async () => {
 const sessions = async () => Number((await etat.db.un<{ n: unknown }>("SELECT COUNT(*) AS n FROM session"))?.n);
 
 /** La fausse socket de Litestream, posée sous l'option B : elle note, à chaque /sync, le nombre de sessions dans la base. */
-async function optionB(recopie: number): Promise<{ vus: { chemin: unknown; sessions: number }[] }> {
+async function optionB(recopie: number | (() => number)): Promise<{ vus: { chemin: unknown; sessions: number }[] }> {
   const d = mkdtempSync(join(tmpdir(), "console-recopie-auth-"));
   dossiers.push(d);
   const socket = join(d, "ls.sock");
@@ -55,7 +60,9 @@ async function optionB(recopie: number): Promise<{ vus: { chemin: unknown; sessi
     req.on("end", () => {
       void sessions().then((n) => {
         vus.push({ chemin: (JSON.parse(t || "{}") as { path?: unknown }).path, sessions: n });
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "synced", txid: 7, replicated_txid: recopie }));
+        etat.ordre.push("recopie");
+        const r = typeof recopie === "function" ? recopie() : recopie;
+        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "synced", txid: 7, replicated_txid: r }));
       });
     });
   });
@@ -110,5 +117,86 @@ describe("la recopie confirmée, par le vrai Better Auth de la console", () => {
     expect(((await r.json()) as { code?: unknown }).code).toBe("RECOPIE_NON_CONFIRMEE");
     expect(s.vus).toHaveLength(1);
     expect(await sessions()).toBe(1);
+  });
+});
+
+// Le code du moment : Better Auth l'accepte de nouveau dans sa fenêtre, une preuve comme une activation.
+const codeDe = (uri: string) => createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get("secret")!))).totp();
+
+describe("la double authentification et le crochet de la console, par le vrai Better Auth", () => {
+  /** Un compte, sa session, la double authentification posée (en attente du premier code) : le témoin et l'adresse TOTP. */
+  async function enAttenteDuPremierCode(): Promise<{ cookie: string; uri: string }> {
+    const r = await api().signUpEmail({ body: { name: "Ondine", email: COURRIEL, password: MOT_DE_PASSE }, headers: entetes(""), asResponse: true });
+    const cookie = cookieDe(r);
+    const e = await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(cookie), asResponse: true });
+    expect(e.status).toBe(200);
+    return { cookie, uri: ((await e.json()) as { totpURI: string }).totpURI };
+  }
+  const code = (cookie: string, c: string) => api().verifyTOTP({ body: { code: c }, headers: entetes(cookie), asResponse: true });
+
+  it("l'activation est confirmée ; une preuve par le code ensuite ne l'est pas ; une connexion par le code non plus", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const s = await optionB(7);
+    const { cookie, uri } = await enAttenteDuPremierCode();
+    const avant = s.vus.length; // /two-factor/enable, confirmé
+    const a = await code(cookie, await codeDe(uri));
+    expect(a.status).toBe(200);
+    expect(s.vus.length).toBe(avant + 1);
+    const ouverte = cookieDe(a);
+    expect((await code(ouverte, await codeDe(uri))).status).toBe(200); // une preuve, dans la session ouverte
+    expect(s.vus.length).toBe(avant + 1);
+    // Une connexion : le mot de passe, puis le code (le témoin two_factor) ; jamais confirmée.
+    const c = await api().signInEmail({ body: { email: COURRIEL, password: MOT_DE_PASSE }, headers: entetes(""), asResponse: true });
+    const fin = await code(cookieDe(c), await codeDe(uri));
+    expect(fin.status).toBe(200);
+    expect(s.vus.length).toBe(avant + 1);
+  });
+
+  it("une activation refusée (503) : le code suivant, même sans session neuve, est confirmé avant d'être acquitté", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let recopie = 7;
+    const s = await optionB(() => recopie);
+    const { cookie, uri } = await enAttenteDuPremierCode();
+    recopie = 6; // la recopie prend du retard
+    const a = await code(cookie, await codeDe(uri));
+    expect(a.status).toBe(503);
+    const n = s.vus.length;
+    // Toujours en retard : le code suivant est refusé aussi, jamais annoncé réussi.
+    const apres = cookieDe(a) || cookie;
+    expect((await code(apres, await codeDe(uri))).status).toBe(503);
+    expect(s.vus.length).toBe(n + 1);
+    recopie = 7; // la recopie revenue : le code suivant est confirmé, puis acquitté
+    expect((await code(apres, await codeDe(uri))).status).toBe(200);
+    expect(s.vus.length).toBe(n + 2);
+    // Confirmée une fois : les preuves d'après ne le sont plus.
+    expect((await code(apres, await codeDe(uri))).status).toBe(200);
+    expect(s.vus.length).toBe(n + 2);
+  });
+
+  it("la confirmation passe après le crochet de la console : la révocation à la porte du clone d'abord", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.stubEnv("CLONE_URL", "http://porte.test");
+    vi.stubEnv("CLONE_JETON", "jeton-de-la-console-des-essais-32-caracteres-au-moins");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        etat.ordre.push(`porte ${new URL(url).pathname}`);
+        return Response.json({ ok: true });
+      }),
+    );
+    try {
+      const s = await optionB(7);
+      const [ici] = await deuxAppareils();
+      const id = ((await api().getSession({ headers: entetes(ici) })) as unknown as { user: { id: string } }).user.id;
+      await etat.db.ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, 't1', 'europe', 'x')", id);
+      etat.ordre.length = 0;
+      expect((await api().revokeOtherSessions({ headers: entetes(ici), asResponse: true })).status).toBe(200);
+      expect(s.vus).toHaveLength(1);
+      expect(etat.ordre.at(-1)).toBe("recopie");
+      expect(etat.ordre.filter((x) => x.startsWith("porte"))).not.toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

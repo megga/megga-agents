@@ -26,6 +26,7 @@ import {
 } from "@/lib/fournisseurs";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // Créer son compte et se connecter avec Google, Microsoft ou Apple (décisions de Julien du 29.11.2026). Les fournisseurs, la
 // porte et Apple sont simulés : le retour d'un fournisseur passe par Better Auth en entier (état, échange du code, profil).
@@ -314,6 +315,17 @@ describe("une adresse déjà inscrite", () => {
     expect((await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie))).status).toBe(204);
     expect(await comptes(id)).toEqual(["credential"]);
     expect(await comptesLiesDe(etat.db, id)).toEqual([]);
+  });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, un compte délié n'est acquitté que recopié.
+  it("délier sous l'option B, la recopie en retard : 503 ; le lien retiré ici, pas acquitté", async () => {
+    const { id, cookie } = await cloneParCourriel();
+    await allerRetour("google", GMAIL);
+    await prouver(id);
+    const b = await sousOptionB(6);
+    expect((await gesteLie(requete("/api/clone/comptes-lies", { geste: "delier", fournisseur: "google" }, cookie))).status).toBe(503);
+    expect(b.demandes()).toBe(1);
+    expect(await comptes(id)).toEqual(["credential"]);
   });
 
   it("le dernier moyen reste : un compte né de Google crée d'abord un mot de passe", async () => {

@@ -10,6 +10,7 @@ import { PREUVE_MS } from "@/lib/preuve";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
+import { sousOptionB } from "./recopie-aides";
 
 // Changer le courriel d'un clone (docs/clone-agent/24) : un code à l'adresse actuelle, un code à la nouvelle, la confirmation ;
 // la porte d'abord, puis le compte ; les autres sessions fermées ; l'ancienne adresse prévenue. La porte et l'envoi des
@@ -114,6 +115,19 @@ describe("changer de courriel", () => {
     // La connexion se fait avec la nouvelle adresse, plus avec l'ancienne.
     await expect(api().signInEmail({ body: { email: "camille.martin@exemple.ch", password: MOT_DE_PASSE } })).resolves.toBeTruthy();
     await expect(api().signInEmail({ body: { email: "ondine@exemple.fr", password: MOT_DE_PASSE } })).rejects.toThrow();
+  });
+
+  // D3 (phase 6 de la base, lot 4) : sous l'option B, l'adresse changée n'est acquittée que recopiée.
+  it("sous l'option B, la recopie en retard : 503 ; l'adresse est changée ici, pas acquittée", async () => {
+    const { cookie, id } = await inscrire();
+    expect((await geste(cookie, { geste: "actuelle" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-actuelle", code: codeA("ondine@exemple.fr") })).status).toBe(204);
+    expect((await geste(cookie, { geste: "nouvelle", courriel: "camille.martin@exemple.ch" })).status).toBe(204);
+    expect((await geste(cookie, { geste: "verifier-nouvelle", code: codeA("camille.martin@exemple.ch") })).status).toBe(200);
+    const b = await sousOptionB(6);
+    expect((await geste(cookie, { geste: "confirmer" })).status).toBe(503);
+    expect(b.demandes()).toBe(1);
+    expect(await courrielDuCompte(id)).toBe("camille.martin@exemple.ch");
   });
 
   it("les étapes se suivent dans l'ordre, dans la même session", async () => {

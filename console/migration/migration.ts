@@ -20,8 +20,10 @@
 // Rien ne sort qu'on ne puisse journaliser : des noms de tables, des comptes, des durées, des empreintes (des hachés, remis
 // à l'objet seul), jamais une adresse ni une valeur.
 
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type pg from "pg";
+import { numeroter } from "@/lib/donnees/postgres";
 import { type Empreintes, comparer, empreintesPostgres, empreintesSqlite, empreintesValides, ligneDePostgres } from "./empreintes";
 import { versPostgres } from "./formes";
 import { LIGNES_AU_HASARD, lignesAuHasard } from "./hasard";
@@ -77,12 +79,11 @@ function rejeuSqlite(db: DatabaseSync): BaseDeRejeu {
   };
 }
 
-/** Neon (la session d'écriture, dans sa transaction) aux méthodes du rejeu : chaque « ? » devient $1, $2, et ainsi de suite. */
+/**
+ * Neon (la session d'écriture, dans sa transaction) aux méthodes du rejeu : chaque « ? » devient $1, $2, et ainsi de suite,
+ * par la numérotation de la console (src/lib/donnees/postgres.ts), qui laisse les « ? » des chaînes et des noms.
+ */
 function rejeuPostgres(c: pg.Client): BaseDeRejeu {
-  const numeroter = (sql: string) => {
-    let i = 0;
-    return sql.replace(/[?]/g, () => "$" + String(++i));
-  };
   return {
     tous: async (sql, ...params) => (await c.query(numeroter(sql), params)).rows as Record<string, unknown>[],
     ecrire: async (sql, ...params) => ({ changements: (await c.query(numeroter(sql), params)).rowCount ?? 0 }),
@@ -398,6 +399,40 @@ async function remplirNeon(
   return { lignes: n, validee: true };
 }
 
+/**
+ * La marque qu'un retour validé laisse chez Neon, dans sa transaction : le commentaire de la table user, le haché des
+ * empreintes qu'il a écrites. Elle ne change qu'avec un COMMIT d'un retour ; une écriture de quelqu'un d'autre change les
+ * empreintes, pas la marque. Elle sert au retour suivant quand l'objet n'a pas reçu les empreintes de celui-ci (relecture
+ * de la PR 315).
+ */
+const MARQUE = "megga-retour:";
+const TABLE_MARQUE = `public.${nomSql("user")}`;
+function marqueDe(e: Empreintes): string {
+  const forme = Object.keys(e)
+    .sort()
+    .map((t) => [t, e[t].lignes, e[t].sha256]);
+  return MARQUE + createHash("sha256").update(JSON.stringify(forme)).digest("hex");
+}
+async function marqueChezNeon(c: pg.Client): Promise<string | null> {
+  const { rows } = await c.query<{ d: string | null }>(`SELECT obj_description('${TABLE_MARQUE}'::regclass, 'pg_class') AS d`);
+  return rows[0]?.d ?? null;
+}
+/**
+ * Pose la marque, sans jamais faire échouer le retour : un rôle qui ne possède pas la table ne peut pas la commenter ; le
+ * retour vaut alors comme avant, sans elle (un point de reprise, annulé seul).
+ */
+async function poserMarque(c: pg.Client, e: Empreintes): Promise<boolean> {
+  await c.query("SAVEPOINT marque");
+  try {
+    await c.query(`COMMENT ON TABLE ${TABLE_MARQUE} IS '${marqueDe(e)}'`);
+    await c.query("RELEASE SAVEPOINT marque");
+    return true;
+  } catch {
+    await c.query("ROLLBACK TO SAVEPOINT marque");
+    return false;
+  }
+}
+
 export type ResumeRetour = {
   ok: true;
   ecarts: string[];
@@ -414,6 +449,8 @@ export type ResumeRetour = {
   ecrit: boolean;
   /** Les empreintes de Neon d'après l'écriture, seulement si elle est validée : l'objet les garde (point 8). */
   neon?: Empreintes;
+  /** La marque de ces empreintes est-elle posée chez Neon (le commentaire de la table user) ? */
+  marque?: boolean;
 };
 
 /**
@@ -439,7 +476,7 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
     const source = await chrono(durees, "empreintes_locale", () => empreintesSqlite(db));
     const assainies: Record<string, number> = {};
     // Les empreintes que l'objet garde de Neon : celles de la copie, ou d'après l'écriture d'un retour qui a échoué (point 8).
-    // Absentes (une migration d'avant ce changement) : pas de comparaison, comme avant.
+    // La commande les exige (commande.ts) ; absentes ici, seulement par un appel direct (les essais du lot 6) : pas de comparaison.
     const reference = o.neonAttendu === undefined || o.neonAttendu === null ? null : empreintesValides(o.neonAttendu);
     if (o.neonAttendu !== undefined && o.neonAttendu !== null && !reference) throw new Refus("empreintes de Neon reçues illisibles : rien n'est ramené");
     let rejeu = { effacees: 0, lignes: 0 };
@@ -447,6 +484,7 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
     let ecartsEmpreintes: string[] = [];
     let hasard: { ecarts: string[]; comparees: number } = { ecarts: [], comparees: 0 };
     let ecrit: { lignes: number; validee: boolean };
+    let marque = false;
     const e = await sessionDEcriture(url);
     try {
       const autres = await autresSessions(e);
@@ -456,9 +494,10 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
       exigerListe(schema, "postgres", "Neon");
       ecrit = await chrono(durees, "copie", () =>
         remplirNeon(e, db, assainies, source.user?.lignes ?? 0, {
-          // Sous le verrou, avant toute écriture : Neon a-t-il changé depuis la copie ? Identique à la base locale, c'est
-          // l'écriture d'un retour d'avant dont le compte rendu s'est perdu (une coupure au COMMIT, l'outil tué) : la refaire
-          // ne change rien. Sinon, quelqu'un l'a écrit : refus, rien n'est écrasé.
+          // Sous le verrou, avant toute écriture : Neon a-t-il changé depuis la copie ? Identique à la base locale, ou porteur
+          // de la marque de ses propres empreintes, c'est l'écriture d'un retour d'avant dont le compte rendu s'est perdu (une
+          // coupure au COMMIT, l'outil tué), que la console a peut-être prolongée depuis : la remplacer ne perd rien. Sinon,
+          // quelqu'un l'a écrit : refus, rien n'est écrasé.
           avant: reference
             ? async (c) => {
                 const actuel = await chrono(durees, "empreintes_neon_avant", () => empreintesPostgres(c));
@@ -466,7 +505,7 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
                 // dans cette transaction, l'un d'eux sur admin_journal ferait refuser l'ALTER TABLE de l'identité, plus loin.
                 await c.query("CLOSE ALL");
                 const change = comparer(reference, actuel);
-                if (change.length && comparer(source, actuel).length) {
+                if (change.length && comparer(source, actuel).length && (await marqueChezNeon(c)) !== marqueDe(actuel)) {
                   throw new Refus(`Neon a changé depuis la copie (${change.length} table(s) : ${change.slice(0, 5).join(", ")}) : rien n'est ramené`);
                 }
               }
@@ -478,7 +517,9 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
             neon = await chrono(durees, "empreintes_neon", () => empreintesPostgres(c));
             ecartsEmpreintes = comparer(source, neon);
             hasard = await chrono(durees, "lignes_au_hasard", () => auHasard(Object.keys(source), "sqlite", c, db));
-            return !ecartsEmpreintes.length && !hasard.ecarts.length;
+            if (ecartsEmpreintes.length || hasard.ecarts.length) return false;
+            marque = await poserMarque(c, neon);
+            return true;
           },
         }),
       );
@@ -487,7 +528,8 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
     }
     const commun = { ok: true as const, comparees: hasard.comparees, lignes: ecrit.lignes, tables: TABLES.length, effacees: rejeu.effacees, touchees: [], assainies, durees };
     if (!ecrit.validee) {
-      return { ...commun, ecarts: [...new Set([...ecartsEmpreintes, ...hasard.ecarts])].sort(), ecarts_empreintes: ecartsEmpreintes, ecarts_hasard: hasard.ecarts, ecrit: false };
+      // Annulé : rien n'est écrit chez Neon, ni lignes ni effacements (l'objet garde effacees dans son historique).
+      return { ...commun, lignes: 0, effacees: 0, ecarts: [...new Set([...ecartsEmpreintes, ...hasard.ecarts])].sort(), ecarts_empreintes: ecartsEmpreintes, ecarts_hasard: hasard.ecarts, ecrit: false };
     }
     // Validé : Neon porte cette écriture, ses empreintes partent à l'objet. Puis une relecture par une session neuve : ce qui
     // est validé est ce qui a été vérifié. Une relecture qui échoue ou diffère n'est jamais un refus (l'écriture est faite,
@@ -505,7 +547,7 @@ export async function revenir(o: { neon: string | undefined; chemin: string; reg
     } catch {
       relues = TABLES.map((t) => t.nom);
     }
-    return { ...commun, ecarts: relues, ecarts_empreintes: relues, ecarts_hasard: [], ecrit: true, neon };
+    return { ...commun, ecarts: relues, ecarts_empreintes: relues, ecarts_hasard: [], ecrit: true, neon, marque };
   } finally {
     db.close();
   }

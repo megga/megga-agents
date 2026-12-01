@@ -121,9 +121,9 @@ export async function revoquerAppleDe(b: Base, utilisateur: string): Promise<voi
 }
 
 /** Effacer un compte qui n'a pas fini « Presque fini » (aucun clone) : l'accès chez Apple coupé d'abord, puis tout le compte. */
-export async function effacerCompteEnAttente(b: Base, utilisateur: string): Promise<void> {
+export async function effacerCompteEnAttente(b: Base, utilisateur: string, o: { purge?: boolean } = {}): Promise<void> {
   await revoquerAppleDe(b, utilisateur);
-  await effacerCompte(b, utilisateur);
+  await effacerCompte(b, utilisateur, o);
 }
 
 export function fournisseursActifs(): Fournisseur[] {
