@@ -1,8 +1,9 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, facteursDe, revoquerAppleDe, sessionDe } from "@/lib/auth";
+import { auth, facteursDe, revoquerAppleDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, effacerALaPorte, effacerCompte, RefusPorte } from "@/lib/clone";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
+import { sessionDuCompte } from "@/lib/clone-session";
 import { forteLe, recente } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 
@@ -20,7 +21,7 @@ const refus = (statut: number, erreur: string, plus: Record<string, unknown> = {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDe(requete);
+  const s = await sessionDuCompte(requete);
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);

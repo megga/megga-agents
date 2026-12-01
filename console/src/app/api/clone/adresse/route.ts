@@ -1,10 +1,11 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { changerCourrielALaPorte, cloneDe, revoquerClone, RefusPorte } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { actuelleVerifiee, changementDe, commencer, finir, masquer, nouvelleVerifiee, poserNouvelle } from "@/lib/clone-adresse";
 import { cleDeCode, demandePermise, nouveauCode, verifierCode } from "@/lib/clone-code";
+import { sessionDuCompte } from "@/lib/clone-session";
 import { contactSecurite, envoyer } from "@/lib/courriel";
 import { recente } from "@/lib/preuve";
 import { T } from "@/lib/textes";
@@ -43,7 +44,7 @@ type Session = { user: { id: string; email: string }; session: { id: string; tok
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = (await sessionDe(requete)) as Session | null;
+  const s = (await sessionDuCompte(requete)) as Session | null;
   const b = await pret();
   const lien = s ? await cloneDe(b, s.user.id) : undefined;
   if (!s || !lien) return refus(401, TC.erreurGenerale);

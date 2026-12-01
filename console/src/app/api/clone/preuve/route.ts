@@ -1,9 +1,10 @@
 import { origineAdmise } from "@/lib/admin/garde";
-import { auth, ECHECS_PREUVE_MAX, facteursDe, sessionDe } from "@/lib/auth";
+import { auth, ECHECS_PREUVE_MAX, facteursDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneDe, revoquerClone } from "@/lib/clone";
 import { contexteDe, noterActivite } from "@/lib/clone-activite";
 import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
+import { sessionDuCompte } from "@/lib/clone-session";
 import { envoyer } from "@/lib/courriel";
 import { TC } from "@/lib/textes-clone";
 
@@ -28,7 +29,7 @@ const repondre = (statut: number, corps?: unknown) =>
 const refus = (statut: number, erreur: string) => repondre(statut, { erreur });
 
 export async function GET(requete: Request): Promise<Response> {
-  const s = await sessionDe(requete);
+  const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
   return repondre(200, { facteurs: await facteursDe(b, s.user.id) });
@@ -36,7 +37,7 @@ export async function GET(requete: Request): Promise<Response> {
 
 export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403, TC.erreurGenerale);
-  const s = await sessionDe(requete);
+  const s = await sessionDuCompte(requete);
   const b = await pret();
   if (!s || !(await cloneDe(b, s.user.id))) return refus(401, TC.erreurGenerale);
   const f = await facteursDe(b, s.user.id);

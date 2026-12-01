@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Confirmation } from "@/components/admin/confirmation";
 import { Fait } from "@/components/admin/erreurs";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { CARTE as cadre, TITRE_BLOC as titreBloc } from "@/components/clone/styles";
 import { Pastille } from "@/components/admin/pastille";
 import { TA } from "@/lib/admin/textes";
@@ -20,7 +21,7 @@ import { ChangerMotDePasse } from "../mot-de-passe";
 export type AppareilClone = { id: string; nom: string; ville: string | null; depuis: string; courant: boolean };
 
 async function poster(corps: Record<string, unknown>): Promise<void> {
-  const r = await fetch("/api/clone/activite", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps) });
+  const r = await fetch("/api/clone/activite", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) });
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { erreur?: string }).erreur ?? TC.erreurGenerale);
 }
 

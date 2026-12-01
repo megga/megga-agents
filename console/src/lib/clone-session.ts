@@ -8,18 +8,30 @@ import { type Facteurs, forteLe } from "./preuve";
 type Titulaire = { utilisateur: string; lien: Lien; forte?: number; courriel?: number };
 
 /**
- * Le titulaire d'une requête de l'espace du clone : une session et un clone (la double authentification est facultative).
- * Sinon null (la route répond 401, sans rien dire de plus) ; null aussi quand l'écran dit un autre compte que la session
- * (l'en-tête ENTETE_COMPTE, que portent les gestes du logiciel : components/clone/compte-onglet.ts). `forte` : l'heure de la
- * dernière authentification forte de cette session (clé d'accès, code de l'application, jamais un code de secours), si elle
- * a moins de 12 heures ; la porte en a besoin au plancher (auCloneFort). `courriel` : l'heure du dernier code reçu par courriel et donné dans cette session (courrielLe,
- * api/clone/preuve), bornée de même.
+ * La session d'une requête de l'espace du clone, seulement pour le compte que l'écran dit : null sans session, null aussi
+ * quand l'en-tête ENTETE_COMPTE (que portent les gestes du logiciel et ceux du compte : components/clone/compte-onglet.ts)
+ * nomme un autre compte que celui de la session. Un navigateur n'a qu'un cookie pour tous ses onglets : un onglet resté sur
+ * un compte quand un autre s'est connecté ailleurs n'agit donc jamais sur l'autre, la route répond comme sans session. La
+ * garde de titulaireDe, et celle des routes du compte qui lisent la session elle-même (ses marques, son adresse, son jeton).
  */
-export async function titulaireDe(requete: Request): Promise<Titulaire | null> {
+export async function sessionDuCompte(requete: Request): Promise<Awaited<ReturnType<typeof sessionDe>>> {
   const s = await sessionDe(requete);
   if (!s) return null;
   const compte = requete.headers.get(ENTETE_COMPTE);
-  if (compte !== null && compte !== s.user.id) return null;
+  return compte !== null && compte !== s.user.id ? null : s;
+}
+
+/**
+ * Le titulaire d'une requête de l'espace du clone : une session et un clone (la double authentification est facultative).
+ * Sinon null (la route répond 401, sans rien dire de plus) ; null aussi quand l'écran dit un autre compte que la session
+ * (sessionDuCompte). `forte` : l'heure de la dernière authentification forte de cette session (clé d'accès, code de
+ * l'application, jamais un code de secours), si elle a moins de 12 heures ; la porte en a besoin au plancher (auCloneFort).
+ * `courriel` : l'heure du dernier code reçu par courriel et donné dans cette session (courrielLe, api/clone/preuve), bornée
+ * de même.
+ */
+export async function titulaireDe(requete: Request): Promise<Titulaire | null> {
+  const s = await sessionDuCompte(requete);
+  if (!s) return null;
   const lien = await cloneDe(await pret(), s.user.id);
   const marques = s.session as { forteLe?: unknown; courrielLe?: unknown };
   const forte = forteLe(marques.forteLe);
