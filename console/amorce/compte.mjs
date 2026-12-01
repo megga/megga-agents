@@ -45,6 +45,8 @@ export const LIGNES_DU_COMPTE = Object.freeze([
   // Sa propre ligne dans l'équipe, et elle seule : un membre qu'il a ajouté (ajoute_par) reste membre (lib/admin/membres.ts).
   // Sans compte, elle n'ouvre plus rien, mais elle comptait encore comme un superadmin (autresSuperadmins).
   ["admin_membre", "utilisateur"],
+  // La marque d'une inscription défaite que le registre avait refusé d'effacer (lib/clone.ts).
+  ["clone_inscription_defaite", "utilisateur"],
   ["user", "id"],
 ]);
 

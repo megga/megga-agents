@@ -102,6 +102,8 @@ export const TABLES: readonly Table[] = [
   t("compte_fournisseur", ["utilisateur", "fournisseur"], [...textes("utilisateur", "fournisseur", "adresse"), ["garantie", "entier"], ["lie_le", "texte"]]),
   // Les accords d'un compte (lib/accords.ts ; lot 1 de l'audit, 01.12.2026) : retire_le vide tant que l'accord tient.
   t("compte_accord", ["utilisateur", "accord"], textes("utilisateur", "accord", "version", "donne_le", "retire_le")),
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (lib/clone.ts ; relecture de la PR 329).
+  t("clone_inscription_defaite", ["utilisateur"], textes("utilisateur", "le")),
 ];
 
 /**

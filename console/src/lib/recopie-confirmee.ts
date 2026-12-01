@@ -88,6 +88,9 @@ async function confirmerOuRefuser(chemin: string | undefined): Promise<void> {
  * la recopie ne confirme pas, et non une APIError : le geste a déjà échoué (un mauvais code, 401), et Better Auth 1.7.25
  * garde le statut du geste pour une APIError levée dans un crochet after (better-call, toResponse). Un 401 dirait à l'écran
  * « session fermée » (components/compte/preuve.tsx), une fermeture que R2 n'a peut-être pas.
+ * Attention : un appel serveur de ces chemins (auth.api.verifyTOTP ou verifyBackupCode, sans asResponse) recevrait cette
+ * Response comme un résultat, sans erreur levée. Il n'y en a aucun : seul l'écran les appelle, par HTTP (relecture de la PR
+ * 329). Un tel appel devrait lire le statut de la Response.
  */
 export async function fermetureConfirmee(chemin: string | undefined): Promise<Response | undefined> {
   try {

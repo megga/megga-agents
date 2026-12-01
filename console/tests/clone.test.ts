@@ -12,7 +12,8 @@ import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import PageSources from "@/app/clone/(logiciel)/sources/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { ENTETE_CLONE, estClone, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { purgerAttentes } from "@/lib/fournisseurs";
 import { cleDeCode, codeVivant, nouveauCode, oublierCode, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
@@ -391,6 +392,52 @@ describe("l'inscription d'un clone", () => {
       const journal = vi.mocked(console.error).mock.calls.map((c) => c.map(String).join(" "));
       expect(journal).toContain("inscription défaite, effacement du compte : RegistreInjoignable");
       expect(journal.filter((l) => l.includes(id))).toEqual([]);
+      // Noté (relecture de la PR 329) : la prochaine inscription à cette adresse le reprendra.
+      expect(await inscriptionsDefaites(etat.db)).toEqual([id]);
+    });
+
+    // Relecture de la PR 329 : sans reprise, l'adresse resterait prise (409) pour toujours.
+    it("la prochaine inscription à la même adresse reprend le compte noté : le registre d'abord ; refusé encore, 503 et le code vaut encore", async () => {
+      await optionB();
+      registre.statut = 503;
+      await lienRefuse();
+      expect((await envoyer(await avecCode(CORPS))).status).toBe(500);
+      const ancien = registre.vus[0].comptes[0];
+      await etat.db.ecrire("DELETE FROM clone_compte WHERE utilisateur = 'un-autre-compte'"); // le lien s'écrira cette fois
+      const corps = await avecCode(CORPS);
+      // Le registre refuse encore : rien n'est effacé, le code n'est pas perdu.
+      expect((await envoyer(corps)).status).toBe(503);
+      expect(registre.vus.map((v) => v.personne)).toEqual([`compte:${ancien}`, `compte:${ancien}`]);
+      expect(await etat.db.tous('SELECT id FROM "user"')).toEqual([{ id: ancien }]);
+      // Le registre revenu, le même code : l'ancien compte effacé (le registre d'abord), le nouveau né et lié.
+      registre.statut = 200;
+      expect((await envoyer(corps)).status).toBe(201);
+      expect(registre.vus.at(-1)).toEqual({ personne: `compte:${ancien}`, comptes: [ancien] });
+      const [nouveau] = (await etat.db.tous<{ id: string }>('SELECT id FROM "user"')).map((u) => u.id);
+      expect(nouveau).not.toBe(ancien);
+      expect(await etat.db.un("SELECT utilisateur FROM clone_compte WHERE utilisateur = ?", nouveau)).toBeDefined();
+      expect(await inscriptionsDefaites(etat.db)).toEqual([]);
+    });
+
+    it("un compte qui n'est pas noté garde son adresse (409), même sans clone : jamais celui d'une entreprise", async () => {
+      await optionB();
+      await etat.db.ecrire('INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', "entreprise", "Ondine", "ondine@exemple.fr", false, "2026-12-01T10:00:00.000Z", "2026-12-01T10:00:00.000Z");
+      expect((await envoyer(await avecCode(CORPS))).status).toBe(409);
+      expect(registre.vus).toEqual([]);
+      expect(await comptes()).toEqual(["ondine@exemple.fr"]);
+    });
+
+    it("la purge au passage d'une page d'entrée reprend aussi le compte noté, quel que soit son âge", async () => {
+      await optionB();
+      registre.statut = 503;
+      await lienRefuse();
+      await envoyer(await avecCode(CORPS));
+      expect(await comptes()).toEqual(["ondine@exemple.fr"]);
+      registre.statut = 200;
+      const { effacerCompte } = await import("@/lib/clone");
+      expect(await purgerAttentes(etat.db, (u) => effacerCompte(etat.db, u, { purge: true }))).toBe(1);
+      expect(await comptes()).toEqual([]);
+      expect(await inscriptionsDefaites(etat.db)).toEqual([]);
     });
   });
 });

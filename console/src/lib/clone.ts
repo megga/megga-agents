@@ -23,6 +23,33 @@ export async function creerTableClone(b: Base): Promise<void> {
     zone TEXT NOT NULL,
     cree_le TEXT NOT NULL
   )`);
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (api/clone/inscription, sous
+  // l'option B) : sans clone ni accord, il bloquerait l'adresse. Il est repris à la prochaine inscription à cette adresse,
+  // qui la prouve par son code, ou au passage d'une page d'entrée (lib/fournisseurs.ts, purgerAttentes). Effacé avec le
+  // compte (amorce/compte.mjs).
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_inscription_defaite (
+    utilisateur TEXT PRIMARY KEY,
+    le TEXT NOT NULL
+  )`);
+}
+
+/** Noter le compte d'une inscription défaite que le registre a refusé d'effacer ; rejouable. */
+export async function noterInscriptionDefaite(b: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
+  await b.ecrire("INSERT INTO clone_inscription_defaite (utilisateur, le) VALUES (?, ?) ON CONFLICT (utilisateur) DO NOTHING", utilisateur, maintenant.toISOString());
+}
+
+/**
+ * Les comptes d'inscriptions défaites encore là (ou ce seul compte, s'il en est un) : jamais un compte qui a un clone, au cas
+ * où une ligne aurait survécu à un lien écrit depuis.
+ */
+export async function inscriptionsDefaites(b: Base, utilisateur?: string): Promise<string[]> {
+  const lignes = await b.tous<{ utilisateur: string }>(
+    `SELECT d.utilisateur FROM clone_inscription_defaite d
+     WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur)${utilisateur === undefined ? "" : " AND d.utilisateur = ?"}
+     ORDER BY d.le`,
+    ...(utilisateur === undefined ? [] : [utilisateur]),
+  );
+  return lignes.map((l) => l.utilisateur);
 }
 
 export type Lien = { titulaire: string; zone: string };
