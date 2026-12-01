@@ -214,6 +214,8 @@ export function lire(m: Magasin) {
       montant: nombre(m, "usage_montant"),
     },
     achetes: nombre(m, "credits_achetes"),
+    /** La fin de la période des crédits (le mois en cours d'un annuel), pour « jusqu'au … » ; null sans période. */
+    periodeFin: e === "ancien" ? null : nombre(m, "periode_fin") || null,
     /** Le prix d'un crédit au-delà, en dixièmes de centime, pour l'offre qui vaut (null sans offre payante). */
     prixCredit: estPayante(offre) ? PRIX_CREDIT_MILLIEMES[offre] : null,
   };

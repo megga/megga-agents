@@ -63,7 +63,7 @@ Avec la session du titulaire :
 | `POST /paiement/credits` | `credits` (100, 500, 1000), `cle` (une par fenêtre d'achat, 16 à 80 lettres, chiffres, `-` ou `_`), `tout_de_suite` (hors de Suisse) | l'abonnement relu, `achetes` compris ; 402 carte refusée ; 403 `preuve: true` ; 409 sans abonnement payé |
 | `PUT /paiement/usage` | `actif`, `plafond` (un des plafonds de l'offre, dans la devise ; null : aucun) | l'abonnement relu ; l'allumer, relever ou retirer le plafond demandent une preuve récente (403 `preuve: true`) ; 409 sans abonnement ou plafond hors de la liste |
 
-`GET /paiement` dit aussi `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
+`GET /paiement` dit aussi `periodeFin` (la fin de la période des crédits, le mois en cours d'un annuel), `usage` (`actif`, `plafond` en centimes ou null, `credits` et `montant` de la période), `achetes`, `prixCredit` (en dixièmes de centime), `paquets` et `plafonds` (ceux de l'offre). L'attente `plafond` s'ajoute aux autres.
 
 Stripe ramène le titulaire sur `https://app.megga.ai/clone/essai?session=…` (ou `/clone/reglages/forfait` avec `depuis: "forfait"`). Les pannes de Stripe rendent 502 « paiement indisponible ».
 

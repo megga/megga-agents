@@ -89,6 +89,7 @@ describe("les crédits en plus (Q3)", () => {
     expect(r.statut).toBe(200);
     expect(r.corps.achetes).toBe(500);
     expect(r.corps.credits).toMatchObject({ inclus: 400, achetes: 500, reste: 900 });
+    expect((await paiement(t.jeton)).periodeFin).toBeGreaterThan(Date.now());
     const ligne = (await journal()).find((j) => j.chemin === "/v1/invoiceitems")!;
     // 500 crédits à 6 centimes (Plus) : 30 CHF.
     expect(ligne.corps).toMatchObject({ amount: "3000", currency: "chf", "metadata[credits]": "500", "metadata[genre]": "achat", "metadata[usage]": "clone-credits" });
