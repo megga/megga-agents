@@ -145,11 +145,14 @@ export function BentoReglages({
 export const OuReglages = createContext<"case" | "page" | null>(null);
 export const useOuReglages = () => useContext(OuReglages);
 
-/** Un état des Réglages (une panne, une page introuvable) : dans le bento de la section, qui se ferme comme les Réglages. */
+/**
+ * Un état des Réglages (une panne, une page introuvable) : dans le bento de la section, qui se ferme comme les Réglages.
+ * L'abonnement n'y est pas lu : Forfait et crédits n'est pas au menu (paiement coupé, son adresse est introuvable).
+ */
 export function EtatReglages({ chemin, ou, children }: { chemin: string; ou: "case" | "page"; children: React.ReactNode }) {
   const section = sectionDe(chemin.split("/").slice(3)) ?? "general";
   return (
-    <BentoReglages section={section} ouverte pleinePage={ou === "page"}>
+    <BentoReglages section={section} ouverte pleinePage={ou === "page"} cachees={["forfait"]}>
       {children}
     </BentoReglages>
   );

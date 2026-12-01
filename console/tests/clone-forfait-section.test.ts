@@ -79,11 +79,13 @@ describe("Forfait et crédits, côté serveur", () => {
     expect((await reglages(["utilisation"])).props.cachees).toEqual(["forfait"]);
   });
 
-  it("la porte qui ne répond pas : la section reste au menu et dit la panne", async () => {
+  it("la porte qui ne répond pas : la section ouverte reste au menu et dit la panne ; ailleurs, elle n'est pas au menu", async () => {
     porte.paiement = { etat: "<script>" };
     const b = await reglages(["forfait"]);
     expect(b.props.cachees).toEqual([]);
     expect(b.props.children.props.initial).toBeUndefined();
+    // Une porte d'avant le paiement (404 sur /paiement), ou muette : les comptes d'aujourd'hui ne voient rien de plus.
+    expect((await reglages(["utilisation"])).props.cachees).toEqual(["forfait"]);
   });
 
   it("le retour de Stripe : l'abonnement relu tout de suite, puis la page sans le paramètre", async () => {

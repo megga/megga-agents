@@ -49,7 +49,13 @@ describe("ce que la porte rend en plus", () => {
     const p = lu({ usage: undefined, achetes: undefined, prixCredit: undefined, paquets: undefined, plafonds: undefined });
     expect(p).toMatchObject({ usage: { actif: false, plafond: null, credits: 0, montant: 0 }, achetes: 0, prixCredit: null, paquets: [], plafonds: [] });
     const x = lu({ usage: { actif: "oui", plafond: -5, credits: 1.5, montant: "2" }, achetes: -3, prixCredit: 60.5, paquets: [100, 100, "500", -1, 0], plafonds: [20, null, null, "x"] });
-    expect(x).toMatchObject({ usage: { actif: false, plafond: null, credits: 0, montant: 0 }, achetes: 0, prixCredit: null, paquets: [100], plafonds: [20, null] });
+    // Un usage illisible (« oui », un plafond négatif) : rien de l'usage ne se règle d'ici, même avec des plafonds.
+    expect(x).toMatchObject({ usage: { actif: false, plafond: null, credits: 0, montant: 0 }, achetes: 0, prixCredit: null, paquets: [100], plafonds: [] });
+    // Un plafond illisible ne se dit jamais « Aucun » ; null, oui.
+    expect(lu({ usage: { actif: true, plafond: "x" } }).plafonds).toEqual([]);
+    expect(lu({ usage: { actif: true, plafond: null } }).plafonds).toEqual([20, 50, 100, null]);
+    // Une date hors de ce que Date sait écrire : aucune date, l'écran ne tombe pas.
+    expect(lu({ fin: 1e16, arret: 8.64e15 })).toMatchObject({ fin: null, arret: 8.64e15 });
   });
 
   it("les prix des crédits comme la porte les compte ; un abonné seulement ; paiement coupé, pas de section", () => {

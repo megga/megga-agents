@@ -47,7 +47,8 @@ export const estEtat = (v: unknown): v is EtatAbonnement => ETATS.some((e) => e 
 const ATTENTES: readonly Attente[] = ["abonnement", "pause", "essai", "credits", "plafond"];
 const objet = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const centimes = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 10_000_000 ? v : null);
-const instant = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+/** Un instant en millisecondes, dans ce que Date sait écrire (au-delà, la date ferait tomber l'écran). */
+const instant = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 8.64e15 ? v : null);
 const entier = (v: unknown, repli: number) => (typeof v === "number" && Number.isInteger(v) && v > 0 && v < 1000 ? v : repli);
 /** Un compte (des crédits, des centimes) : un entier de zéro à dix millions, zéro sinon. */
 const compte = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 10_000_000 ? v : 0);
@@ -63,6 +64,12 @@ function liste<T extends number | null>(v: unknown, avecNull: boolean): T[] {
 }
 
 /** L'usage tel que la porte le rend (GET /paiement, PUT /paiement/usage), relu champ par champ ; éteint s'il est illisible. */
+/** L'usage se lit : allumé ou non, et un plafond lisible ou vraiment aucun (null) ; sinon, rien de l'usage ne se montre. */
+export function usageLisible(v: unknown): boolean {
+  const u = objet(v);
+  return typeof u.actif === "boolean" && (u.plafond === null || centimes(u.plafond) !== null);
+}
+
 export function usageDe(v: unknown): Paiement["usage"] {
   const u = objet(v);
   return { actif: u.actif === true, plafond: centimes(u.plafond), credits: compte(u.credits), montant: compte(u.montant) };
@@ -103,7 +110,8 @@ export function paiementDe(v: unknown): Paiement | null {
     achetes: compte(x.achetes),
     prixCredit: typeof prixCredit === "number" && Number.isInteger(prixCredit) && prixCredit > 0 && prixCredit < 1000 ? prixCredit : null,
     paquets: liste<number>(x.paquets, false),
-    plafonds: liste<number | null>(x.plafonds, true),
+    // Un usage illisible (un plafond qui ne se lit pas se dirait « Aucun ») : l'usage ne se règle pas d'ici.
+    plafonds: usageLisible(u) ? liste<number | null>(x.plafonds, true) : [],
   };
 }
 
