@@ -5,7 +5,7 @@ import { FENETRE, RANGEE_BAS, TITRE, useStyleDossiers } from "@/components/admin
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
-import { EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse } from "@/lib/preuve";
+import { codeSecours, EVENEMENT_SESSION_EXPIREE, type Facteurs, masquerAdresse } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { cn } from "@/lib/utils";
 import { useHabitsCompte } from "./habits";
@@ -69,12 +69,6 @@ const OCCUPE = "aria-disabled:cursor-default aria-disabled:opacity-60";
 type Etape = "choix" | "cle" | "appli" | "secours" | "mail" | "aucun";
 /** Le code par courriel parti : à quelle adresse (la porte la dit), et s'il en remplaçait un autre. */
 type Envoi = { courriel: string; renvoye: boolean };
-
-/** Un code de secours tel que Better Auth le garde (cinq signes, un tiret, cinq signes) : sans espaces, le tiret remis s'il manque. */
-function codeSecours(saisi: string): string {
-  const v = saisi.replace(/\s/g, "");
-  return /^[A-Za-z0-9]{10}$/.test(v) ? `${v.slice(0, 5)}-${v.slice(5)}` : v;
-}
 
 export function FenetrePreuve({ facteurs, ouvert, fermer, fait, sansFacteur = TS.sansFacteur, secours = true, parCourriel = false, sous }: {
   facteurs: Facteurs;

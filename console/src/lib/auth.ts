@@ -678,7 +678,8 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
       // allowPasswordless : un compte sans mot de passe (né de Google, Microsoft ou Apple) la pose aussi, preuve d'identité à
       // l'appui (exigerPreuve) ; un compte qui a un mot de passe le redonne toujours.
       // Les codes de secours restent ceux par défaut (dix, de dix signes, chiffrés) : api/clone/codes-secours les renouvelle
-      // lui-même au même format. Changer backupCodeOptions ici demande de changer cette route aussi.
+      // lui-même au même format. Changer backupCodeOptions ici demande de changer cette route aussi, et la règle qui remet le
+      // tiret d'un code tapé sans lui (lib/preuve.ts, codeSecours).
       twoFactor({ issuer: "MEGGA", allowPasswordless: true }),
       passkey({ rpName: "MEGGA", rpID: rpIdDe(env), ...(originesCle(env).length ? { origin: originesCle(env) } : {}) }),
       nextCookies(),

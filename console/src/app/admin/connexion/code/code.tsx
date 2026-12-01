@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { BasEquipe, BOUTON_EQUIPE, CODE_EQUIPE, ErreurEquipe, LIEN_EQUIPE, TITRE_EQUIPE } from "@/components/admin/cadre-equipe";
 import { Label } from "@/components/ui/label";
 import { authEquipe } from "@/lib/admin/auth-equipe";
+import { codeSecours } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
+import { cn } from "@/lib/utils";
 
 /**
  * Les refus qui ferment l'étape du code : la connexion est à refaire depuis l'entrée (le cookie de l'étape a expiré, ou trop
@@ -36,7 +38,7 @@ export function CodeEquipe({ retour }: { retour: string }) {
     setErreur(null);
     setEnvoi(true);
     const { error } = secours
-      ? await authEquipe.twoFactor.verifyBackupCode({ code: code.trim() })
+      ? await authEquipe.twoFactor.verifyBackupCode({ code: codeSecours(code) })
       : await authEquipe.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") });
     if (error) {
       if (error.code && ETAPE_FERMEE.includes(error.code)) {
@@ -51,8 +53,9 @@ export function CodeEquipe({ retour }: { retour: string }) {
     router.refresh();
   }
 
-  // Le code de secours (huit caractères) : moins d'espace entre les signes, comme dans le logiciel.
-  const champ = secours ? CODE_EQUIPE + " pl-[.16em] text-[22px] tracking-[.16em]" : CODE_EQUIPE;
+  // Le code de secours (dix caractères) : moins d'espace entre les signes, comme dans le logiciel ; cn garde la plus petite
+  // taille (sans lui, text-[26px] de CODE_EQUIPE l'emportait), et leading-none redit (cn le retire avant une taille).
+  const champ = secours ? cn(CODE_EQUIPE, "pl-[.16em] text-[22px] leading-none tracking-[.16em]") : CODE_EQUIPE;
   return (
     <>
       <h1 className={TITRE_EQUIPE}>{TC.codeTitre}</h1>
@@ -63,7 +66,11 @@ export function CodeEquipe({ retour }: { retour: string }) {
           required
           autoFocus
           inputMode={secours ? "text" : "numeric"}
-          autoComplete="one-time-code"
+          autoComplete={secours ? "off" : "one-time-code"}
+          // Un code de secours distingue majuscules et minuscules : ni majuscule ni correction du téléphone.
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           className={champ}
