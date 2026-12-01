@@ -1,0 +1,666 @@
+{
+ "essai": "phase 6, lot 8 : « geler, remplacer, dégeler » et M7 rejoué, sur la console du banc (megga-console-banc)",
+ "lieu": "Mac de Julien (Node 26.13.0, wrangler 4.162.0) vers la console du banc sur Cloudflare (conteneur basic, juridiction UE) ; la base du banc : des comptes fabriqués",
+ "date": "2026-12-01, de 21 h 23 à 22 h 57 UTC environ",
+ "accord": "« Oui, le banc », Julien, 01.12.2026 (cinq étapes : lire, dégeler, deux passages sous gel, M7 rejoué, regeler)",
+ "images": "déjà dans le registre du banc, rien construit sur le poste : 67a29bf6 et cd5bef9e (la console du lot 7) ; l'image demandée change à chaque passage",
+ "objets": "« différé (défaut) » : le report par défaut de Cloudflare depuis le 30.10.2026 (300 s) ; « immediate » : wrangler deploy --durable-objects-code-update-mode immediate",
+ "etapes": {
+  "degel_initial": {
+   "jusqu_a_la_sante_s": 8,
+   "revision": "m6-route"
+  },
+  "sous_gel_1": {
+   "revision_avant": "m6-route",
+   "gel": {
+    "geler_ms": 773,
+    "conteneur_arrete_ms": 846,
+    "sante_sous_le_gel": 503
+   },
+   "deploiement": {
+    "code": 0,
+    "fini_a_ms": 16868,
+    "image": "67a29bf6"
+   },
+   "objet_neuf": {
+    "ms": 312826,
+    "gel": true,
+    "conteneur": false
+   },
+   "premiere_reponse": {
+    "ms": 319848,
+    "revision": "lot8-sg1"
+   },
+   "console_neuve": {
+    "ms": 319848,
+    "depuis_le_degel_ms": 7021,
+    "revision": "lot8-sg1"
+   },
+   "base": {
+    "active": true,
+    "gel": false,
+    "amorce": {
+     "protocoles": [
+      1,
+      2,
+      3
+     ],
+     "quand": 1796160560708
+    },
+    "alertes": []
+   },
+   "sessions_apres": {
+    "gardees": [
+     true,
+     true,
+     true
+    ],
+    "revoquees": [
+     false,
+     false,
+     false
+    ]
+   },
+   "revocation_apres_ms": 529,
+   "coupure_ms": 319848,
+   "ok": {
+    "ms": 356538
+   },
+   "note": "objets en mode différé ; le dégel n'est demandé qu'une fois l'objet sur le nouveau code (une action plus tôt rend 409)"
+  },
+  "sous_gel_2": {
+   "revision_avant": "lot8-sg1",
+   "gel": {
+    "geler_ms": 810,
+    "conteneur_arrete_ms": 858,
+    "sante_sous_le_gel": 503
+   },
+   "deploiement": {
+    "code": 0,
+    "fini_a_ms": 16150,
+    "image": "cd5bef9e",
+    "objets": "immediate"
+   },
+   "objet_pendant_l_attente": [
+    {
+     "a_ms": 16345,
+     "statut": 200,
+     "etiquette": "lot8-sg1"
+    },
+    {
+     "a_ms": 33318,
+     "statut": 200,
+     "etiquette": "lot8-sg2"
+    }
+   ],
+   "objet_neuf": {
+    "ms": 33318,
+    "apres_le_deploiement_ms": 17168,
+    "gel": true,
+    "conteneur": false
+   },
+   "premiere_reponse": {
+    "ms": 40138,
+    "revision": "lot8-sg2"
+   },
+   "console_neuve": {
+    "ms": 40138,
+    "depuis_le_degel_ms": 6820,
+    "revision": "lot8-sg2"
+   },
+   "base": {
+    "active": true,
+    "gel": false,
+    "amorce": {
+     "protocoles": [
+      1,
+      2,
+      3
+     ],
+     "quand": 1796160747687
+    },
+    "alertes": []
+   },
+   "sessions_apres": {
+    "gardees": [
+     true,
+     true,
+     true
+    ],
+    "revoquees": [
+     false,
+     false,
+     false
+    ]
+   },
+   "revocation_apres_ms": 612,
+   "coupure_ms": 40138,
+   "ok": {
+    "ms": 72963
+   }
+  },
+  "m7_immediate": {
+   "revision_avant": "lot8-sg2",
+   "sessions_preparees": 60,
+   "deploiement": {
+    "code": 0,
+    "ms": 15557,
+    "image": "67a29bf6",
+    "objets": "immediate"
+   },
+   "console_neuve": {
+    "ms": 61015,
+    "revision": "lot8-m7"
+   },
+   "echec": "geler : 409 {\"erreur\":\"l'objet n'a pas encore le code de ce déploiement : réessayer dans une à deux minutes\",\"objet\":\"04ba5a9d-ee18-404d-b0fc-f7493caa9a59\",\"worker\":\"a90c6566-805d-4873-a74b-4f57a8a08de4\"}",
+   "etats_de_l_objet": [
+    {
+     "a_ms": 490,
+     "etiquette": "lot8-sg2",
+     "conteneur": true,
+     "demarrage_amorce": 1796160822102
+    },
+    {
+     "a_ms": 12885,
+     "etiquette": "lot8-m7",
+     "conteneur": true,
+     "demarrage_amorce": 1796160822102
+    },
+    {
+     "a_ms": 52867,
+     "etiquette": "lot8-m7",
+     "conteneur": false,
+     "demarrage_amorce": 1796160822102
+    },
+    {
+     "a_ms": 64468,
+     "etiquette": "lot8-m7",
+     "conteneur": true,
+     "demarrage_amorce": 1796161154277
+    }
+   ],
+   "note": "une vraie image changée ; le verdict n'a pas abouti (un 409 au gel du verdict, servi par un Worker encore ancien) ; les révocations, gardées en mémoire seulement, sont perdues : le scénario les note maintenant avant le verdict"
+  },
+  "m7_immediate_rejoue": {
+   "revision_avant": "lot8-m7",
+   "sessions_preparees": 60,
+   "deploiement": {
+    "code": 0,
+    "ms": 14035,
+    "image": "cd5bef9e",
+    "objets": "immediate"
+   },
+   "console_neuve": {
+    "erreur": "la console neuve n'a pas annoncé l'étiquette en 10 minutes"
+   },
+   "gel_du_verdict": {
+    "statut": 200,
+    "attente_ms": 415
+   },
+   "apres_gel_et_degel": {
+    "ms": 12090,
+    "attentes": 0,
+    "revision": "lot8-m7b"
+   },
+   "revision_apres_gel_et_degel": "lot8-m7b",
+   "revocations": [
+    {
+     "i": 0,
+     "a": 3,
+     "statut": 200,
+     "ms": 368,
+     "vivante": false
+    },
+    {
+     "i": 1,
+     "a": 3033,
+     "statut": 200,
+     "ms": 474,
+     "vivante": false
+    },
+    {
+     "i": 2,
+     "a": 6153,
+     "statut": 200,
+     "ms": 430,
+     "vivante": false
+    },
+    {
+     "i": 3,
+     "a": 9228,
+     "statut": 503,
+     "ms": 502,
+     "vivante": false
+    },
+    {
+     "i": 4,
+     "a": 12446,
+     "statut": 200,
+     "ms": 495,
+     "vivante": false
+    },
+    {
+     "i": 5,
+     "a": 15587,
+     "statut": 200,
+     "ms": 429,
+     "vivante": false
+    },
+    {
+     "i": 6,
+     "a": 18672,
+     "statut": 200,
+     "ms": 450,
+     "vivante": false
+    },
+    {
+     "i": 7,
+     "a": 21774,
+     "statut": 200,
+     "ms": 417,
+     "vivante": false
+    },
+    {
+     "i": 8,
+     "a": 24844,
+     "statut": 200,
+     "ms": 476,
+     "vivante": false
+    },
+    {
+     "i": 9,
+     "a": 27982,
+     "statut": 200,
+     "ms": 480,
+     "vivante": false
+    },
+    {
+     "i": 10,
+     "a": 31137,
+     "statut": 200,
+     "ms": 473,
+     "vivante": false
+    },
+    {
+     "i": 11,
+     "a": 34246,
+     "statut": 200,
+     "ms": 533,
+     "vivante": false
+    },
+    {
+     "i": 12,
+     "a": 37432,
+     "statut": 200,
+     "ms": 469,
+     "vivante": false
+    },
+    {
+     "i": 13,
+     "a": 40598,
+     "statut": 200,
+     "ms": 453,
+     "vivante": false
+    },
+    {
+     "i": 14,
+     "a": 43743,
+     "statut": 200,
+     "ms": 447,
+     "vivante": false
+    },
+    {
+     "i": 15,
+     "a": 46891,
+     "statut": 200,
+     "ms": 547,
+     "vivante": false
+    },
+    {
+     "i": 16,
+     "a": 50122,
+     "statut": 200,
+     "ms": 693,
+     "vivante": false
+    },
+    {
+     "i": 17,
+     "a": 53510,
+     "statut": 200,
+     "ms": 399,
+     "vivante": false
+    },
+    {
+     "i": 18,
+     "a": 56549,
+     "statut": 200,
+     "ms": 422,
+     "vivante": false
+    },
+    {
+     "i": 19,
+     "a": 59611,
+     "statut": 200,
+     "ms": 506,
+     "vivante": false
+    },
+    {
+     "i": 20,
+     "a": 62758,
+     "statut": 200,
+     "ms": 390,
+     "vivante": false
+    },
+    {
+     "i": 21,
+     "a": 65866,
+     "statut": 200,
+     "ms": 409,
+     "vivante": false
+    },
+    {
+     "i": 22,
+     "a": 68910,
+     "statut": 200,
+     "ms": 513,
+     "vivante": false
+    },
+    {
+     "i": 23,
+     "a": 72056,
+     "statut": 200,
+     "ms": 446,
+     "vivante": false
+    },
+    {
+     "i": 24,
+     "a": 75146,
+     "statut": 200,
+     "ms": 515,
+     "vivante": false
+    },
+    {
+     "i": 25,
+     "a": 78301,
+     "statut": 200,
+     "ms": 397,
+     "vivante": false
+    },
+    {
+     "i": 26,
+     "a": 81386,
+     "statut": 200,
+     "ms": 432,
+     "vivante": false
+    },
+    {
+     "i": 27,
+     "a": 84528,
+     "statut": 200,
+     "ms": 620,
+     "vivante": false
+    },
+    {
+     "i": 28,
+     "a": 87886,
+     "statut": 200,
+     "ms": 418,
+     "vivante": false
+    },
+    {
+     "i": 29,
+     "a": 91024,
+     "statut": 200,
+     "ms": 570,
+     "vivante": false
+    },
+    {
+     "i": 30,
+     "a": 94232,
+     "statut": 200,
+     "ms": 491,
+     "vivante": false
+    },
+    {
+     "i": 31,
+     "a": 97366,
+     "statut": 200,
+     "ms": 502,
+     "vivante": false
+    },
+    {
+     "i": 32,
+     "a": 100514,
+     "statut": 200,
+     "ms": 396,
+     "vivante": false
+    },
+    {
+     "i": 33,
+     "a": 103599,
+     "statut": 200,
+     "ms": 558,
+     "vivante": false
+    },
+    {
+     "i": 34,
+     "a": 106788,
+     "statut": 200,
+     "ms": 416,
+     "vivante": false
+    },
+    {
+     "i": 35,
+     "a": 109896,
+     "statut": 200,
+     "ms": 399,
+     "vivante": false
+    },
+    {
+     "i": 36,
+     "a": 112953,
+     "statut": 200,
+     "ms": 447,
+     "vivante": false
+    },
+    {
+     "i": 37,
+     "a": 116107,
+     "statut": 200,
+     "ms": 440,
+     "vivante": false
+    },
+    {
+     "i": 38,
+     "a": 119185,
+     "statut": 200,
+     "ms": 573,
+     "vivante": false
+    },
+    {
+     "i": 39,
+     "a": 122401,
+     "statut": 200,
+     "ms": 529,
+     "vivante": false
+    },
+    {
+     "i": 40,
+     "a": 125573,
+     "statut": 200,
+     "ms": 409,
+     "vivante": false
+    },
+    {
+     "i": 41,
+     "a": 128617,
+     "statut": 200,
+     "ms": 412,
+     "vivante": false
+    },
+    {
+     "i": 42,
+     "a": 131715,
+     "statut": 200,
+     "ms": 461,
+     "vivante": false
+    },
+    {
+     "i": 43,
+     "a": 134865,
+     "statut": 200,
+     "ms": 431,
+     "vivante": false
+    },
+    {
+     "i": 44,
+     "a": 138015,
+     "statut": 200,
+     "ms": 448,
+     "vivante": false
+    },
+    {
+     "i": 45,
+     "a": 141164,
+     "statut": 200,
+     "ms": 562,
+     "vivante": false
+    },
+    {
+     "i": 46,
+     "a": 144389,
+     "statut": 200,
+     "ms": 468,
+     "vivante": false
+    },
+    {
+     "i": 47,
+     "a": 147488,
+     "statut": 200,
+     "ms": 533,
+     "vivante": false
+    },
+    {
+     "i": 48,
+     "a": 150661,
+     "statut": 200,
+     "ms": 562,
+     "vivante": false
+    },
+    {
+     "i": 49,
+     "a": 153861,
+     "statut": 200,
+     "ms": 434,
+     "vivante": false
+    },
+    {
+     "i": 50,
+     "a": 156947,
+     "statut": 200,
+     "ms": 495,
+     "vivante": false
+    },
+    {
+     "i": 51,
+     "a": 160087,
+     "statut": 200,
+     "ms": 498,
+     "vivante": false
+    },
+    {
+     "i": 52,
+     "a": 163221,
+     "statut": 200,
+     "ms": 520,
+     "vivante": false
+    },
+    {
+     "i": 53,
+     "a": 166392,
+     "statut": 200,
+     "ms": 737,
+     "vivante": false
+    },
+    {
+     "i": 54,
+     "a": 169765,
+     "statut": 200,
+     "ms": 417,
+     "vivante": false
+    },
+    {
+     "i": 55,
+     "a": 172830,
+     "statut": 200,
+     "ms": 433,
+     "vivante": false
+    },
+    {
+     "i": 56,
+     "a": 175894,
+     "statut": 200,
+     "ms": 421,
+     "vivante": false
+    },
+    {
+     "i": 57,
+     "a": 178954,
+     "statut": 200,
+     "ms": 388,
+     "vivante": false
+    },
+    {
+     "i": 58,
+     "a": 182051,
+     "statut": 200,
+     "ms": 455,
+     "vivante": false
+    },
+    {
+     "i": 59,
+     "a": 185195,
+     "statut": 200,
+     "ms": 431,
+     "vivante": false
+    }
+   ],
+   "bilan": {
+    "prevues": 60,
+    "tentees": 60,
+    "acquittees": 59,
+    "acquittees_avant_la_coupure": 3,
+    "acquittees_apres_la_console_neuve": 0,
+    "refusees": 1,
+    "illisibles": 0,
+    "acquittees_perdues": 0
+   },
+   "echec": "M7 : {\"prevues\":60,\"tentees\":60,\"acquittees\":59,\"acquittees_avant_la_coupure\":3,\"acquittees_apres_la_console_neuve\":0,\"refusees\":1,\"illisibles\":0,\"acquittees_perdues\":0}, la console neuve n'a pas annoncé l'étiquette",
+   "etats_de_l_objet": [
+    {
+     "a_ms": 444,
+     "etiquette": "lot8-m7",
+     "conteneur": true,
+     "demarrage_amorce": 1796161154277
+    },
+    {
+     "a_ms": 9799,
+     "etiquette": "lot8-m7b",
+     "conteneur": true,
+     "demarrage_amorce": 1796161154277
+    }
+   ],
+   "note": "wrangler a répondu « No changes to be made » pour l'application de conteneurs : l'image n'a pas changé, le conteneur n'a pas été remplacé ; ce passage mesure le changement de code de l'objet seul"
+  },
+  "regel": {
+   "statut": 200,
+   "arret": {
+    "doux": true,
+    "vide_ms": 45,
+    "arret_ms": 250
+   },
+   "conteneur": false,
+   "alertes": []
+  }
+ }
+}

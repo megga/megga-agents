@@ -9,7 +9,15 @@
 // réveil après un gel), remplacer (M7 : un déploiement « remplacer » pendant des révocations ; il compose et lance lui-même
 // wrangler, sur BANC_CONFIG, la configuration du banc vérifiée, avec l'étiquette BANC_TAG) ; neon puis m6 (M6, décision 1 de
 // Julien : la console remise sur une branche Neon d'essai du projet megga-console, schéma seul, son adresse dans BANC_NEON ; la
-// migration, le retour arrière, une seconde migration).
+// migration, le retour arrière, une seconde migration) ; sous_gel (phase 6, lot 8, décision 5 du lot 7 : « geler, remplacer,
+// dégeler », la coupure mesurée du gel à la console servie, et la révision de la console neuve, preuve que l'environnement du
+// nouveau Worker, le chemin des secrets, atteint le conteneur).
+// BANC_IMAGE (facultatif, remplacer et sous_gel) : une image déjà dans le registre du banc
+// (registry.cloudflare.com/<compte>/megga-console-banc-consoleconteneur:<étiquette>), déployée sans rien construire sur ce
+// poste ; sans elle, wrangler construit ../Dockerfile.
+// BANC_DO_IMMEDIAT=1 (facultatif, remplacer et sous_gel) : le déploiement passe --durable-objects-code-update-mode immediate.
+// Sans lui, un objet actif garde son ancien code jusqu'à 300 s après le déploiement (le défaut de Cloudflare depuis le
+// 30.10.2026, « Durable Objects code updates ») : vu au lot 8, l'objet du banc a répondu sur l'ancien code 5 minutes.
 // Le fichier des secrets (0600, en JSON) porte ADMIN_TOKEN et BETTER_AUTH_SECRET ; la clé privée d'essai est celle du banc (857c3cc2880836dd), jamais celle
 // de la production. Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes, des statuts.
 
@@ -63,6 +71,21 @@ async function admin(chemin, { methode = "GET", corps } = {}) {
   });
   const type = r.headers.get("content-type") ?? "";
   return { statut: r.status, corps: type.includes("json") ? await r.json() : Buffer.from(await r.arrayBuffer()) };
+}
+
+/**
+ * Une action d'administration juste après un déploiement : la route répond 409 tant que l'objet et le Worker qui la sert n'ont
+ * pas le même code. Au lot 8, ce 409 est venu dans les deux sens : l'objet encore ancien (jusqu'à 300 s, le report par défaut
+ * de Cloudflare), ou l'objet déjà neuf (--durable-objects-code-update-mode immediate) et la requête servie par un Worker
+ * encore ancien, plus d'une minute après le déploiement. Réessaie ce 409 seul, 5 minutes au plus ; rend le dernier résultat.
+ */
+async function adminApresDeploiement(chemin, options = {}) {
+  const t0 = Date.now();
+  for (;;) {
+    const r = await admin(chemin, options);
+    if (r.statut !== 409 || !/pas encore le code de ce déploiement/.test(JSON.stringify(r.corps ?? "")) || Date.now() - t0 > 300_000) return { ...r, attente_ms: Date.now() - t0 };
+    await pause(3000);
+  }
 }
 
 /** La santé publique : 200 quand la console elle-même répond (la page d'attente est un 503). */
@@ -129,6 +152,69 @@ async function appareil(A, totpURI, nom) {
   if (s?.twoFactorRedirect !== true) throw new Error("la double authentification n'est pas demandée");
   exiger(await a.appeler("/api/auth/two-factor/verify-totp", { corps: { code: codeDe(totpURI) } }), 200, `code ${nom}`);
   return a;
+}
+
+/**
+ * La configuration du banc à déployer : BANC_CONFIG vérifiée ; avec BANC_IMAGE, le texte d'une copie qui vise cette image du
+ * registre. Rien n'est écrit ici : la vérification passe avant toute session.
+ */
+function configDuBanc() {
+  const config = process.env.BANC_CONFIG;
+  if (!config) throw new Error("BANC_CONFIG : la configuration du banc à déployer");
+  const texte = readFileSync(config, "utf8");
+  // Les marques de la production : ses deux domaines, des routes, ses seaux. Pas « megga.ai" » seul : l'adresse de contact
+  // (support@megga.ai) est aussi dans la configuration du banc, et cette garde l'aurait refusée (trouvé au lot 8).
+  if (!/"name":\s*"megga-console-banc"/.test(texte) || /(console|app)\.megga\.ai|"routes"|"custom_domain"|megga-recopies-eu|megga-exports-eu/.test(texte)) throw new Error("refus : BANC_CONFIG n'est pas la configuration du banc");
+  const image = process.env.BANC_IMAGE;
+  if (!image) return { config: resolve(config), image: null, copie: null };
+  if (!/^registry\.cloudflare\.com\/[0-9a-f]{32}\/megga-console-banc-consoleconteneur:[0-9a-f]{8}$/.test(image)) throw new Error("refus : BANC_IMAGE n'est pas une image du registre du banc");
+  if (!texte.includes('"image": "../Dockerfile"') || !texte.includes('"image_build_context": "..",')) throw new Error("BANC_CONFIG : la ligne de l'image n'a pas la forme attendue");
+  const copie = texte.replace('"image": "../Dockerfile"', `"image": "${image}"`).replace(/\n\s*"image_build_context": "\.\.",/, "");
+  if (copie.includes("image_build_context") || !copie.includes(`"image": "${image}"`)) throw new Error("BANC_CONFIG : la copie ne vise pas l'image");
+  return { config: resolve(config), image, copie };
+}
+
+/**
+ * Un déploiement « remplacer » du banc, composé ici : la configuration du banc seulement, les secrets du banc en JSON, un
+ * environnement sans jeton ni secret hérité du shell. Rend le processus et une promesse de sa fin ({ code, ms, texte }).
+ */
+function deployerBanc(etiquette, t0) {
+  const c = configDuBanc();
+  const { image } = c;
+  // La copie à côté de l'original : wrangler résout « main » et le reste par rapport au fichier de configuration.
+  const ephemere = c.copie ? join(dirname(c.config), `wrangler.banc.${process.pid}.jsonc`) : null;
+  if (ephemere) writeFileSync(ephemere, c.copie, { mode: 0o600 });
+  const config = ephemere ?? c.config;
+  const immediat = process.env.BANC_DO_IMMEDIAT === "1";
+  const options = ["wrangler", "deploy", "-c", config, "--containers-rollout", "immediate", "--tag", etiquette, "--secrets-file", resolve(FICHIER_SECRETS)];
+  if (immediat) options.push("--durable-objects-code-update-mode", "immediate");
+  const deploiement = spawn("npx", options, {
+    cwd: dirname(config),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const morceaux = [];
+  deploiement.stdout.on("data", (m) => morceaux.push(m));
+  deploiement.stderr.on("data", (m) => morceaux.push(m));
+  const fin = new Promise((ok) => {
+    let fait = false;
+    const finir = (code) => {
+      if (fait) return;
+      fait = true;
+      if (ephemere) rmSync(ephemere, { force: true });
+      const texte = Buffer.concat(morceaux).toString("utf8");
+      writeFileSync(join(dirname(resolve(SORTIE)), `deploiement-${etiquette}.log`), texte, { mode: 0o600 });
+      ok({ code, ms: Date.now() - t0, texte, image: image ? image.split(":").at(-1) : "construite", objets: immediat ? "immediate" : "différé (défaut)" });
+    };
+    deploiement.on("error", (e) => finir(`erreur ${e.code ?? e.name}`));
+    deploiement.on("exit", (code) => finir(code));
+  });
+  return { deploiement, fin };
+}
+
+/** Le déploiement a réussi et ne visait que le banc. */
+function exigerDeploiementDuBanc(f) {
+  if (f?.code !== 0 || !/megga-console-banc/.test(f.texte) || /console\.megga\.ai|app\.megga\.ai/.test(f.texte)) throw new Error("le déploiement du banc a échoué ou ne visait pas le banc (son journal est à côté de la sortie)");
 }
 
 const etapes = {
@@ -243,13 +329,9 @@ const etapes = {
   /** M7 : un déploiement « remplacer » (une image changée) pendant des révocations confirmées. */
   async remplacer() {
     const compte = JSON.parse(readFileSync(FICHIER_COMPTE, "utf8"));
-    // Le déploiement, composé ici : la configuration du banc seulement (son nom vérifié dans le fichier), jamais celle de la
-    // production ; les secrets du banc en JSON ; un environnement sans jeton ni secret hérité du shell.
-    const config = process.env.BANC_CONFIG;
     const etiquette = process.env.BANC_TAG;
-    if (!config || !etiquette) throw new Error("BANC_CONFIG et BANC_TAG : la configuration du banc à déployer, et l'étiquette du déploiement");
-    const texteConfig = readFileSync(config, "utf8");
-    if (!/"name":\s*"megga-console-banc"/.test(texteConfig) || /megga\.ai"|"routes"|megga-recopies-eu|megga-exports-eu/.test(texteConfig)) throw new Error("refus : BANC_CONFIG n'est pas la configuration du banc");
+    if (!etiquette) throw new Error("BANC_TAG : l'étiquette du déploiement");
+    configDuBanc(); // vérifiée avant toute session
     const revisionAvant = (await sante()).corps?.revision ?? null;
     noter("remplacer", "revision_avant", revisionAvant);
     if (etiquette === revisionAvant) throw new Error("BANC_TAG doit différer de la révision en service");
@@ -261,19 +343,10 @@ const etapes = {
       cibles.push({ a, jeton: (await a.session()).token });
     }
     noter("remplacer", "sessions_preparees", cibles.length);
-    const journalDeploiement = join(dirname(resolve(SORTIE)), `deploiement-${etiquette}.log`);
     const t0 = Date.now();
-    const deploiement = spawn("npx", ["wrangler", "deploy", "-c", config, "--containers-rollout", "immediate", "--tag", etiquette, "--secrets-file", resolve(FICHIER_SECRETS)], {
-      cwd: dirname(resolve(config)),
-      env: { PATH: process.env.PATH, HOME: process.env.HOME },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const sortieDeploiement = [];
-    deploiement.stdout.on("data", (m) => sortieDeploiement.push(m));
-    deploiement.stderr.on("data", (m) => sortieDeploiement.push(m));
+    const { deploiement, fin: finDeploiement } = deployerBanc(etiquette, t0);
     let fin = null;
-    deploiement.on("error", (e) => (fin = { code: `erreur ${e.code ?? e.name}`, ms: Date.now() - t0 }));
-    deploiement.on("exit", (code) => (fin ??= { code, ms: Date.now() - t0 }));
+    finDeploiement.then((f) => (fin = f));
     const essais = [];
     const etats = [];
     let servieApres = null;
@@ -299,11 +372,12 @@ const etapes = {
       await pause(2500);
     }
     while (!fin && Date.now() - t0 < 900_000) await pause(1000);
-    if (!fin) deploiement.kill("SIGTERM");
-    writeFileSync(journalDeploiement, Buffer.concat(sortieDeploiement), { mode: 0o600 });
-    noter("remplacer", "deploiement", fin ?? { code: "délai dépassé" });
-    const texteDeploiement = Buffer.concat(sortieDeploiement).toString("utf8");
-    if (fin?.code !== 0 || !/megga-console-banc/.test(texteDeploiement) || /console\.megga\.ai|app\.megga\.ai/.test(texteDeploiement)) throw new Error("le déploiement du banc a échoué ou ne visait pas le banc (son journal est à côté de la sortie)");
+    if (!fin) {
+      deploiement.kill("SIGTERM");
+      fin = await finDeploiement;
+    }
+    noter("remplacer", "deploiement", { code: fin.code, ms: fin.ms, image: fin.image, objets: fin.objets });
+    exigerDeploiementDuBanc(fin);
     while (servieApres === null && Date.now() - t0 < 600_000) {
       const s = await sante();
       if (s.statut === 200 && s.corps?.revision === etiquette) servieApres = { ms: Date.now() - t0, revision: etiquette, apres_les_revocations: true };
@@ -311,9 +385,13 @@ const etapes = {
     }
     noter("remplacer", "etats_de_l_objet", etats);
     noter("remplacer", "console_neuve", servieApres ?? { erreur: "la console neuve n'a pas annoncé l'étiquette en 10 minutes" });
+    // Les révocations telles que la console les a rendues, gardées avant le verdict (au lot 8, un verdict en échec les a perdues).
+    noter("remplacer", "revocations_tentees", essais);
     // Le verdict sur la base relue depuis R2 : un gel puis un dégel, qui redémarrent la console par l'objet.
-    exiger(await admin("/base/geler", { methode: "POST", corps: { raison: "banc : M7, relire la base depuis R2" } }), 200, "geler");
-    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler");
+    const gelV = await adminApresDeploiement("/base/geler", { methode: "POST", corps: { raison: "banc : M7, relire la base depuis R2" } });
+    noter("remplacer", "gel_du_verdict", { statut: gelV.statut, attente_ms: gelV.attente_ms });
+    exiger(gelV, 200, "geler");
+    exiger(await adminApresDeploiement("/base/degeler", { methode: "POST" }), 200, "dégeler");
     noter("remplacer", "apres_gel_et_degel", await attendreSante());
     noter("remplacer", "revision_apres_gel_et_degel", (await sante()).corps?.revision ?? null);
     const verdicts = [];
@@ -343,6 +421,104 @@ const etapes = {
     };
     noter("remplacer", "bilan", bilan);
     if (bilan.acquittees_perdues || bilan.illisibles || !servieApres) throw new Error(`M7 : ${JSON.stringify(bilan)}${servieApres ? "" : ", la console neuve n'a pas annoncé l'étiquette"}`);
+  },
+
+  /**
+   * Phase 6, lot 8 (décision 5 du lot 7) : « geler, remplacer, dégeler ». Le gel d'une personne arrête la console en douceur
+   * (la dernière recopie) ; le déploiement « remplacer » change l'image pendant que rien ne tourne ; le dégel relance la
+   * console par l'objet neuf. La coupure se compte du gel à la console servie avec l'étiquette neuve. La révision rendue par
+   * /api/sante vient de l'environnement que l'objet remet au conteneur (CONSOLE_REVISION, le même chemin que les secrets) :
+   * l'étiquette neuve prouve qu'un démarrage d'après le déploiement porte l'environnement du nouveau Worker.
+   * Avant et après : des révocations confirmées, qui doivent tenir ; des sessions ouvertes, qui doivent survivre.
+   */
+  async sous_gel() {
+    const etiquette = process.env.BANC_TAG;
+    if (!etiquette) throw new Error("BANC_TAG : l'étiquette du déploiement");
+    configDuBanc(); // vérifiée avant toute session
+    const avant = await sante();
+    noter("sous_gel", "revision_avant", avant.corps?.revision ?? null);
+    if (avant.statut !== 200) throw new Error(`la console du banc doit servir avant l'essai (santé ${avant.statut}) : la dégeler d'abord`);
+    if (etiquette === avant.corps?.revision) throw new Error("BANC_TAG doit différer de la révision en service");
+    // Un superadmin neuf (la base du banc vient de M6 ; le compte d'essai de M7 n'existe plus sur ce poste), gardé pour M7.
+    const { A, a1, totpURI } = await superadmin("sg");
+    writeFileSync(FICHIER_COMPTE, JSON.stringify({ courriel: A.courriel, motDePasse: A.motDePasse, totpURI }), { mode: 0o600 });
+    const gardees = [];
+    const revoquees = [];
+    for (let i = 0; i < 6; i++) (i % 2 ? revoquees : gardees).push(await appareil(A, totpURI, `sg-${i}`));
+    for (const a of revoquees) exiger(await a1.appeler("/api/auth/revoke-session", { corps: { token: (await a.session()).token } }), 200, "révocation avant le gel");
+
+    // 1. Le gel : la page d'attente pour tous, puis l'arrêt doux du conteneur.
+    const t0 = Date.now();
+    exiger(await admin("/base/geler", { methode: "POST", corps: { raison: "banc : lot 8, geler, remplacer, dégeler" } }), 200, "geler");
+    const gel = { geler_ms: Date.now() - t0 };
+    while ((await admin("/base")).corps?.conteneur !== false) {
+      if (Date.now() - t0 > 180_000) throw new Error("le conteneur tourne encore 3 minutes après le gel");
+      await pause(1000);
+    }
+    gel.conteneur_arrete_ms = Date.now() - t0;
+    gel.sante_sous_le_gel = (await sante()).statut;
+    noter("sous_gel", "gel", gel);
+
+    // 2. Le « remplacer », console gelée.
+    const { fin } = deployerBanc(etiquette, t0);
+    const f = await fin;
+    noter("sous_gel", "deploiement", { code: f.code, fini_a_ms: f.ms, image: f.image, objets: f.objets });
+    exigerDeploiementDuBanc(f);
+
+    // 3. L'objet neuf : il répond avec l'étiquette du déploiement (une route d'administration servie par l'ancien code répond
+    //    409, ou l'ancienne étiquette : réessayer).
+    let objet = null;
+    const vus = [];
+    while (Date.now() - t0 < 600_000) {
+      const b = await admin("/base").catch(() => null);
+      const vu = { statut: b?.statut ?? 0, etiquette: b?.corps?.versions?.etiquette ?? null };
+      // Les changements seulement : ce que la route rend pendant que l'objet garde l'ancien code.
+      if (!vus.length || vus.at(-1).statut !== vu.statut || vus.at(-1).etiquette !== vu.etiquette) vus.push({ a_ms: Date.now() - t0, ...vu });
+      if (b?.statut === 200 && b.corps?.versions?.etiquette === etiquette) {
+        objet = { ms: Date.now() - t0, apres_le_deploiement_ms: Date.now() - t0 - f.ms, gel: !!b.corps?.gel, conteneur: b.corps?.conteneur ?? null };
+        break;
+      }
+      await pause(2000);
+    }
+    noter("sous_gel", "objet_pendant_l_attente", vus);
+    noter("sous_gel", "objet_neuf", objet ?? { erreur: "l'objet n'annonce pas l'étiquette neuve en 10 minutes" });
+    if (!objet) throw new Error("l'objet neuf ne répond pas");
+    if (!objet.gel) throw new Error("le gel n'a pas survécu au déploiement");
+
+    // 4. Le dégel, puis la console servie, et sa révision.
+    const td = Date.now();
+    const deg = await adminApresDeploiement("/base/degeler", { methode: "POST" });
+    noter("sous_gel", "degel", { statut: deg.statut, attente_ms: deg.attente_ms });
+    exiger(deg, 200, "dégeler");
+    let servie = null;
+    let premiere = null;
+    while (Date.now() - td < 600_000) {
+      const s2 = await sante();
+      if (s2.statut === 200) {
+        premiere ??= { ms: Date.now() - t0, revision: s2.corps?.revision ?? null };
+        if (s2.corps?.revision === etiquette) {
+          servie = { ms: Date.now() - t0, depuis_le_degel_ms: Date.now() - td, revision: etiquette };
+          break;
+        }
+      }
+      await pause(1000);
+    }
+    noter("sous_gel", "premiere_reponse", premiere);
+    noter("sous_gel", "console_neuve", servie ?? { erreur: "la console n'annonce pas l'étiquette neuve 10 minutes après le dégel" });
+    const base = await admin("/base");
+    noter("sous_gel", "base", { active: base.corps?.recopie?.active ?? null, gel: !!base.corps?.gel, amorce: base.corps?.amorce ?? null, alertes: (base.corps?.alertes ?? []).map((a) => a.quoi) });
+
+    // 5. Ce qui devait tenir : les révocations d'avant, les sessions d'avant ; une révocation confirmée sur la console neuve.
+    const tenues = { gardees: await Promise.all(gardees.map(async (a) => !!(await a.session()))), revoquees: await Promise.all(revoquees.map(async (a) => !!(await a.session()))) };
+    noter("sous_gel", "sessions_apres", tenues);
+    const neuve = await appareil(A, totpURI, "sg-neuve");
+    const t = performance.now();
+    exiger(await a1.appeler("/api/auth/revoke-session", { corps: { token: (await neuve.session()).token } }), 200, "révocation après le dégel");
+    noter("sous_gel", "revocation_apres_ms", Math.round(performance.now() - t));
+    const neuveVivante = !!(await neuve.session());
+    if (!servie) throw new Error("la console neuve n'annonce pas l'étiquette du déploiement");
+    if (tenues.gardees.some((v) => !v) || tenues.revoquees.some(Boolean) || neuveVivante) throw new Error(`sessions inattendues : ${JSON.stringify({ ...tenues, neuveVivante })}`);
+    noter("sous_gel", "coupure_ms", servie.ms);
   },
 
   /** Après un échec de M6 sur Neon : la branche rendue à l'écriture, puis le dégel (la console de nouveau servie). */
