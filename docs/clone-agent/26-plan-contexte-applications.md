@@ -69,8 +69,8 @@ La règle de ce plan, reprise de la configuration : **une seule définition, vé
 | Le dépôt `megga-agents` est public : 72 fichiers portent le nom | Accepté par Julien : le secret porte sur ce que voit un client, pas sur le code |
 | Les logos se chargent depuis le domaine du fournisseur, dans le navigateur du client, déjà en production sur la page Utilisation | Les logos servis depuis notre domaine, copiés une fois |
 | L'adresse de retour porte un paramètre au nom du fournisseur | Un nom neutre |
-| L'écran de connexion passe par le domaine du fournisseur | Voir les deux lignes suivantes |
-| Pour les 134 applications à bouton, l'écran d'accord de l'éditeur affiche le nom du fournisseur : c'est son application qui demande l'accès | Accepté par Julien : aucune application de MEGGA chez les éditeurs. 26.0 vérifie si le fournisseur permet de masquer son nom sans cela |
+| L'écran de connexion du fournisseur : d'après sa documentation, il prend nos couleurs mais reste sur son domaine | Limite connue pour les 134 applications à bouton, à confirmer par 26.0 ; Julien tranche avant l'ouverture. Pour une clé d'API, voir plus bas |
+| Pour les 134 applications à bouton, l'écran d'accord de l'éditeur affiche le nom du fournisseur : c'est son application qui demande l'accès | Accepté par Julien : aucune application de MEGGA chez les éditeurs. D'après la documentation du fournisseur, cet écran ne change pas sans une application à nous chez l'éditeur : le nom y reste. 26.0 le confirme |
 | Pour une clé d'API, la page du fournisseur | La clé saisie sur une page de MEGGA (sous-lot 26.4) |
 | Les messages d'erreur et les journaux vus par le client | Relus : aucun nom |
 
@@ -81,8 +81,8 @@ Le sas de C4.6 reste entier. Ce plan ajoute quatre choses, chacune avec sa parad
 | Ajout | Risque | Parade |
 |---|---|---|
 | **Le lien spécialiste, application** : pour chaque spécialiste, les familles d'applications avec lesquelles il travaille | Un spécialiste qui reçoit des outils sans rapport avec son rôle ; un texte piégé du catalogue du fournisseur qui atteint tous les clones | Une table de MEGGA, calculée une fois (le rôle du spécialiste d'un côté, la catégorie de l'application de l'autre), relue, versionnée dans le dépôt. Aucun texte du fournisseur n'y entre, aucun modèle ne l'écrit à la volée. Elle oriente, elle n'autorise rien : le sas décide toujours |
-| **Tous les outils**, cherchés par le sens | Un outil dangereux remonte par sa description | L'empreinte couvre la liste entière ; le genre et le plancher de chaque outil ne changent pas ; la recherche se fait chez nous (le modèle d'embedding maison), jamais chez le fournisseur : les mots du client n'y partent pas |
-| **La carte du compte** | Une consigne cachée dans un nom d'objet ; une exploration qui coûte ou ne finit pas ; des données du client gardées en clair | **Aucun modèle ne lit le compte** : l'exploration est un programme, qui n'appelle que des outils en lecture seule, sans argument libre, et ne garde que des noms et des identifiants d'après le schéma de la réponse. Noms bornés à 60 caractères, nettoyés. Chiffrée dans l'instance, dans sa table ; jamais dans les faits ni les consignes. Un plafond d'appels. Effacée avec l'application |
+| **Tous les outils**, cherchés par le sens | Un outil dangereux remonte par sa description | L'empreinte couvre la liste entière ; le genre et le plancher de chaque outil ne changent pas, à une précision près pour les applications du fournisseur, où sa marque de lecture compte aujourd'hui : une lecture se décide par plusieurs conditions de MEGGA, jamais par cette marque seule ; la recherche se fait chez nous (le modèle d'embedding maison), jamais chez le fournisseur : les mots du client n'y partent pas |
+| **La carte du compte** | Une consigne cachée dans un nom d'objet ; une exploration qui coûte ou ne finit pas ; des données du client gardées en clair | **Aucun modèle ne lit le compte** : l'exploration est un programme, qui n'appelle que des outils en lecture seule, sans argument libre, et ne garde, chez MEGGA, que des noms et des identifiants d'après le schéma de la réponse ; ce que le fournisseur garde de ces appels dépend de la question 1, à trancher avant 26.5. Noms bornés à 60 caractères, nettoyés, rendus au modèle comme une donnée reçue, jamais comme une consigne. Chiffrée dans l'instance, dans sa table ; jamais dans les faits ni les consignes. Un plafond d'appels. Effacée avec l'application |
 | **La clé d'API** | La clé lue par le modèle, gardée, journalisée | Saisie dans une fenêtre de l'app, jamais dans la conversation ; elle traverse l'instance et le relais sans y être gardée ni journalisée ; le modèle ne la voit jamais ; `contientSecret` la refuse partout ailleurs |
 
 Et une règle, la seule qui desserre un garde-fou (sous-lot 26.7) :
@@ -108,18 +108,19 @@ Une PR par sous-lot, petite, sur `main`. Le code de chaque PR est relu avant fus
 
 | Sous-lot | Contenu |
 |---|---|
-| **26.0 Vérifier** | Sur un compte d'essai : les champs réels des outils (ce qu'ils renvoient, « important », lecture seule), l'épinglage d'une version, la création d'un compte connecté par clé d'API **par l'API** (sans la page du fournisseur), les 111 versions MCP, l'option sans conservation des données et son prix, une marque propre sur l'écran de connexion. Un court relevé ; ce qui contredit ce plan le corrige |
+| **26.0 Vérifier** | Sur un compte d'essai : les champs réels des outils (ce qu'ils renvoient, « important », lecture seule), l'épinglage d'une version, la création d'un compte connecté par clé d'API **par l'API** (sans la page du fournisseur), les 111 versions MCP, l'option sans conservation des données et son prix, une marque propre sur l'écran de connexion et le domaine qu'il garde, l'écran d'accord des éditeurs ; l'étanchéité entre titulaires ; la version réellement servie à l'exécution ; un balayage du catalogue entier. Un court relevé ; ce qui contredit ce plan le corrige |
+| **26.0b Durcir l'existant** | Avant 26.1 : un durcissement de ce qui est déjà en place, et un interrupteur par application, pour en fermer une sans toucher aux autres |
 | **26.1 Le secret** | Les logos depuis notre domaine, le paramètre de retour renommé, les erreurs et les journaux relus. Livrable tout de suite : la page Utilisation fuit déjà |
 | **26.2 Tous les outils** | La fin de la coupe alphabétique ; l'empreinte sur la liste entière, à une version fixée ; à l'ouverture d'un service, les outils importants et une recherche par le sens dans ce service ; la taille de `serveurs.outils` pour 900 outils |
-| **26.3 Le lien** | La table spécialiste, familles d'applications. Avec elle : la demande du client mène au bon spécialiste et à la bonne application ; un spécialiste qui a besoin d'une application non connectée pose la carte « Connecter » ; une application connectée donne ses outils au spécialiste concerné, dont le socle ne dit plus qu'il n'a pas le logiciel. Aucun savoir-faire réécrit par application |
-| **26.4 Connecter plus** | L'application cherchée par son nom ; la clé d'API par la fenêtre de l'app ; les versions MCP si 26.0 les valide |
-| **26.5 La carte du compte** | L'exploration par programme, la table chiffrée, le plafond, l'effacement |
+| **26.3 Le lien** | Dans le moteur du clone seulement ; le moteur des entreprises le reçoit avec 26.E. La table spécialiste, familles d'applications. Avec elle : la demande du client mène au bon spécialiste et à la bonne application ; un spécialiste qui a besoin d'une application non connectée pose la carte « Connecter » ; une application connectée donne ses outils au spécialiste concerné, dont le socle ne dit plus qu'il n'a pas le logiciel. Aucun savoir-faire réécrit par application |
+| **26.4 Connecter plus** | Après la réponse à la question 2. L'application cherchée par son nom, sur une copie du catalogue gardée chez nous ; la clé d'API par la fenêtre de l'app. Les versions MCP restent hors du lancement |
+| **26.5 La carte du compte** | Après la réponse à la question 1. L'exploration par programme, la table chiffrée, le plafond, l'effacement |
 | **26.6 Le parcours** | La reprise seule après la connexion ; les choix et les validations par les noms |
-| **26.E Le moteur des entreprises** | Tout le catalogue ne s'y ouvre qu'avec les règles du sas : la validation avant d'agir, le plancher, la liste figée, l'identifiant au hasard chez le fournisseur (les comptes déjà connectés sous l'identifiant du client sont à reprendre). Tant que ce n'est pas fait, ce moteur garde l'offre choisie par MEGGA. Le socle des spécialistes ne dit plus qu'ils n'ont pas le logiciel quand son connecteur est là |
-| **26.7 La règle étroite** | Après les essais d'attaque, avec l'accord de Thomas : elle touche le plancher qu'il a décidé |
+| **26.E Le moteur des entreprises** | À décider avant 26.2 : un seul sas appelé par les deux moteurs, plutôt que deux copies des règles (proposition de Thomas). Tout le catalogue ne s'y ouvre qu'avec les règles du sas : la validation avant d'agir, le plancher, la liste figée, l'identifiant au hasard chez le fournisseur (les comptes déjà connectés sous l'identifiant du client sont à reprendre). Tant que ce n'est pas fait, ce moteur garde l'offre choisie par MEGGA. Le socle des spécialistes ne dit plus qu'ils n'ont pas le logiciel quand son connecteur est là |
+| **26.7 La règle étroite** | Inchangé. Après les essais d'attaque, avec l'accord de Thomas : elle touche le plancher qu'il a décidé |
 | **26.8 Les écrans** | En dernier, quand la toile les montre : la fenêtre de la clé, « ce que le clone connaît » dans Réglages |
 
-**L'ordre** : 26.0, puis 26.1 et 26.2 (aucun ne dépend de la toile), puis 26.3 à 26.6, puis 26.E, puis 26.7 et 26.8. Tout fonctionne avant 26.7, avec les garde-fous d'aujourd'hui : le client valide seulement plus souvent.
+**L'ordre** : 26.0, puis 26.0b, puis 26.1 et 26.2 (aucun ne dépend de la toile ; la forme du sas de 26.E se décide avant 26.2), puis 26.3 à 26.6 (26.4 après la question 2, 26.5 après la question 1), puis 26.E, puis 26.7 et 26.8. Tout fonctionne avant 26.7, avec les garde-fous d'aujourd'hui : le client valide seulement plus souvent.
 
 ## Les essais d'attaque
 
@@ -148,6 +149,6 @@ Une vingtaine d'applications, de 5 à 900 outils. Les mêmes demandes avant et a
 
 ## Questions pour Julien
 
-1. **La conservation des données.** Avec la carte du compte, plus de données du client passent chez le fournisseur. L'option sans conservation est payante : la prendre avant d'ouvrir ?
-2. **La page de confidentialité.** Le fournisseur décrit par sa catégorie (« prestataire technique de connexion aux applications »), sans son nom : à confirmer avec la personne qui relit vos pages légales.
+1. **La conservation des données.** Avec la carte du compte, plus de données du client passent chez le fournisseur. L'option sans conservation est payante : la prendre avant d'ouvrir ? À trancher avant 26.5.
+2. **La page de confidentialité.** Le fournisseur décrit par sa catégorie (« prestataire technique de connexion aux applications »), sans son nom : à confirmer avec la personne qui relit vos pages légales, avant 26.4.
 3. **Le plafond** d'appels d'une exploration, et **quand la carte se rafraîchit** : à l'usage, ou chaque nuit.
