@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Le site public, megga.ai (lot 1 de l'audit) : les pages légales et la page Contact, copiées de la maquette (README.md).
-  // Déployé par le flux « déployer le site », depuis main, sur « Déploie le site ».
+  // Déployé par le flux « déployer le site », depuis main, sur « Fusionne et déploie ».
   "name": "megga-ai",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
@@ -31,13 +31,18 @@
       "allowed_destination_addresses": ["support@megga.ai"]
     }
   ],
-  // Trois messages par minute et par adresse IP.
+  // Trois messages par minute et par visiteur (son IPv4, ou son préfixe /64 en IPv6 ; src/index.js, cleVisiteur).
   "ratelimits": [{ "name": "LIMITE", "namespace_id": "4101", "simple": { "limit": 3, "period": 60 } }],
+  // Le plafond du jour, pour tous les visiteurs (src/index.js, Plafond) : l'envoi d'e-mails du compte sert aussi les codes
+  // de connexion de la console, qu'un flot de messages ne doit jamais faire refuser.
+  "durable_objects": { "bindings": [{ "name": "PLAFOND", "class_name": "Plafond" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Plafond"] }],
   "vars": {
     "APP_URL": "https://app.megga.ai",
     // L'adresse du support et de la sécurité (Q5 de l'audit) : le seul destinataire du formulaire, le contact de security.txt.
     "CONTACT": "support@megga.ai",
     "EXPEDITEUR": "contact@notifications.megga.ai",
+    "PLAFOND_JOUR": "100",
     // L'application de connexion chez Microsoft : son domaine d'éditeur, megga.ai, se prouve par ce fichier public.
     "MICROSOFT_APPLICATION_ID": "11139c37-e038-4859-a519-4a71fd8250b8"
   }

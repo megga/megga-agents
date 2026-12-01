@@ -28,9 +28,11 @@ export const FICHIERS = [
   "img/c-zephi.webp",
 ];
 
-/** Les empreintes (sha256, en base 64) des scripts écrits dans une page HTML, dans l'ordre. */
+/** Les empreintes (sha256, en base 64) des scripts écrits dans une page HTML, dans l'ordre (un script chargé n'en a pas). */
 export function empreintesDe(html) {
-  return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `sha256-${createHash("sha256").update(m[1], "utf8").digest("base64")}`);
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+    .filter((m) => !/\bsrc\s*=/i.test(m[1]))
+    .map((m) => `sha256-${createHash("sha256").update(m[2], "utf8").digest("base64")}`);
 }
 
 /** Ce qu'une page mise en ligne ne doit jamais contenir : un appel à un tiers, une marque de travail, un script chargé. */
@@ -38,7 +40,12 @@ export function defautsDe(chemin, html) {
   const d = [];
   if (/fonts\.(googleapis|gstatic)\.com/.test(html)) d.push("Google Fonts");
   if (/<mark\b/.test(html)) d.push("une marque de travail (<mark>)");
-  if (/<script\b[^>]*\bsrc=/.test(html)) d.push("un script chargé d'ailleurs");
+  if (/<script\b[^>]*\bsrc\s*=/i.test(html)) d.push("un script chargé d'ailleurs");
+  // Un script à attributs (type="module"…), un gestionnaire dans une balise (onclick=…), un lien javascript: : la politique
+  // de sécurité du Worker les bloquerait en ligne, alors que la maquette les jouerait.
+  if (/<script\b[^>]+>/i.test(html)) d.push("un script à attributs");
+  if (/<[^>]+\son[a-z]+\s*=/i.test(html)) d.push("un gestionnaire d'événement dans une balise (on…=)");
+  if (/javascript:/i.test(html)) d.push("un lien javascript:");
   if (/\bsrc="https?:/.test(html) || /<link[^>]+href="https?:/.test(html)) d.push("une ressource chez un tiers");
   if (/connexion\/index\.html/.test(html)) d.push("un lien vers le prototype de connexion");
   return d.map((x) => `${chemin} : ${x}`);

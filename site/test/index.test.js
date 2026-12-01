@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defautsDe, empreintesDe, FICHIERS } from "../reprendre-maquette.mjs";
-import Worker, { lireMessage, securityTxt } from "../src/index.js";
+import Worker, { cleVisiteur, lireMessage, Plafond, securityTxt } from "../src/index.js";
 
 const PUBLIC = fileURLToPath(new URL("../public/", import.meta.url));
 const EMPREINTES = JSON.parse(readFileSync(new URL("../empreintes.json", import.meta.url), "utf8"));
@@ -22,17 +22,34 @@ const ASSETS = {
   },
 };
 
-function environnement({ limite = true, envoi = null } = {}) {
+/** Le plafond du jour, avec le vrai objet sur un stockage en mémoire. */
+function plafond(max = 100) {
+  const stockage = new Map();
+  const objet = new Plafond({ storage: { get: async (k) => stockage.get(k), put: async (k, v) => void stockage.set(k, v) } }, { PLAFOND_JOUR: String(max) });
+  return { stockage, idFromName: (n) => n, get: () => ({ fetch: () => objet.fetch() }) };
+}
+
+function environnement({ limite = true, envoi = null, max = 100 } = {}) {
   const envois = [];
+  const cles = [];
+  const p = plafond(max);
   return {
     envois,
+    cles,
+    stockage: p.stockage,
     env: {
+      PLAFOND: p,
       ASSETS,
       APP_URL: "https://app.megga.ai",
       CONTACT: "support@megga.ai",
       EXPEDITEUR: "contact@notifications.megga.ai",
       MICROSOFT_APPLICATION_ID: "11139c37-e038-4859-a519-4a71fd8250b8",
-      LIMITE: { limit: async () => ({ success: limite }) },
+      LIMITE: {
+        limit: async ({ key }) => {
+          cles.push(key);
+          return { success: limite };
+        },
+      },
       COURRIEL: {
         send: async (m) => {
           if (envoi) throw envoi;
@@ -53,12 +70,14 @@ const poster = (corps, entetes = {}) =>
     body: typeof corps === "string" ? corps : JSON.stringify(corps),
   });
 
-test("www.megga.ai renvoie vers megga.ai, chemin et paramètres gardés", async () => {
+test("www.megga.ai et http renvoient vers https://megga.ai, chemin et paramètres gardés, port retiré", async () => {
   const { env } = environnement();
-  const r = await Worker.fetch(new Request("https://www.megga.ai/conditions/?a=1"), env);
-  assert.equal(r.status, 301);
-  assert.equal(r.headers.get("location"), "https://megga.ai/conditions/?a=1");
-  assert.match(r.headers.get("strict-transport-security"), /max-age=63072000/);
+  for (const depart of ["https://www.megga.ai/conditions/?a=1", "http://www.megga.ai:8080/conditions/?a=1", "http://megga.ai/conditions/?a=1"]) {
+    const r = await Worker.fetch(new Request(depart), env);
+    assert.equal(r.status, 301, depart);
+    assert.equal(r.headers.get("location"), "https://megga.ai/conditions/?a=1");
+    assert.match(r.headers.get("strict-transport-security"), /max-age=63072000/);
+  }
 });
 
 test("la racine renvoie vers l'application, pour l'instant (302)", async () => {
@@ -104,10 +123,22 @@ test("toute autre adresse : la page introuvable, en 404", async () => {
   }
 });
 
-test("seules les lectures sont permises hors du formulaire", async () => {
+test("seules les lectures sont permises hors du formulaire, et la réponse le dit (Allow)", async () => {
   const { env } = environnement();
-  const r = await Worker.fetch(new Request("https://megga.ai/conditions/", { method: "POST", body: "x" }), env);
-  assert.equal(r.status, 405);
+  for (const chemin of ["/conditions/", "/.well-known/security.txt", "/.well-known/microsoft-identity-association.json", "/"]) {
+    for (const methode of ["POST", "DELETE", "PUT"]) {
+      const r = await Worker.fetch(new Request(`https://megga.ai${chemin}`, { method: methode, body: methode === "DELETE" ? undefined : "x" }), env);
+      assert.equal(r.status, 405, `${methode} ${chemin}`);
+      assert.equal(r.headers.get("allow"), "GET, HEAD");
+    }
+  }
+  const formulaire = await Worker.fetch(new Request("https://megga.ai/contact/envoyer"), env);
+  assert.equal(formulaire.status, 405);
+  assert.equal(formulaire.headers.get("allow"), "POST");
+  // HEAD : les en-têtes, sans corps.
+  const tete = await Worker.fetch(new Request("https://megga.ai/.well-known/security.txt", { method: "HEAD" }), env);
+  assert.equal(tete.status, 200);
+  assert.equal(await tete.text(), "");
 });
 
 test("security.txt : le contact, l'expiration à six mois, la politique et l'adresse canonique", async () => {
@@ -196,7 +227,7 @@ test("un formulaire mal rempli est refusé", async () => {
     { nom: " " },
     { courriel: "pas-une-adresse" },
     { courriel: "a@b" },
-    { telephone: "appelez-moi" },
+    { telephone: "0".repeat(41) },
     { message: "" },
     { message: "x".repeat(5001) },
     { prenom: "x".repeat(81) },
@@ -245,7 +276,84 @@ test("les liens des pages restent sur megga.ai, app.megga.ai ou des adresses e-m
     const html = readFileSync(join(PUBLIC, f), "utf8");
     for (const [, lien] of html.matchAll(/href="([^"]+)"/g)) {
       if (/^(\.\.\/|\/|#|mailto:support@megga\.ai$)/.test(lien)) continue;
-      assert.ok(/^https:\/\/(app\.megga\.ai|developers\.google\.com\/terms\/api-services-user-data-policy|myaccount\.google\.com|account\.live\.com|myapps\.microsoft\.com|stripe\.com|edoeb\.admin\.ch|cloudflare\.com)/.test(lien) || /^[a-z-]+\/$/.test(lien), `${f} : ${lien}`);
+      assert.ok(/^https:\/\/(app\.megga\.ai|developers\.google\.com|myaccount\.google\.com|account\.live\.com|myapps\.microsoft\.com|stripe\.com|edoeb\.admin\.ch|cloudflare\.com)(\/|$|[?#])/.test(lien) || /^[a-z-]+\/$/.test(lien), `${f} : ${lien}`);
     }
   }
+});
+
+test("le téléphone tel qu'on l'écrit ; les caractères de contrôle retirés ; une adresse avec un contrôle refusée", async () => {
+  for (const telephone of ["079/123 45 67", "+41 79 000 00 00, int. 12", "(022) 555-12-12"]) {
+    assert.ok(lireMessage({ ...MESSAGE, telephone })?.message, telephone);
+  }
+  assert.equal(lireMessage({ ...MESSAGE, telephone: "1".repeat(41) }), null);
+  const lu = lireMessage({ ...MESSAGE, prenom: "Cam\u202Eille\u0000", nom: "Mar\u2028tin", message: "Ligne 1\r\nLigne 2\u0007\tfin" }).message;
+  assert.equal(lu.prenom, "Cam ille");
+  assert.equal(lu.nom, "Mar tin");
+  assert.equal(lu.message, "Ligne 1\nLigne 2\tfin");
+  for (const courriel of ["a\u0000b@exemple.ch", "a@exe\u0085mple.ch", "a@b"]) assert.equal(lireMessage({ ...MESSAGE, courriel }), null, JSON.stringify(courriel));
+});
+
+test("la clé de la limite : l'IPv4 entière, le préfixe /64 en IPv6", () => {
+  assert.equal(cleVisiteur("1.2.3.4"), "1.2.3.4");
+  assert.equal(cleVisiteur("2001:db8:aaaa:bbbb:1:2:3:4"), "2001:db8:aaaa:bbbb::/64");
+  assert.equal(cleVisiteur("2001:DB8:AAAA:BBBB:ffff::1"), "2001:db8:aaaa:bbbb::/64");
+  assert.equal(cleVisiteur("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(cleVisiteur("2001:0db8:0000:0001::abcd"), "2001:db8:0:1::/64");
+  assert.equal(cleVisiteur(null), "inconnue");
+});
+
+test("dix adresses d'un même /64 : une seule clé, la limite les arrête ensemble", async () => {
+  const { env, cles } = environnement();
+  for (let i = 1; i <= 10; i++) await Worker.fetch(poster(MESSAGE, { "cf-connecting-ip": `2001:db8:1:2::${i.toString(16)}` }), env);
+  assert.deepEqual([...new Set(cles)], ["2001:db8:1:2::/64"]);
+});
+
+test("le plafond du jour, pour tous : au-delà, plus rien ne part jusqu'au lendemain ; un robot ou un refus ne compte pas", async () => {
+  const { env, envois, stockage } = environnement({ max: 2 });
+  assert.equal((await Worker.fetch(poster(MESSAGE), env)).status, 204);
+  assert.equal((await Worker.fetch(poster({ ...MESSAGE, site: "robot" }), env)).status, 204);
+  assert.equal((await Worker.fetch(poster({ ...MESSAGE, courriel: "faux" }), env)).status, 400);
+  assert.equal((await Worker.fetch(poster(MESSAGE, { "cf-connecting-ip": "5.6.7.8" }), env)).status, 204);
+  const trop = await Worker.fetch(poster(MESSAGE, { "cf-connecting-ip": "9.9.9.9" }), env);
+  assert.equal(trop.status, 429);
+  assert.equal(envois.length, 2);
+  // Le lendemain, le compte repart.
+  stockage.set("compte", { jour: "2000-01-01", n: 2 });
+  assert.equal((await Worker.fetch(poster(MESSAGE), env)).status, 204);
+  assert.equal(envois.length, 3);
+  // Sans l'objet du plafond, rien ne part.
+  const sans = environnement();
+  delete sans.env.PLAFOND;
+  assert.equal((await Worker.fetch(poster(MESSAGE), sans.env)).status, 429);
+  assert.equal(sans.envois.length, 0);
+});
+
+test("un corps trop long n'est jamais lu en entier : la taille annoncée, puis le flux borné", async () => {
+  const { env, envois } = environnement();
+  const annonce = new Request("https://megga.ai/contact/envoyer", {
+    method: "POST",
+    headers: { origin: "https://megga.ai", "content-type": "application/json", "content-length": "100000000" },
+    body: JSON.stringify(MESSAGE),
+  });
+  assert.equal((await Worker.fetch(annonce, env)).status, 413);
+  let lus = 0;
+  const flux = new ReadableStream({
+    pull(c) {
+      lus += 4096;
+      c.enqueue(new TextEncoder().encode("x".repeat(4096)));
+      if (lus > 1_000_000) c.close();
+    },
+  });
+  const sansTaille = new Request("https://megga.ai/contact/envoyer", { method: "POST", headers: { origin: "https://megga.ai", "content-type": "application/json" }, body: flux, duplex: "half" });
+  assert.equal((await Worker.fetch(sansTaille, env)).status, 413);
+  assert.ok(lus < 40_000, `lu : ${lus}`);
+  assert.equal(envois.length, 0);
+});
+
+test("la reprise refuse ce que la politique de sécurité bloquerait en ligne", () => {
+  assert.deepEqual(defautsDe("p", "<script>ok()</script>"), []);
+  assert.deepEqual(defautsDe("p", '<script type="module">x()</script>'), ["p : un script à attributs"]);
+  assert.deepEqual(defautsDe("p", '<button onclick="x()">'), ["p : un gestionnaire d'événement dans une balise (on…=)"]);
+  assert.deepEqual(defautsDe("p", '<a href="javascript:x()">'), ["p : un lien javascript:"]);
+  assert.equal(empreintesDe('<script src="/a.js"></script><script>b()</script>').length, 1);
 });
