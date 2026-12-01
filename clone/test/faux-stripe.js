@@ -15,7 +15,7 @@ let etat;
 /** Le mode de la clé de l'appel en cours : les objets créés portent livemode comme chez Stripe. */
 let enReel = false;
 function remettre() {
-  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [], rejouables: {} };
+  etat = { journal: [], clients: {}, sessions: {}, abonnements: {}, factures: {}, moyens: {}, avoirs: [], portails: [], prix: {}, effaces: [], rejouables: {}, pannes: [] };
   for (const o of Object.keys(PRIX))
     for (const r of ["mois", "an"])
       for (const d of ["chf", "eur"]) {
@@ -81,18 +81,26 @@ async function lireCorps(r) {
 }
 
 export default {
-  /** Comme Stripe : une requête POST de l'API avec une clé d'idempotence déjà vue rend la même réponse, sans rien refaire. */
+  /**
+   * Comme Stripe : une requête POST de l'API avec une clé d'idempotence déjà vue rend la même réponse (une panne comprise),
+   * sans rien refaire ; avec d'autres paramètres, elle est refusée (idempotency_error). Une panne posée par __panne répond
+   * une fois à la place de l'API.
+   */
   async fetch(r) {
-    const cle = r.method === "POST" && new URL(r.url).pathname.startsWith("/v1/") ? r.headers.get("idempotency-key") : null;
+    const chemin = new URL(r.url).pathname;
+    const cle = r.method === "POST" && chemin.startsWith("/v1/") ? r.headers.get("idempotency-key") : null;
+    const texte = cle ? await r.clone().text() : "";
     if (cle && etat.rejouables[cle]) {
       const c = etat.rejouables[cle];
-      etat.journal.push({ methode: r.method, chemin: new URL(r.url).pathname, corps: await lireCorps(r), idempotence: cle, rejouee: true });
+      etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, rejouee: true });
+      if (c.texte !== texte) return erreur(400, "idempotency_error");
       return new Response(c.corps, { status: c.statut, headers: { "content-type": "application/json" } });
     }
-    const reponse = await this.repondre(r);
+    const i = chemin.startsWith("/v1/") ? etat.pannes.findIndex((x) => x.methode === r.method && chemin.endsWith(x.fin)) : -1;
+    const reponse = i >= 0 ? (etat.journal.push({ methode: r.method, chemin, corps: await lireCorps(r), idempotence: cle, panne: true }), erreur(etat.pannes.splice(i, 1)[0].statut, "panne")) : await this.repondre(r);
     if (!cle) return reponse;
     const corps = await reponse.text();
-    etat.rejouables[cle] = { statut: reponse.status, corps };
+    etat.rejouables[cle] = { statut: reponse.status, corps, texte };
     return new Response(corps, { status: reponse.status, headers: { "content-type": "application/json" } });
   },
   async repondre(r) {
@@ -126,6 +134,11 @@ export default {
       for (const k of ["status", "cancel_at_period_end", "cancel_at", "ended_at", "trial_end"]) if (k in c) s[k] = c[k];
       if (c.debut) periode(s, c.debut);
       return json(s);
+    }
+    // Une panne de Stripe, une fois, sur la prochaine requête dont le chemin finit ainsi (« /pay », « /v1/invoices »).
+    if (chemin === "/__panne") {
+      etat.pannes.push(await r.json());
+      return json({ ok: true });
     }
     if (chemin.startsWith("/__moyen/")) {
       const pm = etat.moyens[chemin.split("/")[2]];

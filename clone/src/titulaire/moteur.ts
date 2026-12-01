@@ -3,7 +3,7 @@
 
 import type { Bloc, Gamme, Message, Niveau } from "../../commun/modele";
 import { type Offre, OFFRES, POIDS } from "../../commun/offres";
-import { alerter, attente, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
+import { alerter, attente, attenteAvantTache, type Attente, payerUsage, TEXTES_ATTENTE } from "./abonnement";
 import { decider, type RegleDure } from "./autonomie";
 import { ecritureBoite } from "./comptes";
 import { faire } from "./faire";
@@ -286,7 +286,8 @@ export async function executerTache(m: Magasin, tache: Tache): Promise<ResultatT
   );
   if (credits) {
     await m.alerteCredits();
-    await alerter(m);
+    // La tâche suivante dépasserait le plafond de l'usage : prévenu tout de suite (le travail de fond s'arrête avant de payer).
+    await alerter(m, attenteAvantTache(m, 1) === "plafond" ? "plafond" : undefined);
   }
   return { reponse, actions, route, credits, ...(echec ? { echec: true as const } : {}) };
 }

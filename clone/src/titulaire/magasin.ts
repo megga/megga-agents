@@ -178,7 +178,7 @@ export class Magasin {
    */
   jauge(): { inclus: number; recharges: number; offerts: number; achetes: number; usage: number; utilises: number; reste: number } {
     this.periode();
-    const inclus = abonnement.inclus(this);
+    const inclus = abonnement.inclusDeLaPeriode(this);
     const recharges = Number(this.reglage("recharges") ?? 0);
     const offerts = Number(this.reglage("credits_offerts") ?? 0);
     const achetes = Number(this.reglage("credits_achetes") ?? 0);

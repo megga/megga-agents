@@ -22,7 +22,7 @@ import {
   type Payante,
   type Rythme,
 } from "../../commun/offres";
-import { facturer, type Genre, PaiementRefuse } from "../porte/achats";
+import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../porte/achats";
 import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
 import { type Courriel, envoyerService } from "./courriels";
 import type { Magasin } from "./magasin";
@@ -109,6 +109,16 @@ export function limites(m: Magasin): DefOffre {
 export const inclus = (m: Magasin) => limites(m).credits;
 
 /**
+ * Les crédits compris de la période en cours : ceux de l'offre, ou plus si une offre plus haute a valu plus tôt dans la même
+ * période (une descente d'offre attend le renouvellement, comme la clôture qui les compte ainsi).
+ */
+export function inclusDeLaPeriode(m: Magasin): number {
+  const i = inclus(m);
+  const e = etat(m);
+  return paiementOuvert(m) && (e === "essai" || e === "actif" || e === "impaye") ? Math.max(i, nombre(m, "periode_inclus")) : i;
+}
+
+/**
  * La période des crédits : sa clé, son début et sa fin (magasin.periode, utilisation). Ancien et accès offert : le mois
  * calendaire. Essai : l'essai. Abonné au mois : la période payée de Stripe, telle quelle, jamais roulée ici (un renouvellement
  * se lit dans l'événement). À l'année : un mois à la fois depuis le début de l'année payée, jamais au-delà. Sans abonnement ou
@@ -142,9 +152,13 @@ export function attente(m: Magasin, cout = 0): Attente | null {
   return null;
 }
 
-/** Un paiement de l'usage refusé attend un jour, une autre carte ou l'usage rallumé avant un nouvel essai. */
+/**
+ * Un paiement de l'usage refusé attend un jour, une autre carte ou l'usage rallumé avant un nouvel essai ; une panne de Stripe,
+ * cinq minutes (sans e-mail).
+ */
 const REFUS_USAGE_MS = 86_400_000;
-const refusUsage = (m: Magasin, maintenant = Date.now()) => nombre(m, "usage_refuse_le") > maintenant - REFUS_USAGE_MS;
+const PANNE_USAGE_MS = 5 * 60_000;
+const refusUsage = (m: Magasin, maintenant = Date.now()) => nombre(m, "usage_refuse_le") > maintenant - REFUS_USAGE_MS || nombre(m, "usage_panne_le") > maintenant - PANNE_USAGE_MS;
 
 /**
  * L'attente avant une demande : des crédits épuisés que l'usage d'un abonné paiera ne font pas attendre (le moteur paie), sauf
@@ -192,7 +206,8 @@ export function lire(m: Magasin) {
     aRelire: ["essai", "actif", "impaye"].includes(m.reglage("abo_etat") ?? "") && m.reglage("abo_mode") === mode(m) && !!nombre(m, "abo_fin") && Date.now() > nombre(m, "abo_fin") + 10 * 60_000,
     attente: attenteAvantTache(m, 1),
     usage: {
-      actif: m.reglage("usage_actif") === "1",
+      // Allumé ne se dit que pour un abonnement qui vit (un abonnement fini l'éteint au suivant).
+      actif: m.reglage("usage_actif") === "1" && (e === "actif" || e === "impaye" || e === "pause"),
       /** Le plafond du mois en centimes, null : aucun. */
       plafond: plafondUsage(m),
       credits: nombre(m, "usage_credits"),
@@ -227,16 +242,31 @@ export function reglerUsage(m: Magasin, r: { actif?: boolean; plafond?: number |
     m.poser("usage_plafond", r.plafond === null ? "aucun" : r.plafond * 100);
   }
   if (r.actif !== undefined) m.poser("usage_actif", r.actif ? 1 : 0);
-  // Rallumé : un refus d'avant n'empêche plus d'essayer.
-  if (r.actif === true) m.poser("usage_refuse_le", 0);
+  // Rallumé : un refus ou une panne d'avant n'empêche plus d'essayer.
+  if (r.actif === true) {
+    m.poser("usage_refuse_le", 0);
+    m.poser("usage_panne_le", 0);
+  }
 }
 
-/** Un plafond de l'usage qui n'est pas dans la liste de l'offre (après un changement d'offre) revient à celui par défaut. */
+/**
+ * Un plafond de l'usage qui n'est pas dans la liste de l'offre (après un changement d'offre) : le plus haut de la nouvelle
+ * liste qui reste sous l'ancien, jamais plus haut (le relever demande une preuve) ; sans un tel plafond, l'usage s'éteint
+ * (à rallumer avec une preuve). L'accès offert n'y touche pas (l'usage ne vaut que pour un abonné).
+ */
 function ajusterPlafond(m: Magasin): void {
   const v = m.reglage("usage_plafond");
   const o = offreDe(m);
-  if (!v || v === "aucun" || !estPayante(o)) return;
-  if (!PLAFONDS_USAGE[o].some((x) => x !== null && x * 100 === Number(v))) m.poser("usage_plafond", "");
+  if (!v || v === "aucun" || !estPayante(o) || etat(m) === "offert") return;
+  const ancien = Number(v);
+  const liste = PLAFONDS_USAGE[o].filter((x): x is number => x !== null).map((x) => x * 100);
+  if (liste.includes(ancien)) return;
+  const dessous = liste.filter((x) => x <= ancien);
+  if (dessous.length) m.poser("usage_plafond", Math.max(...dessous));
+  else {
+    m.poser("usage_plafond", "");
+    m.poser("usage_actif", 0);
+  }
 }
 
 /**
@@ -288,15 +318,22 @@ export async function payerUsage(m: Magasin, cout: number): Promise<Attente | nu
     const f = await facturer(m.env, { client, moyen: await moyenDeLAbonnement(m), montant, devise, credits, genre: "usage", titulaire: m.titulaire, cle });
     crediter(m, f, credits, "usage", montant);
     m.poser("usage_refuse_le", 0);
+    m.poser("usage_panne_le", 0);
     m.compter("tranches_usage");
     return null;
   } catch (x) {
-    const refus = x instanceof PaiementRefuse || (x instanceof PanneStripe && x.statut >= 400 && x.statut < 500 && x.statut !== 409);
-    console.log(JSON.stringify({ instance: "usage-non-paye", genre: refus ? "refuse" : "panne" }));
-    if (refus) {
+    // Seul un refus de la banque est un refus (l'e-mail, un jour d'attente, une nouvelle clé). Une panne dont on sait que rien
+    // n'a été pris prend une nouvelle clé ; une panne à l'issue inconnue garde la clé (rejouée, elle retombe sur le même
+    // paiement). Une clé de Stripe refusée (401, 403, 404) est une panne de MEGGA : rien n'est dit au titulaire.
+    const genre = x instanceof PaiementRefuse ? "refuse" : x instanceof PanneSansPrelevement ? "panne-sans-prelevement" : x instanceof PanneStripe ? "panne" : "erreur";
+    console.log(JSON.stringify({ instance: "usage-non-paye", genre, statut: x instanceof PanneStripe ? x.statut : null }));
+    if (genre === "refuse") {
       m.poser("usage_essai", essai + 1);
       m.poser("usage_refuse_le", Date.now());
       await alerter(m, "refus", montant);
+    } else {
+      if (genre === "panne-sans-prelevement") m.poser("usage_essai", essai + 1);
+      m.poser("usage_panne_le", Date.now());
     }
     return "credits";
   }

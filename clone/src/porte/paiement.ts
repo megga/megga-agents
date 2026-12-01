@@ -12,7 +12,7 @@
 // (test ou réel) : un identifiant de test ne vaut jamais en réel.
 
 import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
-import { facturer, PaiementRefuse } from "./achats";
+import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
 import type { Precisions, Resultat } from "../titulaire/abonnement";
@@ -155,6 +155,8 @@ export async function acheter(env: Env, titulaire: string, moi: DurableObjectStu
     return moi.crediterFacture(facture, credits, "achat");
   } catch (e) {
     if (e instanceof PaiementRefuse) throw new RefusPaiement("paiement refusé", 402);
+    // Rien de prélevé : la console peut réessayer avec une autre clé de l'achat.
+    if (e instanceof PanneSansPrelevement) throw new RefusPaiement("paiement indisponible", 502, { rien_preleve: true });
     throw e;
   }
 }
