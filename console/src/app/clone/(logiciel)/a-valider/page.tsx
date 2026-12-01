@@ -7,7 +7,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { type Carte, carte } from "@/lib/clone-validation";
 import { gardeClone } from "@/lib/clone-garde";
 import { cloneEnAttente } from "@/lib/clone-paiement";
-import { paiementDuClone } from "@/lib/clone-profil";
+import { borne, paiementDuClone } from "@/lib/clone-profil";
 import { TC } from "@/lib/textes-clone";
 import { EcranAValider } from "./ecran";
 
@@ -23,7 +23,9 @@ export default async function PageAValider() {
       .then((l) => l.map(carte))
       .catch(() => null),
     auClone<Brouillon[]>(e.lien.titulaire, "/brouillons").catch(() => null),
-    paiementDuClone(e.lien.titulaire),
+    // L'abonnement, sans attendre plus d'une seconde et demie (la porte peut relire Stripe) : sans réponse, « Valider »
+    // reste allumé, et la porte refuse au besoin (l'écran le dit et se relit).
+    borne(1_500, () => paiementDuClone(e.lien.titulaire), null),
   ]);
   return (
     <>

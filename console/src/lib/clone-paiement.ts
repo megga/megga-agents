@@ -82,7 +82,8 @@ export function usageDe(v: unknown): Paiement["usage"] {
 /** La jauge rendue avec l'abonnement (credits) ; null si elle ne se lit pas. */
 function jaugeDe(v: unknown): Paiement["jauge"] {
   const j = objet(v);
-  if (typeof j.reste !== "number") return null;
+  // Un reste qui n'est pas un compte valide ne se dit pas (jamais un faux « Il reste 0 crédits »).
+  if (typeof j.reste !== "number" || !Number.isInteger(j.reste) || j.reste < 0 || j.reste >= 10_000_000) return null;
   return { reste: compte(j.reste), total: compte(j.inclus) + compte(j.recharges) + compte(j.offerts) + compte(j.achetes) + compte(j.usage) };
 }
 
@@ -211,6 +212,8 @@ const SEUIL_RESTE = 0.2;
 
 export function avisDe(p: Paiement | null): Avis | null {
   if (!p || !p.ouvert || p.etat === "ancien") return null;
+  // Un paiement refusé passe avant tout : « Payer » est le geste qui débloque (l'usage ne paie que pour un abonnement à jour).
+  if (p.etat === "impaye") return { attend: p.attente !== null, genre: "impaye", le: p.impayeLe };
   switch (p.attente) {
     case "essai":
       return { attend: true, genre: "essai" };
@@ -223,9 +226,9 @@ export function avisDe(p: Paiement | null): Avis | null {
     case "abonnement":
       return { attend: true, genre: "abonnement" };
   }
-  if (p.etat === "impaye") return { attend: false, genre: "impaye", le: p.impayeLe };
   const j = p.jauge;
-  if (p.etat === "actif" && j && j.total > 0 && j.reste <= j.total * SEUIL_RESTE) return { attend: false, genre: "vingt", reste: j.reste, fin: p.periodeFin };
+  // Les 20 % : pas quand l'usage est allumé (le clone continue en payant ; la toile n'a pas d'avis « à l'usage »).
+  if (p.etat === "actif" && !p.usage.actif && j && j.total > 0 && j.reste <= j.total * SEUIL_RESTE) return { attend: false, genre: "vingt", reste: j.reste, fin: p.periodeFin };
   return null;
 }
 

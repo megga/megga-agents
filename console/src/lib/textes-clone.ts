@@ -711,7 +711,7 @@ export const TC = {
   },
   // Le logiciel qui attend (lot 3 de l'audit, 3.5 ; la toile, Main) : l'avis de l'argent en tête de la conversation.
   attente: {
-    vingt: (reste: string, date: string) => `Il reste ${reste} crédits jusqu’au ${date}.`,
+    vingt: (reste: number, nombre: string, date: string) => `Il reste ${nombre} crédit${reste > 1 ? "s" : ""} jusqu’au ${date}.`,
     credits: (date: string | null) => (date ? `Crédits du mois épuisés jusqu’au ${date}.` : "Crédits du mois épuisés."),
     plafond: (montant: string | null) => (montant ? `Plafond du mois atteint\u00A0: ${montant}.` : "Plafond du mois atteint."),
     essai: (n: number) => `Les ${n} crédits de l’essai sont épuisés.`,

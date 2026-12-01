@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Erreur } from "@/components/clone/erreur";
 import { ActionsFenetre, Fenetre } from "@/components/clone/fenetre";
 import { flechesRadio, Glisse } from "@/components/clone/glisse";
 import { BOUTON, BOUTON2_FEN, GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { FenetrePreuve } from "@/components/compte/preuve";
-import { centimesDuCredit, estAbonne, OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, prixDuPaquet, type Rythme, usageDe, usageLisible } from "@/lib/clone-paiement";
+import { centimesDuCredit, OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, prixDuPaquet, type Rythme, usageDe, usageLisible } from "@/lib/clone-paiement";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { Confirmer, lireJson, OCCUPE, useRelecture } from "../gestes";
+import { dateDuJour, droits, Fleche, lireFuseau, nombre, poster, rien } from "../argent-commun";
 import { Inter } from "./general";
+
+export { dateDuJour };
 
 // Réglages, Forfait et crédits (lot 3 de l'audit, 3.4 ; la toile, Reglages) : l'abonnement en tête, selon son état, et son
 // geste ; les offres, avec la bascule Mensuel ou Annuel ; les crédits épuisés d'un abonné (acheter, continuer à l'usage, le
@@ -28,13 +30,6 @@ const NOMS = TC.essai.noms;
 const RYTHMES = ["mois", "an"] as const;
 
 /** La flèche des boutons qui ouvrent Stripe (la toile, .ar-ext). */
-export function Fleche() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="-mr-0.5 size-3.5 flex-none">
-      <path d="M8 16L16 8M9.5 8H16v6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 function Coche({ className = "" }: { className?: string }) {
   return (
@@ -99,33 +94,7 @@ function EmojiRubrique({ rubrique }: { rubrique: "clone" | "service" }) {
   );
 }
 
-export const rien = () => () => {};
-const annee = (fuseau: string, ms: number) => new Intl.DateTimeFormat("fr-CH", { year: "numeric", timeZone: fuseau }).format(ms);
-/**
- * Le fuseau du navigateur et l'année en cours, lus dans le navigateur seulement : le serveur rend les dates en UTC, sans
- * l'année (il ne lit pas l'heure), puis le navigateur les redit à son fuseau.
- */
-export function lireFuseau(): string {
-  const fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return `${fuseau}|${annee(fuseau, Date.now())}`;
-}
 
-/**
- * Un jour à la française, au fuseau donné : « 6 décembre », « 1er décembre », et l'année quand ce n'est pas l'année en cours
- * (« 16 novembre 2027 ») ; sans année en cours connue, jamais l'année.
- */
-export function dateDuJour(ms: number, fuseau: string, anneeEnCours: string | null): string {
-  const autre = anneeEnCours !== null && annee(fuseau, ms) !== anneeEnCours;
-  const t = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", ...(autre ? { year: "numeric" } : {}), timeZone: fuseau }).format(ms);
-  // D'un seul tenant (l'espace insécable, comme les dates de la page Utilisation).
-  return t.replace(/\s/g, " ").replace(/^1(?= )/, "1er");
-}
-
-/** La réponse d'un geste : son statut (0 sans réponse) et son corps. */
-async function poster(geste: string, corps: unknown): Promise<{ statut: number; c: Record<string, unknown> }> {
-  const r = await fetch(`/api/clone/paiement/${geste}`, { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify(corps) }).catch(() => null);
-  return { statut: r?.status ?? 0, c: ((await r?.json().catch(() => null)) ?? {}) as Record<string, unknown> };
-}
 
 const texteDe = (c: Record<string, unknown>) => (typeof c.erreur === "string" ? c.erreur : TC.erreurGenerale);
 
@@ -166,18 +135,6 @@ function BoutonLigne({ libelle, plein, externe, agir, occupe }: GesteLigne & { o
   );
 }
 
-/**
- * Ce que l'abonnement permet ici : acheter (un abonné à jour), régler l'usage (un abonné), commencer maintenant (l'essai aux
- * crédits épuisés). Calculé au rendu, et sur l'abonnement relu avant d'ouvrir un geste qui fait payer.
- */
-function droits(p: Paiement) {
-  const abonne = estAbonne(p) && !!p.offre && p.prixCredit !== null;
-  return {
-    peutAcheter: abonne && p.etat === "actif" && p.paquets.length > 0,
-    peutUsage: abonne && p.plafonds.length > 0,
-    essaiEpuise: p.etat === "essai" && !p.arret && p.attente === "essai",
-  };
-}
 
 /** Les issues d'un achat qu'on connaît (payé, refusé, rien de pris) ; toute autre (le réseau, un délai, la porte) est inconnue. */
 const ISSUE_CONNUE = new Set([200, 400, 401, 402, 403, 404, 409]);
@@ -324,9 +281,13 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false }: { ini
   const acheterUneFois = useRef(acheterDAbord);
   useEffect(() => {
     if (!acheterUneFois.current) return;
-    acheterUneFois.current = false;
-    window.history.replaceState(null, "", window.location.pathname);
-    const t = window.setTimeout(ouvrirAchat, 0);
+    // Le drapeau tombe dans le délai, pas avant : une nouvelle peinture qui annule le délai le laisse au suivant.
+    const t = window.setTimeout(() => {
+      if (!acheterUneFois.current) return;
+      acheterUneFois.current = false;
+      window.history.replaceState(null, "", window.location.pathname);
+      ouvrirAchat();
+    }, 0);
     return () => window.clearTimeout(t);
   });
 
@@ -716,5 +677,3 @@ function ListeOffre({ lignes }: { lignes: readonly (readonly [string, boolean])[
   );
 }
 
-/** Un nombre de crédits, ses milliers séparés par une espace fine insécable (comme la page Utilisation). */
-const nombre = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");

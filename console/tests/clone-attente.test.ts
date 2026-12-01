@@ -8,7 +8,7 @@ import { TC } from "@/lib/textes-clone";
 // Le logiciel qui attend (lot 3 de l'audit, 3.5 ; toile, Main) : l'avis de l'argent selon l'état de l'abonnement, et ce qu'il
 // propose ; le clone attend (sans saisie, rien ne se valide) seulement quand la porte le dit.
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => "/clone" }));
 
 const PORTE = {
   paiement: "test", etat: "actif", offre: "plus", rythme: "mois", devise: "chf", essaiPossible: false, renonciation: false,
@@ -22,7 +22,7 @@ const plat = (s: string) => s.replace(/[  ]/g, " ");
 const rendu = (x: Record<string, unknown> = {}) => {
   const p = lu(x);
   const avis = avisDe(p);
-  return avis ? plat(renderToStaticMarkup(createElement(AvisArgent, { avis, paiement: p, nom: "Zephi", facteurs: { cle: false, code: true } }))) : "";
+  return avis ? plat(renderToStaticMarkup(createElement(AvisArgent, { avis, paiement: p, nom: "Zephi" }))) : "";
 };
 
 describe("l'avis de l'argent", () => {
@@ -33,6 +33,12 @@ describe("l'avis de l'argent", () => {
     expect(avisDe(lu({ attente: "plafond" }))).toMatchObject({ genre: "plafond", attend: true, plafond: 2000 });
     expect(avisDe(lu({ etat: "essai", attente: "essai" }))).toMatchObject({ genre: "essai", attend: true });
     expect(avisDe(lu({ etat: "impaye" }))).toMatchObject({ genre: "impaye", attend: false });
+    // Impayé aux crédits épuisés : « Payer » (le seul geste qui débloque), et le clone attend.
+    expect(avisDe(lu({ etat: "impaye", attente: "credits" }))).toMatchObject({ genre: "impaye", attend: true });
+    // L'usage allumé : pas d'avis des 20 % (le clone continue en payant).
+    expect(avisDe(lu({ usage: { actif: true, plafond: 2000 } }))).toBeNull();
+    // Une jauge illisible ne fait pas d'avis.
+    expect(avisDe(lu({ credits: { inclus: 400, reste: 1.5 } }))).toBeNull();
     expect(avisDe(lu({ etat: "pause", attente: "pause" }))).toMatchObject({ genre: "pause", attend: true });
     expect(avisDe(lu({ etat: "sans", attente: "abonnement" }))).toMatchObject({ genre: "abonnement", attend: true });
     // Paiement coupé, porte muette : rien.
@@ -51,6 +57,14 @@ describe("l'avis de l'argent", () => {
     expect(rendu({ attente: "credits", usage: { actif: true, plafond: 2000 } })).not.toContain(TC.forfait.continuerUsage);
   });
 
+  it("les gestes suivent les droits de Forfait : ni usage ni achat pour un accès offert, ni « Commencer maintenant » pour un essai annulé", () => {
+    expect(rendu({ etat: "offert", attente: "credits", prixCredit: null })).not.toContain(TC.forfait.continuerUsage);
+    expect(rendu({ etat: "offert", attente: "credits", prixCredit: null })).not.toContain("acheter=1");
+    expect(rendu({ etat: "essai", attente: "essai", arret: Date.UTC(2026, 11, 6) })).not.toContain(TC.forfait.commencerMaintenant);
+    expect(rendu({ etat: "impaye", attente: "credits" })).toContain(">Payer<");
+    expect(rendu({ etat: "impaye", attente: "credits" })).not.toContain(TC.forfait.continuerUsage);
+  });
+
   it("le plafond, l'essai, le paiement refusé, la pause, l'abonnement terminé : le texte de la toile et son geste", () => {
     expect(rendu({ attente: "plafond" })).toContain(plat(TC.attente.plafond("20 CHF")));
     expect(rendu({ attente: "plafond" })).toContain(TC.attente.changerPlafond);
@@ -66,7 +80,8 @@ describe("l'avis de l'argent", () => {
 
   it("les 20 % : se ferment ; sans date de fin connue, ne paraissent pas", () => {
     const h = rendu();
-    expect(h).toContain(plat(TC.attente.vingt("72", "16 décembre")));
+    expect(h).toContain(plat(TC.attente.vingt(72, "72", "16 décembre")));
+    expect(plat(TC.attente.vingt(1, "1", "16 décembre"))).toBe("Il reste 1 crédit jusqu’au 16 décembre.");
     expect(h).toContain(`aria-label="${TC.attente.fermer}"`);
     expect(rendu({ periodeFin: null })).toBe("");
   });

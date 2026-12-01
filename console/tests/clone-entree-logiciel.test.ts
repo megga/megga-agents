@@ -19,8 +19,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/clone-garde", () => ({
   gardeClone: async () => ({ etape: "pret", utilisateur: "u1", prenom: "Camille", lien: { titulaire: "t1", zone: "europe" }, deuxFacteurs: false }),
 }));
-vi.mock("@/lib/base", () => ({ pret: async () => ({}) }));
-vi.mock("@/lib/auth", () => ({ facteursDe: async () => ({ cle: false, code: true }) }));
 vi.mock("@/lib/clone-profil", () => ({
   etatDuClone: async () => (etat.lectures++, etat.accueil),
   paiementDuClone: async () => (etat.lectures++, etat.paiement),
