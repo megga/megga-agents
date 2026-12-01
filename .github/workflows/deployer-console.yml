@@ -65,37 +65,49 @@ jobs:
       # ces versions n'ont pas toutes la même. Un changement de l'image ou de « containers » demande « remplacer ».
       # « remplacer » passe aussi --durable-objects-code-update-mode immediate (phase 6, lot 8) : sans lui, l'objet de la console,
       # toujours actif, garde son ancien code jusqu'à 300 s (le report par défaut de Cloudflare depuis le 30.10.2026) ; il
-      # relance alors le conteneur remplacé avec l'ancien environnement (l'ancienne révision, les anciens secrets), et la
-      # console est restée coupée environ 3 minutes au banc (lot 7, M7). Avec lui : l'objet neuf en 10 à 17 s, la coupure du
-      # remplacement 11 s au plus au banc (docs/base-cloudflare/phase-6-lot-8.md, section 5). « garder » garde le report :
-      # les requêtes en cours finissent sur l'ancien code.
-      # Un « remplacer » qui ne change pas l'application de conteneurs (« No changes to be made », vu une fois au banc) laisse
-      # l'ancienne image en service : le flux échoue alors, au lieu de se dire réussi.
+      # relançait le conteneur remplacé avec l'ancien environnement (l'ancienne révision, les anciens secrets), et la console
+      # est restée coupée environ 3 minutes au banc (lot 7, M7). Avec lui, au banc, l'objet neuf en 10 à 17 s et la coupure du
+      # remplacement 11 s au plus, sur un seul passage (docs/base-cloudflare/phase-6-lot-8.md, section 5). « garder » garde
+      # le report : les requêtes en cours finissent sur l'ancien code.
+      # Après un « remplacer », deux contrôles, sinon le flux échoue au lieu de se dire réussi : wrangler doit avoir écrit
+      # qu'il modifiait (ou créait) l'application de conteneurs ; puis la console doit rendre la révision de ce déploiement
+      # dans les 5 minutes (/api/sante : l'étiquette remise par l'objet au démarrage du conteneur, preuve que le conteneur
+      # neuf sert avec l'environnement neuf). FORCE_COLOR=0 : aucun code de couleur dans la ligne cherchée.
       - name: La console, et son image si on la remplace
         env:
           CONTENEUR: ${{ github.event.inputs.conteneur }}
+          FORCE_COLOR: "0"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ "$CONTENEUR" = garder ]; then
-            options=(--containers-rollout=none)
-          else
-            options=(--containers-rollout=immediate --durable-objects-code-update-mode immediate)
-          fi
+          case "$CONTENEUR" in
+            garder) options=(--containers-rollout=none) ;;
+            remplacer) options=(--containers-rollout=immediate --durable-objects-code-update-mode immediate) ;;
+            *) echo "Choisir « garder » ou « remplacer » : rien n'est déployé."; exit 1 ;;
+          esac
+          deploye=0
           for essai in 1 2 3; do
             set +e
             npx wrangler deploy --tag "${GITHUB_SHA::7}" "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/deploiement.log"
             code=${PIPESTATUS[0]}
             set -e
-            if [ "$code" = 0 ]; then
-              if [ "$CONTENEUR" = remplacer ] && ! grep -qE "Modified application megga-console-consoleconteneur|NEW.*megga-console-consoleconteneur" "$RUNNER_TEMP/deploiement.log"; then
-                echo "« remplacer » : l'application de conteneurs n'a pas changé, l'ancienne image reste en service. Le Worker est déployé ; relancer, puis regarder « wrangler containers info »."
-                exit 1
-              fi
-              exit 0
-            fi
+            if [ "$code" = 0 ]; then deploye=1; break; fi
             grep -q "code: 100146" "$RUNNER_TEMP/deploiement.log" || exit "$code"
             echo "Cloudflare ne trouve pas encore la version (100146) : essai $essai sur 3, nouvel essai dans 30 s."
             sleep 30
           done
+          [ "$deploye" = 1 ] || exit 1
+          [ "$CONTENEUR" = remplacer ] || exit 0
+          if ! grep -qE "(Modified|Created) application megga-console-consoleconteneur" "$RUNNER_TEMP/deploiement.log"; then
+            echo "« remplacer » : wrangler n'a pas écrit qu'il modifiait l'application de conteneurs. Le Worker est déployé. Avant de relancer, regarder l'image (npx wrangler containers info) et la révision (/api/sante)."
+            exit 1
+          fi
+          attendu="${GITHUB_SHA::7}"
+          revision=""
+          for i in $(seq 1 30); do
+            revision=$(curl -s --max-time 10 https://console.megga.ai/api/sante | node -e 'let d="";process.stdin.on("data",(c)=>(d+=c)).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).revision??""))}catch{}})' || true)
+            if [ "$revision" = "$attendu" ]; then echo "La console sert la révision $attendu."; exit 0; fi
+            sleep 10
+          done
+          echo "La console ne rend pas la révision $attendu 5 minutes après le déploiement (dernière lue : ${revision:-aucune}). Le conteneur a pu être relancé avec l'ancien environnement : geler puis dégeler la console (docs/console-en-ligne.md), puis relire /api/sante."
           exit 1
