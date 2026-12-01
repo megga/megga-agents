@@ -67,6 +67,41 @@ export function aConfirmer(ctx: Ctx, chemins: ReadonlySet<string>): boolean {
   return !ctx.context.newSession && compte !== null && activationsEnAttente.has(compte);
 }
 
+/**
+ * Confirme par la recopie un geste de sécurité réussi dans Better Auth, ou lève l'APIError 503 (RECOPIE_NON_CONFIRMEE) qui
+ * devient la réponse.
+ */
+async function confirmerOuRefuser(chemin: string | undefined): Promise<void> {
+  try {
+    await confirmer();
+  } catch (e) {
+    if (!(e instanceof RecopieNonConfirmee)) throw e;
+    console.error(JSON.stringify({ evt: "recopie_non_confirmee", chemin, raison: e.message }));
+    throw new APIError("SERVICE_UNAVAILABLE", { code: CODE_RECOPIE, message: T.erreurGenerale });
+  }
+}
+
+/**
+ * La session que le crochet de la console (lib/auth.ts) ferme lui-même après cinq mauvais codes d'affilée, confirmée par la
+ * recopie (docs/base-cloudflare/phase-6-lot-4.md, section 7, point 7, décidé par Julien le 01.12.2026) : une révocation que
+ * personne ne demande, mais qu'une panne ne doit pas défaire sans que la réponse le dise. Rend la réponse 503 entière quand
+ * la recopie ne confirme pas, et non une APIError : le geste a déjà échoué (un mauvais code, 401), et Better Auth 1.7.25
+ * garde le statut du geste pour une APIError levée dans un crochet after (better-call, toResponse). Un 401 dirait à l'écran
+ * « session fermée » (components/compte/preuve.tsx), une fermeture que R2 n'a peut-être pas.
+ * Attention : un appel serveur de ces chemins (auth.api.verifyTOTP ou verifyBackupCode, sans asResponse) recevrait cette
+ * Response comme un résultat, sans erreur levée. Il n'y en a aucun : seul l'écran les appelle, par HTTP (relecture de la PR
+ * 329). Un tel appel devrait lire le statut de la Response.
+ */
+export async function fermetureConfirmee(chemin: string | undefined): Promise<Response | undefined> {
+  try {
+    await confirmerOuRefuser(chemin);
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof APIError)) throw e;
+    return Response.json(e.body, { status: 503, headers: { "cache-control": "no-store" } });
+  }
+}
+
 /** L'extension : `revocation`, les chemins qui révoquent (lib/auth.ts, CHEMINS_REVOCATION). */
 export function recopieConfirmee(revocation: readonly string[]): BetterAuthPlugin {
   const chemins = new Set([...revocation, ...CHEMINS_CONFIRMES_EN_PLUS]);
@@ -81,13 +116,11 @@ export function recopieConfirmee(revocation: readonly string[]): BetterAuthPlugi
             if (!aConfirmer(c, chemins)) return;
             const compte = ctx.path === ACTIVATION ? compteDe(c) : null;
             try {
-              await confirmer();
+              await confirmerOuRefuser(ctx.path);
               if (compte) activationsEnAttente.delete(compte);
             } catch (e) {
-              if (!(e instanceof RecopieNonConfirmee)) throw e;
-              if (compte) activationsEnAttente.add(compte);
-              console.error(JSON.stringify({ evt: "recopie_non_confirmee", chemin: ctx.path, raison: e.message }));
-              throw new APIError("SERVICE_UNAVAILABLE", { code: CODE_RECOPIE, message: T.erreurGenerale });
+              if (compte && e instanceof APIError) activationsEnAttente.add(compte);
+              throw e;
             }
           }),
         },

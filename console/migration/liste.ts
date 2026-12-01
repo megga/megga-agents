@@ -47,7 +47,7 @@ const t = (nom: string, cle: readonly string[], colonnes: readonly (readonly [st
 const textes = (...noms: string[]) => noms.map((n) => [n, "texte"] as const);
 
 /**
- * Les 27 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
+ * Les 28 tables, dans un ordre où chacune vient après celles qu'elle référence (user avant session, account, twoFactor et
  * passkey : les seules clés étrangères, vérifiées sur chaque moteur par schema.ts). Les tables de Better Auth d'abord, puis
  * celles de la console dans l'ordre de preparer().
  */
@@ -90,6 +90,8 @@ export const TABLES: readonly Table[] = [
   t("compte_photo", ["utilisateur"], textes("utilisateur", "type", "donnees", "version", "modifiee_le")),
   t("admin_semis", ["nom"], textes("nom")),
   t("clone_compte", ["utilisateur"], textes("utilisateur", "titulaire", "zone", "cree_le")),
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (lib/clone.ts ; relecture de la PR 329).
+  t("clone_inscription_defaite", ["utilisateur"], textes("utilisateur", "le")),
   t("admin_clone_relance", ["titulaire"], textes("titulaire", "demande_par", "demande_le")),
   // Les remboursements des clones par l'équipe (lot 3 de l'audit, 3.6, lib/admin/argent-clones.ts).
   t("admin_clone_remboursement", ["id"], [
