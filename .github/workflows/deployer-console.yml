@@ -2,8 +2,8 @@ name: déployer la console
 
 # La console de MEGGA (console.megga.ai), construite et déployée ici plutôt que depuis le Mac : sur un Mac Apple,
 # Docker imite le processeur des serveurs (amd64) et la compilation de Next.js y plante par intermittence
-# (erreur de segmentation, 20.11.2026). Seulement à la main, depuis la branche de la console, et seulement si
-# l'on écrit « Fusionne et déploie ».
+# (erreur de segmentation, 20.11.2026). Depuis le 01.12.2026, la console se déploie depuis main (le flux de main) :
+# d'ici, plus rien ne part.
 on:
   workflow_dispatch:
     inputs:
@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   deployer:
-    if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/megga/console-vitesse' }}
+    # Coupé le 01.12.2026, après le premier déploiement depuis main : déployer cette branche ramènerait la production en
+    # arrière.
+    if: false
     runs-on: ubuntu-latest
     defaults:
       run:
