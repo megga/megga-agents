@@ -6,6 +6,7 @@ import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { estRaisonDepart, noterDepart, precisionsPropres } from "@/lib/clone-depart";
 import { sessionDuCompte } from "@/lib/clone-session";
 import { forteLe, recente } from "@/lib/preuve";
+import { COOKIE_OFFRE } from "@/lib/clone-paiement";
 import { TC } from "@/lib/textes-clone";
 
 // Supprimer mon compte (lot C1.4c ; parcours de Julien du 27.11.2026). D'abord pourquoi : une raison de la liste, et des
@@ -64,5 +65,7 @@ export async function POST(requete: Request): Promise<Response> {
   const sortie = await auth().api.signOut({ headers: requete.headers, asResponse: true }).catch(() => null);
   const r = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   for (const cookie of sortie?.headers.getSetCookie() ?? []) r.headers.append("set-cookie", cookie);
+  // L'offre venue du site, gardée pour « Votre essai », part avec le compte.
+  r.headers.append("set-cookie", `${COOKIE_OFFRE}=; path=/; max-age=0; samesite=lax`);
   return r;
 }

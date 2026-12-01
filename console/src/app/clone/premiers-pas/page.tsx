@@ -6,6 +6,7 @@ import { etapeClone } from "@/lib/clone-garde";
 import { lireConstruction } from "@/lib/clone-premiers-pas";
 import { paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
 import { doitChoisir } from "@/lib/clone-paiement";
+import { OublierOffreVoulue } from "../inscription/offre-voulue";
 
 // L'onboarding du clone (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding) : après l'inscription et la première
 // protection, avant le logiciel, hors de sa coquille. Les questions se suivent dans cette page (parcours.tsx). La porte dit où
@@ -29,7 +30,12 @@ export default async function PagePremiersPas() {
   // réponses effacées). Rien quand la porte ne le dit pas.
   const profil = c ? await profilDeLaPorte(e.lien.titulaire) : null;
   // Une clé par compte : un écran gardé caché par Next ne passe jamais d'un compte à l'autre.
-  return <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} construction={c ? (c.finie ? "8" : "7") : null} profil={profil} />;
+  return (
+    <>
+      <OublierOffreVoulue />
+      <PremiersPas key={e.utilisateur} prenom={e.prenom} utilisateur={e.utilisateur} construction={c ? (c.finie ? "8" : "7") : null} profil={profil} />
+    </>
+  );
 }
 
 // Propre à chaque titulaire : rendue à la demande, après la vérification de la session.
