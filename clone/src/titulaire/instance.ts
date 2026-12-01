@@ -182,10 +182,10 @@ export class Titulaire extends DurableObject<Env> {
       titulaire: t,
       zone: m.reglage("zone"),
       offre: m.reglage("offre"),
-      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts) * 0.2 },
+      credits: { ...j, alerte: j.reste <= (j.inclus + j.recharges + j.offerts + j.achetes + j.usage) * 0.2 },
       // L'abonnement (lot 3 de l'audit) : « ancien » tant que le paiement est coupé ; et ce qui fait attendre le clone.
       abonnement: abonnement.etat(m),
-      attente: abonnement.attente(m, 1),
+      attente: abonnement.attenteAvantTache(m, 1),
       mailsTries: Number(m.reglage("mails_tries") ?? 0),
       pause: m.reglage("pause") === "1",
       coupe: m.reglage("coupe_megga") === "1",
@@ -289,6 +289,25 @@ export class Titulaire extends DurableObject<Env> {
     });
   }
 
+  /** Des crédits payés (un paquet, une tranche de l'usage), une seule fois par facture ; rend l'abonnement relu. */
+  async crediterFacture(facture: string, credits: number, genre: "achat" | "usage", montant = 0) {
+    return this.enSerie(async () => {
+      abonnement.crediter(this.m, facture, credits, genre, montant);
+      // Plus d'attente : ce qui a été mis de côté reprend.
+      if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
+      return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+    });
+  }
+
+  /** Régler l'usage : l'allumer ou l'éteindre, son plafond du mois (null : aucun). */
+  async reglerUsage(r: { actif?: boolean; plafond?: number | null }) {
+    return this.enSerie(async () => {
+      abonnement.reglerUsage(this.m, r);
+      if (!abonnement.arrete(this.m)) await abonnement.reprendreEcheances(this.m);
+      return { ...abonnement.lire(this.m), credits: this.m.jauge() };
+    });
+  }
+
   /** L'accès offert par MEGGA (l'équipe, décision D du lot 3), ou retiré (null). */
   async offrirAcces(offre: Payante | null): Promise<abonnement.Etat> {
     return this.enSerie(() => abonnement.offrir(this.m, offre));
@@ -314,6 +333,52 @@ export class Titulaire extends DurableObject<Env> {
    */
   async offrirCredits(cle: string, credits: number, raison: "filleul" | "parrain" | "plafond", extra: { restants?: number } = {}): Promise<boolean> {
     return parrainage.offrir(this.m, cle, credits, raison, extra);
+  }
+
+  /**
+   * Des crédits offerts par l'équipe de MEGGA (lot 3 de l'audit, 3.6 : le geste commercial de la console), qui ne périment
+   * pas : une seule fois par clé (une par fenêtre de la console). Ni notification ni e-mail : leur texte n'est pas écrit. Un
+   * clone qui attendait des crédits reprend. Rend l'abonnement relu, et si le don était nouveau.
+   */
+  async offrirCreditsEquipe(cle: string, credits: number) {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(credits) || credits <= 0 || credits > 10_000) throw new Error("crédits invalides");
+      const k = `equipe:${cle}`;
+      const nouveau = !m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", k);
+      if (nouveau) {
+        m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", k, Date.now());
+        m.periode();
+        m.poser("credits_offerts", Number(m.reglage("credits_offerts") ?? 0) + credits);
+        m.compter("credits_offerts_equipe", credits);
+        if (!abonnement.arrete(m)) await abonnement.reprendreEcheances(m);
+      }
+      return { nouveau, ...abonnement.lire(m), credits: m.jauge() };
+    });
+  }
+
+  /**
+   * Un achat de crédits remboursé par l'équipe (lot 3 de l'audit, 3.6) : pour cette facture, `total` crédits doivent avoir
+   * quitté les achetés ; seul l'écart avec ce qui a déjà été retiré pour elle part (au plus ce qu'il reste d'achetés). Rejoué,
+   * il ne retire rien de plus. Rend la jauge relue.
+   */
+  async retirerAchetes(facture: string, total: number) {
+    return this.enSerie(async () => {
+      const m = this.m;
+      m.titulaire;
+      if (!Number.isInteger(total) || total < 0 || total > 100_000) throw new Error("crédits invalides");
+      const cle = `retrait_${facture}`;
+      const deja = Number(m.reglage(cle) ?? 0);
+      if (total > deja) {
+        m.periode();
+        const achetes = Number(m.reglage("credits_achetes") ?? 0);
+        m.poser("credits_achetes", Math.max(0, achetes - (total - deja)));
+        m.poser(cle, total);
+        m.compter("credits_retires_remboursement", Math.min(achetes, total - deja));
+      }
+      return m.jauge();
+    });
   }
 
   /** Une personne s'est inscrite avec le lien du titulaire : la notification et le courriel, une seule fois par filleul. */
@@ -749,9 +814,11 @@ export class Titulaire extends DurableObject<Env> {
       }
       // Le clone qui attend (lot 3 de l'audit) : la demande est gardée, sa réponse le dit, et rien n'est cherché (le dossier
       // calcule des vecteurs) ni facturé.
-      const attend = abonnement.attente(m, POIDS.tache);
+      const attend = abonnement.attenteAvantTache(m, POIDS.tache);
       if (attend) {
         const reponse = abonnement.TEXTES_ATTENTE[attend];
+        // Les crédits épuisés ou le plafond atteint : l'e-mail de la toile, une fois par période.
+        await abonnement.alerter(m, attend === "plafond" ? "plafond" : undefined);
         await garder(reponse, 0);
         return { reponse, actions: [], credits: 0, echec: true, attente: attend };
       }

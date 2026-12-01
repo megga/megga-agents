@@ -2,7 +2,8 @@
 // pour la carte, les factures, le changement d'offre et la résiliation, la facture à payer d'un impayé, et les événements de
 // Stripe, relus puis appliqués à l'instance du titulaire.
 //
-// La porte tient seule la clé de Stripe (décision B) ; la console n'a aucun secret de plus. Payer avec la carte enregistrée
+// La porte tient seule la clé de Stripe (décision B), avec les instances des titulaires, du même Worker (les tranches de
+// l'usage) ; la console n'a aucun secret de plus. Payer avec la carte enregistrée
 // (« Commencer maintenant ») et ouvrir le portail (qui donne la main sur la carte) demandent une preuve d'identité récente,
 // comme au plancher (Q6 de l'audit) ; Checkout et la facture à payer se règlent sur la page de Stripe, carte en main.
 //
@@ -10,7 +11,8 @@
 // doublon né malgré tout (deux pages payées) est arrêté et remboursé. Chaque identifiant de Stripe est noté avec son mode
 // (test ou réel) : un identifiant de test ne vaut jamais en réel.
 
-import { cleDePrix, deviseDuPays, ESSAI, estPayante, estRythme, PRIX, type Payante, type Rythme } from "../../commun/offres";
+import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUETS, PLAFONDS_USAGE, PRIX, prixDesCredits, type Payante, type Rythme } from "../../commun/offres";
+import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
 import type { Precisions, Resultat } from "../titulaire/abonnement";
@@ -53,12 +55,12 @@ export class RefusPaiement extends Error {
 type Fiche = { id: string; zone: string; pays: string; empreinte_courriel: string; stripe_client: string | null; stripe_mode: string | null; abonnement: string | null };
 const COLONNES = "id, zone, pays, empreinte_courriel, stripe_client, stripe_mode, abonnement";
 
-const fiche = (env: Env, titulaire: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'actif'`).bind(titulaire).first<Fiche>();
+export const fiche = (env: Env, titulaire: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE id = ? AND etat = 'actif'`).bind(titulaire).first<Fiche>();
 
 const ficheDuClient = (env: Env, client: string) => env.ANNUAIRE.prepare(`SELECT ${COLONNES} FROM titulaires WHERE stripe_client = ? AND etat = 'actif'`).bind(client).first<Fiche>();
 
 /** Le client et l'abonnement de Stripe du titulaire, seulement s'ils sont du mode de paiement qui vaut pour lui. */
-function idsDe(env: Env, f: Fiche): { client: string | null; abonnement: string | null } {
+export function idsDe(env: Env, f: Fiche): { client: string | null; abonnement: string | null } {
   const mode = modePaiement(env, f.id);
   return mode !== "coupe" && f.stripe_mode === mode ? { client: f.stripe_client, abonnement: f.abonnement } : { client: null, abonnement: null };
 }
@@ -69,7 +71,7 @@ function ouvert(env: Env, titulaire: string): "test" | "reel" {
   return m;
 }
 
-const console_ = (env: Env) => (env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
+export const console_ = (env: Env) => (env.ADRESSE_CONSOLE ?? "https://app.megga.ai").replace(/\/+$/, "");
 const debutDuMois = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1);
 const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : null);
 
@@ -114,7 +116,70 @@ export async function etat(env: Env, titulaire: string, moi: DurableObjectStub<T
     // Le choix « je demande que le service commence tout de suite » (conditions § 10) : dans l'UE et l'EEE, sans essai.
     renonciation: f.pays.toUpperCase() !== "CH",
     prix: Object.fromEntries((Object.keys(PRIX) as Payante[]).map((o) => [o, PRIX[o]])),
+    paquets: PAQUETS,
+    plafonds: ab.offre ? PLAFONDS_USAGE[ab.offre] : [],
   };
+}
+
+/**
+ * Acheter des crédits (Q3) : 100, 500 ou 1 000, au prix du crédit au-delà de l'offre, payés avec la carte de l'abonnement ; ils
+ * ne périment pas. Un abonné seulement (ni pendant l'essai, ni sans abonnement). Hors de Suisse, la demande de commencer tout
+ * de suite d'abord (conditions § 10). Preuve d'identité exigée : la carte enregistrée paie sans être redonnée.
+ */
+export async function acheter(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (!preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  if (!estPaquet(c.credits)) throw new RefusPaiement("crédits : 100, 500 ou 1 000");
+  // La clé de cet achat, donnée par la console (une par fenêtre d'achat) : un double clic, ou un nouvel essai après une réponse
+  // perdue, retombe sur la même facture chez Stripe, prélevée et créditée une seule fois.
+  if (typeof c.cle !== "string" || !/^[\w-]{16,80}$/.test(c.cle)) throw new RefusPaiement("cle : la clé de l'achat", 400, { champ: "cle" });
+  const credits = c.credits;
+  const f = await fiche(env, titulaire);
+  const ids = f ? idsDe(env, f) : { client: null, abonnement: null };
+  if (!f || !ids.client || !ids.abonnement) throw new RefusPaiement("aucun abonnement", 409);
+  const ab = await moi.abonnement();
+  if (ab.etat !== "actif" || !ab.offre) throw new RefusPaiement("aucun abonnement", 409);
+  if (f.pays.toUpperCase() !== "CH" && c.tout_de_suite !== true) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
+  const { a } = await relireAbonnement(env, ids.abonnement);
+  try {
+    const facture = await facturer(env, {
+      client: ids.client,
+      moyen: a?.moyen ?? null,
+      montant: prixDesCredits(ab.offre, credits),
+      devise: ab.devise ?? deviseDuPays(f.pays),
+      credits,
+      genre: "achat",
+      titulaire,
+      cle: `clone-achat-${titulaire}-${c.cle}`,
+    });
+    return moi.crediterFacture(facture, credits, "achat");
+  } catch (e) {
+    if (e instanceof PaiementRefuse) throw new RefusPaiement("paiement refusé", 402);
+    // Rien de prélevé : la console peut réessayer avec une autre clé de l'achat.
+    if (e instanceof PanneSansPrelevement) throw new RefusPaiement("paiement indisponible", 502, { rien_preleve: true });
+    throw e;
+  }
+}
+
+/**
+ * Régler l'usage (Q3) : l'allumer, ou relever ou retirer son plafond, demande une preuve d'identité (des prélèvements
+ * suivront) ; l'éteindre ou baisser le plafond, non.
+ */
+export async function usage(env: Env, titulaire: string, moi: DurableObjectStub<Titulaire>, session: Session, c: Record<string, unknown>) {
+  ouvert(env, titulaire);
+  if (c.actif !== undefined && typeof c.actif !== "boolean") throw new RefusPaiement("actif : vrai ou faux");
+  if (c.plafond !== undefined && c.plafond !== null && typeof c.plafond !== "number") throw new RefusPaiement("plafond : un nombre ou null");
+  const ab = await moi.abonnement();
+  const avant = ab.usage.plafond;
+  const releve = c.plafond !== undefined && avant !== null && (c.plafond === null || (c.plafond as number) * 100 > avant);
+  if ((c.actif === true || releve) && !preuveRecente(session)) throw new RefusPaiement("preuve d'identité attendue", 403, { preuve: true });
+  if (!ab.offre || !["actif", "impaye", "pause"].includes(ab.etat)) throw new RefusPaiement("usage : seulement pour un abonné", 409);
+  if (c.plafond !== undefined && !PLAFONDS_USAGE[ab.offre].includes(c.plafond as number | null)) throw new RefusPaiement("plafond invalide", 409);
+  try {
+    return await moi.reglerUsage({ ...(c.actif !== undefined ? { actif: c.actif as boolean } : {}), ...(c.plafond !== undefined ? { plafond: c.plafond as number | null } : {}) });
+  } catch (e) {
+    throw new RefusPaiement(e instanceof Error && /plafond invalide/.test(e.message) ? "plafond invalide" : "usage : seulement pour un abonné", 409);
+  }
 }
 
 /** Le client du titulaire chez Stripe dans ce mode, créé une fois (avec son adresse : Stripe y envoie reçus et factures). */
@@ -334,8 +399,8 @@ type Facture = { id: string; amount_paid: number; post_payment_credit_notes_amou
 /**
  * Le remboursement d'un abonnement annuel arrêté (conditions § 10, décision F) : ce qui a été payé pour l'année en cours (la
  * facture de l'année et celles d'une montée au prorata), moins les mois commencés au prix mensuel, compté à la date de l'arrêt
- * de Stripe (jamais à l'heure où l'événement arrive). Un avoir par facture, du plus gros au plus petit ; une seule fois : un
- * avoir du clone déjà fait sur l'une d'elles arrête tout.
+ * de Stripe (jamais à l'heure où l'événement arrive), moins ce qui a déjà été rendu (tout avoir sur ces factures). Un avoir
+ * par facture, du plus gros au plus petit.
  */
 async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement): Promise<number> {
   if (a.rythme !== "an" || !a.debut) return 0;
@@ -344,11 +409,12 @@ async function rembourserAnnuel(env: Env, a: Abonnement, brut: ObjetAbonnement):
   const l = await stripe<{ data: Facture[] }>(env, "GET", "/v1/invoices", { subscription: a.id, status: "paid", limit: 100 });
   const factures = l.data.filter((f) => f.amount_paid > 0 && f.created * 1000 >= a.debut - 2 * JOUR).sort((x, y) => y.amount_paid - x.amount_paid);
   if (!factures.length) return 0;
-  // Ce qui a déjà été rendu pour l'année (un avoir passé avant une panne) : seul le reste est encore rendu.
+  // Ce qui a déjà été rendu pour l'année : un avoir de l'annuel passé avant une panne, et tout remboursement de l'équipe
+  // (lot 3 de l'audit, 3.6) ; seul le reste est encore rendu : l'année ne rend jamais plus que les mois non commencés.
   let deja = 0;
   for (const f of factures) {
-    const notes = await stripe<{ data: { amount?: number; metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
-    deja += notes.data.filter((n) => n.metadata?.usage === "clone-annuel").reduce((s, n) => s + (n.amount ?? 0), 0);
+    const notes = await stripe<{ data: { amount?: number; status?: string }[] }>(env, "GET", "/v1/credit_notes", { invoice: f.id, limit: 100 });
+    deja += notes.data.filter((n) => n.status !== "void").reduce((s, n) => s + (n.amount ?? 0), 0);
   }
   const libre = (f: Facture) => f.amount_paid - (f.post_payment_credit_notes_amount ?? 0);
   let reste = Math.max(0, resteAnnuel(factures.reduce((s, f) => s + f.amount_paid, 0), PRIX[a.offre].mois, a.debut, arret) - deja);
@@ -437,6 +503,13 @@ export async function evenement(env: Env, evt: { id: string; type: string; livem
   let f = t ? await fiche(env, t) : null;
   if (!f && typeof o.customer === "string") f = await ficheDuClient(env, o.customer);
   if (!f || modePaiement(env, f.id) === "coupe") return { ignore: true };
+  // Des crédits payés (un paquet, une tranche de l'usage) : donnés une fois, même si la réponse du paiement s'est perdue.
+  if (evt.type === "invoice.paid" && o.object === "invoice" && o.metadata?.usage === "clone-credits") {
+    const credits = Number(o.metadata.credits);
+    const genre = o.metadata.genre === "usage" ? "usage" : "achat";
+    if (typeof o.id === "string" && Number.isInteger(credits) && credits > 0) await (await instanceDe(env, f.id, f.zone)).crediterFacture(o.id, credits, genre, o.amount_paid ?? 0);
+    return { recu: true };
+  }
   const sub = o.object === "subscription" ? o.id : (o.subscription ?? o.parent?.subscription_details?.subscription ?? null);
   if (!sub) return { ignore: true };
   let relu = await ouAbsent(() => relireAbonnement(env, sub));

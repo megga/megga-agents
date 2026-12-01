@@ -5,8 +5,25 @@
 // lot 3 (« ancien ») : l'offre de l'annuaire, le mois calendaire, la seule jauge des crédits. Paiement ouvert : sans essai ni
 // abonnement de ce mode-là, le clone attend, comme une instance née avant (en « free »), jusqu'à « Votre essai ».
 
-import { type DefOffre, ESSAI, IMPAYE_JOURS, type Offre, OFFRES, PRIX, estPayante, type Devise, type Payante, type Rythme } from "../../commun/offres";
-import { type Abonnement, modePaiement, moisApres } from "../porte/stripe";
+import {
+  type DefOffre,
+  ESSAI,
+  IMPAYE_JOURS,
+  type Offre,
+  OFFRES,
+  PLAFONDS_USAGE,
+  PRIX,
+  PRIX_CREDIT_MILLIEMES,
+  prixDesCredits,
+  SEUIL_RESTE,
+  TRANCHE,
+  estPayante,
+  type Devise,
+  type Payante,
+  type Rythme,
+} from "../../commun/offres";
+import { facturer, type Genre, PaiementRefuse, PanneSansPrelevement } from "../porte/achats";
+import { type Abonnement, modePaiement, moisApres, PanneStripe, relireAbonnement } from "../porte/stripe";
 import { type Courriel, envoyerService } from "./courriels";
 import type { Magasin } from "./magasin";
 
@@ -17,8 +34,11 @@ const MARGE_FIN = 3 * JOUR;
 /** L'état vu par le titulaire et par la console : « pause » est un impayé de plus de 14 jours, ou d'un abonnement jamais payé. */
 export type Etat = "ancien" | "sans" | "essai" | "actif" | "impaye" | "pause" | "offert";
 
-/** Ce qui fait attendre le clone : pas d'abonnement, la pause d'un impayé, les crédits de l'essai ou ceux du mois épuisés. */
-export type Attente = "abonnement" | "pause" | "essai" | "credits";
+/**
+ * Ce qui fait attendre le clone : pas d'abonnement, la pause d'un impayé, les crédits de l'essai ou ceux du mois épuisés, le
+ * plafond du mois de l'usage atteint.
+ */
+export type Attente = "abonnement" | "pause" | "essai" | "credits" | "plafond";
 
 /** Les réponses du clone qui attend, dans la conversation (les avis de la toile disent le reste). */
 export const TEXTES_ATTENTE: Record<Attente, string> = {
@@ -26,6 +46,7 @@ export const TEXTES_ATTENTE: Record<Attente, string> = {
   pause: "Votre clone est en pause : le dernier paiement n'a pas abouti.",
   essai: "Les 50 crédits de l'essai sont épuisés.",
   credits: "Crédits du mois épuisés.",
+  plafond: "Plafond du mois atteint.",
 };
 
 const mode = (m: Magasin) => modePaiement(m.env, m.titulaire);
@@ -88,6 +109,16 @@ export function limites(m: Magasin): DefOffre {
 export const inclus = (m: Magasin) => limites(m).credits;
 
 /**
+ * Les crédits compris de la période en cours : ceux de l'offre, ou plus si une offre plus haute a valu plus tôt dans la même
+ * période (une descente d'offre attend le renouvellement, comme la clôture qui les compte ainsi).
+ */
+export function inclusDeLaPeriode(m: Magasin): number {
+  const i = inclus(m);
+  const e = etat(m);
+  return paiementOuvert(m) && (e === "essai" || e === "actif" || e === "impaye") ? Math.max(i, nombre(m, "periode_inclus")) : i;
+}
+
+/**
  * La période des crédits : sa clé, son début et sa fin (magasin.periode, utilisation). Ancien et accès offert : le mois
  * calendaire. Essai : l'essai. Abonné au mois : la période payée de Stripe, telle quelle, jamais roulée ici (un renouvellement
  * se lit dans l'événement). À l'année : un mois à la fois depuis le début de l'année payée, jamais au-delà. Sans abonnement ou
@@ -122,11 +153,35 @@ export function attente(m: Magasin, cout = 0): Attente | null {
 }
 
 /**
+ * Un paiement de l'usage refusé attend un jour, une autre carte ou l'usage rallumé avant un nouvel essai ; une panne de Stripe,
+ * cinq minutes (sans e-mail).
+ */
+const REFUS_USAGE_MS = 86_400_000;
+const PANNE_USAGE_MS = 5 * 60_000;
+const refusUsage = (m: Magasin, maintenant = Date.now()) => nombre(m, "usage_refuse_le") > maintenant - REFUS_USAGE_MS || nombre(m, "usage_panne_le") > maintenant - PANNE_USAGE_MS;
+
+/**
+ * L'attente avant une demande : des crédits épuisés que l'usage d'un abonné paiera ne font pas attendre (le moteur paie), sauf
+ * le plafond du mois que la tranche suivante dépasserait, ou un paiement de l'usage refusé tout juste.
+ */
+export function attenteAvantTache(m: Magasin, cout: number): Attente | null {
+  const a = attente(m, cout);
+  if (a !== "credits" || etat(m) !== "actif" || m.reglage("usage_actif") !== "1") return a;
+  const o = offreDe(m);
+  if (!estPayante(o)) return a;
+  if (refusUsage(m)) return "credits";
+  const plafond = plafondUsage(m);
+  const manque = Math.max(TRANCHE, cout - m.jauge().reste);
+  if (plafond !== null && nombre(m, "usage_montant") + prixDesCredits(o, Math.ceil(manque / TRANCHE) * TRANCHE) > plafond) return "plafond";
+  return null;
+}
+
+/**
  * Le clone ne lit plus et n'agit plus (toile, Main : « le clone qui attend ») : coupé par MEGGA, ou, paiement ouvert, incapable
  * de faire une tâche d'un crédit. Le tri, les tâches et les échéances attendent ; rien n'est perdu.
  */
 export function arrete(m: Magasin): boolean {
-  return m.reglage("coupe_megga") === "1" || attente(m, 1) !== null;
+  return m.reglage("coupe_megga") === "1" || attenteAvantTache(m, 1) !== null;
 }
 
 /** L'abonnement tel que la porte le rend (GET /paiement), sans rien de Stripe que le titulaire n'ait à voir. */
@@ -149,8 +204,152 @@ export function lire(m: Magasin) {
     essaiPris: m.reglage("abo_essai_pris") === mode(m),
     // Un abonnement noté vivant dont la période est finie sans nouvelles de Stripe : la porte le relit.
     aRelire: ["essai", "actif", "impaye"].includes(m.reglage("abo_etat") ?? "") && m.reglage("abo_mode") === mode(m) && !!nombre(m, "abo_fin") && Date.now() > nombre(m, "abo_fin") + 10 * 60_000,
-    attente: attente(m, 1),
+    attente: attenteAvantTache(m, 1),
+    usage: {
+      // Allumé ne se dit que pour un abonnement qui vit (un abonnement fini l'éteint au suivant).
+      actif: m.reglage("usage_actif") === "1" && (e === "actif" || e === "impaye" || e === "pause"),
+      /** Le plafond du mois en centimes, null : aucun. */
+      plafond: plafondUsage(m),
+      credits: nombre(m, "usage_credits"),
+      montant: nombre(m, "usage_montant"),
+    },
+    achetes: nombre(m, "credits_achetes"),
+    /** La fin de la période des crédits (le mois en cours d'un annuel), pour « jusqu'au … » ; null sans période. */
+    periodeFin: e === "ancien" ? null : nombre(m, "periode_fin") || null,
+    /** Le prix d'un crédit au-delà, en dixièmes de centime, pour l'offre qui vaut (null sans offre payante). */
+    prixCredit: estPayante(offre) ? PRIX_CREDIT_MILLIEMES[offre] : null,
   };
+}
+
+/** Le plafond du mois de l'usage, en centimes ; null : aucun ; par défaut, le prix de l'abonnement au mois. */
+function plafondUsage(m: Magasin): number | null {
+  const v = m.reglage("usage_plafond");
+  if (v === "aucun") return null;
+  if (v && Number(v) > 0) return Number(v);
+  const o = offreDe(m);
+  return estPayante(o) ? PRIX[o].mois : null;
+}
+
+/**
+ * Régler l'usage (toile, Forfait et crédits) : l'allumer ou l'éteindre, et le plafond du mois, choisi parmi ceux de l'offre
+ * (dans la devise du titulaire ; null : aucun). Seulement pour un abonné.
+ */
+export function reglerUsage(m: Magasin, r: { actif?: boolean; plafond?: number | null }): void {
+  m.titulaire;
+  const e = etat(m);
+  const o = offreDe(m);
+  if (!estPayante(o) || (e !== "actif" && e !== "impaye" && e !== "pause")) throw new Error("usage : seulement pour un abonné");
+  if (r.plafond !== undefined) {
+    if (!PLAFONDS_USAGE[o].includes(r.plafond)) throw new Error("plafond invalide");
+    m.poser("usage_plafond", r.plafond === null ? "aucun" : r.plafond * 100);
+  }
+  if (r.actif !== undefined) m.poser("usage_actif", r.actif ? 1 : 0);
+  // Rallumé : un refus ou une panne d'avant n'empêche plus d'essayer.
+  if (r.actif === true) {
+    m.poser("usage_refuse_le", 0);
+    m.poser("usage_panne_le", 0);
+  }
+}
+
+/**
+ * Un plafond de l'usage qui n'est pas dans la liste de l'offre (après un changement d'offre) : le plus haut de la nouvelle
+ * liste qui reste sous l'ancien, jamais plus haut (le relever demande une preuve) ; sans un tel plafond, l'usage s'éteint
+ * (à rallumer avec une preuve). L'accès offert n'y touche pas (l'usage ne vaut que pour un abonné).
+ */
+function ajusterPlafond(m: Magasin): void {
+  const v = m.reglage("usage_plafond");
+  const o = offreDe(m);
+  if (!v || v === "aucun" || !estPayante(o) || etat(m) === "offert") return;
+  const ancien = Number(v);
+  const liste = PLAFONDS_USAGE[o].filter((x): x is number => x !== null).map((x) => x * 100);
+  if (liste.includes(ancien)) return;
+  const dessous = liste.filter((x) => x <= ancien);
+  if (dessous.length) m.poser("usage_plafond", Math.max(...dessous));
+  else {
+    m.poser("usage_plafond", "");
+    m.poser("usage_actif", 0);
+  }
+}
+
+/**
+ * Des crédits payés (un paquet, une tranche de l'usage), donnés une seule fois par facture : qu'elle soit vue au paiement ou par
+ * son événement. Rend faux si la facture était déjà comptée.
+ */
+export function crediter(m: Magasin, facture: string, credits: number, genre: Genre, montant = 0): boolean {
+  m.titulaire;
+  if (!Number.isInteger(credits) || credits <= 0 || credits > 100_000) throw new Error("crédits invalides");
+  const cle = `facture:${facture}`;
+  if (m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", cle)) return false;
+  m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", cle, Date.now());
+  m.periode();
+  if (genre === "achat") m.poser("credits_achetes", nombre(m, "credits_achetes") + credits);
+  else {
+    m.poser("usage_credits", nombre(m, "usage_credits") + credits);
+    m.poser("usage_montant", nombre(m, "usage_montant") + montant);
+  }
+  return true;
+}
+
+/**
+ * L'usage (Q3) : les crédits épuisés d'un abonné, l'usage allumé, le clone continue en payant d'avance les tranches de 10
+ * crédits qu'il lui faut, avec la carte de l'abonnement, sous le plafond du mois. Rend null si la tâche peut se faire, sinon ce
+ * qui la fait attendre (le plafond, ou les crédits : usage éteint, paiement refusé, Stripe en panne).
+ */
+export async function payerUsage(m: Magasin, cout: number): Promise<Attente | null> {
+  const e = etat(m);
+  const o = offreDe(m);
+  const client = m.reglage("abo_client");
+  if (e !== "actif" || !estPayante(o) || m.reglage("usage_actif") !== "1" || !client || refusUsage(m)) return "credits";
+  const manque = cout - m.jauge().reste;
+  if (manque <= 0) return null;
+  // Le plafond du jour atteint : la tâche ne se fera pas, rien n'est payé (le moteur le dit avant d'arriver ici).
+  if (m.depenseDuJour().atteint) return "credits";
+  const credits = Math.ceil(manque / TRANCHE) * TRANCHE;
+  const montant = prixDesCredits(o, credits);
+  const plafond = plafondUsage(m);
+  if (plafond !== null && nombre(m, "usage_montant") + montant > plafond) {
+    await alerter(m, "plafond");
+    return "plafond";
+  }
+  // La clé de la tranche : la période, ce qui en est déjà payé, sa taille et le nombre de refus nets. Une panne (réponse perdue,
+  // Stripe en délai) rejoue la même clé, sans payer deux fois ; un refus en prend une neuve (Stripe garde 24 h une réponse).
+  const essai = nombre(m, "usage_essai");
+  const cle = `clone-usage-${m.titulaire}-${m.reglage("periode")}-${nombre(m, "usage_montant")}-${credits}-${essai}`;
+  try {
+    const devise = ((m.reglage("abo_devise") as Devise | null) ?? "chf") as Devise;
+    const f = await facturer(m.env, { client, moyen: await moyenDeLAbonnement(m), montant, devise, credits, genre: "usage", titulaire: m.titulaire, cle });
+    crediter(m, f, credits, "usage", montant);
+    m.poser("usage_refuse_le", 0);
+    m.poser("usage_panne_le", 0);
+    m.compter("tranches_usage");
+    return null;
+  } catch (x) {
+    // Seul un refus de la banque est un refus (l'e-mail, un jour d'attente, une nouvelle clé). Une panne dont on sait que rien
+    // n'a été pris prend une nouvelle clé ; une panne à l'issue inconnue garde la clé (rejouée, elle retombe sur le même
+    // paiement). Une clé de Stripe refusée (401, 403, 404) est une panne de MEGGA : rien n'est dit au titulaire.
+    const genre = x instanceof PaiementRefuse ? "refuse" : x instanceof PanneSansPrelevement ? "panne-sans-prelevement" : x instanceof PanneStripe ? "panne" : "erreur";
+    console.log(JSON.stringify({ instance: "usage-non-paye", genre, statut: x instanceof PanneStripe ? x.statut : null }));
+    if (genre === "refuse") {
+      m.poser("usage_essai", essai + 1);
+      m.poser("usage_refuse_le", Date.now());
+      await alerter(m, "refus", montant);
+    } else {
+      if (genre === "panne-sans-prelevement") m.poser("usage_essai", essai + 1);
+      m.poser("usage_panne_le", Date.now());
+    }
+    return "credits";
+  }
+}
+
+/** La carte de l'abonnement : celle notée à la synchronisation, sinon relue chez Stripe (un abonnement noté avant ce suivi). */
+async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
+  const v = m.reglage("abo_moyen");
+  if (v) return v;
+  const id = m.reglage("abo_id");
+  if (!id) return null;
+  const { a } = await relireAbonnement(m.env, id).catch(() => ({ a: null }));
+  if (a?.moyen) m.poser("abo_moyen", a.moyen);
+  return a?.moyen ?? null;
 }
 
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
@@ -189,9 +388,13 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   if (courant === a.id && a.vu < nombre(m, "abo_vu")) return resultat(m, true);
   m.periode();
   if (courant !== a.id) {
-    // Un nouvel abonnement : rien de l'ancien ne le suit (son paiement, son impayé, ses rappels).
-    for (const c of ["abo_paye", "abo_impaye_le", "abo_refus", "abo_arret"]) m.poser(c, 0);
+    // Un nouvel abonnement : rien de l'ancien ne le suit (son paiement, son impayé, ses rappels, ni l'usage et son plafond,
+    // qui se rallument avec une preuve d'identité).
+    for (const c of ["abo_paye", "abo_impaye_le", "abo_refus", "abo_arret", "usage_actif", "usage_refuse_le"]) m.poser(c, 0);
+    m.poser("usage_plafond", "");
   }
+  // Une autre carte : un refus de l'usage n'attend plus.
+  if ((a.moyen ?? "") !== (m.reglage("abo_moyen") ?? "")) m.poser("usage_refuse_le", 0);
   m.poser("abo_mode", md);
   m.poser("abo_vu", a.vu);
   m.poser("abo_id", a.id);
@@ -204,6 +407,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   m.poser("abo_fin", a.fin);
   m.poser("abo_fin_essai", a.finEssai ?? 0);
   m.poser("abo_arret", a.arret ?? 0);
+  m.poser("abo_moyen", a.moyen ?? "");
   if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", md);
   if (a.etat === "actif") m.poser("abo_paye", 1);
 
@@ -225,6 +429,7 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   if (a.etat === "actif" && a.rythme === "an" && !a.arret && a.fin - 30 * JOUR > maintenant) await planifierUneFois(m, a.fin - 30 * JOUR, { quoi: "renouvellement", fin: a.fin });
 
   recalculerOffre(m);
+  ajusterPlafond(m);
   m.periode();
   noterInclus(m);
   // Plus d'attente : les échéances mises de côté (le point du jour, l'ingestion…) reprennent tout de suite.
@@ -241,6 +446,7 @@ export async function offrir(m: Magasin, offre: Payante | null): Promise<Etat> {
   m.periode();
   m.poser("abo_offert", offre ?? "");
   recalculerOffre(m);
+  ajusterPlafond(m);
   m.periode();
   noterInclus(m);
   if (!arrete(m)) await reprendreEcheances(m);
@@ -272,12 +478,57 @@ async function planifierUneFois(m: Magasin, quand: number, donnees: Record<strin
   await m.planifier("abonnement", quand, donnees);
 }
 
-async function reprendreEcheances(m: Magasin): Promise<void> {
+export async function reprendreEcheances(m: Magasin): Promise<void> {
   const maintenant = Date.now();
   m.sql("UPDATE echeances SET quand = ?, donnees = json_remove(donnees, '$.attente') WHERE json_extract(donnees, '$.attente') = 1", maintenant);
   const prochaine = m.sql<{ q: number | null }>("SELECT MIN(quand) AS q FROM echeances")[0]?.q;
   const actuelle = await m.ctx.storage.getAlarm();
   if (prochaine && (!actuelle || prochaine < actuelle)) await m.ctx.storage.setAlarm(prochaine);
+}
+
+// ---------- Les alertes des crédits (toile, Mail-Credits-20, Mail-Credits-epuises, Mail-Plafond) ----------
+
+/**
+ * Prévenir un abonné, une fois par période : à 20 % des crédits restants, quand ils sont épuisés (sans l'usage allumé : il
+ * continue), quand le plafond de l'usage est atteint, et quand un paiement de l'usage est refusé. Par e-mail ; l'avis de la
+ * conversation dit le reste. Paiement ouvert seulement ; ni l'essai ni l'accès offert (acheter et l'usage leur sont fermés).
+ */
+export async function alerter(m: Magasin, quoi?: "plafond" | "refus", montant = 0): Promise<void> {
+  if (!paiementOuvert(m)) return;
+  const e = etat(m);
+  if (e !== "actif") return;
+  const periode = m.reglage("periode") ?? "";
+  const fin = nombre(m, "periode_fin");
+  const une = (cle: string) => {
+    if (m.reglage(cle) === periode) return false;
+    m.poser(cle, periode);
+    return true;
+  };
+  const FORFAIT = "/clone/reglages/forfait";
+  if (quoi === "plafond") {
+    const p = plafondUsage(m);
+    if (p !== null && une("alerte_plafond"))
+      await envoyerService(m, { sujet: "Plafond du mois atteint", titre: `Plafond du mois atteint : ${somme(p, (m.reglage("abo_devise") as Devise | null) ?? "chf")}`, lien: { texte: "Acheter des crédits", chemin: FORFAIT }, bouton: { texte: "Changer le plafond", chemin: FORFAIT } });
+    return;
+  }
+  if (quoi === "refus") {
+    // Les textes de l'e-mail du paiement refusé (toile, page « E-mails »), sans la pause, qui ne vient pas d'ici.
+    const s = somme(montant, (m.reglage("abo_devise") as Devise | null) ?? "chf");
+    if (une("alerte_refus_usage")) await envoyerService(m, { sujet: `Paiement de ${s} refusé`, titre: `Le paiement de ${s} du ${quand(m, Date.now())} a été refusé`, bouton: { texte: "Gérer mon abonnement", chemin: FORFAIT } });
+    return;
+  }
+  const j = m.jauge();
+  const total = j.inclus + j.recharges + j.offerts + j.achetes + j.usage;
+  if (!total) return;
+  const usage = m.reglage("usage_actif") === "1";
+  if (j.reste <= 0) {
+    if (!usage && une("alerte_epuises"))
+      await envoyerService(m, { sujet: "Vos crédits du mois sont épuisés", titre: `Crédits du mois épuisés jusqu'au ${quand(m, fin)}`, lien: { texte: "Continuer à l'usage", chemin: FORFAIT }, bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
+    return;
+  }
+  // Le seuil sur tout ce qui reste (les achetés et les offerts compris) ; l'usage déjà allumé n'est pas reproposé.
+  if (j.reste <= total * SEUIL_RESTE && une("alerte_20"))
+    await envoyerService(m, { sujet: "Il vous reste 20\u00A0% de vos crédits", titre: `Il reste ${j.reste} crédits jusqu'au ${quand(m, fin)}`, ...(usage ? {} : { lien: { texte: "Continuer à l'usage", chemin: FORFAIT } }), bouton: { texte: "Acheter des crédits", chemin: FORFAIT } });
 }
 
 // ---------- Les e-mails de l'abonnement (toile, page « E-mails ») ----------
