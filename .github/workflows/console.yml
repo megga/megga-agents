@@ -226,6 +226,16 @@ jobs:
             const ondine = LIGNES_DU_COMPTE.reduce((n, [t, c]) => n + Number(reste.prepare(`SELECT COUNT(*) AS n FROM "${t}" WHERE "${c}" = ?`).get("ondine").n), 0);
             console.log(JSON.stringify({ code: p.status, ...fin, ondine }));
             process.exit(p.status === 0 && fin.effacees === 1 && fin.lignes === LIGNES_DU_COMPTE.length && ondine === 0 ? 0 : 1);'
+      # L'essai 6 du plan (phase 6, lot 7) : la vraie console (Next) sous le vrai Litestream de l'image, la vraie réserve de
+      # la porte dans le même conteneur, des comptes fabriqués. Par HTTP : inscription, double authentification, clé d'accès,
+      # révocation, invitation, chacune confirmée par la recopie ; un arrêt doux et un redémarrage, tout retrouvé ; une panne
+      # brutale après une révocation confirmée, qui tient ; une restauration à un instant, toutes les sessions fermées.
+      - name: La vraie console sous Litestream, de bout en bout
+        timeout-minutes: 15
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/depot:ro -w /depot/console --entrypoint node \
+            -e MEGGA_LITESTREAM_ESSAI=/usr/local/bin/litestream -e NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
+            megga-console:essai amorce/test/image/parcours.mjs
 
   # Le Worker megga-console (console/hebergement) : ses essais (un faux conteneur, secrets.sh avec un faux wrangler), puis
   # sa configuration lue par wrangler, sans rien déployer.

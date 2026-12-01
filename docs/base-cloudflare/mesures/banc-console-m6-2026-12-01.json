@@ -1,0 +1,253 @@
+{
+  "essai": "phase 6, lot 7, M6 : la migration de la console depuis une vraie branche Neon, son retour, une seconde migration, sur la console du banc",
+  "lieu": "megga-console-banc (workers.dev), version cd5bef9e (étiquette m6-route) ; branche Neon m6-banc du projet megga-console, schéma seul, Postgres 18",
+  "date": "2026-12-01, de 17 h 45 à 18 h 00 UTC environ",
+  "notes": [
+    "des comptes fabriqués, aucune donnée réelle ; l'adresse de la branche jamais affichée",
+    "les durées côté client comprennent l'aller et retour depuis le Mac ; les durées du service (duree_s) sont celles du conteneur",
+    "étape « neon » : la route du banc repartir-sur-neon (src/banc.js), jamais en production"
+  ],
+  "etapes": {
+    "neon": {
+      "secrets": {
+        "statut": 200,
+        "reponse": "rangés : DATABASE_URL"
+      },
+      "repartir": {
+        "statut": 200,
+        "corps": {
+          "neon": true,
+          "abandonnee": 2,
+          "lignee": 3
+        }
+      },
+      "jusqu_a_la_sante": {
+        "ms": 4781,
+        "attentes": 0,
+        "revision": "m6-route"
+      },
+      "base": {
+        "active": false,
+        "lignee": 3
+      },
+      "ok": {
+        "ms": 5700
+      }
+    },
+    "rouvrir": {
+      "jusqu_a_la_sante": {
+        "ms": 4378,
+        "attentes": 0,
+        "revision": "m6-route"
+      },
+      "base": {
+        "active": false,
+        "lignee": 4,
+        "alertes": [
+          "recopie_migration"
+        ]
+      },
+      "ok": {
+        "ms": 5498
+      },
+      "premier_essai": {
+        "echec": "psql : code 1 (ERROR:  cannot execute ALTER DATABASE in a read-only transaction\n)",
+        "cause": "la session psql ouverte en lecture seule par défaut ; corrigé par PGOPTIONS"
+      }
+    },
+    "m6": {
+      "sur_neon": {
+        "a1": true,
+        "a2": true,
+        "a3": true,
+        "a4": false,
+        "b1": true
+      },
+      "migration": {
+        "ms": 66164,
+        "etapes": [
+          {
+            "etape": "copie",
+            "a_ms": 3340
+          },
+          {
+            "etape": "verification",
+            "a_ms": 12776
+          },
+          {
+            "etape": "basculee",
+            "a_ms": 66164
+          }
+        ],
+        "copie": {
+          "ok": true,
+          "duree_s": 4.19,
+          "lignes": 54,
+          "tables": 26,
+          "ecarts": [],
+          "touchees": [],
+          "effacees": 0,
+          "comparees": 54,
+          "quand": 1796147401114,
+          "txid": 1
+        },
+        "verification": {
+          "ok": true,
+          "duree_s": 5.73,
+          "lignes": 54,
+          "tables": 26,
+          "ecarts": [],
+          "touchees": [],
+          "effacees": 0,
+          "comparees": 54,
+          "quand": 1796147458474
+        },
+        "raison": null
+      },
+      "apres_la_bascule_jusqu_a_la_sante": {
+        "ms": 10864,
+        "attentes": 0,
+        "revision": "m6-route"
+      },
+      "sous_l_option_b": {
+        "a1": true,
+        "a2": true,
+        "a3": true,
+        "a4": false,
+        "b1": true
+      },
+      "revocation_sous_l_option_b_ms": 577,
+      "base_sous_l_option_b": {
+        "active": true,
+        "sli": {
+          "jour": "2026-12-01",
+          "quand": 1796147462071,
+          "ecart_recopie_s": {
+            "actuel": 0,
+            "p95": null,
+            "max": 1.9,
+            "echantillons": 6,
+            "rates": 0
+          }
+        },
+        "alertes": []
+      },
+      "retour": {
+        "ms": 12671,
+        "etapes": [
+          {
+            "etape": "retour",
+            "a_ms": 3372
+          },
+          {
+            "etape": "revenue",
+            "a_ms": 12671
+          }
+        ],
+        "retour": {
+          "ok": true,
+          "duree_s": 7.59,
+          "lignes": 63,
+          "tables": 26,
+          "ecarts": [],
+          "touchees": [],
+          "effacees": 0,
+          "comparees": 63,
+          "quand": 1796147516835
+        },
+        "raison": null
+      },
+      "apres_le_retour_jusqu_a_la_sante": {
+        "ms": 7396,
+        "attentes": 0,
+        "revision": "m6-route"
+      },
+      "de_retour_sur_neon": {
+        "a1": true,
+        "a2": false,
+        "a3": true,
+        "a4": false,
+        "a5": true,
+        "a6": true,
+        "b1": true
+      },
+      "compte_ne_sous_l_option_b_sur_neon": 200,
+      "journal_sur_neon": {
+        "avant": 16,
+        "lignes": 21,
+        "uniques": true,
+        "dernier": 21
+      },
+      "seconde_migration": {
+        "ms": 80666,
+        "etapes": [
+          {
+            "etape": "copie",
+            "a_ms": 3345
+          },
+          {
+            "etape": "verification",
+            "a_ms": 12580
+          },
+          {
+            "etape": "basculee",
+            "a_ms": 80666
+          }
+        ],
+        "copie": {
+          "ok": true,
+          "duree_s": 5.6,
+          "lignes": 68,
+          "tables": 26,
+          "ecarts": [],
+          "touchees": [],
+          "effacees": 0,
+          "comparees": 68,
+          "quand": 1796147570178,
+          "txid": 1
+        },
+        "verification": {
+          "ok": true,
+          "duree_s": 5.83,
+          "lignes": 68,
+          "tables": 26,
+          "ecarts": [],
+          "touchees": [],
+          "effacees": 0,
+          "comparees": 68,
+          "quand": 1796147639268
+        },
+        "raison": null
+      },
+      "apres_la_seconde_bascule_jusqu_a_la_sante": {
+        "ms": 11895,
+        "attentes": 0,
+        "revision": "m6-route"
+      },
+      "apres_la_seconde_bascule": {
+        "a1": true,
+        "a3": true,
+        "a5": true,
+        "a6": true,
+        "a7": true,
+        "b1": true,
+        "a2": false,
+        "a4": false
+      },
+      "etat_final": {
+        "active": true,
+        "gel": true,
+        "conteneur": false,
+        "alertes": []
+      },
+      "ok": {
+        "ms": 336234
+      },
+      "premier_passage": {
+        "echec": "migrer : échec à l'étape copie (aucun compte rendu du service de migration)",
+        "cause": "journal de la plateforme : « There is no container instance that can be provided to this Durable Object, try again later » ; le service demandé moins d'une seconde après l'arrêt de la console",
+        "suite": "rouvrir, puis 30 s d'attente après l'arrêt avant chaque service"
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@
 // Le nom de l'essai du noyau (tests/test_amorce.py) est rappelé au-dessus de chacun.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { ECHEC_LITESTREAM, configuration, lancerAvecTube } from "../amorce.mjs";
@@ -86,6 +86,38 @@ describe("avec Litestream", { skip, concurrency: false }, () => {
     assert.deepEqual(await banc.lignes(), ["un", "deux"]);
     assert.deepEqual(await banc.ecrire("trois"), { statut: 200, corps: { n: 3 } });
     assert.equal((await arreter(p)).code, 0);
+  });
+
+  // L'essai 1 du plan (phase 6, lot 7 ; R62) : sous Litestream, la console ne fait plus de point de contrôle
+  // (wal_autocheckpoint=0) ; Litestream en fait, et prend un instant le verrou d'écriture. Des écritures en rafale, assez pour
+  // qu'il en fasse un (1 000 pages du WAL, son seuil par défaut) : aucune n'échoue, SQLITE_BUSY n'est jamais remonté. Le
+  // fichier de la base grossit pendant la rafale, ce que seul un point de contrôle fait (la console n'en fait aucun) : des
+  // écritures passent donc pendant et après lui ; sinon la rafale continue (240 lots au plus) jusqu'à le voir.
+  it("des écritures en rafale pendant les points de contrôle de Litestream : aucune n'échoue", async (t) => {
+    const banc = await Banc.ouvrir(t);
+    const p = await banc.demarrer();
+    const base = join(banc.donnees, "base.db");
+    const avant = statSync(base).size;
+    // Environ 3 Ko par ligne, presque une page de 4 Kio : 1 500 écritures, 25 à la fois, environ 1 500 pages de WAL.
+    const texte = "x".repeat(3000);
+    const t0 = Date.now();
+    let echecs = 0;
+    let n = 0;
+    // Le premier lot après lequel la base a grossi : un point de contrôle a eu lieu ; des lots écrivent encore après lui.
+    let premier = null;
+    for (let lot = 0; lot < 60 || (premier === null && lot < 240); lot++) {
+      const r = await Promise.all(Array.from({ length: 25 }, () => banc.ecrire(texte).catch(() => ({ statut: 0 }))));
+      echecs += r.filter((x) => x.statut !== 200).length;
+      n = Math.max(n, ...r.map((x) => x.corps?.n ?? 0));
+      if (premier === null && statSync(base).size > avant + 1_000_000) premier = lot;
+    }
+    const ms = Date.now() - t0;
+    assert.equal(echecs, 0, p.journal().slice(-2000));
+    assert.ok(n >= 1500, `${n} écritures`);
+    assert.ok(premier !== null, `aucun point de contrôle vu : la base reste à ${statSync(base).size} octets (${avant} au départ)`);
+    assert.doesNotMatch(p.journal(), /database is locked|SQLITE_BUSY/);
+    console.log(JSON.stringify({ mesure: "écritures pendant les points de contrôle de Litestream", ecritures: n, ms, point_de_controle_apres_le_lot: premier, base_octets: statSync(base).size }));
+    assert.equal((await arreter(p)).code, 0, p.journal().slice(-2000));
   });
 
   // La dernière recopie (relecture de ce lot) : une écriture acquittée juste avant l'arrêt doux, avant la recopie de la
