@@ -5,7 +5,7 @@ import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Mes sources (lot C3.4) : ce que le clone lit chez Google, où il en est, et ce qu'il en a appris ; lire une source sur une
-// période, l'arrêter, ou l'arrêter et tout effacer. Le titulaire confirme chaque geste à l'écran avant cet appel.
+// période, l'arrêter (au clic, à l'écran), ou l'arrêter et tout effacer (confirmé à l'écran avant cet appel).
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 

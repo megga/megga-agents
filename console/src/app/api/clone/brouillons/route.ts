@@ -5,7 +5,7 @@ import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
 // Les brouillons du premier service (lot C3.4) : les préparer, les lire, en garder un (corrigé ou non) ou l'écarter. Rien
-// n'est jamais envoyé : le titulaire répond lui-même, depuis Gmail. Il confirme chaque geste à l'écran avant cet appel.
+// n'est jamais envoyé : le titulaire répond lui-même, depuis Gmail. Ses gestes partent au clic, à l'écran.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 

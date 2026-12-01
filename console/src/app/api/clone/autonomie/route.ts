@@ -4,8 +4,8 @@ import { DOMAINES, type Domaine, NIVEAUX, type Niveau } from "@/lib/clone-accuei
 import { titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
-// Le curseur d'autonomie d'un domaine (lot C2.3) : observer, proposer, agir. Le titulaire le règle lui-même, après
-// confirmation à l'écran.
+// Le curseur d'autonomie d'un domaine (lot C2.3) : observer, proposer, agir. Le titulaire le règle lui-même, au clic, à
+// l'écran ; la réponse dit les curseurs gardés.
 
 const refus = (statut: number, erreur: string = TC.erreurGenerale) => Response.json({ erreur }, { status: statut, headers: { "cache-control": "no-store" } });
 

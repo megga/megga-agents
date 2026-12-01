@@ -69,13 +69,33 @@ async function permis(b: Base, cles: string[], maintenant: Date): Promise<boolea
  */
 export const cleDeCode = (motif: "actuelle" | "nouvelle" | "oubli" | "preuve" | "connexion", utilisateur: string, courriel: string) => `${motif}:${utilisateur}:${courriel}`;
 
-/** Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. */
+/**
+ * Un nouveau code pour ce courriel, ou cette clé (cleDeCode) : le précédent ne vaut plus ; le code en clair, à envoyer. Une
+ * seule écriture : deux demandes simultanées ne se heurtent pas, la dernière gagne.
+ */
 export async function nouveauCode(b: Base, courriel: string, env: Env = process.env, maintenant = new Date()): Promise<string> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const expire = new Date(maintenant.getTime() + VALIDITE_MS).toISOString();
-  await b.ecrire("DELETE FROM clone_code WHERE courriel = ?", courriel);
-  await b.ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, ?, ?, 0)", courriel, empreinte(`${courriel}:${code}`, env), expire);
+  await b.ecrire(
+    "INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, ?, ?, 0) ON CONFLICT (courriel) DO UPDATE SET empreinte = excluded.empreinte, expire_le = excluded.expire_le, essais = 0",
+    courriel,
+    empreinte(`${courriel}:${code}`, env),
+    expire,
+  );
   return code;
+}
+
+/** Un code vaut-il encore pour cette clé : envoyé, pas expiré, des essais devant lui ? */
+export async function codeVivant(b: Base, courriel: string, maintenant = new Date()): Promise<boolean> {
+  return !!(await b.un("SELECT 1 AS v FROM clone_code WHERE courriel = ? AND essais < ? AND expire_le > ?", courriel, ESSAIS, maintenant.toISOString()));
+}
+
+/**
+ * Oublier ce code-là (son courriel n'est pas parti) : le prochain envoi en crée un neuf. Un code plus récent pour la même clé
+ * (« Renvoyer le code » dans un autre onglet) reste.
+ */
+export async function oublierCode(b: Base, courriel: string, code: string, env: Env = process.env): Promise<void> {
+  await b.ecrire("DELETE FROM clone_code WHERE courriel = ? AND empreinte = ?", courriel, empreinte(`${courriel}:${code}`, env));
 }
 
 export type CodeConsomme = { courriel: string; empreinte: string; expire_le: string };

@@ -1,6 +1,6 @@
 import { cloneElement, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PageSuivi from "@/app/admin/(espace)/clients/[id]/page";
 import PageMois from "@/app/admin/(espace)/argent/mois/page";
 import PageTarifs from "@/app/admin/(espace)/argent/tarifs/page";
@@ -215,6 +215,16 @@ describe("la vue d'ensemble", () => {
 });
 
 describe("le dossier du mois (Argent)", () => {
+  // Les abonnés et le relevé simulés sont ceux de novembre 2026 : le mois en cours y est figé, à son dernier jour (la page
+  // lit le jour de Zurich, jourZurich(new Date())). Sans cela, l'essai tombait le 1er décembre.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00+01:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("sans couts.voir (Lecture, un externe quel que soit son rôle) : 404, l'atelier jamais lu", async () => {
     for (const qui of ["lecteur", "invite"]) {
       etat.qui = qui;

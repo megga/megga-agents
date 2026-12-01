@@ -15,6 +15,8 @@ import { TC } from "@/lib/textes-clone";
 const etat = vi.hoisted(() => ({ titulaire: "t_essai" as string | null }));
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: "u1", lien: { titulaire: etat.titulaire, zone: "europe" } } : null),
+  preuvePlancher: async (t: { forte?: number }) => t.forte,
+  facteursDuTitulaire: async () => ({ cle: false, code: false }),
 }));
 
 const porte = { appels: [] as { methode: string; chemin: string; corps?: unknown }[], statut: 200, reponse: {} as unknown };

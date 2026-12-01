@@ -3,31 +3,37 @@
 // Les choix du logiciel au clavier comme à la souris (lot 5 de l'audit, I22) : un groupe de radios ne prend qu'un arrêt de
 // tabulation (le choix en cours), et les flèches passent d'un choix à l'autre en le choisissant, comme le veut ARIA.
 
-/** Les flèches dans un groupe de radios : le choix d'à côté, choisi et pris par le focus (en boucle). */
-export function flechesRadio<T>(e: React.KeyboardEvent<HTMLElement>, valeurs: readonly T[], actuel: number, choisir: (v: T) => void) {
+/**
+ * Les flèches dans un groupe de radios : le choix d'à côté, choisi et pris par le focus (en boucle, sauf boucle = false :
+ * arrivées au bout, les flèches s'arrêtent).
+ */
+export function flechesRadio<T>(e: React.KeyboardEvent<HTMLElement>, valeurs: readonly T[], actuel: number, choisir: (v: T) => void, boucle = true) {
   const pas = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (!pas || !valeurs.length) return;
   e.preventDefault();
-  const i = (Math.max(0, actuel) + pas + valeurs.length) % valeurs.length;
-  choisir(valeurs[i]);
+  const depart = Math.max(0, actuel);
+  const i = boucle ? (depart + pas + valeurs.length) % valeurs.length : Math.min(valeurs.length - 1, Math.max(0, depart + pas));
+  if (i !== actuel) choisir(valeurs[i]);
   (e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[i] ?? null)?.focus();
 }
 
 /**
  * Des choix qui glissent (la toile, .glisse) : le fond bleu glisse sous le choix, d'un ressort ; aux mesures communes (36 px,
- * 14 px). valeur nulle : rien n'est encore choisi (le premier choix prend alors l'arrêt de tabulation).
+ * 14 px). valeur nulle : rien n'est encore choisi (le premier choix prend alors l'arrêt de tabulation). boucle = false : les
+ * flèches s'arrêtent aux bouts (un réglage qui s'applique au clic, comme l'autonomie : jamais d'un bout à l'autre).
  */
-export function Glisse<T extends string | number>({ libelle, valeurs, nom, valeur, choisir, className = "" }: {
+export function Glisse<T extends string | number>({ libelle, valeurs, nom, valeur, choisir, className = "", boucle = true }: {
   libelle: string;
   valeurs: readonly T[];
   nom: (v: T) => string;
   valeur: T | null;
   choisir: (v: T) => void;
   className?: string;
+  boucle?: boolean;
 }) {
   const i = valeur === null ? -1 : valeurs.indexOf(valeur);
   return (
-    <div role="radiogroup" aria-label={libelle} className={`relative grid auto-cols-fr grid-flow-col rounded-[80px] bg-c-fond p-1 ${className}`} onKeyDown={(e) => flechesRadio(e, valeurs, i, choisir)}>
+    <div role="radiogroup" aria-label={libelle} className={`relative grid auto-cols-fr grid-flow-col rounded-[80px] bg-c-fond p-1 ${className}`} onKeyDown={(e) => flechesRadio(e, valeurs, i, choisir, boucle)}>
       {i >= 0 && (
         <span
           aria-hidden

@@ -20,7 +20,7 @@ export const CARTE = "flex flex-col gap-3 rounded-[18px] bg-c-carte p-4 text-c-t
 export const TITRE_BLOC = "m-0 text-[16px] leading-[22px] font-medium text-c-texte";
 /** Un champ dans une carte (la toile, .r-champ) : le fond de la page, sans liseré ; un léger trait au clavier seulement. */
 export const CHAMP =
-  "h-11 rounded-[10px] border-0 bg-c-fond px-3.5 text-[14.5px] text-c-texte shadow-none placeholder:text-c-texte-3 focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_1px_var(--c-texte-3)]";
+  "h-11 rounded-[10px] border-0 bg-c-fond px-3.5 text-[14.5px] text-c-texte shadow-none placeholder:text-c-texte-3 focus-visible:ring-0 focus-visible:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]";
 /** L'étiquette d'un champ. */
 export const ETIQUETTE = "text-[13px] leading-[18px] font-medium text-c-texte-2";
 
@@ -61,4 +61,17 @@ export const HABITS_COMPTE: HabitsCompte = {
   fenetre: `${FENETRE_BASE} max-w-[400px] sm:max-w-[400px]`,
   titreFenetre: TITRE_FENETRE,
   bas: ACTIONS_FENETRE,
+  // La fenêtre de la preuve, d'après la toile (.c-bento, .c-bento-sous, .c-otp, .c-meth, .c-autre).
+  // Plus haute que l'écran (un téléphone couché), elle défile, en hauteur seulement (l'étape glisse depuis la droite).
+  fenetrePreuve: "flex max-h-[calc(100dvh-2rem)] w-[calc(100%-32px)] max-w-[440px] flex-col gap-3 overflow-x-hidden overflow-y-auto rounded-[26px] p-[26px] text-[15px] leading-6 sm:max-w-[440px]",
+  sous: "m-0 -mt-1.5 mb-0.5 min-h-5 text-[14px] leading-5 text-c-texte-2 [overflow-wrap:anywhere]",
+  champCode:
+    "h-[58px] w-full rounded-[10px] border-0 bg-c-fond pl-[0.5em] text-center text-[26px] leading-none font-medium tracking-[0.5em] text-c-texte outline-none aria-invalid:shadow-[inset_0_0_0_var(--fin)_var(--color-c-rouge)]",
+  // La ligne qui attend la clé (aria-busy) garde le fond du survol.
+  methode:
+    "flex min-h-[68px] w-full items-center gap-3.5 rounded-[18px] border-0 bg-c-champ px-3.5 py-3 text-left text-c-texte transition-[background-color,scale] duration-200 hover:bg-[var(--c-champ-4)] active:scale-[0.985] aria-busy:cursor-default aria-busy:bg-[var(--c-champ-4)]",
+  methodeSous: "min-h-[18px] text-[13px] leading-[18px] font-normal text-c-texte-2 [overflow-wrap:anywhere]",
+  chevron: "text-c-texte-3",
+  autre: "mr-auto h-9 border-0 bg-transparent px-0.5 text-[14px] font-medium whitespace-nowrap text-c-texte-2 hover:text-c-texte",
+  erreur: "m-0 text-[14px] leading-5 text-c-rouge",
 };
