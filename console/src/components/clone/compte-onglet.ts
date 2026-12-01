@@ -5,9 +5,9 @@ import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 // aussi par authClient : lib/auth-client.ts), et une route ne sert jamais un autre compte que celui que l'écran montre
 // (lib/clone-session.ts, sessionDuCompte ; chez Better Auth, lib/auth.ts, CHEMINS_DU_COMPTE). Un onglet resté sur un compte
 // quand un autre s'est connecté ailleurs ne touche donc jamais à l'autre compte : la route répond comme sans session. Ce qui
-// suit le cookie sans en-tête : l'image de l'avatar (une balise img), et le rendu des pages par le serveur ; une page relue
-// pour un autre compte repart de zéro (une clé par compte sur la coquille, la conversation et les écrans hors du logiciel),
-// et ses gestes portent le compte de l'onglet.
+// suit le cookie sans en-tête : l'image de l'avatar (une balise img), et le rendu des pages par le serveur. La coquille, la
+// conversation et les écrans hors du logiciel ont une clé par compte : relus pour un autre compte, ils repartent de zéro. Les
+// autres pages du logiciel gardent leur état, mais leurs gestes portent le compte de la coquille, et sont refusés.
 
 let compte: string | null = null;
 

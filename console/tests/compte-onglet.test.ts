@@ -330,9 +330,8 @@ describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet rest
     await expect(api().verifyTOTP({ body: { code: "000000" }, headers: sansSession })).rejects.toMatchObject(refus);
     await expect(api().listSessions({ headers: sansSession })).rejects.toMatchObject(refus);
     expect(await api().generatePasskeyAuthenticationOptions({ headers: sansSession })).toMatchObject({ challenge: expect.any(String) });
-    // La vérification de la clé aussi : elle échoue ici pour d'autres raisons (pas de défi), jamais par la garde.
-    const verification = (await api().verifyPasskeyAuthentication({ body: { response: {} }, headers: sansSession }).catch((e: unknown) => e)) as { body?: { code?: string } };
-    expect(verification?.body?.code).not.toBe(AUTRE_COMPTE);
+    // La vérification de la clé aussi : la garde la laisse passer, et elle échoue plus loin, pour une autre raison.
+    await expect(api().verifyPasskeyAuthentication({ body: { response: {} }, headers: sansSession })).rejects.not.toMatchObject(refus);
   });
 
   it("la vérification du mot de passe n'est jamais servie : elle contournerait les 5 essais par heure", async () => {

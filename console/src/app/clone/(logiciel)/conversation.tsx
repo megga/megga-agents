@@ -113,7 +113,8 @@ export function Conversation({ retour = null, service = null, utilisateur }: { r
     if (!charge) return;
     try {
       if (texte) garderSaisie(utilisateur, texte);
-      else sessionStorage.removeItem(SAISIE_GARDEE);
+      // Seulement le sien : celui d'un autre compte reste, le temps qu'il revienne.
+      else if (saisieDe(utilisateur) !== null) sessionStorage.removeItem(SAISIE_GARDEE);
     } catch {
       // le stockage refusé : le texte reste au moins dans le champ
     }
