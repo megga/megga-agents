@@ -181,14 +181,14 @@ describe("aucun accès laissé chez Composio", () => {
     expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
   });
 
-  // Relecture du plan 26, F5 (01.12.2026) : un compte qui ne dit pas à qui il est n'est jamais accepté faute de preuve.
-  it("un retour dont le compte ne nomme pas son utilisateur : refusé, le compte retiré chez Composio", async () => {
-    const { jeton } = await inscrire("c46c-sans-utilisateur@exemple.fr");
+  // L'API ne rend plus l'utilisateur à cette lecture (référence v3.1, champ abandonné) : un compte sans lui reste accepté,
+  // et compté ; un compte d'un autre reste refusé (l'essai d'au-dessus).
+  it("un retour dont le compte ne nomme pas son utilisateur : accepté et compté, jamais refusé faute du champ", async () => {
+    const { jeton, titulaire } = await inscrire("c46c-sans-utilisateur@exemple.fr");
     const b = await brancherNotes(jeton);
     await regler({ sansUtilisateur: true });
-    expect((await b.retour()).statut).toBe(400);
-    expect(await supprimes()).toContainEqual({ compte: b.compte, revoquer: true });
-    expect(((await appel("/outils", jeton)).corps as Json[]).some((x) => x.id === "c-notes")).toBe(false);
+    expect((await b.retour()).corps).toEqual({ outils: 3 });
+    expect(await dans(titulaire, async (m) => m.compte("SELECT valeur AS n FROM compteurs WHERE nom = 'composio_sans_utilisateur'"))).toBe(1);
   });
 
   it("effacer le clone retire chez Composio chaque application branchée et chaque connexion commencée", async () => {
