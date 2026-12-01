@@ -28,7 +28,7 @@ const NOMS = TC.essai.noms;
 const RYTHMES = ["mois", "an"] as const;
 
 /** La flèche des boutons qui ouvrent Stripe (la toile, .ar-ext). */
-function Fleche() {
+export function Fleche() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className="-mr-0.5 size-3.5 flex-none">
       <path d="M8 16L16 8M9.5 8H16v6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -99,13 +99,13 @@ function EmojiRubrique({ rubrique }: { rubrique: "clone" | "service" }) {
   );
 }
 
-const rien = () => () => {};
+export const rien = () => () => {};
 const annee = (fuseau: string, ms: number) => new Intl.DateTimeFormat("fr-CH", { year: "numeric", timeZone: fuseau }).format(ms);
 /**
  * Le fuseau du navigateur et l'année en cours, lus dans le navigateur seulement : le serveur rend les dates en UTC, sans
  * l'année (il ne lit pas l'heure), puis le navigateur les redit à son fuseau.
  */
-function lireFuseau(): string {
+export function lireFuseau(): string {
   const fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `${fuseau}|${annee(fuseau, Date.now())}`;
 }
@@ -182,7 +182,7 @@ function droits(p: Paiement) {
 /** Les issues d'un achat qu'on connaît (payé, refusé, rien de pris) ; toute autre (le réseau, un délai, la porte) est inconnue. */
 const ISSUE_CONNUE = new Set([200, 400, 401, 402, 403, 404, 409]);
 
-export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteurs: Facteurs }) {
+export function EcranForfait({ initial, facteurs, acheterDAbord = false }: { initial: Paiement; facteurs: Facteurs; acheterDAbord?: boolean }) {
   const [p, setP] = useState(initial);
   const relire = useRelecture<Paiement>("/api/clone/paiement", setP);
   const [an, setAn] = useState(initial.rythme === "an");
@@ -319,6 +319,16 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
       setAchat({ paquet: Math.max(0, k), toutDeSuite: false, cle: s && k >= 0 ? s.cle : crypto.randomUUID(), fige: k >= 0, envoi: false, erreur: null });
     });
   }
+
+  // Venu de « Acheter des crédits » de la conversation : la fenêtre d'achat, une fois, puis l'adresse sans le paramètre.
+  const acheterUneFois = useRef(acheterDAbord);
+  useEffect(() => {
+    if (!acheterUneFois.current) return;
+    acheterUneFois.current = false;
+    window.history.replaceState(null, "", window.location.pathname);
+    const t = window.setTimeout(ouvrirAchat, 0);
+    return () => window.clearTimeout(t);
+  });
 
   /** Un autre paquet : une autre clé (Stripe refuse une clé déjà vue avec d'autres montants) ; jamais pour un achat en suspens. */
   const choisirPaquet = (a: Achat, k: number) => {

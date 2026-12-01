@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FenetrePreuve } from "@/components/compte/preuve";
 import type { Brouillon } from "@/lib/clone-accueil";
@@ -32,7 +33,19 @@ let preuveIci = 0;
 /** Après le départ d'une carte, le temps qu'une autre prenne sa place sous le pointeur : une carte au plancher attend. */
 const REMONTEE_MS = 600;
 
-export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, facteurs = { cle: false, code: false } }: { initial: Carte[]; brouillons?: Brouillon[] | null; facteurs?: Facteurs }) {
+export function EcranAValider({
+  initial,
+  brouillons: brouillonsInitiaux = null,
+  facteurs = { cle: false, code: false },
+  cloneAttend = false,
+}: {
+  initial: Carte[];
+  brouillons?: Brouillon[] | null;
+  facteurs?: Facteurs;
+  /** Le clone attend (lot 3 de l'audit, 3.5) : rien ne part, « Valider » et « Tout valider » sont éteints. */
+  cloneAttend?: boolean;
+}) {
+  const router = useRouter();
   const [liste, setListe] = useState<Carte[]>(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // Le lot en route : ses boutons attendent la réponse de la porte.
@@ -89,13 +102,15 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
   const validerLot = async (g: string, l: Carte[]) => {
-    if (lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
+    if (cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
     setNote(null);
     setLotEnRoute(g);
     try {
       const [domaine, genre] = g.split(":");
       const ids = l.map((c) => c.id);
       const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids });
+      // Le clone attend désormais : la page se relit, « Tout valider » s'éteint.
+      if (r.corps.attente === true) return router.refresh();
       // Une panne n'empêche pas la suite chez le clone : la file relue dit ce qui est parti.
       if (!r.ok) setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
       else if (Number(r.corps.valides) < ids.length) setNote(TC.lotPartiel(Number(r.corps.valides) || 0, ids.length));
@@ -114,7 +129,7 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
             type="button"
             className={`${PLEIN} ${OCCUPE}`}
             disabled={l.some((c) => corrigees.has(c.id))}
-            aria-disabled={lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
+            aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
             aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
             onClick={() => void validerLot(g, l)}
           >
@@ -148,6 +163,7 @@ export function EcranAValider({ initial, brouillons: brouillonsInitiaux = null, 
             partie={partie}
             stable={stable}
             bloquee={lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute}
+            eteinte={cloneAttend}
             occuper={occuper}
             facteurs={facteurs}
             relire={relire}
@@ -256,6 +272,7 @@ function CarteAValider({
   partie,
   stable,
   bloquee,
+  eteinte,
   occuper,
   facteurs,
   relire,
@@ -270,12 +287,15 @@ function CarteAValider({
   stable: () => boolean;
   /** Son lot est en route : la carte attend, sans geste ni correction. */
   bloquee: boolean;
+  /** Le clone attend : « Valider » est éteint, « Écarter » reste. */
+  eteinte: boolean;
   occuper: (id: number, oui: boolean, mail: boolean) => void;
   facteurs: Facteurs;
   relire: () => Promise<unknown>;
   signaler: (t: string | null, envoi?: { id: number; part: number }) => void;
   corriger: (id: number, oui: boolean) => void;
 }) {
+  const router = useRouter();
   const corps = estMail(c.apercu) ? c.apercu.corps : null;
   const [texte, setTexte] = useState(corps ?? "");
   // Le geste en route : les deux boutons attendent la réponse de la porte.
@@ -316,6 +336,8 @@ function CarteAValider({
       const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
       if (!r.ok) {
         const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
+        // Le clone attend désormais (lot 3 de l'audit, 3.5) : la page se relit, « Valider » s'éteint ; rien n'est parti.
+        if (r.corps.attente === true) return router.refresh();
         if (r.corps.preuve === true) {
           // La fenêtre dit déjà ce qu'elle attend : rien sur la carte, sauf un second refus après la preuve.
           if (apresPreuve) setSouci(erreur);
@@ -351,7 +373,7 @@ function CarteAValider({
     }
   };
   const valider = async () => {
-    if (attend) return;
+    if (attend || eteinte) return;
     setSouci(null);
     if (c.plancher) {
       // Au plancher, la preuve tient lieu de confirmation : sauf une preuve donnée ici il y a moins de 10 minutes (la toile).
@@ -418,7 +440,7 @@ function CarteAValider({
         </button>
         <button
           type="button"
-          aria-disabled={attend}
+          aria-disabled={attend || eteinte}
           className={`${PLEIN} ${OCCUPE}`}
           disabled={corps !== null && !texte.trim()}
           onClick={() => void valider()}

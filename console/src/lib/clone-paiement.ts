@@ -40,6 +40,10 @@ export type Paiement = {
   paquets: number[];
   /** Les plafonds du mois de l'usage pour l'offre, dans la devise (20 : 20 CHF) ; null : aucun plafond. */
   plafonds: (number | null)[];
+  /** La fin de la période des crédits (le mois en cours d'un annuel) ; null sans période. */
+  periodeFin: number | null;
+  /** La jauge du mois : ce qui reste, sur tout ce que la période donne (compris, recharges, offerts, achetés, usage). */
+  jauge: { reste: number; total: number } | null;
 };
 
 const ETATS: readonly EtatAbonnement[] = ["ancien", "sans", "essai", "actif", "impaye", "pause", "offert"];
@@ -75,6 +79,13 @@ export function usageDe(v: unknown): Paiement["usage"] {
   return { actif: u.actif === true, plafond: centimes(u.plafond), credits: compte(u.credits), montant: compte(u.montant) };
 }
 
+/** La jauge rendue avec l'abonnement (credits) ; null si elle ne se lit pas. */
+function jaugeDe(v: unknown): Paiement["jauge"] {
+  const j = objet(v);
+  if (typeof j.reste !== "number") return null;
+  return { reste: compte(j.reste), total: compte(j.inclus) + compte(j.recharges) + compte(j.offerts) + compte(j.achetes) + compte(j.usage) };
+}
+
 /** Ce que la porte rend, relu champ par champ ; null si ce n'est pas lisible (un prix manquant, un état inconnu). */
 export function paiementDe(v: unknown): Paiement | null {
   const x = objet(v);
@@ -105,6 +116,8 @@ export function paiementDe(v: unknown): Paiement | null {
     arret: instant(x.arret),
     impayeLe: instant(x.impayeLe),
     attente: ATTENTES.find((a) => a === x.attente) ?? null,
+    periodeFin: instant(x.periodeFin),
+    jauge: jaugeDe(x.credits),
     // Les crédits en plus (PR 3.2 de la porte) : une porte qui ne les dit pas encore laisse l'usage éteint et rien à acheter.
     usage: usageDe(u),
     achetes: compte(x.achetes),
@@ -177,3 +190,44 @@ export function offreVoulue(v: unknown): { offre: Offre; rythme: Rythme } | null
   const x = objet(v);
   return estOffre(x.offre) ? { offre: x.offre, rythme: estRythme(x.rythme) ? x.rythme : "mois" } : null;
 }
+
+/**
+ * L'avis de l'argent en tête de la conversation (lot 3 de l'audit, 3.5 ; toile, Main) : il reste 20 % des crédits, crédits
+ * épuisés, plafond atteint, essai épuisé, paiement refusé, pause, abonnement terminé. attend : le clone attend (la saisie se
+ * retire, rien ne se valide) ; un paiement refusé et les 20 % le laissent faire. Paiement coupé ou porte muette : rien.
+ */
+export type Avis = { attend: boolean } & (
+  | { genre: "vingt"; reste: number; fin: number | null }
+  | { genre: "credits"; fin: number | null }
+  | { genre: "plafond"; plafond: number | null }
+  | { genre: "essai" }
+  | { genre: "impaye"; le: number | null }
+  | { genre: "pause"; le: number | null }
+  | { genre: "abonnement" }
+);
+
+/** La part des crédits qui reste sous laquelle l'avis des 20 % paraît (comme l'e-mail de la porte). */
+const SEUIL_RESTE = 0.2;
+
+export function avisDe(p: Paiement | null): Avis | null {
+  if (!p || !p.ouvert || p.etat === "ancien") return null;
+  switch (p.attente) {
+    case "essai":
+      return { attend: true, genre: "essai" };
+    case "credits":
+      return { attend: true, genre: "credits", fin: p.periodeFin };
+    case "plafond":
+      return { attend: true, genre: "plafond", plafond: p.usage.plafond };
+    case "pause":
+      return { attend: true, genre: "pause", le: p.impayeLe };
+    case "abonnement":
+      return { attend: true, genre: "abonnement" };
+  }
+  if (p.etat === "impaye") return { attend: false, genre: "impaye", le: p.impayeLe };
+  const j = p.jauge;
+  if (p.etat === "actif" && j && j.total > 0 && j.reste <= j.total * SEUIL_RESTE) return { attend: false, genre: "vingt", reste: j.reste, fin: p.periodeFin };
+  return null;
+}
+
+/** Le clone attend (paiement ouvert) : rien ne se valide, la conversation n'a plus de saisie. */
+export const cloneEnAttente = (p: Paiement | null) => !!avisDe(p)?.attend;

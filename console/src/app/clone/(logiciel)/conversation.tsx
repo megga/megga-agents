@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { Panne, SAISIE_GARDEE } from "@/components/clone/etats";
@@ -43,9 +44,11 @@ async function lireEtats(): Promise<Map<string, string> | null> {
 
 /**
  * retour : le retour de l'écran de connexion d'une application, partie de sa carte dans la conversation ; service : cette
- * carte, où le retour s'affiche (sinon, sous la conversation).
+ * carte, où le retour s'affiche (sinon, sous la conversation). cloneAttend : le clone attend (lot 3 de l'audit, 3.5) ; il ne
+ * lit plus et n'agit plus, la saisie se retire (l'avis de l'argent, au-dessus, dit pourquoi).
  */
-export function Conversation({ retour = null, service = null }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null }) {
+export function Conversation({ retour = null, service = null, cloneAttend = false }: { retour?: "branche" | "refuse" | "erreur" | null; service?: string | null; cloneAttend?: boolean }) {
+  const router = useRouter();
   const [echanges, setEchanges] = useState<Echange[]>([]);
   const [etats, setEtats] = useState<Map<string, string>>(new Map());
   const [plusAnciens, setPlusAnciens] = useState(false);
@@ -216,7 +219,7 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
     setAttend(true);
     setAnnonce(TC.enAttente);
     const r = await fetch("/api/clone/messages", { method: "POST", headers: { "content-type": "application/json", ...enteteCompte() }, body: JSON.stringify({ texte: t }) }).catch(() => null);
-    const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown } | null;
+    const corps = (await r?.json().catch(() => null)) as { reponse?: string; erreur?: string; cartes?: unknown; attente?: string } | null;
     // La session expirée (la fenêtre le dit) : rien n'est parti ; le texte revient au champ, sans écraser ce qui a été tapé
     // depuis, et se garde jusqu'au retour. Le réseau tombé en route n'est pas « Non envoyé » : la porte a pu recevoir le
     // message, la suite le relit (plus bas).
@@ -251,6 +254,8 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
       if (corps?.reponse || cartes.length) setEchanges((e) => [...e, { id: `${local}-r`, auteur: "clone", texte: corps?.reponse ?? "", cartes }]);
       // Une application proposée : son état, avant qu'on n'y touche.
       if (cartes.length) void relireEtats();
+      // Le clone attend désormais (crédits épuisés, plafond, essai fini) : l'écran se relit, avec l'avis et sans saisie.
+      if (corps?.attente) router.refresh();
       setSynchro(true);
       // Relecture manquée : des bulles gardent un identifiant local, et un échec suivant ne pourra rien en déduire.
       incertain.current = !(await fusionner(t, connu)).trouve;
@@ -333,7 +338,7 @@ export function Conversation({ retour = null, service = null }: { retour?: "bran
           <div ref={fond} />
         </div>
       </div>
-      <Saisie ref={zone} texte={texte} ecrire={setTexte} envoyer={() => void envoyer()} peutEnvoyer={!!texte.trim() && charge && !attend && !synchro} />
+      {!cloneAttend && <Saisie ref={zone} texte={texte} ecrire={setTexte} envoyer={() => void envoyer()} peutEnvoyer={!!texte.trim() && charge && !attend && !synchro} />}
     </>
   );
 }
