@@ -3,6 +3,8 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { empreinte, personneDuCompte, rejouerRegistre } from "../amorce/compte.mjs";
+import { SUPERADMIN } from "@/lib/admin/droits";
 import { exigerRecopie } from "@/lib/admin/recopie";
 import { Refus } from "@/lib/agents";
 import { effacerCompte } from "@/lib/clone";
@@ -132,6 +134,121 @@ describe("effacerCompte", () => {
     optionB(r.url, s.chemin);
     await expect(effacerCompte(db, "ondine")).rejects.toThrow(RecopieNonConfirmee);
     expect(await existe("ondine")).toBe(false);
+  });
+});
+
+// Point 3 de la section 7 du lot 4 (décidé par Julien le 01.12.2026) : un compte supprimé ne laisse plus aucune ligne qui
+// porte son identifiant ou ses données, par le chemin en ligne comme par le rejeu du registre (amorce/compte.mjs, une seule
+// liste). Chaque table de la console reçoit une ligne pour chacun des deux comptes ; puis toute la base est relue.
+describe("ce qu'un compte supprimé laisse : rien", () => {
+  const ONDINE = "ondine7Qx2pW9tK4mZ";
+  const PAUL = "paul3Hs8vB1nR6cY0";
+  const QUAND = "2026-12-01T10:00:00.000Z";
+
+  /** Une ligne par table de la console qui peut nommer le compte, ses agents ou son clone ; `marque` est dans chacune. */
+  async function remplir(b: Base, id: string, marque: string, membre: { ajoutePar: string | null }): Promise<void> {
+    const ecrire = (sql: string, ...p: unknown[]) => b.ecrire(sql, ...(p as never[]));
+    await compte(b, { id, courriel: `${marque}@exemple.fr`, nom: marque });
+    await ecrire('INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "userId") VALUES (?, ?, ?, ?, ?, ?)', `s-${marque}`, "2026-12-30T10:00:00.000Z", `jeton-${marque}`, QUAND, QUAND, id);
+    await ecrire('INSERT INTO account (id, "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `a-${marque}`, `google-${marque}`, "google", id, QUAND, QUAND);
+    await ecrire('INSERT INTO "twoFactor" (id, secret, "backupCodes", "userId") VALUES (?, ?, ?, ?)', `tf-${marque}`, "secret", "codes", id);
+    await ecrire('INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      `pk-${marque}`, `clé de ${marque}`, "cle", id, `cred-${marque}`, 0, "singleDevice", false, QUAND);
+    await ecrire("INSERT INTO compte_connexion (utilisateur, derniere) VALUES (?, ?)", id, QUAND);
+    await ecrire("INSERT INTO compte_photo (utilisateur, type, donnees, version, modifiee_le) VALUES (?, ?, ?, ?, ?)", id, "image/webp", `photo-${marque}`, "v1", QUAND);
+    await ecrire("INSERT INTO clone_compte (utilisateur, titulaire, zone, cree_le) VALUES (?, ?, 'europe', ?)", id, `t_${marque}`, QUAND);
+    await ecrire("INSERT INTO clone_support (utilisateur, identifiant, cree_le) VALUES (?, ?, ?)", id, `MG-${marque}`, QUAND);
+    await ecrire("INSERT INTO compte_fournisseur (utilisateur, fournisseur, adresse, garantie, lie_le) VALUES (?, 'google', ?, 1, ?)", id, `${marque}@gmail.com`, QUAND);
+    await ecrire("INSERT INTO compte_accord (utilisateur, accord, version, donne_le) VALUES (?, 'conditions', '2026-12-01', ?)", id, QUAND);
+    // Les tables que le point 3 ajoute.
+    await ecrire("INSERT INTO clone_adresse (utilisateur, session, commence_le, nouvelle) VALUES (?, ?, ?, ?)", id, `s-${marque}`, QUAND, `${marque}.nouvelle@exemple.fr`);
+    await ecrire("INSERT INTO clone_activite_attente (id, utilisateur, corps, cree_le) VALUES (?, ?, ?, ?)", `act-${marque}`, id, JSON.stringify({ titulaire: `t_${marque}`, ville: "Lausanne" }), QUAND);
+    await ecrire("INSERT INTO clone_appareil (utilisateur, empreinte, vu_le) VALUES (?, ?, ?)", id, `appareil-${marque}`, QUAND);
+    for (const n of [1, 2]) {
+      await ecrire("INSERT INTO agent (id, utilisateur, prenom, metier, cree_le) VALUES (?, ?, ?, ?, ?)", `agent-${marque}-${n}`, id, `Alix-${marque}`, "assistant", QUAND);
+      await ecrire("INSERT INTO usage_agent (agent, jour, messages) VALUES (?, '2026-12-01', 3)", `agent-${marque}-${n}`);
+    }
+    await ecrire("INSERT INTO admin_membre (utilisateur, role, externe, perimetre, fin_acces, ajoute_par, ajoute_le) VALUES (?, ?, 0, NULL, NULL, ?, ?)", id, SUPERADMIN, membre.ajoutePar, QUAND);
+    await ecrire("INSERT INTO admin_clone_relance (titulaire, demande_par, demande_le) VALUES (?, 'membre-de-l-equipe', ?)", `t_${marque}`, QUAND);
+    // Les jetons en cours de Better Auth qui le nomment (lus dans Better Auth 1.7.25), et ses codes par e-mail.
+    const jeton = (identifier: string, value: string) =>
+      ecrire('INSERT INTO verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `v-${identifier}`, identifier, value, "2026-12-30T10:00:00.000Z", QUAND, QUAND);
+    await jeton(`trust-device-${marque}`, id);
+    await jeton(`2fa-${marque}`, id);
+    await jeton(`2fa-attempts-2fa-${marque}`, "2");
+    await jeton(`reset-password:${marque}`, id);
+    await jeton(`defi-cle-${marque}`, JSON.stringify({ type: "registration", expectedChallenge: "x", userData: { id, name: `${marque}@exemple.fr` } }));
+    await jeton(`etat-${marque}`, JSON.stringify({ codeVerifier: "x", link: { email: `${marque}@exemple.fr`, userId: id } }));
+    await ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, 'e', ?, 0)", `preuve:${id}:${marque}@exemple.fr`, QUAND);
+    await ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, 'e', ?, 0)", `nouvelle:${id}:${marque}.nouvelle@exemple.fr`, QUAND);
+  }
+
+  /** Toutes les tables de la base, sous chaque moteur. */
+  const toutesLesTables = async (b: Base) =>
+    (b.dialecte === "postgres"
+      ? await b.tous<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")
+      : await b.tous<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'")
+    ).map((t) => t.name);
+
+  /** Les lignes de toute la base où `texte` paraît, sans tenir compte de la casse : « table : ligne ». */
+  async function ouParait(b: Base, texte: string): Promise<string[]> {
+    const trouvees: string[] = [];
+    for (const t of await toutesLesTables(b))
+      for (const l of await b.tous(`SELECT * FROM "${t}"`)) {
+        const ligne = JSON.stringify(l, (_, v: unknown) => (typeof v === "bigint" ? String(v) : v));
+        if (ligne.toLowerCase().includes(texte.toLowerCase())) trouvees.push(`${t} : ${ligne}`);
+      }
+    return trouvees.sort();
+  }
+
+  beforeEach(async () => {
+    db = await baseEssai();
+    await remplir(db, PAUL, "paul", { ajoutePar: null });
+    await remplir(db, ONDINE, "ondine", { ajoutePar: PAUL });
+  });
+
+  it("par la suppression en ligne : plus une ligne ne porte son identifiant, son adresse ni ses données ; l'autre compte garde tout", async () => {
+    const paul = await ouParait(db, "paul");
+    expect(paul.length).toBeGreaterThanOrEqual(28);
+    expect((await ouParait(db, "ondine")).length).toBeGreaterThanOrEqual(28);
+    await effacerCompte(db, ONDINE);
+    expect(await ouParait(db, "ondine")).toEqual([]);
+    // Paul garde chaque ligne, sa ligne de l'équipe comprise, et la ligne d'Ondine qui le nommait est partie avec elle.
+    expect(await ouParait(db, "paul")).toEqual(paul.filter((l) => !l.toLowerCase().includes("ondine")));
+  });
+
+  it("par le rejeu du registre (amorce/compte.mjs), la même fonction : les mêmes lignes partent", async () => {
+    const cle = "c3".repeat(32);
+    const registre = { cle, entrees: [{ e: empreinte(cle, personneDuCompte(ONDINE)), quand: 1 }] };
+    const r = await db.transaction((tx) => rejouerRegistre(tx, registre));
+    expect(r.effacees).toBe(1);
+    expect(r.lignes).toBeGreaterThanOrEqual(26);
+    expect(await ouParait(db, "ondine")).toEqual([]);
+    expect((await db.transaction((tx) => rejouerRegistre(tx, registre))).effacees).toBe(0);
+  });
+
+  it("l'équipe : sa propre ligne part, et elle seule ; le membre qu'il a ajouté reste membre, avec son rôle", async () => {
+    // Paul ajouté à l'équipe par Ondine : la trace de qui l'a ajouté reste (une ligne de l'équipe, pas une ligne d'Ondine).
+    await db.ecrire("UPDATE admin_membre SET ajoute_par = ? WHERE utilisateur = ?", ONDINE, PAUL);
+    await db.ecrire("UPDATE admin_membre SET ajoute_par = NULL WHERE utilisateur = ?", ONDINE);
+    await effacerCompte(db, ONDINE);
+    expect(await db.tous("SELECT utilisateur, role, ajoute_par FROM admin_membre ORDER BY utilisateur")).toEqual([{ utilisateur: PAUL, role: SUPERADMIN, ajoute_par: ONDINE }]);
+    // Plus de superadmin fantôme : sans son compte, sa ligne comptait encore parmi les superadmins (membres.ts, autresSuperadmins).
+    expect(await db.tous('SELECT m.utilisateur FROM admin_membre m LEFT JOIN "user" u ON u.id = m.utilisateur WHERE u.id IS NULL')).toEqual([]);
+  });
+
+  it("un identifiant qui en prolonge un autre, ou qui ne diffère que par la casse, n'est jamais pris pour lui", async () => {
+    const voisins = [`${ONDINE}x`, ONDINE.toUpperCase()];
+    for (const v of voisins) {
+      await db.ecrire('INSERT INTO verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `v-${v}`, `trust-device-${v}`, v, QUAND, QUAND, QUAND);
+      await db.ecrire('INSERT INTO verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)', `vj-${v}`, `etat-${v}`, JSON.stringify({ link: { userId: v } }), QUAND, QUAND, QUAND);
+      await db.ecrire("INSERT INTO clone_code (courriel, empreinte, expire_le, essais) VALUES (?, 'e', ?, 0)", `preuve:${v}:voisin@exemple.fr`, QUAND);
+    }
+    await effacerCompte(db, ONDINE);
+    expect((await db.tous<{ id: string }>("SELECT id FROM verification WHERE id LIKE 'v%-ondine7%' OR id LIKE 'v%-ONDINE7%'")).map((l) => l.id).sort()).toEqual(
+      voisins.flatMap((v) => [`v-${v}`, `vj-${v}`]).sort(),
+    );
+    expect((await db.tous<{ courriel: string }>("SELECT courriel FROM clone_code WHERE courriel LIKE 'preuve:%voisin%'")).length).toBe(2);
   });
 });
 

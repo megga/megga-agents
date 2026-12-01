@@ -23,6 +23,33 @@ export async function creerTableClone(b: Base): Promise<void> {
     zone TEXT NOT NULL,
     cree_le TEXT NOT NULL
   )`);
+  // Le compte d'une inscription défaite que le registre d'effacements a refusé d'effacer (api/clone/inscription, sous
+  // l'option B) : sans clone ni accord, il bloquerait l'adresse. Il est repris à la prochaine inscription à cette adresse,
+  // qui la prouve par son code, ou au passage d'une page d'entrée (lib/fournisseurs.ts, purgerAttentes). Effacé avec le
+  // compte (amorce/compte.mjs).
+  await b.executer(`CREATE TABLE IF NOT EXISTS clone_inscription_defaite (
+    utilisateur TEXT PRIMARY KEY,
+    le TEXT NOT NULL
+  )`);
+}
+
+/** Noter le compte d'une inscription défaite que le registre a refusé d'effacer ; rejouable. */
+export async function noterInscriptionDefaite(b: Base, utilisateur: string, maintenant = new Date()): Promise<void> {
+  await b.ecrire("INSERT INTO clone_inscription_defaite (utilisateur, le) VALUES (?, ?) ON CONFLICT (utilisateur) DO NOTHING", utilisateur, maintenant.toISOString());
+}
+
+/**
+ * Les comptes d'inscriptions défaites encore là (ou ce seul compte, s'il en est un) : jamais un compte qui a un clone, au cas
+ * où une ligne aurait survécu à un lien écrit depuis.
+ */
+export async function inscriptionsDefaites(b: Base, utilisateur?: string): Promise<string[]> {
+  const lignes = await b.tous<{ utilisateur: string }>(
+    `SELECT d.utilisateur FROM clone_inscription_defaite d
+     WHERE NOT EXISTS (SELECT 1 FROM clone_compte c WHERE c.utilisateur = d.utilisateur)${utilisateur === undefined ? "" : " AND d.utilisateur = ?"}
+     ORDER BY d.le`,
+    ...(utilisateur === undefined ? [] : [utilisateur]),
+  );
+  return lignes.map((l) => l.utilisateur);
 }
 
 export type Lien = { titulaire: string; zone: string };
@@ -261,7 +288,9 @@ export function exporterALaPorte(titulaire: string, env: Env = process.env): Pro
 
 /**
  * Le compte d'un clone, effacé de la console : ses sessions, ses accès (mot de passe, Google, Microsoft, Apple), sa double
- * authentification, ses clés d'accès, sa photo, son lien au clone, ses accords (lib/accords.ts) et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
+ * authentification, ses clés d'accès, sa photo, son lien au clone, ses accords (lib/accords.ts), un changement d'adresse en
+ * cours, son activité et ses appareils, ses agents et leur usage, sa ligne dans l'équipe, ses jetons et ses codes en cours,
+ * et le compte lui-même, tout ou rien. Le clone, lui, est effacé à la porte avant (effacerALaPorte).
  * Les lignes effacées sont celles de amorce/compte.mjs, que le rejeu du registre d'effacements partage (un seul contrat).
  * Sous l'option B (phase 6 de la base, lot 4) : la demande entre d'abord au registre d'effacements de l'objet (D6), sans quoi
  * rien n'est effacé, et une restauration ne fait jamais revenir le compte ; puis l'effacement est confirmé par la recopie

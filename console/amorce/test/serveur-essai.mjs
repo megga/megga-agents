@@ -63,12 +63,17 @@ const serveur = createServer(async (req, res) => {
     if (url.pathname === "/compte" && req.method === "POST") {
       const id = url.searchParams.get("id") ?? "";
       for (const [table, colonne] of LIGNES_DU_COMPTE) {
-        await base.executer(`CREATE TABLE IF NOT EXISTS "${table}" ("${colonne}" TEXT, donnee TEXT)`);
+        // L'id d'un agent et le titulaire d'un clone : les lignes par le compte (compte.mjs, LIGNES_PAR_LE_COMPTE) passent par eux.
+        const plus = table === "agent" ? ', "id" TEXT' : table === "clone_compte" ? ', "titulaire" TEXT' : "";
+        await base.executer(`CREATE TABLE IF NOT EXISTS "${table}" ("${colonne}" TEXT, donnee TEXT${plus})`);
         await base.ecrire(`INSERT INTO "${table}" ("${colonne}", donnee) VALUES (?, ?)`, id, `${id}-${table}`);
       }
-      // Un jeton en cours de Better Auth (un défi de double authentification), que seule une restauration ferme.
-      await base.executer('CREATE TABLE IF NOT EXISTS verification (identifier TEXT, value TEXT)');
-      await base.ecrire("INSERT INTO verification (identifier, value) VALUES (?, ?)", `defi-${id}`, id);
+      // Les tables des lignes par le compte, comme dans la console : l'effacement en ligne les parcourt toutes.
+      for (const t of ['usage_agent (agent TEXT, jour TEXT)', 'admin_clone_relance (titulaire TEXT)', 'clone_code (courriel TEXT, empreinte TEXT)'])
+        await base.executer(`CREATE TABLE IF NOT EXISTS ${t}`);
+      // Un jeton en cours de Better Auth (un défi de double authentification) : il part avec le compte, et à une restauration.
+      await base.executer("CREATE TABLE IF NOT EXISTS verification (id TEXT, identifier TEXT, value TEXT)");
+      await base.ecrire("INSERT INTO verification (id, identifier, value) VALUES (?, ?, ?)", `v-${id}`, `defi-${id}`, id);
       return json(200, { id });
     }
     if (url.pathname === "/compte") {

@@ -108,10 +108,10 @@ describe("avec Litestream : les écritures confirmées et le registre d'effaceme
     assert.ok(o.cible, JSON.stringify(o));
     const s = await b.demarrer({ service: "restauration", attendreSante: false });
     assert.equal((await s.fini).code, 0, s.journal());
-    // Le registre rejoué (Ondine), puis toutes les sessions fermées (celle de Paul) et tous les jetons (deux : le registre
-    // n'efface pas les jetons d'Ondine) avant la lignée neuve.
+    // Le registre rejoué (Ondine, son jeton compris depuis le point 3 du lot 4), puis toutes les sessions fermées (celle de
+    // Paul) et tous les jetons (celui de Paul) avant la lignée neuve.
     const fin = finDuService(s, "restauration");
-    assert.deepEqual([fin?.effacees, fin?.sessions, fin?.jetons], [1, 1, 2], s.journal());
+    assert.deepEqual([fin?.effacees, fin?.sessions, fin?.jetons], [1, 1, 1], s.journal());
     await b.harnais("terminer");
     const p2 = await b.demarrer({ env });
     // La lignée neuve est écrite sans Ondine : au démarrage qui suit, le rejeu ne trouve plus rien à effacer.
