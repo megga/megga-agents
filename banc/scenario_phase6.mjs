@@ -7,7 +7,9 @@
 //
 // Les étapes : activer (M1, le premier réveil), confirmations (M2), export (M5, puis la restauration depuis lui), gel (M1, le
 // réveil après un gel), remplacer (M7 : un déploiement « remplacer » pendant des révocations ; il compose et lance lui-même
-// wrangler, sur BANC_CONFIG, la configuration du banc vérifiée, avec l'étiquette BANC_TAG).
+// wrangler, sur BANC_CONFIG, la configuration du banc vérifiée, avec l'étiquette BANC_TAG) ; neon puis m6 (M6, décision 1 de
+// Julien : la console remise sur une branche Neon d'essai du projet megga-console, schéma seul, son adresse dans BANC_NEON ; la
+// migration, le retour arrière, une seconde migration).
 // Le fichier des secrets (0600, en JSON) porte ADMIN_TOKEN et BETTER_AUTH_SECRET ; la clé privée d'essai est celle du banc (857c3cc2880836dd), jamais celle
 // de la production. Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes, des statuts.
 
@@ -17,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Appareil, codeDe, compteEssai, exiger, pause } from "../console/amorce/test/image/vraie-console.mjs";
+import { nouvelleCle } from "../console/migration/essais/cle.ts";
 
 const [URL_BANC, FICHIER_SECRETS, CLE_PRIVEE, SORTIE, ...ETAPES] = process.argv.slice(2);
 if (!URL_BANC || !FICHIER_SECRETS || !CLE_PRIVEE || !SORTIE || !ETAPES.length) {
@@ -341,7 +344,205 @@ const etapes = {
     noter("remplacer", "bilan", bilan);
     if (bilan.acquittees_perdues || bilan.illisibles || !servieApres) throw new Error(`M7 : ${JSON.stringify(bilan)}${servieApres ? "" : ", la console neuve n'a pas annoncé l'étiquette"}`);
   },
+
+  /** M6, d'abord : la console du banc remise sur la branche Neon d'essai (son adresse rangée dans l'objet, D9). */
+  async neon() {
+    const { url } = neonM6();
+    const s = await admin("/secrets", { methode: "PUT", corps: { DATABASE_URL: url } });
+    noter("neon", "secrets", { statut: s.statut, reponse: Buffer.isBuffer(s.corps) ? s.corps.toString("utf8").slice(0, 80) : s.corps });
+    if (s.statut !== 200) throw new Error(`secrets : ${s.statut} ${JSON.stringify(s.corps)}`);
+    await gelerEtAttendre("banc : M6, repartir sur Neon");
+    const r = await admin("/base/repartir-sur-neon", { methode: "POST" });
+    noter("neon", "repartir", { statut: r.statut, corps: r.corps });
+    if (r.statut !== 200 || r.corps?.neon !== true) throw new Error(`repartir sur Neon : ${r.statut}`);
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler");
+    noter("neon", "jusqu_a_la_sante", await attendreSante());
+    const base = await admin("/base");
+    noter("neon", "base", { active: base.corps?.recopie?.active ?? null, lignee: base.corps?.recopie?.lignee ?? null });
+    if (base.corps?.recopie?.active !== false) throw new Error("la console n'est pas sur Neon");
+  },
+
+  /**
+   * M6 : la migration depuis la vraie branche Neon d'essai, puis le retour arrière, puis une seconde migration (la console du
+   * banc finit sur l'option B, gelée : décision 2). Les mêmes constats que l'essai 5 (sessions-migrees.mjs), sur la plateforme.
+   */
+  async m6() {
+    const neon = neonM6();
+    // 1. Sur Neon : un superadmin, sa double authentification, sa clé, des sessions ouvertes et une révoquée ; un second membre.
+    const { A, a1, totpURI } = await superadmin("m6");
+    const options = exiger(await a1.appeler("/api/auth/passkey/generate-register-options"), 200, "options de la clé");
+    const cle = nouvelleCle(options.rp?.id ?? new URL(URL_BANC).hostname, URL_BANC);
+    exiger(await a1.appeler("/api/auth/passkey/verify-registration", { corps: { response: cle.inscription(options.challenge), name: "Essai M6" } }), 200, "clé posée");
+    const a2 = await appareil(A, totpURI, "m6-a2");
+    const a3 = await parCle(cle, "m6-a3");
+    const a4 = await appareil(A, totpURI, "m6-a4");
+    exiger(await a1.appeler("/api/auth/revoke-session", { corps: { token: (await a4.session()).token } }), 200, "révocation de a4");
+    const B = compteEssai("m6-chef");
+    const invB = exiger(await admin("/inviter", { methode: "POST", corps: { courriel: B.courriel } }), 200, "inviter B");
+    const jetonB = invB.lien.split("/").at(-1);
+    const b1 = new Appareil(URL_BANC, "m6-b1");
+    exiger(await b1.appeler("/api/auth/sign-up/email", { corps: { name: B.nom, email: B.courriel, password: B.motDePasse }, entetes: { "x-megga-invitation-token": jetonB } }), 200, "inscription de B");
+    exiger(await b1.appeler("/api/admin/invitation", { corps: { jeton: jetonB } }), 200, "B rejoint");
+    const surNeon = await vivantes({ a1, a2, a3, a4, b1 });
+    noter("m6", "sur_neon", surNeon);
+    if (!(surNeon.a1 && surNeon.a2 && surNeon.a3 && !surNeon.a4 && surNeon.b1)) throw new Error("sur Neon : sessions inattendues");
+    const journalAvant = Number(sql(neon, "SELECT coalesce(max(id), 0) FROM admin_journal"));
+
+    // 2. La migration : le gel, le droit d'écriture retiré (ADR-018), la copie, la vérification, la bascule ; puis le dégel.
+    await gelerEtAttendre("banc : M6, la migration");
+    lectureSeule(neon, true);
+    noter("m6", "migration", await mener("migrer", "basculee"));
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler après la bascule");
+    noter("m6", "apres_la_bascule_jusqu_a_la_sante", await attendreSante());
+    const sousB = await vivantes({ a1, a2, a3, a4, b1 });
+    noter("m6", "sous_l_option_b", sousB);
+    if (!(sousB.a1 && sousB.a2 && sousB.a3 && !sousB.a4 && sousB.b1)) throw new Error("sous l'option B : les sessions ouvertes sur Neon doivent rester valables, la révoquée refusée");
+    const a5 = await appareil(A, totpURI, "m6-a5");
+    const a6 = await parCle(cle, "m6-a6");
+    if (!(await a5.session()) || !(await a6.session())) throw new Error("sous l'option B : le code ou la clé posés sur Neon ne servent pas");
+    let t = performance.now();
+    exiger(await a1.appeler("/api/auth/revoke-session", { corps: { token: (await a2.session()).token } }), 200, "révocation de a2 sous l'option B");
+    noter("m6", "revocation_sous_l_option_b_ms", Math.round(performance.now() - t));
+    const C = compteEssai("m6-neuf");
+    const invC = exiger(await admin("/inviter", { methode: "POST", corps: { courriel: C.courriel } }), 200, "inviter C");
+    exiger(await new Appareil(URL_BANC, "m6-c1").appeler("/api/auth/sign-up/email", { corps: { name: C.nom, email: C.courriel, password: C.motDePasse }, entetes: { "x-megga-invitation-token": invC.lien.split("/").at(-1) } }), 200, "inscription de C sous l'option B");
+    const baseB = await admin("/base");
+    noter("m6", "base_sous_l_option_b", { active: baseB.corps?.recopie?.active ?? null, sli: baseB.corps?.sli ?? null, alertes: (baseB.corps?.alertes ?? []).map((a) => a.quoi) });
+
+    // 3. Le retour arrière : le gel, le droit rendu, la base de l'option B ramenée dans la branche.
+    await gelerEtAttendre("banc : M6, le retour arrière");
+    lectureSeule(neon, false);
+    noter("m6", "retour", await mener("revenir", "revenue"));
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler après le retour");
+    noter("m6", "apres_le_retour_jusqu_a_la_sante", await attendreSante());
+    const revenues = await vivantes({ a1, a2, a3, a4, a5, a6, b1 });
+    noter("m6", "de_retour_sur_neon", revenues);
+    if (!(revenues.a1 && !revenues.a2 && revenues.a3 && !revenues.a4 && revenues.a5 && revenues.a6 && revenues.b1)) throw new Error("de retour sur Neon : la révocation faite sous l'option B doit tenir, les sessions ouvertes sous l'option B vivre");
+    const c2 = await new Appareil(URL_BANC, "m6-c2").appeler("/api/auth/sign-in/email", { corps: { email: C.courriel, password: C.motDePasse } });
+    noter("m6", "compte_ne_sous_l_option_b_sur_neon", c2.statut);
+    if (c2.statut !== 200) throw new Error(`le compte né sous l'option B ne se connecte pas sur Neon (${c2.statut})`);
+    const a7 = await parCle(cle, "m6-a7");
+    if (!(await a7.session())) throw new Error("de retour sur Neon : la clé ne sert pas");
+    exiger(await admin("/inviter", { methode: "POST", corps: { courriel: compteEssai("m6-apres").courriel } }), 200, "invitation après le retour");
+    const ids = sql(neon, "SELECT id FROM admin_journal ORDER BY id").split("\n").filter(Boolean).map(Number);
+    const journal = { avant: journalAvant, lignes: ids.length, uniques: new Set(ids).size === ids.length, dernier: ids.at(-1) };
+    noter("m6", "journal_sur_neon", journal);
+    if (!journal.uniques || !(journal.dernier > journalAvant)) throw new Error("le journal ne reprend pas au-dessus des numéros écrits sous l'option B");
+
+    // 4. Une seconde migration : la console du banc finit sur l'option B, gelée (décision 2), la branche en lecture seule.
+    await gelerEtAttendre("banc : M6, la seconde migration");
+    lectureSeule(neon, true);
+    noter("m6", "seconde_migration", await mener("migrer", "basculee"));
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler après la seconde bascule");
+    noter("m6", "apres_la_seconde_bascule_jusqu_a_la_sante", await attendreSante());
+    const fin = await vivantes({ a1, a3, a5, a6, a7, b1, a2, a4 });
+    noter("m6", "apres_la_seconde_bascule", fin);
+    if (!(fin.a1 && fin.a3 && fin.a5 && fin.a6 && fin.a7 && fin.b1 && !fin.a2 && !fin.a4)) throw new Error("après la seconde bascule : sessions inattendues");
+    await gelerEtAttendre("banc : gardée gelée jusqu'au lot 8 (décision 2)");
+    const finale = await admin("/base");
+    noter("m6", "etat_final", { active: finale.corps?.recopie?.active ?? null, gel: !!finale.corps?.gel, conteneur: finale.corps?.conteneur ?? null, alertes: (finale.corps?.alertes ?? []).map((a) => a.quoi) });
+  },
 };
+
+/**
+ * L'adresse directe de la branche Neon d'essai de M6 (BANC_NEON : son fichier, 0600, rangé par Julien en saisie masquée), lue
+ * sans jamais l'afficher. Refusée si elle passe par le regroupement, ou si son hôte ou son mot de passe est celui d'une adresse
+ * Neon d'un .env.local (la production) : la branche a son propre mot de passe.
+ */
+let neonLue = null;
+function neonM6() {
+  if (neonLue) return neonLue;
+  const fichier = process.env.BANC_NEON;
+  if (!fichier) throw new Error("BANC_NEON : le fichier de l'adresse de la branche Neon d'essai");
+  const url = readFileSync(fichier, "utf8").trim();
+  const u = new URL(url);
+  if (!/^postgres(ql)?:$/.test(u.protocol) || !u.hostname.endsWith(".neon.tech") || u.hostname.includes("-pooler")) throw new Error("refus : une adresse directe de Neon est attendue (sans « -pooler »)");
+  // Le dépôt principal aussi : un worktree n'a pas de .env.local.
+  const principal = dirname(spawnSync("git", ["-C", RACINE, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" }).stdout.trim());
+  for (const f of [join(RACINE, ".env.local"), join(RACINE, "console", ".env.local"), join(principal, ".env.local"), join(principal, "console", ".env.local")]) {
+    let texte = "";
+    try {
+      texte = readFileSync(f, "utf8");
+    } catch {
+      continue;
+    }
+    for (const m of texte.match(/postgres(?:ql)?:\/\/[^\s"']+/g) ?? []) {
+      let p;
+      try {
+        p = new URL(m);
+      } catch {
+        continue;
+      }
+      if (p.hostname.replace("-pooler", "") === u.hostname || (p.password && p.password === u.password)) throw new Error("refus : l'hôte ou le mot de passe est celui d'une base de .env.local");
+    }
+  }
+  neonLue = { url, base: decodeURIComponent(u.pathname.slice(1)), u };
+  return neonLue;
+}
+
+/** Une requête SQL sur la branche, par psql : l'adresse par l'environnement, jamais en argument ni à l'écran. */
+function sql(neon, requete) {
+  const { u } = neon;
+  const p = spawnSync("psql", ["-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", requete], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, PGHOST: u.hostname, PGPORT: u.port || "5432", PGUSER: decodeURIComponent(u.username), PGPASSWORD: decodeURIComponent(u.password), PGDATABASE: neon.base, PGSSLMODE: "require", PGCHANNELBINDING: "require", PGCONNECT_TIMEOUT: "30" },
+  });
+  if (p.status !== 0) throw new Error(`psql : code ${p.status} (${String(p.stderr).replaceAll(u.password, "***").slice(0, 200)})`);
+  return p.stdout.trim();
+}
+
+/** Le droit d'écriture de la base de la branche retiré (ADR-018) ou rendu ; les sessions du rôle fermées. */
+function lectureSeule(neon, oui) {
+  const nom = `"${neon.base.replaceAll('"', '""')}"`;
+  sql(neon, oui ? `ALTER DATABASE ${nom} SET default_transaction_read_only = on` : `ALTER DATABASE ${nom} RESET default_transaction_read_only`);
+  sql(neon, "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid() AND backend_type = 'client backend'");
+}
+
+/** Le gel d'une personne, puis l'arrêt du conteneur (l'arrêt doux de la porte). */
+async function gelerEtAttendre(raison) {
+  exiger(await admin("/base/geler", { methode: "POST", corps: { raison } }), 200, "geler");
+  const t0 = Date.now();
+  while ((await admin("/base")).corps?.conteneur !== false) {
+    if (Date.now() - t0 > 180_000) throw new Error("le conteneur tourne encore 3 minutes après le gel");
+    await pause(2000);
+  }
+}
+
+/**
+ * Lance la migration ou le retour, puis suit l'objet jusqu'à l'étape attendue (basculee, revenue) ou l'échec. Rend les durées
+ * de chaque étape vue et les comptes rendus du service, sans secret.
+ */
+async function mener(action, attendue) {
+  const t0 = Date.now();
+  const r = await admin(`/base/${action}`, { methode: "POST" });
+  if (r.statut !== 200) throw new Error(`${action} : ${r.statut} ${JSON.stringify(r.corps)}`);
+  const etapes = [];
+  let m = null;
+  for (;;) {
+    await pause(3000);
+    m = (await admin("/base")).corps?.recopie?.migration ?? null;
+    if (m?.etape && etapes.at(-1)?.etape !== m.etape) etapes.push({ etape: m.etape, a_ms: Date.now() - t0 });
+    if (m?.etape === attendue || m?.etape === "echec") break;
+    if (Date.now() - t0 > 1_200_000) throw new Error(`${action} : pas fini en 20 minutes (étape ${m?.etape})`);
+  }
+  const propre = (x) => (x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !/secret|cle|url|adresse/i.test(k))) : x);
+  const bilan = { ms: Date.now() - t0, etapes, copie: propre(m.copie), verification: propre(m.verification), retour: propre(m.retour), raison: m.raison ?? null };
+  if (m.etape === "echec") throw new Error(`${action} : échec à l'étape ${m.echouee_a} (${m.raison})`);
+  return bilan;
+}
+
+async function vivantes(appareils) {
+  const v = {};
+  for (const [nom, a] of Object.entries(appareils)) v[nom] = !!(await a.session());
+  return v;
+}
+
+async function parCle(cle, nom) {
+  const a = new Appareil(URL_BANC, nom);
+  const o = exiger(await a.appeler("/api/auth/passkey/generate-authenticate-options"), 200, `options ${nom}`);
+  exiger(await a.appeler("/api/auth/passkey/verify-authentication", { corps: { response: cle.assertion(o.challenge) } }), 200, `clé ${nom}`);
+  return a;
+}
 
 for (const e of ETAPES) {
   if (!etapes[e]) throw new Error(`étape inconnue : ${e}`);

@@ -12,7 +12,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "megga-console-banc",
-  // L'entrée du banc : le Worker de la console tel quel, plus la route « activer » (src/banc.js), jamais en production.
+  // L'entrée du banc : le Worker de la console tel quel, plus les routes « activer » et « repartir-sur-neon » (src/banc.js),
+  // jamais en production.
   "main": "src/banc.js",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },

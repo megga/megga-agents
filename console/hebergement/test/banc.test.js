@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { AgentEurope } from "../../../porte/src/agent.js";
+import { EtatRecopie } from "../../../porte/src/recopie.js";
 import Banc, { ConsoleConteneur as ConsoleDuBanc } from "../src/banc.js";
 import { ConsoleConteneur } from "../src/index.js";
 import { ADMIN } from "./outils.js";
@@ -25,6 +26,11 @@ function espace(reponse = { active: true, deja: false }) {
               appels.activer++;
               if (reponse instanceof Error) throw reponse;
               return reponse;
+            },
+            async repartirSurNeon() {
+              appels.neon = (appels.neon ?? 0) + 1;
+              if (reponse instanceof Error) throw reponse;
+              return { neon: true };
             },
           };
         },
@@ -104,4 +110,69 @@ test("la méthode du banc garde elle-même : une adresse Neon, le gel, une conso
   await assert.rejects(activer.call(objet({ env: { CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console" } })), /se migre/);
   await assert.rejects(activer.call(objet({ gel: { depuis: 1 } })), /gelée/);
   assert.deepEqual(await activer.call(objet({ active: true })), { active: true, deja: true }, "aucun redémarrage pour rien");
+});
+
+const NEON = "https://megga-console-banc.api-963.workers.dev/admin/console/base/repartir-sur-neon";
+
+test("repartir sur Neon : le jeton, POST, jamais avec CONSOLE_BASE_URL ; sinon la méthode de l'objet", async () => {
+  const CONSOLE = espace();
+  assert.equal((await poster({ CONSOLE, ADMIN_TOKEN: ADMIN }, { url: NEON, jeton: "un-autre" })).status, 401);
+  assert.equal((await poster({ CONSOLE, ADMIN_TOKEN: ADMIN }, { url: NEON, methode: "GET" })).status, 405);
+  assert.equal((await poster({ CONSOLE, ADMIN_TOKEN: ADMIN, CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/c" }, { url: NEON })).status, 409);
+  assert.equal(CONSOLE.appels.neon, undefined);
+  const r = await poster({ CONSOLE, ADMIN_TOKEN: ADMIN }, { url: NEON });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { neon: true });
+  assert.equal(CONSOLE.appels.neon, 1);
+  assert.equal(CONSOLE.appels.activer, 0, "jamais activer à la place");
+});
+
+/** Un stockage en mémoire, et un objet de la console du banc autour (seulement ce que repartirSurNeon lit). */
+function objetBanc({ env = {}, gel = { depuis: 1, restauration: false }, running = false, secrets = { DATABASE_URL: "postgres://u:p@ep-x.eu-central-1.aws.neon.tech/neondb" }, recopie = null } = {}) {
+  const donnees = new Map(Object.entries({ gel, secrets, ...(recopie ? { recopie } : {}) }).filter(([, v]) => v != null));
+  const stockage = { async get(k) { return donnees.get(k); }, async put(k, v) { donnees.set(k, structuredClone(v)); }, async delete(k) { donnees.delete(k); } };
+  const audit = [];
+  const o = Object.create(ConsoleDuBanc.prototype);
+  Object.assign(o, { env, ctx: { storage: stockage, container: { running } }, auditer: async (a, r) => audit.push([a, r]) });
+  o.recopie = () => (o.etatRecopie ??= new EtatRecopie(stockage));
+  return { o, donnees, audit };
+}
+
+const ACTIVE = { active: true, incarnation: "inc", inscrite: true, lignee: 3, source: null, temoins: { 1: 4, 3: 12 }, lignees: { 1: { ouverte: 1, fermee: 2 }, 3: { ouverte: 3, fermee: null } }, niveaux: {}, bail: null, retires: [] };
+
+test("repartir sur Neon : ses gardes (production, gel, conteneur, adresse, migration ou restauration en cours)", async () => {
+  await assert.rejects(objetBanc({ env: { CONSOLE_BASE_URL: "postgres://u:p@h/c" }, recopie: ACTIVE }).o.repartirSurNeon(), /production/);
+  await assert.rejects(objetBanc({ gel: null, recopie: ACTIVE }).o.repartirSurNeon(), /geler d'abord/);
+  await assert.rejects(objetBanc({ gel: { depuis: 1, restauration: true }, recopie: ACTIVE }).o.repartirSurNeon(), /geler d'abord/, "le gel d'une restauration ne compte pas");
+  await assert.rejects(objetBanc({ running: true, recopie: ACTIVE }).o.repartirSurNeon(), /tourne encore/);
+  await assert.rejects(objetBanc({ secrets: {}, recopie: ACTIVE }).o.repartirSurNeon(), /aucune adresse Neon/);
+  await assert.rejects(objetBanc({ recopie: { ...ACTIVE, migration: { etape: "copie" } } }).o.repartirSurNeon(), /migration est en cours/);
+  await assert.rejects(objetBanc({ recopie: { ...ACTIVE, restauration: { etape: "service" } } }).o.repartirSurNeon(), /restauration est en cours/);
+  const { o, donnees } = objetBanc({ recopie: { ...ACTIVE, active: false } });
+  assert.deepEqual(await o.repartirSurNeon(), { neon: true, deja: true });
+  assert.equal(donnees.get("recopie").active, false);
+});
+
+test("repartir sur Neon : comme la fin d'un retour arrière, la lignée de l'option B abandonnée, une lignée neuve et vide", async () => {
+  const { o, donnees, audit } = objetBanc({ recopie: ACTIVE });
+  const r = await o.repartirSurNeon();
+  assert.deepEqual(r, { neon: true, abandonnee: 3, lignee: 4 });
+  const e = donnees.get("recopie");
+  assert.equal(e.active, false);
+  assert.equal(e.lignee, 4);
+  assert.equal(e.temoins[4], 0);
+  assert.equal(e.temoins[3], 12, "la lignée abandonnée garde son témoin pour la fenêtre de restauration");
+  assert.ok(e.abandonnees.some((a) => a.lignee === 3));
+  assert.ok(e.lignees[3].fermee, "fermée");
+  assert.deepEqual(e.lignees[4], { ouverte: null, fermee: null });
+  assert.equal(e.incarnation, "inc", "la même incarnation : la migration ouvrira la lignée 4");
+  assert.equal(audit.length, 1);
+  // Puis la migration s'ouvre sur cette lignée neuve (porte/src/recopie.js, ouvrirMigration).
+  const m = await o.recopie().ouvrirMigration({ proprietaire: "console" });
+  assert.equal(m.lignee, 4);
+});
+
+test("la production n'a jamais repartirSurNeon", () => {
+  assert.equal(ConsoleConteneur.prototype.repartirSurNeon, undefined);
+  assert.equal(typeof ConsoleDuBanc.prototype.repartirSurNeon, "function");
 });
