@@ -6,8 +6,9 @@
 //     <sortie.json> <étape>...
 //
 // Les étapes : activer (M1, le premier réveil), confirmations (M2), export (M5, puis la restauration depuis lui), gel (M1, le
-// réveil après un gel), remplacer (M7 : un déploiement « remplacer » pendant des révocations ; il lance lui-même wrangler).
-// Le fichier des secrets (0600) porte ADMIN_TOKEN ; la clé privée d'essai est celle du banc (857c3cc2880836dd), jamais celle
+// réveil après un gel), remplacer (M7 : un déploiement « remplacer » pendant des révocations ; il compose et lance lui-même
+// wrangler, sur BANC_CONFIG, la configuration du banc vérifiée, avec l'étiquette BANC_TAG).
+// Le fichier des secrets (0600, en JSON) porte ADMIN_TOKEN et BETTER_AUTH_SECRET ; la clé privée d'essai est celle du banc (857c3cc2880836dd), jamais celle
 // de la production. Rien ne sort qu'on ne puisse publier : des étapes, des durées, des comptes, des statuts.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -22,12 +23,16 @@ if (!URL_BANC || !FICHIER_SECRETS || !CLE_PRIVEE || !SORTIE || !ETAPES.length) {
   console.error("usage : scenario_phase6.mjs <url du banc> <fichier des secrets> <clé privée d'essai> <sortie.json> <étape>...");
   process.exit(2);
 }
-if (!/^https:\/\/megga-console-banc\./.test(URL_BANC)) throw new Error("refus : ce scénario ne vise que la console du banc");
+if (URL_BANC !== "https://megga-console-banc.api-963.workers.dev") throw new Error("refus : ce scénario ne vise que la console du banc");
 if (process.env.ESSAI_URL_PUBLIQUE !== URL_BANC) throw new Error("ESSAI_URL_PUBLIQUE doit être l'adresse du banc (l'origine des appels)");
 if (/b408f8cacc965149/.test(CLE_PRIVEE)) throw new Error("refus : la clé privée de la production");
-// Le compte d'essai (fabriqué) se range à côté de la sortie : jamais dans le dépôt.
-if (resolve(SORTIE).startsWith(resolve(dirname(fileURLToPath(import.meta.url)), ".."))) throw new Error("refus : la sortie va dans un dossier temporaire, hors du dépôt");
-const ADMIN = /^ADMIN_TOKEN=(.+)$/m.exec(readFileSync(FICHIER_SECRETS, "utf8"))?.[1]?.trim();
+// La sortie et le compte d'essai (fabriqué) vont hors de tout dépôt git.
+if (spawnSync("git", ["-C", dirname(resolve(SORTIE)), "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout.trim() === "true") throw new Error("refus : la sortie va hors de tout dépôt git");
+// Le compte d'essai du banc (son mot de passe, son secret d'application) : à côté des secrets du banc, jamais dans un dépôt.
+const FICHIER_COMPTE = join(dirname(resolve(FICHIER_SECRETS)), "compte.json");
+// Les secrets en JSON : wrangler (--secrets-file) ne les remplace jamais par des variables du shell, comme il le fait d'un
+// fichier .env (lu dans wrangler 4.162.0).
+const ADMIN = JSON.parse(readFileSync(FICHIER_SECRETS, "utf8")).ADMIN_TOKEN;
 if (!ADMIN) throw new Error("ADMIN_TOKEN absent du fichier des secrets");
 const RACINE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PYTHON = process.env.MEGGA_PYTHON || join(RACINE, ".venv", "bin", "python");
@@ -133,7 +138,8 @@ const etapes = {
     noter("activer", "activer", { statut: r.statut, ms: Date.now() - t0, corps: r.corps });
     noter("activer", "jusqu_a_la_sante", await attendreSante());
     const base = await admin("/base");
-    noter("activer", "base", { active: base.corps?.recopie?.active ?? null, lignee: base.corps?.recopie?.lignee ?? null, protocoles: base.corps?.versions?.protocoles ?? null });
+    noter("activer", "base", { active: base.corps?.recopie?.active ?? null, lignee: base.corps?.recopie?.lignee ?? null, protocole: base.corps?.versions?.protocole ?? null });
+    if (r.statut !== 200 || r.corps?.deja !== false) throw new Error("activer : une console neuve attendue (deja: false)");
   },
 
   /** M2 : le coût d'une confirmation sur la plateforme ; les mêmes appels, confirmés ou non. */
@@ -168,21 +174,25 @@ const etapes = {
     noter("confirmations", "revocation_confirmee_ms", quantiles(revocations));
     const vivantes = (await Promise.all(sessions.map((a) => a.session()))).filter(Boolean).length;
     noter("confirmations", "sessions_revoquees_encore_vivantes", vivantes);
+    if (vivantes) throw new Error(`${vivantes} session(s) révoquée(s) encore vivante(s)`);
     const base = await admin("/base");
-    noter("confirmations", "base", { ecart: base.corps?.base_sli ?? base.corps?.ecart ?? null, alertes: (base.corps?.alertes ?? []).length });
-    writeFileSync(join(dirname(SORTIE), ".banc-compte.json"), JSON.stringify({ courriel: A.courriel, motDePasse: A.motDePasse, totpURI }), { mode: 0o600 });
+    noter("confirmations", "base", { sli: base.corps?.sli ?? null, alertes: (base.corps?.alertes ?? []).length });
+    writeFileSync(FICHIER_COMPTE, JSON.stringify({ courriel: A.courriel, motDePasse: A.motDePasse, totpURI }), { mode: 0o600 });
   },
 
   /** M5 : un export, puis une restauration depuis lui (la clé de données ouverte ici, par la clé privée d'essai du banc). */
   async export() {
-    const compte = JSON.parse(readFileSync(join(dirname(SORTIE), ".banc-compte.json"), "utf8"));
+    const compte = JSON.parse(readFileSync(FICHIER_COMPTE, "utf8"));
     const avant = await appareil(compte, compte.totpURI, "m5-avant");
     let t0 = Date.now();
     const e = await admin("/base/exporter", { methode: "POST", corps: { genre: "quotidien" } });
     noter("export", "exporter", { statut: e.statut, ms: Date.now() - t0, octets: e.corps?.octets ?? null, lignes: e.corps?.lignes ?? null });
+    if (e.statut !== 200) throw new Error(`exporter : ${e.statut}`);
     const liste = await admin("/base/exports");
-    const dernier = [...(liste.corps?.exports ?? [])].sort((a, b) => a.quand.localeCompare(b.quand)).at(-1);
-    if (!dernier) throw new Error("aucun export listé");
+    // L'export qu'on vient de faire, pas le plus récent de la liste (la veille en fait aussi).
+    const nom = String(e.corps?.cle ?? "").split("/").at(-1);
+    const dernier = (liste.corps?.exports ?? []).find((x) => nom && x.cle.endsWith(`/${nom}`));
+    if (!dernier) throw new Error("l'export fait n'est pas listé");
     const entete = await admin(`/base/exports/${dernier.cle}`);
     if (entete.statut !== 200) throw new Error(`en-tête : ${entete.statut}`);
     const dossier = mkdtempSync(join(tmpdir(), "banc-entete-"));
@@ -196,14 +206,21 @@ const etapes = {
       rmSync(dossier, { recursive: true, force: true });
     }
     if (!/^[0-9a-f]{64}$/.test(donnees)) throw new Error("clé de données illisible");
-    // Une écriture après l'export : la restauration ne la ramène pas (elle revient à l'instant de l'export).
+    // Après l'export : une session, et une écriture durable (un compte invité), qui ne doivent pas revenir.
     const apres = await appareil(compte, compte.totpURI, "m5-apres");
+    const C = compteEssai("apres-export");
+    const invC = await admin("/inviter", { methode: "POST", corps: { courriel: C.courriel } });
+    exiger(await new Appareil(URL_BANC, "m5-c").appeler("/api/auth/sign-up/email", { corps: { name: C.nom, email: C.courriel, password: C.motDePasse }, entetes: { "x-megga-invitation-token": invC.corps.lien.split("/").at(-1) } }), 200, "compte d'après l'export");
     t0 = Date.now();
     const r = await admin("/base/restaurer", { methode: "POST", corps: { export: dernier.cle, cle_donnees: donnees } });
     noter("export", "restaurer", { statut: r.statut, ms: Date.now() - t0, corps: r.statut === 200 ? Object.fromEntries(Object.entries(r.corps).filter(([k]) => !/cle|secret/i.test(k))) : r.corps });
     noter("export", "jusqu_a_la_sante", await attendreSante());
     const restees = { avant: !!(await avant.session()), apres: !!(await apres.session()) };
     noter("export", "sessions_apres_la_restauration", restees);
+    if (restees.avant || restees.apres) throw new Error("une session a survécu à la restauration");
+    const c2 = await new Appareil(URL_BANC, "m5-c2").appeler("/api/auth/sign-in/email", { corps: { email: C.courriel, password: C.motDePasse } });
+    noter("export", "compte_d_apres_l_export_absent", c2.statut === 401);
+    if (c2.statut !== 401) throw new Error(`le compte né après l'export est revenu (${c2.statut})`);
     const encore = await appareil(compte, compte.totpURI, "m5-encore");
     noter("export", "connexion_apres_la_restauration", !!(await encore.session()));
   },
@@ -222,67 +239,107 @@ const etapes = {
 
   /** M7 : un déploiement « remplacer » (une image changée) pendant des révocations confirmées. */
   async remplacer() {
-    const compte = JSON.parse(readFileSync(join(dirname(SORTIE), ".banc-compte.json"), "utf8"));
-    const garde = await appareil(compte, compte.totpURI, "m7-garde");
-    const cibles = [];
-    for (let i = 0; i < 60; i++) cibles.push(await appareil(compte, compte.totpURI, `m7-${i}`));
-    noter("remplacer", "sessions_preparees", cibles.length);
-    const commande = process.env.BANC_DEPLOYER;
-    // L'étiquette du déploiement (--tag) : la console neuve l'annonce comme révision ; l'ancienne garde la sienne.
+    const compte = JSON.parse(readFileSync(FICHIER_COMPTE, "utf8"));
+    // Le déploiement, composé ici : la configuration du banc seulement (son nom vérifié dans le fichier), jamais celle de la
+    // production ; les secrets du banc en JSON ; un environnement sans jeton ni secret hérité du shell.
+    const config = process.env.BANC_CONFIG;
     const etiquette = process.env.BANC_TAG;
-    if (!commande || !etiquette) throw new Error("BANC_DEPLOYER et BANC_TAG : la commande du déploiement « remplacer » et son étiquette");
-    noter("remplacer", "revision_avant", (await sante()).corps?.revision ?? null);
+    if (!config || !etiquette) throw new Error("BANC_CONFIG et BANC_TAG : la configuration du banc à déployer, et l'étiquette du déploiement");
+    const texteConfig = readFileSync(config, "utf8");
+    if (!/"name":\s*"megga-console-banc"/.test(texteConfig) || /megga\.ai"|"routes"|megga-recopies-eu|megga-exports-eu/.test(texteConfig)) throw new Error("refus : BANC_CONFIG n'est pas la configuration du banc");
+    const revisionAvant = (await sante()).corps?.revision ?? null;
+    noter("remplacer", "revision_avant", revisionAvant);
+    if (etiquette === revisionAvant) throw new Error("BANC_TAG doit différer de la révision en service");
+    const garde = await appareil(compte, compte.totpURI, "m7-garde");
+    // Toutes les sessions et leurs jetons, lus avant le déploiement.
+    const cibles = [];
+    for (let i = 0; i < 60; i++) {
+      const a = await appareil(compte, compte.totpURI, `m7-${i}`);
+      cibles.push({ a, jeton: (await a.session()).token });
+    }
+    noter("remplacer", "sessions_preparees", cibles.length);
+    const journalDeploiement = join(dirname(resolve(SORTIE)), `deploiement-${etiquette}.log`);
     const t0 = Date.now();
-    const deploiement = spawn("/bin/sh", ["-c", commande], { stdio: ["ignore", "ignore", "ignore"] });
+    const deploiement = spawn("npx", ["wrangler", "deploy", "-c", config, "--containers-rollout", "immediate", "--tag", etiquette, "--secrets-file", resolve(FICHIER_SECRETS)], {
+      cwd: dirname(resolve(config)),
+      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const sortieDeploiement = [];
+    deploiement.stdout.on("data", (m) => sortieDeploiement.push(m));
+    deploiement.stderr.on("data", (m) => sortieDeploiement.push(m));
     let fin = null;
-    deploiement.on("exit", (code) => (fin = { code, ms: Date.now() - t0 }));
+    deploiement.on("error", (e) => (fin = { code: `erreur ${e.code ?? e.name}`, ms: Date.now() - t0 }));
+    deploiement.on("exit", (code) => (fin ??= { code, ms: Date.now() - t0 }));
     const essais = [];
-    let i = 0;
-    // Une révocation toutes les 2,5 s, pendant le déploiement puis jusqu'à ce que la console neuve serve.
+    const etats = [];
     let servieApres = null;
-    while (i < cibles.length) {
-      const a = cibles[i++];
-      const jeton = (await a.session().catch(() => null))?.token ?? null;
+    // Une révocation toutes les 2,5 s, pendant le déploiement puis jusqu'à ce que la console neuve serve ; l'état de l'objet relevé
+    // à chaque tour (sa version, son étiquette, le démarrage de l'amorce).
+    for (const [i, { jeton }] of cibles.entries()) {
       const t = Date.now();
       let r;
       try {
-        r = jeton ? await garde.appeler("/api/auth/revoke-session", { corps: { token: jeton } }) : { statut: "sans session" };
+        r = await garde.appeler("/api/auth/revoke-session", { corps: { token: jeton } });
       } catch (e) {
         r = { statut: `réseau ${e?.cause?.code ?? e?.name}` };
       }
-      essais.push({ i: i - 1, a: t - t0, statut: r.statut, ms: Date.now() - t, revision: null });
+      essais.push({ i, a: t - t0, statut: r.statut, ms: Date.now() - t });
+      const b = await admin("/base").catch(() => null);
+      etats.push({ a: Date.now() - t0, version: b?.corps?.versions?.porte ?? null, etiquette: b?.corps?.versions?.etiquette ?? null, conteneur: b?.corps?.conteneur ?? null, amorce: b?.corps?.amorce?.quand ?? null });
       if (servieApres === null) {
         const s = await sante();
         if (s.statut === 200 && s.corps?.revision === etiquette) servieApres = { ms: Date.now() - t0, revision: etiquette };
       }
       if (fin && servieApres && essais.filter((x) => x.a > servieApres.ms).length >= 4) break;
+      if (Date.now() - t0 > 900_000) break;
       await pause(2500);
     }
-    while (!fin) await pause(1000);
-    noter("remplacer", "deploiement", fin);
-    // La console neuve : sa révision est l'étiquette de ce déploiement (10 minutes au plus).
+    while (!fin && Date.now() - t0 < 900_000) await pause(1000);
+    if (!fin) deploiement.kill("SIGTERM");
+    writeFileSync(journalDeploiement, Buffer.concat(sortieDeploiement), { mode: 0o600 });
+    noter("remplacer", "deploiement", fin ?? { code: "délai dépassé" });
+    const texteDeploiement = Buffer.concat(sortieDeploiement).toString("utf8");
+    if (fin?.code !== 0 || !/megga-console-banc/.test(texteDeploiement) || /console\.megga\.ai|app\.megga\.ai/.test(texteDeploiement)) throw new Error("le déploiement du banc a échoué ou ne visait pas le banc (son journal est à côté de la sortie)");
     while (servieApres === null && Date.now() - t0 < 600_000) {
       const s = await sante();
       if (s.statut === 200 && s.corps?.revision === etiquette) servieApres = { ms: Date.now() - t0, revision: etiquette, apres_les_revocations: true };
       else await pause(2000);
     }
-    noter("remplacer", "console_neuve", servieApres ?? { erreur: "la console neuve n'a pas servi en 10 minutes" });
-    // Chaque révocation acquittée (200) doit tenir dans la console neuve ; les autres se refont.
-    await attendreSante();
+    noter("remplacer", "etats_de_l_objet", etats);
+    noter("remplacer", "console_neuve", servieApres ?? { erreur: "la console neuve n'a pas annoncé l'étiquette en 10 minutes" });
+    // Le verdict sur la base relue depuis R2 : un gel puis un dégel, qui redémarrent la console par l'objet.
+    exiger(await admin("/base/geler", { methode: "POST", corps: { raison: "banc : M7, relire la base depuis R2" } }), 200, "geler");
+    exiger(await admin("/base/degeler", { methode: "POST" }), 200, "dégeler");
+    noter("remplacer", "apres_gel_et_degel", await attendreSante());
+    noter("remplacer", "revision_apres_gel_et_degel", (await sante()).corps?.revision ?? null);
     const verdicts = [];
     for (const e of essais) {
-      const vivante = !!(await cibles[e.i].session().catch(() => null));
+      let vivante = "illisible";
+      for (let essai = 0; essai < 3 && vivante === "illisible"; essai++) {
+        try {
+          vivante = !!(await cibles[e.i].a.session());
+        } catch {
+          await pause(2000);
+        }
+      }
       verdicts.push({ ...e, vivante });
     }
-    const perdues = verdicts.filter((v) => v.statut === 200 && v.vivante).length;
-    noter("remplacer", "revocations", verdicts.map(({ i, a, statut, ms, vivante }) => ({ i, a, statut, ms, vivante })));
-    noter("remplacer", "bilan", {
+    noter("remplacer", "revocations", verdicts);
+    const coupure = servieApres?.ms ?? Infinity;
+    const premierRefus = verdicts.find((v) => v.statut !== 200)?.a ?? Infinity;
+    const bilan = {
+      prevues: cibles.length,
       tentees: verdicts.length,
       acquittees: verdicts.filter((v) => v.statut === 200).length,
+      acquittees_avant_la_coupure: verdicts.filter((v) => v.statut === 200 && v.a < premierRefus).length,
+      acquittees_apres_la_console_neuve: verdicts.filter((v) => v.statut === 200 && v.a >= coupure).length,
       refusees: verdicts.filter((v) => v.statut !== 200).length,
-      acquittees_perdues: perdues,
-    });
-    if (perdues) process.exitCode = 1;
+      illisibles: verdicts.filter((v) => v.vivante === "illisible").length,
+      acquittees_perdues: verdicts.filter((v) => v.statut === 200 && v.vivante === true).length,
+    };
+    noter("remplacer", "bilan", bilan);
+    if (bilan.acquittees_perdues || bilan.illisibles || !servieApres) throw new Error(`M7 : ${JSON.stringify(bilan)}${servieApres ? "" : ", la console neuve n'a pas annoncé l'étiquette"}`);
   },
 };
 

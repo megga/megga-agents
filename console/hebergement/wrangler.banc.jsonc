@@ -3,7 +3,10 @@
 // déploie sans l'accord écrit de Julien (D7) :
 //   npx wrangler deploy -c wrangler.banc.jsonc --containers-rollout immediate
 // Ses deux secrets (BETTER_AUTH_SECRET, ADMIN_TOKEN) sont des valeurs d'essai tirées au hasard, à part de celles de la
-// production, posées par `wrangler secret put -c wrangler.banc.jsonc` sur le même accord. Aucune donnée réelle : des comptes
+// production, envoyées avec la version (`--secrets-file`, un fichier JSON : wrangler ne remplace jamais ses valeurs par des
+// variables du shell, comme il le fait d'un fichier .env). Toujours `-c` : sans lui, wrangler vise wrangler.jsonc, la production.
+// Sur un Mac, l'image se construit par une copie de ce fichier qui nomme un Dockerfile d'essai (l'étage de construction en
+// arm64 natif ; phase-6-lot-7.md, section 5). Aucune donnée réelle : des comptes
 // fabriqués ; pour la migration et le retour, une base fabriquée sur une branche Neon d'essai, jamais une base de production.
 // Sans APP_URL, une seule adresse (src/lib/hotes.ts) ; sans COURRIEL_EXPEDITEUR, aucun e-mail ne part.
 {

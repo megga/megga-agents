@@ -18,7 +18,14 @@ export * from "./index.js";
  * dans AgentClient, la classe des clients, que la console n'hérite pas). Le même nom, pour la même liaison (CONSOLE).
  */
 export class ConsoleConteneur extends ConsoleDeProduction {
-  activerOptionB() {
+  /**
+   * La garde est ici, pas seulement dans la route : une console qui a une adresse Neon (le secret du Worker, que la méthode de
+   * la porte ne voit pas) se migre ; sous le gel, rien ; une console déjà active ne redémarre pas pour rien.
+   */
+  async activerOptionB() {
+    if (this.env.CONSOLE_BASE_URL) throw new Error("CONSOLE_BASE_URL posée : une console qui a une base Neon se migre, elle ne s'active pas");
+    if (await this.gel()) throw new Error("console gelée : la dégeler d'abord");
+    if (await this.recopie().active()) return { active: true, deja: true };
     return AgentEurope.prototype.activerOptionB.call(this);
   }
 }

@@ -86,7 +86,7 @@ test("la production ne sert jamais l'entrée du banc ; le banc n'a ni route de p
   assert.match(banc, /"name": "megga-console-banc"/);
   assert.match(banc, /"main": "src\/banc\.js"/);
   assert.match(banc, /"workers_dev": true/);
-  assert.doesNotMatch(banc, /"routes"|"pattern"|custom_domain|console\.megga\.ai|app\.megga\.ai|megga-recopies-eu|megga-exports-eu|send_email/);
+  assert.doesNotMatch(banc, /"routes"|"pattern"|custom_domain|console\.megga\.ai|app\.megga\.ai|clone\.megga\.ai|megga-agents\.api|megga-recopies-eu|megga-exports-eu|send_email|script_name|"services"/);
   assert.match(banc, /"bucket_name": "megga-agents-banc"/);
 });
 
@@ -96,4 +96,12 @@ test("la classe du banc : celle de la production, plus activerOptionB de la port
   assert.equal(typeof ConsoleDuBanc.prototype.activerOptionB, "function");
   assert.equal(ConsoleConteneur.prototype.activerOptionB, undefined, "jamais dans la classe de production");
   assert.equal(typeof AgentEurope.prototype.activerOptionB, "function");
+});
+
+test("la méthode du banc garde elle-même : une adresse Neon, le gel, une console déjà active", async () => {
+  const activer = ConsoleDuBanc.prototype.activerOptionB;
+  const objet = (o = {}) => ({ env: o.env ?? {}, gel: async () => o.gel ?? null, recopie: () => ({ active: async () => o.active ?? false }) });
+  await assert.rejects(activer.call(objet({ env: { CONSOLE_BASE_URL: "postgres://u:mdp@neon.test/console" } })), /se migre/);
+  await assert.rejects(activer.call(objet({ gel: { depuis: 1 } })), /gelée/);
+  assert.deepEqual(await activer.call(objet({ active: true })), { active: true, deja: true }, "aucun redémarrage pour rien");
 });

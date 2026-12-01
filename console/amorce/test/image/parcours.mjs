@@ -176,7 +176,7 @@ try {
   const retiree = new Appareil(c.port, "retiree");
   exiger(await retiree.appeler("/api/auth/sign-up/email", { corps: { name: autre.nom, email: autre.courriel, password: autre.motDePasse } }), 200, "inscription de l'invité retiré");
   const essai = await retiree.appeler("/api/admin/invitation", { corps: { jeton: creee.lien.split("/").at(-1) } });
-  r.verifier(essai.statut !== 200, "après le redémarrage : l'invitation retirée reste retirée", { statut: essai.statut });
+  r.verifier(essai.statut === 404, "après le redémarrage : l'invitation retirée reste retirée (404)", { statut: essai.statut });
 
   // 9. La panne brutale juste après une révocation confirmée : tout le conteneur tué d'un coup (SIGKILL), puis un conteneur
   //    neuf, sur un bail neuf (l'objet tire un bail à chaque démarrage).
@@ -192,13 +192,19 @@ try {
 
   // 10. La restauration à un instant (le service « restauration »). Avant l'instant : tout ce qui précède. Après : une
   //     connexion de plus (a7). La restauration ferme toutes les sessions (décision de Julien du 01.12.2026, PR 316).
-  await attendreQue(async () => (await etatBase(c.port))?.ecart_txid === 0, 30_000, 200);
+  // Un défi en cours avant l'instant : le mot de passe donné, le code pas encore (le jeton de Better Auth, table verification).
+  const defi = new Appareil(c.port, "defi");
+  r.verifier(exiger(await defi.appeler("/api/auth/sign-in/email", { corps: { email: A.courriel, password: A.motDePasse } }), 200, "défi")?.twoFactorRedirect === true, "un défi de double authentification en cours");
+  r.verifier(await attendreQue(async () => (await etatBase(c.port))?.ecart_txid === 0, 30_000, 200), "avant l'instant : tout est recopié");
   await pause(1100);
   const instant = Date.now();
   await pause(1100);
   const a7 = new Appareil(c.port, "a7");
   exiger(await a7.appeler("/api/auth/sign-in/email", { corps: { email: B.courriel, password: B.motDePasse } }), 200, "connexion a7");
-  await attendreQue(async () => (await etatBase(c.port))?.ecart_txid === 0, 30_000, 200);
+  // Une écriture durable après l'instant : un compte neuf, qui ne doit pas revenir.
+  const D = compteEssai("apres-instant");
+  exiger(await new Appareil(c.port, "d1").appeler("/api/auth/sign-up/email", { corps: { name: D.nom, email: D.courriel, password: D.motDePasse } }), 200, "inscription après l'instant");
+  r.verifier(await attendreQue(async () => (await etatBase(c.port))?.ecart_txid === 0, 30_000, 200), "après l'instant : tout est recopié");
   c.kill("SIGTERM");
   await c.fini;
   await b.harnais("retirer");
@@ -209,9 +215,13 @@ try {
   r.verifier(finS.code === 0, "le service « restauration » finit en 0", { code: finS.code, journal: finS.code === 0 ? undefined : s.journal().slice(-2000) });
   const fermees = evenements(s, "amorce_restauration_sessions")[0] ?? null;
   r.noter({ mesure: "service restauration à un instant", ms: Date.now() - t1, lignee: ouverte.cible, fermees });
+  r.verifier(fermees?.sessions >= 5 && fermees?.jetons >= 1, "la restauration ferme les sessions d'avant l'instant et le défi en cours", fermees);
   await b.harnais("terminer");
   c = await demarrerConsole(b);
-  for (const a of [a1, a4, a5, a6, a7, b1]) a.port = c.port;
+  for (const a of [a1, a4, a5, a6, a7, b1, defi]) a.port = c.port;
+  const d2 = new Appareil(c.port, "d2");
+  r.verifier((await d2.appeler("/api/auth/sign-in/email", { corps: { email: D.courriel, password: D.motDePasse } })).statut === 401, "après la restauration : le compte né après l'instant n'existe pas");
+  r.verifier((await defi.appeler("/api/auth/two-factor/verify-totp", { corps: { code: await codeNeuf(totpURI) } })).statut !== 200, "après la restauration : le défi en cours ne vaut plus");
   const restaurees = { a1: !!(await a1.session()), a4: !!(await a4.session()), a5: !!(await a5.session()), a6: !!(await a6.session()), a7: !!(await a7.session()), b1: !!(await b1.session()) };
   r.verifier(Object.values(restaurees).every((v) => !v), "après la restauration : toutes les sessions sont fermées", restaurees);
   const a8 = new Appareil(c.port, "a8");

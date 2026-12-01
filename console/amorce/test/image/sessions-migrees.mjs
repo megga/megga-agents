@@ -35,7 +35,12 @@ import { AMORCE_IMAGE, envConsole } from "./vraie-console.mjs";
 
 const SERVEUR = process.env.CONSOLE_BASE_ESSAI_URL;
 if (!SERVEUR) throw new Error("CONSOLE_BASE_ESSAI_URL : un Postgres local, jamais Neon");
-if (!["127.0.0.1", "localhost"].includes(new URL(SERVEUR).hostname)) throw new Error("CONSOLE_BASE_ESSAI_URL : un Postgres de cette machine seulement");
+// Un Postgres de cette machine seulement. Aucun paramètre : pg lit aussi l'hôte dans « ?host=… », qui l'emporterait sur celui
+// de l'adresse (une adresse mal copiée viserait Neon).
+{
+  const u = new URL(SERVEUR);
+  if (!["127.0.0.1", "localhost"].includes(u.hostname) || u.search || u.hash) throw new Error("CONSOLE_BASE_ESSAI_URL : un Postgres de cette machine seulement, sans paramètre");
+}
 
 const t = contexte();
 const r = rapporteur();

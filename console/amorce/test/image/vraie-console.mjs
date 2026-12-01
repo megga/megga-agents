@@ -28,7 +28,20 @@ export const AMORCE_IMAGE = process.env.ESSAI_AMORCE || "/console/amorce/amorce.
 /** Un contexte d'essai minimal pour Banc.ouvrir (ses crochets de fin). */
 export function contexte() {
   const fins = [];
-  return { after: (f) => fins.push(f), async fermer() { for (const f of fins.reverse()) await f(); } };
+  // Dans l'ordre où ils sont posés, comme node:test : les processus d'abord (Banc.ouvrir), leur dossier ensuite ; chacun à
+  // part, pour qu'un crochet en échec n'empêche pas les suivants (le DROP de la base d'essai).
+  return {
+    after: (f) => fins.push(f),
+    async fermer() {
+      for (const f of fins) {
+        try {
+          await f();
+        } catch (e) {
+          console.error(`nettoyage : ${e?.message ?? e}`);
+        }
+      }
+    },
+  };
 }
 
 /**
@@ -43,18 +56,30 @@ export async function ouvrirBanc(t) {
   const registre = createServer((req, res) => {
     const morceaux = [];
     req.on("data", (m) => morceaux.push(m));
+    // Le contrat du Worker (console/hebergement/src/index.js, inscrireAuRegistre) : 404 hors de POST /inscrire, 400 pour un
+    // corps illisible ou une personne mal formée, 200 {nouvelle} une fois inscrite ; un refus de la réserve est un 503.
     req.on("end", async () => {
+      if (req.method !== "POST" || new URL(req.url, "http://registre").pathname !== "/inscrire") {
+        res.writeHead(404);
+        return res.end();
+      }
+      let personne;
       try {
-        const { personne } = JSON.parse(Buffer.concat(morceaux).toString("utf8") || "{}");
-        if (req.method !== "POST" || req.url !== "/inscrire" || !/^compte:[A-Za-z0-9_-]{8,200}$/.test(personne ?? "")) {
-          res.writeHead(400);
-          return res.end();
-        }
-        await b.harnais(`effacer?personne=${encodeURIComponent(personne)}`);
+        personne = JSON.parse(Buffer.concat(morceaux).toString("utf8")).personne;
+      } catch {
+        personne = null;
+      }
+      if (typeof personne !== "string" || !/^compte:[A-Za-z0-9_-]{1,128}$/.test(personne)) {
+        res.writeHead(400);
+        return res.end();
+      }
+      try {
+        const r = await b.harnais(`effacer?personne=${encodeURIComponent(personne)}`);
+        if (typeof r?.nouvelle !== "boolean") throw new Error("registre : réponse sans nouvelle");
         b.inscriptions += 1;
         b.inscriptionsLe.push(Date.now());
         res.writeHead(200, { "content-type": "application/json" });
-        res.end('{"ok":true}');
+        res.end(JSON.stringify({ nouvelle: r.nouvelle }));
       } catch {
         res.writeHead(503);
         res.end();
@@ -186,7 +211,7 @@ export class Appareil {
    * Un appel ; sur un 429 de la limite de débit de Better Auth, attend le délai qu'elle donne puis réessaie. Rend
    * {statut, corps, ms}.
    */
-  async appeler(chemin, { corps, methode = corps === undefined ? "GET" : "POST", entetes = {} } = {}) {
+  async appeler(chemin, { corps, methode = corps === undefined ? "GET" : "POST", entetes = {}, garder = true } = {}) {
     for (let i = 0; i < 6; i++) {
       const t0 = performance.now();
       const r = await fetch(`${this.base}${chemin}`, {
@@ -197,7 +222,9 @@ export class Appareil {
         signal: AbortSignal.timeout(30_000),
       });
       const ms = Math.round(performance.now() - t0);
-      this.prendre(r);
+      // garder : false pour une sonde, qui ne doit pas changer les cookies (un refus de Better Auth efface celui de la
+      // session : relu ensuite, l'appareil n'enverrait plus rien, et tout paraîtrait refusé).
+      if (garder) this.prendre(r);
       const texte = await r.text();
       if (r.status === 429) {
         await pause((Number(r.headers.get("x-retry-after") ?? 10) + 1) * 1000);
@@ -213,8 +240,13 @@ export class Appareil {
     }
     throw new Error(`${chemin} : toujours limité`);
   }
+  /**
+   * La session de cet appareil, par une sonde qui garde ses cookies : null seulement quand la console répond 200 sans session
+   * (refusée) ; toute autre réponse (503 de la page d'attente, 5xx) est une erreur, jamais un refus.
+   */
   async session() {
-    const r = await this.appeler("/api/auth/get-session");
+    const r = await this.appeler("/api/auth/get-session", { garder: false });
+    if (r.statut !== 200) throw new Error(`get-session ${this.nom} : ${r.statut}`);
     return r.corps?.session ?? null;
   }
 }

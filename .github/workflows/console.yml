@@ -202,6 +202,7 @@ jobs:
       # révocation, invitation, chacune confirmée par la recopie ; un arrêt doux et un redémarrage, tout retrouvé ; une panne
       # brutale après une révocation confirmée, qui tient ; une restauration à un instant, toutes les sessions fermées.
       - name: La vraie console sous Litestream, de bout en bout
+        timeout-minutes: 15
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE":/depot:ro -w /depot/console --entrypoint node \
             -e MEGGA_LITESTREAM_ESSAI=/usr/local/bin/litestream -e NODE_OPTIONS=--disable-warning=MODULE_TYPELESS_PACKAGE_JSON \

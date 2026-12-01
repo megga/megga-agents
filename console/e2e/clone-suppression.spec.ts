@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, request, test } from "@playwright/test";
 import { connexion } from "./connexion";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
@@ -19,11 +19,11 @@ const COURRIEL = `parcours-suppression-${Date.now()}@exemple.fr`;
 const MOT_DE_PASSE = "un-mot-de-passe-du-parcours-suppression";
 
 /** Le dernier code reçu par e-mail, lu dans la boîte du faux service d'e-mails ; autre que `sauf` (un code déjà lu). */
-async function codeRecu(sauf?: string): Promise<string> {
+async function codeRecu(sauf?: string, filtre: RegExp = /./): Promise<string> {
   for (let i = 0; i < 40; i++) {
     const r = await fetch(`${FAUX}/courriel/dernier?a=${encodeURIComponent(COURRIEL)}`);
     const { texte } = (await r.json()) as { texte: string | null };
-    const code = texte?.match(/\d{6}/)?.[0];
+    const code = texte && filtre.test(texte) ? texte.match(/\d{6}/)?.[0] : undefined;
     if (code && code !== sauf) return code;
     await new Promise((f) => setTimeout(f, 250));
   }
@@ -53,9 +53,15 @@ test("supprimer son compte : la preuve par e-mail, la suppression définitive, p
   await passerPremiersPas(page, APP);
 
   // La preuve d'identité de moins de 10 minutes : le code reçu par e-mail (api/clone/preuve).
+  // Le témoin : ce mot de passe ouvre une session avant la suppression (dans un contexte à part, la même adresse).
+  const apart = await request.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.79", origin: APP } });
+  expect((await apart.post(`${APP}/api/auth/sign-in/email`, { data: { email: COURRIEL, password: MOT_DE_PASSE } })).status()).toBe(200);
+  await apart.dispose();
+
   const envoi = await page.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "envoyer" } });
   expect(envoi.status()).toBe(200);
-  const code = await codeRecu(inscription);
+  expect(((await envoi.json()) as { deja?: unknown }).deja).toBeUndefined();
+  const code = await codeRecu(inscription, /confirmer votre identité/);
   expect((await page.request.post(`${APP}/api/clone/preuve`, { headers: { origin: APP }, data: { geste: "verifier", code } })).status()).toBe(204);
 
   // Supprimer : une raison, puis la confirmation.
@@ -70,9 +76,8 @@ test("supprimer son compte : la preuve par e-mail, la suppression définitive, p
   ]);
   expect(effacer.status()).toBe(204);
 
-  // Le compte n'existe plus : son mot de passe ne connecte personne.
-  await page.context().clearCookies();
-  await page.goto(`${APP}/connexion`);
+  // La page part d'elle-même vers la connexion (le 204 a fermé la session) ; puis le mot de passe ne connecte personne.
+  await page.waitForURL(`${APP}/connexion`);
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(401);
   expect(erreurs).toEqual([]);
 });

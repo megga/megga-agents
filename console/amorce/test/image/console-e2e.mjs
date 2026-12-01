@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { tuer } from "../outils.mjs";
 import { contexte, demarrerConsole, etatBase, evenements, ouvrirBanc } from "./vraie-console.mjs";
 
 const HOTE = process.env.ESSAI_HOTE_POSTE || "host.lima.internal";
@@ -78,7 +79,7 @@ async function redemarrer() {
     } catch (e) {
       const p = b.courant;
       relances.push({ code: p?.exitCode ?? null, signal: p?.signalCode ?? null, journal: p?.journal().slice(-600) ?? "" });
-      if (p && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
+      if (p) tuer(p); // l'amorce et le groupe de Litestream et de Next, qui garderaient le port 3000
       await b.harnais("retirer");
       if (relances.length > 2) throw e;
     }
@@ -101,6 +102,7 @@ function compte(motif) {
  * pas revenir : le service rejoue le registre avant d'écrire la lignée neuve (lot 4), et ferme toutes les sessions (PR 316).
  */
 async function restaurerAvantLaSuppression(motif) {
+  if (!motif) return { erreur: "motif absent" };
   if (!b.inscriptionsLe.length) return { erreur: "aucune inscription au registre" };
   const quand = b.inscriptionsLe[0] - 2000;
   const avant = compte(motif);
@@ -116,7 +118,10 @@ async function restaurerAvantLaSuppression(motif) {
   if (fin.code !== 0) return { service, journal: s.journal().slice(-2000) };
   await b.harnais("terminer");
   const relances = await redemarrer();
-  return { avant, apres: compte(motif), service, relances };
+  const apres = compte(motif);
+  // Le verdict : le service a rejoué au moins un effacement, et le compte n'est pas revenu.
+  const ok = (service.finie?.effacees ?? 0) >= 1 && apres === 0;
+  return { ok, avant, apres, service, relances };
 }
 
 const controle = createServer(async (req, res) => {
@@ -127,7 +132,8 @@ const controle = createServer(async (req, res) => {
   try {
     if (req.url === "/etat") return repondre(200, await etat());
     if (req.url.startsWith("/restaurer?") && req.method === "POST") {
-      return repondre(200, await restaurerAvantLaSuppression(new URL(req.url, "http://controle").searchParams.get("motif") ?? ""));
+      const r = await restaurerAvantLaSuppression(new URL(req.url, "http://controle").searchParams.get("motif") ?? "");
+      return repondre(r.ok ? 200 : 409, r);
     }
     if (req.url === "/fin" && req.method === "POST") {
       const avant = await etat();
@@ -143,10 +149,13 @@ const controle = createServer(async (req, res) => {
       const restauration = evenements(c, "amorce_restauration")[0] ?? null;
       c.kill("SIGTERM");
       await c.fini;
-      repondre(200, { ...avant, arret, relances, redemarrage_ms: c.pret_ms, restauration, tables: Object.keys(releve1).length, lignes: Object.values(releve1).reduce((n, x) => n + x.lignes, 0), ecarts });
+      // Le verdict : rien de perdu à la reprise, un arrêt doux avec sa dernière recopie, aucune confirmation refusée.
+      const verdict = ecarts.length === 0 && arret.code === 0 && arret.derniere_recopie && avant.refus.length === 0;
+      process.exitCode = verdict ? 0 : 1;
+      repondre(verdict ? 200 : 409, { ok: verdict, ...avant, arret, relances, redemarrage_ms: c.pret_ms, restauration, tables: Object.keys(releve1).length, lignes: Object.values(releve1).reduce((n, x) => n + x.lignes, 0), ecarts });
       // Les journaux des conteneurs, pour lire un échec (des comptes fabriqués, aucun secret de production).
       for (const [i, x] of conteneurs.entries()) console.log(`--- conteneur ${i + 1} ---\n${x.journal()}`);
-      setTimeout(() => t.fermer().then(() => process.exit(0)), 200);
+      setTimeout(() => t.fermer().then(() => process.exit(process.exitCode ?? 0)), 200);
       return;
     }
     repondre(404, {});
