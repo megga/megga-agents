@@ -1,0 +1,36 @@
+// La console du banc (phase 6, lot 7, essai 7 ; wrangler.banc.jsonc, jamais wrangler.jsonc) : le Worker de la console tel
+// quel, plus une seule route propre au banc, POST /admin/console/base/activer (jeton ADMIN_TOKEN de ce Worker). Elle passe à
+// l'option B une console neuve, sans base Neon, par la méthode de la porte pour une cellule qui naît sur l'option B
+// (Conteneur.activerOptionB, porte/src/agent.js) : une lignée neuve, vide, puis le redémarrage.
+//
+// Elle n'existe pas dans le Worker de production, et ne doit jamais y entrer : avant D9, l'adresse Neon de la console de
+// production est un secret du Worker (CONSOLE_BASE_URL), que activerOptionB ne voit pas (il ne lit que les secrets rangés
+// dans l'objet) ; la console de production basculerait sur une base vide. La console passe à l'option B par sa migration.
+// Ici aussi, la route refuse dès que CONSOLE_BASE_URL est posée.
+import { egal } from "../../../porte/src/meta.js";
+import worker from "./index.js";
+
+export * from "./index.js";
+
+const ROUTE = "/admin/console/base/activer";
+const json = (corps, statut = 200) => Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
+
+export default {
+  async fetch(requete, env, ctx) {
+    const url = new URL(requete.url);
+    if (url.pathname !== ROUTE) return worker.fetch(requete, env, ctx);
+    const jeton = (requete.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+    if (!env.ADMIN_TOKEN || !egal(jeton, env.ADMIN_TOKEN)) return new Response("refusé", { status: 401 });
+    if (requete.method !== "POST") return new Response("méthode", { status: 405 });
+    if (env.CONSOLE_BASE_URL) return json({ erreur: "CONSOLE_BASE_URL posée : une console qui a une base Neon se migre, elle ne s'active pas" }, 409);
+    try {
+      return json(await env.CONSOLE.jurisdiction("eu").getByName("console").activerOptionB());
+    } catch (e) {
+      return json({ erreur: String(e?.message ?? e).slice(0, 200) }, 409);
+    }
+  },
+
+  scheduled(controleur, env, ctx) {
+    return worker.scheduled(controleur, env, ctx);
+  },
+};

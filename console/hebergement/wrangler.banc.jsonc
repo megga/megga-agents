@@ -9,7 +9,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "megga-console-banc",
-  "main": "src/index.js",
+  // L'entrée du banc : le Worker de la console tel quel, plus la route « activer » (src/banc.js), jamais en production.
+  "main": "src/banc.js",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "workers_dev": true,
@@ -43,8 +44,8 @@
     "ATELIER_URL": "https://atelier.banc.invalid",
     "CLONE_URL": "https://clone.banc.invalid",
     "CONTACT_SECURITE": "support@megga.ai",
-    // La clé publique des exports du banc (banc/wrangler.jsonc) : sa clé privée d'essai ouvre les exports du banc, jamais
-    // ceux de la production.
-    "SAUVEGARDES_CLE_PUBLIQUE": "gY2BCLNBmrr7VZaNi66Muf+Wdu0K9vnNeDfjCkd+7nc="
+    // La clé publique des exports de la console du banc : une clé d'essai à elle (857c3cc2880836dd, tirée le 01.12.2026 par
+    // `python -m noyau.sauvegarde cles`), dont la clé privée reste sur le poste qui mène l'essai ; jamais celle de la production.
+    "SAUVEGARDES_CLE_PUBLIQUE": "lttwufuBmmMZF6msMYkotn7Wygf6KiS8Y8DPjSFP1hM="
   }
 }
