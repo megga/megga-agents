@@ -236,13 +236,23 @@ test("le retour : un NUL assaini et compté ; une date non conforme refusée san
   }
 });
 
+// MIGRATION_OUTIL : l'outil construit en un fichier pour l'image (migration/construire.mjs, lot 3), lancé comme dans
+// l'image : par Node seul, NODE_ENV à production et CONSOLE_IMAGE à 1. Sans elle, la source sous le chargeur.
+const OUTIL = process.env.MIGRATION_OUTIL;
+
 /** La commande, comme l'amorce la lancera : rend son code, sa sortie et sa sortie d'erreur. */
 function commande(args: string[], env: Record<string, string>, entree = "{}") {
   const p = spawnSync(
     process.execPath,
-    ["--conditions=react-server", "--disable-warning=ExperimentalWarning", "--import", "./scripts/chargeur.mjs", "migration/commande.ts", ...args],
+    OUTIL ? [OUTIL, ...args] : ["--conditions=react-server", "--disable-warning=ExperimentalWarning", "--import", "./scripts/chargeur.mjs", "migration/commande.ts", ...args],
     // Un environnement réduit : l'adresse ne passe que par DATABASE_URL_NEON, comme l'objet la donne au service « migration ».
-    { cwd: CONSOLE, input: entree, encoding: "utf8", env: { PATH: process.env.PATH ?? "", ...env } as unknown as NodeJS.ProcessEnv, timeout: 120_000 },
+    {
+      cwd: CONSOLE,
+      input: entree,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", ...(OUTIL ? { NODE_ENV: "production", CONSOLE_IMAGE: "1" } : {}), ...env } as unknown as NodeJS.ProcessEnv,
+      timeout: 120_000,
+    },
   );
   return { code: p.status, sortie: p.stdout, erreur: p.stderr };
 }

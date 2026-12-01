@@ -87,7 +87,17 @@ const MIGRATION_FINIE = new Set(["basculee", "revenue", "echec"]);
 // La clé du stockage qui garde les empreintes de la copie (le contenu des tables, haché), à part de l'état de la recopie
 // que la réserve relit à chaque écriture ; jamais rendue par une route d'administration.
 export const CLE_EMPREINTES = "migration_empreintes";
+// Les empreintes de Neon relevées à la copie, gardées après la bascule : au retour arrière, l'objet les rend au service,
+// pour qu'il vérifie que Neon n'a pas changé depuis la copie avant de l'écraser (relecture de la phase 6, point 8). Un
+// retour qui a écrit chez Neon rend celles de Neon après son écriture : elles remplacent celles de la copie, sans quoi un
+// retour échoué ferait refuser tous les suivants. Levées quand la cellule est revenue sur Neon. Jamais rendues par une
+// route d'administration.
+export const CLE_NEON_COPIE = "migration_neon_copie";
+// Les tables qu'un compte rendu de migration peut nommer : celles du noyau (megga_*, agno_*). Une autre famille donne sa
+// liste fermée à l'état de sa recopie (`tables`) : la console de MEGGA, ses 25 tables (phase 6, lot 3 ;
+// console/migration/liste.ts). Un nom hors de la liste rend le compte rendu mal formé.
 const NOM_TABLE = /^(megga|agno)_[a-z0-9_]{1,60}$/;
+const tableDuNoyau = (nom) => NOM_TABLE.test(nom);
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CLE_DONNEES = /^[0-9a-f]{64}$/;
 const CLE_EXPORT = /^(quotidien|mensuel)\/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}\.export$/;
@@ -130,33 +140,36 @@ function etatNeuf() {
   };
 }
 
-/** Des empreintes de tables bien formées ({table: {lignes, sha256}}), ou null. */
-function empreintesValides(x) {
+/** Des empreintes de tables bien formées ({table: {lignes, sha256}}), ou null. `nomValide` : les tables permises. */
+function empreintesValides(x, nomValide = tableDuNoyau) {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const sortie = {};
   for (const [nom, v] of Object.entries(x)) {
-    if (!NOM_TABLE.test(nom) || !Number.isSafeInteger(v?.lignes) || v.lignes < 0 || !SHA256_HEX.test(String(v?.sha256))) return null;
+    if (!nomValide(nom) || !Number.isSafeInteger(v?.lignes) || v.lignes < 0 || !SHA256_HEX.test(String(v?.sha256))) return null;
     sortie[nom] = { lignes: v.lignes, sha256: v.sha256 };
   }
   return Object.keys(sortie).length ? sortie : null;
 }
 
-/** Une liste de noms de tables (bornée), ou null si elle est mal formée. */
-function nomsDeTables(x, max = 200) {
-  if (!Array.isArray(x) || x.length > max || !x.every((n) => NOM_TABLE.test(String(n)))) return null;
+/** Une liste de noms de tables (bornée), ou null si elle est mal formée. `nomValide` : les tables permises. */
+function nomsDeTables(x, nomValide = tableDuNoyau, max = 200) {
+  if (!Array.isArray(x) || x.length > max || !x.every((n) => nomValide(String(n)))) return null;
   return [...new Set(x.map(String))].sort();
 }
 
 /**
  * L'état de la recopie d'un propriétaire, dans le stockage de son objet (une seule clé, « recopie »).
- * `stockage` : celui de l'objet (get, put). `attendre(ms)` : scheduler.wait dans un Worker.
+ * `stockage` : celui de l'objet (get, put). `attendre(ms)` : scheduler.wait dans un Worker. `tables` : les noms des tables
+ * qu'un compte rendu de migration peut citer, une liste fermée ; sans elle, celles du noyau (megga_*, agno_*).
  */
 export class EtatRecopie {
-  constructor(stockage, { maintenant = () => Date.now(), attendre = (ms) => scheduler.wait(ms), alerter = async () => {} } = {}) {
+  constructor(stockage, { maintenant = () => Date.now(), attendre = (ms) => scheduler.wait(ms), alerter = async () => {}, tables = null } = {}) {
     this.stockage = stockage;
     this.maintenant = maintenant;
     this.attendre = attendre;
     this.alerter = alerter;
+    const permises = tables ? new Set(tables) : null;
+    this.tableValide = permises ? (nom) => permises.has(nom) : tableDuNoyau;
     this.etat = null;
   }
 
@@ -453,13 +466,17 @@ export class EtatRecopie {
       if (secret && r.cle_donnees) sortie.restauration.cle_donnees = r.cle_donnees;
     }
     // Le service « migration » reçoit son étape ; la vérification, avec le secret (une seule fois), les empreintes que la
-    // copie a relevées : celles de Neon et celles attendues de la recopie.
+    // copie a relevées : celles de Neon et celles attendues de la recopie ; le retour, de même, celles de Neon à la copie.
     const m = e.migration;
     if (e.bail.service === "migration" && m) {
       sortie.migration = { id: m.id, etape: m.etape, proprietaire: m.proprietaire ?? null };
       if (secret && m.etape === "verification") {
         const empreintes = await this.stockage.get(CLE_EMPREINTES);
         if (empreintes?.id === m.id) Object.assign(sortie.migration, { neon: empreintes.neon, attendu: empreintes.attendu, touchees: empreintes.touchees });
+      }
+      if (secret && m.etape === "retour") {
+        const copie = await this.stockage.get(CLE_NEON_COPIE);
+        if (copie?.neon) sortie.migration.neon = copie.neon;
       }
     }
     return sortie;
@@ -548,18 +565,25 @@ export class EtatRecopie {
       await this.enregistrer();
       return { ok: true };
     }
-    const ecarts = nomsDeTables(c.ecarts ?? []);
-    const touchees = nomsDeTables(c.touchees ?? []);
+    const ecarts = nomsDeTables(c.ecarts ?? [], this.tableValide);
+    const touchees = nomsDeTables(c.touchees ?? [], this.tableValide);
     if (ecarts === null || touchees === null) return { ok: false, code: "forme" };
     const rapport = { ok: true, duree_s: duree(c.duree_s), lignes: nombre(c.lignes), tables: nombre(c.tables), ecarts, touchees, effacees: nombre(c.effacees) ?? 0,
       comparees: nombre(c.comparees), quand };
     if (m.etape === "copie") {
-      const neon = empreintesValides(c.neon);
-      const attendu = empreintesValides(c.attendu);
+      const neon = empreintesValides(c.neon, this.tableValide);
+      const attendu = empreintesValides(c.attendu, this.tableValide);
       if (!Number.isSafeInteger(c.txid) || c.txid < 1 || !neon || !attendu) return { ok: false, code: "forme" };
       rapport.txid = c.txid;
       // Les empreintes (des hachés du contenu) à part, pour la vérification ; l'état de la recopie n'en garde que le compte.
       await this.stockage.put(CLE_EMPREINTES, { id: m.id, neon, attendu, touchees });
+    }
+    if (m.etape === "retour" && c.neon !== undefined) {
+      // Le retour a écrit chez Neon : Neon porte maintenant cette écriture, que le retour réussisse ou non. Le retour suivant
+      // comparera Neon à ces empreintes-ci, plus à celles de la copie (CLE_NEON_COPIE).
+      const neon = empreintesValides(c.neon, this.tableValide);
+      if (!neon) return { ok: false, code: "forme" };
+      await this.stockage.put(CLE_NEON_COPIE, { id: m.id, neon });
     }
     m.rapport = rapport;
     await this.enregistrer();
@@ -623,6 +647,8 @@ export class EtatRecopie {
       e.lignees ??= {};
       e.lignees[m.lignee] = { ouverte: maintenant, fermee: null };
       Object.assign(m, { verification: rapport, etape: "basculee", basculee: maintenant, finie: maintenant, rapport: null });
+      const empreintes = await this.stockage.get(CLE_EMPREINTES);
+      if (empreintes?.neon) await this.stockage.put(CLE_NEON_COPIE, { id: m.id, neon: empreintes.neon });
       await this.stockage.delete?.(CLE_EMPREINTES);
       await this.enregistrer();
       return { bascule: true, lignee: m.lignee };
@@ -632,6 +658,8 @@ export class EtatRecopie {
     this.abandonner(m.lignee);
     if (e.lignee === m.lignee) this.ligneeNeuveCourante();
     Object.assign(m, { retour: rapport, etape: "revenue", revenue: maintenant, finie: maintenant, rapport: null });
+    // Neon porte maintenant la base de l'option B : les empreintes de la copie ne disent plus rien.
+    await this.stockage.delete?.(CLE_NEON_COPIE);
     await this.enregistrer();
     return { retour: true, lignee: m.lignee };
   }
