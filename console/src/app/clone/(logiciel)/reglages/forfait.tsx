@@ -10,7 +10,7 @@ import { FenetrePreuve } from "@/components/compte/preuve";
 import { centimesDuCredit, estAbonne, OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, prixDuPaquet, type Rythme, usageDe, usageLisible } from "@/lib/clone-paiement";
 import type { Facteurs } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
-import { Confirmer, OCCUPE, useRelecture } from "../gestes";
+import { Confirmer, lireJson, OCCUPE, useRelecture } from "../gestes";
 import { Inter } from "./general";
 
 // Réglages, Forfait et crédits (lot 3 de l'audit, 3.4 ; la toile, Reglages) : l'abonnement en tête, selon son état, et son
@@ -166,6 +166,22 @@ function BoutonLigne({ libelle, plein, externe, agir, occupe }: GesteLigne & { o
   );
 }
 
+/**
+ * Ce que l'abonnement permet ici : acheter (un abonné à jour), régler l'usage (un abonné), commencer maintenant (l'essai aux
+ * crédits épuisés). Calculé au rendu, et sur l'abonnement relu avant d'ouvrir un geste qui fait payer.
+ */
+function droits(p: Paiement) {
+  const abonne = estAbonne(p) && !!p.offre && p.prixCredit !== null;
+  return {
+    peutAcheter: abonne && p.etat === "actif" && p.paquets.length > 0,
+    peutUsage: abonne && p.plafonds.length > 0,
+    essaiEpuise: p.etat === "essai" && !p.arret && p.attente === "essai",
+  };
+}
+
+/** Les issues d'un achat qu'on connaît (payé, refusé, rien de pris) ; toute autre (le réseau, un délai, la porte) est inconnue. */
+const ISSUE_CONNUE = new Set([200, 400, 401, 402, 403, 404, 409]);
+
 export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteurs: Facteurs }) {
   const [p, setP] = useState(initial);
   const relire = useRelecture<Paiement>("/api/clone/paiement", setP);
@@ -178,8 +194,8 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
   const [confirmer, setConfirmer] = useState<"maintenant" | "usage" | null>(null);
   // La fenêtre de la preuve d'identité : les facteurs lus par la route, et le geste qui repart après elle.
   const [preuve, setPreuve] = useState<{ facteurs: Facteurs; refaire: () => Promise<void> } | null>(null);
-  // Un achat parti sans réponse : rouvrir la fenêtre le reprend (même paquet, même clé : Stripe le reconnaît).
-  const enSuspens = useRef<{ paquet: number; cle: string } | null>(null);
+  // Un achat parti sans issue connue : rouvrir la fenêtre le reprend (mêmes crédits, même clé : Stripe le reconnaît).
+  const enSuspens = useRef<{ credits: number; cle: string } | null>(null);
   const [fuseau, anneeEnCours = null] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const date = (ms: number) => dateDuJour(ms, fuseau, anneeEnCours);
 
@@ -219,10 +235,13 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
     setErreur(null);
     setOccupe(true);
     const { statut, c } = await poster(geste, corps);
-    // Plus de facture à payer chez Stripe (payée ailleurs, ou classée par Stripe) : le portail, pour la carte et les factures.
+    // Plus de facture à payer chez Stripe : l'écran se relit ; payée ailleurs, c'est fini ; toujours impayé ou en pause (une
+    // facture classée par Stripe), le portail, pour la carte et les factures.
     if (geste === "facture" && statut === 409 && !apresPreuve) {
+      const q = await relireValeur();
       setOccupe(false);
-      return versStripe("portail", { flux: "carte" }, ou);
+      if (q && (q.etat === "impaye" || q.etat === "pause")) return versStripe("portail", { flux: "carte" }, ou);
+      return;
     }
     if (statut === 200 && typeof c.url === "string") {
       // L'essai promis n'est plus le même (une place partie, une carte déjà servie) : l'écran se relit, sans aller chez Stripe.
@@ -271,22 +290,33 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
     await refus(statut, c, "credits", apresPreuve ? null : () => regler(corps, true));
   }
 
+  /** L'abonnement relu, rendu (null sur une panne : l'écran garde le sien). */
+  async function relireValeur(): Promise<Paiement | null> {
+    const v = await lireJson<Paiement>("/api/clone/paiement");
+    if (v) setP(v);
+    return v;
+  }
+
   /**
    * Ouvrir un geste qui fait payer : l'abonnement relu d'abord (une offre changée ailleurs change le prix dit), puis la
-   * fenêtre ou la confirmation.
+   * fenêtre ou la confirmation, seulement si l'abonnement relu la permet encore.
    */
-  async function apresRelecture(ouvrir: () => void): Promise<void> {
+  async function apresRelecture(ouvrir: (q: Paiement) => void): Promise<void> {
     if (occupe) return;
     setOccupe(true);
-    await relire();
+    const q = (await relireValeur()) ?? p;
     setOccupe(false);
-    ouvrir();
+    ouvrir(q);
   }
 
   function ouvrirAchat() {
-    void apresRelecture(() => {
+    void apresRelecture((q) => {
+      if (!droits(q).peutAcheter) return;
+      // Un achat en suspens dont les crédits ne sont plus proposés est oublié (sa clé n'irait qu'avec eux).
       const s = enSuspens.current;
-      setAchat({ paquet: s?.paquet ?? 0, toutDeSuite: false, cle: s?.cle ?? crypto.randomUUID(), fige: !!s, envoi: false, erreur: null });
+      const k = s ? q.paquets.indexOf(s.credits) : -1;
+      if (s && k < 0) enSuspens.current = null;
+      setAchat({ paquet: Math.max(0, k), toutDeSuite: false, cle: s && k >= 0 ? s.cle : crypto.randomUUID(), fige: k >= 0, envoi: false, erreur: null });
     });
   }
 
@@ -305,29 +335,26 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
     const credits = p.paquets[a.paquet];
     if (!credits || (a.envoi && !apresPreuve) || (p.renonciation && !a.toutDeSuite)) return;
     setAchat({ ...a, envoi: true, erreur: null });
+    // En suspens dès le départ : une page quittée ou reprise pendant l'envoi garde la clé.
+    enSuspens.current = { credits, cle: a.cle };
     const { statut, c } = await poster("credits", { credits, cle: a.cle, tout_de_suite: a.toutDeSuite });
-    if (statut === 200) {
-      enSuspens.current = null;
-      setAchat(null);
-      return relire();
-    }
-    if (statut === 402) {
-      enSuspens.current = null;
-      return setAchat({ ...a, cle: crypto.randomUUID(), fige: false, envoi: false, erreur: texteDe(c) });
-    }
-    if (statut === 0 || statut >= 500) {
-      enSuspens.current = { paquet: a.paquet, cle: a.cle };
+    if (!ISSUE_CONNUE.has(statut)) {
       setAchat({ ...a, fige: true, envoi: false, erreur: texteDe(c) });
       return relire();
     }
+    enSuspens.current = null;
+    if (statut === 200) {
+      setAchat(null);
+      return relire();
+    }
+    if (statut === 402) return setAchat({ ...a, cle: crypto.randomUUID(), fige: false, envoi: false, erreur: texteDe(c) });
     if (statut === 403 && c.preuve === true && !apresPreuve) {
       setAchat({ ...a, envoi: false, erreur: null });
       return demanderPreuve(c, () => acheter(a, true));
     }
-    if (statut === 409 || statut === 401) {
-      enSuspens.current = null;
+    if (statut === 409 || statut === 401 || statut === 404) {
       setAchat(null);
-      return refus(statut, c, "credits", null);
+      return refus(statut === 404 ? 409 : statut, c, "credits", null);
     }
     setAchat({ ...a, envoi: false, erreur: texteDe(c) });
   }
@@ -368,7 +395,8 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
     else {
       lignes.push({ texte: nomAbo, valeur: fin ? F.jusquAu(date(fin), prixAbo, rythme === "an") : null, bouton: { libelle: TC.gerer, externe: true, agir: portail } });
       // Les crédits de l'essai épuisés : l'abonnement commence tout de suite, la carte est déjà enregistrée.
-      if (p.attente === "essai") lignes.push({ texte: F.creditsEssaiEpuises, bouton: { libelle: F.commencerMaintenant, plein: true, agir: () => void apresRelecture(() => setConfirmer("maintenant")) } });
+      if (p.attente === "essai")
+        lignes.push({ texte: F.creditsEssaiEpuises, bouton: { libelle: F.commencerMaintenant, plein: true, agir: () => void apresRelecture((q) => droits(q).essaiEpuise && setConfirmer("maintenant")) } });
     }
   } else if (p.etat === "actif") {
     if (p.arret) lignes.push({ texte: nomAbo, valeur: F.resilie(date(p.arret)), bouton: { libelle: F.reprendre, externe: true, agir: portail } });
@@ -380,9 +408,7 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
 
   // Les crédits épuisés : un abonné seulement (ni l'essai, ni l'accès offert, ni sans abonnement). Acheter attend un
   // abonnement à jour (la porte le refuse impayé ou en pause).
-  const abonne = estAbonne(p) && !!offre && p.prixCredit !== null;
-  const peutAcheter = abonne && p.etat === "actif" && p.paquets.length > 0;
-  const peutUsage = abonne && p.plafonds.length > 0;
+  const { peutAcheter, peutUsage } = droits(p);
   const plafondActuel: number | "aucun" = p.usage.plafond === null ? "aucun" : p.usage.plafond / 100;
   const prixPlafond = p.usage.plafond === null ? null : prix(p.usage.plafond, p.devise);
 
@@ -521,7 +547,7 @@ export function EcranForfait({ initial, facteurs }: { initial: Paiement; facteur
                   basculer={() => {
                     if (occupe) return;
                     if (p.usage.actif) void regler({ actif: false });
-                    else void apresRelecture(() => setConfirmer("usage"));
+                    else void apresRelecture((q) => droits(q).peutUsage && !q.usage.actif && setConfirmer("usage"));
                   }}
                 />
               </div>

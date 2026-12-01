@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
-import { adresseStripe, estEtat, estOffre, estRythme, usageDe } from "@/lib/clone-paiement";
+import { adresseStripe, estEtat, estOffre, estRythme, usageDe, usageLisible } from "@/lib/clone-paiement";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { TC } from "@/lib/textes-clone";
 
@@ -71,7 +71,8 @@ export async function POST(requete: Request, { params }: RouteContext<"/api/clon
       if ((c.actif !== undefined && actif === undefined) || (c.plafond !== undefined && plafond === undefined) || (actif === undefined && plafond === undefined)) return refus(400, TC.erreurChamps);
       const corps = { ...(actif !== undefined ? { actif } : {}), ...(plafond !== undefined ? { plafond } : {}) };
       const r = await auCloneFort<{ usage?: unknown }>(titulaire, await preuvePlancher(t), "/paiement/usage", corps, process.env, 20_000, "PUT");
-      return Response.json({ usage: usageDe(r.usage) }, { headers: SANS_CACHE });
+      // Un usage illisible n'est pas relu en « Aucun » : null, et l'écran relit l'abonnement.
+      return Response.json({ usage: usageLisible(r.usage) ? usageDe(r.usage) : null }, { headers: SANS_CACHE });
     }
     const r = await auClone<{ url?: unknown }>(titulaire, "/paiement/facture", {});
     const url = adresseStripe(r.url);

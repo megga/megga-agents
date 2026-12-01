@@ -63,13 +63,13 @@ function liste<T extends number | null>(v: unknown, avecNull: boolean): T[] {
   return vus;
 }
 
-/** L'usage tel que la porte le rend (GET /paiement, PUT /paiement/usage), relu champ par champ ; éteint s'il est illisible. */
 /** L'usage se lit : allumé ou non, et un plafond lisible ou vraiment aucun (null) ; sinon, rien de l'usage ne se montre. */
 export function usageLisible(v: unknown): boolean {
   const u = objet(v);
   return typeof u.actif === "boolean" && (u.plafond === null || centimes(u.plafond) !== null);
 }
 
+/** L'usage tel que la porte le rend (GET /paiement, PUT /paiement/usage), relu champ par champ ; éteint s'il est illisible. */
 export function usageDe(v: unknown): Paiement["usage"] {
   const u = objet(v);
   return { actif: u.actif === true, plafond: centimes(u.plafond), credits: compte(u.credits), montant: compte(u.montant) };

@@ -10,16 +10,18 @@ import { type Recherche, sectionReglages } from "./sections";
  * Les Réglages d'une adresse (/clone/reglages/<section>/<page>) : sans section, Général (et le menu seul sur un téléphone).
  * pleinePage : ouverts par leur adresse (un lien, un retour de Google), et non par-dessus un écran du logiciel. Forfait et
  * crédits quitte le menu paiement coupé (lot 3 de l'audit) : l'abonnement se lit en même temps que la section, une seule
- * fois par requête, et le menu ne l'attend pas plus d'une seconde et demie. Sans réponse, la section n'est au menu que si
- * c'est elle qu'on ouvre (elle dit alors la panne) : paiement coupé, la production d'aujourd'hui, rien n'apparaît.
+ * fois par requête. Les sections qui le lisent de toute façon (Utilisation, Confidentialité, Forfait) l'attendent ; les autres
+ * ne l'attendent pas plus d'une seconde et demie. Sans réponse, la section n'est au menu que si c'est elle qu'on ouvre (elle
+ * dit alors la panne) : paiement coupé, la production d'aujourd'hui, rien n'apparaît.
  */
+const LISENT_LE_PAIEMENT = new Set(["utilisation", "confidentialite", "forfait"]);
 export async function ContenuReglages({ chemin, recherche, pleinePage }: { chemin: string[]; recherche: Recherche; pleinePage: boolean }) {
   const e = await gardeClone();
   const section = sectionDe(chemin);
   if ((chemin.length && !section) || chemin.length > 2) notFound();
   const [{ contenu, sousPage }, paiement] = await Promise.all([
     sectionReglages(e, section ?? "general", chemin[1], recherche),
-    borne(1_500, () => paiementDuClone(e.lien.titulaire), null),
+    LISENT_LE_PAIEMENT.has(section ?? "general") ? paiementDuClone(e.lien.titulaire) : borne(1_500, () => paiementDuClone(e.lien.titulaire), null),
   ]);
   const cacher = paiement ? sansForfait(paiement) : section !== "forfait";
   return (
