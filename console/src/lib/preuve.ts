@@ -48,6 +48,12 @@ export const estRefusSansPreuve = (message: string) => /preuve d'identité atten
 export const PREUVE_ATTENDUE = "PREUVE_ATTENDUE";
 
 /**
+ * Le code d'erreur de Better Auth quand l'onglet dit un autre compte que celui de la session (lib/auth.ts, CHEMINS_DU_COMPTE) :
+ * le logiciel du clone le dit comme une session expirée (lib/auth-client.ts).
+ */
+export const AUTRE_COMPTE = "AUTRE_COMPTE";
+
+/**
  * L'adresse masquée de la fenêtre de la preuve (la toile, `masque`) : la première lettre, des points, la dernière (au-delà de
  * deux), puis le domaine : « c•••••e@exemple.ch ».
  */

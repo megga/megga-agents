@@ -251,6 +251,14 @@ export const PREFIXE = "megga-premiers-pas";
  */
 export const ENTETE_COMPTE = "x-megga-compte";
 /**
+ * L'en-tête du compte de l'onglet (ENTETE_COMPTE) nomme-t-il un autre compte que celui-ci ? Sans en-tête, non. La règle des
+ * routes de l'espace du clone (lib/clone-session.ts, sessionDuCompte) et de celles du compte chez Better Auth (lib/auth.ts).
+ */
+export function autreCompte(entetes: Headers | null | undefined, utilisateur: string): boolean {
+  const compte = entetes?.get(ENTETE_COMPTE) ?? null;
+  return compte !== null && compte !== utilisateur;
+}
+/**
  * L'en-tête que le proxy pose sur l'adresse de la conversation (/clone) : la mise en page du logiciel décide l'onboarding
  * avant la page ; la réponse (en flux) ne porte alors que la redirection, rien du logiciel.
  */

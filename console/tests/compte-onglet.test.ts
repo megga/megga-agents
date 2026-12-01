@@ -14,6 +14,7 @@ import { oublierSessions } from "@/lib/clone";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { sessionDuCompte } from "@/lib/clone-session";
 import type { Base } from "@/lib/donnees/base";
+import { AUTRE_COMPTE } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
 
@@ -243,5 +244,70 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     expect([r.status, await r.json()]).toEqual([200, { facteurs: { cle: false, code: false } }]);
     await prouverCamille();
     expect((await exporter(requete("/api/clone/export", null, {}))).status).toBe(200);
+  });
+});
+
+describe("chez Better Auth aussi (lib/auth.ts, CHEMINS_DU_COMPTE), l'onglet resté sur Ondine ne touche jamais au compte de Camille", () => {
+  /** Un appel du navigateur à Better Auth : le cookie de Camille, et l'en-tête de l'onglet (null : aucun). */
+  const entetes = (compte: string | null) => new Headers({ cookie: camille.cookie, ...(compte === null ? {} : { [ENTETE_COMPTE]: compte }) });
+  /** Le refus : comme sans session, avec son code, que le logiciel dit « Session expirée » (lib/auth-client.ts). */
+  const refus = { body: { code: AUTRE_COMPTE, message: TC.erreurGenerale } };
+
+  it("les clés d'accès : ni posée, ni lue, ni retirée, ni renommée ; avec l'en-tête de Camille, sa clé se prépare", async () => {
+    await prouverCamille();
+    // La clé d'Ondine, que son onglet montre.
+    const maintenant = new Date().toISOString();
+    await etat.db.ecrire(
+      'INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      "cle-ondine",
+      "Safari sur iOS",
+      "cle-publique",
+      ondine.id,
+      "credential-ondine",
+      0,
+      "multiDevice",
+      true,
+      maintenant,
+    );
+    await expect(api().generatePasskeyRegistrationOptions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().listPasskeys({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().updatePasskey({ body: { id: "cle-ondine", name: "Autre" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().deletePasskey({ body: { id: "cle-ondine" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await etat.db.un("SELECT name FROM passkey WHERE id = ?", "cle-ondine")).toEqual({ name: "Safari sur iOS" });
+    expect(await etat.db.un('SELECT id FROM passkey WHERE "userId" = ?', camille.id)).toBeFalsy();
+    expect(await api().generatePasskeyRegistrationOptions({ headers: entetes(camille.id) })).toMatchObject({ challenge: expect.any(String) });
+    expect(await api().listPasskeys({ headers: entetes(camille.id) })).toEqual([]);
+  });
+
+  it("la double authentification : ni posée, ni un code compté contre la session de Camille ; avec son en-tête, elle se pose", async () => {
+    await prouverCamille();
+    await expect(api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().disableTwoFactor({ body: {}, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    for (let i = 0; i < 5; i++) await expect(api().verifyTOTP({ body: { code: "000000" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().verifyBackupCode({ body: { code: "aaaaa-bbbbb" }, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await etat.db.un('SELECT id FROM "twoFactor" WHERE "userId" = ?', camille.id)).toBeFalsy();
+    expect(await vivante(camille.cookie)).toBe(true);
+    expect(Number((await marquesDe(camille))?.echecsPreuve) || 0).toBe(0);
+    expect(await api().enableTwoFactor({ body: { password: MOT_DE_PASSE }, headers: entetes(camille.id) })).toMatchObject({ totpURI: expect.any(String) });
+  });
+
+  it("le mot de passe et les sessions de Camille ne changent pas ; avec son en-tête, ses autres sessions se ferment", async () => {
+    await prouverCamille();
+    const ailleurs = cookieDe(await api().signInEmail({ body: { email: camille.courriel, password: MOT_DE_PASSE }, asResponse: true }));
+    const corps = { currentPassword: MOT_DE_PASSE, newPassword: "un-autre-mot-de-passe" };
+    await expect(api().changePassword({ body: corps, headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().listSessions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    await expect(api().revokeOtherSessions({ headers: entetes(ondine.id) })).rejects.toMatchObject(refus);
+    expect(await vivante(ailleurs)).toBe(true);
+    expect(await api().signInEmail({ body: { email: camille.courriel, password: MOT_DE_PASSE } })).toBeTruthy();
+    await api().revokeOtherSessions({ headers: entetes(camille.id) });
+    expect(await vivante(ailleurs)).toBe(false);
+    expect(await vivante(camille.cookie)).toBe(true);
+  });
+
+  it("la lecture de la session reste ouverte, et sans en-tête, tout se passe comme avant", async () => {
+    expect((await api().getSession({ headers: entetes(ondine.id) }))?.user.id).toBe(camille.id);
+    expect(await api().listSessions({ headers: entetes(null) })).toHaveLength(1);
+    expect(await api().listSessions({ headers: entetes(camille.id) })).toHaveLength(1);
   });
 });

@@ -18,6 +18,7 @@ import { TA } from "./admin/textes";
 import { noterConnexion } from "./admin/usage";
 import { donnees, pret } from "./base";
 import { appareilALaConnexion, contexteDe, type GenreActivite, noterActivite, TEMOIN_APPAREIL, TEMOIN_APPAREIL_S, temoinDe } from "./clone-activite";
+import { autreCompte, ENTETE_COMPTE } from "./clone-premiers-pas";
 import type { Base } from "./donnees/base";
 import {
   ADRESSE_DEJA_INSCRITE,
@@ -38,7 +39,7 @@ import {
   secretApple,
 } from "./fournisseurs";
 import { estAdressePhoto } from "./photo-adresse";
-import { enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
+import { AUTRE_COMPTE, enMs, type Facteurs, PREUVE_ATTENDUE, recente } from "./preuve";
 import { T } from "./textes";
 import { TC } from "./textes-clone";
 
@@ -335,6 +336,15 @@ async function attendCodeMail(b: Base, utilisateur: string, ctx: { path?: string
  */
 const CHEMINS_SANS_CODE_MAIL = [...CHEMINS_PREUVE_CLONE, "/update-user", "/change-email", "/revoke-session", "/revoke-sessions", "/revoke-other-sessions", "/link-social"];
 
+/**
+ * Ce qui lit ou change le compte de la session : ses clés d'accès, sa double authentification et ses codes, son mot de passe,
+ * ses sessions, ses fournisseurs. Un onglet resté sur un autre compte (l'en-tête du compte de l'onglet,
+ * components/clone/compte-onglet.ts) n'y touche jamais, comme aux routes du compte de la console (lib/clone-session.ts,
+ * sessionDuCompte). Jamais la connexion, la déconnexion ni la lecture de la session : elles ouvrent, ferment ou disent la
+ * session de ce navigateur.
+ */
+const CHEMINS_DU_COMPTE = [...CHEMINS_SANS_CODE_MAIL, ...CHEMINS_CODE, "/passkey/list-user-passkeys", "/list-sessions", "/list-accounts", "/delete-user"];
+
 /** Comment une connexion s'est faite, selon la route qui l'a finie. */
 const MOYENS_CONNEXION: Record<string, keyof typeof TA.moyensConnexion> = {
   "/sign-in/email": "motDePasse",
@@ -603,6 +613,12 @@ export function optionsAuth(b: Base = donnees(), env: Env = process.env): Better
     // par le code de l'application, prouvée seulement par un code de secours (marquesDeSession).
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Un onglet resté sur un autre compte ne touche jamais au compte de la session (CHEMINS_DU_COMPTE) : refusé comme sans
+        // session, avec son code, que le logiciel du clone dit « Session expirée » (lib/auth-client.ts).
+        if (CHEMINS_DU_COMPTE.includes(ctx.path) && ctx.headers?.has(ENTETE_COMPTE)) {
+          const s = await getSessionFromCtx(ctx).catch(() => null);
+          if (s && autreCompte(ctx.headers, s.user.id)) throw new APIError("UNAUTHORIZED", { code: AUTRE_COMPTE, message: TC.erreurGenerale });
+        }
         // Une session qui attend le code reçu par e-mail ne touche pas au compte (CHEMINS_SANS_CODE_MAIL).
         if (CHEMINS_SANS_CODE_MAIL.includes(ctx.path)) {
           const attente = await getSessionFromCtx(ctx).catch(() => null);
