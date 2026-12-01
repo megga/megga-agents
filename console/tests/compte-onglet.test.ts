@@ -142,7 +142,8 @@ describe("l'onglet resté sur Ondine n'agit jamais sur le compte de Camille", ()
     expect(porte).toEqual([]);
     const r = await exporter(requete("/api/clone/export", camille.id, {}));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] } });
+    // Avec les accords que garde la console (aucun : ce compte d'essai n'est pas passé par l'inscription).
+    expect(await r.json()).toEqual({ portrait: { faits: ["aime le thé"] }, accords: [] });
   });
 
   it("le mot de passe : celui de Camille ne change pas ; avec son en-tête, il change", async () => {

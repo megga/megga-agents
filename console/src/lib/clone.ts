@@ -266,6 +266,8 @@ export async function effacerCompte(b: Base, utilisateur: string): Promise<void>
       "DELETE FROM clone_support WHERE utilisateur = ?",
       // Google, Microsoft, Apple (lib/fournisseurs.ts) : l'adresse d'un compte lié et sa garantie.
       "DELETE FROM compte_fournisseur WHERE utilisateur = ?",
+      // Les accords donnés, leurs versions et leurs dates (lib/accords.ts).
+      "DELETE FROM compte_accord WHERE utilisateur = ?",
       'DELETE FROM "user" WHERE id = ?',
     ])
       await tx.ecrire(sql, utilisateur);

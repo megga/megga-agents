@@ -32,7 +32,9 @@ export const T = {
   preuveAttendue: "Confirmez d'abord votre identité, avec votre clé d'accès ou votre code.", // nouveau
   inscriptionSurInvitation: "Un compte se crée depuis un lien d'invitation.", // nouveau
   imageRefusee: "La photo d'un compte se change depuis Mon compte, dans l'admin.", // nouveau
-  compteSuspendu: "Ce compte est suspendu : il ne peut plus se connecter. Contactez MEGGA pour en savoir plus.", // nouveau
+  // Comme la toile (O1-Etats, lot 2) : « le support » devient un lien vers l'adresse du support quand elle est posée.
+  compteSuspendu: "Compte suspendu. Contactez le support.",
+  leSupport: "le support",
   pageIntrouvable: "Page introuvable", // nouveau
   retourAccueil: "Retour à l'accueil", // nouveau
 

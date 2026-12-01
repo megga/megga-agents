@@ -4,6 +4,7 @@ import { adresseDeLEquipe } from "@/lib/admin/entree";
 import { effacerCompteEnAttente, fournisseursActifs, inscriptionOuverte, session } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { cloneBranche } from "@/lib/clone";
+import { contactSecurite } from "@/lib/courriel";
 import { purgerAuPassage } from "@/lib/fournisseurs";
 import { entetes, surApp } from "@/lib/hotes";
 import { serveurAgents } from "@/lib/serveur-agents";
@@ -35,7 +36,7 @@ export default async function PageConnexion({ searchParams }: PageProps<"/connex
     const b = await pret();
     await purgerAuPassage(b, (u) => effacerCompteEnAttente(b, u));
   }
-  return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} />;
+  return <Connexion fournisseurs={fournisseursActifs()} retour={retour} erreur={erreur} inscription={inscriptionOuverte()} clone={clone} contact={contactSecurite()} />;
 }
 
 // Page propre à chaque compte : rendue à la demande, après la vérification de la session.

@@ -2,9 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
+import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
 
-// Réglages, Aide, comme la toile : une ligne par geste, son nom à gauche, son petit bouton à droite.
+// Réglages, Aide, comme la toile : une ligne par geste, son nom à gauche, son petit bouton à droite. Les textes légaux vivent
+// sur le site (lot 1 de l'audit) : « Lire » les ouvre sur megga.ai, dans un nouvel onglet, avec la flèche fine de la toile.
+
+/** La flèche fine d'un lien qui quitte le logiciel (la toile, .ar-ext). */
+function Externe() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" className="-mr-0.5 flex-none">
+      <path d="M8 16L16 8M9.5 8H16v6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 function Ligne({ texte, valeur, children }: { texte: string; valeur?: string; children: React.ReactNode }) {
   return (
@@ -48,6 +59,21 @@ export function EcranAide({ identifiant, contact }: { identifiant: string; conta
           </button>
           <span role="status" className="sr-only">{copie ? TC.copie : ""}</span>
         </Ligne>
+      </section>
+      <section className={R_CARTE} data-testid="aide-textes">
+        {(
+          [
+            [TC.conditionsUtilisation, LIENS_LEGAUX.conditions],
+            [TC.politiqueConfidentialite, LIENS_LEGAUX.confidentialite],
+          ] as const
+        ).map(([texte, href]) => (
+          <Ligne key={href} texte={texte}>
+            <a href={href} target="_blank" rel="noopener noreferrer" className={R_PETIT} aria-label={`${TC.lire}, ${texte}`}>
+              {TC.lire}
+              <Externe />
+            </a>
+          </Ligne>
+        ))}
       </section>
     </>
   );
