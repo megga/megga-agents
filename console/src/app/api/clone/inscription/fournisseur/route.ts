@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth, effacerCompteEnAttente, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, cloneDe, effacerALaPorte, lier, naitre, RefusPorte } from "@/lib/clone";
+import { cloneBranche, cloneDe, effacerALaPorte, inscriptionFermee, lier, naitre, RefusPorte } from "@/lib/clone";
 import { refusDeLOptionB } from "@/lib/donnees/recopie";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { attenteDe } from "@/lib/fournisseurs";
@@ -53,11 +53,12 @@ export async function POST(requete: Request): Promise<Response> {
     lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
-    console.error("naissance du clone :", statut);
-    if (consomme) await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
+    console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");
     if (statut === 409) return refus(409, TC.erreurDejaInscrit);
-    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026).
-    if (statut === 403) return refus(403, TC.inscriptionFermee);
+    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026) ; le
+    // code n'est pas rendu, comme par e-mail.
+    if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
+    if (consomme) await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }
   const clone = lien;

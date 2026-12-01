@@ -54,6 +54,8 @@ describe("l'inscription", () => {
     const japon = await inscrire("b@exemple.jp", "Aiko", "JP");
     expect(japon.statut).toBe(403);
     expect(japon.corps.liste_attente).toBeUndefined();
+    // Le message que la console reconnaît (lib/clone.ts, inscriptionFermee).
+    expect(japon.corps.erreur).toBe("pays non ouvert");
     expect((await inscrire("c@exemple.ch", "Léa", "CH")).statut).toBe(403);
     expect((await inscrire("c@exemple.ch", "Léa", "CH", { accord_ue: true })).corps.zone).toBe("europe");
     expect((await inscrire("f@exemple.fr", "Ana", "FR", { fuseau: "Mars/Olympus" })).statut).toBe(400);
@@ -69,6 +71,7 @@ describe("l'inscription", () => {
     const r = await inscrire("valve@exemple.fr");
     expect(r.statut).toBe(403);
     expect(r.corps.liste_attente).toBeUndefined();
+    expect(r.corps.erreur).toBe("places gratuites prises");
     await env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id LIKE 't_valve%'").run();
     expect((await inscrire("valve@exemple.fr")).statut).toBe(201);
   });

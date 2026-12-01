@@ -2,7 +2,7 @@ import { noterAccords } from "@/lib/accords";
 import { origineAdmise } from "@/lib/admin/garde";
 import { auth } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
+import { cloneBranche, effacerALaPorte, effacerCompte, ENTETE_CLONE, inscriptionFermee, jetonInscriptionClone, lier, naitre, RefusPorte } from "@/lib/clone";
 import { rendreCode, verifierCode } from "@/lib/clone-code";
 import { codeValable, normaliserCode } from "@/lib/parrainage";
 import { estPays } from "@/lib/pays-clone";
@@ -52,10 +52,11 @@ export async function POST(requete: Request): Promise<Response> {
     lien = await naitre({ courriel, prenom, pays: c.pays, accordUe: true, ...(codeValable(parrain) ? { parrain } : {}) });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
-    console.error("naissance du clone :", statut);
+    console.error("naissance du clone :", statut, e instanceof RefusPorte ? e.message : "");
     if (statut === 409) return refus(409, TC.erreurDejaInscrit);
-    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026).
-    if (statut === 403) return refus(403, TC.inscriptionFermee);
+    // Un pays fermé ou les places gratuites du mois prises : un refus, jamais une liste d'attente (Julien, 01.12.2026) ; le
+    // code n'est pas rendu, un nouvel essai serait refusé de même.
+    if (inscriptionFermee(e)) return refus(403, TC.inscriptionFermee);
     await rendreCode(b, consomme); // la porte n'a pas répondu : le même code vaut encore
     return refus(statut === 429 ? 429 : 503, TC.erreurGenerale);
   }

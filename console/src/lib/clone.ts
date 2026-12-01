@@ -83,9 +83,17 @@ export async function naitre(
     },
     env,
   );
-  if (statut === 202 || !corps.titulaire || !corps.zone) throw new RefusPorte(403, "naissance refusée");
+  if (statut === 202) throw new RefusPorte(403, "places gratuites prises");
+  if (!corps.titulaire || !corps.zone) throw new RefusPorte(502, "naissance sans titulaire");
   return { titulaire: corps.titulaire, zone: corps.zone, deja: corps.deja === true, parrainage: issueParrainage(corps.parrainage) };
 }
+
+/**
+ * Un refus de la porte qui ferme l'inscription (pays non ouvert, places gratuites du mois prises), reconnu à son message :
+ * un autre 403 (un pare-feu devant la porte, par exemple) reste une panne.
+ */
+export const inscriptionFermee = (e: unknown): boolean =>
+  e instanceof RefusPorte && e.statut === 403 && /^(pays non ouvert|places gratuites prises)/.test(e.message);
 
 /** Révoquer toutes les sessions de la porte d'un compte lié à un clone ; sans lien, rien. Une panne est consignée, jamais levée. */
 export async function revoquerClone(b: Base, utilisateur: string, env: Env = process.env): Promise<void> {
