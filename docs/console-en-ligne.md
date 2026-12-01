@@ -40,12 +40,16 @@ Sans `BETTER_AUTH_SECRET`, ou sur Neon sans aucune adresse de base, l'objet ne d
 
 ## Le déploiement
 
-Depuis `main` à jour, après la fusion de la PR. Le flux demande ce qu'il faut faire du conteneur, chaque fois (R65) :
-- **garder** : le Worker seul ; l'image n'est pas construite, le conteneur n'est pas touché. Seulement si rien de ce que l'image contient (`console/`, hors de `console/hebergement/`) ni la configuration du conteneur n'a changé depuis le dernier déploiement de l'image.
-- **remplacer** : l'image est construite et déployée tout de suite ; le conteneur allumé est remplacé, et la console coupée le temps du redémarrage (sous l'option B, de la restauration aussi). Aux heures creuses.
+Depuis `main` à jour, après la fusion de la PR. **Pas avant que `megga/console-vitesse` ait rejoint `main`** : la console en ligne vient encore de cette branche (les PR 294, 298, 300 et 304, 55 fichiers de `console/`, fusionnées dans elle et pas dans `main`, le 01.12.2026) ; déployer depuis `main` les retirerait de la production.
+
+Le flux demande ce qu'il faut faire du conteneur, chaque fois (R65) :
+- **garder** : le Worker seul ; l'image n'est pas construite, le conteneur n'est pas touché. wrangler reprend alors telle quelle la configuration du conteneur en service, sans la comparer à `wrangler.jsonc` (`--containers-rollout=none`, lu dans wrangler 4.162.0) : un changement de l'image (`console/`, hors de `console/hebergement/`) ou de `containers` n'est jamais appliqué ainsi. Après « garder », la révision que rend `/api/sante` est l'étiquette de ce déploiement du Worker ; l'image reste celle du dernier « remplacer » (l'image construite par Cloudflare ne connaît pas son commit).
+- **remplacer** : l'image est construite et déployée tout de suite, avec la configuration de `wrangler.jsonc` ; le conteneur allumé est remplacé, et la console coupée le temps du redémarrage (sous l'option B, de la restauration aussi). Aux heures creuses.
+
+Le premier déploiement de la phase 6, lot 3 (l'option B) se fait en « remplacer » : l'image change, et la configuration du conteneur aussi (deux places, `max_instances`).
 
 ```bash
-gh workflow run deployer-console.yml --ref main -f confirmation="Fusionne et déploie" -f conteneur=garder
+gh workflow run deployer-console.yml --ref main -f confirmation="Fusionne et déploie" -f conteneur=remplacer
 ```
 
 Le workflow « déployer la console » construit l'image sur une machine de GitHub, du même processeur que les serveurs de Cloudflare. Sur un Mac Apple, Docker imite ce processeur, et la compilation de Next.js y plante par intermittence (erreur de segmentation, 20.11.2026). Le déploiement depuis le Mac (`cd console/hebergement && npx wrangler deploy --tag "$(git rev-parse --short HEAD)"`) ne reste qu'en secours, avec Rosetta activé dans colima (`rosetta: true`).
