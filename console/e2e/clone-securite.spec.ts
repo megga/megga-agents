@@ -120,6 +120,8 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   const cle = await page.locator("code").first().innerText();
   await page.getByLabel("Code à 6 chiffres").fill(await codeDe(cle));
   await page.getByRole("button", { name: "Vérifier" }).click();
+  // Un code de secours noté, pour une connexion plus loin.
+  const secours = (await page.getByRole("listitem").filter({ hasText: /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/ }).first().innerText()).trim();
   await page.getByRole("button", { name: "J'ai noté mes codes" }).click();
   await confirmer(page, "J'ai noté mes codes");
   await expect(page.getByText("Double authentification activée.")).toBeVisible();
@@ -130,6 +132,15 @@ test("une clé d'accès et la double authentification : les poser, se connecter 
   expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
   await expect(page).toHaveURL(/\/connexion\/code$/);
   await page.getByLabel("Le code de votre application").fill(await codeDe(cle));
+  await page.getByRole("button", { name: "Vérifier" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
+
+  // Par un code de secours, tapé sans son tiret : il est remis (Better Auth compare à l'identique).
+  await seDeconnecter(page);
+  expect(await connexion(page, COURRIEL, MOT_DE_PASSE)).toBe(200);
+  await expect(page).toHaveURL(/\/connexion\/code$/);
+  await page.getByRole("button", { name: "Utiliser un code de secours" }).click();
+  await page.getByLabel("Code de secours").fill(secours.replace("-", ""));
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
 
