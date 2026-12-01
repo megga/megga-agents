@@ -90,7 +90,7 @@ cd clone && FILS=10 node e2e/ecart.mjs
 
 ## Le parcours des écrans
 
-Mes sources, Questions, Brouillons et une partie du jeu, sur la boîte synthétique « camille » ; chaque geste passe par sa confirmation. Le faux Google local ouvre la boîte (`POST /__boite`, `clone/e2e/`). Comme pour C2, `CLONE_DIR` nomme une copie de `clone/` de la branche du clone :
+Mes sources, Questions, Brouillons et une partie du jeu, sur la boîte synthétique « camille » ; connecter se confirme, et lire, répondre, préparer, garder et écarter s'appliquent au clic (PR 294). Le faux Google local ouvre la boîte (`POST /__boite`, `clone/e2e/`). Comme pour C2, `CLONE_DIR` nomme une copie de `clone/` de la branche du clone :
 
 ```bash
 cd console && E2E_CLONE_SEUL=1 CLONE_DIR=../clone npx playwright test e2e/clone-c3.spec.ts
