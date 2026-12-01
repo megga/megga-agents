@@ -190,7 +190,8 @@ describe("la valve et les propositions expirées (revue de C1.7b)", () => {
       ),
     );
     expect(statuts.filter((s) => s === 201)).toHaveLength(3);
-    expect(statuts.filter((s) => s === 202)).toHaveLength(7);
+    // Au-delà des places : un refus (403), plus de liste d'attente (Julien, 01.12.2026).
+    expect(statuts.filter((s) => s === 403)).toHaveLength(7);
   });
 
   it("une proposition expirée ne se valide plus, même avant l'alarme", async () => {
