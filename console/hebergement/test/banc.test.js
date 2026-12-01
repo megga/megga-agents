@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import Banc from "../src/banc.js";
+import { AgentEurope } from "../../../porte/src/agent.js";
+import Banc, { ConsoleConteneur as ConsoleDuBanc } from "../src/banc.js";
+import { ConsoleConteneur } from "../src/index.js";
 import { ADMIN } from "./outils.js";
 
 const ROUTE = "https://megga-console-banc.api-963.workers.dev/admin/console/base/activer";
@@ -86,4 +88,12 @@ test("la production ne sert jamais l'entrée du banc ; le banc n'a ni route de p
   assert.match(banc, /"workers_dev": true/);
   assert.doesNotMatch(banc, /"routes"|"pattern"|custom_domain|console\.megga\.ai|app\.megga\.ai|megga-recopies-eu|megga-exports-eu|send_email/);
   assert.match(banc, /"bucket_name": "megga-agents-banc"/);
+});
+
+test("la classe du banc : celle de la production, plus activerOptionB de la porte ; la production ne l'a pas", () => {
+  assert.ok(ConsoleDuBanc.prototype instanceof ConsoleConteneur);
+  assert.equal(ConsoleDuBanc.famille, "console");
+  assert.equal(typeof ConsoleDuBanc.prototype.activerOptionB, "function");
+  assert.equal(ConsoleConteneur.prototype.activerOptionB, undefined, "jamais dans la classe de production");
+  assert.equal(typeof AgentEurope.prototype.activerOptionB, "function");
 });

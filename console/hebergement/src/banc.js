@@ -1,16 +1,27 @@
 // La console du banc (phase 6, lot 7, essai 7 ; wrangler.banc.jsonc, jamais wrangler.jsonc) : le Worker de la console tel
 // quel, plus une seule route propre au banc, POST /admin/console/base/activer (jeton ADMIN_TOKEN de ce Worker). Elle passe à
 // l'option B une console neuve, sans base Neon, par la méthode de la porte pour une cellule qui naît sur l'option B
-// (Conteneur.activerOptionB, porte/src/agent.js) : une lignée neuve, vide, puis le redémarrage.
+// (AgentClient.activerOptionB, porte/src/agent.js) : une lignée neuve, vide, puis le redémarrage.
 //
 // Elle n'existe pas dans le Worker de production, et ne doit jamais y entrer : avant D9, l'adresse Neon de la console de
 // production est un secret du Worker (CONSOLE_BASE_URL), que activerOptionB ne voit pas (il ne lit que les secrets rangés
 // dans l'objet) ; la console de production basculerait sur une base vide. La console passe à l'option B par sa migration.
 // Ici aussi, la route refuse dès que CONSOLE_BASE_URL est posée.
+import { AgentEurope } from "../../../porte/src/agent.js";
 import { egal } from "../../../porte/src/meta.js";
-import worker from "./index.js";
+import worker, { ConsoleConteneur as ConsoleDeProduction } from "./index.js";
 
 export * from "./index.js";
+
+/**
+ * La classe de la console du banc : celle de la production, plus activerOptionB, empruntée telle quelle à la porte (elle vit
+ * dans AgentClient, la classe des clients, que la console n'hérite pas). Le même nom, pour la même liaison (CONSOLE).
+ */
+export class ConsoleConteneur extends ConsoleDeProduction {
+  activerOptionB() {
+    return AgentEurope.prototype.activerOptionB.call(this);
+  }
+}
 
 const ROUTE = "/admin/console/base/activer";
 const json = (corps, statut = 200) => Response.json(corps, { status: statut, headers: { "cache-control": "no-store" } });
